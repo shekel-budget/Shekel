@@ -210,7 +210,7 @@ def priced_taxes(payroll: Payroll, pay: Pay, lines) -> TaxLines:
 
     Args:
         payroll: The :class:`Payroll` the paycheck is priced from: its
-            profile's ``pay_stubs`` are the candidates, its law prices the
+            basis's ``pay_stubs`` are the candidates, its law prices the
             paycheck on its own year's and a stub on the stub's (**R-SAL77**),
             and its count is the year to date.
         pay: The paycheck's :class:`~._stub_figures.Pay`.
@@ -232,7 +232,7 @@ def priced_taxes(payroll: Payroll, pay: Pay, lines) -> TaxLines:
     basis = payroll.basis
     configs = payroll.law(pay.payday.year)
     carried = _carried(lines)
-    stub = _pricing_stub(basis.profile.pay_stubs, pay.payday, carried)
+    stub = _pricing_stub(basis.pay_stubs, pay.payday, carried)
     count = payroll.year_to_date
     charge = count.charged(pay, carried, stub)
     income = _income_taxes_of(basis, pay, configs)
@@ -454,7 +454,7 @@ class YearToDate:
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis` whose
-            paychecks are counted; its profile's ``pay_stubs`` price them.
+            paychecks are counted; its ``pay_stubs`` price them.
         law: The tax law of a year (:class:`Payroll`), which prices each
             payday on its own year's set and each pay stub on its own
             payday's (**R-SAL77**).
@@ -610,7 +610,7 @@ class YearToDate:
             The stub, or ``None`` when every candidate's Social Security was
             set by the limit, or there is no candidate.
         """
-        candidates = list(self._basis.profile.pay_stubs)
+        candidates = list(self._basis.pay_stubs)
         while stub is not None and self.stub_facts(stub).limit_set:
             candidates = [candidate for candidate in candidates if candidate is not stub]
             stub = _pricing_stub(candidates, payday, carried)
@@ -628,7 +628,7 @@ class YearToDate:
         walk = self._walks.get(year)
         if walk is None:
             walk = self._walks[year] = _YearWalk(
-                starts=year_to_date_stubs(self._basis.profile.pay_stubs, year),
+                starts=year_to_date_stubs(self._basis.pay_stubs, year),
                 reach=date(year, 1, 1),
             )
         return walk
@@ -721,7 +721,7 @@ class YearToDate:
         return self.charged(
             Pay(payday, pay_totals(base, lines)),
             carried,
-            _pricing_stub(self._basis.profile.pay_stubs, payday, carried),
+            _pricing_stub(self._basis.pay_stubs, payday, carried),
         )
 
 

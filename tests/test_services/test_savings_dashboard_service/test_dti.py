@@ -36,13 +36,12 @@ class TestDTI:
 
     DTI = total_monthly_payments / gross_monthly * 100.
 
-    **Gross monthly is the owner's paycheck at the OWNER's cadence** since plan
-    step R7a-2a -- ``gross_biweekly * PayCadence.periods_per_year / 12``, where
-    this docstring used to say "``* 26 / 12`` (biweekly, not semi-monthly)".
-    ``budget.pay_schedule.cadence_days`` is user-selectable 1..365, so the
-    parenthetical was describing a constraint the schema does not have.  The
-    conversion happens in ``_debt_summary_with_dti``; ``_dti_metrics`` takes
-    the monthly figure and performs none.
+    **Gross monthly is a twelfth of a year of the owner's paychecks** since
+    step#3129 (ruling#7125), at the OWNER's cadence since plan step R7a-2a;
+    it was one paycheck's gross times the paychecks a year over 12.  Every
+    paycheck of a year here pays the same, so the two agree.  The division
+    happens in ``_debt_summary_with_dti``; ``_dti_metrics`` takes the monthly
+    figure and performs none.
     """
 
     def test_dti_no_salary(
@@ -417,13 +416,12 @@ class TestDTIRaiseAware:
            home of the debt/DTI rule behind both
            ``compute_dashboard_data`` and the narrow #82
            ``compute_debt_summary``) reads
-           ``current_pay.gross_biweekly`` (the engine-derived value
-           introduced by Commit 26 as
-           ``current_breakdown.earnings.gross_biweekly``; plan step
-           salary:C12-b summed it over the owner's profiles into
-           :class:`~app.services.savings_dashboard_service._metrics
-           .CurrentPay`, whose ``gross_biweekly`` is the engine's gross and
-           nothing else), and NONE of the three
+           ``salary.annual_gross`` (the engine-derived value introduced by
+           Commit 26 as ``current_breakdown.earnings.gross_biweekly``,
+           summed over the owner's profiles at plan step salary:C12-b, and
+           a year of the engine's paychecks since step#3129, ruling#7125:
+           :class:`~app.services.paycheck_calculator.PayLevel`), and NONE of
+           the three
            functions subscripts ``params`` with the
            ``"salary_gross_biweekly"`` key (the off-engine value still
            used by the investment-projection path -- F-20 follow-up).
@@ -454,14 +452,14 @@ class TestDTIRaiseAware:
             _orchestrator,
         )
 
-        # Guard 1a: positive lock -- the engine breakdown attribute is
+        # Guard 1a: positive lock -- the engine's yearly gross is
         # read in the shared DTI applier (the #82 refactor moved the
         # expression out of compute_dashboard_data into the single
         # helper both entry points route through).
         source = inspect.getsource(_orchestrator._debt_summary_with_dti)
-        assert "current_pay.gross_biweekly" in source, (
-            "DTI block must read gross_biweekly from the paycheck "
-            "engine's current pay (MED-06 / F-032; salary:C12-b)."
+        assert "salary.annual_gross" in source, (
+            "DTI block must read the paycheck engine's yearly gross "
+            "(MED-06 / F-032; salary:C12-b; step#3129)."
         )
 
         # Guard 1b: negative lock -- neither entry point nor the shared
@@ -675,6 +673,11 @@ class TestTheCurrentPayIsThePassPricersStubPricedAndSummed:
     deterministic first-by-id door (the remedy R-SAL5 rejected) would have
     read ``1,847.00`` and a denominator of ``4,333.33``; the DTI case asserts
     that figure as its negative control.
+
+    **The page reads a YEAR of these paychecks since step#3129**
+    (ruling#7125), where it read the current one.  Every paycheck here is the
+    same, so each figure is the one it was;
+    ``test_the_years_pay.py`` grades a job whose paychecks are not.
     """
 
     @pytest.fixture(autouse=True)

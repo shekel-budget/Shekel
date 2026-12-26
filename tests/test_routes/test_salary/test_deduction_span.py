@@ -76,8 +76,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 .filter_by(salary_profile_id=profile.id, name="Spanned").one()
             )
             rule = added.recurrence_rule
-            assert rule.starts_on == date(2026, 4, 1)
-            assert rule.nominal_day is None
+            assert rule.newest.starts_on == date(2026, 4, 1)
+            assert rule.newest.nominal_day is None
             assert rule.end_date == date(2026, 6, 30)
             assert rule.max_occurrences is None
             # The section words the span beside the cadence, and the edit
@@ -117,7 +117,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
             monthly = db.session.query(PaycheckLine).filter_by(name="Monthly").one()
             every = db.session.query(PaycheckLine).filter_by(name="Every").one()
-            assert monthly.recurrence_rule.starts_on == date(2026, 1, 1)
+            assert monthly.recurrence_rule.newest.starts_on == date(2026, 1, 1)
             assert every.recurrence_rule is None
             html = response.data.decode()
             every_button = re.search(
@@ -161,7 +161,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             # places a stated date on the payday whose period holds it (the
             # rule every template form's start already follows).
             first_payday = calendar.period_containing(date(2026, 2, 1)).start_date
-            assert (rule.starts_on, rule.end_date, rule.max_per_month) == (
+            assert (rule.newest.starts_on, rule.end_date, rule.newest.max_per_month) == (
                 first_payday, date(2026, 3, 1), None,
             )
             assert first_payday == date(2026, 1, 30)
@@ -243,7 +243,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             line = db.session.query(PaycheckLine).filter_by(
                 salary_profile_id=profile.id, name="Crafted",
             ).one()
-            assert (line.recurrence_rule.starts_on, line.recurrence_rule.nominal_day) == (
+            terms = line.recurrence_rule.newest
+            assert (terms.starts_on, terms.nominal_day) == (
                 date(2026, 1, 1), None,
             )
 
@@ -264,7 +265,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
             line = db.session.query(PaycheckLine).filter_by(name="Spanned").one()
             rule_id = line.recurrence_rule.id
-            assert line.recurrence_rule.starts_on == date(2026, 4, 1)
+            assert line.recurrence_rule.newest.starts_on == date(2026, 4, 1)
             auth_client.post(
                 f"/salary/lines/{line.id}/edit",
                 data=_line_form("Spanned", **monthly),
@@ -273,7 +274,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             db.session.expire_all()
             line = db.session.get(PaycheckLine, line.id)
             assert line.recurrence_rule.id == rule_id
-            assert (line.recurrence_rule.starts_on, line.recurrence_rule.nominal_day) == (
+            terms = line.recurrence_rule.newest
+            assert (terms.starts_on, terms.nominal_day) == (
                 date(2026, 1, 1), None,
             )
 
@@ -306,7 +308,10 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             line = db.session.get(PaycheckLine, line.id)
             rule = line.recurrence_rule
             assert rule is not None
-            assert (rule.starts_on, rule.end_date, rule.max_occurrences, rule.max_per_month) == (
+            terms = rule.newest
+            assert (
+                terms.starts_on, rule.end_date, rule.max_occurrences, terms.max_per_month,
+            ) == (
                 date(2026, 1, 2), date(2026, 3, 1), None, None,
             )
             calendar = calendar_for(seed_user["user"].id)
@@ -349,7 +354,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             line = db.session.query(PaycheckLine).filter_by(name="Typed").one()
             rule = line.recurrence_rule
             assert rule is not None, "a typed start was read as the blank box"
-            assert (rule.starts_on, rule.end_date, rule.max_occurrences) == (
+            assert (rule.newest.starts_on, rule.end_date, rule.max_occurrences) == (
                 date(2026, 1, 2), None, None,
             )
 
@@ -383,7 +388,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
             line = db.session.query(PaycheckLine).filter_by(name="Bounded").one()
             rule_id = line.recurrence_rule.id
-            assert line.recurrence_rule.starts_on == date(2026, 1, 30)
+            assert line.recurrence_rule.newest.starts_on == date(2026, 1, 30)
             payload = {**_line_form("Bounded", amount="110.00", **every)}
             for key in ("recurrence_end_mode", "end_date", "max_occurrences"):
                 del payload[key]
@@ -395,7 +400,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert line.amount == Decimal("110.00")
             assert line.recurrence_rule is not None, "the stored stop was read as no span"
             assert line.recurrence_rule.id == rule_id
-            assert (line.recurrence_rule.starts_on, line.recurrence_rule.end_date) == (
+            assert (line.recurrence_rule.newest.starts_on, line.recurrence_rule.end_date) == (
                 date(2026, 1, 2), date(2026, 3, 1),
             )
 
@@ -527,9 +532,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 .filter_by(salary_profile_id=profile.id, name="Dues").one()
             )
             rule = line.recurrence_rule
-            assert rule.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.YEAR)
-            assert rule.interval_n == 1
-            assert rule.starts_on == date(2026, 1, 1), (
+            assert rule.newest.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.YEAR)
+            assert rule.newest.interval_n == 1
+            assert rule.newest.starts_on == date(2026, 1, 1), (
                 "the zero must be the STORED year's, not the stated month's March 1st"
             )
             before = _authored_columns(rule)

@@ -3,9 +3,9 @@ Shekel Budget App -- an older card payment goes with its statement when the term
 
 Step#5216, its task#6621.  A payment that repeats on a card's due dates moves to its
 statement's new one when the terms are corrected (**ruling#2671**).  One left unpaid from
-before the schedule's current dates is dated by its own row (**ruling#5685**), and it stayed
-behind with no word: seven days after its statement was due.  Its own day says which statement
-it is for, while it is a due date of the terms being replaced (a Decision on step#5216).
+before the schedule's current dates was dated by its own row (**ruling#5685**), and it stayed
+behind with no word: seven days after its statement was due.  Its place says which statement
+it is for, under the dates it was planned on (a Decision on step#5218).
 
 The card closes on the 5th and its payments are due the 27th, $200.00 each; January's is paid.
 Today is Feb 10, and "Apr 27" typed as the next due date for March's payment leaves Feb 27's
@@ -146,6 +146,24 @@ class TestItMovesWithItsStatement:
             assert _live(payment) == [_JAN_27, _FEB_20, _APR_20, _MAY_20]
 
 
+    def test_it_moves_with_a_second_correction_too(self, auth_client, paid_into):
+        """Kept on Feb 27 on Feb 21, its Feb 20 passed; the due day is then the 25th.
+
+        Its place says which statement it is for, whatever day it sits on, so it is due Feb
+        25 as a current one would be (**ruling#2671**, a Decision on step#5218).
+        """
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_21):
+            _corrected(auth_client, card)
+            assert _live(payment) == [_JAN_27, _FEB_27, _APR_20, _MAY_20]
+
+            assert _corrected(auth_client, card, payment_due_on="2026-01-25") == [
+                "Pay the Visa: The next payment is due Feb 25, 2026.",
+            ]
+            assert _live(payment) == [_JAN_27, date(2026, 2, 25), date(2026, 4, 25)]
+
+
 class TestItStays:
     """What stops any other payment moving stops an older one, and the page says why."""
 
@@ -225,19 +243,3 @@ class TestItStays:
         with _later(auth_client, _MAR_13):
             assert _corrected(auth_client, card) == []
             assert _live(payment) == [_JAN_27, _FEB_27]
-
-    def test_it_is_on_no_statements_day_any_more(self, auth_client, paid_into):
-        """Kept on Feb 27 on Feb 21, its Feb 20 passed; the due day is then the 25th.
-
-        Nothing says which statement a payment on Feb 27 is for once they are due the 20th, so
-        it is left where its owner sees it, overdue from Feb 28 (a Decision on step#5216).
-        """
-        card, payment = paid_into
-
-        with _later(auth_client, _FEB_21):
-            _corrected(auth_client, card)
-
-            assert _corrected(auth_client, card, payment_due_on="2026-01-25") == [
-                "Pay the Visa: The next payment is due Feb 27, 2026.",
-            ]
-            assert _live(payment) == [_JAN_27, _FEB_27, date(2026, 4, 25)]

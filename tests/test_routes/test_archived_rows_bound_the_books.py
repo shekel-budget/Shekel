@@ -184,7 +184,7 @@ class TestATransactionDefinitionsHiddenRows:
             restorable = planned_rows_books.restorable_before_the_edit(
                 template, ctx,
             )
-            template.account_id = later.id
+            template.newest_account_id = later.id
 
             refusal = planned_rows_books.definition_edit_refusal(
                 template, ctx, restorable, _a_save_made_today(),
@@ -469,7 +469,7 @@ class TestTheEditDoorsAskBeforeTheEdit:
             _db.session.expire_all()
             assert _db.session.get(
                 TransactionTemplate, template_id,
-            ).account_id != later.id
+            ).newest_account_id != later.id
 
     def test_an_archived_transfers_destination_move_is_refused(
         self, app, auth_client, seed_user, seed_periods,
@@ -504,7 +504,7 @@ class TestTheEditDoorsAskBeforeTheEdit:
             _db.session.expire_all()
             assert _db.session.get(
                 TransferTemplate, template_id,
-            ).to_account_id == savings.id
+            ).newest_to_account_id == savings.id
 
 
 class TestAnUnarchiveOfAnActiveDefinitionRestoresNothing:
@@ -871,8 +871,8 @@ def _monthly_save_into(seed_user, seed_periods, savings):
     """An every-paycheck transfer from checking into *savings*, its rows generated."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings.id,
         name="Monthly save",
     )
     _db.session.add(template)

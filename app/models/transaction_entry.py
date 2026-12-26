@@ -451,10 +451,13 @@ class TransactionEntry(
         # **ON UPDATE CASCADE** (ruling **R-BAL168**): changing a transfer's
         # endpoint carries the side's record to the new account, in the same
         # statement; a NO ACTION key would refuse the move in either statement
-        # order.  **No ``ondelete`` -- NO ACTION** (rulings **R-CC54**,
-        # **R-CC64**): a transfer holding a payment is history, and the one
-        # removal act (:mod:`app.services.movement_removal`) takes a record off
-        # first and on purpose.
+        # order.  Nothing changes a paid one's: no page offers it, and
+        # ``transfer_service._endpoints`` refuses it by name (step#6235), since
+        # this key alone would move the money with nothing said.  **No
+        # ``ondelete`` -- NO ACTION** (rulings **R-CC54**, **R-CC64**): a
+        # transfer holding a payment is history, and the one removal act
+        # (:func:`app.services.money_writer.remove`) takes a record off first and
+        # on purpose.
         db.ForeignKeyConstraint(
             ["expense_transfer_id", "account_id"],
             ["budget.transfers.id", "budget.transfers.from_account_id"],
@@ -504,7 +507,7 @@ class TransactionEntry(
     # money that moved, so a row holding one is history, and a statement that
     # deletes such a row is REFUSED rather than taking the payment or
     # purchase with it.  The ONE act that takes a movement off the books
-    # (:mod:`app.services.movement_removal`) deletes it first and on
+    # (:func:`app.services.money_writer.remove`) deletes it first and on
     # purpose; the doors that delete rows as a side effect of something else
     # -- a definition's, an account's or a pay period's removal -- keep a
     # holding row instead (:mod:`app.utils.archive_helpers`).  NO ACTION
@@ -679,10 +682,7 @@ class TransactionEntry(
     # account is the endpoint -- but the join path is the id, the choice
     # ``transaction`` makes over ``fk_transaction_entries_owner_transaction``:
     # a join that also named the account would make ``account_id`` a column
-    # this relationship wanted to write on flush, beside ``account``.  An
-    # endpoint move carries the account by the key's ``ON UPDATE CASCADE``
-    # (ruling **R-BAL168**), and the transfer service assigns it in the
-    # session too (``transfer_service._endpoints``).
+    # this relationship wanted to write on flush, beside ``account``.
     expense_transfer = db.relationship(
         "Transfer",
         primaryjoin="TransactionEntry.expense_transfer_id == Transfer.id",
@@ -699,8 +699,8 @@ class TransactionEntry(
     # ACCOUNT rather than its id.  Lazy (the default): ``lazy="joined"``
     # here chains ``Account``'s own joined tree onto every movement load
     # (measured at CC-5-1's review: the fold's movement query went from 11
-    # joins to 17).  The transfer endpoint move assigns it; the entry list
-    # reads its name (plan step ``credit_card:CC-5-2``), and
+    # joins to 17).  The entry list reads its name (plan step
+    # ``credit_card:CC-5-2``), and
     # ``movement_account``, ``entry_service`` and ``transaction_service`` ask
     # whether it is a card.  A read is an identity-map hit on a page that holds
     # ``movement_account.owner_accounts``, every account of the owner's

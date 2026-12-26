@@ -22,6 +22,7 @@ from app.enums import RecurrenceUnitEnum
 from tests._test_helpers import (
     bare_expense_template,
     load_migration_module,
+    put_the_terms_back_on_the_rule,
     run_migration_callable as _run,
 )
 from tests.test_models._rule_unit_flag import rewind_rule_unit_flag
@@ -63,7 +64,11 @@ def _constraints(session) -> set[str]:
 
 
 def _ceilinged_rule(db, seed_user):
-    """Author one every-paycheck rule ceilinged at 2 a month, and commit it."""
+    """Author one every-paycheck rule ceilinged at 2 a month, its terms put back on the rule.
+
+    Returns:
+        ``(the rule's id, its item's)``: no rule is read through the app after that.
+    """
     user_id = seed_user["user"].id
     rule = author_rule(
         RecurrenceSpec(
@@ -76,7 +81,9 @@ def _ceilinged_rule(db, seed_user):
         bare_expense_template(db.session, seed_user),
     )
     db.session.commit()
-    return rule
+    ids = rule.id, rule.transaction_template_id
+    put_the_terms_back_on_the_rule(db.session)
+    return ids
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -84,8 +91,9 @@ class TestTheRoundTrip:
     """Down then up restores exactly the column and the CHECK, on an empty ceiling set."""
 
     def test_the_upgrade_left_the_column_and_its_floor(self, app, db):
-        """The template the suite runs on already carries both objects."""
+        """The rule carries both objects, its terms put back on it (step#5218 moved them)."""
         with app.app_context():
+            put_the_terms_back_on_the_rule(db.session)
             assert _COLUMN in _columns(db.session)
             assert _CHECK in _constraints(db.session)
 
@@ -127,8 +135,7 @@ class TestTheDowngradeRefusesWhileACeilingExists:
         self, app, db, seed_user,
     ):
         """The refusal names the rule, its owning arm and the ceiling, plus the repair."""
-        rule = _ceilinged_rule(db, seed_user)
-        template_id = rule.transaction_template_id
+        rule_id, template_id = _ceilinged_rule(db, seed_user)
 
         with app.app_context():
             with pytest.raises(RuntimeError) as excinfo:
@@ -136,7 +143,7 @@ class TestTheDowngradeRefusesWhileACeilingExists:
             db.session.rollback()
 
         message = str(excinfo.value)
-        assert f"rule {rule.id} (transaction_template_id={template_id}" in message
+        assert f"rule {rule_id} (transaction_template_id={template_id}" in message
         assert "at most 2 a month" in message
         assert "UPDATE budget.recurrence_rules SET max_per_month = NULL" in message
 

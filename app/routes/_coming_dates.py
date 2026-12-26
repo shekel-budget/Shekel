@@ -32,7 +32,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.routes._edit_form_amount import takes_effect_on
 from app.routes._loan_destination import left_to_its_loan
-from app.routes._next_due import DEFINITION_ACCOUNTS, definition_left
+from app.routes._next_due import definition_left
 from app.routes._recurrence_form_refusals import (
     a_move_gives_its_dates_to_a_loan,
     bounds_are_the_loans,
@@ -50,6 +50,7 @@ from app.services.coming_dates import (
     ComingDates,
     coming_dates,
 )
+from app.services.definition_accounts import NEWEST_ACCOUNT_ATTRIBUTES
 from app.services.line_places import DefinitionLine
 from app.services.recurrence import RecurrenceResolutionError
 from app.utils.dates import display_today
@@ -89,7 +90,7 @@ def coming_dates_fragment(
             type(template).__name__, template.id, refused.messages,
         )
         return muted(NOTHING_TO_PREVIEW)
-    for account in DEFINITION_ACCOUNTS:
+    for account in NEWEST_ACCOUNT_ATTRIBUTES:
         owned_account_id(data.get(account))
     ctx = BalanceContext.build(current_user.id)
     try:
@@ -101,7 +102,7 @@ def coming_dates_fragment(
     if line is None or submission.named_cadence is None:
         return muted(NOTHING_TO_PREVIEW)
     moved_onto_a_loan = a_move_gives_its_dates_to_a_loan(
-        template, definition.to_account_id,
+        template, definition.newest_to_account_id,
     )
     try:
         listed = coming_dates(

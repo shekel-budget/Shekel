@@ -369,7 +369,7 @@ def _plant_derive_mode():
     loan_ids = [row.account_id for row in db.session.query(LoanParams).all()]
     for template in (
         db.session.query(TransferTemplate)
-        .filter(TransferTemplate.to_account_id.in_(loan_ids))
+        .filter(TransferTemplate.newest_to_account_id.in_(loan_ids))
         .all()
     ):
         settings = (

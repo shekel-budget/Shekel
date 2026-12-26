@@ -163,7 +163,7 @@ class TestTheEnvelopeUntickedAndMoved:
             assert _REFUSED.encode() not in resp.data
             saved = _reload(TransactionTemplate, template.id)
             assert is_an_envelope(saved) is False
-            assert saved.account_id == early.id
+            assert saved.newest_account_id == early.id
             rows = _live_rows(saved)
             assert {row.account_id for row in rows} == {early.id}
             assert sorted(row.due_date for row in rows) == [
@@ -239,7 +239,7 @@ class TestTheEnvelopeUntickedAndMoved:
             ).replace(b'"', b"&#34;") in resp.data
             saved = _reload(TransactionTemplate, template.id)
             assert is_an_envelope(saved) is True
-            assert saved.account_id == account.id
+            assert saved.newest_account_id == account.id
 
 
 @pytest.fixture(name="on_mar_2")
@@ -415,15 +415,15 @@ class TestARowTheRewriteLeavesInItsPaycheck:
                 f"ending 2026-03-12, and New books's books open 2026-03-12.  "
                 f"{_INSIDE_IT}"
             ).replace(b'"', b"&#34;") in resp.data
-            assert _reload(TransactionTemplate, template.id).account_id == old.id
+            assert _reload(TransactionTemplate, template.id).newest_account_id == old.id
 
 
 def _sweep(seed_user, source, destination):
     """An every-paycheck $200 transfer from *source* to *destination*, its rows generated."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=source.id,
-        to_account_id=destination.id,
+        newest_from_account_id=source.id,
+        newest_to_account_id=destination.id,
         category_id=seed_user["categories"]["Rent"].id,
         name="Sweep",
     )
@@ -509,4 +509,4 @@ class TestTheTransferDoor:
                 f'{_REFUSED}: "Sweep" is still projected and due 2026-01-02, '
                 f"and Old source's books open 2026-02-27.  {_INSIDE_IT}"
             ).replace(b'"', b"&#34;") in resp.data
-            assert _reload(TransferTemplate, template.id).from_account_id != new_source.id
+            assert _reload(TransferTemplate, template.id).newest_from_account_id != new_source.id

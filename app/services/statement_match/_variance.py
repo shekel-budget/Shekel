@@ -738,7 +738,7 @@ def mint(
         "A matched group's difference was recorded as an uncategorized row.",
         user_id=scope.owner_id,
         account_id=scope.account_id,
-        transaction_id=minted.created.row_id,
+        transaction_id=minted.created.transaction_id,
         pay_period_id=period.period_id,
         amount=str(difference),
         posts_on=days.posts_on.isoformat(),

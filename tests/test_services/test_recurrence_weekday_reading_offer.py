@@ -435,6 +435,6 @@ class TestTheStoredReading:
         assert stored_month_reading(nominal_day, weekday_reading) == expected
 
     def test_both_columns_set_is_refused(self):
-        """``ck_recurrence_rules_one_month_reading`` refuses the row; so does the read."""
+        """``ck_recurrence_stretches_one_month_reading`` refuses the row; so does the read."""
         with pytest.raises(ValueError, match="one date is read one way"):
             stored_month_reading(31, "from_end")

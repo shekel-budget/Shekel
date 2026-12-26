@@ -190,8 +190,8 @@ def build_recurring_transfer_template(
     """
     template = TransferTemplate(
         user_id=current_user.id,
-        from_account_id=source_account.id,
-        to_account_id=dest_account.id,
+        newest_from_account_id=source_account.id,
+        newest_to_account_id=dest_account.id,
         name=name,
     )
     db.session.add(template)

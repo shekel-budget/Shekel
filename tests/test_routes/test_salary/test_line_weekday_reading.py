@@ -56,7 +56,7 @@ def _line(profile, name):
 def _rule_columns(line):
     """Return the stored ``(starts_on, nominal_day, weekday_reading)`` of *line*'s rule."""
     rule = line.recurrence_rule
-    return rule.starts_on, rule.nominal_day, rule.weekday_reading
+    return rule.newest.starts_on, rule.newest.nominal_day, rule.newest.weekday_reading
 
 
 @pytest.mark.usefixtures("seed_periods")

@@ -95,7 +95,7 @@ def plan_statement_payment(account_id):
         xfer.id, account.id, ask.due_on,
     )
     flash(
-        f"Planned ${amount:,.2f} from {settings.template.from_account.name} "
+        f"Planned ${amount:,.2f} from {settings.template.newest_from_account.name} "
         f"to {account.name}, due {ask.due_in_words}.",
         "success",
     )

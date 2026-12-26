@@ -435,10 +435,13 @@ class TestOneMovedByHand:
         assert _where(moved) == before
 
     def test_it_is_not_offered_for_one(self, auth_client, moved):
-        """Jul 28 typed: June's and July's could take it, and May's has no dot."""
+        """Jul 28 typed: June's to August's could take it, and May's has no dot.
+
+        Taken for August's, June's and July's stay due on the 10th.
+        """
         listed = _agree(auth_client, moved, starts_on="2026-07-28", repeats_on="")
 
-        assert (listed.dots, listed.marked) == ([2, 3], [3])
+        assert (listed.dots, listed.marked) == ([2, 3, 4], [3])
 
     def test_it_takes_one_in_a_saved_paycheck(self, auth_client, moved):
         """May 20 typed for it is the later word (**ruling#5860**)."""

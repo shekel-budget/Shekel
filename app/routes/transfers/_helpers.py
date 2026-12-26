@@ -9,6 +9,7 @@ constructed once at import time so every handler reuses the same instance
 
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from flask import Response, flash, request
@@ -37,6 +38,7 @@ from app.routes._render_helpers import (
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.cash_ledger import is_card_payment_definition
+from app.services.definition_accounts import left_by
 from app.services.recurrence import (
     RecurrenceDescription,
     RecurrenceSubmission,
@@ -68,6 +70,14 @@ CARD_PAYMENT_CANNOT_CHANGE_DESTINATION = (
     "'{payment}' works out what to pay from its card's balance, so it pays "
     "that card only, and is archived and deleted only with it. To pay "
     "another account, set up a new transfer."
+)
+
+#: The refusal of a save that would leave a transfer's From and To one account for some of
+#: its days: another change of either was waiting, and this one meets it (step#5218).
+#: Formatted with the account's name and the days.
+ONE_ACCOUNT_FOR_SOME_DAYS = (
+    f"{SAME_ACCOUNT_TRANSFER_MESSAGE} This would make them both {{account}} for the "
+    "transfers due {days}."
 )
 
 #: Where a worked-out card payment's repeat is set (plan step credit_card:CC-6,
@@ -250,7 +260,7 @@ def _unit_the_edit_leaves(
     if submission.mentions_the_cadence:
         return named_unit(submission)
     rule = template.recurrence_rule
-    return None if rule is None else modelled_unit(rule.unit_id)
+    return None if rule is None else modelled_unit(rule.newest.unit_id)
 
 
 def _first_template_fk_refusal(template, data, submission: RecurrenceSubmission):
@@ -265,8 +275,9 @@ def _first_template_fk_refusal(template, data, submission: RecurrenceSubmission)
     ``fk_card_payment_settings_payment`` would refuse the flush), then the
     pair the write would LEAVE -- source and destination, each the submitted
     value where present and the stored one where absent -- may not be one
-    account, and last a repeat on a card's due dates the edit leaves must pay
-    a configured card (:func:`due_date_repeat_refusal`): the edit may have
+    account (nor may the pair it would leave for some of its days,
+    :func:`_one_account_for_some_days`), and last a repeat on a card's due dates the edit
+    leaves must pay a configured card (:func:`due_date_repeat_refusal`): the edit may have
     moved the destination, changed the repeat, or both.
 
     **The second rule grades the EFFECTIVE pair because the schema cannot**
@@ -292,27 +303,56 @@ def _first_template_fk_refusal(template, data, submission: RecurrenceSubmission)
         ``"Invalid <label>."`` for the first unowned reference,
         :data:`CARD_PAYMENT_CANNOT_CHANGE_DESTINATION` when a card payment's
         destination would move, :data:`SAME_ACCOUNT_TRANSFER_MESSAGE` when the
-        effective pair is one account, :data:`A_DUE_DATE_REPEAT_PAYS_A_CARD`
+        effective pair is one account, :data:`ONE_ACCOUNT_FOR_SOME_DAYS` when an earlier
+        one would be, :data:`A_DUE_DATE_REPEAT_PAYS_A_CARD`
         when the repeat the edit leaves cannot fall on this destination's due
         dates, else ``None``.
     """
     unowned = _first_unowned_template_fk(data)
     if unowned is not None:
         return f"Invalid {unowned}."
-    source = data.get("from_account_id", template.from_account_id)
-    destination = data.get("to_account_id", template.to_account_id)
+    source = data.get("from_account_id", template.newest_from_account_id)
+    destination = data.get("to_account_id", template.newest_to_account_id)
     if (
         is_card_payment_definition(template)
-        and destination != template.to_account_id
+        and destination != template.newest_to_account_id
     ):
         return CARD_PAYMENT_CANNOT_CHANGE_DESTINATION.format(
             payment=template.name,
         )
     if source == destination:
         return SAME_ACCOUNT_TRANSFER_MESSAGE
-    return due_date_repeat_refusal(
+    return _one_account_for_some_days(template, data) or due_date_repeat_refusal(
         _unit_the_edit_leaves(template, submission), destination,
     )
+
+
+def _one_account_for_some_days(template: TransferTemplate, data: dict[str, Any]) -> str | None:
+    """Return the refusal of a save that would leave some of the transfers one account.
+
+    An account can change from a day (step#5218), and a save changes the side its owner
+    changed in every stretch it reaches (a Decision on the card): $200.00 from Checking to
+    Savings, from Credit union since May 1, sent to Checking with no day typed would be from
+    Checking to Checking until Apr 30.
+
+    Args:
+        template: The definition, before any write.
+        data: The loaded payload, each account in it the owner's.
+
+    Returns:
+        :data:`ONE_ACCOUNT_FOR_SOME_DAYS`, saying which account and from when to when, or
+        ``None``.
+    """
+    starts = None
+    for until_day, held in left_by(template, data).ended:
+        if held.from_account_id == held.to_account_id:
+            since = "" if starts is None else f"from {starts.strftime('%b %-d, %Y')} "
+            return ONE_ACCOUNT_FOR_SOME_DAYS.format(
+                account=db.session.get(Account, held.to_account_id).name,
+                days=f"{since}until {until_day.strftime('%b %-d, %Y')}",
+            )
+        starts = until_day + timedelta(days=1)
+    return None
 
 
 def card_payment_repeat_refusal(
@@ -351,7 +391,7 @@ def card_payment_repeat_refusal(
     if not (submission.mentions_the_cadence or submission.states_a_bound):
         return None
     return CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD.format(
-        payment=template.name, card=template.to_account.name,
+        payment=template.name, card=template.newest_to_account.name,
     )
 
 
@@ -439,7 +479,7 @@ def card_payment_lock(
     """
     if not is_card_payment_definition(template):
         return None
-    card = template.to_account
+    card = template.newest_to_account
     return CardPaymentLock(
         card_id=card.id,
         card_name=card.name,

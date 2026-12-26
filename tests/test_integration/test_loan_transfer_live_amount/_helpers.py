@@ -126,8 +126,8 @@ def _build_derived_loan_transfer(
     # schedule reaches rather than a separate column.
     template = TransferTemplate(
         user_id=user.id,
-        from_account_id=checking.id,
-        to_account_id=loan.id,
+        newest_from_account_id=checking.id,
+        newest_to_account_id=loan.id,
         name="Live Mortgage Payment",
     )
     db.session.add(template)

@@ -677,6 +677,41 @@ def first_paycheck_at(calendar: PayCalendar, index: int) -> date:
     return paycheck.start_date
 
 
+def rhythm_held_at(calendar: PayCalendar, payday: date) -> PayCalendar:
+    """Return *calendar* as it would run on if *payday*'s rhythm never changed again.
+
+    The record through *payday* and the eras through the one that pays it
+    (:func:`~._eras.matched_planned`, the match :func:`cadence_on` reads its
+    count by), so every later paycheck is projected at that rhythm: a change
+    recorded to start later is not in it, nor is a payday recorded after
+    *payday* that the rhythm would not have made.  What is paid on or before
+    *payday* is unchanged.
+
+    One reader: the pay basis held at a paycheck's terms
+    (:meth:`~app.services.payroll_basis.PayrollBasis.hold_terms_on`,
+    step#3129), which prices a year of paychecks "at how you are paid now".
+    Made-up: every two weeks, with weekly paychecks recorded to start in
+    September.  Asked in July, a year of this calendar holds 26 paychecks;
+    the owner's own calendar gives a year from January 52.
+
+    Args:
+        calendar: The owner's schedule.
+        payday: One of its paydays, saved or projected past the record.  Never
+            one stepped back below it: the record through such a day is
+            empty, and a calendar with no payday projects nothing.
+
+    Returns:
+        The held calendar, the same owner's.
+    """
+    index, _step = matched_planned(calendar.eras, payday)
+    return PayCalendar.from_paydays(
+        (recorded for recorded in calendar.paydays if recorded[1] <= payday),
+        calendar.eras[:index + 1],
+        calendar.user_id,
+        calendar.history_opens_on,
+    )
+
+
 __all__ = [
     "cadence_on",
     "first_paycheck_at",
@@ -686,4 +721,5 @@ __all__ = [
     "paydays_in_month_through",
     "paydays_in_year_before",
     "projection_paydays_in_month_through",
+    "rhythm_held_at",
 ]

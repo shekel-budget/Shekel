@@ -82,6 +82,10 @@
         {#- Whether any row offers "Move to": a row asked about its accounts
             whose new books would not count it twice.  Display logic only. -#}
         {%- set offer = namespace(moves=false, accounts=false, carried=false) %}
+        {#- Where those asked about go.  Two of one transfer's can differ where another
+            change was waiting (step#5218), and then each button says its own. -#}
+        {%- set targets = choices | selectattr("account") | map(attribute="account.moves_to") | unique | list %}
+        {%- set goes_to = targets[0] if targets|length == 1 else "the accounts named beside it" %}
         {%- set following = choices | selectattr("asks_follow") | list %}
         {%- set off_schedule = choices | selectattr("is_off_schedule") | list %}
         {%- set on_schedule = following | rejectattr("is_off_schedule") | list %}
@@ -97,18 +101,21 @@
           <span class="font-mono">{{ money(new_amount) }}</span>
           {%- if moving and takes_effect.amount_from != takes_effect.on %} from {{ takes_effect.amount_from.strftime('%b %d, %Y') }}{% endif %}
         {%- endmacro %}
-        {%- set effective_day = (takes_effect.on if new_amount is none or moved_to is not none else takes_effect.amount_from) %}
+        {#- An account moved with no day typed moves every unpaid one, so no day is named
+            for it (ruling#5375). -#}
+        {%- set effective_day = takes_effect.amount_from if moved_to is none else takes_effect.account_from %}
+        {%- macro effective() -%}
+          {%- if effective_day is not none %}, effective {{ effective_day.strftime('%b %d, %Y') }}{% endif %}
+        {%- endmacro %}
         {% if off_schedule %}
         <p>
           {% if new_amount is not none %}
           You changed <strong>{{ template_name }}</strong> to
           {{ amount_said(moved_to is not none) }}{% if moved_to is not none %} and moved it to
-          <strong>{{ moved_to }}</strong>{% endif %},
-          effective {{ effective_day.strftime('%b %d, %Y') }}.
+          <strong>{{ moved_to }}</strong>{% endif %}{{ effective() }}.
           {% elif moved_to is not none %}
           You moved <strong>{{ template_name }}</strong> to
-          <strong>{{ moved_to }}</strong>,
-          effective {{ effective_day.strftime('%b %d, %Y') }}.
+          <strong>{{ moved_to }}</strong>{{ effective() }}.
           {% endif %}
           The schedule you are saving for <strong>{{ template_name }}</strong> has
           nothing due on the {{ 'day' if off_schedule|length == 1 else 'days' }}
@@ -136,7 +143,7 @@
           {% endif %}
           {% if offer.moves %}
           <li>
-            Where the page offers it, also move it to {{ moved_to }} or keep it where
+            Where the page offers it, also move it to {{ goes_to }} or keep it where
             it is: that choice does not undo the change you made by hand.
           </li>
           {% endif %}
@@ -144,8 +151,7 @@
         {% elif moved_to is none %}
         <p>
           You changed <strong>{{ template_name }}</strong> to
-          {{ amount_said(false) }},
-          effective {{ effective_day.strftime('%b %d, %Y') }}.
+          {{ amount_said(false) }}{{ effective() }}.
           The instances below were edited to a different amount on the grid.
           Choose which to keep and which to hand back to this recurring
           definition, which prices each one on its own due date.
@@ -160,8 +166,7 @@
           You moved <strong>{{ template_name }}</strong> to
           <strong>{{ moved_to }}</strong>
           {%- endif %}
-          {%- if repeats %},
-          effective {{ effective_day.strftime('%b %d, %Y') }}{% endif %}.
+          {%- if repeats %}{{ effective() }}{% endif %}.
           You changed the instances below by hand on the grid, so nothing has
           been saved yet.
           {% if following %}
@@ -171,10 +176,10 @@
           {% if offer.carried %}Money carried over keeps its amount.{% endif %}
           {% endif %}
           {% if offer.moves and not following %}
-          Move each one to {{ moved_to }} or keep it where it is; either way it
+          Move each one to {{ goes_to }} or keep it where it is; either way it
           keeps the change you made by hand.
           {% elif offer.moves %}
-          Where the page offers it, also move it to {{ moved_to }} or keep it
+          Where the page offers it, also move it to {{ goes_to }} or keep it
           where it is: that choice does not undo the change you made by hand.
           {% elif offer.accounts %}
           Each stays where it is, for the reason shown beside it.
@@ -198,7 +203,7 @@
                     data-conflict-bulk="{{ decision_keep }}">Keep all</button>
             <button type="button" class="btn btn-sm btn-outline-primary"
                     data-conflict-bulk="{{ decision_use }}">
-              {% block follow_all_label scoped %}{% if on_schedule %}Follow the template for all{% elif off_schedule %}Remove all{% else %}Move all to {{ moved_to }}{% endif %}{% endblock follow_all_label %}
+              {% block follow_all_label scoped %}{% if on_schedule %}Follow the template for all{% elif off_schedule %}Remove all{% elif targets|length == 1 %}Move all to {{ goes_to }}{% else %}Move all{% endif %}{% endblock follow_all_label %}
             </button>
           </div>
           {% endif %}
@@ -280,7 +285,7 @@
                        name="{{ account_prefix }}{{ choice.row_id }}"
                        id="move-{{ choice.row_id }}" value="{{ decision_use }}">
                 <label class="btn btn-outline-primary" for="move-{{ choice.row_id }}">
-                  Move to {{ moved_to }}
+                  Move to {{ choice.account.moves_to }}
                 </label>
               </span>
               {% endif %}
@@ -303,9 +308,12 @@
             due date. Nothing here changes them.
             {% endif %}
             {% if repeats and moved_to is not none %}
-            They move to {{ moved_to }} with it.
-            {% if new_amount is not none %}
-            A deleted instance you bring back returns on {{ moved_to }}.
+            {% if takes_effect.account_from is none %}
+            They move to {{ moved_to }} with it. Any overdue one does too{% if new_amount is not none %}, and
+            a deleted one you bring back returns there{% endif %}.
+            {% else %}
+            Those due from {{ takes_effect.account_from.strftime('%b %d, %Y') }} on move to
+            {{ moved_to }} with it{% if new_amount is not none %}, a deleted one you bring back among them{% endif %}.
             {% endif %}
             {% endif %}
             Settled history is never touched.

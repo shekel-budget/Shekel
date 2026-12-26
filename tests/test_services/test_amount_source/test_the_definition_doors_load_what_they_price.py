@@ -84,8 +84,8 @@ def _transfer_definition(seed_user, to_account, number):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=to_account.id,
         name=f"Contribution {number}",
     )
     _db.session.add(template)
@@ -132,6 +132,7 @@ def _transaction_asks(templates):
     return {
         TransactionDefinitionRow(
             template=template, due_date=_PRICED_ON, period=_UNREAD_PERIOD,
+            series_number=template_amount_service.FIRST_SERIES,
         ): "a transaction ask"
         for template in templates
     }
@@ -318,6 +319,7 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         asks = {
             TransactionDefinitionRow(
                 template=paycheck, due_date=saved.start_date, period=saved,
+                series_number=template_amount_service.FIRST_SERIES,
             ): "the paycheck",
         }
 
@@ -446,9 +448,11 @@ def _every_arm(seed_user, seed_periods):
     transactions = {
         TransactionDefinitionRow(
             template=transaction, due_date=_PRICED_ON, period=_UNREAD_PERIOD,
+            series_number=template_amount_service.FIRST_SERIES,
         ): "the transaction",
         TransactionDefinitionRow(
             template=paycheck, due_date=saved.start_date, period=saved,
+            series_number=template_amount_service.FIRST_SERIES,
         ): "the paycheck",
     }
     return _Arms(

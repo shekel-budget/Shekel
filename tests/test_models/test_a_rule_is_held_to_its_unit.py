@@ -7,17 +7,17 @@ Migration ``9b3e6d1f4a27`` carries the unit's ``has_day_of_month`` onto
 ``budget.recurrence_rules`` and holds the row to it::
 
     unit_has_day_of_month   boolean NOT NULL
-    fk_recurrence_rules_unit_day_of_month
+    fk_recurrence_stretches_unit_day_of_month
                             (unit_id, unit_has_day_of_month) onto the unit's superkey
-    ck_recurrence_rules_max_per_month_unit
+    ck_recurrence_stretches_max_per_month_unit
                             max_per_month IS NULL OR NOT unit_has_day_of_month
-    ck_recurrence_rules_nominal_day_unit
+    ck_recurrence_stretches_nominal_day_unit
                             nominal_day IS NULL OR unit_has_day_of_month
 
 Migration ``897a6663d221`` adds the third rule of the same shape beside the column
 it restrains, a revision above the flag::
 
-    ck_recurrence_rules_weekday_reading_unit
+    ck_recurrence_stretches_weekday_reading_unit
                             weekday_reading IS NULL OR unit_has_day_of_month
 
 **Rows here are built column by column**, as in
@@ -47,7 +47,6 @@ from app.enums import (
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
 )
-from app.models.recurrence_rule import RecurrenceRule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     RecurrenceResolutionError,
@@ -58,6 +57,7 @@ from app.services.recurrence import (
     reauthor_rule,
 )
 from tests._test_helpers import (
+    bare_rule,
     bare_expense_template,
     load_migration_module,
     run_migration_callable,
@@ -68,10 +68,10 @@ _MIGRATION = load_migration_module(
     "9b3e6d1f4a27_a_rule_carries_its_units_day_of_month_flag.py",
 )
 
-_KEY = "fk_recurrence_rules_unit_day_of_month"
-_CEILING_CHECK = "ck_recurrence_rules_max_per_month_unit"
-_NOMINAL_DAY_CHECK = "ck_recurrence_rules_nominal_day_unit"
-_WEEKDAY_READING_CHECK = "ck_recurrence_rules_weekday_reading_unit"
+_KEY = "fk_recurrence_stretches_unit_day_of_month"
+_CEILING_CHECK = "ck_recurrence_stretches_max_per_month_unit"
+_NOMINAL_DAY_CHECK = "ck_recurrence_stretches_nominal_day_unit"
+_WEEKDAY_READING_CHECK = "ck_recurrence_stretches_weekday_reading_unit"
 
 #: What each unit's flag must be, written out by hand.
 _FLAG = {
@@ -83,11 +83,11 @@ _FLAG = {
 _CALENDAR_UNITS = (RecurrenceUnitEnum.MONTH, RecurrenceUnitEnum.YEAR)
 _REPEATING_UNITS = (RecurrenceUnitEnum.PERIOD, RecurrenceUnitEnum.WEEK)
 
-#: A date that genuinely lost its day, so ``ck_recurrence_rules_nominal_day``
+#: A date that genuinely lost its day, so ``ck_recurrence_stretches_nominal_day``
 #: passes and whatever refuses the pair is the unit half under test.
 _CLAMPED = {"starts_on": date(2026, 4, 30), "nominal_day": 31}
 
-#: Each reading on a date it fits, so ``ck_recurrence_rules_weekday_reading``
+#: Each reading on a date it fits, so ``ck_recurrence_stretches_weekday_reading``
 #: passes and whatever refuses the row is the unit half under test.  Thu Jan 15
 #: 2026 is the third Thursday (1, 8, 15); Thu Jan 29 2026 is the last, its next
 #: Thursday being Feb 5.
@@ -123,7 +123,7 @@ def _rule(seed_user, db, unit, **overrides):
         "starts_on": date(2026, 1, 15),
     }
     columns.update(overrides)
-    rule = RecurrenceRule(**columns)
+    rule = bare_rule(**columns)
     db.session.add(rule)
     return rule
 
@@ -143,7 +143,7 @@ def _assert_refused_by(db, constraint, label):
 
 
 class TestTheCeilingIsHeldToTheUnit:
-    """``ck_recurrence_rules_max_per_month_unit``: no ceiling on a calendar unit."""
+    """``ck_recurrence_stretches_max_per_month_unit``: no ceiling on a calendar unit."""
 
     @pytest.mark.parametrize("unit", _CALENDAR_UNITS)
     def test_a_calendar_unit_refuses_a_ceiling(self, app, db, seed_user, unit):
@@ -175,7 +175,7 @@ class TestTheCeilingIsHeldToTheUnit:
 
 
 class TestTheNominalDayIsHeldToTheUnit:
-    """``ck_recurrence_rules_nominal_day_unit``: only a calendar unit has a day to clamp."""
+    """``ck_recurrence_stretches_nominal_day_unit``: only a calendar unit has a day to clamp."""
 
     @pytest.mark.parametrize("unit", _REPEATING_UNITS)
     def test_a_repeating_unit_refuses_one(self, app, db, seed_user, unit):
@@ -201,7 +201,7 @@ class TestTheNominalDayIsHeldToTheUnit:
 
 
 class TestTheWeekdayReadingIsHeldToTheUnit:
-    """``ck_recurrence_rules_weekday_reading_unit``: a weekday of a month needs a month."""
+    """``ck_recurrence_stretches_weekday_reading_unit``: a weekday of a month needs a month."""
 
     @pytest.mark.parametrize("reading", list(_READ_BY_WEEKDAY))
     @pytest.mark.parametrize("unit", _REPEATING_UNITS)
@@ -235,7 +235,7 @@ class TestTheWeekdayReadingIsHeldToTheUnit:
 
 
 class TestTheFlagIsHeldToTheUnit:
-    """``fk_recurrence_rules_unit_day_of_month``, from both of its sides."""
+    """``fk_recurrence_stretches_unit_day_of_month``, from both of its sides."""
 
     @pytest.mark.parametrize("unit", list(_FLAG))
     def test_a_flag_that_disagrees_with_its_unit_is_refused(
@@ -266,7 +266,7 @@ class TestTheFlagIsHeldToTheUnit:
         with app.app_context():
             rule = _rule(seed_user, db, RecurrenceUnitEnum.MONTH)
             db.session.flush()
-            rule.unit_id = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
+            rule.newest.unit_id = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
             _assert_refused_by(db, _KEY, "unit moved alone")
 
     def test_moving_the_unit_and_its_flag_together_is_admitted(
@@ -276,10 +276,10 @@ class TestTheFlagIsHeldToTheUnit:
         with app.app_context():
             rule = _rule(seed_user, db, RecurrenceUnitEnum.MONTH)
             db.session.flush()
-            rule.unit_id = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
-            rule.unit_has_day_of_month = False
+            rule.newest.unit_id = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
+            rule.newest.unit_has_day_of_month = False
             db.session.flush()
-            assert rule.unit_has_day_of_month is False
+            assert rule.newest.unit_has_day_of_month is False
 
     def test_a_span_that_flips_a_units_flag_is_refused_under_its_rules(
         self, app, db, seed_user,
@@ -364,8 +364,8 @@ class TestTheOneWriterWritesTheFlag:
         """Commit, then re-read the row: a staged value proves nothing."""
         db.session.commit()
         return db.session.execute(sqlalchemy.text(
-            "SELECT unit_has_day_of_month FROM budget.recurrence_rules "
-            "WHERE id = :id"
+            "SELECT unit_has_day_of_month FROM budget.recurrence_stretches "
+            "WHERE rule_id = :id"
         ), {"id": rule_id}).scalar_one()
 
     @pytest.mark.parametrize("unit", list(_FLAG))
@@ -406,7 +406,7 @@ class TestTheOneWriterWritesTheFlag:
             rule = build_transient_rule(
                 self._spec(seed_user, unit), calendar_for(seed_user["user"].id),
             )
-            assert rule.unit_has_day_of_month is _FLAG[unit]
+            assert rule.newest.unit_has_day_of_month is _FLAG[unit]
 
 
 def _rule_table_state(db):
@@ -481,8 +481,9 @@ class TestTheMigration:
             columns, constraints = _rule_table_state(db)
             assert "unit_has_day_of_month" not in columns
             assert set(before_constraints) - set(constraints) == {
-                _KEY, _CEILING_CHECK, _NOMINAL_DAY_CHECK,
-            }
+                name.replace("recurrence_stretches", "recurrence_rules")
+                for name in (_KEY, _CEILING_CHECK, _NOMINAL_DAY_CHECK)
+            }, "the names the rule's own columns had, before step#5218 moved them"
 
             run_migration_callable(_MIGRATION.upgrade, db.session)
 

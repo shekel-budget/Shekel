@@ -67,7 +67,7 @@ def _txn(user, account, category, cadence, amount, *, type_enum, name,
     """Create a transaction template, and its cadence when it has one."""
     tmpl = TransactionTemplate(
         user_id=user.id,
-        account_id=account.id,
+        newest_account_id=account.id,
         category_id=category.id,
         transaction_type_id=ref_cache.txn_type_id(type_enum),
         leftover_answer_id=leftover_answer_for(),
@@ -103,8 +103,8 @@ def _transfer(user, from_account, to_account, cadence, amount, *, name,
     """Create a transfer template and its cadence."""
     tmpl = TransferTemplate(
         user_id=user.id,
-        from_account_id=from_account.id,
-        to_account_id=to_account.id,
+        newest_from_account_id=from_account.id,
+        newest_to_account_id=to_account.id,
         name=name,
     )
     db.session.add(tmpl)

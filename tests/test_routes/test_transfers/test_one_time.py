@@ -499,7 +499,7 @@ class TestOneTimeTransfer:
             assert resp.status_code == 200
             db.session.expire_all()
             tmpl = db.session.get(TransferTemplate, tmpl.id)
-            assert tmpl.to_account_id == other.id
+            assert tmpl.newest_to_account_id == other.id
             xfer = db.session.query(Transfer).filter_by(
                 transfer_template_id=tmpl.id).one()
             assert xfer.to_account_id == other.id
@@ -560,7 +560,7 @@ class TestOneTimeTransfer:
             db.session.expire_all()
             assert db.session.get(
                 TransferTemplate, tmpl_id,
-            ).to_account_id == other_id, "the definition itself still moves"
+            ).newest_to_account_id == other_id, "the definition itself still moves"
             held = db.session.get(Transfer, xfer_id)
             assert held.to_account_id == savings_id, (
                 "the row carrying the owner's note was moved anyway"
@@ -615,7 +615,7 @@ class TestOneTimeTransfer:
             db.session.expire_all()
             assert db.session.get(
                 TransferTemplate, tmpl.id,
-            ).to_account_id == other.id
+            ).newest_to_account_id == other.id
             # The propagation had nothing to write and said nothing about it:
             # no retained notice, and no Transfer came back.
             assert LEFT_IN_PLACE.encode() not in resp.data

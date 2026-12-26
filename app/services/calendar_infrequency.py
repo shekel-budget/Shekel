@@ -21,7 +21,7 @@ from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction_template import TransactionTemplate
 from app.services.balance_at import EstimatedFlow
 from app.services.pay_calendar import PayCadence, PayCalendarError, cadence_for
-from app.services.recurrence import cadence_of
+from app.services.recurrence import cadence_at
 from app.services.transfer_legs import PlanItem
 from app.utils.money import MONTHS_PER_YEAR
 
@@ -148,7 +148,8 @@ def is_infrequent(
     if not txn.recurs:
         return False
     return _rule_is_infrequent(
-        txn.template.recurrence_rule, pay_cadence, f"transaction {txn.id}",
+        txn.template.recurrence_rule, txn.place_in_line, pay_cadence,
+        f"transaction {txn.id}",
     )
 
 
@@ -176,7 +177,7 @@ def estimate_is_infrequent(
     if not _estimate_recurs(flow):
         return False
     return _rule_is_infrequent(
-        flow.template.recurrence_rule, pay_cadence,
+        flow.template.recurrence_rule, flow.priced.unwritten.place_in_line, pay_cadence,
         f"template {flow.template.id}'s estimated occurrence",
     )
 
@@ -198,15 +199,19 @@ def _estimate_recurs(flow: EstimatedFlow) -> bool:
 
 
 def _rule_is_infrequent(
-    rule: RecurrenceRule, pay_cadence: PayCadence | None, subject: str,
+    rule: RecurrenceRule, place_in_line: int | None, pay_cadence: PayCadence | None,
+    subject: str,
 ) -> bool:
-    """Return whether *rule* fires fewer than :data:`_INFREQUENT_BELOW_PER_YEAR` times a year.
+    """Return whether *rule* fired fewer than :data:`_INFREQUENT_BELOW_PER_YEAR` times a year.
 
     The one statement of the badge, for a row's definition and an estimated
-    occurrence's alike.
+    occurrence's alike, and by the terms that one was planned under (step#5218): the last
+    yearly bill of an item made monthly is still a yearly one.
 
     Args:
         rule: The definition's recurrence rule.
+        place_in_line: The row's or occurrence's place, or ``None`` for a row no line has
+            taken in.
         pay_cadence: How often the owner is paid, or ``None``.
         subject: What carries the rule, for the refusal's message.
 
@@ -226,7 +231,7 @@ def _rule_is_infrequent(
             f"here means the build was told it had nothing to badge and then "
             f"found something."
         )
-    cadence = cadence_of(rule)
+    cadence = cadence_at(rule, place_in_line)
     return cadence.occurrences_per_year(pay_cadence) < (
         _INFREQUENT_BELOW_PER_YEAR
     )

@@ -117,7 +117,7 @@ def _make_salary_template(seed_user, profile, *, name="Paycheck", account=None):
     category = next(iter(seed_user["categories"].values()))
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=(seed_user["account"] if account is None else account).id,
+        newest_account_id=(seed_user["account"] if account is None else account).id,
         category_id=category.id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),

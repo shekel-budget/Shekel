@@ -165,7 +165,7 @@ def _payments_to_come(
         :meth:`~._card_estimate.CardEstimate.payments_to_come` after them, in no set
         order.
     """
-    fold = assembled_fold(template.to_account, ctx)
+    fold = assembled_fold(template.newest_to_account, ctx)
     saved = fold.card_payments.payment_rows(template.id, ctx.as_of)
     if any(
         row.held_from > past and row.dated_on <= ctx.calendar().horizon()

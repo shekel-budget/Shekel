@@ -162,7 +162,7 @@ class TestDataConsistency:
 
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=account.id,
+            newest_account_id=account.id,
             category_id=category.id,
             transaction_type_id=txn_type.id,
             leftover_answer_id=leftover_answer_for(),

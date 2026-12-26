@@ -163,7 +163,7 @@ class TestOnePerDefinitionAndOnePerCard:
                 IntegrityError,
                 match="uq_card_payment_settings_(transfer_template_id|card_account_id)",
             ):
-                _raw_insert(template.id, template.to_account_id, seed_user["user"].id)
+                _raw_insert(template.id, template.newest_to_account_id, seed_user["user"].id)
             db.session.rollback()
 
     def test_a_card_holds_one_worked_out_payment(self, app, seed_user):
@@ -193,7 +193,7 @@ class TestOnePerDefinitionAndOnePerCard:
             db.session.commit()
             with pytest.raises(IntegrityError, match="fk_card_payment_settings_owner"):
                 _raw_insert(
-                    template.id, template.to_account_id,
+                    template.id, template.newest_to_account_id,
                     seed_second_user["user"].id,
                 )
             db.session.rollback()

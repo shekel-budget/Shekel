@@ -343,7 +343,7 @@ class TestABillsAccount:
         self, auth_client, item, paydays, holiday, answer,
     ):
         """$250.00 out of Holiday: April's is asked where it is paid from, and no amount."""
-        checking = item.account_id
+        checking = item.newest_account_id
         april = _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
         typed = {"amount": "250.00", "account_id": str(holiday.id)}
 

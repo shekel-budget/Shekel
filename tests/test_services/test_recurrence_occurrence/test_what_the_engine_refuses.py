@@ -5,6 +5,7 @@ nominal day that disagrees with its date, refused at construction; and an empty 
 excusing neither a broken value nor a broken placement.
 """
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -14,7 +15,6 @@ from app.exceptions import ShekelError
 from app.services.recurrence import (
     RecurrenceGenerationError,
     RecurrenceResolutionError,
-    ResolvedRecurrence,
     has_day_of_month_coordinate,
     occurrence_placements,
     occurrences,
@@ -73,8 +73,8 @@ class TestRefusals:
         value = resolved_value(
             unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 4, 15),
         )
-        not_a_unit = ResolvedRecurrence(
-            **{**vars(value), "unit": object()},
+        not_a_unit = replace(
+            value, stretches=(replace(value.newest, unit=object()),),
         )
 
         with pytest.raises(RecurrenceGenerationError, match="no occurrence walk"):

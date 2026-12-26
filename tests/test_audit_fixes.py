@@ -293,8 +293,8 @@ class TestTransferAccountOwnership:
 
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings_acct.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings_acct.id,
             name="My Transfer",
         )
         db.session.add(template)
@@ -303,8 +303,8 @@ class TestTransferAccountOwnership:
         db.session.commit()
 
         # Snapshot before attack.
-        original_from = template.from_account_id
-        original_to = template.to_account_id
+        original_from = template.newest_from_account_id
+        original_to = template.newest_to_account_id
 
         # Try to update from_account_id to second user's account.
         resp = auth_client.post(
@@ -322,8 +322,8 @@ class TestTransferAccountOwnership:
 
         # Verify template is unchanged in DB.
         db.session.refresh(template)
-        assert template.from_account_id == original_from
-        assert template.to_account_id == original_to
+        assert template.newest_from_account_id == original_from
+        assert template.newest_to_account_id == original_to
 
     def test_update_transfer_template_with_foreign_to_account(
         self, app, db, auth_client, seed_user, seed_periods, second_user,
@@ -336,8 +336,8 @@ class TestTransferAccountOwnership:
 
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings_acct.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings_acct.id,
             name="My Transfer 2",
         )
         db.session.add(template)
@@ -346,8 +346,8 @@ class TestTransferAccountOwnership:
         db.session.commit()
 
         # Snapshot before attack.
-        original_from = template.from_account_id
-        original_to = template.to_account_id
+        original_from = template.newest_from_account_id
+        original_to = template.newest_to_account_id
 
         # Try to update to_account_id to second user's account.
         resp = auth_client.post(
@@ -365,8 +365,8 @@ class TestTransferAccountOwnership:
 
         # Verify template is unchanged in DB.
         db.session.refresh(template)
-        assert template.from_account_id == original_from
-        assert template.to_account_id == original_to
+        assert template.newest_from_account_id == original_from
+        assert template.newest_to_account_id == original_to
 
 
 # ── Section 3: IDOR -- Savings Goal Account Ownership ────────────────
@@ -646,8 +646,8 @@ class TestUniqueConstraints:
 
         t1 = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings_acct.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings_acct.id,
             name="Monthly Savings",
         )
         db.session.add(t1)
@@ -655,8 +655,8 @@ class TestUniqueConstraints:
 
         t2 = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings_acct.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings_acct.id,
             name="Monthly Savings",
         )
         db.session.add(t2)

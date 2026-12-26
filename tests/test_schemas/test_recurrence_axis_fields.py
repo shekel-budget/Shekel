@@ -620,7 +620,7 @@ class TestTheTripleMustBeStorable:
 
 
 class TestTheNominalDayMustFitTheFirstOccurrence:
-    """The two-field half of ``ck_recurrence_rules_nominal_day`` (R7c-b).
+    """The two-field half of ``ck_recurrence_stretches_nominal_day`` (R7c-b).
 
     The field's own ``Range(29, 31)`` mirrors ONE of the CHECK's three
     conjuncts.  The other two are a rule over ``(starts_on, nominal_day)``

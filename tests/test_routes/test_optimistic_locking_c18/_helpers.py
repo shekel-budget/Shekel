@@ -86,7 +86,7 @@ def _make_template(user_id, account_id, category_id):
     )
     template = TransactionTemplate(
         user_id=user_id,
-        account_id=account_id,
+        newest_account_id=account_id,
         category_id=category_id,
         transaction_type_id=expense_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -268,8 +268,8 @@ def _make_transfer_template(user_id, from_acct_id, to_acct_id, category_id):
     """Insert a TransferTemplate priced at $500.00, stated as :func:`_make_template` states its."""
     tmpl = TransferTemplate(
         user_id=user_id,
-        from_account_id=from_acct_id,
-        to_account_id=to_acct_id,
+        newest_from_account_id=from_acct_id,
+        newest_to_account_id=to_acct_id,
         category_id=category_id,
         name="Monthly Savings",
         is_active=True,

@@ -9,13 +9,15 @@ a package whose private modules are fenced by ``shekel-private-module-import``
 What a rule AUTHORS, and nothing else
 --------------------------------------
 
-``budget.recurrence_rules`` states its recurrence in SIX columns: ``interval_n``,
-``unit_id``, ``placement_id``, ``shift_id``, ``starts_on`` and the 0-or-1
-``nominal_day``.  A caller states the same thing (:class:`RecurrenceSpec`) and
-every reader takes it from there.  That is the END of plan step R7c's expand /
-migrate / contract: **R7c-a** added the columns and had the write door keep them
-in step while nothing read them, **R7c-b** moved every reader across and gave the
-form one date to collect, **R7c-c** dropped the closed set.
+``budget.recurrence_rules`` holds one repeating definition's line of occurrences and when
+it ends.  Each ``budget.recurrence_stretches`` row holds one set of the terms the line has
+had, from the first occurrence it governs (step#5218): ``interval_n``,
+``unit_id``, ``placement_id``, ``shift_id``, ``starts_on``, the 0-or-1
+``nominal_day`` and ``weekday_reading``, and ``max_per_month``.  A caller states the same
+thing (:class:`RecurrenceSpec`) and every reader takes it from there.  One representation
+is the END of plan step R7c's expand / migrate / contract: **R7c-a** added the columns and
+had the write door keep them in step while nothing read them, **R7c-b** moved every reader
+across and gave the form one date to collect, **R7c-c** dropped the closed set.
 
 **There is no encoding left.**  ``pattern_id``, ``day_of_month``,
 ``month_of_year``, ``start_date``, ``start_period_id`` and ``offset_periods``
@@ -56,12 +58,13 @@ What this package offers
   meaning.  No Flask, no ORM, no clock, no database read.
   Its ``starts_on`` is the rule's FIRST OCCURRENCE, with ONE meaning for every
   unit (ruling **R-R16**, plan ledger row **D28**), and it is what
-  ``budget.recurrence_rules.starts_on`` holds.  ``anchor_date`` and the
+  ``budget.recurrence_stretches.starts_on`` holds.  ``anchor_date`` and the
   standalone ``first_occurrence`` went at plan step R7c-b: that field was the
   first occurrence for a calendar cadence and the opening BOUND for a
   pay-period one (row **D6**), so one name meant two things and a second
   function existed to reconcile them.
-* :func:`author_rule` / :func:`reauthor_rule` / :func:`build_transient_rule`
+* :func:`author_rule` / :func:`reauthor_rule` / :func:`restate_line` /
+  :func:`build_transient_rule`
   -- the ORM-facing door.  A caller states what it AUTHORS
   (:class:`RecurrenceSpec`), never a column.
 * :func:`occurrences` / :func:`place` / :func:`occurrence_placements` -- the
@@ -70,7 +73,7 @@ What this package offers
   An occurrence with no pay period means the SAVED schedule does not reach it,
   which since plan step C2-b2 is the only way to get one.
 * :func:`recurrence_spec` / :func:`read_rule` / :func:`resolved_recurrence` /
-  :func:`resolved_spec` / :func:`rule_occurrences` / :func:`placed_periods` --
+  :func:`resolved_line` / :func:`rule_occurrences` / :func:`placed_periods` --
   the READ door, symmetric with the write door: a rule's authored state back
   out, the one resolve-then-place composition, each of its halves alone (the
   resolving half from a rule or from a spec already read), and the projection
@@ -165,8 +168,13 @@ What lives where
   it (:class:`CardDays`, :class:`RowsComeOn`), and the one rule of what that day
   does to the row's date (:func:`~app.utils.due_days.day_on_a_card`, ruling#4836 /
   ruling#4837).
-* ``_reading`` -- the READ door: a stored rule's authored state, its
-  occurrences, and the projection onto periods.  Its own module rather than a
+* ``_stretch`` -- one set of a line's terms, resolved, with the places it governs
+  (step#5218), and which set a place was planned under.
+* ``_stored`` -- what a rule's rows SAY, back out as the values that authored
+  them: its newest terms, the earlier ones it keeps, its end, and where the way it
+  repeats now began.
+* ``_reading`` -- the READ door: what a stored rule means against its owner's
+  schedule, its occurrences, and the projection onto periods.  Its own module rather than a
   line in ``_authoring`` because reading is not writing -- and because
   ``_authoring`` carries the session while nothing here needs one -- and
   rather than a line in ``_occurrence`` because that module is pure by
@@ -207,7 +215,9 @@ from app.services.recurrence._authoring import (
     RecurrenceOwner,
     author_rule,
     build_transient_rule,
+    read_prices_from,
     reauthor_rule,
+    restate_line,
 )
 from app.services.recurrence._bounds import (
     END_BOUND_KINDS,
@@ -288,37 +298,51 @@ from app.services.recurrence._placement import (
     occurrence_walk,
     paydays_taken,
     place,
+    placed,
     placements_below_the_books,
     projected_occurrence_placements,
 )
 from app.services.recurrence._reading import (
     RuleReading,
-    cadence_of,
     has_ended,
     placed_occurrences,
     placed_periods,
     read_rule,
-    recurrence_spec,
-    recurrence_spec_with_cadence,
     resolved_recurrence,
-    resolved_spec,
+    resolved_line,
     rule_occurrences,
-    scheduling_day_of_month,
-    stored_cadence,
 )
 from app.services.recurrence._resolution import (
     ResolvedRecurrence,
     resolve,
+    resolve_line,
 )
 from app.services.recurrence._spec import (
     FIRST_PLACE_IN_LINE,
+    AuthoredLine,
     DueOn,
+    EarlierTerms,
     RecurrenceSpec,
 )
+from app.services.recurrence._stretch import ResolvedStretch
 from app.services.recurrence._row_date import compute_due_date, period_of_occurrence
+from app.services.recurrence._stored import (
+    authored_line,
+    cadence_at,
+    cadence_of,
+    is_its_own_place,
+    price_series_at,
+    recurrence_spec,
+    recurrence_spec_with_cadence,
+    scheduling_day_of_month,
+    stored_cadence,
+    terms_at,
+    where_its_repeat_began,
+)
 from app.services.recurrence._submission import (
     UNSET,
     RecurrenceSubmission,
+    SettledPlaces,
     SubmittedCadence,
     Unset,
 )
@@ -373,7 +397,9 @@ __all__ = [
     "EndBoundInputError",
     "EndBoundOption",
     "Empty",
+    "AuthoredLine",
     "DueOn",
+    "EarlierTerms",
     "EndsAfterOccurrences",
     "EndsOnDate",
     "Indefinite",
@@ -395,9 +421,11 @@ __all__ = [
     "RecurrenceSpec",
     "RecurrenceSubmission",
     "ResolvedRecurrence",
+    "ResolvedStretch",
     "RowsComeOn",
     "RuleReading",
     "SelectedCadence",
+    "SettledPlaces",
     "SubmittedCadence",
     "Unset",
     "WeekdayReading",
@@ -405,6 +433,8 @@ __all__ = [
     "authorable_cadences",
     "build_transient_rule",
     "books_admit",
+    "authored_line",
+    "cadence_at",
     "cadence_of",
     "cadence_options",
     "cadences_without_a_card",
@@ -424,6 +454,7 @@ __all__ = [
     "follows_card_due_dates",
     "has_ended",
     "is_authorable",
+    "is_its_own_place",
     "has_day_of_month_coordinate",
     "is_offerable_nominal_day",
     "modelled_placement",
@@ -439,7 +470,9 @@ __all__ = [
     "occurrences",
     "picker_model",
     "place",
+    "placed",
     "placed_occurrences",
+    "price_series_at",
     "placed_periods",
     "placements_below_the_books",
     "projected_occurrence_placements",
@@ -448,8 +481,10 @@ __all__ = [
     "recurrence_spec",
     "recurrence_spec_with_cadence",
     "resolve",
+    "resolve_line",
     "resolved_recurrence",
-    "resolved_spec",
+    "restate_line",
+    "resolved_line",
     "rule_occurrences",
     "scheduling_day_of_month",
     "selected_cadence",
@@ -459,4 +494,6 @@ __all__ = [
     "takes_a_monthly_limit",
     "weekday_reading_choices",
     "weekday_reading_options",
+    "terms_at",
+    "where_its_repeat_began",
 ]

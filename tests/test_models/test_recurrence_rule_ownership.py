@@ -47,6 +47,7 @@ from app.services.recurrence import (
     author_rule,
 )
 from tests._test_helpers import (
+    bare_rule,
     bare_expense_template,
     create_savings_account,
     make_every_period_rule,
@@ -130,8 +131,8 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
             )
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Sweep",
             )
             db.session.add(template)
@@ -250,7 +251,7 @@ class TestTheOwningArcRefusesWhatItIsFor:
         Returns:
             The unsaved :class:`~app.models.recurrence_rule.RecurrenceRule`.
         """
-        return RecurrenceRule(
+        return bare_rule(
             interval_n=1,
             unit_id=ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH),
             unit_has_day_of_month=ref_cache.recurrence_unit_has_day_of_month(
@@ -295,8 +296,8 @@ class TestTheOwningArcRefusesWhatItIsFor:
             )
             transfer = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Two Owners",
             )
             db.session.add(transfer)
@@ -357,8 +358,8 @@ class TestTheOwningArcRefusesWhatItIsFor:
             )
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="One Cadence Only",
             )
             db.session.add(template)
@@ -397,8 +398,8 @@ class TestTheOwnerIsTheOneStatementOfWhoOwnsARule:
             )
             transfer = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Reads Through",
             )
             db.session.add(transfer)

@@ -44,6 +44,7 @@ from app.enums import AmountSourceEnum
 from app.models.amount_ownership import AmountOwnership
 from app.services.amount_ownership import derived_ownership
 from app.services.card_row_dates import RowDates
+from app.services.definition_accounts import accounts_of
 
 
 class DerivedRowFields(NamedTuple):
@@ -107,7 +108,7 @@ class DerivedRowFields(NamedTuple):
             ``fk_transaction_entries_parent_account`` dragged its purchases
             with it and invalidated any statement link they carried; that key
             is gone and every reader asks the movement's own account, so the
-            arm has nothing left to protect (``_maintain._no_row_is_reattributed``).
+            arm has nothing left to protect.
         name: The template's name.  Also propagated to rows OUTSIDE this pass's
             reach by ``definition_edit.apply_fields``,
             which covers the historic and immutable rows a regeneration never
@@ -181,6 +182,9 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
     occurrence, so the pass settles it
     (:class:`~app.services.card_row_dates.RowDating`) and this states the rest.
 
+    **The account is the one its item is on that day** (step#5218): rent moved to Savings
+    from Mar 1 has February's on Checking, whenever a pass writes it.
+
     Args:
         template: The :class:`~app.models.transaction_template.TransactionTemplate`
             being generated from.
@@ -190,7 +194,7 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
         The :class:`DerivedRowFields` this definition says about such a row.
     """
     return DerivedRowFields(
-        account_id=template.account_id,
+        account_id=accounts_of(template).on(dates.off_a_card).account_id,
         name=template.name,
         category_id=template.category_id,
         transaction_type_id=template.transaction_type_id,
@@ -212,7 +216,8 @@ def unruled_row_fields(template, dates: RowDates) -> DerivedRowFields:
         template: The rule-less
             :class:`~app.models.transaction_template.TransactionTemplate`.
         dates: The day somebody gave the row and the day it came onto its card, each
-            ``None`` where there is none.  No repeat gave it a first day.
+            ``None`` where there is none, and the day it would be due off a card.  No
+            repeat gave it a first day.
 
     Returns:
         The :class:`DerivedRowFields` this definition says about such a row.
@@ -243,6 +248,4 @@ def _derive_unruled_fields(template, row) -> DerivedRowFields:
     Returns:
         The :class:`DerivedRowFields` this definition says about *row*.
     """
-    return _derive_row_fields(
-        template, RowDates.of(row),
-    )
+    return _derive_row_fields(template, RowDates.of(row))

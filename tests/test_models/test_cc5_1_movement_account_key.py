@@ -41,6 +41,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
 from tests._card_items import (
     down_past_the_card_items,
@@ -319,6 +320,7 @@ class TestTheDoorsStateTheOwner:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             db.session.flush()
 
             assert entry.user_id == companion_id

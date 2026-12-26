@@ -25,8 +25,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.services import (
     cash_ledger,
-    match_withdrawal,
-    movement_removal,
+    money_writer,
     pay_period_admin,
     pay_period_write,
     pay_schedule_service,
@@ -73,7 +72,7 @@ def _make_every_n_template(db_session, seed_user, start_period, interval_n=2):
     """
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),
@@ -377,7 +376,7 @@ class TestResetHappyPath:
                 calendar_for(user_id),
             )
             db.session.commit()
-            assert rule.starts_on == stated_start
+            assert rule.newest.starts_on == stated_start
             assert stated_start < _NEW_START
 
             pay_period_admin.reset_pay_periods(
@@ -387,7 +386,7 @@ class TestResetHappyPath:
             db.session.commit()
 
             rule = db.session.get(RecurrenceRule, rule.id)
-            assert rule.starts_on == stated_start
+            assert rule.newest.starts_on == stated_start
 
     def test_every_n_rule_rephased_onto_new_schedule(self, app, db, seed_user):
         """An EVERY_N_PERIODS rule re-phases onto the rebuilt schedule.
@@ -566,9 +565,9 @@ class TestResetRefusals:
             # in that order, because the database refuses a payment written
             # under a hidden row (R-CC89) and a row hidden holding one
             # (R-CC92).  Rule-5 re-expressions, developer-confirmed 2026-09-23.
-            movement_removal.remove_movements(
-                list(deleted.entries), user_id,
-                because=match_withdrawal.LEFT_THE_BOOKS,
+            money_writer.remove(
+                [entry.id for entry in deleted.entries], user_id,
+                because=money_writer.LEFT_THE_BOOKS,
                 press=None,
             )
             deleted.is_deleted = True

@@ -145,7 +145,7 @@ class TestStartBoundIsSynced:
         )
         rule = xfer.template.recurrence_rule
         # One month after the 2026-04-15 closing, on payment day 1.
-        assert rule.starts_on == date(2026, 5, 1)
+        assert rule.newest.starts_on == date(2026, 5, 1)
         assert rule.end_date is None
         assert rule.max_occurrences is None
 
@@ -192,7 +192,7 @@ class TestStartBoundIsSynced:
             .first()
         ).template
         rule = template.recurrence_rule
-        assert rule.starts_on == date(2026, 5, 1)
+        assert rule.newest.starts_on == date(2026, 5, 1)
         assert scheduling_day_of_month(rule) == 1
 
         params = loan_loaders.load_loan_params(acct.id)
@@ -204,7 +204,7 @@ class TestStartBoundIsSynced:
             db.session.commit()
 
         db.session.refresh(rule)
-        assert rule.starts_on == date(2026, 5, 20)
+        assert rule.newest.starts_on == date(2026, 5, 20)
         assert scheduling_day_of_month(rule) == 20, (
             "day_of_month must follow payment_day, or the rule bills a day the "
             "bound excludes"
@@ -253,7 +253,7 @@ class TestStartBoundIsSynced:
             .filter(Transfer.to_account_id == acct.id)
             .first()
         ).template.recurrence_rule
-        assert rule.starts_on == date(2026, 5, 1)
+        assert rule.newest.starts_on == date(2026, 5, 1)
         reauthor_rule(
             rule,
             replace(
@@ -263,7 +263,7 @@ class TestStartBoundIsSynced:
             calendar_for(rule.user_id),
         )
         db.session.commit()
-        assert rule.weekday_reading == "from_start"
+        assert rule.newest.weekday_reading == "from_start"
 
         params = loan_loaders.load_loan_params(acct.id)
         params.payment_day = 20
@@ -273,8 +273,8 @@ class TestStartBoundIsSynced:
             db.session.commit()
 
         db.session.refresh(rule)
-        assert rule.starts_on == date(2026, 5, 20)
-        assert rule.weekday_reading is None
+        assert rule.newest.starts_on == date(2026, 5, 20)
+        assert rule.newest.weekday_reading is None
         assert scheduling_day_of_month(rule) == 20
 
     def test_a_day_less_rule_keeps_its_pay_period_cadence(
@@ -306,8 +306,8 @@ class TestStartBoundIsSynced:
 
             loan_recurrence_sync.sync_loan_payment_start(acct.id)
 
-            assert template.recurrence_rule.starts_on == date(2026, 4, 24)
-            assert template.recurrence_rule.nominal_day is None
+            assert template.recurrence_rule.newest.starts_on == date(2026, 4, 24)
+            assert template.recurrence_rule.newest.nominal_day is None
             assert scheduling_day_of_month(template.recurrence_rule) is None
 
     def test_the_start_bound_survives_a_missing_baseline_scenario(
@@ -348,4 +348,4 @@ class TestStartBoundIsSynced:
             loan_recurrence_sync.sync_loan_payment_start(acct.id)
             # The pay-period normalisation, as in the day-less test above:
             # the 2026-05-01 installment is billed in period 8's paycheck.
-            assert template.recurrence_rule.starts_on == date(2026, 4, 24)
+            assert template.recurrence_rule.newest.starts_on == date(2026, 4, 24)

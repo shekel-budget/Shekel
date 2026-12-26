@@ -57,7 +57,8 @@ from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
-from app.services.balance_at import BalanceContext, definition_money_accounts
+from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import moves_money_in
 from app.services.generation_schedule import GenerationSchedule
 
 
@@ -185,7 +186,8 @@ def add_rows_of_an_account(
     **It only adds.**  An earlier opening admits dates and drops none, so no row that
     exists has anything to change: one paid, cancelled, deleted or moved by hand answers
     its date as it stands.  A paycheck that has ended gets nothing.  A transfer whose
-    other account opens later still is bounded by that one.
+    other account opens later still is bounded by that one.  An item moved off the account
+    from a day still to come is one of its items (step#5218): its earlier bills are on it.
 
     Args:
         ctx: The read pass, opened after the opening was written.
@@ -203,8 +205,7 @@ def add_rows_of_an_account(
         len(engine.generate_for_template(
             template, schedule, ctx.scenario_id, effective_from=as_of,
         ))
-        for template, engine in _active_templates(ctx.user_id)
-        if account_id in definition_money_accounts(template)
+        for template, engine in _active_templates(ctx.user_id, on_account=account_id)
     )
 
 
@@ -264,14 +265,24 @@ def retained_by_the_unedited_pass(
 
 
 def _active_templates(
-    user_id: int,
+    user_id: int, *, on_account: int | None = None,
 ) -> Iterator[tuple[TransactionTemplate | TransferTemplate, ModuleType]]:
-    """Yield each of *user_id*'s active templates with the engine that writes its rows."""
+    """Yield *user_id*'s active templates, each with the engine that writes its rows.
+
+    Args:
+        user_id: The owner.
+        on_account: The account to keep to, for those with a bill on it now or before; every
+            one where it is ``None``.
+
+    Yields:
+        Each template and its engine.
+    """
     for model, engine in (
         (TransactionTemplate, recurrence_engine),
         (TransferTemplate, transfer_recurrence),
     ):
-        for template in (
-            db.session.query(model).filter_by(user_id=user_id, is_active=True).all()
-        ):
+        templates = db.session.query(model).filter_by(user_id=user_id, is_active=True)
+        if on_account is not None:
+            templates = templates.filter(moves_money_in(model, on_account))
+        for template in templates.all():
             yield template, engine

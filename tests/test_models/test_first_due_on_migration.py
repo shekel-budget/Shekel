@@ -22,6 +22,7 @@ from app.extensions import db
 from tests._test_helpers import (
     load_migration_module,
     one_off_row_of,
+    put_the_terms_back_on_the_rule,
     run_migration_callable,
 )
 from tests.test_routes.test_card_repeating_row_moved import _bill, _standing
@@ -91,6 +92,7 @@ class TestTheDayARepeatFirstGaveItsRow:
         db.session.commit()
         due = {name: _day_of(*row[:3], _FEB_5)[0] for name, row in rows.items()}
 
+        put_the_terms_back_on_the_rule(db.session)
         run_migration_callable(_MIGRATION.downgrade, db.session)
         assert not _has_column("transactions") and not _has_column("transfers")
         run_migration_callable(_MIGRATION.upgrade, db.session)
@@ -111,10 +113,10 @@ class TestTheDayARepeatFirstGaveItsRow:
         )
         db.session.commit()
         assert once.first_due_on is None
+        answers = once.template_id, once.occurs_on
 
+        put_the_terms_back_on_the_rule(db.session)
         run_migration_callable(_MIGRATION.downgrade, db.session)
         run_migration_callable(_MIGRATION.upgrade, db.session)
 
-        assert _day_of(
-            "transactions", "template_id", once.template_id, once.occurs_on,
-        )[1] is None
+        assert _day_of("transactions", "template_id", *answers)[1] is None

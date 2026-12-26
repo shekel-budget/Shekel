@@ -41,8 +41,7 @@ Plan step R7d put every reader on the resolver one leaf at a time -- R7d-b
 built it, R7d-d the Recurring surface, R7d-e the monthly totals, R7d-f the
 recurrence form, R7d-c-2 generation -- and R7d-g then deleted the nine
 writers, NULLed the cache (ruling **R-R80**: the standing payment of every
-loan and every ARCHIVED transfer into one) and landed
-``ck_recurrence_rules_valid_window``, true by construction because every
+loan and every ARCHIVED transfer into one), so every
 stored closing bound is its owner's word and the ONE writer of the pair
 (``recurrence._authoring._author``) refuses an inverted one off the values
 it stores.  Nothing in ``app/`` writes ``end_date`` from a derivation any
@@ -94,11 +93,13 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.services import balance_at, installment_calendar, loan_loaders
+from app.services.definition_accounts import accounts_of
 from app.services.line_places import DefinitionLine
 from app.services.loan_payment_line import contract_start_in_line
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
+    AuthoredLine,
     DerivedStop,
     EmptyAuthoredWindowError,
     RecurrenceSpec,
@@ -109,10 +110,12 @@ from app.services.recurrence import (
     stop_on_closing_date,
 )
 from app.services.recurring_transfer_query import (
+    account_paid_into,
     active_recurring_transfer_template,
     destination_account,
 )
 from app.services.balance_at import BalanceContext
+from app.utils.by_day import ByDay
 from app.utils.dates import display_today
 from app.utils.log_events import (
     BUSINESS,
@@ -138,7 +141,7 @@ LOAN_START_WOULD_PASS_AN_AUTHORED_STOP: str = (
 )
 """Refusal when a door would move the standing payment's start past its stop.
 
-The ONE state ``ck_recurrence_rules_valid_window`` refuses that a door can
+The ONE end before a first occurrence that a door can
 reach (plan step R7d-g): the standing payment's ``starts_on`` is the loan's
 contract fact and follows ``payment_day``; its closing bound is its owner's
 word (ruling **R-R82**) and follows nothing.  The write door refuses the pair
@@ -211,9 +214,9 @@ def loan_payment_window(
 
     **EMPTY is decided against the definition's RESOLVED first occurrence**,
     read off the *resolved* value the caller already holds
-    (:attr:`~app.services.recurrence.ResolvedRecurrence.starts_on`).  "The
-    loan closed before this definition ever fires" is
-    ``closes < resolved.starts_on`` **at the line's first place alone**
+    (:attr:`~app.services.recurrence.ResolvedStretch.starts_on` of its newest
+    terms).  "The loan closed before this definition ever fires" is
+    ``closes < resolved.newest.starts_on`` **at the line's first place alone**
     (:func:`~app.services.recurrence.ends_before_its_first`): a schedule whose
     dates were moved has older payments before the day its current ones begin,
     so a payoff before that day stops it and does not empty it (step#5216's
@@ -317,10 +320,47 @@ def loan_payment_window(
     """
     # The column, then a lookup -- see
     # :func:`~app.services.recurring_transfer_query.destination_account` for
-    # the joined-relationship staleness that rules out ``template.to_account``.
-    # ``None`` is the same early return :func:`sync_loan_payment_start`
-    # makes for an account it cannot load.
-    account = destination_account(template)
+    # the joined-relationship staleness that rules out ``template.newest_to_account``.
+    return _stop_of(destination_account(template), resolved, ctx)
+
+
+def windows_of_loans_left(
+    template: "RecurrenceOwner | UnsavedDefinition",
+    resolved: ResolvedRecurrence, ctx: BalanceContext,
+) -> "ByDay[DerivedStop | None]":
+    """Return what stops *template*'s payments into each loan it has left since.
+
+    A payment moved "from Mar 1" pays the loan it was on until then (step#5218), so that
+    loan's payoff still stops the ones before: $400.00 a month into a van loan paid off
+    Jan 20, sent to Savings from Mar 1, owes the van nothing on Feb 1.
+
+    Args:
+        template: See :func:`loan_payment_window`, which answers for the account it is on now.
+        resolved: See :func:`loan_payment_window`.
+        ctx: See :func:`loan_payment_window`.
+
+    Returns:
+        The stop of each earlier account by the day its payment is due, ``None`` for one
+        that is no loan and for every day since the last change.
+    """
+    return ByDay.of(None, [
+        (until_day, _stop_of(account_paid_into(accounts), resolved, ctx))
+        for until_day, accounts in accounts_of(template).ended
+    ])
+
+
+def _stop_of(
+    account: Account | None, resolved: ResolvedRecurrence, ctx: BalanceContext,
+) -> DerivedStop | None:
+    """Return the stop *account* states for the payments into it, ``None`` for no loan.
+
+    Args:
+        account: The account they pay; ``None`` for a definition that pays into none, and
+            for the same early return :func:`sync_loan_payment_start` makes for one it
+            cannot load.
+        resolved: See :func:`loan_payment_window`.
+        ctx: See :func:`loan_payment_window`.
+    """
     if account is None:
         return None
     # ``loan_figures`` is asked for the not-a-loan answer as well as for the
@@ -331,7 +371,7 @@ def loan_payment_window(
     figures = balance_at.loan_figures(account, ctx)
     if figures is None:
         return None
-    # The RESOLVED first occurrence, never ``rule.starts_on``: see the EMPTY
+    # The RESOLVED first occurrence, never the stored ``starts_on``: see the EMPTY
     # paragraph above for the ``PERIOD``-unit drift (plan ledger row **D39**)
     # that makes the column the wrong side of this comparison.
     return stop_on_closing_date(figures.closing_date, resolved)
@@ -344,7 +384,7 @@ class LoanCadenceStart:
     The two fields ``budget.recurrence_rules`` uses to say "the last day of
     every month starting in April", held together because they are one fact and
     the schema refuses them apart
-    (``ck_recurrence_rules_nominal_day``); see :func:`loan_cadence_start`.
+    (``ck_recurrence_stretches_nominal_day``); see :func:`loan_cadence_start`.
 
     Attributes:
         starts_on: The loan's first contractual installment, and therefore the
@@ -386,7 +426,7 @@ def loan_cadence_start(
     servicer's ``payment_day`` of 31 means the last day of every month; if the
     first installment lands in a 30-day month the DATE alone says "the 30th",
     and every later payment would be modelled a day early forever.  The pair is
-    exactly the one ``ck_recurrence_rules_nominal_day`` admits -- present only
+    exactly the one ``ck_recurrence_stretches_nominal_day`` admits -- present only
     where the installment month clamped the contractual day -- and
     :class:`~app.services.recurrence.RecurrenceSpec` refuses any other pairing
     at construction.
@@ -420,7 +460,7 @@ def loan_cadence_start(
     # day-of-month coordinate, the date must be its month's last day, and the
     # value must exceed it and stay inside 29-31 -- and it is what
     # ``RecurrenceSpec``, ``ResolvedRecurrence`` and
-    # ``ck_recurrence_rules_nominal_day`` all admit against.
+    # ``ck_recurrence_stretches_nominal_day`` all admit against.
     #
     # **Restating the conditions here was a wrong-money defect** (plan step
     # R7c-b).  This asked ``fires_on_day_of_month(unit, placement)``, which
@@ -502,11 +542,13 @@ def loan_first_payment(
     """
     contract = loan_cadence_spec(
         recurrence_spec(template.recurrence_rule),
-        loan_loaders.load_loan_params(template.to_account_id),
+        loan_loaders.load_loan_params(template.newest_to_account_id),
     )
-    resolved = ctx.resolved_for(contract, template)
+    resolved = ctx.resolved_for(AuthoredLine(contract), template)
     return LoanCadenceStart(
-        starts_on=contract.stated_day if resolved is None else resolved.starts_on,
+        starts_on=(
+            contract.stated_day if resolved is None else resolved.newest.starts_on
+        ),
         nominal_day=contract.nominal_day,
     )
 

@@ -185,7 +185,7 @@ def payoffs_around_a_charge(
     ).status_code == 200
 
     template = db.session.query(TransferTemplate).filter_by(
-        to_account_id=card.id,
+        newest_to_account_id=card.id,
     ).one()
     row_in = {
         row.pay_period_id: row
@@ -274,7 +274,7 @@ def move_definition_to_checking(seed_user, txn: Transaction) -> None:
         txn: A generated row, Projected, its definition's account a card.
     """
     template = txn.template
-    template.account_id = seed_user["account"].id
+    template.newest_account_id = seed_user["account"].id
     recurrence_engine.regenerate_for_template(
         template,
         GenerationSchedule.for_period_ids(

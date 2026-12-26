@@ -101,6 +101,7 @@ from app.services.recurrence._bounds import (
     EndBound,
     date_bound_has_closed,
 )
+from app.services.recurrence._spec import FIRST_PLACE_IN_LINE
 from app.services.recurrence._window import ends_before_its_first
 
 if TYPE_CHECKING:  # pragma: no cover -- typing only: _resolution imports this module
@@ -114,14 +115,12 @@ class DerivedStop(ABC):
     rather than the ``date``-or-``None`` pair the cached column collapsed it
     to.  That pair spells two of the three alike: a real closing date and a
     window that closed before the definition ever fired are both a ``date``,
-    and telling them apart is what ``ck_recurrence_rules_valid_window`` was
-    drafted for and then held back on (plan ledger row **D35**).  An owner
+    and a CHECK drafted to refuse an end before the start could not tell them apart, so
+    it was held back (plan ledger row **D35**).  An owner
     AUTHORING a stop before a start has made a mistake to report; a loan trued
     to zero before its first installment has an empty window that is CORRECT at
-    nought occurrences, and a CHECK that cannot tell those apart would have
-    turned a true-up into an unhandled ``CheckViolation`` while the column
-    held both.  The CHECK landed at plan step R7d-g, once the column held
-    only what owners author and this value alone carried the derived stop.
+    nought occurrences.  Since plan step R7d-g the column holds only what owners
+    author and this value alone carries the derived stop.
 
     **Every shape answers :meth:`admits`, and this base implements none of
     it.**  A default here -- "a shape that does not recognise the question
@@ -154,8 +153,8 @@ class DerivedStop(ABC):
     def admits(self, occurrence: date) -> bool:
         """Return whether the derived source still covers *occurrence*.
 
-        **Every occurrence walk in this project is ASCENDING, so the first
-        ``False`` is also the last one worth asking about**: a caller STOPS
+        **One set of terms names its dates in ASCENDING order, so the first
+        ``False`` is also the last one worth asking it about**: a walk of them STOPS
         rather than skipping, and a shape answering ``False`` for one
         occurrence and ``True`` for a later one would be a stop that reopens.
         Stated here because it is a contract over all three shapes rather than a
@@ -310,10 +309,8 @@ class Empty(DerivedStop):
     A loan originated 2026-06-20 with a ``payment_day`` of 15 owes its first
     installment 2026-07-15; true its balance to zero on 2026-06-21 and it
     retires that day, so the derived window is ``[2026-07-15, 2026-06-21]`` --
-    CORRECT at nought occurrences.  Plan ledger row **D35** carries the same
-    shape as the state that held ``ck_recurrence_rules_valid_window`` back
-    until plan step R7d-g, because a CHECK could not tell it from an owner's
-    mistake while both were stored; it is this VALUE now and never a column.
+    CORRECT at nought occurrences, where an owner's end before a start is a mistake
+    (plan ledger row **D35**); it is this VALUE and never a column.
 
     **This shape is STABLE, and plan step ``recurrence:R7d-h`` is what made it
     so.**  A retired loan's closing bound USED TO BE the read pass's own
@@ -412,7 +409,9 @@ def stop_on_closing_date(
     if closes is None:
         return INDEFINITE
     if ends_before_its_first(
-        closes, starts_on=resolved.starts_on, starts_at_place=resolved.starts_at_place,
+        closes,
+        starts_on=resolved.newest.starts_on,
+        starts_at_place=resolved.newest.from_place,
     ):
         return EMPTY
     return ClosesOn(on=closes)
@@ -470,32 +469,52 @@ class Closing:
             into a savings account has no derived stop.  It is NOT a fifth
             :class:`DerivedStop` shape: the three shapes are the answers a
             source gives, and having no source is not one of them.
+        stops_from: The first place in the line *authored* may stop (step#5218,
+            ``recurrence_rules.end_from_place``).  $50.00 a week, Feb 28's unpaid, then
+            $200.00 every paycheck from Mar 1, ended Feb 28: new paydays move Mar 1 to
+            Feb 27 and the end to Feb 26, and Feb 28's $50.00 is still owed; its owner
+            typing Feb 26 drops it.  Its date is the same either way.
     """
 
     authored: EndBound
     derived: DerivedStop | None = None
+    stops_from: int = FIRST_PLACE_IN_LINE
+
+    def end_admits(self, *, place_in_line: int, occurrence: date) -> bool:
+        """Return whether the end the OWNER stated leaves *occurrence*.
+
+        Args:
+            place_in_line: Its place in the schedule's line.
+            occurrence: Its date.
+
+        Returns:
+            ``True`` for every place before :attr:`stops_from`, and for one :attr:`authored`
+            admits.
+        """
+        return place_in_line < self.stops_from or self.authored.admits(
+            place_in_line=place_in_line, occurrence=occurrence,
+        )
 
     def admits(self, *, place_in_line: int, occurrence: date) -> bool:
         """Return whether an occurrence walk may still emit *occurrence*.
 
-        BOTH must allow it.  The signature is
+        BOTH must allow it, the owner's from the first place it may stop and the derived one
+        at every place: a loan paid off is owed nothing under its older dates either (a
+        Decision on step#5218).  The signature is
         :meth:`~app.services.recurrence.EndBound.admits`'s unchanged, so the
         walk that already asked the authored bound asks this instead and no
         call site learns a new shape.
 
         Args:
             place_in_line: The occurrence's place in its schedule's line
-                (step#5216) -- what a count bound stops at.  A derived stop
-                never reads it: nothing outside the rule counts the rule's
-                own firings.
+                (step#5216): what a count bound stops at, and what the owner's is held to
+                the first place of.
             occurrence: The date being considered.
 
         Returns:
-            ``True`` while every stop this holds is still open.
+            ``True`` while no stop this holds stops it.
         """
-        if not self.authored.admits(
-            place_in_line=place_in_line, occurrence=occurrence,
-        ):
+        if not self.end_admits(place_in_line=place_in_line, occurrence=occurrence):
             return False
         return self.derived is None or self.derived.admits(occurrence)
 

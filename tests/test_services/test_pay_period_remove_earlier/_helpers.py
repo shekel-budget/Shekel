@@ -84,7 +84,7 @@ def _monthly_bill_from(seed_user, starts_on, *, is_envelope=False):
     """
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name="Rent",
@@ -101,8 +101,8 @@ def _monthly_transfer_from(seed_user, to_account, starts_on):
     """Author a priced monthly transfer, Checking to *to_account*, from *starts_on*."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=to_account.id,
         name="To Savings",
     )
     _db.session.add(template)

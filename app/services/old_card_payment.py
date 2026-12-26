@@ -37,6 +37,7 @@ from app.services.cash_ledger import (
     transfer_amount_rule,
 )
 from app.services.payoff_row import asks_for_what_is_owed, payments_beside
+from app.services.recurrence import is_its_own_place
 from app.utils.balance_predicates import is_cancelled
 
 
@@ -49,15 +50,14 @@ def is_an_old_payment(transfer: Transfer) -> bool:
     Returns:
         ``True`` for a row of a card's repeating payment that its present repeat neither
         wrote nor took in
-        (:meth:`~app.models.recurrence_rule.RecurrenceRule.is_its_own_place`), with no
-        amount typed on it.
+        (:func:`~app.services.recurrence.is_its_own_place`), with no amount typed on it.
     """
     template = transfer.template
     return (
         is_card_payment_definition(template)
         and template.recurs
         and transfer_amount_rule(transfer) is AmountRule.CARD_PAYMENT
-        and not template.recurrence_rule.is_its_own_place(transfer.place_in_line)
+        and not is_its_own_place(template.recurrence_rule, transfer.place_in_line)
     )
 
 

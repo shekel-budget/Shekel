@@ -259,8 +259,8 @@ class TestTheFreeName:
         owner_id = seed_user["user"].id
         for name, is_active in (("Checking to Visa", False), ("Checking to Visa (2)", True)):
             db.session.add(TransferTemplate(
-                user_id=owner_id, from_account_id=seed_user["account"].id,
-                to_account_id=card.id, name=name, is_active=is_active,
+                user_id=owner_id, newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=card.id, name=name, is_active=is_active,
             ))
         statements = Statements.of(seed_user, card)
         statements.payment(

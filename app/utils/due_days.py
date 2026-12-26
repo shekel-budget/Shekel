@@ -38,14 +38,36 @@ def day_on_a_card(day: date, since: date | None) -> date:
     return day if since is None else max(day, since)
 
 
+def day_before_its_card(
+    due: date, *, given: date | None, on_card_from: date | None,
+) -> date:
+    """Return the day a row with a due day would have with no card dating it later.
+
+    The day its repeat gave it, where the day it is due is that one or the later one it
+    came onto its card (:func:`day_on_a_card`).  Any other was given by its owner, or by a
+    change of its schedule since, and is itself the answer.
+
+    Args:
+        due: The day it is due.
+        given: The day the repeat that wrote it gave it, or ``None``.
+        on_card_from: The day it came onto its card, or ``None`` off one.
+
+    Returns:
+        *given* or *due*.
+    """
+    if given is not None and due == day_on_a_card(given, on_card_from):
+        return given
+    return due
+
+
 def day_a_row_shows(
     stated: date | None, payday: date, on_card_from: date | None,
 ) -> date:
     """Return the day a row of a definition is due, whether or not anybody gave it one.
 
-    **The one statement of it** (step#6536): what a page shows, a price is read on and a
-    card counts from, for a row as it stands (``row.due_date``, which spells it once more
-    for a query) and for one a save is about to place or move.
+    **The one statement of it** (step#6536): what a page shows and a card counts from, for a
+    row as it stands (``row.due_date``, which spells it once more for a query) and for one a
+    save is about to place or move.  Its price is read on ``row.priced_on``.
 
     Args:
         stated: The day the owner, the bank or a schedule gave, or ``None``.
@@ -59,4 +81,4 @@ def day_a_row_shows(
     return day_on_a_card(payday, on_card_from) if stated is None else stated
 
 
-__all__ = ["day_a_row_shows", "day_on_a_card"]
+__all__ = ["day_a_row_shows", "day_before_its_card", "day_on_a_card"]

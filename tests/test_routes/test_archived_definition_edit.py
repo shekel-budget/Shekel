@@ -89,8 +89,8 @@ def _transfer_template_with_rows(seed_user, savings):
     """An every-paycheck transfer into *savings*, its rows generated, committed."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings.id,
         category_id=seed_user["categories"]["Rent"].id,
         name="Sweep to savings",
     )
@@ -115,7 +115,7 @@ def _transaction_template_with_rows(seed_user):
     expense = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
         leftover_answer_id=leftover_answer_for(),
@@ -150,8 +150,8 @@ def _archived_transfer_never_generated(seed_user, savings):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings.id,
         category_id=seed_user["categories"]["Rent"].id,
         name="Sweep to savings",
     )
@@ -169,7 +169,7 @@ def _archived_transaction_never_generated(seed_user):
     expense = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
         leftover_answer_id=leftover_answer_for(),
@@ -220,8 +220,8 @@ def _transfer_update_payload(template, **overrides):
     payload = {
         "name": template.name,
         "amount": str(newest_price(template)),
-        "from_account_id": str(template.from_account_id),
-        "to_account_id": str(template.to_account_id),
+        "from_account_id": str(template.newest_from_account_id),
+        "to_account_id": str(template.newest_to_account_id),
         "version_id": str(template.version_id),
         # The cadence restated WITHOUT a start: the stored one rides through
         # ("absent keeps"), which is what a browser posts for an untouched
@@ -267,8 +267,8 @@ class TestDefinitionRecurs:
         with app.app_context():
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=_savings_account(seed_user).id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=_savings_account(seed_user).id,
                 name="One-off",
             )
             db.session.add(template)

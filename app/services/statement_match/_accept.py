@@ -137,20 +137,16 @@ route owns the unit of work.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
-from app.models.statement_match import (
-    StatementMatch,
-    StatementMatchCreation,
-    StatementMatchMember,
-)
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.money_writer import Joined, Made, attach
 from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer
 from app.utils.log_events import (
@@ -160,7 +156,6 @@ from app.utils.log_events import (
 )
 
 from ._cash_back_lines import reject_a_new_row, reject_not_a_redemption
-from ._creations import CreatedSubject
 from ._made_transfers import MadeTransfers
 from ._moving import TransferActs, move_members
 from ._paying_day import paying_days
@@ -353,109 +348,29 @@ def _reject_drifted_under_the_act(
         )
 
 
-def _record(
-    scope: ReviewScope,
-    content: "MatchContent",
-    *,
-    filed_at_import: bool,
-) -> StatementMatch:
-    """Stage the match act, one member per subject, one creation per new row.
+def _named_records(members: "list[CandidateRow]") -> tuple[int, ...]:
+    """Return the ids of the records a match names, in order.
 
-    **The two relations are written together and they are not the same set**
-    (plan step ``bank_import:X-f6f``, ruling **R-GG**).  The MEMBERS are what
-    this act asserts are one movement, so their amounts have to add up; the
-    CREATIONS are what it brought into existence, and the create-a-purchase
-    arm's container is one of those without being a member -- naming an
-    envelope beside its own purchase would count the same money twice, and a
-    row holding a purchase is worth ``$0.00`` to the offer, so no act can
-    name one (ruling **R-BAL81**).  A created TRANSFER (task#5267) is
-    recorded as the transfer and named as the payment its side's settle
-    wrote on this account, as a minted residual is recorded as its row and
-    named as its payment.
-
-    **It takes the SCOPE rather than an owner and an account**, which is the
-    correction :func:`record_match` above it already made and this function was
-    the last to be owed: both are ``scope``'s fields, and two arguments a
-    caller unpacks by hand are two chances to pair one act's owner with another
-    act's account.
+    A record of money that moved, always (ruling **R-CC43**): the caller has already read
+    a ticked plan back as the payment its settle wrote (:func:`_as_recorded`).
 
     Args:
-        scope: The pass, which is the one statement of whose account this act
-            is on.
-        content: What this act is MADE OF, as it will be RECORDED -- the
-            members and the creations FINAL, with a group's minted residual
-            already among them.  **It is a :func:`~dataclasses.replace`d copy
-            rather than the one the caller passed**, because
-            :func:`record_match` above decides whether a residual exists and
-            this function may not: nothing here changes what the act contains,
-            and everything that does has already happened.
-        filed_at_import: Whether an import performed this act with no press
-            rather than a person ticking it (ruling **R-GT**).
-            **Keyword-only and with no default**, because it is a boolean
-            argument whose two values are *the owner agreed to this* and *the
-            app did it on their behalf*: a positional ``False`` at a call site
-            says nothing, and a default would let a future door claim consent
-            by omission.  It reaches the column as it arrives; nothing here
-            derives it, because what filed the act is derivable from what it
-            names and whether an import did is not (ruling **R-GT**'s own
-            argument against a foreign key).
+        members: The match's rows as it will record them.
 
     Returns:
-        The staged, flushed :class:`~app.models.statement_match.StatementMatch`.
+        Their ids, as ``money_moved.Side.id`` names them.
+
+    Raises:
+        RuntimeError: When a plan reaches this unconverted, whose id would name some other
+            record: a programming error.
     """
-    account_id = scope.account_id
-    lines, rows, created = content.lines, content.rows, content.created
-    match = StatementMatch(
-        account_id=account_id, user_id=scope.owner_id,
-        filed_at_import=filed_at_import,
-    )
-    db.session.add(match)
-    # The members and creations carry the act's id in a composite key, so the
-    # act must exist before they are staged.
-    db.session.flush()
-    for line in lines:
-        db.session.add(StatementMatchMember(
-            match_id=match.id, account_id=account_id,
-            bank_statement_line_id=line.id,
-        ))
-    for row in rows:
-        # A MOVEMENT, always (module docstring; ruling **R-CC43**): the
-        # caller has already read a ticked row back as the covering movement
-        # its settle wrote (:func:`_as_recorded`), so a TRANSACTION reaching
-        # this loop is a programming error and not a member shape.
+    for row in members:
         if not row.kind.names_an_entry:
             raise RuntimeError(
                 f"A match member must be a movement; {row.kind.value} "
                 f"{row.row_id} reached the writer unconverted."
             )
-        db.session.add(StatementMatchMember(
-            match_id=match.id,
-            account_id=account_id,
-            transaction_entry_id=row.row_id,
-        ))
-    for subject in created:
-        db.session.add(StatementMatchCreation(
-            match_id=match.id,
-            account_id=account_id,
-            user_id=scope.owner_id,
-            transaction_id=(
-                subject.row_id if subject.kind is RowKind.TRANSACTION else None
-            ),
-            transaction_entry_id=(
-                subject.row_id if subject.kind is RowKind.PURCHASE else None
-            ),
-            # A transfer the Transfer button made (task#5267): a LEG is keyed
-            # by its transfer's id (:class:`~._subjects.RowKind`).
-            transfer_id=(
-                subject.row_id if subject.kind is RowKind.LEG else None
-            ),
-            created_version_id=subject.version_id,
-            # Its definition's revision too, which only a transfer carries
-            # (task#5699, :class:`~._creations.CreatedSubject`).
-            created_definition_version_id=subject.definition_version_id,
-        ))
-    db.session.flush()
-    return match
+    return tuple(row.row_id for row in members)
 
 
 def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
@@ -518,22 +433,11 @@ class MatchContent:
         rows: The app rows that explain them, already priced -- resolved by
             :func:`~._resolve.resolve_rows` or built by the door that created
             one.
-        created: Every app row brought into existence for this act, at the
-            revision it left them (ruling **R-GG**).  ``()`` is what the form
-            door passes: a submission names rows that already existed.
-
-            **It means two subtly different things either side of**
-            :func:`record_match`, and saying so is cheaper than a second type.
-            What a CALLER passes is what the caller made.  What
-            :func:`_record` receives is that plus a group's minted residual,
-            because :func:`record_match` mints one and hands its writer a
-            :func:`~dataclasses.replace`d copy -- so the field there is what
-            the ACT made.  ``rows`` moves the same way, from what the caller
-            resolved to what the act asserts -- and, since plan step
-            ``credit_card:CC-5-4a-1``, from the rows the caller NAMED to the
-            movements the act RECORDS (:func:`_as_recorded`).  Found by
-            adversarial review 2026-08-26, which is also why :func:`_record`'s
-            own docstring no longer claims it receives what the caller passed.
+        created: What the caller brought into existence for this act (ruling
+            **R-GG**).  ``()`` is what the form door passes: a submission
+            names rows that already existed.  A group's minted residual is
+            :func:`record_match`'s own, and joins these on the way to the
+            writer.
         residual: The difference the owner reviewed and agreed to record, or
             ``None`` -- which is what every caller but the form door passes,
             because a door that BUILT its row built it at the bank's own figure
@@ -559,7 +463,7 @@ class MatchContent:
 
     lines: "list[BankStatementLine]"
     rows: "list[CandidateRow]"
-    created: "tuple[CreatedSubject, ...]" = ()
+    created: tuple[Made, ...] = ()
     residual: "Decimal | None" = None
     attributed: "tuple[RowKind, int] | None" = None
     answers: "dict[int, BalanceAnswer]" = field(default_factory=dict)
@@ -780,23 +684,25 @@ def record_match(
     if minted is not None:
         members.append(minted.payment)
     _reject_drifted_under_the_act(scope, lines, members, sides)
-    match = _record(
-        scope,
-        replace(
-            content,
-            rows=members,
-            created=(
-                content.created if minted is None
-                else (*content.created, minted.created)
-            ),
-        ),
+    # **What it names and what it made are not the same set** (ruling **R-GG**).
+    # The records it names are ONE movement, so their amounts have to add up;
+    # what it made includes an envelope, which naming beside its own purchase
+    # would count twice, and a transfer, named only as its payment here.
+    match_id = attach(Joined(
+        account_id=scope.account_id,
+        owner_id=scope.owner_id,
+        line_ids=tuple(line.id for line in lines),
+        side_ids=_named_records(members),
         filed_at_import=filed_at_import,
-    )
-    # AFTER the act's last write, so the revision recorded holds all of it.
-    made.restamp()
+        made=(
+            content.created if minted is None
+            else (*content.created, minted.created)
+        ),
+        still_unedited=made.current,
+    ))
 
     accepted = AcceptedMatch(
-        match_id=match.id,
+        match_id=match_id,
         posts_on=days.posts_on,
         amount=sides.bank,
         settled_count=moved.outcomes.count("settled"),

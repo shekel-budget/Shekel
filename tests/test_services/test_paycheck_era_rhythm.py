@@ -524,6 +524,10 @@ class TestTodaysPaycheckBecomesAMonthAtItsOwnRhythm:
     record ends, so the calendar's LATEST rhythm pays 52 a year while today's
     paycheck was priced at 26.  Every surface below read the latest count
     until this step, and each expected value is paired with what that read.
+
+    The savings page's two read a YEAR of paychecks at today's terms since
+    step#3129 (ruling#7125), today's rhythm among them.  These paychecks are
+    all alike, so a year of them and one times 26 come to the same figure.
     """
 
     @pytest.fixture(autouse=True)
@@ -623,6 +627,10 @@ class TestTheRecurringSalaryRow:
     was then overwritten with a made-up STALE $1.00, what a stored copy became
     when a raise date passed between saves, until plan step X-bp dropped the
     column: the row is priced live, as it was then.
+
+    Its Amount is still today's paycheck; its other two figures are a year of
+    paychecks since step#3129 (ruling#7125), the same figures here, where
+    every paycheck is alike.
     """
 
     @pytest.fixture(autouse=True)

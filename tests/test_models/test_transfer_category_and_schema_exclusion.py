@@ -91,8 +91,8 @@ class TestTransferTemplateCategoryId:
 
             tpl = TransferTemplate(
                 user_id=data["user"].id,
-                from_account_id=data["account"].id,
-                to_account_id=data["savings_account"].id,
+                newest_from_account_id=data["account"].id,
+                newest_to_account_id=data["savings_account"].id,
                 name="Categorized Template",
                 category_id=category.id,
             )
@@ -112,8 +112,8 @@ class TestTransferTemplateCategoryId:
 
             tpl = TransferTemplate(
                 user_id=data["user"].id,
-                from_account_id=data["account"].id,
-                to_account_id=data["savings_account"].id,
+                newest_from_account_id=data["account"].id,
+                newest_to_account_id=data["savings_account"].id,
                 name="No Category Template",
                 category_id=None,
             )

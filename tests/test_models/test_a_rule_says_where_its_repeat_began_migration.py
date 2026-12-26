@@ -16,6 +16,7 @@ from tests._test_helpers import (
     constraint_name_from,
     load_migration_module,
     make_cadence_rule,
+    put_the_terms_back_on_the_rule,
     run_migration_callable,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -28,14 +29,16 @@ _CHECK = "ck_recurrence_rules_rhythm_starts_at_place_range"
 
 @pytest.fixture(name="rule_id")
 def _rule_id(seed_user, seed_periods):
-    """A monthly bill's rule whose dates start at its 6th place, committed."""
+    """A monthly bill's rule whose dates start at its 6th place, its terms on the rule."""
     del seed_periods
     bill = bare_expense_template(db.session, seed_user)
     rule = make_cadence_rule(bill, MONTHLY, starts_on=date(2026, 2, 25))
     db.session.flush()
-    rule.starts_at_place = 6
+    rule.newest.from_place = 6
     db.session.commit()
-    return rule.id
+    rule_id = rule.id
+    put_the_terms_back_on_the_rule(db.session)
+    return rule_id
 
 
 def _schema():

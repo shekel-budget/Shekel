@@ -365,7 +365,7 @@ def skip_line(line_id: int, owner_id: int, account_id: int) -> SkippedLine:
     )
     db.session.add(skip)
     # FLUSHED so the act has an id before it is reported, which is the
-    # discipline :func:`~._accept._record` keeps: a receipt naming an act the
+    # discipline ``money_writer.attach`` keeps: a receipt naming an act the
     # caller cannot address is a receipt nothing can act on.
     db.session.flush()
 

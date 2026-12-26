@@ -119,6 +119,22 @@ def due_dates_of(versions: list[CreditCardParams]) -> DueDateSchedule | None:
     return DueDateSchedule.of(versions) if versions else None
 
 
+def due_dates_of_account(account: Account | None) -> DueDateSchedule | None:
+    """Return the days a payment to *account* falls due, or ``None`` where it has none.
+
+    Args:
+        account: The account paid into, with its ``account_type`` loaded or loadable, or
+            ``None`` for no account.
+
+    Returns:
+        A configured card's schedule (:func:`due_dates_of`); ``None`` for a dormant card, an
+        account that is no card, and no account.
+    """
+    if account is None or not is_revolving(account):
+        return None
+    return due_dates_of(load_card_term_versions(account.id))
+
+
 def is_configured_card(account: Account) -> bool:
     """Return whether *account* is a credit card with its terms stated.
 

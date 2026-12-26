@@ -250,15 +250,18 @@ def cadence_phrase(deduction, calendar: PayCalendar | None) -> str:
         )
     described = describe(resolved)
     words = [described.cadence]
-    default_start = first_occurrence(resolved.unit, resolved.interval_n, calendar)
-    if rule.starts_on != default_start:
+    default_start = first_occurrence(
+        resolved.newest.unit, resolved.newest.interval_n, calendar,
+    )
+    starts_on = rule.newest.starts_on
+    if starts_on != default_start:
         # Worded as the recurrence package words its stop date (``_until``),
         # month name and zero-padded day, so one cell does not carry two
         # date formats -- and ``%b`` is the locale hazard that producer
         # escaped.
         words.append(
-            f"from {month_name(rule.starts_on.month, abbr=True)} "
-            f"{rule.starts_on.day:02d}, {rule.starts_on.year}"
+            f"from {month_name(starts_on.month, abbr=True)} "
+            f"{starts_on.day:02d}, {starts_on.year}"
         )
     if described.stops is not None:
         words.append(described.stops)

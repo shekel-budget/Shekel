@@ -38,7 +38,6 @@ from app.models.loan_features import RateHistory
 from app.models.loan_params import LoanParams
 from app.models.savings_goal import SavingsGoal
 from app.models.transaction import Transaction
-from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.routes._commit_helpers import (
@@ -59,9 +58,12 @@ from app.services import (
     definition_delete,
     transfer_service,
 )
+from app.services.account_use import bills_using, transfers_using
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import is_card_payment_definition
 from app.utils import archive_helpers
 from app.utils.auth_helpers import fresh_login_required, get_or_404, require_owner
+from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +108,10 @@ def _own_payment(account: Account) -> TransferTemplate | None:
     return None if settings is None else settings.template
 
 
-def _other_transfer_definitions(account_id: int, payment: TransferTemplate | None):
-    """Return the query of the transfer definitions naming the account, but its own payment.
+def _other_transfer_definitions(
+    account_id: int, payment: TransferTemplate | None, ctx: BalanceContext,
+) -> list[TransferTemplate]:
+    """Return the transfer definitions using the account, but its own payment.
 
     The refusal both the archive and the delete ask, from either side of the
     transfer: a card's one payment is not counted (task#3697 and
@@ -116,21 +120,19 @@ def _other_transfer_definitions(account_id: int, payment: TransferTemplate | Non
     Args:
         account_id: The owner-checked account's id.
         payment: The card's one payment (:func:`_own_payment`), or ``None``.
+        ctx: The door's read pass, built before anything is written.
 
     Returns:
-        An unexecuted query of the owner's :class:`TransferTemplate` rows,
-        active or archived, naming the account but *payment*.
+        The owner's :class:`TransferTemplate` rows, active or archived, but *payment*,
+        that are on the account or have an occurrence still to come there
+        (:func:`~app.services.account_use.transfers_using`).
     """
-    query = db.session.query(TransferTemplate).filter(
-        TransferTemplate.user_id == current_user.id,
-        db.or_(
-            TransferTemplate.from_account_id == account_id,
-            TransferTemplate.to_account_id == account_id,
-        ),
-    )
-    if payment is not None:
-        query = query.filter(TransferTemplate.id != payment.id)
-    return query
+    return [
+        definition for definition in transfers_using(
+            account_id, ctx, display_today(),
+        )
+        if payment is None or definition.id != payment.id
+    ]
 
 
 @dataclass(frozen=True)
@@ -172,7 +174,7 @@ class _NamedByTransfers:
         if len(payments) < len(blockers):
             parts.append(self.others)
         parts.extend(
-            self.card_payment.format(payment=t.name, card=t.to_account.name)
+            self.card_payment.format(payment=t.name, card=t.newest_to_account.name)
             for t in payments
         )
         return " ".join(parts)
@@ -272,9 +274,12 @@ def archive_account(account_id):
         abort(404)
 
     payment = _own_payment(account)
-    blockers = _other_transfer_definitions(account_id, payment).filter(
-        TransferTemplate.is_active.is_(True),
-    ).all()
+    blockers = [
+        definition for definition in _other_transfer_definitions(
+            account_id, payment, BalanceContext.build(current_user.id),
+        )
+        if definition.is_active
+    ]
     if blockers:
         flash(_ARCHIVE_REFUSAL.sentence(blockers), "warning")
         return redirect(url_for("savings.dashboard"))
@@ -529,20 +534,18 @@ def hard_delete_account(account_id):
     # Guard 2: transfer templates with RESTRICT FK, but a card's own payment,
     # which goes with the card (step 0 below).
     payment = _own_payment(account)
-    blockers = _other_transfer_definitions(account_id, payment).all()
+    read = BalanceContext.build(current_user.id)
+    blockers = _other_transfer_definitions(account_id, payment, read)
     if blockers:
         flash(_DELETE_REFUSAL.sentence(blockers), "warning")
         return redirect(url_for("savings.dashboard"))
 
-    # Guard 3: RECURRING transaction definitions with RESTRICT FK.  Loaded
+    # Guard 3: RECURRING transaction definitions with RESTRICT FK, one told to
+    # leave this account from a later occurrence included.  Loaded
     # and asked rather than filtered: ``recurs`` is a per-row derivation with
     # one spelling (``TransactionTemplate.recurs``), and a query keyed on it
     # refuses to build.  An account holds a handful of definitions.
-    definitions = (
-        db.session.query(TransactionTemplate)
-        .filter_by(account_id=account_id, user_id=current_user.id)
-        .all()
-    )
+    definitions = bills_using(account_id, read, display_today())
     if any(definition.recurs for definition in definitions):
         flash(
             "Cannot delete this account -- it has recurring transactions. "

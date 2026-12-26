@@ -366,7 +366,7 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
 
             resp = auth_client.post(f"/transfers/{tid}", data={
                 "name": "Loan payment, renamed",
-                "from_account_id": str(template.from_account_id),
+                "from_account_id": str(template.newest_from_account_id),
                 "version_id": str(template.version_id),
                 **cadence_payload(
                     unit=RecurrenceUnitEnum.MONTH, states_a_start=False,
@@ -512,7 +512,7 @@ class TestAWorkedOutAmountIsShownNotTyped:
             resp = auth_client.post(f"/transfers/{tid}", data={
                 "name": "Loan payment, renamed",
                 "amount": "999.00",
-                "from_account_id": str(template.from_account_id),
+                "from_account_id": str(template.newest_from_account_id),
                 "version_id": str(template.version_id),
                 **cadence_payload(
                     unit=RecurrenceUnitEnum.MONTH, states_a_start=False,
@@ -648,8 +648,8 @@ class TestTheBoxIsReadOnTheOwnersDay:
                 "name": "Money Market Contribution, renamed",
                 "amount": self._box_value(body),
                 "effective_from": "",
-                "from_account_id": str(template.from_account_id),
-                "to_account_id": str(template.to_account_id),
+                "from_account_id": str(template.newest_from_account_id),
+                "to_account_id": str(template.newest_to_account_id),
                 "category_id": "",
                 "version_id": str(template.version_id),
             }, follow_redirects=True)

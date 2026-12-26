@@ -71,8 +71,8 @@ def _generated_transfer(seed_user, seed_periods, series="500.00"):
     open_books_before_the_first_assertion(_db.session, savings)
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings.id,
         name="Sinking Fund Contribution",
     )
     _db.session.add(template)

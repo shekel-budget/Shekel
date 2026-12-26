@@ -455,7 +455,7 @@ class TestItsItemsOtherRows:
                 db.session, seed_user, amount="100.00", name="Streaming",
                 category_key="Groceries",
             )
-            template.account_id = card.id
+            template.newest_account_id = card.id
             generate = generate_row_of
         else:
             template = make_transfer_template(db.session, seed_user, card)

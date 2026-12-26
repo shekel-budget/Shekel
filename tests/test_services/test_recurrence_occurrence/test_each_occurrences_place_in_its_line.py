@@ -30,6 +30,7 @@ from app.services.recurrence import (
     resolve,
     stop_on_closing_date,
 )
+from app.utils.by_day import ByDay
 
 from tests._test_helpers import eras_of
 from tests.test_services.test_recurrence_resolution import build_calendar
@@ -101,7 +102,7 @@ def _due_date_repeat(schedule, starts_at_place):
             unit=RecurrenceUnitEnum.DUE_DATE, starts_on=date(2026, 12, 4),
             starts_at_place=starts_at_place,
         ),
-        due_dates=schedule,
+        due_dates=ByDay(schedule),
     )
 
 
@@ -314,7 +315,7 @@ class TestThePlaceIsGivenOnce:
                 unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 4, 15),
                 starts_at_place=6,
             ),
-            books_opened_on=date(2026, 5, 20),
+            books_opened=ByDay(date(2026, 5, 20)),
         )
 
         walk = occurrence_walk(value, build_calendar())
@@ -342,7 +343,7 @@ class TestTheStartingPlace:
             build_calendar(user_id=_USER_ID),
         )
 
-        assert resolved.starts_at_place == FIRST_PLACE_IN_LINE == 1
+        assert resolved.newest.from_place == FIRST_PLACE_IN_LINE == 1
 
     def test_a_place_below_the_first_is_refused(self):
         """A line counted from 0 would number an occurrence no line holds."""

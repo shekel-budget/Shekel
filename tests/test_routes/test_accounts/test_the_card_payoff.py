@@ -49,7 +49,7 @@ def _retype(auth_client, account_id, type_name, **fields):
 def _payments_into(account_id):
     """The recurring transfers paying into account *account_id*."""
     return db.session.query(TransferTemplate).filter_by(
-        to_account_id=account_id,
+        newest_to_account_id=account_id,
     ).all()
 
 
@@ -83,10 +83,10 @@ class TestACardIsMadeWithItsPayment:
             assert resp.status_code == 200
             card = _named(seed_user, "Visa")
             template = db.session.query(TransferTemplate).filter_by(
-                to_account_id=card.id,
+                newest_to_account_id=card.id,
             ).one()
             assert template.name == card_payoff.PAYOFF_NAME.format(card="Visa")
-            assert template.from_account_id == seed_user["account"].id
+            assert template.newest_from_account_id == seed_user["account"].id
             assert template.card_payment_settings.card_account_id == card.id
             assert template.card_payment_settings.mode_id == (
                 ref_cache.card_payment_mode_id(CardPaymentModeEnum.CARD_BALANCE)
@@ -120,8 +120,8 @@ class TestACardIsMadeWithItsPayment:
             savings = _named(seed_user, "Rainy Day")
             assert savings is not None
             assert db.session.query(TransferTemplate).filter(db.or_(
-                TransferTemplate.to_account_id == savings.id,
-                TransferTemplate.from_account_id == savings.id,
+                TransferTemplate.newest_to_account_id == savings.id,
+                TransferTemplate.newest_from_account_id == savings.id,
             )).count() == 0
 
 
@@ -138,8 +138,8 @@ class TestACardNothingCanPayIsRefused:
             )
             db.session.add(TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Pay off Visa",
             ))
             db.session.commit()
@@ -211,7 +211,7 @@ class TestACardNothingCanPayIsRefused:
             assert _post_account(auth_client, "Credit Card", "Visa").status_code == 200
 
             [template] = _payments_into(_named(seed_user, "Visa").id)
-            assert template.from_account_id == savings.id
+            assert template.newest_from_account_id == savings.id
 
     def test_no_active_account_refuses_the_card(
         self, app, auth_client, seed_user,
@@ -259,7 +259,7 @@ class TestARetypeIntoACardMakesItsPayment:
             assert b"updated" in resp.data
             [template] = _payments_into(savings.id)
             assert template.name == card_payoff.PAYOFF_NAME.format(card="Visa")
-            assert template.from_account_id == seed_user["account"].id
+            assert template.newest_from_account_id == seed_user["account"].id
             assert template.card_payment_settings.card_account_id == savings.id
             assert template.card_payment_settings.mode_id == (
                 ref_cache.card_payment_mode_id(CardPaymentModeEnum.CARD_BALANCE)

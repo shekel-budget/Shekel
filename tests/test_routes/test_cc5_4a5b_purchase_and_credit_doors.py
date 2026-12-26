@@ -86,7 +86,7 @@ def _purchase(seed_user, txn, amount, description):
         ),
     )
     db.session.commit()
-    return event(entry.id)
+    return event(entry.side.id)
 
 
 def _matched_kroger(seed_user, *, companion_visible=False):
@@ -497,7 +497,7 @@ class TestOneReadAnswersManyRemovals:
         The X takes the purchase and leaves its envelope
         (``pending_for_each``); the envelope's own delete takes both
         (``pending_for_rows``, the read behind
-        ``take_out_of_matches(rows_leaving=...)``).  The creation naming the
+        ``pending_for_removal(plans_leaving=...)``).  The creation naming the
         envelope stays only while the envelope does.
         """
         with app.app_context():

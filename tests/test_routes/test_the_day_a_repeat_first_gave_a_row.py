@@ -174,7 +174,7 @@ class TestARepeatThatStopped:
         """
         card = _card(seed_user)
         paying = _paying(seed_user, "transfer")
-        savings, row_id = paying.to_account_id, _row_of(paying, _FEB_5).id
+        savings, row_id = paying.newest_to_account_id, _row_of(paying, _FEB_5).id
         _saved(auth_client, paying, recurrence_unit="")
 
         _saved(auth_client, paying, to_account_id=str(card.id))

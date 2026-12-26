@@ -64,7 +64,7 @@ def _generated(seed_user, engine, template):
 def _bill(seed_user, account, name, *, is_envelope=False):
     """A bill on *account* repeating every paycheck, its rows generated."""
     template = TransactionTemplate(
-        user_id=seed_user["user"].id, account_id=account.id, name=name,
+        user_id=seed_user["user"].id, newest_account_id=account.id, name=name,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
@@ -78,7 +78,7 @@ def _standing(seed_user, account, name):
     """A transfer from checking into *account* each paycheck, its rows generated."""
     template = TransferTemplate(
         user_id=seed_user["user"].id, name=name,
-        from_account_id=seed_user["account"].id, to_account_id=account.id,
+        newest_from_account_id=seed_user["account"].id, newest_to_account_id=account.id,
     )
     db.session.add(template)
     db.session.flush()

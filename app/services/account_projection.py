@@ -41,8 +41,7 @@ before D1b, and :func:`classify_account` takes a live
 from enum import Enum
 
 from app.enums import AcctTypeEnum
-from app.models.transfer import Transfer
-from app.models.transfer_template import TransferTemplate
+from app.models.account import Account
 
 
 class AccountProjectionKind(Enum):
@@ -224,13 +223,13 @@ def typed_balance_sets_it(account) -> bool:
     )
 
 
-def pays_a_card(transfer: Transfer | TransferTemplate) -> bool:
-    """Return True iff *transfer*'s money goes INTO a credit card.
+def pays_a_card(goes_to: Account) -> bool:
+    """Return True iff a transfer whose money goes to *goes_to* pays a credit card.
 
     The ONE test of "this transfer pays a card's bills off rather than moving
-    money anywhere else", asked of a transfer and of the definition that makes
-    its rows alike, since both name the account the money goes to
-    (``to_account``).  Three readers leave such a payment out of a total because
+    money anywhere else", asked of a transfer's account (``to_account``) and of
+    the one the definition that makes its rows is on now
+    (``newest_to_account``) alike.  Three readers leave such a payment out of a total because
     the card's bills are already in it, so counting the payment too counted
     one purchase twice: the Spending report, of a transfer's leg
     (``spending_analysis._pays_a_card``, task#2932,
@@ -243,15 +242,13 @@ def pays_a_card(transfer: Transfer | TransferTemplate) -> bool:
     is the cost ruling#3527 states.
 
     Args:
-        transfer: A :class:`~app.models.transfer.Transfer` or a
-            :class:`~app.models.transfer_template.TransferTemplate`, its
-            ``to_account`` and that account's type loaded or loadable.
+        goes_to: The account the money goes to, its type loaded or loadable.
 
     Returns:
         True when the account the money goes to is revolving
         (:func:`is_revolving`).
     """
-    return is_revolving(transfer.to_account)
+    return is_revolving(goes_to)
 
 
 # Payroll-deduction-funded account types.  The schema does not

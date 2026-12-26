@@ -108,7 +108,7 @@ def _card_payment_refusal(template: TransferTemplate) -> Response | None:
         return None
     flash(
         CARD_PAYMENT_GOES_WITH_ITS_CARD.format(
-            payment=template.name, card=template.to_account.name,
+            payment=template.name, card=template.newest_to_account.name,
         ),
         "warning",
     )

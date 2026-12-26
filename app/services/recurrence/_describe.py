@@ -98,6 +98,7 @@ from app.services.recurrence._month_coordinate import (
 )
 from app.services.recurrence._offer import follows_card_due_dates
 from app.services.recurrence._resolution import ResolvedRecurrence
+from app.services.recurrence._stretch import ResolvedStretch
 from app.utils.dates import WEEKDAY_NAMES, month_name, weekday_name
 
 #: The cadence stems that have a NAME of their own, per unit.
@@ -270,7 +271,7 @@ def _stem(unit: RecurrenceUnitEnum, interval_n: int) -> str:
     return f"Every {interval_n} {plural}"
 
 
-def _fires_every_month(resolved: ResolvedRecurrence) -> bool:
+def _fires_every_month(terms: ResolvedStretch) -> bool:
     """Return whether a month-measured rule fires in EVERY month.
 
     Then only the day distinguishes it and the phrase names no month; a rule
@@ -278,15 +279,15 @@ def _fires_every_month(resolved: ResolvedRecurrence) -> bool:
     fires in is half the answer.
 
     Args:
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms to word.
 
     Returns:
         ``True`` for a monthly cadence of interval one.
     """
-    return resolved.unit is RecurrenceUnitEnum.MONTH and resolved.interval_n == 1
+    return terms.unit is RecurrenceUnitEnum.MONTH and terms.interval_n == 1
 
 
-def _first_month(resolved: ResolvedRecurrence) -> str:
+def _first_month(terms: ResolvedStretch) -> str:
     """Return the abbreviated name of the rule's first month (``"Apr"``).
 
     The month a rule that skips months names: any one of a cycle's months
@@ -294,46 +295,46 @@ def _first_month(resolved: ResolvedRecurrence) -> str:
     states (the module docstring says why it moved there).
 
     Args:
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms to word.
 
     Returns:
         The month's three-letter name.
     """
-    return month_name(resolved.starts_on.month, abbr=True)
+    return month_name(terms.starts_on.month, abbr=True)
 
 
-def _in_which_months(resolved: ResolvedRecurrence) -> str:
+def _in_which_months(terms: ResolvedStretch) -> str:
     """Return the suffix naming the first month of a rule that skips months.
 
     Args:
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms to word.
 
     Returns:
         ``""`` for a rule firing every month, ``" of Jan"`` for one that
         skips months.
     """
-    if _fires_every_month(resolved):
+    if _fires_every_month(terms):
         return ""
-    return f" of {_first_month(resolved)}"
+    return f" of {_first_month(terms)}"
 
 
-def _day_phrase(coordinate: DayOfMonth, resolved: ResolvedRecurrence) -> str:
+def _day_phrase(coordinate: DayOfMonth, terms: ResolvedStretch) -> str:
     """Return ``"day 22"`` for a monthly rule, ``"Apr 21"`` for one that skips months.
 
     Args:
         coordinate: The day the rule means, before the per-month clamp.
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms to word.
 
     Returns:
         The coordinate phrase.
     """
-    if _fires_every_month(resolved):
+    if _fires_every_month(terms):
         return f"day {coordinate.day}"
-    return f"{_first_month(resolved)} {coordinate.day}"
+    return f"{_first_month(terms)} {coordinate.day}"
 
 
 def _weekday_phrase(
-    coordinate: NthWeekday | LastWeekday, resolved: ResolvedRecurrence,
+    coordinate: NthWeekday | LastWeekday, terms: ResolvedStretch,
 ) -> str:
     """Return ``"third Tuesday"``, or ``"last Friday of Jan"`` for one that skips months.
 
@@ -342,12 +343,12 @@ def _weekday_phrase(
 
     Args:
         coordinate: A weekday shape.
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms to word.
 
     Returns:
         The coordinate phrase.
     """
-    return f"{weekday_words(coordinate)}{_in_which_months(resolved)}"
+    return f"{weekday_words(coordinate)}{_in_which_months(terms)}"
 
 
 def weekday_words(coordinate: NthWeekday | LastWeekday) -> str:
@@ -383,7 +384,7 @@ def weekday_words(coordinate: NthWeekday | LastWeekday) -> str:
 #: present -- just wrong.  The value type is ``Any`` for the contravariance
 #: reason :data:`_STOP_PHRASES` gives.
 _COORDINATE_PHRASES: dict[
-    type[MonthCoordinate], "Callable[[Any, ResolvedRecurrence], str]",
+    type[MonthCoordinate], "Callable[[Any, ResolvedStretch], str]",
 ] = {
     DayOfMonth: _day_phrase,
     NthWeekday: _weekday_phrase,
@@ -391,7 +392,7 @@ _COORDINATE_PHRASES: dict[
 }
 
 
-def _coordinate(resolved: ResolvedRecurrence) -> str:
+def _coordinate(terms: ResolvedStretch) -> str:
     """Return the calendar day/month the cadence fires on.
 
     What goes inside the parentheses before any placement note.  The ``WEEK``
@@ -413,29 +414,29 @@ def _coordinate(resolved: ResolvedRecurrence) -> str:
     reason lives.
 
     Args:
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms to word.
 
     Returns:
         The coordinate phrase.
 
     Raises:
-        RecurrenceDescriptionError: When *resolved* names a unit with neither
+        RecurrenceDescriptionError: When *terms* names a unit with neither
             a weekday nor a month coordinate, which is a member added to
             :class:`~app.enums.RecurrenceUnitEnum` without a coordinate shape,
             or a month-coordinate shape with no wording.
     """
-    if resolved.unit is RecurrenceUnitEnum.WEEK:
+    if terms.unit is RecurrenceUnitEnum.WEEK:
         # Through the shared table, NOT ``%A``: that delegates to the platform
         # ``strftime`` and follows ``LC_TIME`` -- the same locale dependence
         # the month names moved to ``app.utils.dates`` to escape, and a hazard
         # the process locale pinned at startup now covers too (ruling
         # ``recurrence:R-R92``).  The plural is the honest reading: the rule
         # fires on that weekday every ``interval_n`` weeks.
-        return f"{weekday_name(resolved.starts_on)}s"
-    coordinate = resolved.month_coordinate
+        return f"{weekday_name(terms.starts_on)}s"
+    coordinate = terms.month_coordinate
     if coordinate is None:
         raise RecurrenceDescriptionError(
-            f"recurrence unit {resolved.unit!r} names no day of a month "
+            f"recurrence unit {terms.unit!r} names no day of a month "
             f"and no coordinate shape.  Every member of RecurrenceUnitEnum "
             f"must have one: a cell that omits when a definition fires reads "
             f"as one that fires on no particular day."
@@ -447,10 +448,10 @@ def _coordinate(resolved: ResolvedRecurrence) -> str:
             f"Every shape a month coordinate can take must have one: wording "
             f"it as another shape would name a day the rule does not fire on."
         )
-    return phrase(coordinate, resolved)
+    return phrase(coordinate, terms)
 
 
-def _placement_note(resolved: ResolvedRecurrence) -> str | None:
+def _placement_note(terms: ResolvedStretch) -> str | None:
     """Return the phrase for a placement that DEFERS, or ``None``.
 
     The placement axis says which paycheck funds an occurrence.  Under
@@ -463,7 +464,7 @@ def _placement_note(resolved: ResolvedRecurrence) -> str | None:
     :func:`_parenthetical` for why the ``PERIOD`` unit's is.
 
     Args:
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms to word.
 
     Returns:
         The note, or ``None`` when the placement adds nothing.
@@ -474,19 +475,19 @@ def _placement_note(resolved: ResolvedRecurrence) -> str | None:
             row **D40**), and it must be worded here rather than silently read
             as the default.
     """
-    if resolved.placement is PeriodPlacementEnum.CONTAINING_DATE:
+    if terms.placement is PeriodPlacementEnum.CONTAINING_DATE:
         return None
-    if resolved.placement is PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER:
+    if terms.placement is PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER:
         return _DEFERRED_NOTE
     raise RecurrenceDescriptionError(
-        f"period placement {resolved.placement!r} has no wording.  Every "
+        f"period placement {terms.placement!r} has no wording.  Every "
         f"member of PeriodPlacementEnum must have one: falling back to the "
         f"containing-date phrasing would tell the user the money moves on a "
         f"day it does not."
     )
 
 
-def _parenthetical(resolved: ResolvedRecurrence) -> str | None:
+def _parenthetical(terms: ResolvedStretch) -> str | None:
     """Return the bracketed half of the phrase, or ``None`` when there is none.
 
     Composes the coordinate and the placement note, dropping the coordinate in
@@ -498,7 +499,7 @@ def _parenthetical(resolved: ResolvedRecurrence) -> str | None:
     paycheck on or after the 15th -- so it is stated.
 
     **The collapse asks for the DAY shape** (plan step R8-c), through
-    :attr:`~app.services.recurrence.ResolvedRecurrence.day_of_month`, which
+    :attr:`~app.services.recurrence.ResolvedStretch.day_of_month`, which
     is ``None`` for a weekday rule: "the first paycheck on or after the first
     Monday" is a different paycheck from the month's first in every month
     whose first Monday is not the 1st, so "first Monday, first paycheck" is
@@ -530,31 +531,31 @@ def _parenthetical(resolved: ResolvedRecurrence) -> str | None:
     "On each statement's due date" already says.
 
     Args:
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms to word.
 
     Returns:
         The parenthetical's contents without its brackets, or ``None`` when the
         cadence has none.
     """
     if (
-        resolved.unit is RecurrenceUnitEnum.PERIOD
-        or follows_card_due_dates(resolved.unit)
+        terms.unit is RecurrenceUnitEnum.PERIOD
+        or follows_card_due_dates(terms.unit)
     ):
         return None
-    coordinate = _coordinate(resolved)
-    note = _placement_note(resolved)
+    coordinate = _coordinate(terms)
+    note = _placement_note(terms)
     if note is None:
         return coordinate
     if (
-        resolved.placement is PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER
-        and _fires_every_month(resolved)
-        and resolved.day_of_month == _IMPLIED_DEFERRED_DAY
+        terms.placement is PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER
+        and _fires_every_month(terms)
+        and terms.day_of_month == _IMPLIED_DEFERRED_DAY
     ):
         return note
     return f"{coordinate}, {note}"
 
 
-def _ceiling_note(resolved: ResolvedRecurrence) -> str | None:
+def _ceiling_note(terms: ResolvedStretch) -> str | None:
     """Return ``"at most 2 a month"`` for a ceilinged rule, or ``None``.
 
     The per-month ceiling's words (plan step salary:R15-a, ruling
@@ -567,14 +568,14 @@ def _ceiling_note(resolved: ResolvedRecurrence) -> str | None:
     every cadence.
 
     Args:
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms to word.
 
     Returns:
         The note, or ``None`` when the rule states no ceiling.
     """
-    if resolved.max_per_month is None:
+    if terms.max_per_month is None:
         return None
-    return f"at most {resolved.max_per_month} a month"
+    return f"at most {terms.max_per_month} a month"
 
 
 def _never_stops(_bound: NeverEnds) -> None:
@@ -870,10 +871,11 @@ def describe(resolved: ResolvedRecurrence) -> RecurrenceDescription:
     # no coordinate shape is the narrower gap :func:`_coordinate` names.  In
     # the other order the broader case never reaches its own message, and one
     # of the two raises would be unreachable rather than merely rare.
-    stem = _stem(resolved.unit, resolved.interval_n)
+    terms = resolved.newest
+    stem = _stem(terms.unit, terms.interval_n)
     # One bracket at most: a ceiling goes with paychecks alone (ruling#6631), the
     # unit with no parenthetical of its own.
-    note = _parenthetical(resolved) or _ceiling_note(resolved)
+    note = _parenthetical(terms) or _ceiling_note(terms)
     return RecurrenceDescription(
         cadence=stem if note is None else f"{stem} ({note})",
         stops=_stops_phrase(resolved.closing),

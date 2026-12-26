@@ -315,7 +315,7 @@ def _payment_withdrawal(xfer):
     The read twin of the seam's write on a transfer's ``$0.00`` figure: a
     close of nothing keeps no record on either side, so the seam takes every
     record the two sides hold off the books in ONE call of
-    ``movement_removal.remove_movements`` (``status_seam._side``, ruling
+    ``money_writer.remove`` (``status_seam._side``, ruling
     **R-CC54**).  An act names ONE side's record -- a member is held to its
     movement's account, and the sides are on two -- so the two sides' acts
     are disjoint and one read over both records is what that call

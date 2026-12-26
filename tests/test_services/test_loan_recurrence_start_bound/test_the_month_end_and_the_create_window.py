@@ -114,7 +114,7 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
                 calendar_for(seed_user["user"].id),
             )
 
-            assert resolved.day_of_month == 31, label
+            assert resolved.newest.day_of_month == 31, label
 
     def test_a_paycheck_cadence_records_NO_nominal_day(
         self, app, seed_user, db,  # pylint: disable=unused-argument
@@ -149,7 +149,7 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
         ``payment_day`` 15 originating 2026-03-10 first bills 2026-04-15, which
         April holds -- so the date already says which day the rule fires on and
         a nominal day beside it would be the second representation ruling
-        R-R16 removes (and one ``ck_recurrence_rules_nominal_day`` refuses).
+        R-R16 removes (and one ``ck_recurrence_stretches_nominal_day`` refuses).
         """
         with app.app_context():
             params = SimpleNamespace(
@@ -303,10 +303,10 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
         assert resp.headers["Location"].endswith("/transfers")
         second = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=loan.id, name=f"To {loan.name} bounded")
+            .filter_by(newest_to_account_id=loan.id, name=f"To {loan.name} bounded")
             .one()
         )
         assert second.recurrence_rule.end_date == date(2030, 1, 1)
-        assert second.recurrence_rule.starts_on == self._TYPED_START, (
+        assert second.recurrence_rule.newest.starts_on == self._TYPED_START, (
             "a second transfer's start is its owner's (R-R81)"
         )

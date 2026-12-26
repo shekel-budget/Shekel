@@ -127,7 +127,7 @@ def _rule_columns(template):
     """Return the stored ``(starts_on, nominal_day, weekday_reading)`` of *template*'s rule."""
     db.session.expire_all()
     rule = db.session.get(TransactionTemplate, template.id).recurrence_rule
-    return rule.starts_on, rule.nominal_day, rule.weekday_reading
+    return rule.newest.starts_on, rule.newest.nominal_day, rule.newest.weekday_reading
 
 
 def _edit_form_as_posted(auth_client, template, **changes):
@@ -404,7 +404,7 @@ class TestATransferReadByItsWeekday:
         db.session.expire_all()
         template = db.session.query(TransferTemplate).filter_by(name=_NAME).one()
         rule = template.recurrence_rule
-        assert (rule.starts_on, rule.nominal_day, rule.weekday_reading) == (
+        assert (rule.newest.starts_on, rule.newest.nominal_day, rule.newest.weekday_reading) == (
             _THIRD_TUESDAY, None, "from_start",
         )
         assert sorted(

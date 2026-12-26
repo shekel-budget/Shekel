@@ -71,7 +71,7 @@ from datetime import date
 from app.enums import SettledDayBasisEnum
 from app.models.statement_match import StatementMatchCreation
 from app.models.transfer import Transfer
-from app.services.money_moved import share_of
+from app.services.money_moved import payment_of
 from app.services.pay_calendar import DerivedPeriod
 from app.services.transfer_legs import transfer_side_leg
 
@@ -130,9 +130,7 @@ def _last_placed_on(
     Returns:
         The day.
     """
-    paying = share_of(
-        transfer_side_leg(transfer, is_income=False).record,
-    ).side.bank_day
+    paying = payment_of(transfer_side_leg(transfer, is_income=False)).side.bank_day
     if paying.basis is SettledDayBasisEnum.OBSERVED:
         return paying.civil
     return MatchDays.of(

@@ -115,12 +115,9 @@ _SEAM_OWNED_FIELDS = frozenset({
 #: definition -- is written nowhere on the row at all.  What happens to money
 #: left over is the item's too, and dated: :func:`_take_the_answer`.  DERIVED from
 #: :data:`definition_edit.EDITABLE_FIELDS` rather than spelled beside it, so
-#: a field this door pops is one that act ``apply_fields`` writes: the two it
-#: leaves out are the account and the type, which the popover does not
-#: offer.
-_ITEM_FIELDS = definition_edit.EDITABLE_FIELDS - {
-    "account_id", "transaction_type_id",
-}
+#: a field this door pops is one that act ``apply_fields`` writes: the one it
+#: leaves out is the type, which the popover does not offer.
+_ITEM_FIELDS = definition_edit.EDITABLE_FIELDS - {"transaction_type_id"}
 
 
 def _re_files_the_row(txn, data) -> bool:

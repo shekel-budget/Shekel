@@ -181,7 +181,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # settings row hangs off one definition.  A predicate over a row's link,
     # holding no figure at all.
     "is_card_payment_definition",
-    # The one composition of those two (ruling#4548): which of the
+    # Which of a loan payment's rows are not the loan's (step#5218): whether one pays the
+    # account its definition paid before.  A predicate over two account ids, no figure.
+    "is_before_its_loan",
+    # The one composition of those (ruling#4548): which of the
     # card's rule, rule 4 or rule 3 prices one definition's rows, asked by
     # the row classifier, ``definition_cash`` and the Recurring page's
     # pricer.  It answers a rule, never a figure: nothing priced, folded,

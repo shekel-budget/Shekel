@@ -161,7 +161,7 @@ class TestTheFirstOccurrence:
             calendar = calendar_for(seed_user["user"].id)
             assert payroll_line_cadence.first_occurrence(
                 RecurrenceUnitEnum.MONTH, 1, calendar,
-            ) == migrated.starts_on
+            ) == migrated.newest.starts_on
 
     def test_a_month_zero_on_a_mid_month_opening_is_the_first_not_the_opening(
         self, app, db, seed_user,

@@ -46,8 +46,11 @@ from app.schemas.validation import PaycheckLineCreateSchema
 from app.schemas.validation.templates import ONLY_A_TRANSFER_REPEATS_ON_DUE_DATES
 from app.services.card_terms import configured_card_ids, is_configured_card
 from app.services.pay_calendar import calendar_for
-from app.services.recurrence import RecurrenceSpec, author_rule
-from app.utils.account_validation import DUE_DATE_REPEAT_KEEPS_ITS_CARD
+from app.services.recurrence import RecurrenceSpec, author_rule, reauthor_rule
+from app.utils.account_validation import (
+    DUE_DATE_PAYMENTS_KEEP_THEIR_CARD,
+    DUE_DATE_REPEAT_KEEPS_ITS_CARD,
+)
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -119,8 +122,8 @@ def _created(seed_user, to_account, name, *, monthly):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=to_account.id,
         name=name,
     )
     db.session.add(template)
@@ -146,7 +149,7 @@ def _unit_of(template):
     rule = db.session.query(RecurrenceRule).filter_by(
         transfer_template_id=template.id,
     ).one_or_none()
-    return None if rule is None else rule.unit_id
+    return None if rule is None else rule.newest.unit_id
 
 
 def _due_date_unit_id():
@@ -225,7 +228,7 @@ class TestAnExpenseOrIncomeDefinitionIsRefused:
             assert response.status_code == 302
             assert _flashes(auth_client) == [ONLY_A_TRANSFER_REPEATS_ON_DUE_DATES]
             db.session.expire_all()
-            assert rule.unit_id == months
+            assert rule.newest.unit_id == months
 
 
 class TestAPayrollLineIsRefused:
@@ -327,7 +330,7 @@ class TestTheUpdateDoor:
                 A_DUE_DATE_REPEAT_PAYS_A_CARD.format(account="Rainy day"),
             ]
             db.session.expire_all()
-            assert template.to_account_id == card.id
+            assert template.newest_to_account_id == card.id
             assert _unit_of(template) == _due_date_unit_id()
 
     def test_a_partial_move_that_restates_no_cadence_is_refused(
@@ -353,7 +356,7 @@ class TestTheUpdateDoor:
                 A_DUE_DATE_REPEAT_PAYS_A_CARD.format(account="Rainy day"),
             ]
             db.session.expire_all()
-            assert template.to_account_id == card.id
+            assert template.newest_to_account_id == card.id
 
     def test_giving_a_savings_transfers_rule_the_repeat_is_refused(
         self, app, auth_client, seed_user,
@@ -431,7 +434,7 @@ class TestTheUpdateDoor:
             assert response.status_code == 302
             assert response.headers["Location"].endswith("/transfers")
             db.session.expire_all()
-            assert template.to_account_id == amex.id
+            assert template.newest_to_account_id == amex.id
 
     def test_moving_to_savings_while_leaving_the_repeat_goes_through(
         self, app, auth_client, seed_user,
@@ -451,7 +454,7 @@ class TestTheUpdateDoor:
             assert response.status_code == 302
             assert response.headers["Location"].endswith("/transfers")
             db.session.expire_all()
-            assert template.to_account_id == savings.id
+            assert template.newest_to_account_id == savings.id
             assert _unit_of(template) == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.MONTH,
             )
@@ -497,7 +500,7 @@ class TestTheUpdateDoor:
                 template,
             )
             db.session.commit()
-            assert rule.nominal_day == 31
+            assert rule.newest.nominal_day == 31
             cadence = _due_dates_cadence()
             del cadence["starts_on"]
 
@@ -508,8 +511,8 @@ class TestTheUpdateDoor:
 
             assert response.status_code == 302
             db.session.expire_all()
-            assert rule.unit_id == _due_date_unit_id()
-            assert rule.nominal_day is None
+            assert rule.newest.unit_id == _due_date_unit_id()
+            assert rule.newest.nominal_day is None
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -553,6 +556,37 @@ class TestTheAccountTypeDoor:
                 card="Visa", payment="Pay the Visa",
             )]
             assert response.status_code == 302
+
+    def test_one_that_repeated_on_them_once_still_holds_it(
+        self, app, auth_client, seed_user,
+    ):
+        """Monthly from its third payment: the first two are for the card's statements.
+
+        Re-typed, every page that plans the transfer would ask a savings account's due dates
+        (step#5218).  Changing how it repeats is not offered, since it was changed.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _payment(seed_user, card)
+            reauthor_rule(template.recurrence_rule, RecurrenceSpec(
+                user_id=seed_user["user"].id, unit=RecurrenceUnitEnum.MONTH,
+                starts_on=date(2026, 6, 10), starts_at_place=3,
+            ), calendar_for(seed_user["user"].id))
+            db.session.commit()
+            card_type = card.account_type_id
+            store_credit = _store_credit_type(seed_user)
+
+            response = auth_client.post(
+                f"/accounts/{card.id}",
+                data={"account_type_id": str(store_credit.id)},
+            )
+
+            assert response.status_code == 302
+            assert _flashes(auth_client) == [DUE_DATE_PAYMENTS_KEEP_THEIR_CARD.format(
+                card="Visa", payment="Pay the Visa",
+            )]
+            db.session.expire_all()
+            assert card.account_type_id == card_type
 
     def test_a_card_only_a_monthly_transfer_pays_can_be_re_typed(
         self, app, auth_client, seed_user,

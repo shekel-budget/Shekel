@@ -19,6 +19,7 @@ from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
     create_settled_transfer,
     make_transfer_template,
+    state_end,
 )
 
 from ._helpers import _create_auto_loan
@@ -120,7 +121,7 @@ class TestLoanSetup:
             seed_user, db,
         )
         rule = template.recurrence_rule
-        owners_start = rule.starts_on
+        owners_start = rule.newest.starts_on
         assert owners_start == date(2026, 1, 2)
 
         resp = auth_client.post(
@@ -139,10 +140,10 @@ class TestLoanSetup:
         assert db.session.query(LoanParams).filter_by(account_id=account.id).one()
 
         db.session.refresh(rule)
-        assert rule.starts_on != owners_start
-        assert rule.starts_on == date(2026, 3, 27), (
+        assert rule.newest.starts_on != owners_start
+        assert rule.newest.starts_on == date(2026, 3, 27), (
             "the standing payment's start must be the payday hosting the "
-            f"first installment 2026-04-01, got {rule.starts_on}"
+            f"first installment 2026-04-01, got {rule.newest.starts_on}"
         )
         assert rule.end_date is None
 
@@ -161,7 +162,7 @@ class TestLoanSetup:
             seed_user, db,
         )
         rule = template.recurrence_rule
-        rule.end_date = date(2026, 1, 16)
+        state_end(rule, end_date=date(2026, 1, 16))
         db.session.commit()
 
         resp = auth_client.post(
@@ -199,7 +200,7 @@ class TestLoanSetup:
             account_id=account.id,
         ).count() == 0, "a refused setup left the stated balance behind"
         db.session.refresh(rule)
-        assert rule.starts_on == date(2026, 1, 2)
+        assert rule.newest.starts_on == date(2026, 1, 2)
         assert rule.end_date == date(2026, 1, 16)
 
     def test_create_params_writes_no_anchor_event_and_posts_the_opening(

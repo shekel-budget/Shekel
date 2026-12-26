@@ -270,8 +270,9 @@
             var wrap = cellId ? document.getElementById(cellId) : null;
             var cell = wrap ? wrap.closest('td') : td;
             revealCell(cellId, cell);
-            // A bubbled click on the td (not on .txn-open) sets the
-            // grid_keyboard.js cell cursor without opening the card.
+            // A bubbled click on the td sets the grid_keyboard.js cell
+            // cursor.  It opens no card, being a script's and not a
+            // pointer's (amountClicked, grid_edit.js).
             cell.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         };
     }

@@ -55,7 +55,7 @@ class TestRecurrenceGeneration:
         )
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
             leftover_answer_id=leftover_answer_for(),
@@ -284,7 +284,7 @@ class TestGenerateForTemplate:
         )
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
             leftover_answer_id=leftover_answer_for(),
@@ -743,7 +743,7 @@ class TestThePlacedPeriodsBound:
         )
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Car Payment"].id,
             transaction_type_id=expense_type.id,
             leftover_answer_id=leftover_answer_for(),
@@ -819,7 +819,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
 
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=next(iter(seed_user["categories"].values())).id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
                 leftover_answer_id=leftover_answer_for(),
@@ -863,7 +863,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
         with app.app_context():
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=next(iter(seed_user["categories"].values())).id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
                 leftover_answer_id=leftover_answer_for(),

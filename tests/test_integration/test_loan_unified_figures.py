@@ -456,8 +456,8 @@ def _add_recurring_payment_with_extra(seed_user, loan_account, extra):
     # schedule reaches rather than a separate column.
     template = TransferTemplate(
         user_id=user.id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan_account.id,
         name="Mortgage Payment",
     )
     template.settings = LoanPaymentSettings(
@@ -587,7 +587,7 @@ def test_a_generated_rows_extra_is_paid_once_in_the_plan(
         _add_recurring_payment_with_extra(seed_user, account, extra)
         template = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=account.id).one()
+            .filter_by(newest_to_account_id=account.id).one()
         )
         ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
         transfer_recurrence.generate_for_template(

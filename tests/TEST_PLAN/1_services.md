@@ -259,7 +259,7 @@ mirror.
 
 ### 1.7 `services/savings_goal_service.py` -- Priority P1
 
-**Status: Complete (14 tests in `test_services/test_savings_goal_service.py`).** Required
+**Status: Complete (14 tests in `test_services/test_savings_goal_service/`).** Required
 contribution, savings metrics, and count_periods_until all covered.
 
 #### `calculate_required_contribution()`

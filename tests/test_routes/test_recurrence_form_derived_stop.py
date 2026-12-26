@@ -497,8 +497,9 @@ class TestTheIdentityIsReadOffThePass:
         loan-destination render, which this counter could not have taken (the
         old predicate reached the query through an import alias this patch
         does not see).  What it grades is the NEW path: counted at the query's
-        own definition -- ``active_recurring_transfer_templates``, the ONE
-        query for every definition into the loan since plan step R16-b-2,
+        own definition -- ``transfers_into``, the ONE query for every definition into
+        the loan (``active_recurring_transfer_templates``, which plan step R16-b-2 made
+        it, reads it too since step#5218),
         which the pass's resolution reaches by name at call time and from
         whose first row the standing payment is read; the control is a SECOND
         pass, on which the count must move, so a counter that never fires
@@ -508,7 +509,7 @@ class TestTheIdentityIsReadOffThePass:
             loan = _loan(seed_user)
             tpl = _payment_into(seed_user, loan)
             calls = []
-            real = recurring_transfer_query.active_recurring_transfer_templates
+            real = recurring_transfer_query.transfers_into
 
             def counting(account_id, user_id):
                 calls.append(account_id)
@@ -516,7 +517,7 @@ class TestTheIdentityIsReadOffThePass:
 
             monkeypatch.setattr(
                 recurring_transfer_query,
-                "active_recurring_transfer_templates",
+                "transfers_into",
                 counting,
             )
             ctx = _ctx(seed_user)
@@ -557,7 +558,7 @@ class TestTheInvertedWindowRefusalReadsTheDoor:
             authored = date(2027, 3, 1)
             ctx = _ctx(seed_user)
             _cache_the_bound(second, authored, ctx)
-            starts_on_before = second.recurrence_rule.starts_on
+            starts_on_before = second.recurrence_rule.newest.starts_on
             assert not is_standing_loan_payment(second, ctx), (
                 "precondition: this is NOT the definition whose column is "
                 "the cache, so its refusal must be the inverted-window one"
@@ -590,7 +591,7 @@ class TestTheInvertedWindowRefusalReadsTheDoor:
             assert end_bound_before_start_message(authored, moved_to) in flashed, (
                 flashed
             )
-            assert second.recurrence_rule.starts_on == starts_on_before
+            assert second.recurrence_rule.newest.starts_on == starts_on_before
 
     def test_the_standing_payment_can_store_no_inverted_pair_to_refuse(
         self, app, seed_user, seed_periods,
@@ -611,7 +612,7 @@ class TestTheInvertedWindowRefusalReadsTheDoor:
             loan = _loan(seed_user)
             tpl = _payment_into(seed_user, loan)
             ctx = _ctx(seed_user)
-            inverted = tpl.recurrence_rule.starts_on - date.resolution
+            inverted = tpl.recurrence_rule.newest.starts_on - date.resolution
 
             with pytest.raises(EmptyAuthoredWindowError):
                 _cache_the_bound(tpl, inverted, ctx)

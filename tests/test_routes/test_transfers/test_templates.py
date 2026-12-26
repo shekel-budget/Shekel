@@ -567,7 +567,7 @@ class TestTemplateUpdate:
 
             db.session.expire_all()
             reloaded = db.session.get(TransferTemplate, tid)
-            assert reloaded.to_account_id == elsewhere_id, (
+            assert reloaded.newest_to_account_id == elsewhere_id, (
                 "the edit was rolled back by a conflict that asked nothing"
             )
             assert newest_price(reloaded) == Decimal("275.00")

@@ -212,7 +212,7 @@ class TestTheMirrorNeverLowersEvidence:
             # A STATE NO DOOR MAKES, kept because it is what the case is about: the
             # payment knows more of its day than the bill's own copy does.  Only here
             # do the seam's rule and a plain copy of the bill's day part
-            # (``_mirror_assertion``).  It goes with the bill's copy, at step#6236.
+            # (``money_writer.state_bank_day``).  It goes with the bill's copy, at step#6236.
             record_settle_day(txn, an_entered_day(day))
             txn.reconciled_by_id = None
             db.session.flush()
@@ -262,6 +262,7 @@ class TestThePurchaseDoorsStateTheSource:
                     purchased_on=seed_periods[0].start_date,
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             assert entry.figure_source_id == _source(MovementFigureSourceEnum.TYPED)
 
     def test_a_purchase_born_from_a_bank_line_is_observed(
@@ -305,6 +306,7 @@ class TestThePurchaseDoorsStateTheSource:
                     purchased_on=seed_periods[0].start_date,
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             db.session.flush()
             shown(event(entry.id), Decimal("-12.79"), seed_periods[0].start_date)
             assert entry.settled_day_basis_id == ref_cache.settled_day_basis_id(
@@ -351,6 +353,7 @@ class TestThePurchaseDoorsStateTheSource:
                     purchased_on=seed_periods[0].start_date,
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             db.session.flush()
             shown(
                 event(entry.id), Decimal("-12.97"), seed_periods[0].start_date,
@@ -489,7 +492,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
                 None, None,
             )
             assert envelope.covering_movements == []
-            kept = db.session.get(TransactionEntry, purchase.id)
+            kept = db.session.get(TransactionEntry, purchase.side.id)
             assert kept.amount == Decimal("57.96")
             assert kept.description == "Walmart"
             assert kept.covers_settlement is False

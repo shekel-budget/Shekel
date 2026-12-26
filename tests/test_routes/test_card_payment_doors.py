@@ -122,7 +122,7 @@ def _post_destination(auth_client, template, to_account_id):
     return auth_client.post(f"/transfers/{template.id}", data={
         "name": template.name,
         **amount_box_payload(template),
-        "from_account_id": str(template.from_account_id),
+        "from_account_id": str(template.newest_from_account_id),
         "to_account_id": str(to_account_id),
         "version_id": str(template.version_id),
     })
@@ -156,7 +156,7 @@ class TestTheTransferEditDoor:
                 CARD_PAYMENT_CANNOT_CHANGE_DESTINATION.format(payment=template.name),
             ]
             db.session.expire_all()
-            assert db.session.get(TransferTemplate, template.id).to_account_id == visa.id
+            assert db.session.get(TransferTemplate, template.id).newest_to_account_id == visa.id
 
     def test_moving_a_plain_transfer_into_a_card_goes_through(
         self, app, auth_client, seed_user,
@@ -173,7 +173,7 @@ class TestTheTransferEditDoor:
             assert response.status_code == 302
             assert not response.headers["Location"].endswith("/edit")
             db.session.expire_all()
-            assert db.session.get(TransferTemplate, template.id).to_account_id == amex.id
+            assert db.session.get(TransferTemplate, template.id).newest_to_account_id == amex.id
 
     def test_an_unchanged_destination_saves(
         self, app, auth_client, seed_user,

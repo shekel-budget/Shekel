@@ -121,8 +121,8 @@ class TestWhatTheProducerMints:
 
             definition = db.session.get(TransferTemplate, xfer.transfer_template_id)
             assert (
-                definition.user_id, definition.from_account_id,
-                definition.to_account_id, definition.category_id,
+                definition.user_id, definition.newest_from_account_id,
+                definition.newest_to_account_id, definition.category_id,
                 definition.name,
             ) == (
                 seed_user["user"].id, seed_user["account"].id, savings.id,
@@ -309,8 +309,8 @@ class TestTheName:
         with app.app_context():
             db.session.add(TransferTemplate(
                 user_id=seed_second_user["user"].id,
-                from_account_id=seed_second_user["account"].id,
-                to_account_id=create_savings_account(
+                newest_from_account_id=seed_second_user["account"].id,
+                newest_to_account_id=create_savings_account(
                     seed_second_user, db.session, "Theirs", Decimal("0.00"),
                 ).id,
                 name="Card Payment",

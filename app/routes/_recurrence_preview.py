@@ -65,6 +65,7 @@ from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     NEVER_ENDS,
+    AuthoredLine,
     EndBoundInputError,
     MonthReading,
     RecurrenceResolutionError,
@@ -401,9 +402,9 @@ def _submitted_definition() -> UnsavedDefinition:
         the door composes the derived stop and the books floor from.
     """
     return UnsavedDefinition(
-        to_account_id=_submitted_account_id("to_account_id"),
-        account_id=_submitted_account_id("account_id"),
-        from_account_id=_submitted_account_id("from_account_id"),
+        newest_to_account_id=_submitted_account_id("to_account_id"),
+        newest_account_id=_submitted_account_id("account_id"),
+        newest_from_account_id=_submitted_account_id("from_account_id"),
         leftover_setting=LeftoverSetting(
             first=parse_row_id(request.args.get("leftover_answer_id")),
         ),
@@ -548,7 +549,7 @@ def recurrence_preview_fragment() -> str:
 
     try:
         resolved = resolved_submission(
-            build_preview_spec(unit, placement, starts_on, reading),
+            AuthoredLine(build_preview_spec(unit, placement, starts_on, reading)),
             definition, ctx,
         )
         if resolved is None:

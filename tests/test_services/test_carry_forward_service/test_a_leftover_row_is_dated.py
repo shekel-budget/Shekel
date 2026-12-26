@@ -517,7 +517,10 @@ class TestACarriedForwardLeftoverRowIsDated:
             second = period.start_date + timedelta(days=9)
 
             assert _execute._leftover_due_date(
-                template, period, (first, second),
+                template, period, (
+                    recurrence_engine.PlannedOccurrence(first, 1, period),
+                    recurrence_engine.PlannedOccurrence(second, 2, period),
+                ),
             ) == first
             # And where the rule fires nowhere in it, the payday.
             assert _execute._leftover_due_date(

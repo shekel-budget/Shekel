@@ -31,12 +31,11 @@ class TestUpdateEntry:
             txn = seed_entry_template["transaction"]
             entry = _make_entry(txn, amount="50.00")
 
-            updated = entry_service.update_entry(
+            entry_service.update_entry(
                 entry.ref, seed_user["user"].id, figure=typed(Decimal("75.00")),
             )
 
             assert event(entry.ref).amount == Decimal("75.00")
-            assert updated.id == entry.ref
 
     def test_update_entry_credit_toggle(
         self, app, db, seed_user, seed_entry_template,
@@ -52,11 +51,11 @@ class TestUpdateEntry:
             txn = seed_entry_template["transaction"]
             entry = _make_entry(txn)
 
-            updated = entry_service.update_entry(
+            entry_service.update_entry(
                 entry.ref, seed_user["user"].id, on_card=True,
             )
 
-            assert event(updated.id).side.account_id == card.id
+            assert event(entry.ref).side.account_id == card.id
 
     def test_update_entry_description(
         self, app, db, seed_user, seed_entry_template,
@@ -66,11 +65,11 @@ class TestUpdateEntry:
             txn = seed_entry_template["transaction"]
             entry = _make_entry(txn, description="Old")
 
-            updated = entry_service.update_entry(
+            entry_service.update_entry(
                 entry.ref, seed_user["user"].id, description="New store",
             )
 
-            assert event(updated.id).description == "New store"
+            assert event(entry.ref).description == "New store"
 
     def test_update_entry_date(
         self, app, db, seed_user, seed_entry_template,
@@ -81,11 +80,11 @@ class TestUpdateEntry:
             entry = _make_entry(txn)
 
             new_date = date(2026, 1, 10)
-            updated = entry_service.update_entry(
+            entry_service.update_entry(
                 entry.ref, seed_user["user"].id, purchased_on=new_date,
             )
 
-            assert event(updated.id).happened_on == new_date
+            assert event(entry.ref).happened_on == new_date
 
     def test_update_entry_multiple_fields(
         self, app, db, seed_user, seed_entry_template,
@@ -96,14 +95,14 @@ class TestUpdateEntry:
             entry = _make_entry(txn)
 
             card = add_card(seed_user)
-            updated = entry_service.update_entry(
+            entry_service.update_entry(
                 entry.ref, seed_user["user"].id,
                 figure=typed(Decimal("99.99")),
                 description="Updated",
                 on_card=True,
             )
 
-            now = event(updated.id)
+            now = event(entry.ref)
             assert now.amount == Decimal("99.99")
             assert now.description == "Updated"
             assert now.side.account_id == card.id
@@ -227,7 +226,7 @@ class TestAFutureEntryDateIsRefused:
                 ),
             )
 
-            assert event(entry.id).happened_on == today
+            assert event(entry.side.id).happened_on == today
 
     def test_the_create_door_accepts_a_backdated_purchase(
         self, app, db, seed_user, seed_entry_template,
@@ -251,7 +250,7 @@ class TestAFutureEntryDateIsRefused:
                 ),
             )
 
-            assert event(entry.id).happened_on == long_ago
+            assert event(entry.side.id).happened_on == long_ago
 
     def test_the_update_door_refuses_moving_a_date_forward(
         self, app, db, seed_user, seed_entry_template,
@@ -285,11 +284,11 @@ class TestAFutureEntryDateIsRefused:
             entry = _make_entry(txn)
             corrected = display_today() - timedelta(days=3)
 
-            updated = entry_service.update_entry(
+            entry_service.update_entry(
                 entry.ref, seed_user["user"].id, purchased_on=corrected,
             )
 
-            assert event(updated.id).happened_on == corrected
+            assert event(entry.ref).happened_on == corrected
 
     def test_a_partial_update_that_omits_the_date_is_unaffected(
         self, app, db, seed_user, seed_entry_template,
@@ -302,11 +301,11 @@ class TestAFutureEntryDateIsRefused:
             txn = seed_entry_template["transaction"]
             entry = _make_entry(txn, amount="50.00", purchased_on=display_today())
 
-            updated = entry_service.update_entry(
+            entry_service.update_entry(
                 entry.ref, seed_user["user"].id, figure=typed(Decimal("75.00")),
             )
 
-            now = event(updated.id)
+            now = event(entry.ref)
             assert now.amount == Decimal("75.00")
             assert now.happened_on == display_today()
 

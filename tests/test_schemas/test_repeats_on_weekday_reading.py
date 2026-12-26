@@ -276,7 +276,7 @@ class TestTheOldKeyIsGone:
 
         Were ``nominal_day`` still a field, this submission would state the
         exclusive arc's two halves at once
-        (``ck_recurrence_rules_one_month_reading``); with one key there is
+        (``ck_recurrence_stretches_one_month_reading``); with one key there is
         one reading.
         """
         with app.app_context():

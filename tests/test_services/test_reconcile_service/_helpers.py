@@ -184,7 +184,7 @@ def _transaction_arm_bill(seed_user, period, *, name="Electricity", amount="180.
         )
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Groceries"].id,
             transaction_type_id=type_id,
             name=name,

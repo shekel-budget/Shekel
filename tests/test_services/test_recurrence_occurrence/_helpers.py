@@ -12,6 +12,7 @@ from app.services.recurrence import (
     Closing,
     DerivedStop,
     ResolvedRecurrence,
+    ResolvedStretch,
     WeekdayReading,
     occurrence_placements,
     occurrences,
@@ -82,16 +83,18 @@ def resolved_value(
         The :class:`~app.services.recurrence.ResolvedRecurrence`.
     """
     return ResolvedRecurrence(
-        interval_n=interval_n,
-        unit=unit,
-        starts_on=starts_on,
-        starts_at_place=starts_at_place,
-        placement=placement,
-        shift=shift,
+        stretches=(ResolvedStretch(
+            from_place=starts_at_place,
+            interval_n=interval_n,
+            unit=unit,
+            starts_on=starts_on,
+            placement=placement,
+            shift=shift,
+            nominal_day=nominal_day,
+            max_per_month=max_per_month,
+            weekday_reading=weekday_reading,
+        ),),
         closing=Closing(authored=end_bound, derived=derived),
-        nominal_day=nominal_day,
-        max_per_month=max_per_month,
-        weekday_reading=weekday_reading,
     )
 
 

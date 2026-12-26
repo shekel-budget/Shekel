@@ -100,6 +100,7 @@ from app.services.recurrence import (
     EndBound,
     MonthReading,
     RecurrenceSubmission,
+    SettledPlaces,
     SubmittedCadence,
     Unset,
     stored_cadence,
@@ -553,7 +554,7 @@ def settle_destination_for_update(
     """
     moving = (
         "to_account_id" in data
-        and data["to_account_id"] != template.to_account_id
+        and data["to_account_id"] != template.newest_to_account_id
     )
     if moving and is_loan_payment_or_standing(template, pass_ctx):
         flash(LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION, "danger")
@@ -570,7 +571,7 @@ def settle_destination_for_update(
     # all is derived, and the partial submission rule 2 completes must be
     # completed for the standing branch alone.  Read here, once, off the
     # destination the ownership check has already passed.
-    to_account_id = data.get("to_account_id", template.to_account_id)
+    to_account_id = data.get("to_account_id", template.newest_to_account_id)
     params = loan_loaders.load_loan_params(to_account_id)
     if params is None:
         return submission
@@ -652,7 +653,7 @@ def left_to_its_loan(submission: RecurrenceSubmission) -> RecurrenceSubmission:
         is not the loan's payment's to keep.
     """
     return replace(
-        submission, starts_on=UNSET, reading=UNSET, starts_at_place=UNSET,
+        submission, starts_on=UNSET, reading=UNSET, places=SettledPlaces(),
         end_bound=NEVER_ENDS,
     )
 
@@ -695,7 +696,7 @@ def _refuse_second_transfers_start(
         return None
     # The start the edit LEAVES, through the submission's one merge rule.
     starts_on = submission.starts_on_over(
-        rule.starts_on if rule is not None else None,
+        rule.newest.starts_on if rule is not None else None,
     )
     if starts_on is None:
         return None

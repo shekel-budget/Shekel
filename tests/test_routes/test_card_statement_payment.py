@@ -188,7 +188,7 @@ def _planned(card):
     db.session.expire_all()
     found = {}
     for template in db.session.query(TransferTemplate).filter(
-        TransferTemplate.to_account_id == card.id,
+        TransferTemplate.newest_to_account_id == card.id,
     ):
         if template.recurs:
             continue

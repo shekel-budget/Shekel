@@ -2,13 +2,41 @@
 
 from types import SimpleNamespace
 
-from tests._test_helpers import load_migration_module
+from app.extensions import db
+from tests._test_helpers import (
+    give_the_rules_their_sets_again,
+    load_migration_module,
+    put_the_terms_back_on_the_rule,
+    run_migration_callable,
+)
 
 #: The revision's file, loaded by path: ``migrations/versions`` is no package.
 MIGRATION_FILE = "6b51949c2c1b_an_occurrence_is_known_by_its_place.py"
 
 #: The loaded module, whose frozen walk and backfill the tests drive.
 PLACES = load_migration_module(MIGRATION_FILE)
+
+#: The later revisions whose statements name a rule's place, oldest first: where its repeat
+#: began, and what its end is held to.  ``b3e7d14a9c52``, above both, moved the place and
+#: the rest of a rule's terms to a table of their own.
+_ABOVE_THE_PLACES = tuple(load_migration_module(name) for name in (
+    "a4c81f0e6d25_a_rule_says_where_its_repeat_began.py",
+    "d35977b39d66_an_end_may_come_before_dates_that_moved.py",
+))
+
+
+def below_the_places():
+    """Step the schema down to before :data:`PLACES`, newest first.  Commits."""
+    put_the_terms_back_on_the_rule(db.session)
+    for revision in (*reversed(_ABOVE_THE_PLACES), PLACES):
+        run_migration_callable(revision.downgrade, db.session)
+
+
+def back_to_head():
+    """Step it up again, oldest first.  Commits."""
+    for revision in (PLACES, *_ABOVE_THE_PLACES):
+        run_migration_callable(revision.upgrade, db.session)
+    give_the_rules_their_sets_again(db.session)
 
 #: The id every hand-built rule carries, which a refusal names.
 RULE_ID = 41

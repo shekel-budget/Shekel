@@ -136,6 +136,7 @@ from ._rhythm import (
     paydays_in_month_through,
     paydays_in_year_before,
     projection_paydays_in_month_through,
+    rhythm_held_at,
 )
 from ._searches import (
     FiledRow,
@@ -191,6 +192,7 @@ __all__ = [
     "previous_payday",
     "projected_payday",
     "projection_paydays_in_month_through",
+    "rhythm_held_at",
     "schedule_for",
     "scheduled_payday",
     "validate_eras",

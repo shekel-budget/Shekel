@@ -265,7 +265,7 @@ def _paycheck_template(
     """
     template = TransactionTemplate(
         user_id=current_user.id,
-        account_id=account_id,
+        newest_account_id=account_id,
         category_id=category_id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
         name=data["name"],
@@ -330,7 +330,7 @@ def create_profile():
     # A loan's balance is ledger-derived, not a transaction sum (ruling D4 /
     # finding N-11): depositing salary income onto a loan would have the
     # recurrence engine generate raw income transactions onto it
-    # (``recurrence_engine.generate_for_template`` copies ``template.account_id``)
+    # (``recurrence_engine.generate_for_template`` copies ``template.newest_account_id``)
     # -- a cash leg the loan fold cannot see, the shape the transaction-create
     # routes (``_reject_transaction_on_loan``) and the template form also
     # refuse.  A CARD is excluded for a different reason (plan step

@@ -177,7 +177,7 @@ class TestWhereTheUndoIsRefused:
         """It stays paid, and the words send the owner to the list under it."""
         card = add_card(seed_user)
         db.session.commit()
-        row = redeemed_by_hand(seed_user, card, "25.00", on=display_today()).transaction
+        row = redeemed_by_hand(seed_user, card, "25.00", on=display_today()).plan
 
         words = status_seam.undo_refusal(row)
 

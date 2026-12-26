@@ -89,8 +89,7 @@ ruling#2888): the row's Credit press and the purchase list's CC tick say
 the same thing, that this money went on a card, and neither names an account
 unless the owner has two or more cards to pick from.  The tick on a RECORDED
 purchase moves it (task#3142): onto the card, back to its row's
-account, or between cards, a fourth writer of a movement onto another
-account than its row's, through :func:`re_point_movement`.  :func:`credit_cards` is
+account, or between cards, through ``money_writer.move_account``.  :func:`credit_cards` is
 the cards either could mean and :func:`the_card` the one it does, each moved
 here from ``transaction_service._credit`` when the purchase doors became the
 second caller: the entry doors cannot reach that package's private module,
@@ -100,43 +99,27 @@ tick from the same cards, beside the "Paid from" accounts
 (:func:`purchase_choices`).
 
 The books boundary on the card's OPENING is not asked by the gate, and by
-construction: the day a movement takes is written by
-``settle_day_writer.record_settle_day``, which reads the MOVEMENT's ``account_id``
--- so a movement dated on or before its account's opening is refused there,
-whatever account its row names.  A movement MOVED to another account keeping
-its day writes none, so :func:`re_point_movement` asks it itself.
+construction: ``money_writer`` asks it of the MOVEMENT's account wherever it writes a
+day, and wherever it moves a movement that keeps its day, so one dated on or before
+its account's opening is refused there, whatever account its row names.
 
-**And the one write of a movement's account is here** (task#3142):
-:func:`re_point_movement`, which a settled row's payment takes when its tender
-changes (``status_seam._covering._re_point``) and a recorded purchase takes
-when its CC tick changes (``entry_service._doors.update_entry``).  It was the
-body of ``_re_point`` until the purchase door became its second caller; the
-entry doors cannot reach that package's private module, and a second spelling
-of "out of its matches, unlinked, on the new account" would part the first
-time one of them learned a consequence the other did not (rule 14: move the
-leaf).  :func:`purchase_card` is what the tick reads a purchase as and what
-every screen marks CC (task#3143).
+:func:`purchase_card` is what the tick reads a purchase as and what every
+screen marks CC (task#3143).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
 the gate and the card answers read the named account and the owner's accounts
-and write nothing; :func:`re_point_movement` mutates the movement in place, takes
-it out of its matches (which flushes) and never commits.
+and write nothing.
 """
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date
 from functools import cached_property
 
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
-from app.services import match_withdrawal
 from app.services.account_projection import is_revolving
-from app.services.cash_ledger import reject_movement_before_books_open
-from app.services.match_press import Press
 from app.services.money_moved import recorded_for
 from app.services.transfer_legs import PlanItem
 from app.utils.balance_predicates import settled_status_ids
@@ -390,85 +373,6 @@ def _admitted(
         f"'{account.name}' is not an account {refused}: pick this row's own "
         f"account, {f'{cash}, or a credit card' if lists_cards else f'or {cash}'}."
     )
-
-
-def re_point_movement(
-    movement: TransactionEntry, account_id: int, *,
-    day: date | None, press: Press | None,
-) -> bool:
-    """Move *movement* onto *account_id* if it is not there; say whether it moved.
-
-    **The one write of a movement's account** (task#3142; module
-    docstring), for its two callers: a settled row's payment when its tender
-    changes (``status_seam._covering._re_point``, plan step
-    ``credit_card:CC-5-3``: a re-settle naming another account, a "Paid
-    from" correction, Credit) and a recorded purchase when its CC
-    tick changes (``entry_service._doors.update_entry``).  Four
-    consequences, in this order:
-
-    * **the day the movement will END with is graded against the new
-      account's books boundary FIRST** (``cash_ledger.
-      reject_movement_before_books_open``, the producer
-      ``settle_day_writer.record_settle_day`` asks), so a refused move writes
-      nothing here.  The caller names the day, because each knows what the
-      act leaves: the row's day, which the seam wrote before it reached the
-      payment and mirrors onto it next (a settle-day move and a tender arrive
-      in ONE popover Save, so the movement's old day is not what it ends up
-      dated); a purchase's posting day as the same save leaves it, which the
-      move voids unless the owner typed it (``_doors``).  ``None`` asks
-      nothing: a purchase left with no day has none for the books to refuse;
-    * **every MATCH naming the movement is withdrawn** (plan step
-      ``credit_card:CC-5-4a-1``, ruling **R-CC46**, developer 2026-09-21): a
-      match asserts that a named account's bank line IS this movement, and
-      money that moved on another account was shown by no such line.  Every
-      accepted match names the movement (ruling **R-CC43**) through a member
-      the key ``fk_statement_match_members_entry_account`` holds to the
-      movement's account, so the assertion is both false and unstorable once
-      the account changes; ``match_withdrawal.withdraw_for_moved_movement``
-      takes the member as a delete would, withdraws an act left naming no app
-      row, and FLUSHES before the assignment below -- the unit of work orders
-      a DELETE after an UPDATE, and the key is checked at the flush.  Under
-      *press*: the screen that offers the move names those lines first
-      (``match_withdrawal.pending_for_movements``: the popover's "Paid from"
-      and Credit captions, the purchase list's tick caption) and posts them
-      back, and a line it did not name refuses the save (ruling **R-CC127**);
-    * **the movement's clearing link is RELEASED**: a link records that a
-      named statement of a named account showed this money, and money that
-      moved on another account was shown by no such statement (the rule a
-      settle-day move applies, ruling **R-FL**).  The storage tier would
-      refuse it anyway (``fk_transaction_entries_reconciled_by`` holds the
-      link to the movement's account).  A caller whose ROW carries a link of
-      its own releases that itself (``_re_point``): this writes the movement;
-    * the account is assigned.
-
-    Args:
-        movement: The movement, already proven the caller's by its door.
-        account_id: The account it moves to, already gated
-            (:func:`admitted_payment_account_id`, :func:`the_card`, or the
-            row's own).
-        day: The day the movement ends the act with, or ``None``.
-        press: The save's press, or ``None`` when its door named nothing
-            (``match_withdrawal.take_out_of_matches``).
-
-    Returns:
-        Whether the movement's account changed.
-
-    Raises:
-        ValidationError: When *day* is on or before the new account's opening,
-            or a companion's press would free a line (ruling **R-CC130**).
-        PageOutOfDate: When the matches the move withdraws free other lines
-            than *press*'s page named (ruling **R-CC127**).
-    """
-    if movement.account_id == account_id:
-        return False
-    if day is not None:
-        reject_movement_before_books_open(account_id, day)
-    match_withdrawal.withdraw_for_moved_movement(
-        movement.id, movement.owner_id, press=press,
-    )
-    movement.reconciled_by_id = None
-    movement.account_id = account_id
-    return True
 
 
 def credit_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:

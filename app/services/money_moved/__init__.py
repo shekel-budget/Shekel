@@ -17,8 +17,8 @@ which table answered and step#6237 changes the tables behind it alone.
   over every account of one owner, :func:`reached_by_transfer` the payments
   into an account, :func:`on_its_way` what the bank has not been seen to take,
   :func:`recorded_on` both of those, :func:`transferred_on` its transfers' part
-  of them, :func:`shares_of` a few read again by id,
-  and :func:`shares_in_hand` movements already in hand, :func:`share_of` one.
+  of them, :func:`shares_of` a few read again by id, :func:`share_owned_by` one by
+  its id and its owner, and :func:`shares_in_hand` movements already in hand, :func:`share_of` one.
 * :mod:`._plan` -- the same money asked of a PLAN already in hand:
   :func:`spent_on` how much, :func:`purchases_of` and :func:`payment_of` which
   events, :func:`recorded_for` both kinds, :func:`holds_money` the plans that
@@ -67,6 +67,7 @@ from ._read import (
     recorded_on,
     rows_moving_money_on,
     share_of,
+    share_owned_by,
     shares_in_hand,
     shares_of,
     transferred_on,
@@ -97,6 +98,7 @@ __all__ = [
     "recorded_on",
     "rows_moving_money_on",
     "share_of",
+    "share_owned_by",
     "shares_in_hand",
     "shares_of",
     "signed_by_type",

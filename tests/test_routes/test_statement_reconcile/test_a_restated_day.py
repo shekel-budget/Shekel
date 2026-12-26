@@ -119,7 +119,7 @@ class TestTheDayMovesUnderAnOpenCard:
             ),
         )
         db.session.commit()
-        return purchase
+        return event(purchase.side.id)
 
     @staticmethod
     def _import(auth_client, card, shown_on, made):
@@ -203,7 +203,7 @@ class TestTheDayMovesUnderAnOpenCard:
         assert _REFUSED in self._pressed(auth_client, card, line, page)
         db.session.expire_all()
         assert not matches()
-        assert event(purchase.id).happened_on == shown_on + timedelta(days=3)
+        assert event(purchase.ref).happened_on == shown_on + timedelta(days=3)
 
     def test_the_card_drawn_AGAIN_shows_the_new_day_and_takes_the_match(
         self, auth_client, db, card, purchase, shown_on,
@@ -223,7 +223,7 @@ class TestTheDayMovesUnderAnOpenCard:
         assert _REFUSED not in self._pressed(auth_client, card, line, page)
         db.session.expire_all()
         assert len(matches()) == 1
-        assert event(purchase.id).happened_on == restated
+        assert event(purchase.ref).happened_on == restated
 
     def test_a_refused_press_draws_the_open_cards_pane_on_the_day_its_header_prints(
         self, auth_client, db, card, purchase, shown_on,
@@ -258,7 +258,7 @@ class TestTheDayMovesUnderAnOpenCard:
         ] == ticked
         db.session.expire_all()
         assert not matches()
-        assert event(purchase.id).happened_on == shown_on + timedelta(days=3)
+        assert event(purchase.ref).happened_on == shown_on + timedelta(days=3)
 
         assert _REFUSED not in _pane(
             self._repriced(auth_client, card, line, answer), line.id,
@@ -266,4 +266,4 @@ class TestTheDayMovesUnderAnOpenCard:
         assert _REFUSED not in self._pressed(auth_client, card, line, answer)
         db.session.expire_all()
         assert len(matches()) == 1
-        assert event(purchase.id).happened_on == restated
+        assert event(purchase.ref).happened_on == restated

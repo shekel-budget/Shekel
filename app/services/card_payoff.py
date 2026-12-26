@@ -77,10 +77,11 @@ from app.services._recurrence_common import holds_a_note
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.cash_ledger import AmountRule, transfer_amount_rule
+from app.services.definition_accounts import accounts_of
 from app.services.generation_schedule import GenerationSchedule
 from app.services.line_places import DefinitionLine
 from app.services.line_start import begin_the_line
-from app.services.new_rhythm import NewRhythm, end_the_old_line
+from app.services.new_rhythm import NewRhythm, TakesOver, end_the_old_line
 from app.services.old_card_payment import is_an_old_payment
 from app.services.planned_rows_books import revert_refusal
 from app.services.recurrence import (
@@ -359,8 +360,8 @@ def make_payoff(
     """
     template = TransferTemplate(
         user_id=card.user_id,
-        from_account_id=payoff.payer.id,
-        to_account_id=card.id,
+        newest_from_account_id=payoff.payer.id,
+        newest_to_account_id=card.id,
         name=payoff.name,
     )
     template.card_payment_settings = CardPaymentSettings(
@@ -519,7 +520,13 @@ def switch_payment(
         rhythm = NewRhythm(
             line=line, spec=spec, definition=template, phase_is_stated=False,
         )
-        spec = replace(spec, starts_at_place=rhythm.place_of_a_cards_payment())
+        begins = rhythm.place_of_a_cards_payment()
+        spec = replace(
+            spec, starts_at_place=begins, kept_through=line.kept_through(
+                begins,
+                leaves=TakesOver(begins, rhythm.resolved.newest.starts_on).replaces_place,
+            ),
+        )
     reauthor_rule(rule, spec, ctx.calendar())
     if line is None:
         return RepeatChange(
@@ -527,7 +534,7 @@ def switch_payment(
         )
     left = end_the_old_line(template)
     taken = begin_the_line(
-        template, ctx, pays_into=template.to_account_id, typed_place=None, left=left,
+        template, ctx, accounts=accounts_of(template), typed_place=None, left=left,
     )
     return RepeatChange(
         after=recurrence_spec(rule), left=left - taken,

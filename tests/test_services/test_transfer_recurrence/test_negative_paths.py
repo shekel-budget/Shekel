@@ -50,8 +50,8 @@ class TestNegativePaths:
 
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=from_account_id or seed_user["account"].id,
-            to_account_id=to_account_id,
+            newest_from_account_id=from_account_id or seed_user["account"].id,
+            newest_to_account_id=to_account_id,
             name="Test Transfer NP",
         )
         db.session.add(template)

@@ -24,6 +24,7 @@ from tests._test_helpers import (
     make_expense_template,
     make_loan_payment_template,
     make_transfer_template,
+    state_end,
     state_template_price,
 )
 from tests._test_helpers import clear_the_schedule
@@ -121,8 +122,7 @@ class TestTheClosingBoundIsNeverWritten:
             loan = self._current_loan(seed_user, db.session)
             tpl = make_loan_payment_template(db.session, seed_user, loan)
             rule = tpl.recurrence_rule
-            rule.end_date = end_date
-            rule.max_occurrences = max_occurrences
+            state_end(rule, end_date=end_date, max_occurrences=max_occurrences)
             db.session.commit()
 
             loan_recurrence_sync.sync_loan_payment_start(loan.id)
@@ -152,9 +152,9 @@ class TestTheClosingBoundIsNeverWritten:
             bind_rule_to_loan(tpl.recurrence_rule, loan.id)
             db.session.commit()
             rule = tpl.recurrence_rule
-            first_installment = rule.starts_on
+            first_installment = rule.newest.starts_on
             assert first_installment == date(2026, 8, 1)
-            rule.end_date = date(2026, 8, 3)
+            state_end(rule, end_date=date(2026, 8, 3))
             db.session.commit()
 
             params = load_loan_params(loan.id)
@@ -168,12 +168,12 @@ class TestTheClosingBoundIsNeverWritten:
             assert "Aug 3, 2026" in str(refused.value)
             db.session.rollback()
             db.session.refresh(rule)
-            assert rule.starts_on == first_installment
+            assert rule.newest.starts_on == first_installment
             assert rule.end_date == date(2026, 8, 3)
 
             # The control: a stop the moved start does NOT pass is left alone
             # and the start moves.
-            rule.end_date = date(2026, 8, 15)
+            state_end(rule, end_date=date(2026, 8, 15))
             db.session.commit()
             params = load_loan_params(loan.id)
             params.payment_day = 15
@@ -181,7 +181,7 @@ class TestTheClosingBoundIsNeverWritten:
             loan_recurrence_sync.sync_loan_payment_start(loan.id)
             db.session.commit()
             db.session.refresh(rule)
-            assert rule.starts_on == date(2026, 8, 15)
+            assert rule.newest.starts_on == date(2026, 8, 15)
             assert rule.end_date == date(2026, 8, 15)
 
     def test_the_refusal_is_graded_on_the_STORED_start_of_a_paycheck_rule(
@@ -206,12 +206,12 @@ class TestTheClosingBoundIsNeverWritten:
             bind_rule_to_loan(tpl.recurrence_rule, loan.id)
             db.session.commit()
             rule = tpl.recurrence_rule
-            assert rule.starts_on == date(2026, 7, 31), (
+            assert rule.newest.starts_on == date(2026, 7, 31), (
                 "precondition: the 08-01 installment is hosted by the paycheck "
-                f"opening 07-31, got {rule.starts_on}"
+                f"opening 07-31, got {rule.newest.starts_on}"
             )
 
-            rule.end_date = date(2026, 8, 14)
+            state_end(rule, end_date=date(2026, 8, 14))
             db.session.commit()
             params = load_loan_params(loan.id)
             params.payment_day = 15
@@ -219,7 +219,7 @@ class TestTheClosingBoundIsNeverWritten:
             loan_recurrence_sync.sync_loan_payment_start(loan.id)
             db.session.commit()
             db.session.refresh(rule)
-            assert rule.starts_on == date(2026, 8, 14)
+            assert rule.newest.starts_on == date(2026, 8, 14)
             assert rule.end_date == date(2026, 8, 14)
 
             # Back to the 1st (start 07-31), then a stop the 15th's payday
@@ -232,8 +232,8 @@ class TestTheClosingBoundIsNeverWritten:
             loan_recurrence_sync.sync_loan_payment_start(loan.id)
             db.session.commit()
             db.session.refresh(rule)
-            assert rule.starts_on == date(2026, 7, 31)
-            rule.end_date = date(2026, 8, 13)
+            assert rule.newest.starts_on == date(2026, 7, 31)
+            state_end(rule, end_date=date(2026, 8, 13))
             db.session.commit()
             params = load_loan_params(loan.id)
             params.payment_day = 15
@@ -381,8 +381,8 @@ class TestIsStandingLoanPayment:
             # ``uq_transfer_templates_user_name`` refuses a second.
             second = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=loan.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=loan.id,
                 name="Second Payment Into One Loan",
             )
             db.session.add(second)

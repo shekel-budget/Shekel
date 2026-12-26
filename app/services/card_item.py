@@ -403,7 +403,7 @@ def card_item_for(card: Account, kind: CardItemKindEnum) -> TransactionTemplate:
         return held
     item = TransactionTemplate(
         user_id=card.user_id,
-        account_id=card.id,
+        newest_account_id=card.id,
         category_id=None,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=words.name,

@@ -21,6 +21,7 @@ from tests._test_helpers import (
     bare_expense_template,
     load_migration_module,
     make_cadence_rule,
+    put_the_terms_back_on_the_rule,
     restore_rule_due_day_column,
     run_migration_callable,
 )
@@ -137,6 +138,7 @@ class TestTheDDL:
             rule_id = rule.id
             db.session.commit()
 
+            put_the_terms_back_on_the_rule(db.session)
             restore_rule_due_day_column(db.session)
             assert _due_day_objects(db.session) == (True, True)
             assert db.session.execute(text(

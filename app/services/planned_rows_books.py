@@ -65,7 +65,7 @@ developer 2026-09-23, the round-6 review's H1).
 
 *Does its schedule drop it?*  The WALK decides, never a stored day (this
 step's first review, H1): :func:`~app.services.definition_unarchive
-.books_reading` names the occurrences the books drop from the walk the save
+.dropped_by_the_books` names the occurrences the books drop from the walk the save
 would leave, and a row is matched to one by its DATE, ``occurs_on``.  The
 maintain pass matches by the row's place in its schedule's line first
 (step#5216); the date is right here because the question is which side of the
@@ -139,15 +139,18 @@ from app.services.balance_at import (
     definition_books,
     definition_card_days,
     definition_due_dates,
-    definition_money_accounts,
-    money_account_columns,
     resolved_with_books,
 )
 from app.services.card_row_dates import RowDating
+from app.services.definition_accounts import (
+    accounts_on,
+    moves_money_in,
+    row_account_columns,
+)
 from app.services.definition_unarchive import (
     UnarchiveScope,
     books_named,
-    books_reading,
+    dropped_by_the_books,
     own_day_held,
     rows_held_where_they_sit,
     rows_of,
@@ -167,7 +170,7 @@ from app.services.recurrence import (
     RecurrenceResolutionError,
     ResolvedRecurrence,
     RowsComeOn,
-    recurrence_spec,
+    authored_line,
 )
 from app.services.recurring_definition import resolved_rule_of
 from app.services.stranded_row import BooksHolding, StrandedRow
@@ -206,7 +209,7 @@ class DefinitionWalk:
             ``None`` where it regenerates nothing, every row asked as stored.
         arriving_on: At an edit door whose save moves the definition onto a
             card, the day its rows come onto it, today
-            (:attr:`~app.services.card_row_dates.RowDating.today`); ``None``
+            (:attr:`~app.services.card_row_dates.OnItsAccount.today`); ``None``
             elsewhere.
     """
 
@@ -261,7 +264,7 @@ def first_row_below_the_books(
     is asked TWO things, and either strands it (ruling **R-PC99**):
 
     * **does its schedule drop it?** -- whether its ``occurs_on`` is an
-      occurrence :func:`~app.services.definition_unarchive.books_reading`
+      occurrence :func:`~app.services.definition_unarchive.dropped_by_the_books`
       reports the walk's books floor dropping (by its date, not its place:
       the module docstring says why);
     * **do the books of the account it SITS ON hold its own day?**
@@ -358,26 +361,26 @@ def _stranded_by(
     Returns:
         One :class:`_Candidate` per planned row either question strands: a
         row the books it sits on hold is named by its own day and those
-        books; one only its schedule drops, by the walk's day and the
-        definition's books, and as sitting inside them only when it sits on
-        the definition's own accounts.  At an edit door the second question
+        books; one only its schedule drops, by the walk's day and the books
+        that drop it, and as sitting inside them only when it sits on
+        the accounts its definition gives it.  At an edit door the second question
         asks each row as the save LEAVES it (the round-7 review's M1): one
         its regeneration rewrites as rewritten, one it deletes not at all
         (the first question still asks that one: R-PC90's loss).  The first asks
         nothing of a row that regeneration KEEPS though its schedule drops it,
-        one left over from an ended paycheck (**ruling#4960**): no save
-        deletes it, so only where it sits can refuse this one.
+        one left over from an ended paycheck (**ruling#4960**), changed by hand or
+        not: no save deletes it, so only where it sits can refuse this one.
     """
     table_order, model, template_fk = rows_of(walk.definition)
     planned = _planned_rows(model, template_fk, walk)
-    rewrites, retires = (
-        ({}, frozenset()) if walk.save_pass is None
-        else (walk.save_pass.rewrites, walk.save_pass.retires)
+    rewrites, retires, kept = (
+        ({}, frozenset(), frozenset()) if walk.save_pass is None
+        else (walk.save_pass.rewrites, walk.save_pass.retires, walk.save_pass.kept)
     )
     dropped = {} if walk.resolved is None else {
         row_id: found
         for row_id, found in _dropped_rows(calendar, walk, model, planned).items()
-        if row_id not in rewrites
+        if row_id not in kept
     }
     held = rows_held_where_they_sit(
         walk.definition,
@@ -388,26 +391,26 @@ def _stranded_by(
         ),
         calendar, memo, rewrites=rewrites,
     )
-    its_accounts = set(definition_money_accounts(walk.definition))
     return [
         *(
             _Candidate(
                 own.compared, table_order, row_id, row.name, row.is_deleted, walk,
-                BooksHolding(own.opened_on, rewrites.get(row_id, row), True),
+                BooksHolding(
+                    own.opened_on, accounts_on(rewrites.get(row_id, row)).ids, True,
+                ),
                 row_id in dropped,
             )
             for row_id, (own, row) in held.items()
         ),
         *(
             _Candidate(
-                compared, table_order, row_id, name, is_deleted, walk,
+                drop.compared, table_order, row_id, name, is_deleted, walk,
                 BooksHolding(
-                    walk.resolved.books_opened_on, walk.definition,
-                    set(accounts) <= its_accounts,
+                    drop.opened_on, drop.accounts, set(accounts) <= set(drop.accounts),
                 ),
                 True,
             )
-            for row_id, (compared, name, is_deleted, accounts) in dropped.items()
+            for row_id, (drop, name, is_deleted, accounts) in dropped.items()
             if row_id not in held
         ),
     ]
@@ -418,7 +421,7 @@ def _sitting(model, sitting_on: int | None) -> tuple:
     if sitting_on is None:
         return ()
     return (or_(*(
-        column == sitting_on for column in money_account_columns(model)
+        column == sitting_on for column in row_account_columns(model)
     )),)
 
 
@@ -434,13 +437,14 @@ def _dropped_rows(
         planned: The definition's planned-row criteria (:func:`_planned_rows`).
 
     Returns:
-        ``{row id: (the walk's compared day for its placement, name,
+        ``{row id: (what drops it
+        (:class:`~app.services.definition_unarchive.DroppedByBooks`), name,
         is_deleted, the accounts it sits on)}``.
     """
-    inside = books_reading(walk.resolved, calendar).inside
+    inside = dropped_by_the_books(walk.definition, walk.resolved, calendar)
     if not inside:
         return {}
-    columns = money_account_columns(model)
+    columns = row_account_columns(model)
     return {
         row_id: (inside[occurs_on], name, is_deleted, tuple(
             account_id for account_id in accounts if account_id is not None
@@ -608,9 +612,9 @@ def first_row_an_opening_strands(
     due_dates: dict = {}
     card_rows = CardRowMemo()
     walks = []
-    for definition, moves_money_in in _recurring_definitions_bounding(account_id):
+    for definition, has_some_on_it in _recurring_definitions_bounding(account_id):
         resolved = None
-        if moves_money_in:
+        if has_some_on_it:
             resolved = _resolved_over(
                 definition, calendar, memo, due_dates, card_rows,
             )
@@ -641,7 +645,7 @@ def _resolved_over(
     """Return *definition*'s stored rule resolved over the books *books_memo* holds.
 
     The ONE composition (:func:`~app.services.balance_at.resolved_with_books`)
-    of the rule's spec, read once, with the definition's books
+    of the rule's line, read once, with the definition's books
     (:func:`~app.services.balance_at.definition_books`), for a repeat on
     each statement's due date its card's due dates
     (:func:`~app.services.balance_at.definition_due_dates`), and on a card the
@@ -668,12 +672,12 @@ def _resolved_over(
         RecurrenceResolutionError: The stored rule cannot be resolved, or it
             repeats on a card's due dates and pays no configured card.
     """
-    spec = recurrence_spec(definition.recurrence_rule)
+    line = authored_line(definition.recurrence_rule)
     books = definition_books(definition, books_memo)
     return resolved_with_books(
-        spec, calendar, books,
-        definition_due_dates(spec, definition, due_dates),
-        definition_card_days(definition, books.opened_on, card_rows),
+        line, calendar, books,
+        definition_due_dates(line, definition, due_dates),
+        definition_card_days(definition, books.opened, card_rows),
     )
 
 
@@ -681,9 +685,9 @@ def _recurring_definitions_bounding(account_id: int) -> list:
     """Return every recurring definition a restatement of *account_id* asks after.
 
     A transaction or transfer template carrying a recurrence rule, archived
-    or not, that either names the account in one of its money-account
-    columns (:func:`~app.services.balance_at.money_account_columns`, the
-    names the books floor reads off a definition) or owns a still-Projected
+    or not, that either has occurrences on the account, now or up to a day
+    (:func:`~app.services.definition_accounts.moves_money_in`, the
+    accounts the books floor reads off a definition) or owns a still-Projected
     row SITTING ON it -- one it left behind when it moved to another account
     (ruling **R-PC99**), live or hidden.
 
@@ -691,8 +695,8 @@ def _recurring_definitions_bounding(account_id: int) -> list:
         account_id: The account.
 
     Returns:
-        ``(definition, moves_money_in)`` pairs, transaction templates first,
-        each table by id: *moves_money_in* is ``False`` for a definition
+        ``(definition, has occurrences on it)`` pairs, transaction templates
+        first, each table by id: the second is ``False`` for a definition
         reached only through its rows, whose schedule the restatement does
         not bound.
     """
@@ -702,9 +706,7 @@ def _recurring_definitions_bounding(account_id: int) -> list:
         (TransferTemplate, RecurrenceRule.transfer_template_id),
     ):
         _table_order, row_model, template_fk = rows_of(model)
-        moves_money_in = or_(*(
-            column == account_id for column in money_account_columns(model)
-        ))
+        has_some_on_it = moves_money_in(model, account_id)
         rows_sit_on_it = model.id.in_(
             db.session.query(template_fk).filter(
                 is_projected_clause(row_model),
@@ -714,9 +716,9 @@ def _recurring_definitions_bounding(account_id: int) -> list:
         definitions.extend(
             (definition, bool(moves))
             for definition, moves in (
-                db.session.query(model, moves_money_in)
+                db.session.query(model, has_some_on_it)
                 .join(RecurrenceRule, rule_fk == model.id)
-                .filter(or_(moves_money_in, rows_sit_on_it))
+                .filter(or_(has_some_on_it, rows_sit_on_it))
                 .order_by(model.id)
                 .all()
             )
@@ -742,7 +744,7 @@ def reject_revert_below_the_books(row, new_status_id: int) -> None:
     (:func:`~app.services.definition_unarchive.own_day_held`, asked first,
     of an orphan a rule edit left behind too, ruling **R-PC98**), and which
     occurrences its definition's walk drops
-    (:func:`~app.services.definition_unarchive.books_reading`), a row
+    (:func:`~app.services.definition_unarchive.dropped_by_the_books`), a row
     matched to its occurrence by ``occurs_on`` -- over the walk as it
     stands, composed by the ONE composition the opening door takes
     (:func:`_resolved_over`).  The refusal names the books that hold it: the
@@ -837,13 +839,16 @@ def _refused_by_the_books(row) -> str | None:
     held = own_day_held(row, calendar, {}, envelopes=books.envelopes)
     if held is not None:
         return _revert_sentence(
-            row, held.compared, books_named(row, held.opened_on), held.opened_on,
+            row, held.compared, books_named(accounts_on(row).ids, held.opened_on),
+            held.opened_on,
         )
-    if books.opened_on is None:
+    if not any(books.opened.answers):
         return None
     try:
-        resolved = _resolved_over(definition, calendar, {}, {}, CardRowMemo())
-        reading = books_reading(resolved, calendar)
+        dropped = dropped_by_the_books(
+            definition,
+            _resolved_over(definition, calendar, {}, {}, CardRowMemo()), calendar,
+        ).get(row.occurs_on)
     except (RecurrenceResolutionError, RecurrenceGenerationError):
         logger.warning(
             "Refusing to revert %s %d to Projected: its definition's stored "
@@ -855,11 +860,11 @@ def _refused_by_the_books(row) -> str | None:
             f'schedule of "{definition.name}" cannot be read: repair its '
             "schedule first."
         )
-    if row.occurs_on not in reading.inside:
+    if dropped is None:
         return None
     return _revert_sentence(
-        row, reading.inside[row.occurs_on],
-        books_named(definition, books.opened_on), books.opened_on,
+        row, dropped.compared, books_named(dropped.accounts, dropped.opened_on),
+        dropped.opened_on,
     )
 
 
@@ -956,7 +961,9 @@ def definition_edit_refusal(
         )
     row = first_row_below_the_books(ctx.calendar(), (DefinitionWalk(
         resolved, template, restorable, save_pass=save_pass,
-        arriving_on=RowDating.of(template).today if regeneration.moves else None,
+        arriving_on=(
+            RowDating.of(template).accounts.newest.today if regeneration.moves else None
+        ),
     ),))
     if row is None:
         return None

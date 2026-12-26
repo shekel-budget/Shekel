@@ -696,17 +696,19 @@ class PeriodInfo:
             :attr:`Earnings.annual_salary` and annualised the withholding.
             **The one count any reader turns this paycheck into a monthly or
             yearly figure with** (ruling **R-SAL70**, plan step
-            salary:X-av-2): debt-to-income, a goal stated in months of
-            income, each paycheck of the retirement target's last working year
-            (step#1090; the current paycheck, standing in for that year, until
-            then).  Those readers multiplied by the LATEST era's count, which
-            was right only while the engine divided by the same wrong one; with the division per
-            payday they would have read a monthly-era paycheck of
-            ``$5,000.00`` as ``$10,833.33`` a month under a later biweekly era
-            (made-up figures).  A fact of the PAYDAY, so it sits here beside
-            it rather than among the figures it converts.  REQUIRED and
-            keyword-only, so no constructor can forget it and none can slip a
-            figure into it by position.
+            salary:X-av-2): each paycheck of the retirement target's last
+            working year (step#1090; the current paycheck, standing in for
+            that year, until then), and debt-to-income and a goal stated in
+            months of income until step#3129 gave them a year's average pay
+            (:class:`~app.services.paycheck_calculator.PayLevel`, which holds
+            its own).  Those readers multiplied by the LATEST era's count,
+            which was right only while the engine divided by the same wrong
+            one; with the division per payday they would have read a
+            monthly-era paycheck of ``$5,000.00`` as ``$10,833.33`` a month
+            under a later biweekly era (made-up figures).  A fact of the
+            PAYDAY, so it sits here beside it rather than among the figures it
+            converts.  REQUIRED and keyword-only, so no constructor can forget
+            it and none can slip a figure into it by position.
     """
     payday: date
     period_id: "int | None"

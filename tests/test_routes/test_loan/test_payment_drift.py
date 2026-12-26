@@ -84,8 +84,8 @@ class TestPaymentDrift:
 
         tpl = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=acct.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=acct.id,
             name="Legacy Mortgage Payment",
             is_active=True,
         )
@@ -415,7 +415,7 @@ class TestPaymentDrift:
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
         payment = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .filter(TransferTemplate.id != sweep.id)
             .one()
         )
@@ -486,7 +486,7 @@ class TestPaymentDrift:
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
         payment = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .filter(TransferTemplate.id != sweep.id)
             .one()
         )

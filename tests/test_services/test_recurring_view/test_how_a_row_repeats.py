@@ -57,11 +57,13 @@ class TestNextDates:
             if placement.period is not None
             and placement.period.end_date >= today
         ]
-        expected = next(
-            compute_due_date(rule, p.occurrence, p.period)
+        due = (
+            compute_due_date(
+                rule, p.occurrence, p.period, place_in_line=p.place_in_line,
+            )
             for p in matched
-            if compute_due_date(rule, p.occurrence, p.period) >= today
         )
+        expected = next(day for day in due if day >= today)
         assert next_date == expected
         assert next_date >= today
         assert next_date.day == 15
@@ -173,24 +175,24 @@ class TestTheRecurrenceDescription:
         resolution point in one request.
 
         Patched at the DEFINITION site the composition calls
-        (``_reading.resolve``), not at this module's imported name: patching a
+        (``_reading.resolve_line``), not at this module's imported name: patching a
         re-export proves only that the harness reads what it reads.
         """
         expense = _create_expense(seed_user, MONTHLY, Decimal("100.00"), day_of_month=22)
         income = _create_income(seed_user, EVERY_PERIOD, Decimal("2000.00"))
 
         calls = []
-        real_resolve = _reading.resolve
+        real_resolve = _reading.resolve_line
 
-        def counting_resolve(spec, calendar):
+        def counting_resolve(line, calendar):
             # The CADENCE identifies the call since plan step R7b, which is
             # what a spec carries now; the two definitions above are a monthly
             # bill and an every-paycheck income, so the two entries also say
             # the right rules were read.
-            calls.append((spec.interval_n, spec.unit))
-            return real_resolve(spec, calendar)
+            calls.append((line.newest.interval_n, line.newest.unit))
+            return real_resolve(line, calendar)
 
-        monkeypatch.setattr(_reading, "resolve", counting_resolve)
+        monkeypatch.setattr(_reading, "resolve_line", counting_resolve)
 
         view = recurring_view.build_view(
             [income], [expense], [], _ctx(seed_user),

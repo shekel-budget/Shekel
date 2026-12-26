@@ -152,7 +152,7 @@ leg (:func:`transfer_side_leg`, keyed by side) -- the expense leg the settle
 and the update read the transfer's figures through (the echo comparison), each
 off the leg's TRANSFER and never its record since plan step
 ``balance:X-bi-6-4d-2``, and since that step the side's record itself for the
-seam pass, an endpoint move and the statement link -- for the transfer's hard
+seam pass and the statement link -- for the transfer's hard
 delete, which hands the removal act every entry its transfer holds
 (:func:`held_transfer_entries`), and for the loan posting probe
 (``loan_posting_service._sync``, ledger row **BAL-579**), which loaded the

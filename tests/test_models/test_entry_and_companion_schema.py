@@ -272,7 +272,7 @@ class TestTemplateFlagsDefault:
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
                 leftover_answer_id=leftover_answer_for(),
@@ -295,7 +295,7 @@ class TestTemplateFlagsDefault:
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
                 name="Tracking Template",

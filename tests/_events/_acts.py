@@ -95,7 +95,7 @@ def bought(  # pylint: disable=too-many-arguments
         on_card=ticked, card_account_id=named if ticked else None,
         account_id=None if ticked else named,
     ))
-    return event(recorded.id)
+    return event(recorded.side.id)
 
 
 def paid(

@@ -12,15 +12,15 @@ and not a convenience: a record the panel does not OFFER can never be ticked by 
 forged id, because the save reads the list again and keeps the ticks still on it.
 
 **Its settle is the odd one of the three, and that is why it is first.**
-Settling a purchase writes THREE columns on ONE row (``settled_on``, the basis
-that says what kind of day it is, and the statement it names) and moves no
-status, so this arm's writer is a single bulk ``UPDATE``.  The transaction
+A tick says two things of a purchase, the day the bank had taken it by and the
+balance that had it, and moves no status, so this arm asks the writer of moved
+money (:mod:`app.services.money_writer`) for both at once.  The transaction
 and transfer arms settle through a status seam, so their writers dispatch to a
 service verb per row (ruling **R-FA**).
 
 **The save takes no lock of its own.**  Every signed-in save locks its owner
 before it reads anything (:mod:`app.db_transaction`), so what :func:`_waiting`
-answers here is what the ``UPDATE`` writes over: a second tab waits, reads the
+answers here is what the writer writes over: a second tab waits, reads the
 purchase as ticked, and changes nothing.  A card's save locked its ticked rows and
 read them twice from 2026-11-07 (task#2958) until step#6233; every save already
 locked its owner then, so the second lock guarded nothing a save could do.
@@ -34,17 +34,14 @@ Architecture (``CLAUDE.md``):
 
 import logging
 
-from sqlalchemy import case
-
 from app.extensions import db
 from app.models.account import Account
-from app.models.transaction_entry import TransactionEntry
+from app.services import money_writer
 from app.services.balance_at import BalanceContext, movements_on_top
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.money_moved import Share, on_its_way, shares_of
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import OfferKind, OutstandingPurchase
-from app.services.settle_day import SettleDay
 from app.utils.log_events import (
     BUSINESS,
     EVT_ENTRIES_SETTLED_DAY_RECORDED,
@@ -223,53 +220,6 @@ def _offer(share: Share) -> OutstandingPurchase:
     )
 
 
-def _write(days: dict[int, SettleDay], anchor_id: int) -> int:
-    """Write each record's bank day, how it is known, and the statement that showed it.
-
-    **ONE ``UPDATE`` of three columns, over ids this act has just read as waiting.**
-    The pair of the day and its basis is written here rather than through
-    ``settle_day_writer.record_settle_day`` because this arm writes a set and not a
-    row; ``ck_transaction_entries_settle_day_basis_pairing`` refuses a statement
-    that wrote one and not the other.
-
-    **Then the session reads them again** (``populate_existing``): the ``UPDATE``
-    leaves a row already loaded as it was, and :func:`_waiting` loaded every one, so
-    without it a later reader of this request would find each still waiting.
-
-    Args:
-        days: ``{record id: the day a tick records for it}``, not empty.
-        anchor_id: The statement's own assertion.
-
-    Returns:
-        How many were written.
-    """
-    written = (
-        db.session.query(TransactionEntry)
-        .filter(TransactionEntry.id.in_(days))
-        .update(
-            {
-                TransactionEntry.settled_on: case(
-                    {key: day.day for key, day in days.items()},
-                    value=TransactionEntry.id,
-                ),
-                TransactionEntry.settled_day_basis_id: case(
-                    {key: day.basis_id for key, day in days.items()},
-                    value=TransactionEntry.id,
-                ),
-                TransactionEntry.reconciled_by_id: anchor_id,
-            },
-            synchronize_session=False,
-        )
-    )
-    (
-        db.session.query(TransactionEntry)
-        .populate_existing()
-        .filter(TransactionEntry.id.in_(days))
-        .all()
-    )
-    return written
-
-
 def record_settled_days(
     statement: "_rows.Statement",
     entry_ids: "set[int]",
@@ -331,13 +281,9 @@ def record_settled_days(
         return 0
     account_id = statement.account_id
     observed_on = statement.observed_on
-    # **The boundary the bulk UPDATE cannot inherit** (plan step X-f3c-2b, finding
-    # **N-378**): every other writer of the day reaches it through
-    # ``settle_day_writer.record_settle_day``, which asks this same function.
-    # Reachable: a balance typed for the very day the books open would put every
-    # ticked purchase inside the opening figure.  Asked once, of the statement's
-    # day, and before anything is written; a card's own days are inside its books by
-    # construction.
+    # Asked of the statement's own day before its list is read (finding **N-378**): a
+    # balance typed for the very day the books open would put every ticked purchase inside
+    # the opening figure, and the refusal names that day whatever was ticked.
     reject_movement_before_books_open(account_id, observed_on)
     days = {
         share.side.id: statement.settle_day_of(share)
@@ -348,7 +294,10 @@ def record_settled_days(
     }
     if not days:
         return 0
-    recorded = _write(days, statement.anchor.anchor_id)
+    # The day first: a new one ends what an earlier balance said, and this one says it had
+    # the money.
+    money_writer.state_bank_day(days)
+    recorded = len(money_writer.in_balance(days, statement.anchor.anchor_id))
     log_event(
         logger, logging.INFO,
         EVT_ENTRIES_SETTLED_DAY_RECORDED, BUSINESS,

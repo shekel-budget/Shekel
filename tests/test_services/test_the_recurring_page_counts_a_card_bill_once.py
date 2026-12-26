@@ -71,8 +71,8 @@ def _plain_transfer(seed_user, to_account, amount, cadence, name, **rule):
     """A recurring transfer of the owner's own *amount* from checking, committed."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=to_account.id,
         name=name,
     )
     db.session.add(template)

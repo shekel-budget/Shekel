@@ -10,7 +10,6 @@ from sqlalchemy import text
 from app import ref_cache
 from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     balance_at,
     cash_ledger,
@@ -398,7 +397,7 @@ class TestATransferIsCoveredOnBothLegs:
 
 
 class TestATransfersMovementsFollowItsLifecycle:
-    """Soft delete, restore, hard delete and the endpoint move (R-BAL46)."""
+    """Soft delete, restore and hard delete (R-BAL46)."""
 
     def test_a_soft_delete_takes_both_movements_off_and_restore_brings_back_a_plan(
         self, app, seed_user, seed_periods,
@@ -465,50 +464,6 @@ class TestATransfersMovementsFollowItsLifecycle:
             transfer_service.delete_transfer(xfer.id, seed_user["user"].id, soft=False)
             db.session.commit()
             assert not all_events()
-
-    def test_an_endpoint_move_carries_the_movements_to_the_new_account(
-        self, app, seed_user, seed_periods,
-    ):
-        """Ruling R-BAL46: a leg's movement moves with its leg, by the applier.
-
-        Since plan step ``credit_card:CC-5-1`` the applier's own assignment is
-        the ONE writer of the move (``_endpoints._apply_endpoint_move``): the
-        composite key whose ``ON UPDATE CASCADE`` used to move the row beneath
-        it, ``fk_transaction_entries_parent_account``, is dropped (ruling
-        R-BAL76), so a movement's account is its own and only the applier
-        re-points a leg's.  Both the session and the database are read here:
-        the in-session object before any expire, the row after, and the walks
-        of the vacated and the new account.  Delete the assignment and the
-        movement stays on the vacated account in all three.  The leg is read
-        as its transfer's side and that side's record since plan step
-        balance:X-bi-6-4d-2 (its shadow row until then; ruling R-BAL167
-        class 4), read again after the move.
-        """
-        with app.app_context():
-            savings = create_savings_account(
-                seed_user, db.session, "Savings", Decimal("0.00"),
-            )
-            other = create_savings_account(
-                seed_user, db.session, "Other Savings", Decimal("0.00"),
-            )
-            xfer, _, income = _settled_pair(
-                seed_user, seed_periods[0], to_account=savings,
-            )
-            movement = _only_movement(income)
-            transfer_service.update_transfer(
-                xfer.id, seed_user["user"].id, to_account_id=other.id,
-            )
-            db.session.flush()
-            _, income = _legs_of(xfer)
-            assert income.account_id == other.id
-            assert movement.account_id == other.id
-            db.session.expire_all()
-            assert db.session.get(TransactionEntry, movement.id).account_id == other.id
-            assert _per_day(moved_on(other.id, income.scenario_id)) == {
-                side_on(event_of(xfer), other).bank_day.day: Decimal("500.00"),
-            }
-            assert moved_on(savings.id, income.scenario_id) == []
-            assert event_of(xfer).sides[0].account_id == seed_user["account"].id
 
 
 class TestALoanPaymentReStatedAtZeroMovesTheLoansPosition:

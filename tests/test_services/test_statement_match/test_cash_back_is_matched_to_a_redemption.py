@@ -132,7 +132,7 @@ def _income(seed_user, account, amount="25.00", *, on=_LINE_DAY, name="Rewards")
 
 def _by_hand(seed_user, card, amount, *, on):
     """Commit a redemption the owner made on *card*, and return it."""
-    return event(redeemed_by_hand(seed_user, card, amount, on=on).id)
+    return event(redeemed_by_hand(seed_user, card, amount, on=on).side.id)
 
 
 def _reads(seed_user, card):

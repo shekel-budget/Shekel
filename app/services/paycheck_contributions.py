@@ -46,6 +46,7 @@ from decimal import Decimal
 from app.models.account import Account
 from app.services import balance_at, obligations_aggregator
 from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import accounts_of
 from app.services.recurring_transfer_query import (
     owners_active_recurring_transfer_templates,
 )
@@ -103,7 +104,7 @@ def contributions_per_paycheck(
         accounts: The investment and retirement accounts to answer for, the
             pass owner's.
         ctx: The read pass.  Its ``as_of`` names the current paycheck and the
-            day each recurring transfer is priced and judged ended on.
+            day each recurring transfer is priced, and its account and end judged, on.
 
     Returns:
         ``{account_id: PaycheckContribution}``, total over *accounts* and in
@@ -115,8 +116,9 @@ def contributions_per_paycheck(
     """
     templates_into: dict[int, list] = {account.id: [] for account in accounts}
     for template in owners_active_recurring_transfer_templates(ctx.user_id):
-        if template.to_account_id in templates_into:
-            templates_into[template.to_account_id].append(template)
+        goes_to = accounts_of(template).on(ctx.as_of).to_account_id
+        if goes_to in templates_into:
+            templates_into[goes_to].append(template)
     monthly_in = obligations_aggregator.committed_monthly_by_key(
         templates_into, ctx,
     )

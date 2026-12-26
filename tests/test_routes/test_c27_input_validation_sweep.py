@@ -703,8 +703,8 @@ class TestUpdateTransferTemplateFkOwnership:
         """
         tpl = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             category_id=seed_user["categories"]["Rent"].id,
             name="C-27 Template To Update",
         )
@@ -722,7 +722,7 @@ class TestUpdateTransferTemplateFkOwnership:
             savings = _create_savings_account(seed_user)
             tpl = self._create_template(seed_user, savings)
             other = _seed_second_user_transfer_assets()
-            original_from = tpl.from_account_id
+            original_from = tpl.newest_from_account_id
 
             resp = auth_client.post(
                 f"/transfers/{tpl.id}",
@@ -730,7 +730,7 @@ class TestUpdateTransferTemplateFkOwnership:
                     "name": tpl.name,
                     "amount": str(newest_price(tpl)),
                     "from_account_id": other["account"].id,
-                    "to_account_id": tpl.to_account_id,
+                    "to_account_id": tpl.newest_to_account_id,
                     "category_id": str(tpl.category_id),
                 },
                 follow_redirects=False,
@@ -740,7 +740,7 @@ class TestUpdateTransferTemplateFkOwnership:
 
             db.session.expire_all()
             db.session.refresh(tpl)
-            assert tpl.from_account_id == original_from
+            assert tpl.newest_from_account_id == original_from
 
     def test_cross_user_category_blocked(
         self, app, auth_client, seed_user,
@@ -757,8 +757,8 @@ class TestUpdateTransferTemplateFkOwnership:
                 data={
                     "name": tpl.name,
                     "amount": str(newest_price(tpl)),
-                    "from_account_id": tpl.from_account_id,
-                    "to_account_id": tpl.to_account_id,
+                    "from_account_id": tpl.newest_from_account_id,
+                    "to_account_id": tpl.newest_to_account_id,
                     "category_id": str(other["category"].id),
                 },
                 follow_redirects=False,

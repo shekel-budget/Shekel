@@ -51,7 +51,7 @@ def _create_expense_template(seed_user, cadence, amount, name="Test Expense",
     """
     tmpl = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),
@@ -88,8 +88,8 @@ def _create_test_transfer_template(seed_user, to_account, cadence, amount,
     """
     tmpl = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=to_account.id,
         name=name,
         is_active=is_active,
     )
@@ -472,7 +472,7 @@ class TestEmergencyFundCommittedBaseline:
         with app.app_context():
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
                 leftover_answer_id=leftover_answer_for(),

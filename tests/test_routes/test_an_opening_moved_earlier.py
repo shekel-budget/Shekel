@@ -25,6 +25,7 @@ from app.routes.accounts import opening as opening_routes
 from app.services import cash_ledger
 from app.services.balance_at import BalanceContext, cash_balance_at
 from tests._test_helpers import create_account_of_type, restate_account_opening
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_books_open_inside_a_paycheck import (
     _card_opened,
     _restated_by_its_form,
@@ -125,6 +126,22 @@ def test_the_bill_left_out_is_added_and_the_balance_counts_it(
     assert _due(bill)[:2] == [_JAN_18, _FEB_18]
     assert _held(seed_user, checking, _JAN_29) == Decimal("900.00")
     assert _opened_on(checking) == _JAN_10
+
+
+def test_one_that_moves_to_another_account_later_is_added(
+    auth_client, seed_user, checking,
+):
+    """It is Checking's from Mar 1, and Jan 18's $100.00 is this account's still."""
+    bill = _billed(auth_client, seed_user, checking)
+    _saved(
+        auth_client, bill, account_id=str(seed_user["account"].id),
+        effective_from="2026-03-01",
+    )
+
+    assert _ONE_ADDED in _restated_by_its_form(auth_client, checking, _JAN_10)
+
+    assert _due(bill)[:2] == [_JAN_18, _FEB_18]
+    assert _held(seed_user, checking, _JAN_29) == Decimal("900.00")
 
 
 def test_a_cards_bill_is_added_by_its_own_date(auth_client, seed_user):

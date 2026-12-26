@@ -131,8 +131,8 @@ class TestMatchingThePayingLineMovesIt:
     ):
         """task#5699: the definition's revision stands across the move, and the record's with it.
 
-        The premise ``MadeTransfers.restamp`` rests on, restamping the
-        transfer's revision alone while the undo reads both
+        The premise ``money_writer.attach`` rests on, stamping again the
+        transfer's revision alone (``Joined.still_unedited``) while the undo reads both
         (``_made_transfers._unedited``): the move is the one match that
         writes the transfer's paycheck and due day.
         """

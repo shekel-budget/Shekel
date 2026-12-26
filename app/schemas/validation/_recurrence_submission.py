@@ -58,7 +58,7 @@ RECURRENCE_SUBMISSION_KEY: str = "recurrence"
 #: (developer ruling 2026-11-02, the rename approved with its tests): the
 #: control offers the weekday readings beside the clamped month-end days, and
 #: one ``<select>`` posts one key, so a nominal day beside a weekday reading
-#: (``ck_recurrence_rules_one_month_reading``) is a pair no form can post.
+#: (``ck_recurrence_stretches_one_month_reading``) is a pair no form can post.
 #: The schema replaces the token with the
 #: :class:`~app.services.recurrence.MonthReading` it names, under the same
 #: key, as :func:`~app.schemas.validation._recurrence.compose_end_bound` does for the bound.

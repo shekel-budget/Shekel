@@ -55,7 +55,7 @@ def _created(auth_client, seed_user, first_payday):
         .all()
     )
     return (
-        profile.template.recurrence_rule.starts_on,
+        profile.template.recurrence_rule.newest.starts_on,
         sorted((row.occurs_on, row.account_id) for row in written),
     )
 

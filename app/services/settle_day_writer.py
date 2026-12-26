@@ -1,23 +1,18 @@
 """
-Shekel Budget App -- The one assignment of a settle day and its basis
+Shekel Budget App -- The one assignment of a plan row's settle day and its basis
 
 :func:`record_settle_day` writes the pair a :class:`~app.services.settle_day.SettleDay`
-is, on a row that carries the two columns.  The value and its decode are
+is, on the row of a bill, a paycheck or an envelope.  Money that moved has its own days,
+written by :mod:`app.services.money_writer` alone (step#6235); the row's copy goes at
+step#6236, and this module with it.  The value and its decode are
 :mod:`app.services.settle_day`'s, which imports nothing above it; this door asks
 the cash ledger one question first, so it stands above it (step#6231).
 
 **The question is the boundary rule** (plan step X-f3c-2b, finding **N-378**):
 :func:`app.services.cash_ledger.reject_movement_before_books_open`, whether the
 day about to be written predates the account's opening equity -- money already
-inside that figure, which the fold would then count twice.  It is asked HERE
-because this function is the ONE assignment of ``settled_on`` on either table:
-``status_seam.apply_status_change``, both ``entry_service`` doors and the
-statement matcher all reach the column through it, so one call covers every ORM
-path instead of three doors each remembering.  The one writer that does NOT
-come through here is ``reconcile_service.record_settled_days``, a bulk
-``query.update()`` with no ORM instance to hand over; it asks the same function
-itself, and the database's own constraint trigger is what makes the rule hold
-for a writer nobody enumerated.
+inside that figure, which the fold would then count twice.  The database's own
+constraint trigger is what makes the rule hold for a writer nobody enumerated.
 
 No session of its own, no commit, no Flask.
 """
@@ -32,7 +27,7 @@ def record_settle_day(
 ) -> None:
     """Write *settle_day* onto *row*, or clear the pair when it is ``None``.
 
-    **The ONE assignment of the pair**, so the two columns cannot be written
+    **The ONE assignment of a plan row's pair**, so the two columns cannot be written
     apart by any door that goes through it.  Its storage-tier backstop is each
     table's ``ck_*_settle_day_basis_pairing`` -- a BICONDITIONAL, so a day
     without a basis AND a basis left behind with no day are both unstorable.
@@ -65,14 +60,8 @@ def record_settle_day(
     Mutates in place.  Does not flush or commit.
 
     Args:
-        row: The transaction or purchase to write.  Its ``account_id`` is what
-            the boundary above is asked about -- present on both tables, and
-            on a MOVEMENT it is the account the money moved through (plan
-            step ``credit_card:CC-5-1``, ruling **R-BAL75**), so a movement
-            the card's doors write on the card (the purchase door since
-            ``CC-5-2``, the settle verb's tender since ``CC-5-3``) is graded
-            against the CARD's opening whatever account its parent row
-            names.
+        row: The plan row to write.  Its ``account_id`` is what the boundary above
+            is asked about.
         settle_day: What it now records, or ``None`` to clear both columns --
             which is what a revert, a cancel and an emptied date box each mean.
 

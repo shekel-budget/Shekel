@@ -13,10 +13,10 @@ and how near two dates are (:func:`apart`); which place takes the date is each o
 
 **A line can hold bills of more than one rhythm.**  A change of how often a definition repeats
 leaves the old rhythm's unpaid bills due, each on its own day (**ruling#5684**), and the new
-one goes on from the next place, which the rule stores
-(``RecurrenceRule.rhythm_starts_at_place``).  A re-dating is of the rhythm there is now, so it
-reads that one's places alone (:meth:`DefinitionLine.of_this_rhythm`): $50.00 due Mar 13, 20
-and 27 from every week stays, whatever day $200.00 a month moves to.
+one goes on from the next place
+(:func:`~app.services.recurrence.where_its_repeat_began`).  A re-dating is of the rhythm
+there is now, so it reads that one's places alone (:meth:`DefinitionLine.of_this_rhythm`):
+$50.00 due Mar 13, 20 and 27 from every week stays, whatever day $200.00 a month moves to.
 
 **A leaf below both.**  ``next_due`` reads the composed door
 (:mod:`app.services.recurring_definition`), which reads the loan's half
@@ -26,9 +26,10 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): a definition and the 
 read pass in, plain values out; no Flask symbol, no write, and today is handed in.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from itertools import takewhile
 from typing import NamedTuple
 
 from app.enums import RecurrenceUnitEnum
@@ -37,19 +38,27 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services._line_dates import day_due, day_put_by_hand, endless, has_passed
+from app.services._line_dates import (
+    LineDates,
+    day_due,
+    day_put_by_hand,
+    endless,
+    has_passed,
+)
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import payday_covering
 from app.services.recurrence import (
+    Closing,
     EndBound,
     MonthReading,
-    Occurrence,
     ResolvedRecurrence,
+    ResolvedStretch,
     occurrences,
     place as paycheck_funding,
     stored_cadence,
+    where_its_repeat_began,
 )
 from app.utils.dates import (
     CALENDAR_DATE_MAX,
@@ -89,8 +98,8 @@ class LinePlace:
         day: The date it answers: its row's, else the schedule's.  It says which date typed
             is this one's, which month it pays for and whether an end reaches it.
         is_unpaid: Whether it is still to be paid.
-        scheduled: The date the schedule gives this place, or ``None`` for one before the
-            schedule's current dates start (**ruling#5685**).
+        scheduled: The date the schedule's current terms give this place, or ``None`` for
+            one its older terms plan, or none do (**ruling#5685**).
         row: The row that holds it, a deleted one where no live one does, or ``None``.
     """
 
@@ -107,7 +116,7 @@ class LinePlace:
 
     @property
     def is_on_schedule(self) -> bool:
-        """Whether *day* is the schedule's own, not one a row kept from before a re-dating."""
+        """Whether *day* is the current schedule's own, not one from before a re-dating."""
         return self.day == self.scheduled
 
     @property
@@ -193,7 +202,7 @@ class DefinitionLine:
             },
             ctx=ctx,
             today=today,
-            rhythm_starts_at=rule.rhythm_starts_at_place,
+            rhythm_starts_at=where_its_repeat_began(rule),
             left_over=frozenset(
                 number for number, row in rows.items()
                 if schedule.is_left_over(row, today)
@@ -206,25 +215,32 @@ class DefinitionLine:
         return self.resolved.closing.authored
 
     def places(self) -> Iterator[LinePlace]:
-        """Yield the line's places in order, without end: each row's, else the schedule's.
+        """Yield the line's places in order, without end: each row's, else its own terms'.
 
         One no row holds is still to be paid until its date has passed
-        (:func:`~app.services._line_dates.has_passed`).
+        (:func:`~app.services._line_dates.has_passed`).  One no terms name is its row's alone
+        (:meth:`~app.services.recurrence.ResolvedRecurrence.names`).
         """
-        for number in sorted(self.rows):
-            if number < self.resolved.starts_at_place:
-                yield self.rows[number]
+        unnamed = sorted(
+            number for number in self.rows if not self.resolved.names(number)
+        )
         for occurrence in occurrences(
             endless(self.resolved), self.ctx.calendar(), through=CALENDAR_DATE_MAX,
         ):
+            while unnamed and unnamed[0] < occurrence.place_in_line:
+                yield self.rows[unnamed.pop(0)]
             row = self.rows.get(occurrence.place_in_line)
+            scheduled = (
+                occurrence.day
+                if occurrence.place_in_line >= self.resolved.newest.from_place else None
+            )
             yield LinePlace(
                 number=occurrence.place_in_line, day=occurrence.day,
                 is_unpaid=not has_passed(
-                    self.resolved, self.ctx.calendar(), occurrence.day, self.today,
+                    self.resolved, self.ctx.calendar(), occurrence, self.today,
                 ),
-                scheduled=occurrence.day,
-            ) if row is None else replace(row, scheduled=occurrence.day)
+                scheduled=scheduled,
+            ) if row is None else replace(row, scheduled=scheduled)
 
     def place_at(self, number: int) -> LinePlace:
         """Return the place numbered *number*, one that :meth:`places` yields."""
@@ -244,7 +260,7 @@ class DefinitionLine:
             The payday, or *day* for a line that repeats any other way and for a day
             before every payday the calendar knows, which is in no paycheck.
         """
-        if self.resolved.unit is not RecurrenceUnitEnum.PERIOD:
+        if self.resolved.newest.unit is not RecurrenceUnitEnum.PERIOD:
             return day
         payday = payday_covering(self.ctx.calendar(), day)
         return day if payday is None else payday
@@ -289,9 +305,9 @@ class DefinitionLine:
     def places_through(self, day: date) -> tuple[LinePlace, ...]:
         """Return the line's places in order, far enough to answer for *day*.
 
-        Every place a row holds, and the schedule's own up to the first unpaid one no row
-        holds that is dated on or after *day*.  No later place is nearer *day*, so the answer
-        to either question is among these.
+        Every place a row holds or older terms name, and the current terms' own up to the
+        first unpaid one no row holds that is dated on or after *day*.  No later place is
+        nearer *day*, so the answer to either question is among these.
 
         Args:
             day: The day being asked about.
@@ -299,11 +315,11 @@ class DefinitionLine:
         Returns:
             The places, ascending.
         """
-        last_row = max(self.rows, default=0)
+        last_held = max((self.resolved.newest.from_place - 1, *self.rows))
         found = []
         for place in self.places():
             found.append(place)
-            if place.number > last_row and place.day >= day and place.is_unpaid:
+            if place.number > last_held and place.day >= day and place.is_unpaid:
                 break
         return tuple(found)
 
@@ -317,16 +333,16 @@ class DefinitionLine:
             ``False`` for one its owner has stopped, which nothing plans.  A row that is held
             is owed whatever this says of its place.
         """
-        return self.authored.admits(
+        return self.resolved.closing.end_admits(
             place_in_line=place.number, occurrence=place.day,
         )
 
-    def is_not_saved_yet(self, day: date, repeat: ResolvedRecurrence) -> bool:
+    def is_not_saved_yet(self, day: date, repeat: ResolvedStretch) -> bool:
         """Whether the paycheck funding *day* is one the owner has still to add.
 
         Args:
             day: A date of *repeat*'s.
-            repeat: The repeat, which says which paycheck funds a day.
+            repeat: The terms *day* is planned under, which say which paycheck funds it.
 
         Returns:
             ``False`` for a day in a saved paycheck, and for one before the first, which none
@@ -352,7 +368,7 @@ class DefinitionLine:
         """
         return (
             place.is_unpaid and place.number not in self.rows
-            and self.is_not_saved_yet(place.day, self.resolved)
+            and self.is_not_saved_yet(place.day, self.resolved.terms_at(place.number))
         )
 
     def is_due_now(self, place: LinePlace) -> bool:
@@ -370,43 +386,102 @@ class DefinitionLine:
             return place.is_unpaid
         return self.is_not_planned_yet(place) and self.still_has(place)
 
-    def dates_begin(self, dates: Iterator[Occurrence], end: EndBound) -> Occurrence:
-        """Return where the schedule's current dates begin, for a save that leaves *end*.
+    def end_may_stop_from(self) -> int:
+        """Return the first place an end its owner states today may stop.
 
-        **A bill that kept its old day has two dates** (**ruling#5204**): its own, and the one
-        gone by that the schedule gives its place.  Due Feb 25 with "the 10th" typed on Feb 16,
-        "ends Feb 20" would be asked of Feb 10 and leave Feb 25's due after the end; due Feb 14
-        with Feb 17 typed on Feb 18, "ends Feb 15" would drop it from before the end.  So the
-        dates begin after it: it is then a bill from before them, judged by its own day like
-        every other (:func:`~app.services._line_dates.stays_from_before`), and no later pass
-        plans its place again on the date gone by.
-
-        **Worked out from the rows as they are, and only for a save that changes the end**
-        (task#6585): which bills keep their day depends on the rows and on today, and until an
-        end can delete the row, the pair the rule stores is what a card's corrected terms count
-        its statements from.
-
-        Args:
-            dates: The schedule's dates in order as the save leaves them, as if it had no end,
-                so they run on past today.
-            end: The end the save leaves.
+        **None whose paycheck has ended** (step#5218): a bill already overdue when an end is
+        typed is still owed (**ruling#4960**), and stays so whatever is asked of it later.
 
         Returns:
-            The date after the last one gone by whose row, in any state, is on another day
-            and which *end* does not admit on both; the first of *dates* where there is none.
-            A date gone by that no row answers moves nothing: its bill is still to be planned.
+            The first place whose paycheck has not ended: its row's
+            (:attr:`left_over`), or, where no row holds it, the one its own terms fund it
+            from.
         """
-        one = begins = next(dates)
-        while one.day < self.today:
-            place, day, following = one.place_in_line, one.day, next(dates)
-            held = self.rows.get(place)
-            if held is not None and held.day != day and not (
-                end.admits(place_in_line=place, occurrence=day)
-                and end.admits(place_in_line=place, occurrence=held.day)
-            ):
-                begins = following
-            one = following
-        return begins
+        return next(
+            place.number for place in self.places()
+            if (
+                place.number not in self.left_over if place.number in self.rows
+                else not self._its_paycheck_has_ended(place)
+            )
+        )
+
+    def closing_left_by(self, end: EndBound) -> Closing:
+        """Return what stops the line once a save leaves *end*, a loan's payoff not asked.
+
+        Args:
+            end: The end the save leaves, stated or the stored one.
+
+        Returns:
+            *end* from the first place it may stop: where the stored one does, or, where it is
+            another, :meth:`end_may_stop_from`.
+        """
+        return Closing(authored=end, stops_from=(
+            self.resolved.closing.stops_from if end == self.authored
+            else self.end_may_stop_from()
+        ))
+
+    def given_up_by(self, end: EndBound) -> tuple[int, ...]:
+        """Return the places a save that states *end* gives up, whatever becomes of that end.
+
+        **A payment a card's corrected terms left on its old day has two dates**
+        (**ruling#5204**): its own, and the one gone by that its statement has now.  $200.00 due
+        Feb 27, the due day corrected to the 20th on Feb 22, is stopped by "ends Feb 25"
+        (step#5216's Decision for its task#6585).  Its row is all that says Feb 27, so once
+        that has gone the schedule would plan the place again on Feb 20, which the end admits.
+
+        Args:
+            end: The end the save leaves, another than the one stored.
+
+        Returns:
+            Each place whose date has gone by and whose row, in any state, is on another day
+            *end* stops, ascending.
+        """
+        closing = self.closing_left_by(end)
+        gone_by = LineDates(self.resolved, self.ctx.calendar(), self.today).gone_by
+        return tuple(
+            number for number, row in sorted(self.rows.items())
+            if gone_by.get(number, row.day) != row.day
+            and not closing.end_admits(place_in_line=number, occurrence=row.day)
+        )
+
+    def _its_paycheck_has_ended(self, place: LinePlace) -> bool:
+        """Whether the paycheck that would fund *place*, which no row holds, is over."""
+        paycheck = paycheck_funding(
+            place.day, self.ctx.calendar(),
+            self.resolved.terms_at(place.number).placement,
+        )
+        if paycheck is None:
+            return place.day < self.today
+        return paycheck.end_date < self.today
+
+    def kept_through(
+        self, begins: int, *, leaves: Callable[[LinePlace], bool] = lambda place: False,
+    ) -> int | None:
+        """Return the last place this line's terms go on naming, once new ones start at *begins*.
+
+        **The places its owner gave up between the two stay given up** (step#5218).  Rent
+        ended Feb 28 with April's paid ahead, and started again from May 25: March is owed by
+        nobody, whatever becomes of the end that stopped it.
+
+        Args:
+            begins: The place the new terms start at.
+            leaves: Whether a place before it leaves the line all the same, which a change of
+                how often it repeats says
+                (:meth:`~app.services.new_rhythm.TakesOver.replaces`).
+
+        Returns:
+            The place before the first one below *begins* that the stored end stops or that
+            *leaves*; ``None`` where there is none, so every one of them stays.
+        """
+        given_up = next(
+            (
+                place.number
+                for place in takewhile(lambda one: one.number < begins, self.places())
+                if not self.still_has(place) or leaves(place)
+            ),
+            None,
+        )
+        return None if given_up is None else given_up - 1
 
     def first_unpaid(self) -> LinePlace | None:
         """Return this rhythm's first place still to be paid that the schedule's end admits.
@@ -443,7 +518,7 @@ class DefinitionLine:
         """
         if not place.is_on_schedule:
             return MonthReading()
-        return reading_on(self.resolved, place.day)
+        return reading_on(self.resolved.newest, place.day)
 
 
 def rows_by_place(
@@ -554,12 +629,12 @@ def _place_held_by(
     )
 
 
-def reading_on(resolved: ResolvedRecurrence, day: date) -> MonthReading:
+def reading_on(resolved: ResolvedStretch, day: date) -> MonthReading:
     """Return how *day*, one of *resolved*'s own dates, is read by it.
 
     Args:
-        resolved: The recurrence.
-        day: A date its walk gives.
+        resolved: The terms that give it.
+        day: A date their walk gives.
 
     Returns:
         Its weekday reading; the day of the month it means where *day*'s month is too
@@ -573,14 +648,14 @@ def reading_on(resolved: ResolvedRecurrence, day: date) -> MonthReading:
     return MonthReading()
 
 
-def day_nearest(repeat: ResolvedRecurrence, day: date) -> date | None:
+def day_nearest(repeat: ResolvedStretch, day: date) -> date | None:
     """Return the date nearest *day* that falls on *repeat*'s day, whatever its own dates are.
 
     What a date gone by says of a bill due *day* (**ruling#5860**, task#6413): "the 10th" of a
     bill due Apr 1 is Apr 10, in its own month, whichever month the 10th was typed in.
 
     Args:
-        repeat: The recurrence whose day is asked for.  How many months, years or weeks apart
+        repeat: The terms whose day is asked for.  How many months, years or weeks apart
             its dates are is not read.
         day: The day a bill is due.
 

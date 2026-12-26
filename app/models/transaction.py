@@ -433,8 +433,8 @@ class Transaction(
     # WHICH PLACE IN ITS SCHEDULE'S LINE this row answers (step#5216,
     # ruling#5682): the 1st, 2nd, 3rd... occurrence of its definition's
     # schedule, numbered as the walk numbers it
-    # (``recurrence._occurrence._numbered``, from the rule's
-    # ``starts_at_place``).  A change of when the bills fall due re-dates the
+    # (``recurrence._occurrence._numbered``, from the ``from_place`` of its
+    # terms).  A change of when the bills fall due re-dates the
     # line, so the date an occurrence falls due on can move while its place
     # does not, and what the owner did to it (paid it, deleted it, gave it its
     # own price) stays with it.  It is the unique key of a row that has one
@@ -636,7 +636,7 @@ class Transaction(
     # database's** (plan step ``credit_card:CC-5-4a-4``, rulings **R-CC54**
     # and **R-CC64**).  A payment or a purchase is money that moved, and a
     # row holding one is history: the ONE act that takes a movement off the
-    # books (:mod:`app.services.movement_removal`) deletes each movement
+    # books (:func:`app.services.money_writer.remove`) deletes each movement
     # itself, and nothing else may.  So this relationship carries no
     # ``delete`` cascade and no ``delete-orphan``, and ``passive_deletes="all"``
     # tells the unit of work to leave the children to the database, whose

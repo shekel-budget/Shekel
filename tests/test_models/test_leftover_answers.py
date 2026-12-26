@@ -56,7 +56,7 @@ def _definition(seed_user, name, *, answer=_UNPAID, type_enum=TxnTypeEnum.EXPENS
     """Return an unsaved definition of *type_enum* named *name*, answering *answer*."""
     return TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Groceries"].id,
         transaction_type_id=ref_cache.txn_type_id(type_enum),
         name=name,

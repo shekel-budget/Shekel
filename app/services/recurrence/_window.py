@@ -5,7 +5,7 @@ schedule's CURRENT dates begin.  Once they have moved, or it repeats another way
 later place, with the line's older bills before them: rent of $1,200.00 paid for January and
 February, made $600.00 every paycheck from Mar 6 and then ended Feb 25, keeps those two and owes
 nothing more.  At the first place there is nothing before them, so an end before that day names no
-bill at all.  ``ck_recurrence_rules_valid_window`` holds the same of every stored rule.
+bill at all.
 
 Whether an end leaves any bill of a line whose dates HAVE moved is a question about its rows, which
 :mod:`app.services.next_due` asks before a save.
@@ -46,10 +46,6 @@ def end_bound_before_start_message(end_date: date, starts_on: date) -> str:
     states both values; an edit page's "Next due" box (:mod:`app.services.next_due`), for a
     schedule that repeats already; and ``_recurrence_form_refusals.refuse_inverted_window`` and the
     write door's callers, for the pairs neither can see.
-
-    ``ck_recurrence_rules_valid_window`` stands behind them since plan step R7d-g, as a backstop
-    and not as the rule: a CHECK answers with an ``IntegrityError`` and these doors answer with
-    this sentence.
 
     Args:
         end_date: The stated closing date.

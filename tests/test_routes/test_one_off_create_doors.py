@@ -101,7 +101,7 @@ class TestTheInlineDoor:
             assert definition.transaction_type_id == ref_cache.txn_type_id(
                 TxnTypeEnum.EXPENSE,
             )
-            assert definition.account_id == seed_user["account"].id
+            assert definition.newest_account_id == seed_user["account"].id
             assert definition.user_id == seed_user["user"].id
             assert is_an_envelope(definition) is True
             assert definition.companion_visible is True

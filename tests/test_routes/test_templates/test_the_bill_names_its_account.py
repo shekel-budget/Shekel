@@ -161,8 +161,8 @@ class TestTheEditFormSaysWhatAMoveDoes:
         # hand moves (ruling#3230, task#3237; it said such rows
         # stay where they are, silently, under task#2931).
         assert (
-            'Changing this moves the unpaid entries from the paycheck holding the '
-            '"Amount effective from" date onward, or from today\'s paycheck if '
+            'Changing this moves the unpaid entries due from the "Amount effective '
+            'from" date on, or every unpaid entry, overdue ones included, if '
             "that date is blank. Entries already paid, received or cancelled stay "
             "where they are. If you changed an entry's amount or paycheck by hand, "
             "the Confirm recurring change page lists it before anything is saved "
@@ -171,13 +171,13 @@ class TestTheEditFormSaysWhatAMoveDoes:
         ) in note
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_worked_out_amount_has_no_date_box_so_the_note_says_today(
+    def test_a_worked_out_amount_has_no_date_box_so_the_note_names_none(
         self, app, auth_client, seed_user,
     ):
         """A salary profile's paycheck has no "Amount effective from" box to name.
 
         Its amount is worked out (ruling#2694), so the form draws no date
-        box and the update moves rows from today's paycheck; the note says
+        box and the update moves every unpaid row (ruling#5375); the note says
         that rather than pointing at a box that is not there.
         """
         with app.app_context():
@@ -194,7 +194,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
         note = " ".join(
             html[html.index('id="account-help"'):].split("</div>", 1)[0].split()
         )
-        assert "Changing this moves the unpaid entries from today's paycheck onward." in note
+        assert "Changing this moves every unpaid entry, overdue ones included." in note
         assert "Amount effective from" not in note
 
     def test_an_income_edit_says_paid_into(self, app, auth_client, seed_user):
@@ -223,7 +223,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
             )
             db.session.flush()
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
-            template.account_id = savings.id
+            template.newest_account_id = savings.id
             savings.is_active = False
             db.session.commit()
             tid, savings_id = template.id, savings.id
@@ -242,7 +242,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
             })
             assert resp.status_code == 302, resp.get_data(as_text=True)
             db.session.expire_all()
-            assert db.session.get(TransactionTemplate, tid).account_id == savings_id
+            assert db.session.get(TransactionTemplate, tid).newest_account_id == savings_id
 
 
 def _rows_by_paycheck(template_id):
@@ -275,13 +275,13 @@ def _generated_every_paycheck(seed_user):
 class TestTheMoveDoesWhatTheNoteSays:
     """POST /templates/<id> with a new account: the note's three claims, measured."""
 
-    def test_a_move_takes_the_unpaid_rows_from_todays_paycheck_and_no_others(
+    def test_a_move_takes_every_unpaid_row_and_no_others(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Unpaid rows from today's paycheck on move; paid and earlier stay; hand-changed asks.
+        """Unpaid rows move, one overdue included; a paid one stays; hand-changed asks.
 
-        The note under the box says a blank "Amount effective from" moves the
-        unpaid entries from today's paycheck onward, that paid entries stay,
+        The note under the box says a blank "Amount effective from" moves
+        every unpaid entry, overdue ones included (ruling#5375), that paid entries stay,
         and that an entry changed by hand is listed before anything saves.
         One bill on checking, every paycheck: the next paycheck's row paid
         early, the one after re-priced by hand, then the bill moved to savings
@@ -294,8 +294,10 @@ class TestTheMoveDoesWhatTheNoteSays:
         today = _TODAYS_PERIOD_INDEX
         earlier, paid, hand = (seed_periods_today[i].id for i in (today - 1, today + 1, today + 2))
         moving = [
-            period.id for period in seed_periods_today[today:]
-            if period.id not in (paid, hand)
+            earlier, *(
+                period.id for period in seed_periods_today[today:]
+                if period.id not in (paid, hand)
+            ),
         ]
         with app.app_context():
             checking = seed_user["account"].id
@@ -308,7 +310,7 @@ class TestTheMoveDoesWhatTheNoteSays:
             ).id
             tid = _generated_every_paycheck(seed_user).id
             rows = _rows_by_paycheck(tid)
-            assert {earlier, paid, hand, *moving} <= set(rows)
+            assert {paid, hand, *moving} <= set(rows)
             _events.paid(rows[paid])
             repriced_by_the_owner(rows[hand], "1500.00")
             db.session.commit()
@@ -330,21 +332,18 @@ class TestTheMoveDoesWhatTheNoteSays:
             assert rows[paid].status_id == ref_cache.status_id(StatusEnum.DONE)
             assert rows[paid].account_id == checking, "a paid row moved"
             assert rows[hand].account_id == checking, "a row changed by hand moved"
-            assert rows[earlier].account_id == checking, (
-                "an unpaid row in a paycheck before today's moved"
-            )
             assert {rows[pid].account_id for pid in moving} == {savings}, (
-                "an unpaid row from today's paycheck on stayed on checking"
+                "an unpaid row stayed on checking"
             )
 
-    def test_a_dated_move_starts_at_the_paycheck_holding_that_date(
+    def test_a_dated_move_starts_at_the_first_due_on_or_after_that_date(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """"Amount effective from" two paychecks out: rows before that paycheck stay.
+        """"Amount effective from" two paychecks out: rows due before that day stay.
 
-        The date named is a day inside the paycheck two after today's, so the
-        rows of today's paycheck and the next stay on checking and every row
-        from that paycheck on moves, the one holding the day included.
+        The date named is three days into the paycheck two after today's, so that
+        paycheck's row, due on its payday, stays on checking with today's and
+        the next, and every row after it moves (ruling#5374).
         """
         today = _TODAYS_PERIOD_INDEX
         target = seed_periods_today[today + 2]
@@ -366,11 +365,11 @@ class TestTheMoveDoesWhatTheNoteSays:
             db.session.expire_all()
             rows = _rows_by_paycheck(tid)
             assert {
-                rows[p.id].account_id for p in seed_periods_today[today:today + 2]
-            } == {checking}, "a row before the dated paycheck moved"
+                rows[p.id].account_id for p in seed_periods_today[today:today + 3]
+            } == {checking}, "a row due before the date moved"
             assert {
-                rows[p.id].account_id for p in seed_periods_today[today + 2:]
-            } == {savings}, "a row from the dated paycheck on stayed"
+                rows[p.id].account_id for p in seed_periods_today[today + 3:]
+            } == {savings}, "a row due on or after the date stayed"
 
 
 class TestAnArchivedCategoryIsKept:

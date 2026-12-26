@@ -134,13 +134,10 @@ class TestWhatWaitsForTheDateTyped:
             _reads(_row_of(rent, day), _DEC_10) for day in (_JAN_1, _FEB_1, _MAR_1)
         ] == [Decimal("1200.00"), Decimal("1250.00"), Decimal("1300.00")]
 
-    def test_an_account_reaches_the_bills_from_its_paycheck_on(
+    def test_an_account_reaches_the_bills_due_from_that_day(
         self, auth_client, rent, kind, holiday_fund,
     ):
-        """Moved from Mar 1: Jan 1's and Feb 1's stay, February's typed one unasked.
-
-        Mar 1 is in Feb 20's paycheck, so March's is the first to move.
-        """
+        """Moved from Mar 1: Jan 1's and Feb 1's stay, February's typed one unasked."""
         before = _account_of(_row_of(rent, _JAN_1))
         _type_over(auth_client, _row_of(rent, _FEB_1), "1250.00")
 

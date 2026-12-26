@@ -1,8 +1,8 @@
 """Migration ``d35977b39d66``: an end may come before a schedule's dates once they moved.
 
 step#5216's task#6411, ruling#6587.  Each direction is EXECUTED on this test's own clone, over
-rules the application wrote.  That the model builds the same table is ``test_schema_parity``'s
-case, and ``test_recurrence_window_check`` grades what the CHECK holds at place 1.
+rules the application wrote, their terms put back on the rule first: step#5218 moved them to
+a table of their own, and the CHECK, which reads both, went with them.
 """
 
 from datetime import date
@@ -12,12 +12,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.recurrence_rule import RecurrenceRule
 from tests._test_helpers import (
     bare_expense_template,
     constraint_name_from,
     load_migration_module,
     make_cadence_rule,
+    put_the_terms_back_on_the_rule,
     run_migration_callable,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -32,15 +32,17 @@ _FEB_28 = date(2026, 2, 28)
 
 @pytest.fixture(name="rule_id")
 def _rule_id(seed_user, seed_periods):
-    """A monthly bill's rule whose dates begin Apr 20 at its third place, committed."""
+    """A monthly bill's rule whose dates begin Apr 20 at its third place, its terms on it."""
     del seed_periods
     rule = make_cadence_rule(
         bare_expense_template(db.session, seed_user), MONTHLY, starts_on=_APR_20,
     )
     db.session.flush()
-    rule.starts_at_place = 3
+    rule.newest.from_place = 3
     db.session.commit()
-    return rule.id
+    rule_id = rule.id
+    put_the_terms_back_on_the_rule(db.session)
+    return rule_id
 
 
 def _check():
@@ -67,11 +69,11 @@ def _audited():
 
 
 def _ends(rule_id, end_date, *, at_place):
-    """End *rule_id* on *end_date*, its dates beginning at *at_place*, and flush."""
-    rule = db.session.get(RecurrenceRule, rule_id)
-    rule.end_date = end_date
-    rule.starts_at_place = at_place
-    db.session.flush()
+    """End *rule_id* on *end_date*, its dates and its repeat beginning at *at_place*."""
+    db.session.execute(text(
+        "UPDATE budget.recurrence_rules SET end_date = :end_date, starts_at_place = :at_place, "
+        "rhythm_starts_at_place = :at_place WHERE id = :rule_id"
+    ), {"end_date": end_date, "at_place": at_place, "rule_id": rule_id})
 
 
 def test_the_round_trip(rule_id):

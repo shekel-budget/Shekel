@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import text
 
 from app.extensions import db
+from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
 from app.services.statement_match import accept_match
 from tests._cards import add_card
@@ -442,6 +443,7 @@ class TestTheStatementMatches:
             row.id, seed_user["user"].id,
             purchase_details("12.34", on=_bank_day(seed_user)),
         )
+        kroger = db.session.get(TransactionEntry, kroger.side.id)
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-12.34",
             posted_on=_bank_day(seed_user), description="KROGER #4471",

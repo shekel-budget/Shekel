@@ -281,7 +281,7 @@ class TestTracksIncomeRelativeGoal:
         """An income-relative goal's resolved target is positive on the track.
 
         With a salary profile, the NULL stored target resolves to a real
-        dollar figure (multiplier * net biweekly pay) -- the track must
+        dollar figure (a multiple of the salary) -- the track must
         carry the resolved (positive) target, not 0, and a pace from the
         trajectory.
         """

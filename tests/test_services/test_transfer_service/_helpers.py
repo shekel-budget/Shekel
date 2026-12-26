@@ -2,43 +2,12 @@
 ``tests/test_services/test_transfer_service.py``, moved verbatim by ``tools/split``.
 """
 
-from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
-from app.utils.dates import display_today
-from tests._ledger_reads import budgeted_nets_by_key
 from app.models.amount_ownership import AmountOwnership
-
-
-def _ledger_nets_for_transfer(transfer_id):
-    """Return ``{chart key: net}`` over the lines of the one settled transfer.
-
-    Summed per chart account across both its sides, so a key both sides cancel
-    on (Transfers in transit, once both have cleared) drops out rather than
-    showing as a $0.00 line.  No case asks it of a payment to a loan holding
-    terms, whose split would be among them.
-
-    Args:
-        transfer_id: The transfer, whose scenario is read.
-
-    Returns:
-        The non-zero nets, keyed by :class:`~app.services.ledger_lines.ChartKey`.
-    """
-    return budgeted_nets_by_key(
-        db.session, db.session.get(Transfer, transfer_id).scenario_id,
-    )
-
-
-def _the_day_before_today():
-    """Return yesterday in the owner's timezone, a day an account's books can open on.
-
-    Money a settle dates TODAY lands on an account whose books open no later
-    than this.
-    """
-    return display_today() - timedelta(days=1)
 
 
 def _create_basic_transfer(td):

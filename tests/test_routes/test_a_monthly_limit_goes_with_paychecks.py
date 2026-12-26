@@ -90,7 +90,7 @@ def _sent(client, page_url, door, *, without=(), **typed):
 def test_an_edit_sent_with_one_is_refused(auth_client, limited, unit):
     """As a page opened before the update can send it: said in words, and nothing changed."""
     rule = limited.recurrence_rule
-    before = rule.unit_id, rule.max_per_month, _live_dates(limited)
+    before = rule.newest.unit_id, rule.newest.max_per_month, _live_dates(limited)
 
     page = _sent(
         auth_client, f"{_url(limited)}/edit", _url(limited),
@@ -98,7 +98,7 @@ def test_an_edit_sent_with_one_is_refused(auth_client, limited, unit):
     )
 
     assert _PAYCHECKS_ALONE in page
-    assert (rule.unit_id, rule.max_per_month, _live_dates(limited)) == before
+    assert (rule.newest.unit_id, rule.newest.max_per_month, _live_dates(limited)) == before
 
 
 @pytest.mark.parametrize("unit", _OTHERS)
@@ -142,8 +142,8 @@ def test_an_item_made_weekly_loses_its_limit_with_the_box(auth_client, limited):
     )
 
     rule = limited.recurrence_rule
-    assert rule.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.WEEK)
-    assert rule.max_per_month is None
+    assert rule.newest.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.WEEK)
+    assert rule.newest.max_per_month is None
     weeks = [_JAN_16, date(2026, 1, 23), date(2026, 1, 30), date(2026, 2, 6)]
     assert _live_dates(limited)[:4] == weeks
     assert [one.due_after for one in listed.dates[:4]] == weeks
@@ -155,7 +155,7 @@ def test_a_paycheck_item_keeps_its_limit_on_a_save(auth_client, limited):
 
     _sent(auth_client, f"{_url(limited)}/edit", _url(limited))
 
-    assert limited.recurrence_rule.max_per_month == 1
+    assert limited.recurrence_rule.newest.max_per_month == 1
     assert _live_dates(limited) == before
 
 

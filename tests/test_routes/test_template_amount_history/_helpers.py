@@ -36,7 +36,7 @@ def _bare_template(seed_user, txn_type, name):
     """
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(txn_type),
         leftover_answer_id=leftover_answer_for(),
@@ -95,8 +95,8 @@ def _transfer_template(seed_user, amount="250.00"):
     # are NOT NULL, so a rule naming only a pattern cannot be stored.
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings_acct.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings_acct.id,
         name="Money Market Contribution",
     )
     db.session.add(template)

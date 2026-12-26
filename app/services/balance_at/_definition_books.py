@@ -24,7 +24,9 @@ anchor and, for a rule that begins in the future, its start -- and it is
 authored.  "Not before my account's books" is where the account's books
 START (``cash_ledger.books_starts``; card step#2436, **ruling#3954**): a
 configured loan's origination, from its terms, and every other account's
-governing ``budget.account_openings`` row, which is RESTATED.  A copy of
+governing ``budget.account_openings`` row, which is RESTATED.  **An item moved
+from a day on is on two accounts**, each for its own bills, so the floor is
+asked by the day a bill is due (step#5218).  A copy of
 either on the rule would be a second home needing a reconciler
 (``CLAUDE.md`` rule 14); reading it here, on every pass, is what makes the
 bound follow a restatement with nothing to keep in step.  Until
@@ -52,26 +54,16 @@ from datetime import date
 
 from app.services.card_statement import DueDateSchedule
 from app.services.cash_ledger import books_starts
+from app.services.definition_accounts import accounts_of, accounts_on
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
+    AuthoredLine,
     CardDays,
-    RecurrenceSpec,
     ResolvedRecurrence,
-    resolved_spec,
+    resolved_line,
 )
+from app.utils.by_day import ByDay
 from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
-
-#: The attributes naming an account a recurring definition moves money in,
-#: read off the definition by name.  A ``TransactionTemplate`` carries
-#: ``account_id``; a ``TransferTemplate`` carries ``from_account_id`` and
-#: ``to_account_id`` -- money leaves one and reaches the other, so BOTH books
-#: bound it; the form preview's
-#: :class:`~app.services.recurring_definition.UnsavedDefinition` carries the
-#: same three names for the same two shapes.  Read by name rather than by type
-#: because the unsaved definition is not a template and the recurrence
-#: package's own owner contract is duck-typed
-#: (:data:`~app.services.recurrence.RecurrenceOwner`).
-_MONEY_ACCOUNT_ATTRIBUTES = ("account_id", "from_account_id", "to_account_id")
 
 
 @dataclass(frozen=True)
@@ -84,9 +76,9 @@ class DefinitionBooks:
     stating one cadence share a resolution only when BOTH agree.
 
     Attributes:
-        opened_on: The latest books start among the accounts the
-            definition moves money in (:func:`definition_books_opened_on`),
-            or ``None`` for no floor.
+        opened: The latest books start among the accounts the definition
+            moves money in (:func:`definition_books_opened_on`), or ``None``
+            for no floor, by the day a bill of it is due.
         envelopes: For each paycheck, whether the row there is an envelope, by
             what the definition says happens to money left over (step#6530): one
             is compared on its paycheck's LAST day (ruling **R-PC89**).  Never
@@ -94,19 +86,19 @@ class DefinitionBooks:
             payroll line's rule.
     """
 
-    opened_on: date | None
+    opened: ByDay[date | None]
     envelopes: EnvelopePaychecks
 
 
 def resolved_with_books(
-    spec: RecurrenceSpec, calendar: PayCalendar, books: DefinitionBooks,
-    due_dates: DueDateSchedule | None, card_days: CardDays | None,
+    line: AuthoredLine, calendar: PayCalendar, books: DefinitionBooks,
+    due_dates: ByDay[DueDateSchedule | None], card_days: ByDay[CardDays | None],
 ) -> ResolvedRecurrence | None:
-    """Return what *spec* MEANS on *calendar*, with what its definition decides attached.
+    """Return what *line* MEANS on *calendar*, with what its definition decides attached.
 
     **The ONE composition of a recurrence with what its DEFINITION decides**
     (plan step ``pay_calendar:C18-a``): the pure resolution
-    (:func:`~app.services.recurrence.resolved_spec`) with the books floor and
+    (:func:`~app.services.recurrence.resolved_line`) with the books floor and
     the envelope paychecks laid on it, and since plan step ``credit_card:CC-6``
     (task#2787) the card's due dates a repeat on each statement's due date
     walks (:func:`~._definition_due_dates.definition_due_dates`), and since
@@ -122,37 +114,37 @@ def resolved_with_books(
     memo holds because no account opens there yet, and the revert refusal
     (ruling **R-PC97**) of the books as they stand.  Each hands the due
     dates the same producer reads, so a due-date repeat is walked with its
-    dates on every path; one composed with ``None`` is refused by the walk
+    dates on every path; one composed with none is refused by the walk
     (``recurrence._occurrence``), never walked as no dates.  Each hands the
     card days the same way, read over the books it hands.
 
     Args:
-        spec: The authored recurrence.
+        line: The authored line.
         calendar: The owner's pay calendar.
         books: The definition's :class:`DefinitionBooks`.
-        due_dates: The destination card's due dates for a repeat on each
-            statement's due date, ``None`` for every other unit
+        due_dates: The due dates of the card it pays, by the day, for a repeat on each
+            statement's due date
             (:func:`~._definition_due_dates.definition_due_dates`'s answer).
         card_days: The days its rows came onto the card they are on, ``None``
-            off a card
+            for those off a card
             (:func:`~._definition_card_days.definition_card_days`'s answer
             over *books*).
 
     Returns:
-        The resolved value with ``books_opened_on``, ``envelopes``,
+        The resolved value with ``books_opened``, ``envelopes``,
         ``due_dates`` and ``card_days`` set, or ``None`` when the owner has no
         pay periods.
 
     Raises:
         RecurrenceResolutionError: See
-            :func:`~app.services.recurrence.resolved_spec`.
+            :func:`~app.services.recurrence.resolved_line`.
     """
-    resolved = resolved_spec(spec, calendar)
+    resolved = resolved_line(line, calendar)
     if resolved is None:
         return None
     return replace(
         resolved.as_envelopes_in(books.envelopes, calendar),
-        books_opened_on=books.opened_on, due_dates=due_dates, card_days=card_days,
+        books_opened=books.opened, due_dates=due_dates, card_days=card_days,
     )
 
 
@@ -162,8 +154,11 @@ def definition_books(
     """Return *definition*'s :class:`DefinitionBooks`, reading each opening once.
 
     Args:
-        definition: What moves the money, as :func:`definition_money_accounts`
-            takes it.
+        definition: What moves the money, as
+            :func:`~app.services.definition_accounts.accounts_of` takes it.  A
+            transfer's money leaves one account and reaches the other, so BOTH
+            books bound it.  ``None`` for a rule whose owner is a payroll LINE,
+            which creates no row of its own.
         memo: The pass's ``account_id -> opened_on`` memo.
 
     Returns:
@@ -172,8 +167,8 @@ def definition_books(
         (:func:`~app.utils.leftover.leftover_setting_of`).
     """
     return DefinitionBooks(
-        opened_on=definition_books_opened_on(
-            definition_money_accounts(definition), memo,
+        opened=accounts_of(definition).map(
+            lambda accounts: definition_books_opened_on(accounts.ids, memo),
         ),
         envelopes=leftover_setting_of(definition).envelope_paychecks(),
     )
@@ -187,12 +182,9 @@ def row_books_opened_on(row: object, memo: "dict[int, date | None]") -> date | N
     well as by its definition's walk, because the balance counts it there --
     and after a definition's account move the rows of paychecks that had
     already ended stay on the account it left.  The same reading
-    :func:`definition_books` takes of a definition, taken of one of its rows:
-    a ``Transaction`` names ``account_id`` and a ``Transfer`` names
-    ``from_account_id`` and ``to_account_id``, the attribute names
-    :data:`_MONEY_ACCOUNT_ATTRIBUTES` reads off a definition, so a transfer's
-    row is held by the later of its two openings exactly as its definition
-    is.
+    :func:`definition_books` takes of a definition, taken of one of its rows,
+    so a transfer's row is held by the later of its two openings exactly as
+    its definition is.
 
     Args:
         row: The :class:`~app.models.transaction.Transaction` or
@@ -205,63 +197,7 @@ def row_books_opened_on(row: object, memo: "dict[int, date | None]") -> date | N
         The latest books start, or ``None`` when the books of no account
         the row sits on start anywhere.
     """
-    return definition_books_opened_on(definition_money_accounts(row), memo)
-
-
-def definition_money_accounts(definition: object | None) -> tuple[int, ...]:
-    """Return the ids of every account *definition* moves money in.
-
-    Args:
-        definition: A ``TransactionTemplate``, a ``TransferTemplate``, an
-            :class:`~app.services.recurring_definition.UnsavedDefinition`, or
-            ``None`` -- a rule whose owner is a payroll LINE, whose cadence
-            names which paychecks carry a deduction and creates no row of its
-            own (the paycheck row it rides on is bounded by that row's own
-            definition).  A ``Transaction`` or ``Transfer`` ROW carries the
-            same names, and :func:`row_books_opened_on` reads the accounts it
-            sits on through here (ruling **R-PC99**).
-
-    Returns:
-        The account ids *definition* names, in attribute order, ``None``
-        values skipped; empty for ``None`` and for a form that has not stated
-        an account yet.
-    """
-    if definition is None:
-        return ()
-    return tuple(
-        account_id
-        for account_id in (
-            getattr(definition, name, None)
-            for name in _MONEY_ACCOUNT_ATTRIBUTES
-        )
-        if account_id is not None
-    )
-
-
-def money_account_columns(model) -> tuple:
-    """Return *model*'s columns naming an account it moves money in.
-
-    The SQL face of :data:`_MONEY_ACCOUNT_ATTRIBUTES`, for a query that finds
-    every definition moving money in an account
-    (``planned_rows_books``): it and :func:`definition_money_accounts`, which
-    reads the same names off one definition, cannot come to disagree about
-    which columns those are (the C18-a round-2 review's L-g).
-
-    Args:
-        model: ``TransactionTemplate`` or ``TransferTemplate`` -- or a row
-            model, ``Transaction`` or ``Transfer``, which carries the same
-            names: the restatement asks after the rows SITTING ON an account
-            with it (ruling **R-PC99**).
-
-    Returns:
-        The columns among the three names *model* carries, in attribute
-        order.
-    """
-    return tuple(
-        getattr(model, name)
-        for name in _MONEY_ACCOUNT_ATTRIBUTES
-        if hasattr(model, name)
-    )
+    return definition_books_opened_on(accounts_on(row).ids, memo)
 
 
 def definition_books_opened_on(
@@ -269,9 +205,9 @@ def definition_books_opened_on(
 ) -> date | None:
     """Return the LATEST day the books start among *account_ids*.
 
-    The floor a definition's occurrences start above: a transfer moves money
-    in both of its accounts, so neither's books may be written below, and the
-    later start is the binding one.  Each account's day is where its books
+    The floor the occurrences a definition has on them start above: a transfer
+    moves money in both of its accounts, so neither's books may be written below,
+    and the later start is the binding one.  Each account's day is where its books
     start (:func:`~app.services.cash_ledger.books_starts`,
     **ruling#3954**): a configured loan's origination, every other account's
     governing opening record -- the day every movement into it is judged by,
@@ -289,7 +225,8 @@ def definition_books_opened_on(
 
     Args:
         account_ids: The accounts the definition moves money in
-            (:func:`definition_money_accounts`).  Assumed the pass owner's --
+            (:class:`~app.services.definition_accounts.MoneyAccounts`).
+            Assumed the pass owner's --
             a stored template's by its own ownership, an unsaved definition's
             by the route's ownership gate.
         memo: The pass's ``account_id -> opened_on`` memo, filled here.

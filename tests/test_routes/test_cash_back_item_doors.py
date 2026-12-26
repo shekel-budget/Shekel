@@ -207,7 +207,7 @@ class TestTheDefinitionsDoors:
             })
             self._refused(auth_client, response, item)
             stored = db.session.get(TransactionTemplate, item.id)
-            assert stored.account_id == card.id
+            assert stored.newest_account_id == card.id
             assert stored.transaction_type_id == ref_cache.txn_type_id(
                 TxnTypeEnum.EXPENSE,
             )
@@ -276,7 +276,7 @@ def _paid_rows(seed_user, periods):
     """
     card = _visa(seed_user)
     today = display_today()
-    (share,) = event(redeemed_by_hand(seed_user, card, "25.00", on=today).id).shares
+    (share,) = event(redeemed_by_hand(seed_user, card, "25.00", on=today).side.id).shares
     kindle = _one_off(
         seed_user, [one for one in periods if one.start_date <= today][-1],
         account=card, is_envelope=True,

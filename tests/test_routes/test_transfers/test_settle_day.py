@@ -107,7 +107,7 @@ class TestTransferSettleDayEditDoor:
         the popover prefills each box from (``transfer_side_boxes``): each
         side's payment RECORD, which hangs off the transfer since plan step
         ``balance:X-bi-6-4d-2``; the twins take nothing since.  The record
-        follows the arm's rule (``status_seam._side._writes_day``): another
+        follows the arm's rule (``money_writer.state_bank_day``): another
         civil day is written with its basis, but on the SAME civil day the
         basis is written only where it raises the record's -- ``observed``
         over any, any over ``borrowed`` -- so an ``asserted`` day stated over
@@ -158,7 +158,7 @@ class TestTransferSettleDayEditDoor:
         (``transfer_side_boxes``; one box per side since plan step
         ``balance:X-bi-6-4c-3``, where it read the pair off the income shadow).
         The writer keeps the bound too: on a side's own day it never takes a
-        weaker basis (``status_seam._side._writes_day``).  Break either rule
+        weaker basis (``money_writer.state_bank_day``).  Break either rule
         alone and this passes; break both and it fails (measured 2026-12-24).
 
         **The transfer is paid ONE DAY EARLIER than the reconciled day**, so

@@ -286,7 +286,7 @@ class TestNeitherHandDoorTakesATypedSign:
 
             with pytest.raises(ValidationError, match="cannot be zero"):
                 entry_service.update_entry(
-                    entry.id, user.id, figure=typed(Decimal("0.00")),
+                    entry.side.id, user.id, figure=typed(Decimal("0.00")),
                 )
 
     def test_a_refund_round_trips_through_the_service_door(
@@ -313,8 +313,8 @@ class TestNeitherHandDoorTakesATypedSign:
             )
             db.session.commit()
 
-            assert entry.amount == Decimal("-28.29")
-            assert event(entry.id).amount == Decimal("-28.29")
+            assert entry.amount == Decimal("28.29"), "money back into the account"
+            assert event(entry.side.id).amount == Decimal("-28.29")
 
 
 class TestEntryUpdateSchema:

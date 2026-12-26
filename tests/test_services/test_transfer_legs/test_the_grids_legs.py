@@ -46,6 +46,7 @@ from app.services.transfer_service import (
     settle_transfer,
 )
 from app.services.account_resolver import resolve_cash_flow_set
+from app.services.definition_accounts import accounts_on
 from tests._events import event_of, side_on
 from tests._test_helpers import (
     basis_for,
@@ -220,10 +221,10 @@ class TestTheGridLoaderDrawsTheSetsSide:
             checking_set = CashFlowSet.single(checking)
             savings_set = CashFlowSet.single(savings)
 
-            assert leg_accounts_shown(checking_set, transfer) == (checking.id,)
-            assert leg_accounts_shown(savings_set, transfer) == (savings.id,)
+            assert leg_accounts_shown(checking_set, accounts_on(transfer)) == (checking.id,)
+            assert leg_accounts_shown(savings_set, accounts_on(transfer)) == (savings.id,)
             on_checking = grid_transfer_legs(
-                [transfer], lambda t: leg_accounts_shown(checking_set, t),
+                [transfer], lambda t: leg_accounts_shown(checking_set, accounts_on(t)),
             )
             assert [(leg.account_id, leg.is_income) for leg in on_checking] == [
                 (checking.id, False),
@@ -244,17 +245,18 @@ class TestTheGridLoaderDrawsTheSetsSide:
             db.session.commit()
             both = CashFlowSet(balance=savings, members=(checking, savings))
 
-            assert leg_accounts_shown(both, transfer) == (savings.id,)
+            assert leg_accounts_shown(both, accounts_on(transfer)) == (savings.id,)
             legs = grid_transfer_legs(
-                [transfer], lambda t: leg_accounts_shown(both, t),
+                [transfer], lambda t: leg_accounts_shown(both, accounts_on(t)),
             )
             assert [(leg.account_id, leg.is_income) for leg in legs] == [
                 (savings.id, True),
             ]
             # A transfer touching no member draws nowhere.
-            assert leg_accounts_shown(CashFlowSet.single(elsewhere), transfer) == ()
+            assert leg_accounts_shown(CashFlowSet.single(elsewhere), accounts_on(transfer)) == ()
             assert grid_transfer_legs(
-                [transfer], lambda t: leg_accounts_shown(CashFlowSet.single(elsewhere), t),
+                [transfer],
+                lambda t: leg_accounts_shown(CashFlowSet.single(elsewhere), accounts_on(t)),
             ) == []
 
     def test_both_endpoints_in_the_set_and_the_balance_line_on_neither_draws_the_from_side(
@@ -287,9 +289,9 @@ class TestTheGridLoaderDrawsTheSetsSide:
                 balance=card_a, members=(checking, card_a, card_b),
             )
 
-            assert leg_accounts_shown(seen_from_a, payment) == (checking.id,)
+            assert leg_accounts_shown(seen_from_a, accounts_on(payment)) == (checking.id,)
             legs = grid_transfer_legs(
-                [payment], lambda t: leg_accounts_shown(seen_from_a, t),
+                [payment], lambda t: leg_accounts_shown(seen_from_a, accounts_on(t)),
             )
             # One leg, on checking, the expense side: money leaving it.
             assert [(leg.account_id, leg.is_income) for leg in legs] == [
@@ -299,7 +301,7 @@ class TestTheGridLoaderDrawsTheSetsSide:
             seen_from_b = CashFlowSet(
                 balance=card_b, members=(checking, card_a, card_b),
             )
-            assert leg_accounts_shown(seen_from_b, payment) == (card_b.id,)
+            assert leg_accounts_shown(seen_from_b, accounts_on(payment)) == (card_b.id,)
 
 
 class TestTheLegMapProducers:
@@ -678,8 +680,8 @@ class TestTheSetsTransferHalf:
             assert cash_flow.member_ids == (checking.id, card.id)
             assert cash_flow.balance.id == checking.id
 
-            assert leg_accounts_shown(cash_flow, into_card) == (card.id,)
-            assert leg_accounts_shown(cash_flow, into_savings) == (checking.id,)
+            assert leg_accounts_shown(cash_flow, accounts_on(into_card)) == (card.id,)
+            assert leg_accounts_shown(cash_flow, accounts_on(into_savings)) == (checking.id,)
             assert [
                 (leg.account_id, leg.is_income)
                 for leg in set_transfer_legs(cash_flow, [into_card, into_savings])

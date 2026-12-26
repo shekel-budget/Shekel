@@ -258,11 +258,11 @@ def _rule_within_transfer_definition(xfer) -> AmountRule:
         :attr:`AmountRule.CARD_PAYMENT`, :attr:`AmountRule.LOAN_PAYMENT` or
         :attr:`AmountRule.TEMPLATE`.
     """
-    return transfer_definition_rule(xfer.template)
+    return transfer_definition_rule(xfer.template, xfer.to_account_id)
 
 
-def transfer_definition_rule(template) -> AmountRule:
-    """Return which of the card's rule, rule 4 or rule 3 prices *template*'s rows.
+def transfer_definition_rule(template, to_account_id: int | None) -> AmountRule:
+    """Return which of the card's rule, rule 4 or rule 3 prices *template*'s row into an account.
 
     **The ONE reading** (ruling#4548), and the one place the two
     settings-row tests are composed: the transfer classifier asks it of a
@@ -293,7 +293,8 @@ def transfer_definition_rule(template) -> AmountRule:
       that leaves the bank.  A payment in EITHER mode takes rule 4 -- the
       mode picks the arm, not the rule -- which is why the test is
       :func:`is_loan_payment_definition` (a settings row exists) rather than
-      ``derive_from_loan``.
+      ``derive_from_loan``.  Only a row into the loan is one
+      (:func:`is_before_its_loan`, step#5218).
     * **Rule 3** otherwise: the definition's own effective-dated series.  A
       transfer into a card with no settings row is one of these, a fixed
       payment or an extra one (ruling#2666).
@@ -323,6 +324,8 @@ def transfer_definition_rule(template) -> AmountRule:
 
     Args:
         template: A transfer template, a transaction template, or ``None``.
+        to_account_id: The account the row being priced pays into, or ``None``
+            for a transaction template's, which pays into none.
 
     Returns:
         :attr:`AmountRule.CARD_PAYMENT`, :attr:`AmountRule.LOAN_PAYMENT` or
@@ -330,7 +333,9 @@ def transfer_definition_rule(template) -> AmountRule:
     """
     if is_card_payment_definition(template):
         return AmountRule.CARD_PAYMENT
-    if is_loan_payment_definition(template):
+    if is_loan_payment_definition(template) and not is_before_its_loan(
+        template, to_account_id,
+    ):
         return AmountRule.LOAN_PAYMENT
     return AmountRule.TEMPLATE
 
@@ -402,6 +407,28 @@ def is_loan_payment_definition(template) -> bool:
     if template is None:
         return False
     return getattr(template, "settings", None) is not None
+
+
+def is_before_its_loan(template, to_account_id: int | None) -> bool:
+    """Return whether a row of loan payment *template* pays the account it paid before.
+
+    $300.00 a month into Savings, moved to the loan from Mar 1 and set to follow it, is
+    still $300.00 into Savings on Feb 1: the loan's settings price what the loan is paid,
+    and the definition's own prices the rest.  The loan is the account the definition pays
+    now, since one holding a loan's settings never leaves it
+    (``_loan_destination.LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION``).
+
+    Args:
+        template: The row's definition.
+        to_account_id: The account the row pays into, or ``None`` for a bill's.
+
+    Returns:
+        ``False`` for every row of a definition that is no loan payment.
+    """
+    return (
+        is_loan_payment_definition(template)
+        and to_account_id != template.newest_to_account_id
+    )
 
 
 def is_card_payment_definition(template) -> bool:

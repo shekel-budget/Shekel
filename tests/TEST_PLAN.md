@@ -52,7 +52,7 @@ legend the sections use; each numbered section is a file of its own under `tests
 | `test_services/test_pay_period_service.py`   | 17      | Generate, current, range, next; complete          |
 | `test_services/test_paycheck_calculator.py`  | 47      | Full pipeline + deductions; complete              |
 | `test_services/test_recurrence_engine.py`    | 28      | All patterns + regen; complete                    |
-| `test_services/test_savings_goal_service.py` | 14      | Contributions, metrics, periods; complete         |
+| `test_services/test_savings_goal_service/` | 14      | Contributions, metrics, periods; complete         |
 | `test_services/test_tax_calculator.py`       | 30      | Excellent coverage                                |
 | `test_services/test_transfer_recurrence.py`  | 10      | Generate, regen, conflicts; complete              |
 | `test_models/test_computed_properties.py`    | 13      | effective_amount, is_income/expense, label; complete |

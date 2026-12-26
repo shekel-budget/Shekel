@@ -74,27 +74,34 @@ def _planned(app, seed_user, seed_periods):
 
 
 def _columns():
-    """Return ``{table: (is_nullable, column_default)}`` of the number, where a table has it."""
+    """Return ``{table: (is_nullable, column_default)}`` of the number, where one has it.
+
+    Of this revision's three tables: ``budget.recurrence_stretches`` (step#5218) has one too.
+    """
     return {
         table: (nullable, default)
         for table, nullable, default in db.session.execute(text(
             "SELECT table_name, is_nullable, column_default "
             "FROM information_schema.columns WHERE table_schema = 'budget' "
-            "AND column_name = 'series_number'"
-        ))
+            "AND column_name = 'series_number' AND table_name = ANY(:tables)"
+        ), {"tables": list(_TABLES)})
     }
 
 
 def _keys_and_checks():
-    """Return both price indexes' definitions and every CHECK naming the number."""
+    """Return both price indexes' definitions and the three tables' CHECKs naming the number."""
     return dict(db.session.execute(text(
         "SELECT indexname, indexdef FROM pg_indexes "
         "WHERE schemaname = 'budget' AND indexname = ANY(:names) "
         "UNION ALL "
         "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
         "WHERE contype = 'c' AND connamespace = 'budget'::regnamespace "
+        "AND conrelid = ANY(CAST(:tables AS regclass[])) "
         "AND pg_get_constraintdef(oid) LIKE '%series_number%'"
-    ), {"names": [_TRANSACTION_INDEX, _TRANSFER_INDEX]}).all())
+    ), {
+        "names": [_TRANSACTION_INDEX, _TRANSFER_INDEX],
+        "tables": [f"budget.{table}" for table in _TABLES],
+    }).all())
 
 
 def _prices():

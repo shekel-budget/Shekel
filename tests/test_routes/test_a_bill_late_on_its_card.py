@@ -22,6 +22,7 @@ import pytest
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
+from app.services.definition_accounts import accounts_of
 from tests._test_helpers import leftover_answer_for, rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST, WEEKLY
 from tests.test_routes._coming_dates_list import listed_by
@@ -90,7 +91,8 @@ def _on_the_card(seed_user, kind):
 @pytest.fixture(name="off_the_card")
 def _off_the_card(paying, on_the_card):
     """What it posts once the account it was on before is picked again."""
-    return {name: str(getattr(paying, name)) for name in on_the_card}
+    before = accounts_of(paying).newest
+    return {name: str(getattr(before, name)) for name in on_the_card}
 
 
 @pytest.fixture(name="today", autouse=True)
@@ -164,14 +166,15 @@ class TestTheSaveThatPutsItThere:
         ], **off_the_card)
 
     @pytest.mark.parametrize("reach", [
-        ("", _FEB_10, _MAR_15), ("2026-02-01", _MAR_15, _MAR_15), ("2026-04-03", _FEB_10, _MAR_10),
-    ], ids=["from today", "from Feb 1", "from Apr 3"])
+        ("", _MAR_15, _MAR_15), ("2026-02-01", _MAR_15, _MAR_15), ("2026-04-03", _FEB_10, _MAR_10),
+    ], ids=["no day typed", "from Feb 1", "from Apr 3"])
     def test_only_those_it_moves(
         self, auth_client, made, on_the_card, reach,
     ):
         """February's, its paycheck over, and March's are both owed.
 
-        The save moves those in paychecks from "Amount effective from" on, today if blank.
+        The save moves those due from "Amount effective from" on, every one if blank
+        (ruling#5375).
         """
         from_day, february, march = reach
         paying = made(MONTHLY, _FEB_10, "100.00")
@@ -181,8 +184,8 @@ class TestTheSaveThatPutsItThere:
         ], effective_from=from_day, **on_the_card)
 
     @pytest.mark.parametrize("reach", [
-        ("", _FEB_10), ("2026-02-01", _MAR_15),
-    ], ids=["from today", "from Feb 1"])
+        ("", _MAR_15), ("2026-02-01", _MAR_15), ("2026-02-11", _FEB_10),
+    ], ids=["no day typed", "from Feb 1", "from Feb 11"])
     def test_one_from_before_the_dates_there_are_now(
         self, auth_client, made, on_the_card, reach,
     ):
@@ -197,8 +200,8 @@ class TestTheSaveThatPutsItThere:
             ], effective_from=from_day, **on_the_card)
 
     @pytest.mark.parametrize("reach", [
-        ("", _FEB_10), ("2026-02-01", _MAR_15),
-    ], ids=["from today", "from Feb 1"])
+        ("", _MAR_15), ("2026-02-01", _MAR_15), ("2026-02-11", _FEB_10),
+    ], ids=["no day typed", "from Feb 1", "from Feb 11"])
     def test_one_an_end_takes_off_the_schedule(
         self, auth_client, made, on_the_card, reach,
     ):
@@ -354,20 +357,24 @@ class TestWhatThePageSaysAfter:
             assert _pairs(listed_by(auth_client, paying), 1) == [(_JAN_31, _JAN_31)]
 
 
-    def test_one_an_end_removes_for_good(self, auth_client, made, on_the_card):
-        """March's, left when Mar 28 was typed for April's: the page names the day it is due."""
+    def test_one_an_end_stops_comes_back_on_its_day(self, auth_client, made, on_the_card):
+        """March's, left when Mar 28 was typed for April's: "ends Mar 5", then "Never".
+
+        It is due Mar 15 again, the day it came onto the card, and not Mar 10.
+        """
         paying = made(MONTHLY, _FEB_10, "100.00")
         _pay(auth_client, _row_of(paying, _FEB_10))
         _saved(
             auth_client, paying, starts_on="2026-03-28", next_due_taken_by="3", **on_the_card,
         )
-        assert [day for day, _payday in _to_pay(paying)][:2] == [_MAR_15, _MAR_28]
+        before = _to_pay(paying)
+        assert [day for day, _payday in before][:2] == [_MAR_15, _MAR_28]
 
-        listed = listed_by(
-            auth_client, paying, recurrence_end_mode="on_date", end_date="2026-03-05",
-        )
+        _saved(auth_client, paying, recurrence_end_mode="on_date", end_date="2026-03-05")
+        assert _to_pay(paying) == []
+        _saved(auth_client, paying, recurrence_end_mode="never")
 
-        assert "Mar 15, 2026 ($100.00) will no longer be due." in listed.text
+        assert _to_pay(paying) == before
 
     def test_one_whose_paycheck_ended_keeps_its_day(
         self, auth_client, made, on_the_card,

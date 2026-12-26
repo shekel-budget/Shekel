@@ -16,18 +16,18 @@ Two readers ask about them before a save is made:
 * **the edit page's list** (:mod:`app.services.coming_dates`), for every one that stays
   (:func:`taken_off_schedule`), so it is seen due before the save.
 
-**One the pass removes can be gone for good** (step#5216's task#6411).  A bill from before the
-schedule's current dates is dated by its own row alone, so an end before it takes its date with
-it and "Never" does not bring it back.  $100.00 due Feb 25 and Mar 25, then Apr 20 on, ended Feb
-28: the list names Mar 25's before the save.  One the schedule still dates is not named, since
-taking the end away plans it again.
+**One the pass removes is planned again when its end is taken away** (step#5218), one from
+before the schedule's current dates too: $100.00 due Feb 25 and Mar 25, then Apr 20 on, ended Feb
+28 and then set to "Never", has Mar 25's again.  **One its row alone dates is gone for good**, and
+the list names it before the save: a payment a card's corrected terms left on its old day
+(:meth:`~app.services.line_places.DefinitionLine.given_up_by`).
 
 **The same rows wait for a paycheck** (task#6408, :func:`places_never_removed`).  One the pass
 never removes, given a date past the saved paychecks, stays on the day it has until that paycheck
 is added.  One nobody touched is removed, and planned again on its new date then.
 
 Whether a schedule names a row is
-:func:`~app.services._line_dates.schedule_names`, which the pass asks too.
+:meth:`~app.services._line_dates.LineDates.names`, which the pass asks too.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): a definition and the caller's
 read pass in, plain values out; no Flask symbol, no write.
@@ -44,7 +44,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services._line_dates import day_due, schedule_names
+from app.services._line_dates import LineDates, day_due
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
@@ -103,7 +103,7 @@ class OffSchedule(NamedTuple):
     gone_for_good: tuple[GoneRow, ...] = ()
 
 
-class _OnceSaved(NamedTuple):
+class RowOnceSaved(NamedTuple):
     """A row's place once a save is made, if it has one then, and its date."""
 
     place_in_line: int | None
@@ -170,12 +170,8 @@ def by_hand_off_schedule(
     )
     if resolved is None:
         return frozenset(row.id for row in by_hand if row.place_in_line is None)
-    # Each is asked whether the stored end reaches it, as the save that typed that end
-    # asked: one kept past it then is one that save has an answer for.
-    return frozenset(
-        row.id for row in by_hand
-        if not schedule_names(resolved, ctx.calendar(), row, changes_the_end=True)
-    )
+    dates = LineDates(resolved, ctx.calendar(), ctx.as_of)
+    return frozenset(row.id for row in by_hand if not dates.names(row))
 
 
 def _kept_unasked(
@@ -243,8 +239,7 @@ def _rows_at(
 
 
 def taken_off_schedule(
-    line: DefinitionLine, saved: ResolvedRecurrence, begins: BeginningLine | None, *,
-    changes_the_end: bool,
+    line: DefinitionLine, saved: ResolvedRecurrence, begins: BeginningLine | None,
 ) -> OffSchedule:
     """Return the unpaid rows *saved* does not name: those that stay due, and those gone for good.
 
@@ -253,8 +248,6 @@ def taken_off_schedule(
         saved: What its schedule means once saved, its end the one that stops it.
         begins: The line the save begins, where it changes how often the definition
             repeats, which says the place each row has then; ``None`` where it does not.
-        changes_the_end: Whether the save changes when the definition ends
-            (:func:`~app.services._line_dates.stays_from_before`).
 
     Returns:
         The :class:`OffSchedule`.  A row the pass removes and the schedule still dates is in
@@ -263,18 +256,11 @@ def taken_off_schedule(
         names it: March's card bill its owner dated Apr 10 is still March's.
     """
     template, ctx = line.template, line.ctx
-
-    def as_saved(row: Transaction | Transfer) -> _OnceSaved:
-        """Return *row* as the schedule is asked about it once the save is made."""
-        return _OnceSaved(
-            row.place_in_line if begins is None else begins.place_of(row), row.occurs_on,
-        )
-
+    dates = LineDates(saved, ctx.calendar(), line.today)
+    place_of = attrgetter("place_in_line") if begins is None else begins.place_of
     off = [
         row for row in unpaid_rows(template, ctx)
-        if not schedule_names(
-            saved, ctx.calendar(), as_saved(row), changes_the_end=changes_the_end,
-        )
+        if not dates.names(RowOnceSaved(place_of(row), row.occurs_on))
     ]
     if not off:
         return OffSchedule()
@@ -293,23 +279,10 @@ def taken_off_schedule(
         ), key=attrgetter("day"))),
         gone_for_good=_priced([
             row for row in off
-            if row.id not in stays and _is_from_before(as_saved(row), saved)
+            if row.id not in stays and place_of(row) is not None
+            and not saved.names(place_of(row))
         ], ctx),
     )
-
-
-def _is_from_before(row: _OnceSaved, saved: ResolvedRecurrence) -> bool:
-    """Whether *row* is from before *saved*'s current dates, so its row alone dates it.
-
-    Args:
-        row: The row, as it is once saved, one *saved* does not name: the end its owner
-            changed stops it (:func:`~app.services._line_dates.stays_from_before`).
-        saved: The schedule.
-
-    Returns:
-        ``True`` for one with a place there.
-    """
-    return row.place_in_line is not None and row.place_in_line < saved.starts_at_place
 
 
 def _priced(
@@ -329,6 +302,7 @@ def _priced(
 __all__ = [
     "GoneRow",
     "OffSchedule",
+    "RowOnceSaved",
     "StayingRow",
     "by_hand_off_schedule",
     "places_never_removed",

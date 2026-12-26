@@ -12,7 +12,6 @@ edited stays, and only the line comes free.
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.statement_import import BankStatementLine
 from app.models.template_amount_version import TemplateAmountVersion
 from app.services import statement_match, transfer_service
@@ -26,6 +25,7 @@ from app.routes.accounts._statement_release import _release_report
 
 from tests._events import Plan, all_made, matches
 from tests._form_controls import enabled_form_controls
+from tests._test_helpers import bare_rule
 
 from .._builders import a_bank_line, a_scope, a_submission, an_import
 from ._helpers import (
@@ -283,7 +283,7 @@ class TestMatchingTheOtherLineIsNotAnEdit:
     def test_the_match_never_writes_the_DEFINITION(self, app, db, seed_user):
         """task#5699: its revision stands, so the record's needs no restamp.
 
-        The premise ``MadeTransfers.restamp`` rests on;
+        The premise ``money_writer.attach`` rests on (``Joined.still_unedited``);
         ``test_the_paying_day`` pins it for the match that moves the
         transfer.
         """
@@ -339,7 +339,7 @@ class TestOneMatchOverTwoMadeTransfers:
     two +$500.00 lines of day 7 are then matched to both sides in ONE act,
     which writes both transfers (day 7 is not the borrowed day 5), so the
     restamp walks two records and must skip the stale one
-    (``MadeTransfers.restamp``'s per-record check).
+    (``MadeTransfers.current`` names the others).
     """
 
     def _both_pressed_the_second_renamed(self, seed_user):
@@ -468,9 +468,7 @@ class TestAnEditedTransferIsTheOwners:
         (transfer,) = transfers_of(seed_user)
         match = the_stored_match()
         with db.session.no_autoflush:
-            transfer.template.recurrence_rule = RecurrenceRule(
-                starts_on=a_day(seed_user),
-            )
+            transfer.template.recurrence_rule = bare_rule(starts_on=a_day(seed_user))
             assert transfer.version_id == _record().version
 
             planned = planned_removals(match, shares_named((match,))[match.id])

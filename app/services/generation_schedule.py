@@ -60,15 +60,22 @@ class TakesEffect:
     starts with that schedule or today instead.
 
     Attributes:
-        on: The day its account, category and type do: the form's "Amount effective
-            from", or today where it was left blank.
+        on: The day its name, category and type do, by the paycheck it falls in: the
+            form's "Amount effective from", or today where it was left blank.  **Not its
+            account**, which the item keeps by day and which left blank reaches every unpaid
+            row (:func:`~app.services.definition_accounts.left_by`, step#5218).
         amount_from: The first day its amount does
             (:func:`~app.services.template_amount_service.state_an_edits_amount`), or
             ``None`` for a save that leaves the amount as it was.
+        account_from: The first day due whose rows its account reaches: the date typed, or
+            ``None`` where it was left blank, which reaches every unpaid one
+            (**ruling#5375**).  Said by the page that asks about rows changed by hand; the
+            pass reads the item's own accounts, which hold it.
     """
 
     on: date
     amount_from: date | None = None
+    account_from: date | None = None
 
 
 @dataclass(frozen=True)
@@ -192,7 +199,7 @@ class GenerationSchedule:
             **ruling#4836** and **ruling#4837**) and by the walk that decides which
             rows the books admit (``resolve_generation_plan``).  The door states it
             because the rule cannot: a paycheck's repeat stores the payday hosting the
-            typed day (``recurrence_rules.starts_on``).
+            typed day (``recurrence_stretches.starts_on``).
         is_an_edit: Whether an owner's own save runs the pass.  ``False`` from a door that
             edits nothing: an unarchive, a loan's sync, a rebuilt pay calendar, a card's
             corrected terms.  **Such a pass states no price**, so a row holding an amount
@@ -204,11 +211,11 @@ class GenerationSchedule:
             the last such row.
         takes_effect: When an owner's save says its changes do (:class:`TakesEffect`);
             ``None`` for a pass that is no such save, which gives every row it keeps the
-            definition's account, category and type.  **It is not where the schedule is
+            definition's category and type.  **It is not where the schedule is
             worked out from** (:func:`an_edits_reach`).  With a day ahead, a row in an
             earlier paycheck is still removed when the schedule names it no more, and is
-            otherwise left as it is (:meth:`is_before_the_edit`).  With a day gone by, the
-            rows from that day on take the save's account, category and type
+            otherwise left as it is but for its account (:meth:`is_before_the_edit`).  With a
+            day gone by, the rows from that day on take the save's category and type
             (:meth:`rows_read_from`), and none is added to an ended paycheck or removed
             from one (:meth:`sits_out_of_reach`).
     """
@@ -361,8 +368,9 @@ class GenerationSchedule:
         """Whether *row* sits in a paycheck a pass bounded by *effective_from* cannot fill.
 
         Such a row stays there on its own date, though the rule names it in another paycheck:
-        a pass that reads it does so for the account, category and type a save dated in the
-        past gives it, and for nothing else (step#5216's task#6722).
+        a pass that reads it does so for the category and type a save dated in the
+        past gives it (step#5216's task#6722) and the account any save does
+        (**ruling#5375**), and for nothing else.
 
         Args:
             row: A row of the definition in a saved paycheck of :attr:`calendar`.
@@ -383,27 +391,39 @@ class GenerationSchedule:
                 are added and removed.
 
         Returns:
-            The bound, or the earlier day the save takes effect: $80.00 from Jan 28, saved
-            on Mar 7 with the bill moved to savings, moves Feb 20's unpaid one too.
+            The bound, or the earlier day the save takes effect: a bill put in another
+            category from Jan 28, saved on Mar 7, takes Feb 20's unpaid one with it.  The
+            unpaid ones before it are read too, for their account alone
+            (``_recurrence_maintain.rows_this_pass_may_maintain``).
         """
         if effective_from is None or self.takes_effect is None:
             return effective_from
         return min(effective_from, self.takes_effect.on)
 
-    def is_before_the_edit(self, row: Transaction | Transfer) -> bool:
+    def is_before_the_edit(
+        self, row: Transaction | Transfer, goes_to: DerivedPeriod | None = None,
+    ) -> bool:
         """Whether *row* is in a paycheck that ends before the save this pass is takes effect.
+
+        **Asked where the pass leaves it.**  A bill due Feb 1, moved to the 15th by a save
+        whose amount starts Feb 10, is one the new amount reaches.
 
         Args:
             row: A row of the definition in a saved paycheck of :attr:`calendar`.
+            goes_to: The paycheck the pass moves it to, before it has; ``None`` for one it
+                leaves where it is, or has moved already.
 
         Returns:
-            ``True`` for one the save's account, category and type do not reach, and whose
-            price it does not change.  Always ``False`` for a pass that states no day.
+            ``True`` for one the save's name, category and type do not reach, and whose
+            price it does not change.  Its account it may
+            (:meth:`~app.services.card_row_dates.RowDating.moves`).  Always ``False`` for a
+            pass that states no day.
         """
-        return (
-            self.takes_effect is not None
-            and self.sits_out_of_reach(row, self.takes_effect.on)
-        )
+        if self.takes_effect is None:
+            return False
+        if goes_to is not None:
+            return not self.writes_into(goes_to, self.takes_effect.on)
+        return self.sits_out_of_reach(row, self.takes_effect.on)
 
     def __post_init__(self) -> None:
         """Refuse a window naming a period this owner's calendar does not hold.

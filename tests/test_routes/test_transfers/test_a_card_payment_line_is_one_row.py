@@ -116,7 +116,7 @@ def _statement(request, seed_user, template):
     if request.param == "checking":
         return _Statement(account=seed_user["account"], sign=Decimal("-1"))
     return _Statement(
-        account=db.session.get(Account, template.to_account_id), sign=Decimal("1"),
+        account=db.session.get(Account, template.newest_to_account_id), sign=Decimal("1"),
     )
 
 
@@ -235,7 +235,7 @@ class TestEachPaymentIsOneRow:
         """
         payoff = _row(template, _JAN_16)
         extra = _one_off(
-            seed_user, db.session.get(Account, template.to_account_id),
+            seed_user, db.session.get(Account, template.newest_to_account_id),
             seed_periods[1], "100.00", _JAN_20,
         )
         lines = statement.shows(

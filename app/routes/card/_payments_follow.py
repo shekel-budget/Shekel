@@ -74,6 +74,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_payoff import OldPayments, RepeatChange
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import definition_recurs, follows_card_due_dates
+from app.services.use_the_template import PassAhead
 
 #: The chooser page framing a switch of a card's payment.
 _PAYMENTS_CHOOSER_PAGE = "accounts/card_payments_chooser.html"
@@ -211,7 +212,7 @@ def _apply_the_answers(
         allowed=_rows_moved(preview.held, left).overridden,
         decisions=decisions,
         ctx=ctx,
-        effective_from=ctx.as_of,
+        ahead=PassAhead(ctx.as_of, preview.days_left),
     )
 
 

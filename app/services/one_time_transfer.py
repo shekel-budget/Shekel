@@ -249,8 +249,8 @@ def place_one_time_transfer(
         )
     definition = TransferTemplate(
         user_id=spec.user_id,
-        from_account_id=spec.from_account_id,
-        to_account_id=spec.to_account_id,
+        newest_from_account_id=spec.from_account_id,
+        newest_to_account_id=spec.to_account_id,
         category_id=spec.category_id,
         name=spec.name,
     )

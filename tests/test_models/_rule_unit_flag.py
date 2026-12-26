@@ -17,22 +17,32 @@ rewinds.
 and comes back last.  Dropping the flag alone would take that CHECK with the
 column and nothing would put it back.
 
+**``b3e7d14a9c52`` sits above both** (step#5218): head keeps the flag, the reading and the
+rest of a rule's terms in ``budget.recurrence_stretches``, so its downgrade puts them back
+on the rule first of all, and its upgrade is the last to come back.
+
 It lives beside its callers because ``tests/_test_helpers.py`` was over the
 1,000-line limit (step#2000) and took no new lines.
 """
-from tests._test_helpers import load_migration_module, run_migration_callable
+from tests._test_helpers import (
+    give_the_rules_their_sets_again,
+    load_migration_module,
+    put_the_terms_back_on_the_rule,
+    run_migration_callable,
+)
 
 _REVISION_FILE = "9b3e6d1f4a27_a_rule_carries_its_units_day_of_month_flag.py"
 _READING_REVISION_FILE = "897a6663d221_a_rule_states_how_its_first_date_is_read.py"
 
 
 def rewind_weekday_reading(db_session):
-    """Run ``897a6663d221``'s ``downgrade()``, the revision above the flag.
+    """Run ``897a6663d221``'s ``downgrade()``, the revision above the flag, the terms back first.
 
     Args:
         db_session: The test ``db.session``, in the scope that holds the
             table's locks (see ``run_migration_callable``).
     """
+    put_the_terms_back_on_the_rule(db_session)
     run_migration_callable(
         load_migration_module(_READING_REVISION_FILE).downgrade, db_session,
     )
@@ -58,7 +68,7 @@ def rewind_rule_unit_flag(db_session):
 
 
 def replay_rule_unit_flag(db_session):
-    """Run both revisions' ``upgrade()``, oldest first, after :func:`rewind_rule_unit_flag`.
+    """Run the three ``upgrade()``s, oldest first, after :func:`rewind_rule_unit_flag`.
 
     Args:
         db_session: The test ``db.session``, in the scope that holds the
@@ -70,3 +80,4 @@ def replay_rule_unit_flag(db_session):
     run_migration_callable(
         load_migration_module(_READING_REVISION_FILE).upgrade, db_session,
     )
+    give_the_rules_their_sets_again(db_session)

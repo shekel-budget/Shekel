@@ -31,10 +31,10 @@ from app.services.recurrence._nominal_day import _require_nominal_day_pair
 #: bound of N holds places ``FIRST_PLACE_IN_LINE`` through N.  A new
 #: schedule's dates start here, and a re-dating keeps every earlier place
 #: where it was and starts the new dates at a later one (ruling#5685), which
-#: ``budget.recurrence_rules.starts_at_place`` records.  Stated in this module
+#: ``budget.recurrence_stretches.from_place`` records.  Stated in this module
 #: because :class:`RecurrenceSpec` defaults to it and :mod:`._resolution`, which
 #: refuses a value below it, imports this module rather than the reverse.
-#: ``ck_recurrence_rules_positive_starts_at_place`` and
+#: ``ck_recurrence_stretches_positive_from_place`` and
 #: ``ck_transactions_positive_place_in_line`` (and its transfer twin) state the
 #: same floor in the table.
 FIRST_PLACE_IN_LINE = 1
@@ -78,7 +78,7 @@ def _require_month_ceiling_pair(
     can act on, which is how a value comes to be maintained by nobody and
     believed by someone.
 
-    The actionable check in front of ``ck_recurrence_rules_max_per_month_unit``
+    The actionable check in front of ``ck_recurrence_stretches_max_per_month_unit``
     (step#2302), which holds a writer of a monthly or yearly rule that never
     reaches this one.
 
@@ -124,19 +124,20 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
     production clone, 18 of the 24 live multi-month rules would have fired in
     the wrong months forever under the reading it replaced.
 
-    Pylint: ``too-many-instance-attributes`` (10/7) -- these are the irreducible
+    Pylint: ``too-many-instance-attributes`` (12/7) -- these are the irreducible
     inputs of one authoring request, exactly the fields the recurrence form
     collects, read as a flat unit by the single consumer (:func:`~._resolution.resolve`);
     the eighth, ``max_per_month``, is the cadence's third value since plan
     step salary:R15-a (``due_day_of_month`` left at plan step
     recurrence:R5-a, ruling **R-R96**), and the ninth, ``weekday_reading``,
     is how ``starts_on`` is read since plan step recurrence:R8-c, flat beside
-    ``nominal_day`` for the reason :class:`~._resolution.ResolvedRecurrence` gives that
+    ``nominal_day`` for the reason :class:`~._stretch.ResolvedStretch` gives that
     pair.  The tenth, ``starts_at_place`` (step#5216), is the place in the
     line ``starts_on``'s occurrence holds, carried so that reading a rule back
-    and re-authoring it keeps where its current dates start.  Mirrors the
-    ``TransferSpec`` precedent.  Frozen so a constructed spec is an immutable
-    record of one request.
+    and re-authoring it keeps where its current dates start; the last two
+    (step#5218) are the two other places a write can name, each beside the
+    fact it is said of.  Mirrors the ``TransferSpec`` precedent.  Frozen so a
+    constructed spec is an immutable record of one request.
 
     Attributes:
         user_id: The owning user.
@@ -203,9 +204,9 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             *nominal_day*, on a unit with no month coordinate, and where the
             date does not fit it
             (:func:`~._month_coordinate._require_weekday_reading_pair`), so
-            ``ck_recurrence_rules_weekday_reading``,
-            ``ck_recurrence_rules_weekday_reading_unit`` and
-            ``ck_recurrence_rules_one_month_reading`` are never what refuses
+            ``ck_recurrence_stretches_weekday_reading``,
+            ``ck_recurrence_stretches_weekday_reading_unit`` and
+            ``ck_recurrence_stretches_one_month_reading`` are never what refuses
             one.
         starts_at_place: The place in the schedule's line that *starts_on*'s
             occurrence holds (step#5216, ruling#5685): the line is the
@@ -216,8 +217,18 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             :func:`~app.services.recurrence.recurrence_spec` reads a stored
             rule's own, so re-authoring a rule keeps it.  Below
             :data:`FIRST_PLACE_IN_LINE` is refused by
-            :class:`~._resolution.ResolvedRecurrence`, the value every reader
+            :class:`~._stretch.ResolvedStretch`, the value every reader
             of a spec resolves it into.
+        kept_through: The last place the line's earlier terms go on naming, or
+            ``None``, the default, for every one before *starts_at_place* (step#5218).
+            Stated by the two saves that give occurrences up between the two: one that
+            starts an ended line again from a later bill, and one that changes how often
+            with a bill paid ahead.  Rent ended Feb 28 and started again May 25, April's
+            paid ahead, keeps its older terms through February: March is owed by nobody.
+        end_from_place: The first place *end_bound* may stop (step#5218): none before it is
+            stopped, whatever its day or its number.  A bill already overdue when its owner
+            types an end stays owed.  Says nothing beside a line that never ends, so there
+            it is always :data:`FIRST_PLACE_IN_LINE` and two such specs are equal.
     """
 
     user_id: int
@@ -230,6 +241,8 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
     max_per_month: int | None = None
     weekday_reading: WeekdayReading | None = None
     starts_at_place: int = FIRST_PLACE_IN_LINE
+    kept_through: int | None = None
+    end_from_place: int = FIRST_PLACE_IN_LINE
 
     @property
     def stated_day(self) -> date:
@@ -241,7 +254,8 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
         """Refuse a spec whose first occurrence and nominal day disagree.
 
         First the one spelling of a start: only a repeat by paycheck reads a
-        :class:`DueOn` differently from its date, so any other holds the date.
+        :class:`DueOn` differently from its date, so any other holds the date.  And of
+        where an end may stop: a line that never ends has none.
 
         Held at construction rather than inside :func:`~._resolution.resolve` so that no
         caller can build the contradiction and pass it on -- the idiom
@@ -250,7 +264,7 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
         this package.  The ``(unit, max_per_month)`` pair is refused here for
         the same reason (plan step salary:R15-a), and so is the weekday
         reading (plan step recurrence:R8-c), the one invariant
-        :class:`~._resolution.ResolvedRecurrence` holds beside them.
+        :class:`~._stretch.ResolvedStretch` holds beside them.
 
         Raises:
             RecurrenceResolutionError: When *starts_on* is absent, or see
@@ -271,11 +285,13 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
                 f"starts_on.  It is the rule's FIRST OCCURRENCE and carries "
                 f"the cadence's day, its cycle phase and its opening bound "
                 f"(ruling R-R16), so there is nothing left to derive one from; "
-                f"budget.recurrence_rules.starts_on is NOT NULL, and the form "
+                f"budget.recurrence_stretches.starts_on is NOT NULL, and the form "
                 f"collects it whenever a cadence is chosen."
             )
         if self.unit is not RecurrenceUnitEnum.PERIOD:
             object.__setattr__(self, "starts_on", self.stated_day)
+        if self.end_bound == NEVER_ENDS:
+            object.__setattr__(self, "end_from_place", FIRST_PLACE_IN_LINE)
         _require_nominal_day_pair(
             self.unit, self.stated_day, self.nominal_day,
             where=f"a {self.unit!r} recurrence (user {self.user_id})",
@@ -288,3 +304,46 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             self.unit, self.max_per_month,
             where=f"a {self.unit!r} recurrence (user {self.user_id})",
         )
+
+
+@dataclass(frozen=True)
+class EarlierTerms:
+    """One set of terms a line keeps from before its newest (step#5218, ruling#5374).
+
+    Attributes:
+        spec: The terms, read as a spec that starts at the first place they govern.  Its
+            end says nothing: the end is the line's (``Closing``).
+        through_place: The last place they govern.
+    """
+
+    spec: RecurrenceSpec
+    through_place: int
+
+
+@dataclass(frozen=True)
+class AuthoredLine:
+    """What a schedule says of its whole line: its newest terms, and the ones before.
+
+    **What a reader hands the resolver, so that each says which it asks about**
+    (step#5218): a rule's line as it is stored or as a save would leave it
+    (:func:`~._stored.authored_line`), or one repeat alone (``AuthoredLine(spec)``), which
+    is a question about how something would repeat and not about the bills of an item.
+
+    Attributes:
+        newest: The terms its next occurrences are planned under, and the line's end.
+        earlier: The sets it keeps from before *newest*'s first place, in the order of the
+            places they govern.
+    """
+
+    newest: RecurrenceSpec
+    earlier: tuple[EarlierTerms, ...] = ()
+
+    @property
+    def specs(self) -> tuple[RecurrenceSpec, ...]:
+        """Return each set of its terms, in the order of the places they govern."""
+        return (*(terms.spec for terms in self.earlier), self.newest)
+
+    @property
+    def units(self) -> frozenset[RecurrenceUnitEnum]:
+        """Return every unit any of its terms repeats by."""
+        return frozenset(spec.unit for spec in self.specs)

@@ -263,8 +263,8 @@ class TestDeductions:
             assert deduction.name == "401k Updated"  # pylint: disable=shekel-refname-compare
             assert deduction.amount == Decimal("350.00")
             assert deduction.recurrence_rule is not None, "the edit authored no rule"
-            assert deduction.recurrence_rule.max_per_month == 2
-            assert deduction.recurrence_rule.starts_on == date(2026, 1, 2)
+            assert deduction.recurrence_rule.newest.max_per_month == 2
+            assert deduction.recurrence_rule.newest.starts_on == date(2026, 1, 2)
 
     @pytest.mark.usefixtures("seed_periods")
     def test_update_deduction_clears_target_account_and_cap(

@@ -3,7 +3,7 @@ Shekel Budget App -- Recurrence Engine: ONE regeneration pass, for both engines.
 
 :func:`regenerate_definition` -- what "bring this definition's rows into line
 with its current definition" MEANS -- and the record each engine states to say
-which four acts are its own (:class:`MaintainActs`).  Its decision is read
+which three acts are its own (:class:`MaintainActs`).  Its decision is read
 without the write by :func:`preview_regeneration`, for an edit door grading
 the state a save would leave (plan step ``pay_calendar:C18-a``).
 
@@ -44,11 +44,11 @@ do), and it does not commit.
 """
 
 import logging
+from datetime import date
 from typing import NamedTuple
 
 from app.exceptions import RecurrenceConflict
 from app.extensions import db
-from app.services._line_dates import stays_from_before
 from app.services._occurrence_claims import (
     AnswersBy,
     answer_key,
@@ -58,7 +58,7 @@ from app.services._occurrence_claims import (
 )
 from app.services._recurrence_common import check_scenario_ownership
 from app.services._recurrence_maintain import (
-    BLOCK_DELETED,
+    BLOCK_IMMUTABLE,
     MaintainOutcome,
     NamedOccurrences,
     classify_maintain_work,
@@ -68,10 +68,16 @@ from app.services._recurrence_maintain import (
 )
 from app.services._template_rows import row_selector_for
 from app.services.amount_ownership import owns_its_amount
-from app.services.card_row_dates import RowDating
+from app.services.card_row_dates import RowDates, RowDating
+from app.services.definition_accounts import MoneyAccounts
 from app.services.recurrence_engine._plan import resolve_generation_plan
-from app.services.recurring_definition import resolved_definition
+from app.utils.due_days import day_before_its_card
 from app.utils.log_events import BUSINESS, log_event
+
+
+#: The fields a row takes with the account it is on: that account, or a transfer's two, and
+#: its dates there.
+_WHERE_A_ROW_IS = frozenset((*MoneyAccounts._fields, *RowDates._fields))
 
 
 class PassReporting(NamedTuple):
@@ -101,7 +107,7 @@ class PassReporting(NamedTuple):
 
 
 class MaintainActs(NamedTuple):
-    """The four acts of a regeneration that belong to ONE engine.
+    """The three acts of a regeneration that belong to ONE engine.
 
     **The seam that made the regenerate path one function instead of two**
     (plan step **balance:X-au-d**).  Everything a regeneration DECIDES was
@@ -113,30 +119,28 @@ class MaintainActs(NamedTuple):
     Each engine states these ONCE, at module level, and
     :func:`regenerate_definition` performs them.  They are the places the two
     engines genuinely differ -- a transaction has one account and a transfer
-    has two, a transaction is written alone and a transfer with its shadow
-    pair -- so a FIFTH act appearing here is the signal that something
+    has two, a transaction is written alone and a transfer through its service
+    -- so a FOURTH act appearing here is the signal that something
     model-shaped has been pushed into the shared body.  WHICH table a
-    definition's rows live in was a fifth until plan step ``pay_calendar:C9``
+    definition's rows live in was one until plan step ``pay_calendar:C9``
     (task#3939): each engine passed its own ``_selector``, and the balance
     seam's definition walk needed the same pairing for both kinds, so it is one
     table now (:func:`~app.services._template_rows.row_selector_for`) that the
-    pass reads for itself.
+    pass reads for itself.  WHICH rows the definition's account move reaches was another
+    until step#5218: it is asked of a row's day and accounts alone
+    (:meth:`~app.services.card_row_dates.RowDating.moves`,
+    :func:`~app.services.definition_accounts.keeps_its_accounts`).
 
     Attributes:
         reporting: This engine's :class:`PassReporting` -- WHO is performing
             the pass.  First because it names the engine, so a reader meets the
-            identity before the four acts it carries out.
-        derive_for: ``(template, dates) -> <derived fields>`` -- the ONE
-            statement of what a generated row takes from its definition, given
-            the row's :class:`~app.services.card_row_dates.RowDates`.
+            identity before the three acts it carries out.
+        derive_for: ``(template, dates) -> <derived fields>`` -- the ONE statement of
+            what a generated row takes from its definition, given the row's
+            :class:`~app.services.card_row_dates.RowDates`, one of which says whose
+            accounts it takes.
         owner_records: ``(existing) -> set[int]`` -- the rows carrying the
             owner's own records, which is a question about this engine's tables.
-        reattributed: ``(existing, template) -> set[int]`` -- the rows whose
-            records the definition's ACCOUNT move would re-file.  A pair of
-            endpoints for a transfer, whose move carries the shadows' movements
-            with it; the EMPTY set for a transaction since plan step
-            ``credit_card:CC-5-2`` (ruling **R-CC36**), whose purchases stay on
-            their own accounts when the row moves.
         write: ``(work, derived, template, scenario_id, projected_id) ->
             (created, updated)`` -- the only writer in the maintain path;
             *derived* is the pass's :class:`DerivedRows`.
@@ -145,7 +149,6 @@ class MaintainActs(NamedTuple):
     reporting: PassReporting
     derive_for: object
     owner_records: object
-    reattributed: object
     write: object
 
 
@@ -194,13 +197,16 @@ class RowAsLeft(NamedTuple):
 
     Attributes:
         due_date: The day it is due once the pass has run.
+        day_off_a_card: The day it would be due then off a card, which says which account
+            its item gives it (:attr:`~app.models._due_date.DueDatedMixin.day_off_a_card`).
         pay_period_id: The paycheck it is in then: another one where its line moved it.
         account_id: A transaction's account, else ``None``.
         from_account_id: A transfer's source, else ``None``.
         to_account_id: A transfer's destination, else ``None``.
     """
 
-    due_date: object
+    due_date: date
+    day_off_a_card: date
     pay_period_id: int
     account_id: "int | None"
     from_account_id: "int | None"
@@ -213,7 +219,7 @@ class RowAsLeft(NamedTuple):
         Args:
             on: What carries its accounts: the derived fields the pass writes onto it,
                 or the row itself where the pass moves it and writes nothing else.
-            dates: What carries its due date: the same fields, or a moved row's
+            dates: What carries its dates: the same fields, or a moved row's
                 :class:`~app.services.card_row_dates.RowDates`.
             pay_period_id: The paycheck the pass leaves it in.
 
@@ -222,6 +228,9 @@ class RowAsLeft(NamedTuple):
         """
         return cls(
             due_date=dates.due_date,
+            day_off_a_card=day_before_its_card(
+                dates.due_date, given=dates.first_due_on, on_card_from=dates.on_card_from,
+            ),
             pay_period_id=pay_period_id,
             account_id=getattr(on, "account_id", None),
             from_account_id=getattr(on, "from_account_id", None),
@@ -229,48 +238,9 @@ class RowAsLeft(NamedTuple):
         )
 
 
-def _ended_while_archived(
-    template, existing, schedule, effective_from,
-) -> frozenset[int]:
-    """Return which hidden rows of an archived *template* the end this save states stops for good.
-
-    **Asked by the save, because the unarchive cannot** (step#5216's task#6607).  A bill from
-    before the schedule's current dates is stopped by its owner changing when it ends and by
-    nothing else (:func:`~app.services._line_dates.stays_from_before`), and by the unarchive
-    nothing says whether the end stored was typed or moved with the paydays.  Every other row
-    waits for it: the schedule dates those, so the pass it runs settles them.
-
-    Args:
-        template: The definition, its edit applied.
-        existing: The rows the pass may touch, hidden ones among them.
-        schedule: The pass's
-            :class:`~app.services.generation_schedule.GenerationSchedule`.
-        effective_from: The pass's bound.
-
-    Returns:
-        Their ids; none for an active definition or a save that leaves the end alone.  One
-        its owner changed by hand is not among them, and nor is one left over from an ended
-        paycheck (**ruling#4960**): both stay on an active definition too.
-    """
-    comes_on = schedule.comes_on
-    if template.is_active or comes_on is None or not comes_on.changes_the_end:
-        return frozenset()
-    resolved = resolved_definition(template, schedule.ctx, comes_on)
-    if resolved is None:
-        return frozenset()
-    return frozenset(
-        row.id for row in existing
-        if owner_hold_on(row) == BLOCK_DELETED
-        and row.place_in_line is not None
-        and row.place_in_line < resolved.starts_at_place
-        and not stays_from_before(
-            resolved, row.place_in_line, row.occurs_on, changes_the_end=True,
-        )
-        and not schedule.is_left_over(row, effective_from)
-    )
-
-
-def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurrences:
+def _named_by(
+    plan, existing, schedule, effective_from, dating: RowDating,
+) -> NamedOccurrences:
     """Return what this pass creates rows for and which existing rows it keeps.
 
     **A row is asked by its place in its schedule's line** (step#5216,
@@ -280,9 +250,11 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
     (:mod:`app.services.line_start`), and only the last of these reasons keeps
     one.  A dated row is kept for one of six reasons, asked in this order:
 
-    * **its line leaves it on its own day**
-      (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`): the line's
-      dates changed and this occurrence keeps the one it had (**ruling#5204**);
+    * **it is on a day of its own that the schedule's end leaves**
+      (:meth:`~app.services._line_dates.LineDates.is_on_its_own_day`): the line's
+      dates changed and this occurrence keeps the one it had (**ruling#5204**), so that
+      day is what the end is asked of, and one it does not leave is kept only where it is
+      left over;
     * **its line moves it** (:meth:`~app.services._line_dates.LineDates.moves`), to a
       date the definition's books may hold, which the rule then names in no paycheck;
     * **it sits in a paycheck the pass cannot fill**
@@ -299,8 +271,10 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
       (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`),
       whatever the rule names now (**ruling#4960**).
 
+    **Each is dated as it is kept**, because which account it goes to turns on the day it
+    is left on (:meth:`~app.services.card_row_dates.RowDating.moves`, step#5218).
+
     Args:
-        template: The updated definition.
         plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a definition
             that repeats no more, its recurrence CLEARED or itself archived.  Such a
             one names nothing, and a row left over from its repeat stays all the same.
@@ -308,6 +282,7 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
         schedule: The pass's
             :class:`~app.services.generation_schedule.GenerationSchedule`.
         effective_from: The pass's bound.
+        dating: How the pass dates its rows.
 
     Returns:
         The :class:`~app.services._recurrence_maintain.NamedOccurrences`.
@@ -322,111 +297,86 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
         for key in occurrence_keys(placement)
         if key[0] is not AnswersBy.PAYCHECK
     }
-    kept = {}
+
+    def _kept_on_its_day(row):
+        """The dates of *row*, kept on the day it has."""
+        return dating.of_a_kept_row(row, None, row.place_in_line)
+
+    kept, goes_to = {}, {}
     for row in existing:
-        if row.occurs_on is None:
+        if row.occurs_on is None or owner_hold_on(row) == BLOCK_IMMUTABLE:
             continue
         key = answer_key(row)
         moving = None if dates is None else dates.moves(row)
-        if dates is not None and dates.leaves_on_its_own_day(row):
-            kept[row.id] = None
+        if dates is not None and dates.is_on_its_own_day(row):
+            if dates.names(row) or schedule.is_left_over(row, effective_from):
+                kept[row.id] = _kept_on_its_day(row)
         elif moving is not None:
-            kept[row.id] = moving.period
+            goes_to[row.id] = moving.period
+            kept[row.id] = dating.of_a_re_dated_row(row, moving)
         elif schedule.sits_out_of_reach(row, effective_from):
-            kept[row.id] = None
+            kept[row.id] = _kept_on_its_day(row)
         elif key in funded_in:
             own = funded_in[key]
-            kept[row.id] = (
-                schedule.calendar.period_by_id(row.pay_period_id)
-                if own is None else own
+            kept[row.id] = dating.of_a_kept_row(
+                row,
+                schedule.calendar.period_by_id(row.pay_period_id) if own is None else own,
+                row.place_in_line,
             )
         elif schedule.is_left_over(row, effective_from):
-            kept[row.id] = None
+            kept[row.id] = _kept_on_its_day(row)
     return NamedOccurrences(
-        placements=placements, kept=kept, line=() if plan is None else plan.line,
+        placements=placements, kept=kept,
+        moved=frozenset(
+            row.id for row in existing
+            if row.id in kept and dating.moves(row, kept[row.id])
+        ),
+        line=() if plan is None else plan.line,
         dates=dates,
         before_the_edit=frozenset(
-            row.id for row in existing if schedule.is_before_the_edit(row)
-        ),
-        ended_while_archived=_ended_while_archived(
-            template, existing, schedule, effective_from,
+            row.id for row in existing
+            if schedule.is_before_the_edit(row, goes_to.get(row.id))
         ),
     )
 
 
-def _derived_rows(
-    acts: MaintainActs, template, schedule, named, work,
-) -> DerivedRows:
-    """Return what *template* derives for each row *work* keeps or adds.
+def _fields_of_kept_rows(acts: MaintainActs, template, schedule, named, work) -> dict:
+    """Return what the pass writes on each row it brings into line.
+
+    Its definition's fields, less what this pass says nothing of, which the row keeps:
+
+    * **A row before the save takes effect takes its account and its date there alone**
+      (step#5218, **ruling#5375**, **ruling#4960**): its name, category, type and price are
+      the ones it had.
+    * **A pass that states no price leaves a row's own amount.**  A row the pass keeps that
+      holds one was written by its salary profile's deactivation: one an owner typed is
+      changed by hand, so it is held back before this
+      (``GenerationSchedule.is_an_edit`` says which passes state a price).
 
     Args:
         acts: The engine's own acts; ``derive_for`` states the fields.
         template: The updated definition.
         schedule: The pass's
-            :class:`~app.services.generation_schedule.GenerationSchedule`, whose
-            ``comes_on`` dates what a save adds to a card and whose ``is_an_edit``
-            says whether a kept row's own amount goes back to its definition's price.
+            :class:`~app.services.generation_schedule.GenerationSchedule`.
         named: The pass's :class:`~app.services._recurrence_maintain.NamedOccurrences`,
-            whose paychecks date the rows.
+            which holds each kept row's dates.
         work: The classified :class:`~app.services._recurrence_maintain.MaintainWork`.
 
     Returns:
-        The :class:`DerivedRows`.
+        :attr:`DerivedRows.kept`.
     """
-    funded_in = {
-        placement.place_in_line: placement.period for placement in named.placements
-    }
-    dating = RowDating.of(template, comes_on=schedule.comes_on)
-    # A row its line moves is dated where it goes, whether or not the pass writes
-    # its other fields too.
-    re_dated = {
-        move.row.id: dating.of_a_kept_row(
-            move.row, move.placement.period, move.placement.occurrence,
-        )
-        for move in work.re_dated
-    }
-    kept = {
-        row.id: _priced_for(row, schedule, acts.derive_for(
-            template,
-            re_dated[row.id] if row.id in re_dated
-            else dating.of_a_kept_row(row, named.kept[row.id]),
-        ))
-        for row in work.update
-    }
-    return DerivedRows(
-        re_dated=re_dated,
-        kept=kept,
-        added={
-            create.place_in_line: acts.derive_for(
-                template,
-                dating.of_an_added_row(
-                    create.occurs_on, funded_in[create.place_in_line],
-                ),
-            )
-            for create in work.create_in
-        },
-    )
-
-
-def _priced_for(row, schedule, fields):
-    """Return *fields* with *row*'s own amount kept, where the pass states no price.
-
-    A row the pass keeps that holds an amount of its own was written by its salary
-    profile's deactivation: one an owner typed is changed by hand, so it is held back
-    before this (``GenerationSchedule.is_an_edit`` says which passes state a price).
-
-    Args:
-        row: A row in ``MaintainWork.update``, before any write.
-        schedule: The pass's
-            :class:`~app.services.generation_schedule.GenerationSchedule`.
-        fields: The engine's derived fields for *row*.
-
-    Returns:
-        *fields*, their ``amount_ownership`` the row's own where it stays.
-    """
-    if schedule.is_an_edit or not owns_its_amount(row):
-        return fields
-    return fields._replace(amount_ownership=row.amount_ownership)
+    kept = {}
+    for row in work.update:
+        fields = acts.derive_for(template, named.kept[row.id])
+        if row.id in named.before_the_edit:
+            fields = fields._replace(**{
+                name: getattr(row, name) for name in fields._fields
+                if name not in _WHERE_A_ROW_IS
+            })
+        elif owns_its_amount(row) and not schedule.is_an_edit:
+            fields = fields._replace(amount_ownership=row.amount_ownership)
+        kept[row.id] = fields
+    return kept
 
 
 def fill_the_line(selector, plan, dating: RowDating, build, re_date) -> list:
@@ -465,7 +415,7 @@ def fill_the_line(selector, plan, dating: RowDating, build, re_date) -> list:
     for row, new in rows_re_dated(claimants, plan.dates):
         re_date(
             row, new.occurrence, new.period.period_id,
-            dating.of_a_kept_row(row, new.period, new.occurrence),
+            dating.of_a_re_dated_row(row, new),
         )
     return [build(placement) for placement in unanswered(plan.placements, claimants)]
 
@@ -496,12 +446,21 @@ class RegenerationPreview(NamedTuple):
         retires: The ids of the rows it deletes: those whose occurrence the
             rule no longer names, funded by a paycheck it could write into,
             and which carry nothing of the owner's.
+        kept: The ids of the rows it keeps whatever books hold their day: those it
+            rewrites, those before the save takes effect, and those left over from an ended
+            paycheck, one changed by hand among them.
         held: The rows it holds back for their owner, as the pass would raise them.
     """
 
     rewrites: dict
     retires: frozenset
+    kept: frozenset
     held: RecurrenceConflict
+
+    @property
+    def days_left(self) -> "dict[int, date]":
+        """``{row id: the day it is due then, no card dating it later}``, of :attr:`rewrites`."""
+        return {row_id: left.day_off_a_card for row_id, left in self.rewrites.items()}
 
 
 class _Decision(NamedTuple):
@@ -513,11 +472,13 @@ class _Decision(NamedTuple):
         work: The :class:`~app.services._recurrence_maintain.MaintainWork`.
         derived: What the definition derives for each row *work* writes
             (:class:`DerivedRows`).
+        kept: The ids of the rows it keeps (``NamedOccurrences.kept``).
     """
 
     plan: object
     work: object
     derived: DerivedRows
+    kept: frozenset
 
 
 def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from):
@@ -561,19 +522,32 @@ def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from)
     # the first's -- it is the window, where the plan is the window intersected
     # with the occurrences the rule names.  That is what makes the RETIRE branch
     # reachable at all.  Equal, not strictly wider, when the rule names every
-    # period of the window, which is the ordinary case.  A save dated in the past
-    # reads rows from before the plan's bound too, and ``_named_by`` keeps them.
+    # period of the window, which is the ordinary case.  A save reads rows from
+    # before the plan's bound too, and ``_named_by`` keeps them.
     existing = rows_this_pass_may_maintain(
         row_selector_for(template, scenario_id), schedule,
         schedule.rows_read_from(effective_from),
     )
-    named = _named_by(template, plan, existing, schedule, effective_from)
+    dating = RowDating.of(template, comes_on=schedule.comes_on)
+    named = _named_by(plan, existing, schedule, effective_from, dating)
     work = classify_maintain_work(
         row_selector_for(template, scenario_id), existing, named,
         with_records=acts.owner_records(existing),
-        reattributed=acts.reattributed(existing, template),
     )
-    return _Decision(plan, work, _derived_rows(acts, template, schedule, named, work))
+    placed_at = {placement.place_in_line: placement for placement in named.placements}
+    return _Decision(plan, work, DerivedRows(
+        kept=_fields_of_kept_rows(acts, template, schedule, named, work),
+        added={
+            create.place_in_line: acts.derive_for(
+                template, dating.of_an_added_row(placed_at[create.place_in_line]),
+            )
+            for create in work.create_in
+        },
+        re_dated={
+            move.row.id: dating.of_a_re_dated_row(move.row, move.placement)
+            for move in work.re_dated
+        },
+    ), kept=frozenset(named.kept))
 
 
 def preview_regeneration(
@@ -604,11 +578,12 @@ def preview_regeneration(
     decision = _decide(acts, template, schedule, scenario_id, effective_from)
     if decision is None:
         return RegenerationPreview(
-            rewrites={}, retires=frozenset(), held=RecurrenceConflict(),
+            rewrites={}, retires=frozenset(), kept=frozenset(), held=RecurrenceConflict(),
         )
     return RegenerationPreview(
         rewrites=_as_left(decision),
         retires=frozenset(row.id for row in decision.work.retire),
+        kept=decision.kept,
         held=_held_back(decision.work),
     )
 
@@ -663,7 +638,7 @@ def regenerate_definition(
 
     **ONE body for both engines** (plan step **balance:X-au-d**); see
     :class:`MaintainActs` for what each of them still supplies and why that
-    list is exactly six long.  Ruling **R-R19** and plan step R10-a are what it
+    list is no longer.  Ruling **R-R19** and plan step R10-a are what it
     performs: the rows the rule still names are MAINTAINED rather than
     destroyed and rebuilt, which is what stops a rename taking an envelope's
     purchases with it (finding **N-292**).
@@ -706,8 +681,8 @@ def regenerate_definition(
             into.
         scenario_id: The scenario being maintained.
         effective_from: Rows are added to and removed from pay periods that end on or
-            after this date alone; one in an earlier period takes the save's account,
-            category and type where they reach it
+            after this date alone; one in an earlier period takes the save's account where
+            it is unpaid, and its category and type where they reach it
             (``GenerationSchedule.rows_read_from``).  ``None`` applies no lower bound.
 
     Returns:

@@ -15,7 +15,7 @@ class RecurrenceUnit(db.Model):
     """Recurrence cadence-unit reference: period, week, month, year, due_date.
 
     The first axis of the two-axis recurrence model (redesign step R2): a
-    rule recurs every ``budget.recurrence_rules.interval_n`` units of this
+    rule recurs every ``budget.recurrence_stretches.interval_n`` units of this
     kind.  Four of the closed pattern set's names were one idea with a
     different integer baked into the name (every 1 / 3 / 6 / 12 months);
     moving that integer into a column is what makes "every other month" and
@@ -48,7 +48,7 @@ class RecurrenceUnit(db.Model):
             "months_per_unit IS NULL OR months_per_unit > 0",
             name="ck_recurrence_units_positive_months",
         ),
-        # The superkey ``fk_recurrence_rules_unit_day_of_month`` targets, so
+        # The superkey ``fk_recurrence_stretches_unit_day_of_month`` targets, so
         # a rule's carried copy of the flag is held to its unit's.  It
         # constrains nothing (``id`` is the key); PostgreSQL requires a
         # UNIQUE over exactly the referenced columns.

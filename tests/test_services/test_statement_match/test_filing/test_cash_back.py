@@ -230,7 +230,7 @@ class TestTheGuardsHoldCashBackBack:
         nothing is counted twice and nothing is withheld either.
         """
         day = _day(seed_user)
-        hand = event(redeemed_by_hand(seed_user, card, "25.00", on=day).id)
+        hand = event(redeemed_by_hand(seed_user, card, "25.00", on=day).side.id)
         statement = _card_import(seed_user, card)
         line = _cash_back(seed_user, statement, posted_on=day)
         db.session.commit()
@@ -252,7 +252,7 @@ class TestTheGuardsHoldCashBackBack:
         withheld lines are the ones written for the owner.
         """
         day = _day(seed_user)
-        hand = event(redeemed_by_hand(seed_user, card, "5.00", on=day).id)
+        hand = event(redeemed_by_hand(seed_user, card, "5.00", on=day).side.id)
         statement = _card_import(seed_user, card)
         _cash_back(seed_user, statement, posted_on=day)
         db.session.commit()

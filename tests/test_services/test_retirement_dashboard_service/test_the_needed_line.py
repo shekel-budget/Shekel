@@ -154,8 +154,8 @@ class TestAPlanThatLandsOnItsTarget:
         account, _ = _retiring_account(seed_user, seed_periods, _RETIRES_ON)
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=account.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=account.id,
             name="To the 401k",
         )
         db.session.add(template)

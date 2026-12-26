@@ -93,7 +93,7 @@ def a_transaction(
     if template:
         definition = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=account_id,
+            newest_account_id=account_id,
             category_id=category_id,
             transaction_type_id=type_id,
             name=name,
@@ -147,7 +147,7 @@ def an_unpriced_bill(seed_user, account, *, period=None, name="Never Stated"):
         The generated :class:`~app.models.transaction.Transaction`.
     """
     template = TransactionTemplate(
-        user_id=seed_user["user"].id, account_id=account.id,
+        user_id=seed_user["user"].id, newest_account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),

@@ -23,6 +23,7 @@ from tests._test_helpers import (
     create_account_of_type,
     last_covered_day,
     make_cadence_rule,
+    state_end,
 )
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
@@ -62,8 +63,8 @@ class TestTransferMaintain:
         db.session.flush()
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             name=name,
         )
         db.session.add(template)
@@ -153,7 +154,9 @@ class TestTransferMaintain:
             # writes no row since plan step X-au-f, because the row reads its
             # definition's series rather than storing a copy of it.  The price
             # moves too, and every survivor is asserted worth it below.
-            template.recurrence_rule.end_date = last_covered_day(seed_periods[6])
+            state_end(
+                template.recurrence_rule, end_date=last_covered_day(seed_periods[6]),
+            )
             template.name = "Narrowed Definition"
             state_template_price(template, Decimal("155.00"))
             db.session.flush()
@@ -342,7 +345,7 @@ class TestTransferMaintain:
             db.session.flush()
             old_ids = {xfer.id for xfer in rows}
 
-            template.to_account_id = elsewhere.id
+            template.newest_to_account_id = elsewhere.id
             db.session.flush()
             conflict = self._regenerate(template, seed_user, seed_periods)
 
@@ -379,7 +382,7 @@ class TestTransferMaintain:
             )
             db.session.flush()
 
-            template.to_account_id = elsewhere.id
+            template.newest_to_account_id = elsewhere.id
             db.session.flush()
             conflict = self._regenerate(template, seed_user, seed_periods)
 
@@ -432,8 +435,8 @@ class TestTransferMaintain:
             db.session.flush()
             old_ids = {xfer.id for xfer in rows}
 
-            template.from_account_id = other_source.id
-            template.to_account_id = elsewhere.id
+            template.newest_from_account_id = other_source.id
+            template.newest_to_account_id = elsewhere.id
             template.name = "Every Column Moved"
             template.category_id = category.id
             state_template_price(template, Decimal("212.12"))
@@ -484,7 +487,7 @@ class TestTransferMaintain:
             db.session.flush()
             was_from = recorded.from_account_id
 
-            template.from_account_id = new_source.id
+            template.newest_from_account_id = new_source.id
             db.session.flush()
             conflict = self._regenerate(template, seed_user, seed_periods)
 
@@ -693,7 +696,9 @@ class TestTransferMaintain:
             # created: every period the narrowed rule names already has a row.
             # The NAME is what makes the survivors UPDATE; see the sibling
             # case for why a re-price alone no longer writes a row.
-            template.recurrence_rule.end_date = last_covered_day(seed_periods[4])
+            state_end(
+                template.recurrence_rule, end_date=last_covered_day(seed_periods[4]),
+            )
             template.name = "Narrowed Definition"
             state_template_price(template, Decimal("111.00"))
             db.session.flush()

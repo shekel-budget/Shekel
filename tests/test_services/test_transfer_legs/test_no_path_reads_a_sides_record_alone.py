@@ -638,33 +638,6 @@ class TestNoActReadsASideAlone:
             )
             assert alone == []
 
-    def test_moving_a_paid_transfers_endpoint_reads_both_sides_together(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """Moving a Paid transfer's to-side reads both sides' records, loaded in one statement.
-
-        The endpoint move (``transfer_service._endpoints``) builds the pair
-        through ``transfer_legs.transfer_sides``; without its pre-load the
-        move reads each side alone.
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            third = _a_savings_account(seed_user)
-            paid = _paid(
-                seed_user, checking, _savings(seed_user, "Second"),
-                seed_periods_today[3], "120.00",
-            )
-            db.session.commit()
-            db.session.expire_all()
-
-            with _sides_read_alone() as alone:
-                transfer_service.update_transfer(
-                    paid.id, seed_user["user"].id, to_account_id=third.id,
-                )
-
-            assert db.session.get(Transfer, paid.id).to_account_id == third.id
-            assert alone == []
-
     def test_a_reconcile_tick_and_its_statement_link_read_both_sides_together(
         self, app, seed_user, seed_periods_today,
     ):
@@ -809,36 +782,6 @@ class TestAPaymentActFetchesItsTransfersRecordsOnce:
 
             assert response.status_code == 200
             assert db.session.get(Transfer, planned.id).status.is_settled
-            assert fetches == [{False, True}]
-
-    def test_moving_a_paid_transfers_endpoint_fetches_its_records_in_one_statement(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """Moving a Paid transfer's to-side fetches both sides' records once, in one statement.
-
-        The endpoint move (``transfer_service._endpoints``) builds the pair
-        through ``transfer_legs.transfer_sides`` and carries each side's
-        record; nothing after it fetches them again.  The update's posting
-        reconcile fetched them again until task#3075 deleted it: 4
-        statements at its base ``8c6454559`` (2 at ``e7bcb07c0``,
-        **finding#2147**).
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            third = _a_savings_account(seed_user)
-            paid = _paid(
-                seed_user, checking, _savings(seed_user, "Second"),
-                seed_periods_today[3], "120.00",
-            )
-            db.session.commit()
-            db.session.expire_all()
-
-            with _side_record_fetches() as fetches:
-                transfer_service.update_transfer(
-                    paid.id, seed_user["user"].id, to_account_id=third.id,
-                )
-
-            assert db.session.get(Transfer, paid.id).to_account_id == third.id
             assert fetches == [{False, True}]
 
 

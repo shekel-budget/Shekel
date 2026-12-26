@@ -236,7 +236,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             # retire or conflict the moved rows before this test reached
             # R-CC36, and the edit door now refuses that move (R-PC90).
             open_books_before_the_first_assertion(db.session, moved_to)
-            template.account_id = moved_to.id
+            template.newest_account_id = moved_to.id
             db.session.flush()
 
             recurrence_engine.regenerate_for_template(
@@ -400,7 +400,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             holding, empty = sorted(created, key=lambda row: row.pay_period_id)
             purchase_ref = self._record_purchase(holding, seed_user, amount="12.79").ref
             clear_the_schedule(template)
-            old_account = template.account_id
+            old_account = template.newest_account_id
             checking = db.session.query(AccountType).filter_by(name="Checking").one()
             other = account_service.create_account(
                 account_service.AccountSpec(
@@ -413,7 +413,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             db.session.add(other)
             db.session.flush()
 
-            template.account_id = other.id
+            template.newest_account_id = other.id
             db.session.flush()
             retained = recurrence_engine.propagate_to_unruled_definition(
                 template, [holding, empty],

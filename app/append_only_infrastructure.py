@@ -30,10 +30,9 @@ about a moment that a correction ANSWERS rather than rewrites:
 step X-f3c-2c, ruling **R-HY**).  The three tables carried SQLAlchemy
 ``before_update`` / ``before_delete`` listeners and nothing else, and that tier
 sees only writes the ORM mediates.  It is blind to a bulk ``query.update()`` --
-a spelling this app already uses in production, at
-``reconcile_service.record_settled_days``, which stamps a statement's day onto
-ticked purchases and holds no ORM instance for a listener to fire on -- and
-blind to a raw statement, a psql session and a migration.
+a spelling this app already uses in production, where a carry forward moves its
+rows (``carry_forward_service._discrete``) with no ORM instance for a listener to
+fire on -- and blind to a raw statement, a psql session and a migration.
 
 **Why a trigger and not a REVOKE.**  The stored ledger's two tables were held
 append-only for the runtime by a ``REVOKE UPDATE, DELETE ... FROM shekel_app``

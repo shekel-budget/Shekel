@@ -13,14 +13,15 @@ They change the loaded payload in place and read no session.
 
 from typing import Any
 
-from app.models.transaction_entry import TransactionEntry
 from app.routes._typed_figure import typed_figure
 from app.services import entry_service
-from app.services.settle_day import recorded_settle_day, submitted_settle_day
+from app.services.cash_ledger import movement_figure_for
+from app.services.money_moved import Share
+from app.services.settle_day import settle_day_of, submitted_settle_day
 
 
 def compose_the_amount(
-    data: dict[str, Any], entry: TransactionEntry,
+    data: dict[str, Any], entry: Share,
 ) -> "str | None":
     """Turn a submitted magnitude and direction into the stored figure.
 
@@ -71,13 +72,13 @@ def compose_the_amount(
             data.pop("amount"),
             records_a_refund=data.pop("direction") == entry_service.REFUND,
         )
-        if amount != entry.amount:
+        if amount != movement_figure_for(entry.plan, entry.amount):
             data["figure"] = typed_figure(amount)
     return None
 
 
 def pair_the_posting_day(
-    data: dict[str, Any], entry: TransactionEntry,
+    data: dict[str, Any], entry: Share,
 ) -> None:
     """Replace a submitted ``settled_on`` with the PAIR the service takes.
 
@@ -106,8 +107,8 @@ def pair_the_posting_day(
     so.**  It is the owner's own record -- no bank statement showed it and no
     balance assertion bounds it.  The other two kinds are written elsewhere and
     neither can reach this handler: the statement matcher passes ``observed``
-    through the same service door, and the reconcile panel's ``asserted`` days
-    go through its own bulk ``UPDATE``.
+    through the same service door, and the reconcile panel states its ``asserted``
+    days to ``money_writer`` itself.
 
     An explicit ``None`` is a real user act -- *"I ticked this as posted and the
     statement does not actually show it"* -- and stays a ``None``, which clears
@@ -128,5 +129,5 @@ def pair_the_posting_day(
     submitted = data.pop("settled_on")
     data["settle_day"] = (
         None if submitted is None
-        else submitted_settle_day(submitted, recorded_settle_day(entry))
+        else submitted_settle_day(submitted, settle_day_of(entry.side.bank_day))
     )

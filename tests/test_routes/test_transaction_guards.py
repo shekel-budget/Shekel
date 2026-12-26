@@ -30,6 +30,7 @@ from tests._test_helpers import (
 )
 from app.models.amount_ownership import AmountOwnership
 from tests._cards import add_card
+from tests._events import payment_of
 
 
 def _create_savings(seed_user):

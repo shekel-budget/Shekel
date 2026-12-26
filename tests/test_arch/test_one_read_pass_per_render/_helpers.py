@@ -31,6 +31,31 @@ from tests._test_helpers import create_loan_account, make_investment_account, ma
 #: (``PayCalendar.__post_init__``), so counting it cannot be walked around.
 _CALENDAR_DOOR = ("app.services.pay_calendar._derive", "derive_periods")
 
+#: The one producer of a HELD calendar: the owner's own, as it would run on if
+#: today's pay rhythm never changed (step#3129).  A year of pay at today's
+#: terms is priced over it, and it is a second VALUE made in memory from the
+#: pass's calendar, not a second derivation of that one; but it is a
+#: ``PayCalendar``, so :data:`_CALENDAR_DOOR` counts it.  A render that prices
+#: a year counts both doors and reads them with :func:`_owners_derivations`.
+_HELD_CALENDAR_DOOR = ("app.services.pay_calendar._rhythm", "rhythm_held_at")
+
+
+def _owners_derivations(counts):
+    """How often a render derived the OWNER's calendar, its held ones set aside.
+
+    Exact, and no weaker than the count it is taken from: every held calendar
+    is counted by its own door, so any derivation that is neither the pass's
+    one nor a held one asked for by name still adds to this.  A caller asserts
+    the held count beside it, so a year priced twice fails too.
+
+    Args:
+        counts: ``counting_calls(_CALENDAR_DOOR, _HELD_CALENDAR_DOOR)``'s.
+
+    Returns:
+        The number of derivations that were not a held calendar's.
+    """
+    return counts["derive_periods"] - counts["rhythm_held_at"]
+
 
 def _seed_projecting_account(db, seed_user, seed_periods_today):
     """Give the owner a 401(k) AND a retirement date, so both engines run.

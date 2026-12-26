@@ -124,7 +124,7 @@ def _template(seed_user, name="Geico", amount="165.30"):
     expense = _db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
         leftover_answer_id=leftover_answer_for(),
@@ -174,8 +174,8 @@ def _transfer_template(seed_user, savings, name, amount):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings.id,
         name=name,
     )
     _db.session.add(template)
@@ -386,8 +386,8 @@ class TestEligibility:
             )
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Mortgage",
             )
             template.settings = LoanPaymentSettings(
@@ -413,8 +413,8 @@ class TestEligibility:
             )
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Van Payment",
             )
             template.settings = LoanPaymentSettings(

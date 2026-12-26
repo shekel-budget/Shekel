@@ -145,7 +145,7 @@ class TestSalaryNetFor:
             category = next(iter(seed_user["categories"].values()))
             other_template = TransactionTemplate(
                 user_id=user_id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=income_type.id,
                 leftover_answer_id=leftover_answer_for(),
@@ -212,7 +212,7 @@ class TestSalaryNetFor:
             category = next(iter(seed_user["categories"].values()))
             unlinked = TransactionTemplate(
                 user_id=user_id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=income_type.id,
                 leftover_answer_id=leftover_answer_for(),

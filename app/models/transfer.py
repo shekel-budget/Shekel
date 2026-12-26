@@ -542,7 +542,7 @@ class Transfer(
     # ``delete`` cascade and ``passive_deletes="all"``: the side keys are
     # ``NO ACTION``, so deleting a
     # transfer still holding a record is REFUSED at flush, and the one act that
-    # takes a movement off the books (:mod:`app.services.movement_removal`)
+    # takes a movement off the books (:func:`app.services.money_writer.remove`)
     # deletes each record itself and takes it out of THIS list
     # (``transfer_legs.parent_entries``).  Written by the status seam's
     # Transfer arm (:mod:`app.services.status_seam._side`); read through

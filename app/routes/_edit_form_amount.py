@@ -258,7 +258,10 @@ def state_the_typed_amount(
     )
     if begins_a_line and amount_from is not None:
         price_those_taken_from(template, effective_from)
-    return TakesEffect(on=effective_from, amount_from=amount_from)
+    return TakesEffect(
+        on=effective_from, amount_from=amount_from,
+        account_from=data.get("effective_from"),
+    )
 
 
 #: Why a later entry of the amount history went, by whether the save changed how often it

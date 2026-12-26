@@ -141,7 +141,7 @@ def _redemption(seed_user, card, amount, on, *, shown):
     """$*amount* redeemed on *card* on *on*, *shown* on a statement that day or not yet."""
     redeemed = redeemed_by_hand(seed_user, card, amount, on=on)
     if shown:
-        shown_by_the_bank(event(redeemed.id), Decimal(amount), on)
+        shown_by_the_bank(event(redeemed.side.id), Decimal(amount), on)
         db.session.commit()
 
 

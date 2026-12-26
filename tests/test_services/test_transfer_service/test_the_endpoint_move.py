@@ -1,6 +1,5 @@
-"""The edit door's ENDPOINT arm (plan step R10-b): moving a transfer's source or destination, the
-moves it refuses, and where a settled payment's lines land when it moves, off the loan or account
-it leaves and onto the one it reaches.
+"""The edit door's ENDPOINT arm (plan step R10-b): moving an unpaid transfer's source or
+destination, the moves it refuses, and the refusal to change a paid one's accounts.
 """
 
 from collections import Counter
@@ -20,13 +19,12 @@ from app.services import (
 from app.services.ledger_lines import linked_key
 from app.services.loan_ledger import walk_loan_ledgers
 from app.exceptions import NotFoundError, ValidationError
+from tests._events import event_of, events_of
 from tests._ledger_reads import account_net, budgeted_lines
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_account_of_type, create_loan_account, typed
 from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import (
-    _ledger_nets_for_transfer,
-    _the_day_before_today,
     _create_basic_transfer,
     _reread,
 )
@@ -54,31 +52,21 @@ class TestMovingATransferBetweenAccounts:
     the endpoints' current names, its ``TestALegsDisplayProjections``.  A
     ledger case that reads the transfer reads the session's row after the
     update's own flush, as the reconcile inside the update did, and
-    :meth:`test_moving_a_settled_payment_ONTO_a_loan_moves_its_relationship`'s
+    :meth:`test_moving_a_payment_ONTO_a_loan_moves_its_relationship`'s
     relationship read is the firing control for a move that assigns the
     foreign key and not the relationship, which a re-read row cannot be: it
     loads the relationship by that column.
     """
 
-    def _other_savings(self, td, name="Second Savings", observed_on=None):
+    def _other_savings(self, td, name="Second Savings"):
         """Create a second savings account for this owner.
 
         Through ``account_service.create_account`` rather than an ``Account``
         insert, because that factory is the real door: it stages the account's
-        origination assertion and its books' opening, the bound the transfer
-        arm reads (below).  *It also PAIRED the account with its
+        origination assertion and its books' opening.  *It also PAIRED the account with its
         chart-of-accounts row until task#3133, and a hand-rolled row
         failed a move with a missing-pairing ``PostingError`` rather than
         exercising it.*
-
-        *observed_on* is the day its books open (today when ``None``).  A
-        case that moves money SETTLED today onto it opens them a day earlier
-        (:func:`_the_day_before_today`): the transfer arm refuses a side
-        moving on or before its account's books open, by name, since leaf
-        ``balance:X-bi-6-4d-2`` (the database refused it at commit before,
-        which those cases never reach).  Setup only, approved by the
-        developer 2026-10-08 (rule 5, ruling **balance:R-BAL234**): every
-        figure they check is unchanged.
         """
         savings_type = (
             db.session.query(AccountType).filter_by(name="Savings").one()
@@ -89,7 +77,6 @@ class TestMovingATransferBetweenAccounts:
                 account_type_id=savings_type.id,
                 name=name,
                 anchor_balance=Decimal("0.00"),
-                observed_on=observed_on,
             ),
         )
         db.session.flush()
@@ -428,91 +415,19 @@ class TestMovingATransferBetweenAccounts:
             row = _reread(xfer.id)
             assert (row.from_account_id, row.to_account_id, row.amount) == before
 
-    def test_moving_a_settled_payment_off_a_loan_takes_its_lines_off_it(
-        self, app, db, transfer_data
-    ):
-        """A settled payment moved off a loan takes its lines off the loan's own line.
-
-        A $250.00 payment into a loan, settled, is re-pointed at a savings
-        account: the move succeeds, its lines still balance, and none of them
-        is left on the loan's own line.  The loan's split of the payment is
-        worked out from the loan's walk and no record, so it is not among the
-        transfer's lines.  What this case pinned besides, the vacated loan's
-        STORED re-sync after the move (``_loan_posting._resync_vacated_loan``),
-        was graded by an idempotence oracle on the stored journal until
-        step#2914 took the store's grading off the suite, and
-        task#3075 deleted the re-sync.
-        """
-        with app.app_context():
-            td = transfer_data
-            loan = create_loan_account(
-                {"user": td["user"], "account": td["account"]}, db.session,
-                name="Vacated Loan",
-                origination_date=date(2020, 1, 1),
-            )
-            elsewhere = self._other_savings(
-                td, name="Not A Loan", observed_on=_the_day_before_today(),
-            )
-            xfer = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=td["user"].id,
-                    from_account_id=td["account"].id,
-                    to_account_id=loan.id,
-                    pay_period_id=td["periods"][0].id,
-                    scenario_id=td["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("250.00")),
-                    status_id=td["projected_status"].id,
-                    category_id=td["categories"]["Rent"].id,
-                ),
-            )
-            transfer_service.settle_transfer(
-                xfer.id, td["user"].id,
-            )
-            db.session.flush()
-
-            def _on_the_loans_line():
-                """Return the settled money's lines on the loan's own line."""
-                return [
-                    line.amount
-                    for line in budgeted_lines(db.session, td["scenario"].id)
-                    if line.key == linked_key(loan)
-                ]
-
-            assert Decimal("250.00") in _on_the_loans_line(), (
-                "setup: a settled payment posts its cash on the loan"
-            )
-
-            transfer_service.update_transfer(
-                xfer.id, td["user"].id, to_account_id=elsewhere.id,
-            )
-            db.session.flush()
-
-            assert xfer.to_account_id == elsewhere.id
-            after = _ledger_nets_for_transfer(xfer.id)
-            assert sum(after.values()) == Decimal("0")
-            # The loan's own ledger is left holding nothing of this transfer.
-            assert _on_the_loans_line() == []
-
-    def test_moving_a_settled_payment_ONTO_a_loan_moves_its_relationship(
+    def test_moving_a_payment_ONTO_a_loan_moves_its_relationship(
         self, app, db, transfer_data
     ):
         """The relationship moves with the column to the loan a payment JOINS.
 
         **The firing control for assigning the RELATIONSHIP rather than the
         foreign key.**  The settle's auto-derived loan freeze asks which account
-        the transfer's destination IS (and ``_sync_loan_postings_if_loan`` did,
-        until task#3075 deleted it), and SQLAlchemy does not refresh
+        the transfer's destination IS, and SQLAlchemy does not refresh
         ``Transfer.to_account`` when only ``to_account_id`` moves -- not even
         across the following flush.  Measured before the fix: after re-pointing
         a Mortgage payment at savings, ``xfer.to_account.name`` still answered
-        ``Mortgage``.  So a move OFF a loan reconciled the old loan by accident
-        and a move ONTO one -- this case -- reconciled NOTHING, leaving the new
-        loan's genesis ledger without the payment it had just received.
-
-        The relationship read below is the control.  The stored re-sync it led
-        to was graded by an idempotence oracle on the stored journal until
-        step#2914 took the store's grading off the suite, and
-        task#3075 deleted it.
+        ``Mortgage``.  The payment moved is unpaid since step#6235; it was a
+        settled one while a paid transfer's accounts could be changed.
         """
         with app.app_context():
             td = transfer_data
@@ -522,10 +437,10 @@ class TestMovingATransferBetweenAccounts:
                 origination_date=date(2020, 1, 1),
             )
             xfer = _create_basic_transfer(td)
-            transfer_service.settle_transfer(
-                xfer.id, td["user"].id,
-            )
             db.session.flush()
+            assert xfer.to_account.id == td["savings_account"].id, (
+                "setup: the relationship is loaded before the move"
+            )
 
             transfer_service.update_transfer(
                 xfer.id, td["user"].id, to_account_id=loan.id,
@@ -608,53 +523,96 @@ class TestMovingATransferBetweenAccounts:
                 split.interest + split.escrow + split.principal + split.excess
             ) == Decimal("250.00")
 
-    def test_a_settled_transfer_s_cash_legs_follow_the_move(
-        self, app, db, transfer_data
-    ):
-        """The ledger moves with the money it is about.
 
-        The vacated account holds nothing of the transfer after the move, and
-        the account it now reaches holds it.  Asserted on the NETS, because
-        what must be true is that no account is left holding money the
-        transfer no longer moves through it.
-        """
+class TestAPaidTransferStaysOnItsAccounts:
+    """No page changes a paid transfer's accounts, and a caller that tries is refused.
+
+    step#6235's Decision, departing from ruling#927 and ruling#1730 until a page
+    offers the move.  The control is the key itself: it carries each side's
+    payment record to a new account inside the transfer's own ``UPDATE``, so
+    without the refusal these cases store the money on the other account.
+    """
+
+    @staticmethod
+    def _spare(td):
+        """Return a second savings account of this owner's."""
+        spare = create_account_of_type(
+            {"user": td["user"]}, db.session, "Savings", "Spare",
+        )
+        db.session.commit()
+        return spare
+
+    @pytest.mark.parametrize("figure", ["250.00", "0.00"])
+    @pytest.mark.parametrize("side", ["from_account_id", "to_account_id"])
+    def test_a_change_of_either_account_is_refused_and_nothing_is_written(
+        self, app, transfer_data, side, figure,
+    ):
+        """Paid $250.00, or closed at $0.00: both accounts and what moved stand."""
         with app.app_context():
             td = transfer_data
             xfer = _create_basic_transfer(td)
-            elsewhere = self._other_savings(
-                td, observed_on=_the_day_before_today(),
-            )
             transfer_service.settle_transfer(
-                xfer.id, td["user"].id,
+                xfer.id, td["user"].id, submitted=typed(Decimal(figure)),
             )
-            db.session.flush()
-            vacated = _ledger_nets_for_transfer(xfer.id)
-            assert len(vacated) == 2, "setup: a settled transfer posts two legs"
+            spare = self._spare(td)
+            before = events_of(xfer)
+            assert len(before) == (1 if Decimal(figure) else 0)
+
+            with pytest.raises(ValueError, match=(
+                f"Transfer {xfer.id} is paid, so its accounts cannot be changed"
+            )):
+                transfer_service.update_transfer(
+                    xfer.id, td["user"].id, name="Moved", **{side: spare.id},
+                )
+            db.session.commit()
+
+            row = _reread(xfer.id)
+            assert (row.from_account_id, row.to_account_id) == (
+                td["account"].id, td["savings_account"].id,
+            )
+            assert row.name != "Moved"
+            assert events_of(row) == before
+
+    def test_an_edit_naming_the_accounts_it_is_on_goes_through(
+        self, app, transfer_data,
+    ):
+        """Naming both accounts it already has changes neither, so the note is saved."""
+        with app.app_context():
+            td = transfer_data
+            xfer = _create_basic_transfer(td)
+            transfer_service.settle_transfer(xfer.id, td["user"].id)
+            db.session.commit()
 
             transfer_service.update_transfer(
-                xfer.id, td["user"].id, to_account_id=elsewhere.id,
+                xfer.id, td["user"].id, notes="Rainy day",
+                from_account_id=td["account"].id,
+                to_account_id=td["savings_account"].id,
             )
-            db.session.flush()
+            db.session.commit()
 
-            after = _ledger_nets_for_transfer(xfer.id)
-            assert len(after) == 2
-            # The MAGNITUDE, not just the shape: the transfer is $250.00, so
-            # the source ledger holds -250.00 (money leaving) and the ledger of
-            # whichever account the money now arrives at holds +250.00.  An
-            # adversarial review of this step found the first version asserting
-            # only "two legs summing to zero", which a mutation posting $125.00
-            # each way would have passed.
-            [(source_ledger, source_net)] = [
-                (ledger, net) for ledger, net in vacated.items() if net < 0
+            assert _reread(xfer.id).notes == "Rainy day"
+
+    def test_undone_it_moves_and_is_paid_from_the_account_it_moved_to(
+        self, app, transfer_data,
+    ):
+        """The way a paid one moves today: undo it, change the account, pay it again."""
+        with app.app_context():
+            td = transfer_data
+            xfer = _create_basic_transfer(td)
+            transfer_service.settle_transfer(xfer.id, td["user"].id)
+            spare = self._spare(td)
+
+            transfer_service.update_transfer(
+                xfer.id, td["user"].id,
+                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+            )
+            db.session.commit()
+            transfer_service.update_transfer(
+                xfer.id, td["user"].id, to_account_id=spare.id,
+            )
+            transfer_service.settle_transfer(xfer.id, td["user"].id)
+            db.session.commit()
+
+            assert [side.account_id for side in event_of(xfer).sides] == [
+                td["account"].id, spare.id,
             ]
-            assert source_net == Decimal("-250.00")
-            assert after[source_ledger] == Decimal("-250.00")
-            destination = [
-                ledger for ledger in after if ledger != source_ledger
-            ]
-            assert len(destination) == 1
-            assert after[destination[0]] == Decimal("250.00")
-            # And it is a DIFFERENT ledger than the one it left, which is at
-            # zero and so absent from the nets entirely.
-            assert destination[0] not in vacated
-            assert sum(after.values()) == Decimal("0")

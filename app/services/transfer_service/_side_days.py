@@ -33,10 +33,7 @@ Three names carry the three rules, so each has ONE home:
 this day, known this way"), and :func:`stated_by_side` turns the doors' account
 view into the writer's side view once, before any write.  The writer of every
 STATED day is :func:`app.services.transfer_service._status.apply_status_to_all_three`,
-which derives both sides' days through :func:`resolve_pair_days`.  One other
-act writes a side's day, and states none: the endpoint move lands a moved
-side's ``borrowed`` day (``status_seam.land_moved_side_record``), derived
-through the same resolver (``_endpoints._moved_days``).
+which derives both sides' days through :func:`resolve_pair_days`.
 
 Each side's current day is read off its payment RECORD by the writer (plan
 step ``balance:X-bi-6-4d-2``; off its twin row until then); a ``$0.00`` close
@@ -223,8 +220,7 @@ def pair_fallback_day(
             income.
         fallback: The day when neither records one -- the writer's own
             (``_status._fallback_day``: the day Paid was pressed, or a due
-            date), or the owner's today for the endpoint move, which reaches
-            it only when a side records a day.
+            date).
 
     Returns:
         The day to share.
@@ -306,8 +302,7 @@ def resolve_pair_days(
 
     Args:
         current: Each side's day as it stands, ``None`` for a side holding no
-            dated record (and for a side an endpoint move is carrying, whose
-            evidence ``_endpoints._moved_days`` drops).
+            dated record.
         stated: What the act states, already admitted by its verb.
         fallback: The day to share when neither side has evidence
             (:func:`pair_fallback_day`).

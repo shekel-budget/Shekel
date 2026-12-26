@@ -73,7 +73,7 @@ def _starts(definition):
     """``(date, place)`` the rule stores."""
     db.session.expire_all()
     rule = definition.recurrence_rule
-    return rule.starts_on, rule.starts_at_place
+    return rule.newest.starts_on, rule.newest.from_place
 
 
 def _refused_with(client, definition, sentence, **typed):
@@ -110,7 +110,7 @@ class TestTheDateTypedIsTheNextOnes:
         _saved(auth_client, paying, starts_on="2026-02-10")
 
         assert _live_dates(paying) == [_FEB_25, _MAR_10, _APR_10, _MAY_10]
-        assert _starts(paying) == (_FEB_10, 1)
+        assert _starts(paying) == (_MAR_10, 2)
 
     def test_a_paid_month_is_not_owed_again(self, auth_client, seed_user, kind):
         """finding#5196: Feb 10 paid and Mar 25 typed: February owes nothing more."""
@@ -193,7 +193,7 @@ class TestAYearlyBill:
     def _yearly(self, client, seed_user, kind, first):
         """A yearly *kind* whose first occurrence, *first*, is paid."""
         paying = _monthly(seed_user, kind, first)
-        paying.recurrence_rule.interval_n = 12
+        paying.recurrence_rule.newest.interval_n = 12
         db.session.flush()
         for row in _rows(paying).values():
             if row.occurs_on != first:

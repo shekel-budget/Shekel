@@ -159,7 +159,7 @@ class TestTheImportRecordsARedemption:
         item = held_cash_back_item(card.id)
         assert row.template_id == item.id
         assert item.name == CASH_BACK_ITEM_NAME
-        assert item.account_id == row.account_id == card.id
+        assert item.newest_account_id == row.account_id == card.id
         # The item's row for the paycheck: spending, $0.00 planned, Paid.
         assert row.transaction_type_id == ref_cache.txn_type_id(
             TxnTypeEnum.EXPENSE,
@@ -505,7 +505,7 @@ class TestTheReconcileCardNamesTheItem:
         assert add.income_category is None
         assert add.separate_words == "This is a separate redemption"
         assert db.session.query(TransactionTemplate).filter(
-            TransactionTemplate.account_id == card.id,
+            TransactionTemplate.newest_account_id == card.id,
         ).count() == 0
 
     def test_after_it_names_the_owners_name_and_category(

@@ -47,9 +47,9 @@ class TestCreateEntry:
                 ),
             )
 
-            assert entry.id is not None
+            assert entry.side.id is not None
             [made] = events_of(txn)
-            assert made.ref == entry.id
+            assert made.ref == entry.side.id
             assert made.record.recorded_by_id == user.id
             assert made.amount == Decimal("50.00")
             assert made.description == "Kroger"
@@ -78,7 +78,7 @@ class TestCreateEntry:
                 ),
             )
 
-            made = event(entry.id)
+            made = event(entry.side.id)
             assert made.side.account_id == card.id
             assert made.amount == Decimal("75.00")
 
@@ -97,8 +97,8 @@ class TestCreateEntry:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
-            assert isinstance(entry.id, int)
-            assert entry.id > 0
+            assert isinstance(entry.side.id, int)
+            assert entry.side.id > 0
 
     def test_create_entry_rejects_non_tracking_template(
         self, app, db, seed_user, seed_periods,
@@ -281,7 +281,7 @@ class TestCreateEntry:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
-            assert event(entry.id).amount == Decimal("0.01")
+            assert event(entry.side.id).amount == Decimal("0.01")
 
     def test_create_entry_boundary_large_amount(
         self, app, db, seed_user, seed_entry_template,
@@ -297,7 +297,7 @@ class TestCreateEntry:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
-            assert event(entry.id).amount == Decimal("9999999999.99")
+            assert event(entry.side.id).amount == Decimal("9999999999.99")
 
     def test_create_entry_description_at_max_length(
         self, app, db, seed_user, seed_entry_template,
@@ -314,7 +314,7 @@ class TestCreateEntry:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
-            assert len(event(entry.id).description) == 200
+            assert len(event(entry.side.id).description) == 200
 
 
 # ── Companion Ownership Tests ─────────────────────────────────────
@@ -341,8 +341,8 @@ class TestCompanionAccess:
                 ),
             )
 
-            assert entry.id is not None
-            assert event(entry.id).record.recorded_by_id == companion.id
+            assert entry.side.id is not None
+            assert event(entry.side.id).record.recorded_by_id == companion.id
 
     def test_create_entry_as_companion_on_different_owner(
         self, app, db, seed_second_user, seed_entry_template, seed_companion,

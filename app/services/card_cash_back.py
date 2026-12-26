@@ -93,6 +93,7 @@ from app.services.card_item import CARD_ITEM_WORDS, held_item
 from app.services.card_item_row import item_row_for
 from app.services.card_statement_payment import DAY_IN_WORDS
 from app.services.cash_ledger import movement_figure_for
+from app.services.money_moved import Share, shares_of
 from app.services.pay_calendar import DerivedPeriod, no_period_refusal
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
@@ -189,7 +190,7 @@ class PlacedRedemption:
             the emptied row back too.
     """
 
-    entry: TransactionEntry
+    entry: Share
     row: Transaction
     row_placed: bool
 
@@ -280,11 +281,11 @@ class RedeemedByHand:
             this one wrote nothing.
     """
 
-    entry: TransactionEntry
+    entry: Share
     already_recorded: bool
 
 
-def _recorded_from(owner_id: int, form_key: UUID) -> "TransactionEntry | None":
+def _recorded_from(owner_id: int, form_key: UUID) -> "Share | None":
     """Return the entry the form keyed *form_key* recorded, or ``None`` before it has.
 
     One indexed read (``uq_transaction_entries_owner_form_key``).  Asked after
@@ -298,14 +299,15 @@ def _recorded_from(owner_id: int, form_key: UUID) -> "TransactionEntry | None":
     Returns:
         The entry, at most one.
     """
-    return (
-        db.session.query(TransactionEntry)
+    recorded = (
+        db.session.query(TransactionEntry.id)
         .filter(
             TransactionEntry.owner_id == owner_id,
             TransactionEntry.form_key == form_key,
         )
-        .one_or_none()
+        .scalar()
     )
+    return None if recorded is None else shares_of([recorded])[recorded]
 
 
 def redeem_by_hand(
@@ -410,7 +412,7 @@ def redeem_by_hand(
         user_id=card.user_id,
         account_id=card.id,
         transaction_id=placed.row.id,
-        entry_id=placed.entry.id,
+        entry_id=placed.entry.side.id,
         amount=str(amount),
         redeemed_on=on.isoformat(),
         pay_period_id=period.period_id,

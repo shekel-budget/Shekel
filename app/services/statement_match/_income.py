@@ -123,7 +123,7 @@ from app.models.account import Account
 from app.models.category import Category
 from app.models.statement_import import BankStatementLine
 from app.services.card_cash_back import Redemption, place_redemption
-from app.services.money_moved import share_of
+from app.services.money_writer import Made
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
@@ -139,7 +139,6 @@ from ._accept import MatchContent, record_match
 from ._adding import AddPass
 from ._bars import MerchantAnswers, reject_barred_line
 from ._creations import (
-    CreatedSubject,
     FiledUnder,
     IncomeCreation,
     RecordedIncome,
@@ -289,7 +288,7 @@ class _Recorded:
     """
 
     candidate: CandidateRow
-    created: "tuple[CreatedSubject, ...]"
+    created: tuple[Made, ...]
     transaction_id: int
     cash_back_item: "str | None" = None
 
@@ -335,7 +334,7 @@ def _redeemed(
         ),
         scenario_id=require_baseline_scenario(scope.owner_id).id,
     )
-    candidate = recorded_row(share_of(placed.entry), scope.calendar)
+    candidate = recorded_row(placed.entry, scope.calendar)
     return _Recorded(
         candidate=candidate,
         created=created_with_its_row(candidate, placed.row, placed.row_placed),
@@ -361,7 +360,7 @@ def _deposited(movement: MovementToRecord, scope: ReviewScope) -> _Recorded:
     minted = mint_uncategorized(movement, scope)
     return _Recorded(
         candidate=minted.payment, created=(minted.created,),
-        transaction_id=minted.created.row_id,
+        transaction_id=minted.created.transaction_id,
     )
 
 

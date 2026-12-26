@@ -240,8 +240,8 @@ def _create_transfer_template(db_session, user_id, from_id, to_id,
     # are NOT NULL, so a rule naming only a pattern cannot be stored.
     tpl = TransferTemplate(
         user_id=user_id,
-        from_account_id=from_id,
-        to_account_id=to_id,
+        newest_from_account_id=from_id,
+        newest_to_account_id=to_id,
         name=f"Contribution {from_id}->{to_id}",
         is_active=is_active,
     )

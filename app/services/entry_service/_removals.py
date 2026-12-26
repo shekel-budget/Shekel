@@ -9,7 +9,7 @@ the companion page a matched purchase has no X"*).  Two controls on an
 envelope's purchase list take a purchase out of its matches and can leave a
 bank line unexplained: the X, which deletes the purchase, and the edit form's
 CC tick, which moves it onto or off a card
-(``movement_account.re_point_movement``, task#3142).  Both free exactly the
+(``money_writer.move_account``, task#3142).  Both free exactly the
 purchase's own matches, and the list names them before the press, from this
 read.  Until step#1034 the X on an envelope's last card purchase and the CC
 un-tick of an old flagged line also deleted its CC payback, whose matches
@@ -41,6 +41,7 @@ from app.services.card_item import (
 )
 from app.services.entry_service._refusals import hand_purchase_refusal
 from app.services.match_withdrawal import MatchWithdrawal
+from app.services.money_moved import purchases_of
 
 
 @dataclass(frozen=True)
@@ -119,7 +120,7 @@ def purchase_removals(
     """Return what taking each purchase of *rows* out of its matches would withdraw, in ONE read.
 
     What the X frees by deleting a purchase and the CC tick by moving it
-    (``movement_account.re_point_movement``): the purchase's own matches,
+    (``money_writer.move_account``): the purchase's own matches,
     each purchase answered alone, as its press would be
     (:func:`~app.services.match_withdrawal.pending_for_each`).
 
@@ -135,5 +136,8 @@ def purchase_removals(
         in *rows*.
     """
     return match_withdrawal.pending_for_each(
-        {entry.id: [entry.id] for row in rows for entry in row.purchases},
+        {
+            purchase.side.id: [purchase.side.id]
+            for row in rows for purchase in purchases_of(row)
+        },
     )

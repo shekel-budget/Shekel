@@ -210,7 +210,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
             .all()
         )
         assert [x.due_date for x in xfers] == [date(2026, 5, 1)]
-        assert xfers[0].template.recurrence_rule.starts_on == date(2026, 5, 1)
+        assert xfers[0].template.recurrence_rule.newest.starts_on == date(2026, 5, 1)
 
     def test_a_non_loan_destination_is_left_unbounded(
         self, auth_client, seed_user, db, seed_periods,
@@ -260,7 +260,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         )
         assert xfers
         rule = xfers[0].template.recurrence_rule
-        assert rule.starts_on == display_today()
+        assert rule.newest.starts_on == display_today()
         # The form's own date, untouched by the bind: the first occurrence is
         # what the user asked for, not the loan contract of a loan they do not
         # have.
@@ -384,7 +384,7 @@ class TestTheCreateFormNeverAsksForADateItDiscards:
         )
         # One month after the 2026-04-15 closing, on payment day 1 -- the same
         # date the loan page's own create route writes.
-        assert xfer.template.recurrence_rule.starts_on == date(2026, 5, 1)
+        assert xfer.template.recurrence_rule.newest.starts_on == date(2026, 5, 1)
 
     def test_a_non_loan_destination_still_has_to_state_one(
         self, auth_client, seed_user, db, seed_periods,

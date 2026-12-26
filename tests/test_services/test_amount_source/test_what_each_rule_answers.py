@@ -265,7 +265,7 @@ class TestWhatEachRuleAnswers:
         xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         assert amounts_by_key(_legs_of(xfer), _basis_for(seed_user)) == {
             (xfer.id, seed_user["account"].id): _OLD_PRICE,
-            (xfer.id, template.to_account_id): _OLD_PRICE,
+            (xfer.id, template.newest_to_account_id): _OLD_PRICE,
         }
 
     def test_a_leg_of_an_adhoc_transfer_answers_the_parents_own_figure(
@@ -462,8 +462,8 @@ class TestEveryRefusalFires:
         )
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             name="Unstated Contribution",
         )
         db.session.add(template)

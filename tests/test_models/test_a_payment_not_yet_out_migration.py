@@ -18,7 +18,7 @@ import pytest
 import sqlalchemy
 
 from app.extensions import db
-from app.services import cash_ledger, status_seam, transfer_service
+from app.services import cash_ledger, money_writer, transfer_service
 from app.services.transfer_legs import transfer_sides
 from tests._events import event_of
 from tests._test_helpers import (
@@ -67,8 +67,8 @@ def _a_payment_not_yet_out(app, seed_user, seed_periods, monkeypatch):
         _checking_typed(seed_user, "2000.00", _JAN_13)
         _true_up(card, "0.00", _JAN_13)
         transfer_service.settle_transfer(row.id, row.user_id)
-        status_seam.record_side_left_out(
-            transfer_sides(row)[0],
+        money_writer.not_in_balance(
+            transfer_sides(row)[0].record.id,
             cash_ledger.governing_anchor(seed_user["account"].id).anchor_id,
         )
         db.session.commit()

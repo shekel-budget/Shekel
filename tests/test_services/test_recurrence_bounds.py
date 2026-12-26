@@ -117,7 +117,7 @@ def _reading(
     """
     value = BoundReading(
         occurrences=tuple(occurrences), horizon=horizon,
-        starts_at_place=starts_at_place,
+        last_place=starts_at_place - 1 + len(occurrences),
     )
     return lambda: value
 

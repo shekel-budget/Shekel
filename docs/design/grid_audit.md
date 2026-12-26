@@ -162,10 +162,11 @@ Four mockup rounds (directions A-K, theme rounds T1-T4 / U1-U3 / M1-M2) ran on s
 1. **Grid direction: C3 "Month Spine."** Two-row header (month band over period dates), strong month
    boundary rules, per-period hairlines inside each month. Filled pill chips for paid
    (`--shekel-done` tint) and credit (`--shekel-credit` tint); unpaid amounts stay plain text.
-   Hovering a cell previews the chip: dashed outline plus a ghost check positioned where the paid
-   check will sit, so clicking reads as completing the chip. One click marks paid (fixes A1). Hover
-   affects only the hovered cell, with a mild full-row tint; no crosshair, no banding, no
-   always-visible per-cell controls.
+   Hovering a cell previews the chip: dashed outline, plus a ghost check once the amount itself is
+   pointed at, on its left (step#4993, below; it was first shown from the whole cell, where the paid
+   check sits, which moved the amount). One click marks paid (fixes A1). Hover affects only the
+   hovered cell, with a mild full-row tint; no crosshair, no banding, no always-visible per-cell
+   controls.
 2. **Editing model: one anchored action card replaces the three-tier popover system** (A2 / A3 /
    A5). Anchored positioning fixes the popover misplacement bugs. Single-cell state carries status
    actions, inline amount edit, add-purchase, and recent entries for envelope rows; the full-edit
@@ -262,3 +263,38 @@ estimated; a credit card, and an account whose growth is estimated, are still se
 **Josh's picks (ruling#7035, ruling#7032):** the grid's figure is what the bank should show right
 now; the dashboard says when the two differ; the Checking page, the save message and the bank
 comparison as in the mockup. One service answers all of them, `app/services/bank_check.py`.
+
+## The check beside an unpaid amount (step#4993, 2026-12-25): the audit and Loop A
+
+Pointing at an unpaid amount showed the check in the row, where the amount had been, and pushed the
+amount left. A click meant to open the bill's card marked it Paid instead, on most unpaid amounts:
+measured in the 6P, 6M and 1Y views in Chromium, and in 6P and 6M in Firefox.
+
+| Surface | What it did | What it should do | Verdict |
+|---|---|---|---|
+| Unpaid amount, pointed at | Moved left, the check under the pointer | Stay where it is, and open its card wherever on it he clicks | Fix |
+| The check | Took a place in the row, after the amount | Show over the blank space left of the amount | Move |
+| The rest of the cell, clicked | Opened the card, or paid the bill, by what the check had pushed under the pointer | Open the bill's card, a paid bill's too | Fix |
+| What shows the check | The pointer anywhere in the cell, or the grid's cursor | The pointer on the amount or the check, focus, or a cursor a key moved | Narrow |
+| Space, and Pay in the palette | Pressed the check | The same | Leave |
+| Paid and credit amounts | Their mark after the amount | The same | Leave |
+| Phone cards | No check: each has its own Paid button | The same | Leave |
+
+**Josh's pick (ruling#7121):** the check on the left, only while he points. The direction not picked
+gave every mark, paid and credit too, a lane at the left of the cell.
+
+**Pointing never changes what a press does.** That is the rule the check keeps, and its place alone
+does not keep it. Shown from the whole cell, the check appears under a pointer that is resting just
+left of the amount, and that click pays the bill. So the amount shows it, the amount's own area runs
+to the check's edge, and a click on the blank part of a cell, which puts the grid's cursor there,
+does not show it.
+
+**Josh's second pick (ruling#7133):** a click anywhere in a bill's cell, except on the check, opens
+the bill's card. With the amount standing still, a click beside it had stopped doing so. The
+direction not picked left the card to the amount alone. Where a cell holds two bills, one above the
+other, the click opens the one it is level with.
+
+**A double click is one act, on what its first press was on.** The card can open over the cell that
+was clicked, and the second press then landed on its Paid or its Cancel. That press now does nothing
+there, on the phone's sheet too. A separate second click still reaches a card that covers its cell:
+where the card opens is a step of its own (step#7135), since it is Josh's to pick.

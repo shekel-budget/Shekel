@@ -7,7 +7,7 @@ Paid/Received on a reverted row whose purchases would replace its payment.
 Both captions come from the one read the door acts on. The grid's one-click
 Mark Paid withdraws and logs it without a caption, as the Paid-from change
 does today."*  Ruling **R-CC54**'s one act is what the two presses reach
-(``status_seam._covering._withdraw`` -> ``movement_removal.remove_movements``).
+(``status_seam._covering._withdraw`` -> ``money_writer.remove``).
 
 What is graded here is what the template EMITS and what its presses DO: the
 caption under a matched payment's boxes and its absence where nothing would

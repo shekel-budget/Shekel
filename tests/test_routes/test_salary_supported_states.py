@@ -102,7 +102,7 @@ def _priced(profile, day):
 
 
 def _todays_figure(profile):
-    """Today's paycheck for *profile*, the figure the Recurring and savings pages show."""
+    """Today's paycheck for *profile*, the Recurring page's Amount for its row."""
     return todays_price(
         [profile.template], BalanceContext.build(profile.user_id),
     )[profile.template].amount

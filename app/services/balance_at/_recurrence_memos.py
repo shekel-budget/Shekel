@@ -22,18 +22,18 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 
 from collections.abc import Iterable
 
+from app.services.definition_accounts import accounts_of
 from app.services.recurrence import (
+    AuthoredLine,
     BooksWalk,
-    RecurrenceSpec,
     ResolvedRecurrence,
     RowsComeOn,
+    authored_line,
     occurrence_walk,
-    recurrence_spec,
 )
 
 from ._definition_books import (
     definition_books,
-    definition_money_accounts,
     read_books_opened_on,
     resolved_with_books,
 )
@@ -84,10 +84,10 @@ class RecurrenceMemosMixin:
         every edit route builds its pass AFTER its write: a gateless
         convention maintaining the invariant the id key carried, which a key
         that is the input carries for no rule (``CLAUDE.md`` rule 14).  A
-        re-authored rule misses on any pass, two rules stating one spec share
+        re-authored rule misses on any pass, two rules stating one line share
         one resolution (the resolver cannot tell them apart either), and a
         TRANSIENT rule (``id`` ``None``) needs no special case.  The spec is
-        read ONCE, as key and input: what ``resolved_spec`` exists for.  The
+        read ONCE, as key and input: what ``resolved_line`` exists for.  The
         CALENDAR half is :meth:`calendar`'s memo, under the route convention.
 
         **The same lens one memo over, left as found.**  :attr:`loans`,
@@ -126,11 +126,11 @@ class RecurrenceMemosMixin:
             The :class:`~app.services.recurrence.ResolvedRecurrence` with the
             AUTHORED closing alone and its books floor attached, or ``None``
             when the owner has no pay periods -- the two answers
-            :func:`~app.services.recurrence.resolved_spec` gives.
+            :func:`~app.services.recurrence.resolved_line` gives.
 
         Raises:
             RecurrenceResolutionError: See
-                :func:`~app.services.recurrence.resolved_spec`; a rule paired
+                :func:`~app.services.recurrence.resolved_line`; a rule paired
                 with another owner's pass is refused there, and an unmodelled
                 stored cadence reading the key, as ``resolved_recurrence``.
         """
@@ -140,13 +140,13 @@ class RecurrenceMemosMixin:
         owner = getattr(rule, "transaction_template", None)
         if owner is None:
             owner = getattr(rule, "transfer_template", None)
-        return self.resolved_for(recurrence_spec(rule), owner, comes_on)
+        return self.resolved_for(authored_line(rule), owner, comes_on)
 
     def resolved_for(
-        self, spec: RecurrenceSpec, definition: object | None,
+        self, line: AuthoredLine, definition: object | None,
         comes_on: RowsComeOn | None = None,
     ) -> "ResolvedRecurrence | None":
-        """Return what *spec* MEANS for *definition*, with what the definition decides attached.
+        """Return what *line* MEANS for *definition*, with what the definition decides attached.
 
         **The ONE composition of a definition's resolved value with where its
         books open** (plan step ``pay_calendar:C18-a``, rulings **R-PC85**,
@@ -164,8 +164,8 @@ class RecurrenceMemosMixin:
         the argument is :mod:`._definition_card_days`'), so every reader asks
         the books about the day the card's row is due.
 
-        Memoised by ``(spec, books, due_dates, card_days)``: two definitions
-        stating one spec over accounts that open on one day, both envelopes or
+        Memoised by ``(line, books, due_dates, card_days)``: two definitions
+        stating one line over accounts that open on one day, both envelopes or
         neither, paying one card or none, share one value (so repeated reads
         are the SAME object, which the walk memo keys by); over different
         openings, an envelope beside a bill (ruling **R-PC89**), two cards
@@ -184,7 +184,8 @@ class RecurrenceMemosMixin:
         state is one no write door leaves (task#2788).
 
         Args:
-            spec: The authored recurrence.
+            line: The authored line: a stored rule's whole one, the one a save would leave
+                (:func:`~app.services.recurrence.authored_line`), or one repeat alone.
             definition: What moves the money -- a transaction or transfer
                 template, an unsaved definition, or ``None`` (a payroll
                 line's rule, which creates no row of its own).
@@ -195,26 +196,26 @@ class RecurrenceMemosMixin:
                 occurrence by the day a row nobody wrote would have had.
 
         Returns:
-            The resolved value with ``books_opened_on``, ``envelopes``,
+            The resolved value with ``books_opened``, ``envelopes``,
             ``due_dates`` and ``card_days`` set, or ``None`` when the owner has
             no pay periods.
 
         Raises:
             RecurrenceResolutionError: See
-                :func:`~app.services.recurrence.resolved_spec`; or a repeat
+                :func:`~app.services.recurrence.resolved_line`; or a repeat
                 on each statement's due date whose destination is not a
                 configured card (:func:`~._definition_due_dates
                 .definition_due_dates`).
         """
         books = definition_books(definition, self._books_opened_on)
-        due_dates = definition_due_dates(spec, definition, self._card_due_dates)
+        due_dates = definition_due_dates(line, definition, self._card_due_dates)
         card_days = definition_card_days(
-            definition, books.opened_on, self._card_rows, comes_on,
+            definition, books.opened, self._card_rows, comes_on,
         )
-        key = (spec, books, due_dates, card_days)
+        key = (line, books, due_dates, card_days)
         if key not in self._recurrences:
             self._recurrences[key] = resolved_with_books(
-                spec, self.calendar(), books, due_dates, card_days,
+                line, self.calendar(), books, due_dates, card_days,
             )
         return self._recurrences[key]
 
@@ -239,7 +240,8 @@ class RecurrenceMemosMixin:
             (
                 account_id
                 for definition in definitions
-                for account_id in definition_money_accounts(definition)
+                for accounts in accounts_of(definition).answers
+                for account_id in accounts.ids
             ),
             self._books_opened_on,
         )
@@ -287,7 +289,7 @@ class RecurrenceMemosMixin:
                 .resolved_definition` returns.  Must have been resolved
                 against THIS pass's calendar, which every producer of one
                 guarantees by reading :meth:`resolved_recurrence_of` or
-                :meth:`resolved_for`, never the bare ``resolved_spec``.
+                :meth:`resolved_for`, never the bare ``resolved_line``.
 
         Returns:
             The :class:`~app.services.recurrence.BooksWalk` through the

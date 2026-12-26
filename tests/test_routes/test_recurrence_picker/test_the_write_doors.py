@@ -143,7 +143,7 @@ class TestTheWriteDoorsRefuseAnUnstorableCadence:
             db.session.expire_all()
             reloaded = db.session.get(TransactionTemplate, template_id)
             assert reloaded.recurrence_rule.id == rule_id
-            assert reloaded.recurrence_rule.unit_id == month_id
+            assert reloaded.recurrence_rule.newest.unit_id == month_id
 
 
 class TestAClearedIntervalBoxCannotReCadenceARule:
@@ -189,7 +189,7 @@ class TestAClearedIntervalBoxCannotReCadenceARule:
         with app.app_context():
             template = _template_with_cadence(seed_user, QUARTERLY)
             template_id, rule_id = template.id, template.recurrence_rule.id
-            assert template.recurrence_rule.interval_n == 3
+            assert template.recurrence_rule.newest.interval_n == 3
 
             resp = auth_client.post(f"/templates/{template_id}", data={
                 "name": "Rent",
@@ -208,7 +208,7 @@ class TestAClearedIntervalBoxCannotReCadenceARule:
             db.session.expire_all()
             reloaded = db.session.get(TransactionTemplate, template_id)
             assert reloaded.recurrence_rule.id == rule_id
-            assert reloaded.recurrence_rule.interval_n == 3
+            assert reloaded.recurrence_rule.newest.interval_n == 3
 
     def test_a_create_that_clears_it_authors_no_rule(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -268,7 +268,7 @@ class TestAClearedIntervalBoxCannotReCadenceARule:
             assert resp.status_code == 200
             db.session.expire_all()
             reloaded = db.session.get(TransactionTemplate, template_id)
-            assert reloaded.recurrence_rule.interval_n == 6
+            assert reloaded.recurrence_rule.newest.interval_n == 6
 
     def test_an_amount_only_edit_states_no_cadence_and_is_unaffected(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -295,4 +295,4 @@ class TestAClearedIntervalBoxCannotReCadenceARule:
             reloaded = db.session.get(TransactionTemplate, template_id)
             assert newest_price(reloaded) == Decimal("1300.00")
             assert reloaded.recurrence_rule.id == rule_id
-            assert reloaded.recurrence_rule.interval_n == 3
+            assert reloaded.recurrence_rule.newest.interval_n == 3

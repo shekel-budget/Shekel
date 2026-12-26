@@ -69,7 +69,8 @@ class Side:
             shows, and for every other side.
         recorded_at: The moment its record was made, aware-UTC.  It dates no money: what a
             balance typed on checking is compared with is all that asks it
-            (``balance_at._checked``).
+            (``balance_at._checked``), of stored records.  ``None``, as :attr:`id` is, for one
+            the save in progress has made and not stored: the database gives it both.
     """
 
     id: int
@@ -78,7 +79,7 @@ class Side:
     balance_id: int | None
     after_balance_id: int | None
     sent_on: date | None
-    recorded_at: datetime
+    recorded_at: datetime | None
 
     @property
     def in_balances_from(self) -> date | None:

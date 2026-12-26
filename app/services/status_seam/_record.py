@@ -356,7 +356,7 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
             transfer's stored source, names no member of its enum
             (:func:`_source_named`).
         ValueError: When a row holds more than one covering movement
-            (:func:`covering_movement_of`).
+            (:func:`_payment_row`).
     """
     if isinstance(parent, Transfer):
         stored = parent.settled_figure_pair
@@ -365,7 +365,7 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
         return Settlement(
             amount=stored.figure, source=_source_named(stored.source_id),
         )
-    return _recorded(covering_movement_of(parent), parent.status_id)
+    return _recorded(_payment_row(parent), parent.status_id)
 
 
 def _recorded(
@@ -386,15 +386,12 @@ def _recorded(
     return None
 
 
-def covering_movement_of(row: Transaction) -> Optional[TransactionEntry]:
-    """Return the ONE covering movement *row* holds, or ``None``.
+def _payment_row(row: Transaction) -> Optional[TransactionEntry]:
+    """Return *row*'s payment as it is stored, or ``None``.
 
-    What the record's own readers and its writers share --
-    :func:`recorded_settlement` for the figure and its source,
-    :func:`tender_account_id_of` for the account a settle books on, and the
-    seam's own ``_covering._cover`` for the row a correction writes onto -- so
-    the count invariant is stated once rather than at each of them.  A screen
-    asking what was paid asks :func:`~app.services.money_moved.payment_of`.
+    For :func:`recorded_settlement` alone, which says WHO WROTE the figure, a fact
+    the reader's value does not carry.  Everything else about a payment is asked of
+    :func:`~app.services.money_moved.payment_of`.
 
     Args:
         row: The transaction to read, with ``entries`` loaded or loadable.
@@ -447,10 +444,11 @@ def tender_account_id_of(row: Transaction) -> int:
         A ``budget.accounts.id``: the covering movement's, else the row's own.
 
     Raises:
-        ValueError: From :func:`covering_movement_of`, on a row holding two.
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two.
     """
-    movement = covering_movement_of(row)
-    return row.account_id if movement is None else movement.account_id
+    payment = payment_of(row)
+    return row.account_id if payment is None else payment.side.account_id
 
 
 def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
@@ -471,7 +469,8 @@ def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
         *named* when it is not ``None``, else :func:`tender_account_id_of`.
 
     Raises:
-        ValueError: From :func:`covering_movement_of`, on a row holding two.
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two.
     """
     return tender_account_id_of(row) if named is None else named
 

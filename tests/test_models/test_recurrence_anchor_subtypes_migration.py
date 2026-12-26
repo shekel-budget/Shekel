@@ -70,49 +70,16 @@ _MIGRATION_SOURCE = (_MIGRATIONS_DIR / _MIGRATION_FILENAME).read_text()
 #: The one column the migration adds, nullable and unwritten until step R8.
 _NEW_COLUMNS: tuple[str, ...] = ("max_occurrences",)
 
-#: The SELECT list every rule INSERT below shares: a storable Monthly rule.
-#:
-#: **Plan step R7c-b made ``unit_id``, ``placement_id``, ``shift_id`` and
-#: ``starts_on`` NOT NULL**, so the four-column INSERT these cases used to make
-#: is no longer storable.  Stating them once matters here beyond tidiness: the
-#: cases below assert that a SPECIFIC constraint refuses a row, and a null in
-#: any of the four raises the same ``IntegrityError`` from a different cause --
-#: so six copies drifting apart would let a case pass without ever reaching the
-#: constraint it names.
-#:
-#: The values name an ordinary monthly cadence starting 2026-01-15.  The
-#: migration under test writes no data and reads none of them.
-#:
-#: **They were a SELECT list until plan step R9**, over a one-row
-#: ``FROM ref.recurrence_patterns WHERE name = 'Monthly'`` used for nothing but
-#: producing exactly one row.  R9 dropped that table; a ``VALUES`` clause is
-#: what the statement always meant, and the scalar subqueries below are legal
-#: there unchanged.
-#: **``user_id`` became ``transaction_template_id`` at plan step R-F6**, which
-#: moved the owning FK onto this table: a rule belongs to exactly one
-#: definition (``ck_recurrence_rules_one_owner``), so the ``:u`` parameter
-#: below binds a TEMPLATE id rather than a user id.  The callers pass one from
-#: ``bare_expense_template``.
-_STORABLE_RULE_COLUMNS = (
-    "transaction_template_id, interval_n, unit_id, unit_has_day_of_month, "
-    "placement_id, shift_id, starts_on"
-)
-_STORABLE_RULE_VALUES = (
-    ":u, 1, "
-    "(SELECT id FROM ref.recurrence_units WHERE name = 'month'), "
-    "(SELECT has_day_of_month FROM ref.recurrence_units WHERE name = 'month'), "
-    "(SELECT id FROM ref.period_placements WHERE name = 'containing_date'), "
-    "(SELECT id FROM ref.business_day_shifts WHERE name = 'none'), "
-    "DATE '2026-01-15'"
-)
-
-
 def _insert_rule_sql(extra_columns="", extra_values=""):
     """Return an INSERT that lands one storable rule, plus *extra_columns*.
 
+    A rule is its owner and its end: how often it repeats and when is each set of its
+    terms' (``budget.recurrence_stretches``, step#5218), which no case here needs.  An end
+    is stored with the first place it may stop, so each case states that too.  It
+    belongs to exactly one definition (``ck_recurrence_rules_one_owner``).
+
     Args:
-        extra_columns: Columns to append to :data:`_STORABLE_RULE_COLUMNS`,
-            leading comma included.
+        extra_columns: Columns to append to the owner's, leading comma included.
         extra_values: The matching VALUES entries, leading comma included.
 
     Returns:
@@ -120,8 +87,8 @@ def _insert_rule_sql(extra_columns="", extra_values=""):
     """
     return (
         f"INSERT INTO budget.recurrence_rules "
-        f"  ({_STORABLE_RULE_COLUMNS}{extra_columns}) "
-        f"VALUES ({_STORABLE_RULE_VALUES}{extra_values})"
+        f"  (transaction_template_id{extra_columns}) "
+        f"VALUES (:u{extra_values})"
     )
 
 
@@ -178,8 +145,8 @@ class TestRuleCheckConstraintsReject:
         with app.app_context():
             with pytest.raises(IntegrityError, match="single_end_bound"):
                 db.session.execute(text(_insert_rule_sql(
-                    extra_columns=", end_date, max_occurrences",
-                    extra_values=", DATE '2026-12-31', 12",
+                    extra_columns=", end_date, max_occurrences, end_from_place",
+                    extra_values=", DATE '2026-12-31', 12, 1",
                 )), {"u": bare_expense_template(db.session, seed_user).id})
             db.session.rollback()
 
@@ -188,7 +155,8 @@ class TestRuleCheckConstraintsReject:
         with app.app_context():
             with pytest.raises(IntegrityError, match="positive_max_occurrences"):
                 db.session.execute(text(_insert_rule_sql(
-                    extra_columns=", max_occurrences", extra_values=", 0",
+                    extra_columns=", max_occurrences, end_from_place",
+                    extra_values=", 0, 1",
                 )), {"u": bare_expense_template(db.session, seed_user).id})
             db.session.rollback()
 

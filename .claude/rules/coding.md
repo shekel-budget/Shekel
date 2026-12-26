@@ -68,6 +68,9 @@ checkers, CI); fix what a gate flags at the root, never with a bare disable.
   "not yours" (no existence oracle).
 - **Filter soft-deleted rows:** `.filter(Model.is_deleted.is_(False))` unless
   deleted rows are explicitly needed.
+- **Money that moved has one reader and one writer.** Ask `app/services/money_moved` what was
+  recorded, and call an act of `app/services/money_writer` to record, change, remove or match it
+  (gate: `shekel-money-moved-write`). Hold what they answer, or an id, never the stored row.
 - **ORM only**, no raw SQL strings. Prevent N+1 with `joinedload` /
   `selectinload`, on the grid route and the balance reads (`app/services/balance_at/`)
   especially.

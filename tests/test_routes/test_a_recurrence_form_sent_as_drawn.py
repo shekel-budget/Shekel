@@ -34,12 +34,17 @@ _BOOKKEEPING = {"id", "created_at", "updated_at"}
 
 
 def _stored_rule(name):
-    """Return every meaning-bearing column of the rule of the bill called *name*."""
+    """Return every meaning-bearing column of the rule of the bill called *name*, and of its terms.
+
+    Its one set of terms: a form saved as it was drawn starts no other.
+    """
     db.session.expire_all()
     rule = db.session.query(TransactionTemplate).filter_by(name=name).one().recurrence_rule
+    [terms] = rule.stretches
     return {
-        column.name: getattr(rule, column.name)
-        for column in rule.__table__.columns if column.name not in _BOOKKEEPING
+        column.name: getattr(row, column.name)
+        for row in (rule, terms) for column in row.__table__.columns
+        if column.name not in _BOOKKEEPING
     }
 
 

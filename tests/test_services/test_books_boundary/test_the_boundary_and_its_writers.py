@@ -1,4 +1,4 @@
-"""The books boundary itself, the one ORM writer, and the bulk writer asking for itself."""
+"""The books boundary itself, the two writers of a day that ask it, and Reconcile asking first."""
 
 from datetime import date
 from decimal import Decimal
@@ -8,9 +8,8 @@ import pytest
 from app.enums import StatusEnum, TxnTypeEnum
 
 from app.exceptions import ValidationError
-from app.models.transaction_entry import TransactionEntry
 from app import ref_cache
-from app.services import status_seam
+from app.services import money_writer, status_seam
 from app.services.cash_ledger import (
     AnchorPoint,
     cash_anchor_facts,
@@ -19,14 +18,13 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import Statement, record_settled_days
 from app.services.settle_day_writer import record_settle_day
-from tests._events import bought, event
+from tests._events import bought, event, purchases_of
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
     an_entered_day,
     create_account_of_type,
     create_settled_cash_transaction,
-    figure_source_columns,
     one_off_row_of,
 )
 
@@ -116,12 +114,11 @@ class TestTheBoundaryItself:
                 reject_movement_before_books_open(account.id, date(2030, 1, 1))
 
 
-class TestTheOneOrmWriter:
-    """``record_settle_day`` asks it, so every ORM door inherits the refusal.
+class TestTheWritersOfADay:
+    """Each writer asks it before it writes, so every door inherits the refusal.
 
-    ``status_seam.apply_status_change``, both ``entry_service`` doors and the
-    statement matcher all reach ``settled_on`` through this one function, which
-    is why the rule is asked there rather than at each of them.
+    ``record_settle_day`` writes a plan row's own day and ``money_writer`` the day on
+    money that moved, which is why the rule is asked there and not at each door.
     """
 
     def test_a_transaction_cannot_be_settled_on_the_opening_day(
@@ -143,32 +140,21 @@ class TestTheOneOrmWriter:
     def test_a_purchase_cannot_be_settled_on_the_opening_day(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The SECOND table carries the same rule, from the same call.
+        """Money that moved carries the same rule, asked by its own writer.
 
-        ``transaction_entries`` is the other :class:`SettleDatedMixin` table and
-        the fold reads a posted purchase as a movement exactly as it reads a
-        settled transaction (ruling **R-FM**).  A rule stated for one table and
-        enforced on one table is a rule the second table does not have.
+        The fold reads a posted purchase as a movement exactly as it reads a
+        settled transaction (ruling **R-FM**).
         """
         with app.app_context():
-            account = seed_user["account"]
-            parent = create_settled_cash_transaction(
-                seed_user, seed_periods[0], Decimal("25.00"),
-                settled_on=_books_open_on(account) + _ONE_DAY, name="parent",
+            opened_on = _books_open_on(seed_user["account"])
+            envelope = add_txn(
+                db.session, seed_user, seed_periods[0], "envelope", "40.00",
+                is_envelope=True,
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=parent.id,
-                account_id=account.id,
-                owner_id=parent.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("10.00"),
-                description="probe",
-                purchased_on=_books_open_on(account) - _ONE_DAY,
-            )
+            purchase = bought(envelope, Decimal("10.00"), opened_on - _ONE_DAY)
             with pytest.raises(ValidationError, match=r"books open on"):
-                record_settle_day(entry, an_entered_day(_books_open_on(account)))
-            assert entry.settled_on is None
+                money_writer.state_bank_day({purchase.ref: an_entered_day(opened_on)})
+            assert purchases_of(envelope) == (purchase,)
 
     def test_CLEARING_a_settle_day_is_never_bounded(
         self, app, db, seed_user, seed_periods,
@@ -224,14 +210,11 @@ class TestTheOneOrmWriter:
                 )
 
 
-class TestTheBulkWriterAsksForItself:
-    """``reconcile_service.record_settled_days`` has no instance to be guarded.
+class TestReconcileAsksFirst:
+    """``reconcile_service.record_settled_days`` asks of the statement's own day.
 
-    It stamps a statement's day onto every ticked purchase with one
-    ``query.update()``, by design (its own comment: "there is no ORM instance
-    to hand that function"), so the refusal
-    :func:`app.services.settle_day_writer.record_settle_day` inherits cannot reach it.
-    It asks the same predicate itself, and this is the control that says so.
+    Before it reads what was ticked, so the refusal names that day whatever is on the
+    list.  The writer it then calls asks again of each purchase's day.
 
     **Reachable rather than theoretical.**  An assertion's ``observed_on`` is
     bounded below only by ``pay_period_service.earliest_recordable_day``, which
@@ -248,7 +231,7 @@ class TestTheBulkWriterAsksForItself:
         Refused per ACT rather than per entry, because the day being stamped is
         the STATEMENT's: either every tick lands inside the opening equity or
         none does.  Asserted on the purchase as stored after the refusal, so a
-        version that raised AFTER its ``UPDATE`` would fail here.
+        version that raised after it wrote would fail here.
         """
         with app.app_context():
             account = seed_user["account"]

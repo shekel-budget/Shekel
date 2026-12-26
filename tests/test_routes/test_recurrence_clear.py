@@ -129,7 +129,7 @@ def _recurring_txn_template(seed_user, recurs=True):
     expense = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
         leftover_answer_id=leftover_answer_for(),
@@ -186,8 +186,8 @@ def _recurring_transfer_template(seed_user, savings, recurs=True):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings.id,
         category_id=seed_user["categories"]["Rent"].id,
         name="Sweep to savings",
     )
@@ -711,8 +711,8 @@ class TestClearingATransferTemplatesRecurrence:
         loan = create_loan_account(seed_user, db.session)
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=loan.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=loan.id,
             category_id=seed_user["categories"]["Rent"].id,
             name="Mortgage payment",
         )

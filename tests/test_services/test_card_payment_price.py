@@ -105,10 +105,10 @@ def _works_out(seed_user, card, mode, *, on_due_dates=False, paid_from=None):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=(
+        newest_from_account_id=(
             seed_user["account"] if paid_from is None else paid_from
         ).id,
-        to_account_id=card.id,
+        newest_to_account_id=card.id,
         name="Pay the Visa",
     )
     db.session.add(template)
@@ -669,8 +669,8 @@ class TestTheDefinitionStatesNoPrice:
         """The control: with no settings, the same definition keeps rule 3."""
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=_card(seed_user).id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=_card(seed_user).id,
             name="Fixed to the Visa",
         )
 

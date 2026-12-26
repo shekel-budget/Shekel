@@ -26,7 +26,7 @@ down was a fourth until step#1034's task#5693, and Undo CC's payback teardown
 a fifth until its task#5694) -- each
 reaching the rule through the ONE act
 that takes a movement off the books since plan step ``credit_card:CC-5-4a-3``
-(``movement_removal``).  Most assert that the LINE is unclaimed, which since
+(``money_writer.remove``).  Most assert that the LINE is unclaimed, which since
 plan step ``credit_card:CC-5-4a-4`` is true ONLY if the act ran: the reader
 counts every membership (the leftover-match predicate
 ``_candidates.act_still_names_a_row`` is deleted, ruling **R-CC54**), so a
@@ -670,7 +670,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
                 figure=typed(Decimal("7.00")), description="Hand purchase",
                 purchased_on=day,
             ),
-        ).id)
+        ).side.id)
         db.session.flush()
         assert envelope.version_id == version_before
         second_line = a_bank_line(

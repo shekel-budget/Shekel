@@ -533,7 +533,7 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
             owner = seed_second_user["user"]
             template = TransactionTemplate(
                 user_id=owner.id,
-                account_id=seed_second_user["account"].id,
+                newest_account_id=seed_second_user["account"].id,
                 category_id=seed_second_user["categories"]["Groceries"].id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
                 leftover_answer_id=leftover_answer_for(),

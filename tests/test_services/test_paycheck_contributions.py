@@ -91,8 +91,8 @@ def _monthly_transfer(seed_user, account, amount):
     """Author *amount* a month from checking into *account*, on the 20th."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=account.id,
         name="To the 401k",
     )
     db.session.add(template)

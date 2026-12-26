@@ -80,6 +80,7 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("budget", "anchor_releases"),
     ("budget", "asset_appreciation_params"),
     ("budget", "bank_statement_lines"),
+    ("budget", "bill_ended_accounts"),
     ("budget", "card_cash_back_readings"),
     ("budget", "card_items"),
     ("budget", "card_payment_settings"),
@@ -104,6 +105,7 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("budget", "paycheck_leftover_choices"),
     ("budget", "rate_history"),
     ("budget", "recurrence_rules"),
+    ("budget", "recurrence_stretches"),
     ("budget", "savings_goals"),
     ("budget", "scenarios"),
     ("budget", "statement_imports"),
@@ -116,6 +118,7 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("budget", "transaction_entries"),
     ("budget", "transaction_templates"),
     ("budget", "transactions"),
+    ("budget", "transfer_ended_accounts"),
     ("budget", "transfer_templates"),
     ("budget", "transfers"),
     # ── ref schema (multi-tenant tables only) ────────────────────────

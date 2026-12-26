@@ -188,7 +188,7 @@ class TestArchiveHelpers:
             )
             template = make_expense_template(db.session, seed_user)
             row = generate_row_of(template, seed_periods_today[0])
-            template.account_id = other.id
+            template.newest_account_id = other.id
             db.session.commit()
             assert row.account_id == seed_user["account"].id
 
@@ -206,7 +206,7 @@ class TestArchiveHelpers:
 
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=expense_type.id,
                 leftover_answer_id=leftover_answer_for(),
@@ -250,7 +250,7 @@ class TestArchiveHelpers:
             user_b_cat = seed_second_user["categories"]["Rent"]
             template_b = TransactionTemplate(
                 user_id=seed_second_user["user"].id,
-                account_id=seed_second_user["account"].id,
+                newest_account_id=seed_second_user["account"].id,
                 category_id=user_b_cat.id,
                 transaction_type_id=expense_type.id,
                 leftover_answer_id=leftover_answer_for(),

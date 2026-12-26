@@ -48,7 +48,7 @@ F_068_LOCKED_COLUMNS = [
     ("budget", "accounts", "sort_order", "0"),
     ("budget", "categories", "is_active", "true"),
     ("budget", "categories", "sort_order", "0"),
-    ("budget", "recurrence_rules", "interval_n", "1"),
+    ("budget", "recurrence_stretches", "interval_n", "1"),
     ("budget", "savings_goals", "is_active", "true"),
     ("budget", "scenarios", "is_baseline", "false"),
     ("budget", "transaction_templates", "is_active", "true"),
@@ -276,14 +276,18 @@ def test_server_default_fills_omitted_recurrence_integers(db, seed_user):
     # case whose whole point is that a storage-tier-only INSERT lands the
     # documented default.
     owner_id = bare_expense_template(db.session, seed_user).id
+    rule_id = db.session.execute(db.text(
+        "INSERT INTO budget.recurrence_rules (transaction_template_id) "
+        "VALUES (:owner_id) RETURNING id"
+    ), {"owner_id": owner_id}).scalar_one()
     db.session.execute(db.text(
-        "INSERT INTO budget.recurrence_rules "
-        "(transaction_template_id, unit_id, unit_has_day_of_month, "
+        "INSERT INTO budget.recurrence_stretches "
+        "(rule_id, from_place, series_number, unit_id, unit_has_day_of_month, "
         "placement_id, shift_id, starts_on) "
-        "VALUES (:owner_id, :unit_id, :unit_has_day_of_month, :placement_id, "
+        "VALUES (:rule_id, 1, 1, :unit_id, :unit_has_day_of_month, :placement_id, "
         ":shift_id, DATE '2026-01-02')"
     ), {
-        "owner_id": owner_id,
+        "rule_id": rule_id,
         "unit_id": ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD),
         "unit_has_day_of_month": ref_cache.recurrence_unit_has_day_of_month(
             RecurrenceUnitEnum.PERIOD,
@@ -297,9 +301,8 @@ def test_server_default_fills_omitted_recurrence_integers(db, seed_user):
     })
     db.session.commit()
     row = db.session.execute(db.text(
-        "SELECT interval_n FROM budget.recurrence_rules "
-        "WHERE transaction_template_id = :owner_id"
-    ), {"owner_id": owner_id}).one()
+        "SELECT interval_n FROM budget.recurrence_stretches WHERE rule_id = :rule_id"
+    ), {"rule_id": rule_id}).one()
     assert row.interval_n == 1
 
 

@@ -55,8 +55,8 @@ class TestTransferPrompt:
         # Create an active recurring transfer template targeting this account.
         tpl = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=acct.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=acct.id,
             name="Existing Mortgage Payment",
             is_active=True,
         )
@@ -97,8 +97,8 @@ class TestTransferPrompt:
 
         tpl = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=acct.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=acct.id,
             name="Old Mortgage Payment",
             is_active=False,  # Deactivated
         )
@@ -140,12 +140,12 @@ class TestTransferPrompt:
         # Verify records were created.
         tpl = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .first()
         )
         assert tpl is not None
         assert tpl.is_active is True
-        assert tpl.from_account_id == checking.id
+        assert tpl.newest_from_account_id == checking.id
         assert tpl.recurrence_rule is not None
         # A payment that follows its loan states no price (plan step X-bp,
         # where this asserted its ``default_amount`` copy); the figure the app
@@ -339,7 +339,7 @@ class TestTransferPrompt:
 
         tpl = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .first()
         )
         assert tpl is not None
@@ -375,7 +375,7 @@ class TestTransferPrompt:
 
         tpl = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .first()
         )
         assert tpl is not None

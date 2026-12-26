@@ -91,8 +91,8 @@ def _redeemed_in_words(card_name: str, redeemed: RedeemedByHand) -> str:
     Returns:
         The sentence to flash.
     """
-    paid_out = money_text(-redeemed.entry.amount)
-    day = redeemed.entry.purchased_on.strftime(DAY_IN_WORDS)
+    paid_out = money_text(redeemed.entry.amount)
+    day = redeemed.entry.happened.day.strftime(DAY_IN_WORDS)
     if redeemed.already_recorded:
         return (
             f"The {paid_out} cash back redemption on {card_name} for {day} was "

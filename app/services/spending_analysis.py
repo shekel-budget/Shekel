@@ -194,7 +194,7 @@ def _pays_a_card(item: PlanItem) -> bool:
         whose transfer pays a card
         (:func:`~app.services.account_projection.pays_a_card`).
     """
-    return isinstance(item, TransferLeg) and pays_a_card(item.transfer)
+    return isinstance(item, TransferLeg) and pays_a_card(item.transfer.to_account)
 
 
 def calendar_window_bounds(

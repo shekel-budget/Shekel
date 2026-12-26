@@ -57,8 +57,8 @@ over THREE row kinds whose settle verbs are genuinely different:
   shadow row.
 
 **Two of those three turned out to share a SHAPE, and finding N-225 is that
-measured.**  A purchase's settle is genuinely different -- one column, no
-status, a bulk ``UPDATE`` -- but the transaction and transfer arms are both
+measured.**  A purchase's settle is genuinely different -- a day and a balance,
+no status -- but the transaction and transfer arms are both
 "load under a scope, narrow in Python by attribution date, loop dispatching
 to a per-item service verb" (both queried ``Transaction`` until the transfer
 arm moved onto legs).  The half that would have been

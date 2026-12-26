@@ -53,7 +53,7 @@ class TestParseConflictDecisions:
 _PASS = object()
 
 #: The bound of the pass that follows, handed through the same way.
-_FROM = object()
+_AHEAD = object()
 
 
 class TestApplyConflictDecisions:
@@ -105,7 +105,7 @@ class TestApplyConflictDecisions:
 
         apply_conflict_decisions(
             kind=kind, allowed={10, 20}, decisions=decisions, ctx=_PASS,
-            effective_from=_FROM,
+            ahead=_AHEAD,
         )
 
         update = next(c for c in calls if c["action"] == "update")
@@ -130,7 +130,7 @@ class TestApplyConflictDecisions:
         which an assertion on a value could not tell from ``None``.  A resolver
         that grew the parameter back would fail here rather than silently
         re-storing a figure on every "use".  The one argument it does carry is
-        the bound of the pass that follows (task#4809), which says whether
+        the pass that follows (task#4809), which says whether
         a row its owner put somewhere stays held there.
         """
         calls = []
@@ -138,11 +138,11 @@ class TestApplyConflictDecisions:
 
         apply_conflict_decisions(
             kind=kind, allowed={10, 20}, decisions={10: "use", 20: "use"},
-            ctx=_PASS, effective_from=_FROM,
+            ctx=_PASS, ahead=_AHEAD,
         )
 
         update = next(c for c in calls if c["action"] == "update")
         assert update["ids"] == [10, 20]
-        assert update["kwargs"] == {"effective_from": _FROM}
+        assert update["kwargs"] == {"ahead": _AHEAD}
         # "Keep" never carries a figure for either kind.
         assert next(c for c in calls if c["action"] == "keep")["kwargs"] == {}

@@ -48,6 +48,7 @@ from sqlalchemy.sql.expression import ColumnElement
 
 from app.extensions import db
 from app.models.card_payment_settings import CardPaymentSettings
+from app.models.ended_accounts import BillEndedAccount, TransferEndedAccounts
 from app.models.merchant_rule import MerchantRule
 from app.models.pay_period import PayPeriod
 from app.models.ref import Status
@@ -400,7 +401,8 @@ def account_has_history(account_id: int) -> bool:
     ``X-bi-6-4d`` deleted every shadow (ruling **R-BAL166**); without this
     arm the door would permanently delete, where it archives, an account a
     live transfer names that guard 2 does not see.  Guard 2 asks
-    only whether a transfer definition names the account NOW (one-time and
+    only whether a transfer definition names the account now, or for an
+    occurrence still to come (one-time and
     archived ones included), so on an account none names it lets through
     every transfer from or to the account: one that names no definition,
     such as an ad-hoc transfer (until plan step ``balance:X-ci-3`` makes
@@ -429,7 +431,8 @@ def account_has_history(account_id: int) -> bool:
         account_id: The Account.id to check.
 
     Returns:
-        True if the account has any non-deleted transaction history, on it or
+        True if an item moved to another account was once on it (its own payment
+        apart), or the account has any non-deleted transaction history, on it or
         under one of its definitions, any live transfer from or to it but its
         own payment's, or a settled transfer under its own payment.
     """
@@ -454,14 +457,26 @@ def account_has_history(account_id: int) -> bool:
         live_transfers.append(
             Transfer.transfer_template_id.is_distinct_from(own_payment_id),
         )
+    ended_transfers = [db.or_(
+        TransferEndedAccounts.from_account_id == account_id,
+        TransferEndedAccounts.to_account_id == account_id,
+    )]
+    if own_payment_id is not None:
+        ended_transfers.append(
+            TransferEndedAccounts.transfer_template_id != own_payment_id,
+        )
     return db.session.query(
         db.or_(
+            db.session.query(BillEndedAccount).filter(
+                BillEndedAccount.account_id == account_id,
+            ).exists(),
+            db.session.query(TransferEndedAccounts).filter(*ended_transfers).exists(),
             db.session.query(Transaction)
             .join(Transaction.template)
             .filter(
                 db.or_(
                     Transaction.account_id == account_id,
-                    TransactionTemplate.account_id == account_id,
+                    TransactionTemplate.newest_account_id == account_id,
                 ),
                 Transaction.is_deleted.is_(False),
             ).exists(),
@@ -518,7 +533,7 @@ def account_holds_other_rows_movements(account_id: int) -> bool:
         .filter(
             rows_moving_money_on(account_id),
             Transaction.account_id != account_id,
-            TransactionTemplate.account_id != account_id,
+            TransactionTemplate.newest_account_id != account_id,
         ).exists()
     ).scalar()
 

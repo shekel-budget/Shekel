@@ -23,8 +23,7 @@ bound's own column, so one column held two facts and every reader was trusting
 that some earlier write was recent enough (plan ledger row **D35**).  That is
 ``CLAUDE.md`` rule 14's stored-and-derived case, and the remedy is to delete a
 home rather than keep two in step -- which plan step R7d-g did: the writers
-are gone, the cache is NULLed (ruling **R-R80**) and
-``ck_recurrence_rules_valid_window`` holds on every row.
+are gone and the cache is NULLed (ruling **R-R80**).
 
 Deleting it left five surfaces that each need the conjunction: generation,
 this surface's next date, its cadence sentence, the ``/obligations`` and
@@ -105,20 +104,27 @@ from datetime import date
 from app.extensions import db
 from app.services._line_dates import day_put_by_hand
 from app.services._template_rows import row_selector_for
-from app.services.loan_recurrence_sync import loan_payment_window
+from app.services.definition_accounts import (
+    EndedSet,
+    MoneyAccounts,
+    as_the_item_holds_them,
+    ended_sets,
+)
+from app.services.loan_recurrence_sync import loan_payment_window, windows_of_loans_left
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
+    AuthoredLine,
     Closing,
     EndBound,
     RecurrenceGenerationError,
     RecurrenceOwner,
     RecurrenceResolutionError,
-    RecurrenceSpec,
     RecurrenceSubmission,
     ResolvedRecurrence,
     RowsComeOn,
     RuleReading,
 )
+from app.utils.by_day import ByDay
 from app.utils.leftover import NO_SETTING, LeftoverSetting
 
 logger = logging.getLogger(__name__)
@@ -136,7 +142,7 @@ class UnsavedDefinition:
     that reason.  What the destination-half of the composition actually reads
     off a definition is ONE column
     (:func:`~app.services.recurring_transfer_query.destination_account` reads
-    ``to_account_id`` and nothing else), so this is that column and nothing
+    the destination and nothing else), so this is that column and nothing
     else, and :func:`resolved_submission` pairs it with the
     :class:`~app.services.recurrence.RecurrenceSpec` the form states.
 
@@ -148,14 +154,13 @@ class UnsavedDefinition:
     **It carries the SOURCE accounts too, since plan step
     ``pay_calendar:C18-a``** (ruling **R-PC85**): the other end of the
     composition is where the definition's books open, and that is every
-    account it moves money in -- a transaction form's ``account_id``, a
-    transfer form's ``from_account_id`` beside its ``to_account_id`` --
-    named exactly as a template names them, so the read pass reads a stored
-    template and this by one rule (``balance_at._definition_books``).  Without
+    account it moves money in, named exactly as a template names them, so the
+    read pass reads a stored template and this by one rule
+    (:func:`~app.services.definition_accounts.accounts_of`).  Without
     them the preview would list a date saving would not generate.
 
     Attributes:
-        to_account_id: The destination account the form names, or ``None``
+        newest_to_account_id: The destination account the form names, or ``None``
             for a transaction template (which pays into no account) and for a
             transfer form that has not stated one.  **Must be the pass
             owner's**: the route resolves the submitted id through the
@@ -163,10 +168,10 @@ class UnsavedDefinition:
             missing and for foreign alike), and the pass refuses a foreign
             account a second time when it memoises the loan
             (``ForeignAccountError`` from ``_memoize_once``, plan step X-i4).
-        account_id: The account a transaction form names, or ``None`` (a
+        newest_account_id: The account a transaction form names, or ``None`` (a
             transfer form, or a transaction form with none chosen yet).  The
             owner's, by the same gate.
-        from_account_id: The account a transfer form draws from, or ``None``.
+        newest_from_account_id: The account a transfer form draws from, or ``None``.
             The owner's, by the same gate.
         leftover_setting: What a transaction form leaves the answer for money left
             over as: one on every paycheck for a definition not made yet, and an
@@ -178,12 +183,32 @@ class UnsavedDefinition:
             which dates saving would generate.  Named as the template names it,
             for the reason the accounts are.  No answer on the transfer form,
             which asks for none, and on an expense nothing is picked for yet.
+        ended_accounts: The accounts the form would leave the definition on up to a day,
+            each with that day (step#5218,
+            :func:`~app.services.definition_accounts.moved`); none for one not made yet.
     """
 
-    to_account_id: int | None
-    account_id: int | None = None
-    from_account_id: int | None = None
+    newest_to_account_id: int | None
+    newest_account_id: int | None = None
+    newest_from_account_id: int | None = None
     leftover_setting: LeftoverSetting = NO_SETTING
+    ended_accounts: tuple[EndedSet, ...] = ()
+
+    @classmethod
+    def on(
+        cls, accounts: ByDay[MoneyAccounts],
+        leftover_setting: LeftoverSetting = NO_SETTING,
+    ) -> "UnsavedDefinition":
+        """Return a definition that moves its money in *accounts*.
+
+        Args:
+            accounts: The accounts, by the day a bill is due.
+            leftover_setting: See :attr:`leftover_setting`.
+        """
+        return cls(
+            **as_the_item_holds_them(accounts.newest._asdict()),
+            ended_accounts=ended_sets(accounts), leftover_setting=leftover_setting,
+        )
 
 
 def resolved_rule_of(
@@ -266,7 +291,7 @@ def resolved_definition(
         template: The recurring definition -- a ``TransactionTemplate`` or a
             ``TransferTemplate`` (:data:`~app.services.recurrence.
             RecurrenceOwner`), or any object exposing ``recurrence_rule`` and
-            ``to_account_id``, which is what the test fixtures build.
+            ``newest_to_account_id``, which is what the test fixtures build.
             **Must belong to ``ctx.user_id``**: the caller owns the ownership
             check, as every seam entry this reaches states.  A cross-owner
             pairing is refused one call down by
@@ -324,7 +349,7 @@ def resolved_definition(
 
 
 def resolved_submission(
-    spec: RecurrenceSpec, definition: UnsavedDefinition, ctx: BalanceContext,
+    line: AuthoredLine, definition: UnsavedDefinition, ctx: BalanceContext,
     comes_on: RowsComeOn | None = None,
 ) -> ResolvedRecurrence | None:
     """Return what an UNSAVED definition would mean, narrowed by its destination.
@@ -354,12 +379,12 @@ def resolved_submission(
     :meth:`~app.services.balance_at.BalanceContext.resolved_for` **since plan
     step ``pay_calendar:C18-a``**, the one composition that attaches where
     the definition's books open (ruling **R-PC85**), so the preview and the
-    save it previews bound by one floor.  It called ``resolved_spec`` directly
+    save it previews bound by one floor.  It called ``resolved_line`` directly
     until then -- one producer either way, the memo adding nothing but a key;
     the floor is what the memo's method adds now.
 
     **It is asked as the save it previews** (task#4849): onto a card, the
-    rows a CREATE adds come on from the start *spec* states (ruling#4837), so a
+    rows a CREATE adds come on from the start *line* states (ruling#4837), so a
     bill started on Jan 22 on a card whose books open Jan 20 lists Jan 16's
     paycheck, which saving it fills.  An EDIT hands in what it says of its own
     rows, because one that leaves the start alone adds them from today: its
@@ -367,11 +392,12 @@ def resolved_submission(
     gets for the paycheck in progress (finding#4884).
 
     Args:
-        spec: What the form states, unresolved.
+        line: What the form states, unresolved: for an edit, with the older terms its save
+            keeps (:func:`~app.services.recurrence.authored_line`); for a create, alone.
         definition: The destination the form names, as an
             :class:`UnsavedDefinition`.  See its ownership contract.
         ctx: The read pass the ROUTE built (the 2026-08-16 ruling: a producer
-            below the route never builds one).  Its calendar is what *spec*
+            below the route never builds one).  Its calendar is what *line*
             resolves against; its scenario and ``as_of`` scope the loan fold
             behind the derived stop.
         comes_on: What an edit says of the rows it adds
@@ -381,11 +407,11 @@ def resolved_submission(
         The :class:`~app.services.recurrence.ResolvedRecurrence` with both
         halves of its closing, or ``None`` when the owner's schedule holds no
         pay periods -- the one refusal
-        :func:`~app.services.recurrence.resolved_spec` answers rather than
+        :func:`~app.services.recurrence.resolved_line` answers rather than
         raises, passed through so the preview can say so in its own words.
 
     Raises:
-        RecurrenceResolutionError: *spec* cannot be resolved against the
+        RecurrenceResolutionError: *line* cannot be resolved against the
             owner's schedule -- a non-positive interval, a day the date leaves
             no room for, a first occurrence outside the authored window, or a
             spec stating another owner's ``user_id``.
@@ -394,8 +420,8 @@ def resolved_submission(
             :func:`resolved_definition`.
     """
     resolved = ctx.resolved_for(
-        spec, definition,
-        RowsComeOn(spec.stated_day) if comes_on is None else comes_on,
+        line, definition,
+        RowsComeOn(line.newest.stated_day) if comes_on is None else comes_on,
     )
     if resolved is None:
         return None
@@ -422,23 +448,25 @@ def _narrowed(
 
     Args:
         definition: What is being read -- a stored template or an
-            :class:`UnsavedDefinition`; only its ``to_account_id`` is read,
-            through :func:`~app.services.recurring_transfer_query
-            .destination_account`.
+            :class:`UnsavedDefinition`; only the accounts it pays into are read,
+            the one it pays now and any it paid up to a day.
         resolved: The rule's or spec's resolution, whose authored closing the
             caller has already read and may have replaced.
         authored: The closing bound the OWNER stated, as the caller reads it.
         ctx: The read pass.
 
     Returns:
-        *resolved* with ``closing`` holding both halves.
+        *resolved* with ``closing`` holding both halves, and the stop of each
+        account it has left.
     """
     return replace(
         resolved,
         closing=Closing(
             authored=authored,
             derived=loan_payment_window(definition, resolved, ctx),
+            stops_from=resolved.closing.stops_from,
         ),
+        earlier_stops=windows_of_loans_left(definition, resolved, ctx),
     )
 
 
@@ -521,8 +549,8 @@ def rows_an_edit_adds(
     The day those it adds come onto a card, and every occurrence the definition names as it
     stands, the ones its books drop included
     (:class:`~app.services.recurrence.RowsComeOn` says why those are not the edit's to
-    date); the place its typed date is for; whether it changes when the bill ends; and which
-    of its unpaid rows their owner put where they are.
+    date); the place its typed date is for; and which of its unpaid rows their owner put where
+    they are.
     Each edit door asks this where it captures its other before-images, since the edit
     overwrites the rule and the accounts it is read off, and hands the one answer to both
     the save's refusal and its regeneration.
@@ -561,7 +589,6 @@ def rows_an_edit_adds(
             placement.occurrence for placement in (*walk.below_the_books, *walk.kept)
         ),
         typed_place=submission.typed_place,
-        changes_the_end=submission.changes_the_end(template.recurrence_rule),
         put_by_hand=None if walk is None else _rows_put_by_hand(template, ctx),
     )
 

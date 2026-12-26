@@ -195,21 +195,23 @@ class TestThePaycheckItFallsInPaysIt:
                 auth_client, bill, _JAN_30, starts_on="2026-02-04", **_ends(_FEB_4),
             ) == [(_FEB_4, _HUNDRED)]
 
-    def test_past_the_last_saved_paycheck(self, auth_client, paid_jan_23):
-        """Aug 12 is the bill of Aug 7's paycheck, not saved yet; Aug 26 would lose that one."""
+    @pytest.mark.parametrize("typed, place", [
+        # Jan 23 is the 1st, and every 14 days after it to Aug 7, the 15th.
+        (date(2026, 8, 12), 15),
+        # In Aug 21's paycheck, so Aug 7's, not saved either, stays on Aug 7.
+        (date(2026, 8, 26), 16),
+    ])
+    def test_past_the_last_saved_paycheck(self, auth_client, paid_jan_23, typed, place):
+        """It is the bill of the paycheck it falls in, and every one before it stays."""
         with _later(auth_client, _JAN_30):
             bill = paid_jan_23(EVERY_PERIOD)
-            _refused_with(
-                auth_client, bill,
-                "Aug 26, 2026 is too far ahead: Aug 7, 2026 comes before it",
-                starts_on="2026-08-26",
-            )
+            before = _to_pay(bill, _JAN_30)
 
-            _saved(auth_client, bill, starts_on="2026-08-12")
-
-            # Jan 23 is the 1st, and every 14 days after it to Aug 7, the 15th.
-            assert _starts(bill) == (date(2026, 8, 12), 15)
-            assert [day for day, _amount in _to_pay(bill, _JAN_30)][:1] == [_FEB_6]
+            assert _typed(
+                auth_client, bill, _JAN_30, starts_on=typed.isoformat(),
+            ) == before
+            assert before[0] == (_FEB_6, _HUNDRED)
+            assert _starts(bill) == (typed, place)
 
     def test_one_deleted_there_leaves_it_free(self, auth_client, due_jan_23):
         """Every 2 with Jan 23's deleted: that paycheck pays none, so it pays Feb 4's."""
@@ -227,7 +229,7 @@ class TestThePaycheckItFallsInPaysIt:
         A reset of the paydays leaves one there.  A rename moves no bill and stores Nov 28.
         """
         bill = _made(seed_user, kind, EVERY_PERIOD, date(2025, 11, 28), "100.00")
-        bill.recurrence_rule.starts_on = date(2025, 11, 20)
+        bill.recurrence_rule.newest.starts_on = date(2025, 11, 20)
         db.session.commit()
         with _later(auth_client, _JAN_30):
             before = _to_pay(bill, _JAN_30)

@@ -131,8 +131,8 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
         with app.app_context():
             template = TransferTemplate(
                 user_id=seed_full_user_data["user"].id,
-                from_account_id=seed_full_user_data["account"].id,
-                to_account_id=seed_full_user_data["savings_account"].id,
+                newest_from_account_id=seed_full_user_data["account"].id,
+                newest_to_account_id=seed_full_user_data["savings_account"].id,
                 name="States No Price",
             )
             db.session.add(template)

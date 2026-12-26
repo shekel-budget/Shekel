@@ -39,8 +39,8 @@ class TestAStubWriteMovesTodaysPaycheck:
 
     Plan step salary:S11-c-2c: a stub prices the taxes of every paycheck on
     or after its payday (ruling R-SAL100), so recording, editing or switching
-    one moves today's paycheck, the figure the Recurring and savings pages
-    show (``obligations_aggregator.todays_price``), as the calibration doors
+    one moves today's paycheck, the Recurring page's Amount for the salary
+    row (``obligations_aggregator.todays_price``), as the calibration doors
     it replaced did.  The stub here is dated 03-13, the payday of today's
     paycheck (today is 03-20), so it prices that paycheck; every door is
     driven with the form the page emits (the worked example's payload,

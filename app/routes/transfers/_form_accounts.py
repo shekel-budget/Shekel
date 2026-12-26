@@ -122,10 +122,10 @@ def accounts_for_an_edit(template: TransferTemplate) -> FormAccounts:
     accounts = list_active_accounts(template.user_id)
     return FormAccounts(
         sources=tuple(with_its_own(
-            accounts_a_transfer_may_leave(accounts), template.from_account,
+            accounts_a_transfer_may_leave(accounts), template.newest_from_account,
         )),
-        destinations=tuple(with_its_own(accounts, template.to_account)),
-        opens_from=template.from_account_id,
-        opens_to=template.to_account_id,
+        destinations=tuple(with_its_own(accounts, template.newest_to_account)),
+        opens_from=template.newest_from_account_id,
+        opens_to=template.newest_to_account_id,
         needs_another_account=False,
     )

@@ -602,7 +602,7 @@ class TestResolveCarriesTheReading:
             build_calendar(user_id=_OWNER_ID),
         )
 
-        assert resolved.weekday_reading is reading
+        assert resolved.newest.weekday_reading is reading
 
     def test_twelve_months_is_a_year_and_keeps_its_reading(self):
         """(12, MONTH) canonicalises to (1, YEAR) and walks Thanksgiving.
@@ -620,8 +620,8 @@ class TestResolveCarriesTheReading:
             build_calendar(user_id=_OWNER_ID),
         )
 
-        assert (resolved.interval_n, resolved.unit) == (1, _YEAR)
-        assert resolved.weekday_reading is _FROM_START
+        assert (resolved.newest.interval_n, resolved.newest.unit) == (1, _YEAR)
+        assert resolved.newest.weekday_reading is _FROM_START
         assert [
             occurrence.day for occurrence in occurrences(
                 resolved, build_calendar(user_id=_OWNER_ID),
@@ -639,10 +639,10 @@ class TestNoFixedDay:
             unit=_MONTH, starts_on=_THIRD_TUESDAY, weekday_reading=_FROM_START,
         )
 
-        assert resolved.month_coordinate == NthWeekday(
+        assert resolved.newest.month_coordinate == NthWeekday(
             nth=3, weekday=calendar.TUESDAY,
         )
-        assert resolved.day_of_month is None
+        assert resolved.newest.day_of_month is None
 
     def test_the_scheduled_day_is_the_day_shapes_alone(self):
         """The 17th read by its day schedules on the 17th; as a Tuesday, on no day."""

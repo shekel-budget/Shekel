@@ -24,9 +24,9 @@ both, so a value type living in either would make the other import a package it
 has no other business with.
 
 **It writes nothing, and that is what lets everything read it** (step#6231).
-The one assignment of the pair is
-:func:`app.services.settle_day_writer.record_settle_day`, which asks the cash
-ledger whether the account's books reach the day.  It lived here until then, so
+The pair is assigned by ``money_writer`` on money that moved and by
+:func:`app.services.settle_day_writer.record_settle_day` on a plan row, each asking
+the cash ledger whether the account's books reach the day.  It lived here until then, so
 this module imported the cash ledger, and nothing the cash ledger stands on --
 the reader of money that moved (:mod:`app.services.money_moved`), the loan
 loaders -- could decode a stored day through :func:`settle_day_from_columns`.
@@ -42,6 +42,7 @@ from typing import Optional
 from app import ref_cache
 from app.enums import SettledDayBasisEnum
 from app.models.mixins import SettleDatedMixin, reject_settle_instant
+from app.utils.kinds_of_day import MovedOn
 
 
 @dataclass(frozen=True)
@@ -244,7 +245,7 @@ def settle_day_from_columns(
             f"{settled_day_basis_id!r} is a half-written pair that "
             "ck_transactions_settle_day_basis_pairing (and its "
             "transaction_entries twin) makes unstorable. Something wrote "
-            "around app.services.settle_day_writer.record_settle_day."
+            "around app.services.money_writer and app.services.settle_day_writer."
         )
     member = {
         ref_cache.settled_day_basis_id(basis): basis
@@ -253,20 +254,35 @@ def settle_day_from_columns(
     return SettleDay(day=settled_on, basis=member)
 
 
+def settle_day_of(bank_day: MovedOn | None) -> "SettleDay | None":
+    """Return the day the reader says the bank took money, as a door states one.
+
+    For a door that carries a recorded day forward, or compares one with what a form
+    posted: the reader answers in :class:`~app.utils.kinds_of_day.MovedOn`, which no
+    typed balance's day compares with, and a door states a :class:`SettleDay`.
+
+    Args:
+        bank_day: The side's own day (``money_moved.Side.bank_day``), or ``None``.
+
+    Returns:
+        The same day, known the same way.
+    """
+    return None if bank_day is None else SettleDay(bank_day.civil, bank_day.basis)
+
+
 def recorded_settle_day(row: SettleDatedMixin) -> Optional[SettleDay]:
     """Return the settle day *row* records, or ``None`` when it carries none.
 
-    The read half of the pair, the inverse of
-    :func:`app.services.settle_day_writer.record_settle_day`, for a
-    row that CARRIES the two columns.  Its callers are the ones that must carry
-    a row's day forward without inventing either term: the transfer writer,
-    which reads each side's current day and borrows a sibling's for a side
-    with no evidence (``transfer_service._status``, ruling **R-BAL142**); the
-    statement matcher's candidate construction, which needs to know whether
-    the day it is about to bound a bank line against is a point or an upper
-    bound; and the three form doors, which need it to tell a prefill from a
-    retype (:func:`submitted_settle_day`) -- the transfer popover's per side,
-    off each leg's movement.
+    The read half of the pair, for a row that CARRIES the two columns. Its
+    callers are the ones that must carry a row's day forward without inventing
+    either term: the transfer writer, which reads each side's current day and
+    borrows a sibling's for a side with no evidence
+    (``transfer_service._status``, ruling **R-BAL142**); the statement matcher's
+    candidate construction, which needs to know whether the day it is about to
+    bound a bank line against is a point or an upper bound; and the three form
+    doors, which need it to tell a prefill from a retype
+    (:func:`submitted_settle_day`) -- the transfer popover's per side, off each
+    leg's movement.
 
     Args:
         row: The transaction or purchase to read.

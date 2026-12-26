@@ -198,7 +198,7 @@ class TestASubjectIsReachedThroughItsScopeToo:
 
         A writable second path to the same column pair is how the id and the
         account come apart: the accept door sets the columns
-        (``_accept._record``), and ``viewonly`` is what says this is the same
+        (``money_writer.attach``), and ``viewonly`` is what says this is the same
         fact read back rather than a second way to state it.
 
         Args:

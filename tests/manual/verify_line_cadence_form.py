@@ -69,6 +69,7 @@ from playwright.sync_api import sync_playwright
 import _recurrence_form_kit as shared
 from _recurrence_form_kit import (
     DEV_BASE_URL,
+    NEWEST_TERMS,
     POST_SPACING_SECONDS,
     SESSION_STATE,
     WRITE,
@@ -479,7 +480,8 @@ def _drive_write_pass(page, profile_id: int) -> None:
            added["unit"] == units["paychecks"] and added["interval"] == "1"
            and added["ceiling"] == "2", str(added))
     stored = _sql(
-        "SELECT r.max_per_month, r.starts_on FROM budget.recurrence_rules r "
+        "SELECT s.max_per_month, s.starts_on FROM budget.recurrence_rules r "
+        f"JOIN {NEWEST_TERMS} s ON s.rule_id = r.id "
         "JOIN salary.paycheck_lines d ON d.id = r.paycheck_line_id "
         f"WHERE d.name = '{MARK}'",
     )
@@ -527,8 +529,9 @@ def _drive_write_pass(page, profile_id: int) -> None:
         return
     spanned = rows[0]
     stored = _sql(
-        "SELECT r.starts_on, r.end_date, r.max_occurrences, r.max_per_month "
+        "SELECT s.starts_on, r.end_date, r.max_occurrences, s.max_per_month "
         "FROM budget.recurrence_rules r "
+        f"JOIN {NEWEST_TERMS} s ON s.rule_id = r.id "
         "JOIN salary.paycheck_lines d ON d.id = r.paycheck_line_id "
         f"WHERE d.name = '{MARK}'",
     )
@@ -584,7 +587,8 @@ def _drive_write_pass(page, profile_id: int) -> None:
                rows[0]["starts_on"].endswith("-01") and rows[0]["end_mode"] == "never"
                and rows[0]["end_date"] == "", str(rows[0]))
     stored = _sql(
-        "SELECT r.max_per_month, r.starts_on, r.end_date FROM budget.recurrence_rules r "
+        "SELECT s.max_per_month, s.starts_on, r.end_date FROM budget.recurrence_rules r "
+        f"JOIN {NEWEST_TERMS} s ON s.rule_id = r.id "
         "JOIN salary.paycheck_lines d ON d.id = r.paycheck_line_id "
         f"WHERE d.name = '{MARK}'",
     )
@@ -651,8 +655,9 @@ def _drive_weekday_edit(page) -> None:
     if not rows:
         return
     stored = _sql(
-        "SELECT r.starts_on, coalesce(r.nominal_day::text, ''), "
-        "coalesce(r.weekday_reading, '') FROM budget.recurrence_rules r "
+        "SELECT s.starts_on, coalesce(s.nominal_day::text, ''), "
+        "coalesce(s.weekday_reading, '') FROM budget.recurrence_rules r "
+        f"JOIN {NEWEST_TERMS} s ON s.rule_id = r.id "
         "JOIN salary.paycheck_lines d ON d.id = r.paycheck_line_id "
         f"WHERE d.name = '{MARK}'",
     )

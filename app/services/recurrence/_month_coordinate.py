@@ -78,7 +78,7 @@ class WeekdayReading(enum.Enum):
     day.
 
     Not a ``ref`` table's mirror (:mod:`app.enums` holds those): nothing
-    compares an id against it, and ``budget.recurrence_rules.weekday_reading``
+    compares an id against it, and ``budget.recurrence_stretches.weekday_reading``
     holds the member's VALUE under same-row CHECKs that a ref id would make
     name literals.  The write door stores ``.value`` and the read door reads
     the member back through :func:`weekday_reading_of`.
@@ -96,7 +96,7 @@ def weekday_reading_of(stored: str | None) -> WeekdayReading | None:
     """Return the reading a ``weekday_reading`` column value names.
 
     The inverse of the write door's ``.value``, held beside the set it reads
-    so the read door names no literal.  ``ck_recurrence_rules_weekday_reading``
+    so the read door names no literal.  ``ck_recurrence_stretches_weekday_reading``
     admits only the members' values, so the lookup cannot meet a third one.
 
     Args:
@@ -507,9 +507,9 @@ def _require_weekday_reading_pair(
       set, as the nominal day's does.
 
     Each refusal answers in front of a CHECK that holds a writer never reaching
-    it: ``ck_recurrence_rules_one_month_reading`` for the arc, and
-    ``ck_recurrence_rules_weekday_reading`` and
-    ``ck_recurrence_rules_weekday_reading_unit`` (ruling#2704) for the date
+    it: ``ck_recurrence_stretches_one_month_reading`` for the arc, and
+    ``ck_recurrence_stretches_weekday_reading`` and
+    ``ck_recurrence_stretches_weekday_reading_unit`` (ruling#2704) for the date
     and the unit.
 
     Args:

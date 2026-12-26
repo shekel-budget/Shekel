@@ -152,12 +152,10 @@ def reject_movement_before_books_open(
     Roth declared ``$1,000.00`` with a ``$1,000.00`` pre-opening transfer
     reports ``$850.00`` of unrealized change against a real ``$150.00``.
 
-    It is asked by the TWO writers of a settle day -- the ORM one
-    (:func:`app.services.settle_day_writer.record_settle_day`, which every door for
-    both ``budget.transactions`` and ``budget.transaction_entries`` goes
-    through) and the bulk one (``reconcile_service.record_settled_days``, a
-    ``query.update()`` with no ORM instance to hand that function).  Two
-    callers, one predicate.
+    It is asked by each writer of a settle day, before it writes: ``money_writer``
+    for money that moved (a new record, a day stated, a move to another account) and
+    :func:`app.services.settle_day_writer.record_settle_day` for a plan row's own
+    copy.  A door may ask first, to refuse in its own words.
 
     **The CALLER owns the ownership scoping, and the message is why that
     matters.**  The refusal names the account and its opening equity so a date
@@ -173,7 +171,7 @@ def reject_movement_before_books_open(
             scoped to the acting user by the caller.
         day: The civil day the movement's cash moved.
         about: Which money it is, a sentence said last, where the refusal may be read
-            beside others: a transfer's side names the payment (``status_seam._side``).
+            beside others: a transfer's side names the payment (``money_writer``).
             Empty where the door has nothing to add.
 
     Raises:

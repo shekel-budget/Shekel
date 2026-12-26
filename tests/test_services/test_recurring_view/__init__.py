@@ -19,7 +19,7 @@ test DB so the relationship-driven attribute access and ``ref_cache`` lookups
 are exercised end to end.
 
 ``app.services.recurrence._reading`` is imported as a MODULE, so the cases
-that patch the read door (``_reading.resolve``,
+that patch the read door (``_reading.resolve_line``,
 ``_reading.occurrence_placements``) replace the names its own functions look
 up when they run.  Patching a name a test imports would leave the composition
 calling the real one.

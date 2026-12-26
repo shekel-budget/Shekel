@@ -16,6 +16,10 @@ already paid reaches past the next one, it is a later one.  A NEW payment has no
 keep: it starts at the loan's first installment, at its first place
 (:func:`~app.services.loan_recurrence_sync.loan_cadence_start`).
 
+**A transfer that pays another account until a later day** (step#5218) goes on from the first
+installment from that day, and what it pays before keeps the dates it had: $300.00 on the 5th
+into Savings, moved from Mar 1 to a loan due on the 15th, is due Feb 5 and then Mar 15.
+
 **Which place.**  :func:`_place_paying` states the rule, and :func:`_is_in_step` which
 dates are left alone.  Both are about a payment that repeats as often as it did: a change
 of that ends the line and starts another (:mod:`app.services.loan_next_due`), settled before
@@ -28,20 +32,30 @@ read pass in, a spec out; no Flask symbol, no write, and today is the line's.
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date
+from itertools import pairwise
 
 from app.enums import RecurrenceUnitEnum
+from app.services.definition_accounts import (
+    MoneyAccounts,
+    accounts_of,
+    pays_its_account_from,
+)
 from app.services.line_places import DefinitionLine, LinePlace, apart, reading_on
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
+    AuthoredLine,
     DueOn,
     EmptyAuthoredWindowError,
+    Occurrence,
     RecurrenceSpec,
     ResolvedRecurrence,
+    ResolvedStretch,
     books_admit,
     occurrences,
 )
+from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX, month_ordinal
 
 
@@ -75,8 +89,8 @@ class LoanInstallments:
     def by_month(self) -> bool:
         """Whether whole months count before days do (a monthly payment)."""
         return (
-            self.contract.unit is RecurrenceUnitEnum.MONTH
-            and self.contract.interval_n == 1
+            self.contract.newest.unit is RecurrenceUnitEnum.MONTH
+            and self.contract.newest.interval_n == 1
         )
 
     def first_payable(self, on_or_after: date) -> int:
@@ -91,7 +105,9 @@ class LoanInstallments:
         index = 0
         while True:
             day = self[index]
-            if day >= on_or_after and books_admit(self.contract, self.calendar, day):
+            if day >= on_or_after and books_admit(
+                self.contract, self.calendar, Occurrence(FIRST_PLACE_IN_LINE, day),
+            ):
                 return index
             index += 1
 
@@ -151,38 +167,40 @@ def contract_start_in_line(
     """
     installments = LoanInstallments(
         contract=line.ctx.resolved_for(
-            replace(
+            AuthoredLine(replace(
                 contract, starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS,
-            ),
+            )),
             definition,
         ),
         calendar=line.ctx.calendar(),
     )
-    due = installments.first_payable(line.today)
-    if _is_in_step(line.resolved, installments, installments[due]):
+    due = installments.first_payable(pays_its_account_from(definition, line.today))
+    if _is_in_step(line.resolved.newest, installments, installments[due]):
         return None
     first_day = installments[installments.first_payable(installments[0])]
     stop = contract.end_bound.columns().end_date
     if stop is not None and stop < first_day:
         raise EmptyAuthoredWindowError(starts_on=first_day, end_date=stop)
-    place, paid = _place_paying(line, installments, due)
+    place, paid = _place_paying(line, installments, due, accounts_of(definition))
     day = installments[paid]
     if not contract.end_bound.admits(place_in_line=place, occurrence=day):
         return None
     return replace(
         contract, starts_on=DueOn(day), starts_at_place=place,
         # Never *day*'s own: the 31st in February is still the 31st in March.
-        nominal_day=reading_on(installments.contract, day).nominal_day,
+        nominal_day=reading_on(installments.contract.newest, day).nominal_day,
+        # An end may stop every place that takes a new date, as on any save.
+        end_from_place=min(contract.end_from_place, place),
     )
 
 
 def _is_in_step(
-    stored: ResolvedRecurrence, installments: LoanInstallments, next_day: date,
+    stored: ResolvedStretch, installments: LoanInstallments, next_day: date,
 ) -> bool:
     """Whether a line's current dates are the contract's already.
 
     Args:
-        stored: The line's recurrence as it stands.
+        stored: The line's current terms as they stand.
         installments: The loan's installments in its rhythm.
         next_day: The next one the payment can pay.
 
@@ -193,11 +211,11 @@ def _is_in_step(
         One past *next_day* is in step only at a later place than the line's first
         (:func:`_place_paying`).
     """
-    contract = installments.contract
+    contract = installments.contract.newest
     start = stored.starts_on
     return (
         contract.starts_on <= start
-        and (start <= next_day or stored.starts_at_place > FIRST_PLACE_IN_LINE)
+        and (start <= next_day or stored.from_place > FIRST_PLACE_IN_LINE)
         and installments[installments.nearest(start)] == start
         and reading_on(stored, start) == reading_on(contract, start)
     )
@@ -205,12 +223,13 @@ def _is_in_step(
 
 def _place_paying(
     line: DefinitionLine, installments: LoanInstallments, due: int,
+    accounts: ByDay[MoneyAccounts],
 ) -> tuple[int, int]:
     """Return the place *line*'s dates are to start at, and the installment it pays.
 
-    The places are read in order, from the one before the line's current dates start where the
-    payment repeated then as it does now, each by the date the schedule gives it (a row can
-    have kept an older one).  Each pays the
+    The places are read in order, from the first of the way the payment repeats now, older
+    terms' among them (step#5218), each by the date the schedule gives it (a row can have
+    kept an older one).  Each pays the
     installment nearest its date, and none before the first the payment can pay nor an
     installment the place before it pays.  The first to reach *due* is the answer.
 
@@ -227,43 +246,65 @@ def _place_paying(
     with Mar 27 still due and made monthly from Apr 1, a due day moved to the 28th leaves
     Mar 27 where it is and starts the monthly ones on Apr 28.
 
-    **The place before the start is read only where the start follows it by one
-    installment.**  A wider gap is a month its owner left out, so that payment stays as it is
-    too: a start put there would owe the month again.
+    **A place before the current dates' start is the answer only where each place from it to
+    there pays the next installment** (:func:`_leaves_one_out`).  A wider gap is a month its
+    owner left out, so that payment stays as it is too: a start put there would owe the month
+    again.
 
-    **A place from before the loan's first installment pays none**
-    (:func:`_is_before_the_loan`), so what went to a savings account before the transfer was
-    moved onto a loan is counted against nothing.
+    **A place that pays another account pays none of them**, so what goes to Savings before
+    the transfer reaches the loan is counted against nothing.  Nor does one from before the
+    loan's first installment (:func:`_is_before_the_loan`).
 
     Args:
         line: The line as it stands.
         installments: The loan's installments.
         due: The index of the next one.
+        accounts: The accounts the transfer moves money between, by day.
 
     Returns:
         The place's number, and the index of the installment it pays: *due* or later.
     """
     first = installments.first_payable(installments[0])
-    start = line.resolved.starts_at_place
     paid = first - 1
+    pays: list[tuple[int, date, int]] = []
     for place in line.of_this_rhythm(line.places_through(installments[due])):
-        if place.number < start - 1:
-            continue
         day = place.day if place.scheduled is None else place.scheduled
-        if _is_before_the_loan(place, day, installments, first, line.today):
+        if (
+            accounts.on(day).to_account_id != accounts.newest.to_account_id
+            or _is_before_the_loan(place, day, installments, first, line.today)
+        ):
             continue
         paid = max(paid + 1, installments.nearest(day))
-        leaves_a_gap = place.number < start and (
-            installments.nearest(line.resolved.starts_on) > paid + 1
-        )
-        if paid >= due and not leaves_a_gap:
-            if place.number == FIRST_PLACE_IN_LINE:
-                return place.number, due
-            return place.number, max(due, installments.nearest(day, or_earlier=True))
+        pays.append((place.number, day, paid))
+    for index, (number, day, paid) in enumerate(pays):
+        if paid >= due and not _leaves_one_out(
+            pays[index:], line.resolved.newest.from_place,
+        ):
+            if number == FIRST_PLACE_IN_LINE:
+                return number, due
+            return number, max(due, installments.nearest(day, or_earlier=True))
     raise ValueError(
-        f"no place of the line starting {line.resolved.starts_on} pays the installment "
+        f"no place of the line starting {line.resolved.newest.starts_on} pays the installment "
         f"due {installments[due]}: its places were read through that day, and the last of "
         f"them is dated on or after it."
+    )
+
+
+def _leaves_one_out(pays: list[tuple[int, date, int]], start: int) -> bool:
+    """Whether some installment has no place of its own between *pays*' first and *start*.
+
+    Args:
+        pays: ``(place, its date, the installment it pays)`` for each place in order.
+        start: The place the line's current dates start at.
+
+    Returns:
+        ``True`` where one place before *start* and the next do not pay as many installments
+        apart as they are places apart.  ``False`` from *start* itself on.
+    """
+    return any(
+        later_pays - pays_now != later - number
+        for (number, _day, pays_now), (later, _later_day, later_pays) in pairwise(pays)
+        if number < start
     )
 
 

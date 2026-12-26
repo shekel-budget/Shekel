@@ -40,7 +40,7 @@ class TestCrossUserIsolation:
         )
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
             leftover_answer_id=leftover_answer_for(),
@@ -127,7 +127,7 @@ class TestNegativePaths:
         )
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=txn_type.id,
             leftover_answer_id=leftover_answer_for(),
@@ -189,7 +189,7 @@ class TestNegativePaths:
             )
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Car Payment"].id,
                 transaction_type_id=expense_type.id,
                 leftover_answer_id=leftover_answer_for(),

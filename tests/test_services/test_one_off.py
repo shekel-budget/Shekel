@@ -107,7 +107,7 @@ class TestWhatTheProducerMints:
             assert definition.transaction_type_id == ref_cache.txn_type_id(
                 TxnTypeEnum.EXPENSE,
             )
-            assert definition.account_id == seed_user["account"].id
+            assert definition.newest_account_id == seed_user["account"].id
             assert definition.user_id == seed_user["user"].id
             assert is_an_envelope(definition) is True
             assert definition.companion_visible is True
@@ -348,7 +348,9 @@ class TestPlacingARowOfAnExistingDefinition:
             )
             db.session.commit()
 
-            said = unruled_row_fields(row.template, RowDates(None, None, None))
+            said = unruled_row_fields(
+                row.template, RowDates(None, None, None, off_a_card=period.start_date),
+            )
             assert row.account_id == said.account_id
             assert row.name == said.name
             assert row.category_id == said.category_id

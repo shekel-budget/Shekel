@@ -110,12 +110,11 @@ def sync_loan_payment_start_or_refuse(
 
     **The one refusal.**  The stored closing bound is its owner's word
     (ruling **R-R82** honours one authored before the definition became the
-    standing payment), and ``ck_recurrence_rules_valid_window`` refuses the
-    pair a re-derived start moving past it would leave.  The producer
+    standing payment), and a re-derived start moving past it would leave a
+    payment that never happens.  The producer
     refuses that pair before writing, naming the transfer; this rolls the
     door's pending write back, flashes the sentence and redirects, so the
-    door is refused WHOLE rather than surfacing an ``IntegrityError`` from
-    the flush.  The remedy is the owner's: archive that transfer, or set it
+    door is refused WHOLE.  The remedy is the owner's: archive that transfer, or set it
     up again without an end date.  The maintain pass's own refusals -- the
     transfer service's -- are translated the same way; a standing payment's
     rows start at the first installment or later, after origination by construction,

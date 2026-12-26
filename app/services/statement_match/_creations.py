@@ -8,12 +8,12 @@ this import to CREATE*, and where.  Two subjects, two reasons to change, and
 the package already draws that seam one tier up in :mod:`._accept` against
 :mod:`._create`.
 
-**:class:`CreatedSubject`** (plan step ``bank_import:X-f6f``, ruling
-**R-GG**) is the other end of the same subject: the requests are what the
-owner may ASK for, and that one is what an act DID create, carried to the
-write door so an undo can take it back.  Each door's own pair, what was
-asked and what it did, sits beside it: a purchase, a deposit, and since
-task#5268 a transfer (:class:`TransferCreation`, :class:`MadeTransfer`).
+**What an act DID create** is the other end of the same subject (ruling
+**R-GG**), carried to the writer as :class:`~app.services.money_writer.Made`
+so an undo can take it back (:func:`created_with_its_row`).  Each door's own
+pair, what was asked and what it did, sits beside it: a purchase, a deposit,
+and since task#5268 a transfer (:class:`TransferCreation`,
+:class:`MadeTransfer`).
 
 **The split is a line cap made useful rather than worked around.**  Adding the
 fact a scored near miss then needed (``CandidateRow.states_own_figure``, which
@@ -41,10 +41,11 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.enums import CardItemKindEnum
+from app.services.money_writer import Made
 from app.utils.digit_strings import parse_row_id
 
 from ._item_lines import item_token
-from ._subjects import CandidateRow, RowKind
+from ._subjects import CandidateRow
 from ._outcome import FiledMerchant
 from ._submission import parse_day
 
@@ -441,89 +442,9 @@ class PurchaseCreation:
         return str(self.transaction_id)
 
 
-@dataclass(frozen=True)
-class CreatedSubject:
-    """One app row an act BROUGHT INTO EXISTENCE, and at which revision.
-
-    Plan step ``bank_import:X-f6f``, ruling **R-GG**.  What a match act NAMES
-    and what it MAKES are two relations
-    (:class:`app.models.statement_match.StatementMatchCreation`), and this is
-    the value the write door carries the second one in.
-
-    **It is not a :class:`~._subjects.CandidateRow`, and it cannot be.**  A
-    candidate is a row a bank line could BE -- priced, dated and offerable --
-    and the container this door may also create is none of those: an envelope
-    holding one purchase that already carries its own posting day is worth
-    ``0.00``, which is exactly the answer
-    :func:`~._valuation.transaction_candidate` returns ``None`` for.  So the
-    creation record takes the three facts it actually needs and no more.
-
-    Attributes:
-        kind: Which table the subject is in: a TRANSACTION's, a PURCHASE's,
-            or a LEG's, which is the transfers table, a leg being keyed by its
-            transfer (:class:`~._subjects.RowKind`).  The last is a transfer
-            the Transfer button made (task#5267); a SETTLEMENT is never
-            created by an act, its row's settle writing it.
-        row_id: Its primary key within that table.
-        version_id: The subject's ``version_id`` as this act LEFT it, which is
-            what lets the undo tell a row nobody has touched from one the
-            owner has since made their own.  **As the act left it, not as the
-            act found it**: a door that creates a row and then settles it has
-            written twice, and recording the first revision would report its
-            own second write as somebody else's edit.
-        definition_version_id: A made TRANSFER's definition's ``version_id``
-            as this act left it (task#5699), and ``None`` for every other
-            kind.  The button makes a one-time definition with every
-            transfer, and the owner edits that definition, not the settled
-            transfer, on the Transfers page, so the undo reads both
-            revisions (``_made_transfers._is_theirs``).
-
-    Raises:
-        ValueError: A LEG handed no definition revision, or another kind
-            handed one: the table holds the revision with a transfer and with
-            nothing else
-            (``ck_statement_match_creations_transfer_definition_version``),
-            so a door getting it wrong is refused here, before any write.
-    """
-
-    kind: "RowKind"
-    row_id: int
-    version_id: int
-    definition_version_id: int | None = None
-
-    def __post_init__(self) -> None:
-        """Refuse a definition revision on any kind but a transfer, and its absence there."""
-        if (self.kind is RowKind.LEG) != (self.definition_version_id is not None):
-            raise ValueError(
-                f"A created {self.kind.value} {self.row_id} was handed "
-                f"definition revision {self.definition_version_id!r}: a made "
-                "transfer carries its definition's revision, and nothing "
-                "else carries one."
-            )
-
-    @classmethod
-    def of(cls, row: "CandidateRow") -> "CreatedSubject":
-        """Return the creation record for a subject the act also NAMES.
-
-        Both created MEMBERS -- a group's residual and a purchase recorded
-        from a bank line -- reach the write door as a priced candidate
-        already, so their three facts are read from it rather than from the
-        ORM row a second time.
-
-        Args:
-            row: The candidate the act created and is about to name.
-
-        Returns:
-            Its :class:`CreatedSubject`.
-        """
-        return cls(
-            kind=row.kind, row_id=row.row_id, version_id=row.version_id,
-        )
-
-
 def created_with_its_row(
     entry: CandidateRow, row: "Transaction", row_created: bool,
-) -> "tuple[CreatedSubject, ...]":
+) -> tuple[Made, ...]:
     """Return what an act that recorded *entry* under *row* BROUGHT INTO EXISTENCE.
 
     Ruling **R-GG**, plan step ``bank_import:X-f6f``: which is not what the
@@ -537,28 +458,16 @@ def created_with_its_row(
     (:func:`~._create.create_purchase_from_line`) and the income door's
     redemption arm (:func:`~._income.record_income_from_line`, step#1038).
 
-    **The row's revision is read AFTER the act's writes are flushed**, by the
-    caller: a container is written twice (born Projected, then closed), so
-    the revision the act LEFT is the only one an undo can compare against
-    without reporting the act's own second write as somebody else's edit.
-
     Args:
         entry: The entry the act created, already priced.
         row: The budget line it went into.
         row_created: Whether THIS act made that budget line.
 
     Returns:
-        One :class:`CreatedSubject` per row the act made, the entry first.
+        One :class:`~app.services.money_writer.Made` for each, the entry first.
     """
-    made = (CreatedSubject.of(entry),)
-    if not row_created:
-        return made
-    return (
-        *made,
-        CreatedSubject(
-            kind=RowKind.TRANSACTION, row_id=row.id, version_id=row.version_id,
-        ),
-    )
+    made = Made(side_id=entry.row_id)
+    return (made, Made(transaction_id=row.id)) if row_created else (made,)
 
 
 @dataclass(frozen=True)

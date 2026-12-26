@@ -167,10 +167,10 @@ class TestAnUpdateMayNotInvertTheWindow:
 
             rule = tpl.recurrence_rule
             db.session.refresh(rule)
-            assert rule.starts_on == date(2026, 7, 15)
+            assert rule.newest.starts_on == date(2026, 7, 15)
             assert rule.end_date is None and rule.max_occurrences is None, (
                 "a writer stored the derived window: "
-                f"starts_on={rule.starts_on} end_date={rule.end_date}"
+                f"starts_on={rule.newest.starts_on} end_date={rule.end_date}"
             )
             pass_ctx = BalanceContext.build(seed_user["user"].id)
             assert balance_at.is_standing_loan_payment(tpl, pass_ctx), (
@@ -267,9 +267,9 @@ class TestAnUpdateMayNotInvertTheWindow:
             assert end_bound_before_start_message(
                 date(2025, 12, 1), date(2026, 1, 2),
             ) in flashed, flashed
-            assert rule.starts_on == date(2025, 6, 1)
+            assert rule.newest.starts_on == date(2025, 6, 1)
             assert rule.end_date == date(2025, 12, 1)
-            assert ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH) == rule.unit_id
+            assert ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH) == rule.newest.unit_id
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_stop_between_the_payday_and_the_typed_start_is_refused(self, app, seed_user):
@@ -321,12 +321,12 @@ class TestAnUpdateMayNotInvertTheWindow:
 
             assert isinstance(refusal, Response), (
                 "an edit whose typed start falls after its stop was saved, as "
-                f"[{rule.starts_on}, {rule.end_date}]"
+                f"[{rule.newest.starts_on}, {rule.end_date}]"
             )
             assert end_bound_before_start_message(
                 date(2026, 1, 18), date(2026, 1, 20),
             ) in flashed, flashed
-            assert rule.starts_on == date(2026, 1, 2)
+            assert rule.newest.starts_on == date(2026, 1, 2)
             assert rule.end_date == date(2026, 1, 18)
 
     def test_moving_the_start_PAST_a_stored_end_is_refused(
@@ -361,7 +361,7 @@ class TestAnUpdateMayNotInvertTheWindow:
             )
 
             assert isinstance(refusal, Response)
-            assert rule.starts_on == date(2026, 6, 1), (
+            assert rule.newest.starts_on == date(2026, 6, 1), (
                 "the rule must be left untouched"
             )
 

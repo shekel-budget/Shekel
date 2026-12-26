@@ -43,6 +43,11 @@ function creditFromShortcut(openEl) {
 (function() {
   var focusedRow = -1;
   var focusedCol = -1;
+  // Whether a key put the cursor where it is, or a press of the pointer.
+  // Only a key's cursor shows its cell's Mark paid check (grid.css): a press
+  // on the blank part of a cell would draw it under the pointer, and a second
+  // press there would pay the bill.
+  var cursorByKey = false;
   var gridTable = null;
 
   function getGridTable() {
@@ -93,7 +98,12 @@ function creditFromShortcut(openEl) {
 
   function clearFocus() {
     var prev = document.querySelector('.grid-table td.cell-focused');
-    if (prev) prev.classList.remove('cell-focused');
+    if (prev) prev.classList.remove('cell-focused', 'by-key');
+  }
+
+  function highlight(td) {
+    td.classList.add('cell-focused');
+    td.classList.toggle('by-key', cursorByKey);
   }
 
   /** Declare the opaque sticky chrome as scroll padding right before a
@@ -131,12 +141,18 @@ function creditFromShortcut(openEl) {
       (navbar ? navbar.offsetHeight : 0) + 'px';
   }
 
-  /** Move the cell cursor.  skipReveal=true re-applies the highlight
-      without scrolling -- used by the afterSwap focus-restore while the
-      action card is open, where a wrapper scroll would close the card
-      (grid_edit.js arms a wrapper 'scroll' -> closeFullEdit listener
+  /** Move the cell cursor for a key. */
+  function setFocus(row, col) {
+    cursorByKey = true;
+    placeCursor(row, col);
+  }
+
+  /** Put the cell cursor on a cell.  skipReveal=true re-applies the
+      highlight without scrolling -- used by the afterSwap focus-restore
+      while the action card is open, where a wrapper scroll would close the
+      card (grid_edit.js arms a wrapper 'scroll' -> closeFullEdit listener
       whenever the card is shown). */
-  function setFocus(row, col, skipReveal) {
+  function placeCursor(row, col, skipReveal) {
     var rows = getDataRows();
     var colCount = getColCount();
     if (rows.length === 0 || colCount === 0) return;
@@ -152,7 +168,7 @@ function creditFromShortcut(openEl) {
     // col+1 because first td is the sticky label
     var td = rows[row].children[col + 1];
     if (td) {
-      td.classList.add('cell-focused');
+      highlight(td);
       if (!skipReveal) {
         syncScrollPadding();
         td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -332,7 +348,7 @@ function creditFromShortcut(openEl) {
       setTimeout(function() {
         var popoverOpen = typeof activePopover !== 'undefined'
           && Boolean(activePopover);
-        setFocus(focusedRow, focusedCol, popoverOpen);
+        placeCursor(focusedRow, focusedCol, popoverOpen);
       }, 50);
     }
   });
@@ -352,8 +368,10 @@ function creditFromShortcut(openEl) {
         if (colIdx >= 0) {
           focusedRow = rowIdx;
           focusedCol = colIdx;
+          // `detail` counts a pointer's clicks: a key's or a script's has none.
+          cursorByKey = e.detail === 0;
           clearFocus();
-          td.classList.add('cell-focused');
+          highlight(td);
         }
       }
     }

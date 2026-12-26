@@ -3,15 +3,14 @@
 The Transfer button (task#5268) will make a one-time transfer from a bank line
 and match the line to it in one act.  Before any door writes such a record,
 this pins what one holds and what each reader of a record answers for it: the
-one writer names the transfer (``_accept._record``), the register calls the
+one writer names the transfer (``money_writer.attach``), the register calls the
 act a TRANSFER and its card opens *Transferred* (``_accepted_view``,
 ``_sentence``), and a withdrawal never reports a transfer its own press
-deletes as kept (``match_withdrawal._summarise``).
+deletes as kept (``match_withdrawal.pending_for_removal``).
 
-The act is built through ``record_match`` with the record handed in, as the
-door will hand it.  Which revision the door hands in is task#5268's, and what
-the undo does with the record is task#5270's; what the schema refuses is
-``test_statement_match_schema``'s.
+The act is built through ``record_match``, told what it made as the door tells
+it.  What the undo does with the record is task#5270's; what the schema refuses
+is ``test_statement_match_schema``'s.
 """
 
 import logging
@@ -19,20 +18,22 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import account_service, match_press, match_withdrawal
+from app.services import account_service, match_press, match_withdrawal, money_writer
 from app.services import statement_match, transfer_service
-from app.services.statement_match import RowKind, accepted_register
+from app.services.money_writer import Made
+from app.services.one_time_transfer import (
+    OneTimeTransferToPlace,
+    place_one_time_transfer,
+)
+from app.services.pay_calendar import calendar_for
+from app.services.statement_match import accepted_register
 from app.services.statement_match._accept import MatchContent, record_match
-from app.services.statement_match._creations import CreatedSubject
 from app.services.statement_match._resolve import resolve_lines, resolve_rows
 from app.services.statement_match._sentence import for_accepted
 from app.services.statement_match._verbs import Verb
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import Plan, made_by
-from tests._test_helpers import (
-    create_transfer,
-    open_books_before_the_first_assertion,
-)
+from tests._test_helpers import open_books_before_the_first_assertion
 
 from ._builders import a_bank_line, a_scope, a_submission, an_import
 
@@ -57,25 +58,28 @@ def _savings(seed_user):
 
 
 def _a_transfer(seed_user, savings):
-    """Return a Projected ``$250.00`` transfer from the seeded Checking to *savings*."""
-    transfer = create_transfer(
-        seed_user, seed_user["account"], savings,
-        seed_user["bootstrap_period"], amount=_AMOUNT,
+    """Return a Projected one-time ``$250.00`` transfer from the seeded Checking to *savings*."""
+    owner_id = seed_user["user"].id
+    return place_one_time_transfer(
+        OneTimeTransferToPlace(
+            user_id=owner_id, from_account_id=seed_user["account"].id,
+            to_account_id=savings.id, name=f"Transfer to {savings.name}",
+            amount=_AMOUNT, category_id=None,
+        ),
+        calendar_for(owner_id).period_by_id(seed_user["bootstrap_period"].id),
+        scenario_id=seed_user["scenario"].id,
     )
-    db.session.flush()
-    return transfer
 
 
 def _an_act_that_made(seed_user, transfer):
     """Record that a Checking line IS *transfer*'s side, and that the act MADE it.
 
-    Through the one writer (``record_match``), handed the record a door
-    hands it: the transfer as a LEG, keyed by the transfer's id
-    (``RowKind``), at the revision it stood at when handed in.
+    Through the one door (``record_match``), told what a door tells it: the
+    transfer's id.
 
     Returns:
-        ``(accepted, line, handed)``: the act, its bank line and the
-        revision the record was handed.
+        ``(line, before)``: the bank line, and the transfer's version before
+        the match paid it.
     """
     checking = seed_user["account"]
     line = a_bank_line(
@@ -84,28 +88,18 @@ def _an_act_that_made(seed_user, transfer):
     )
     scope = a_scope(seed_user)
     submission = a_submission(scope, lines=[line], transfers=[transfer])
-    handed = transfer.version_id
-    accepted = record_match(
+    before = transfer.version_id
+    record_match(
         scope,
         MatchContent(
             lines=resolve_lines(submission, checking.id, for_write=True),
             rows=resolve_rows(submission, scope),
-            # A made transfer's definition's revision is handed too
-            # (task#5699).  This transfer is built ad hoc and has no
-            # definition, so 1 stands in: the writer records what it is
-            # handed, and the door hands the one-time definition's
-            # (``test_what_it_makes``).  Developer confirmation 2026-12-22
-            # (rule 5), asked whether to commit this setup change with every
-            # assertion unchanged: "Yes, setup only (Recommended)".
-            created=(CreatedSubject(
-                kind=RowKind.LEG, row_id=transfer.id, version_id=handed,
-                definition_version_id=1,
-            ),),
+            created=(Made(transfer_id=transfer.id),),
         ),
         filed_at_import=False,
     )
     db.session.flush()
-    return accepted, line, handed
+    return line, before
 
 
 def _side_records(transfer):
@@ -116,22 +110,29 @@ def _side_records(transfer):
 
 
 class TestTheWriterRecordsTheTransfer:
-    """``_accept._record``: a created LEG is recorded as its TRANSFER."""
+    """``money_writer.attach``: what a match made is recorded as its TRANSFER."""
 
-    def test_the_record_names_the_transfer_its_owner_and_the_revision_handed_in(
+    def test_the_record_names_the_transfer_its_owner_and_the_versions_it_is_LEFT_at(
         self, app, db, seed_user,
     ):
-        """Its own column alone; the act's account and owner; the revision as handed."""
+        """Its own column alone; the act's account and owner; both versions, read last.
+
+        The match pays the transfer, which raises its version, so a record
+        stamped before that write would read the match's own work as the
+        owner's edit and its undo would keep the transfer (step#6235's
+        Decision on what a match created).
+        """
         transfer = _a_transfer(seed_user, _savings(seed_user))
 
-        _, line, handed = _an_act_that_made(seed_user, transfer)
+        line, before = _an_act_that_made(seed_user, transfer)
 
         (made,) = made_by(line.id)
         assert made.what == Plan(transfer.id, is_transfer=True)
         assert (made.account_id, made.owner_id) == (
             seed_user["account"].id, seed_user["user"].id,
         )
-        assert made.version == handed
+        assert made.version == transfer.version_id > before
+        assert made.definition_version == transfer.template.version_id
 
 
 class TestTheRegisterSaysTransferred:
@@ -193,15 +194,15 @@ class TestAWithdrawalCountsWhatStays:
     ):
         """Through the door, its press naming the line it frees.
 
-        The delete hands its transfer over as leaving (``rows_leaving``), so
+        The delete hands its transfer over as leaving (``plans_leaving``), so
         the record that the act made it is counted with the going set: the
         event says one act withdrawn and nothing kept.
         """
         transfer = _a_transfer(seed_user, _savings(seed_user))
-        _, line, _ = _an_act_that_made(seed_user, transfer)
+        line, _ = _an_act_that_made(seed_user, transfer)
 
         with caplog.at_level(
-            logging.INFO, logger="app.services.match_withdrawal",
+            logging.INFO, logger="app.services.money_writer._freeing",
         ):
             with match_press.Press(
                 match_press.Shown(frozenset({line.id})),
@@ -244,16 +245,16 @@ class TestAWithdrawalCountsWhatStays:
         never added to the session: the count reads only its table and id.
         """
         transfer = _a_transfer(seed_user, _savings(seed_user))
-        _, line, _ = _an_act_that_made(seed_user, transfer)
+        line, _ = _an_act_that_made(seed_user, transfer)
 
         with match_press.Press(
             match_press.Shown(frozenset({line.id})),
         ) as press:
-            withdrawn = match_withdrawal.take_out_of_matches(
+            withdrawn = money_writer.remove(
                 [record.id for record in _side_records(transfer)],
                 seed_user["user"].id,
-                because=match_withdrawal.LEFT_THE_BOOKS, press=press,
-                rows_leaving=[Transaction(id=transfer.id)],
+                because=money_writer.LEFT_THE_BOOKS, press=press,
+                plans_leaving=[Transaction(id=transfer.id)],
             )
 
         assert (withdrawn.matches, withdrawn.kept_rows) == (1, 1)

@@ -12,6 +12,7 @@ envelope branch must roll the whole batch back.
 import logging
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum, StatusEnum
@@ -24,7 +25,7 @@ from app.services import transfer_service
 from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import amounts_by_key
 from app.services.one_off import place_row_of, state_dates
-from app.services.recurrence import compute_due_date
+from app.services.recurrence import compute_due_date, price_series_at
 from app.services.template_amount_service import current_series
 from app.utils.due_days import day_on_a_card
 from app.utils.log_events import BUSINESS, EVT_CARRY_FORWARD, log_event
@@ -43,6 +44,9 @@ from ._context import (
     _TargetResolution,
 )
 from ._discrete import _move_discrete_rows
+
+if TYPE_CHECKING:  # pragma: no cover -- typing only; the engine is imported late
+    from app.services.recurrence_engine import PlannedOccurrence
 
 logger = logging.getLogger(__name__)
 
@@ -392,7 +396,7 @@ def _move_empty_row(row: Transaction, ctx: _CarryForwardContext) -> None:
 
 def _occurrences_in_target(
     template: TransactionTemplate, ctx: _CarryForwardContext,
-) -> "tuple[date, ...]":
+) -> "tuple[PlannedOccurrence, ...]":
     """Return the occurrences *template*'s rule names in the target paycheck.
 
     Read off the pass's memoised walk, the one the classifier's prediction
@@ -405,7 +409,7 @@ def _occurrences_in_target(
         ctx: The batch's context.
 
     Returns:
-        The dates, ascending; empty where the rule names none.
+        The occurrences, ascending by date; empty where the rule names none.
     """
     # Pylint: ``import-outside-toplevel`` -- the one-way dependency
     # ``_resolve_or_create_target_row``'s deferred import documents.
@@ -728,9 +732,32 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     """
     if not occurrences:
         return target_period.start_date
+    first = occurrences[0]
     return compute_due_date(
-        template.recurrence_rule, occurrences[0], target_period,
+        template.recurrence_rule, first.occurrence, target_period,
+        place_in_line=first.place_in_line,
     )
+
+
+def _prices_there(source_txn: Transaction, ctx: _CarryForwardContext) -> int:
+    """Return the price series a leftover row of *source_txn*'s definition reads there.
+
+    **Not the source's, which an older schedule may have written**: the schedule that dates
+    the row (:func:`_leftover_due_date`) prices it too, should its owner hand it back.
+
+    Args:
+        source_txn: The envelope source row.
+        ctx: The batch's context.
+
+    Returns:
+        The series of the occurrence that dates it, or the definition's current one where
+        the rule names none there.
+    """
+    template = source_txn.template
+    occurrences = _occurrences_in_target(template, ctx)
+    if not occurrences:
+        return current_series(template)
+    return price_series_at(template.recurrence_rule, occurrences[0].place_in_line)
 
 
 def _create_target_override_row(
@@ -787,9 +814,7 @@ def _create_target_override_row(
         user_id=source_txn.user_id,
         account_id=source_txn.account_id,
         template_id=source_txn.template_id,
-        # The CURRENT schedule dates this row, so it is the current series' too, and
-        # not the source's, which an older schedule may have written.
-        series_number=current_series(source_txn.template),
+        series_number=_prices_there(source_txn, ctx),
         pay_period_id=ctx.target_period.period_id,
         scenario_id=ctx.scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),

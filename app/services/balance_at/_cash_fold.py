@@ -632,7 +632,7 @@ def _card_payments_past_the_plan(
     Raises:
         ForeignAccountError: The card belongs to another owner.
     """
-    return assembled_fold(template.to_account, ctx).card_estimate.occurrences_of(
+    return assembled_fold(template.newest_to_account, ctx).card_estimate.occurrences_of(
         template.id, through,
     )
 

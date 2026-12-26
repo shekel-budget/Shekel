@@ -5,8 +5,8 @@ Split out of :mod:`app.services.match_withdrawal` at plan step
 2026-10-04, "One check per save") took that module past this project's
 1,000-line bound (ruling **balance:R-IR**: the session that breaks a module
 splits it).  **The seam is a SUBJECT**: :mod:`app.services.match_withdrawal`
-answers *what withdrawing a match means* -- which acts a removal empties,
-what that frees, what is deleted -- and this answers *what a door told the
+answers *what withdrawing a match means* -- which acts a removal empties and
+what that frees -- and this answers *what a door told the
 owner, and whether its save did that and no more*: the declarations a page
 makes (:class:`Shown`, :class:`OwnerOnly`) and the :class:`Press` every door
 opens around its unit of work.  Nothing changed on the way across except the
@@ -119,8 +119,8 @@ class Press:
     Plan step ``credit_card:CC-5-4a-5`` (leaf 5c-2b), ruling **R-CC135**
     (developer 2026-10-04, "One check per save").  A door opens it over what
     its page declared and threads it to every call of
-    :func:`~app.services.match_withdrawal.take_out_of_matches` its save
-    makes::
+    :func:`~app.services.money_writer.remove` and
+    :func:`~app.services.money_writer.move_account` its save makes::
 
         with match_press.Press(shown) as press:
             service_call(..., press=press)
@@ -157,7 +157,7 @@ class Press:
     **A door's unit of work is one press**: a door making several calls opens
     one and threads it; a door making one opens one around it; a settle verb
     a door calls with none is told the page named nothing
-    (:func:`~app.services.match_withdrawal.take_out_of_matches`, ruling
+    (:func:`~app.services.money_writer.remove`, ruling
     **R-CC127**: *"A button with no warning sends nothing"*).  A press that
     records state must not span a savepoint its door rolls back alone -- the
     statement review's batch, the one door that does, names nothing, so its
@@ -213,7 +213,7 @@ class Press:
 
         Args:
             planned: What the call would withdraw
-                (``match_withdrawal._summarise``).
+                (``match_withdrawal.pending_for_removal``).
 
         Raises:
             RuntimeError: When the press is not open -- a door that forgot
@@ -243,7 +243,7 @@ class Press:
 
         Args:
             log: The act's own log call, taking nothing
-                (``match_withdrawal._withdraw``), so the event keeps the
+                (``money_writer.remove``), so the event keeps the
                 act's logger and fields.
         """
         self._state.events.append(log)

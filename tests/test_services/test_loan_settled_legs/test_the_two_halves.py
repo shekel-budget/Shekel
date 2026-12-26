@@ -246,7 +246,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         door keeps it Paid); after it, it is hidden and still settled.  A
         side record is not read AFTER the delete, because that read could not
         fail: the door takes every side record off before it hides the
-        transfer (``movement_removal.remove_movements``, then ``is_deleted``,
+        transfer (``money_writer.remove``, then ``is_deleted``,
         in ``transfer_service._delete``), so no transfer it deletes holds
         one, and the database makes that unbreakable -- it refuses to hide a
         transfer still holding one

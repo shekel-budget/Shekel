@@ -16,12 +16,12 @@ from ._helpers import _one_off, _recurring
 
 def _rule_naming(seed_user, template):
     """State a standing merchant rule filing a merchant's spending into *template*."""
-    merchant = Merchant(account_id=template.account_id, name="Amazon")
+    merchant = Merchant(account_id=template.newest_account_id, name="Amazon")
     db.session.add(merchant)
     db.session.flush()
     db.session.add(MerchantRule(
         user_id=seed_user["user"].id,
-        account_id=template.account_id,
+        account_id=template.newest_account_id,
         merchant_id=merchant.id,
         template_id=template.id,
         never_a_purchase=False,

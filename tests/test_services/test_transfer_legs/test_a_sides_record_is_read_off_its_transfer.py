@@ -116,8 +116,8 @@ class TestThePreloadReadsEverySideInOneStatement:
         (``uq_transaction_entries_one_expense_side_record``).  The pre-load
         finds both lists loaded and issues no statement, so it cannot
         overwrite the list with what is stored; and the side's record is
-        refused as two, as ``status_seam.covering_movement_of`` refuses a
-        row's second covering movement.
+        refused as two, as ``status_seam.recorded_settlement`` refuses a
+        row's second payment.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -187,7 +187,7 @@ class TestALegBuiltFromItsMovementHoldsIt:
         record the next flush removes, where a read that loads the list lands
         the delete first (its autoflush) and answers what is stored.  (The
         one removal act loads the list BEFORE it stages a delete and takes
-        the movement out of it, ``movement_removal.remove_movements``.)
+        the movement out of it, ``money_writer.remove``.)
         """
         with app.app_context():
             checking = seed_user["account"]

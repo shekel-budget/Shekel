@@ -100,8 +100,8 @@ class TestArchivingACardArchivesItsPayment:
             card, payment = _add_card(auth_client, seed_user)
             db.session.add(TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=card.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=card.id,
                 name="Extra to Visa",
             ))
             db.session.commit()
@@ -283,7 +283,7 @@ class TestTheEditDoor:
             card = _reload(Account, savings.id)
             assert card.is_active is False
             payment = db.session.query(TransferTemplate).filter_by(
-                to_account_id=card.id,
+                newest_to_account_id=card.id,
             ).one()
             assert payment.is_active is False
             assert _live_rows(payment.id) == []

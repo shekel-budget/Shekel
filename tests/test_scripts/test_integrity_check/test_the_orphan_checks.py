@@ -142,7 +142,7 @@ class TestOrphanDetection:
         # Create a template with no recurrence_rule_id and no transactions.
         orphan_template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=category.id,
             transaction_type_id=txn_type.id,
             leftover_answer_id=leftover_answer_for(),

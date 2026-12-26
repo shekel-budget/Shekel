@@ -25,7 +25,7 @@ def move_account(
     * the account is written.
 
     A side of a transfer never moves here.  Its account is also the transfer's until
-    step#6237, which refuses the change on a paid one.
+    step#6237, and a paid transfer's is refused a change (``transfer_service._endpoints``).
 
     Args:
         side_id: The record (``money_moved.Side.id``), already proven the caller's.

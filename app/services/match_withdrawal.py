@@ -41,8 +41,8 @@ cannot differ.
 
 **It is handed records by their ids** (step#6233), which is what a match names them by, so
 it asks nothing of the table they are stored in: what each was for, which only the event
-says, is the reader's answer.  It imports the two match MODELS and, of ``app.services``,
-only :mod:`app.services.money_moved`.
+says, is the reader's answer.  Of ``app.services`` it imports only
+:mod:`app.services.money_moved`, and it never imports the records' own model.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): ids and plan rows in, frozen
 dataclasses out, no Flask import, no write.

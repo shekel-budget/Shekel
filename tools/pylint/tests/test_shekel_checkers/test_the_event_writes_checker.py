@@ -8,6 +8,7 @@ from pylint.testutils import CheckerTestCase
 
 from shekel_checkers import ShekelMoneyMovedWriteChecker
 from shekel_checkers.event_writes import (
+    _A_TRANSFERS_AMOUNT,
     _EVENT_MODELS,
     _PLAN_COLUMN_WRITERS,
     _THEIR_COLUMNS,
@@ -31,7 +32,9 @@ class TestShekelMoneyMovedWriteChecker(CheckerTestCase):
         assert {message.msg_id for message in messages} <= {"shekel-money-moved-write"}
         return [message.args[0] for message in messages]
 
-    @pytest.mark.parametrize("column", sorted({*_THEIR_COLUMNS, *_PLAN_COLUMN_WRITERS}))
+    @pytest.mark.parametrize(
+        "column", sorted({*_THEIR_COLUMNS, *_PLAN_COLUMN_WRITERS, _A_TRANSFERS_AMOUNT}),
+    )
     @pytest.mark.parametrize("written", [
         "entry.{0} = said",
         "entry.{0}, other = said, 1",
@@ -159,3 +162,12 @@ class TestTheNamesAreTheTablesOwn:
             for module in writers:
                 path = REPO_ROOT.joinpath(*module.split(".")).with_suffix(".py")
                 assert f".{column} = " in path.read_text(encoding="utf-8"), (column, module)
+
+    def test_a_transfers_amount_is_stored_under_that_name_on_it_alone(self):
+        """One model has it, so refusing the name refuses no one else's write."""
+        having = [
+            path.name for path in (REPO_ROOT / "app" / "models").rglob("*.py")
+            if f"\n    {_A_TRANSFERS_AMOUNT} = " in path.read_text(encoding="utf-8")
+        ]
+
+        assert having == ["transfer.py"]

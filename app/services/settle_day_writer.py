@@ -27,7 +27,7 @@ def record_settle_day(
 ) -> None:
     """Write *settle_day* onto *row*, or clear the pair when it is ``None``.
 
-    **The ONE assignment of the pair**, so the two columns cannot be written
+    **The ONE assignment of a plan row's pair**, so the two columns cannot be written
     apart by any door that goes through it.  Its storage-tier backstop is each
     table's ``ck_*_settle_day_basis_pairing`` -- a BICONDITIONAL, so a day
     without a basis AND a basis left behind with no day are both unstorable.

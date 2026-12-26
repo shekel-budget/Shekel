@@ -15,11 +15,13 @@ every earlier split from that module used -- it was at the 1000-line ceiling and
 finding **N-152** recorded that the next change to it would hit the gate again.
 This is that change.  The split is by responsibility rather than by line count:
 these functions are the ONLY place a transfer's status is written, and each
-side's record and settle day move with it here on every status move.  Two
-acts that move no status write a side's record elsewhere: a delete takes it
-off the books (``_delete``, through ``money_writer.remove``), and a reconcile
+side's record and settle day move with it here on every status move.  The
+acts that move no status have a side's record written elsewhere: a delete takes it
+off the books (``_delete``, through ``money_writer.remove``); a reconcile
 marks it cleared by a statement (``_settle.record_leg_clearing``, through
-``money_writer.in_balance``).  Plan step
+``money_writer.in_balance``); and an answer to which typed balance had it is
+kept (``_balance_question.record_yes`` and ``_paying_balance.record_paying_answer``,
+through ``in_balance`` and ``not_in_balance``).  Plan step
 X-f2-c3 then made ``transfer_service`` a PACKAGE (**N-152** / **N-156**) and
 this module a leaf of it; the responsibility is unchanged and the file moved from
 ``app/services/_transfer_status.py``.

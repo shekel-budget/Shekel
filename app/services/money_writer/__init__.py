@@ -20,8 +20,9 @@ decide it again.
 
 **Who decides, and who writes.**  A door reads what is there, refuses what it refuses, and
 asks for an act by name; this package writes it.  An act told what is already true writes
-nothing.  It takes ids and values and answers in values (:class:`~app.services.money_moved.Share`),
-never a live row, so nothing it returns can be written on.
+nothing.  It takes ids and values, and the plan itself where money is recorded for one, or
+leaves with one.  It answers with ids, with what came free or with whether it wrote, and hands
+back no row of money that moved.
 
 **Where it sits.**  Above the reader (:mod:`app.services.money_moved`), the reads of what a
 removal would free (:mod:`app.services.match_withdrawal`) and the page check

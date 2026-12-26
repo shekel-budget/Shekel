@@ -1,4 +1,4 @@
-"""The rows behind the ids an act is given, which leave this package by no door."""
+"""The rows behind the ids an act is given, which no act hands back."""
 
 from collections.abc import Collection
 
@@ -52,7 +52,8 @@ def which_payment(transfer: Transfer | None) -> str:
 
     A tick on one account's list dates both sides, so the opening in the way can be the
     other account's, whose name alone would not say what was refused (finding#3050).
-    Empty for a purchase and a bill, on the one account they are read on.
+    Empty for a purchase and a bill's payment, which move on one account, the one the refusal
+    names already.
     """
     return "" if transfer is None else f"The payment is {transfer.name}."
 

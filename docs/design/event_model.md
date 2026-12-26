@@ -443,10 +443,14 @@ caller of it.
 **One writer speaks them too** (step#6235): `app/services/money_writer/`. It records an event, edits
 it, moves a side to another account, states the day the bank took it or takes that day back, says
 which balance had the money or did not, joins records to a bank line, lets them go, and removes an
-event. Each is one function for every kind of money, and each raises the version of what it changed.
-Pages, imports and the other services call it with values and ids. The lint rule
-`shekel-money-moved-write` refuses a write anywhere else. What is still refused for one kind of
-money and allowed for another is refused above the writer, and step#6240 settles each.
+event. Each act is one function, whatever kind of money it is asked of. Three are not asked of every
+kind yet: a side of a transfer does not move to another account, since its account is the transfer's
+too until step#6237, and only a transfer closes at nothing or is said not to be in a balance. A
+change to a record raises its version. Joining it to a bank line, or letting it go, raises none
+until step#6237 puts the line on the side. Pages, imports and the other services call it with
+values, ids and the plan. The lint rule `shekel-money-moved-write` refuses a write anywhere else,
+and says what it cannot see. What is still refused for one kind of money and allowed for another is
+refused above the writer, but for that one move, and step#6240 settles each.
 
 **What still names the columns**, and the step that ends it:
 

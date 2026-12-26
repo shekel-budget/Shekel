@@ -119,8 +119,8 @@ class Press:
     Plan step ``credit_card:CC-5-4a-5`` (leaf 5c-2b), ruling **R-CC135**
     (developer 2026-10-04, "One check per save").  A door opens it over what
     its page declared and threads it to every call of
-    :func:`~app.services.money_writer.remove` its save
-    makes::
+    :func:`~app.services.money_writer.remove` and
+    :func:`~app.services.money_writer.move_account` its save makes::
 
         with match_press.Press(shown) as press:
             service_call(..., press=press)

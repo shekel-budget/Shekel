@@ -1,9 +1,9 @@
 """One writer for money that moved: ``shekel-money-moved-write`` (W9911).
 
 A purchase, a payment, a transfer's two sides and what a bank line is matched to are
-recorded, changed and removed by ``app.services.money_writer`` alone (step#6235).  Each of its
-acts does what a bare write forgets: it raises the version a page compares, frees or keeps the
-bank line, and moves the balance the money was in.  So a write anywhere else is refused.
+recorded, changed and removed by ``app.services.money_writer`` alone (step#6235).  Its acts do
+what a bare write forgets: raise the version a page compares, free or keep the bank line, and
+move the balance the money was in.  So a write anywhere else is refused.
 
 **step#6236 takes three of the names out**, when the bill row's own copy of its settle day and
 balance goes, and **step#6237 this module with the tables it names**: the new ones are
@@ -45,6 +45,10 @@ _THEIR_COLUMNS = frozenset({
     "transaction_entry_id",
 })
 
+#: How much a paid transfer moved and who said so: one attribute over two columns, stored on
+#: the transfer and on no other model until step#6237.
+_A_TRANSFERS_AMOUNT = "settled_figure_pair"
+
 #: The columns a PLAN has too, each with the modules that write the plan's own.  The bill
 #: row's three go at step#6236.  The transfer's says which balance a payment still to be made
 #: comes after, and stays.
@@ -76,7 +80,7 @@ def _refused_here(node: nodes.NodeNG, column: str) -> bool:
     ``False`` for a column that is none of these tables', and in a module that writes a
     plan's column of the same name.
     """
-    if column in _THEIR_COLUMNS:
+    if column in _THEIR_COLUMNS or column == _A_TRANSFERS_AMOUNT:
         return True
     writers = _PLAN_COLUMN_WRITERS.get(column)
     return writers is not None and not _module_in_allowlist(node, writers)
@@ -124,10 +128,18 @@ class ShekelMoneyMovedWriteChecker(BaseChecker):
     Four forms are matched: a column set on a row, the same by a literal ``setattr``, a row
     built, and a statement that changes or deletes rows.
 
-    What it cannot see, so a reader of the diff must: a write of a column other models have
-    too (:data:`_THEIR_COLUMNS` says which), ``db.session.delete(row)``, and a name worked out
-    as the code runs.  The row has to be in hand for any of the three, and since step#6235 the
-    doors hand out the reader's values and not rows.
+    What it cannot see, so a reader of the diff must:
+
+    * a column other models have too (:data:`_THEIR_COLUMNS` says which), a relationship set
+      (``row.account = x``), a column deleted, and a name worked out as the code runs;
+    * a row deleted (``db.session.delete(row)``), or put on or taken off a plan's or a match's
+      list (``plan.entries.remove(row)``);
+    * a statement that names the table another way: the model under another name, one of its
+      columns (``query(TransactionEntry.id)``), a method of its table, a bulk mapping, SQL text;
+    * a call of ``settle_day_writer.record_settle_day`` on a payment, until step#6236.
+
+    A plan still hands out its live rows (``leg.record``, a bill's ``entries``), so each of these
+    can be written by mistake until step#6237 takes the table away.
     """
 
     name = "shekel-money-moved-write"
@@ -138,9 +150,9 @@ class ShekelMoneyMovedWriteChecker(BaseChecker):
             "attach, release)",
             "shekel-money-moved-write",
             "A purchase, a payment, a transfer's side and what a bank line is matched to have "
-            "one writer, app.services.money_writer. Each of its acts raises the version an "
-            "open page compares, frees or keeps the matched bank line, and moves the balance "
-            "the money was in; a bare write forgets all three. The modules that write a "
+            "one writer, app.services.money_writer. Its acts raise the version an open page "
+            "compares, free or keep the matched bank line, and move the balance the money "
+            "was in; a bare write forgets all three. The modules that write a "
             "plan's own column of the same name are listed in the checker.",
         ),
     }

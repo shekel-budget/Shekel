@@ -62,6 +62,7 @@ from app.services.generation_schedule import TakesEffect
 from app.services.pay_calendar import FiledRow
 from app.services.recurrence import definition_recurs
 from app.services.transfer_legs import cell_key, item_of
+from app.services.use_the_template import PassAhead
 from app.utils.digit_strings import parse_row_id
 
 
@@ -416,7 +417,7 @@ class RecurrenceConflictKind:
             row as the save leaves it; stored beside *regenerate_fn* so the
             pair cannot come to name two engines.
         resolve_fn: The kind's ``resolve_conflicts(ids, action, ctx,
-            effective_from=...)`` callable, returning the sentence naming the
+            ahead)`` callable, returning the sentence naming the
             picked rows it left deleted, or ``None``.  Both kinds have the same
             shape since plan step X-au-f (ruling **R-JD**); the transfer side
             carried a ``new_amount=`` until then, and both took the owner's id
@@ -563,7 +564,7 @@ def apply_conflict_decisions(
     allowed: Collection[int],
     decisions: dict[int, str],
     ctx: BalanceContext,
-    effective_from: date | None,
+    ahead: PassAhead,
 ) -> str | None:
     """Apply the chooser's per-instance keep/use decisions.
 
@@ -601,7 +602,7 @@ def apply_conflict_decisions(
         ctx: A read pass of the edit's, built after its staged write -- passed
             through for the ownership checks and the books question inside
             ``kind.resolve_fn``.
-        effective_from: The bound of the pass that follows, which says whether a
+        ahead: The pass that follows, which says whether a
             row its owner put somewhere stays held there
             (:func:`~app.services.use_the_template.restored_by_use`).
 
@@ -616,9 +617,7 @@ def apply_conflict_decisions(
         rid for rid, choice in decisions.items()
         if choice == _DECISION_KEEP and rid in allowed
     ]
-    stays_deleted = kind.resolve_fn(
-        use_ids, "update", ctx, effective_from=effective_from,
-    )
+    stays_deleted = kind.resolve_fn(use_ids, "update", ctx, ahead=ahead)
     kind.resolve_fn(keep_ids, "keep", ctx)
     return stays_deleted
 
@@ -660,7 +659,7 @@ def choices_asked(
 
 def move_the_rows_asked(
     kind: RecurrenceConflictKind, question: AccountQuestion | None,
-    decisions: dict[int, str], ctx: BalanceContext,
+    decisions: dict[int, str], ctx: BalanceContext, ahead: PassAhead,
 ) -> None:
     """Move the rows the owner answered "Move to" for, through the kind's resolver.
 
@@ -679,6 +678,8 @@ def move_the_rows_asked(
         question: :func:`account_question`'s answer; ``None`` moves nothing.
         decisions: :func:`parse_account_decisions`' map.
         ctx: The edit's read pass.
+        ahead: The pass that follows: a row goes to the accounts of the day it leaves it
+            on.
     """
     if question is None:
         return
@@ -688,7 +689,7 @@ def move_the_rows_asked(
         if choice == _DECISION_USE and row_id in movable
     ]
     if moving:
-        kind.resolve_fn(moving, "move", ctx)
+        kind.resolve_fn(moving, "move", ctx, ahead=ahead)
 
 
 __all__ = [

@@ -44,7 +44,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import one_off, recurrence_engine
-from app.services.definition_accounts import as_the_item_holds_them
+from app.services.definition_accounts import left_by, write_accounts
 from app.utils.balance_predicates import is_projected_clause
 
 
@@ -69,9 +69,11 @@ from app.utils.balance_predicates import is_projected_clause
 # What happens to money left over is absent because it too is dated (step#6530):
 # ``leftover_setting_service.save_answer`` is its one writer, stated by a door
 # before it calls :func:`apply_fields`.
+#
+# The account is absent because it is dated too (step#5218): :func:`apply_fields` writes it
+# through ``definition_accounts.write_accounts``, its one writer.
 EDITABLE_FIELDS = frozenset({
-    "name", "category_id", "transaction_type_id",
-    "newest_account_id", "companion_visible",
+    "name", "category_id", "transaction_type_id", "companion_visible",
 })
 
 
@@ -79,8 +81,9 @@ def apply_fields(template, data) -> None:
     """Apply allowlisted field updates to *template*, propagating a rename.
 
     Writes every :data:`EDITABLE_FIELDS` key present in *data* onto
-    *template*, then propagates a changed name to EVERY existing
-    :class:`~app.models.transaction.Transaction` that names this definition
+    *template*, and the account *data* names for the days it says
+    (:func:`~app.services.definition_accounts.left_by`), then propagates a changed name to
+    EVERY existing :class:`~app.models.transaction.Transaction` that names this definition
     -- including soft-deleted ones.
 
     The rename propagation is load-bearing: ``regenerate_for_template``
@@ -104,12 +107,12 @@ def apply_fields(template, data) -> None:
     Args:
         template: The :class:`~app.models.transaction_template.TransactionTemplate`
             being edited.
-        data: The schema-loaded payload, by its controls' names
-            (:func:`~app.services.definition_accounts.as_the_item_holds_them`); any
-            field outside :data:`EDITABLE_FIELDS` is ignored.
+        data: The schema-loaded payload, by its controls' names; any
+            field outside :data:`EDITABLE_FIELDS` and the account is ignored.
     """
     old_name = template.name
-    for field, value in as_the_item_holds_them(data).items():
+    write_accounts(template, left_by(template, data))
+    for field, value in data.items():
         if field in EDITABLE_FIELDS:
             setattr(template, field, value)
 

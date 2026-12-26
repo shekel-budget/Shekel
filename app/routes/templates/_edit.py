@@ -291,7 +291,7 @@ def save_the_edit(
         # The account the bill is on before the save: the chooser asks
         # whether its rows changed by hand move when the save moves it
         # (ruling#3230).
-        accounts=accounts_of(template).newest.ids,
+        accounts=accounts_of(template),
         category_id=template.category_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).

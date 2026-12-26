@@ -18,9 +18,10 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): ORM rows in, an answe
 Flask symbol, no write, no clock.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
+from types import MappingProxyType
 from typing import NamedTuple
 
 from sqlalchemy import select
@@ -44,6 +45,26 @@ from app.services.definition_unarchive import (
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurring_definition import read_definition
 from app.utils.balance_predicates import is_projected_clause
+
+
+class PassAhead(NamedTuple):
+    """What an answer reads of the save's pass, which runs once the answers are applied.
+
+    Attributes:
+        effective_from: Its bound, as ``regenerate_for_template`` takes it
+            (:meth:`~app.services.generation_schedule.GenerationSchedule.writes_into`), or
+            ``None`` for none.
+        re_dated: ``{row id: the day it will be due with no card dating it later}`` for the
+            rows it moves to another date.  Which account a row belongs on turns on the day
+            it is due (step#5218), and these are still on the day they leave.
+    """
+
+    effective_from: date | None = None
+    re_dated: Mapping[int, date] = MappingProxyType({})
+
+    def day_of(self, row: Transaction | Transfer) -> date:
+        """Return the day *row* is due once the pass has run, with no card dating it later."""
+        return self.re_dated.get(row.id, row.day_off_a_card)
 
 
 class UseRestore(NamedTuple):
@@ -86,7 +107,7 @@ class UseRestore(NamedTuple):
 
 def restored_by_use(
     rows: Sequence[Transaction | Transfer], ctx: BalanceContext,
-    effective_from: date | None = None,
+    ahead: PassAhead = PassAhead(),
 ) -> UseRestore:
     """Return which of *rows* the conflict chooser's "use the template" may un-delete.
 
@@ -126,9 +147,7 @@ def restored_by_use(
             (``routes._recurrence_regenerate.regenerate_or_conflict_chooser``
             builds it on entry, which both edit routes reach only after writing the
             edit's fields), so nothing it memoises predates the edit.
-        effective_from: The bound of the pass that follows
-            (:meth:`~app.services.generation_schedule.GenerationSchedule.writes_into`),
-            which says which rows it would keep; ``None`` for no bound.
+        ahead: The pass that follows: which rows it would keep, and where it dates them.
 
     Returns:
         The :class:`UseRestore`.
@@ -154,10 +173,10 @@ def restored_by_use(
         keep_their_hold=frozenset(
             row.id for row in handed_back
             if (
-                sits_off_its_definitions_accounts(row)
+                sits_off_its_definitions_accounts(row, ahead.day_of(row))
                 or date_left_by_a_move(row, ctx.calendar())
             )
-            and _keeps_its_place(row, ctx, effective_from)
+            and _keeps_its_place(row, ctx, ahead.effective_from)
         ),
     )
 
@@ -244,8 +263,8 @@ def _keeps_its_place(
     return GenerationSchedule.for_pass(ctx).is_left_over(row, effective_from)
 
 
-def sits_off_its_definitions_accounts(row: Transaction | Transfer) -> bool:
-    """Whether *row* sits on other accounts than its definition gives its occurrence.
+def sits_off_its_definitions_accounts(row: Transaction | Transfer, due: date) -> bool:
+    """Whether *row* sits on other accounts than its definition gives one due *due*.
 
     **The one statement of it, for a bill's one account and a transfer's two**
     (**ruling#3230**, task#3237, task#6540), read by every reader of the account half of an
@@ -257,6 +276,9 @@ def sits_off_its_definitions_accounts(row: Transaction | Transfer) -> bool:
 
     Args:
         row: A row of the owner's.
+        due: The day it is due with no card dating it later: its own
+            (:attr:`~app.models._due_date.DueDatedMixin.day_off_a_card`), or the one a save's
+            pass still to run gives it (:meth:`PassAhead.day_of`).
 
     Returns:
         ``True`` where either account differs.  ``False`` for a transfer that names no
@@ -264,7 +286,7 @@ def sits_off_its_definitions_accounts(row: Transaction | Transfer) -> bool:
     """
     return (
         row.template is not None
-        and accounts_on(row) != accounts_of(row.template).on(row.day_off_a_card)
+        and accounts_on(row) != accounts_of(row.template).on(due)
     )
 
 
@@ -316,6 +338,7 @@ def takes_its_definitions_price(row: Transaction | Transfer) -> bool:
 
 
 __all__ = [
+    "PassAhead",
     "UseRestore",
     "changed_by_hand",
     "restored_by_use",

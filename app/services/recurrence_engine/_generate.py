@@ -25,7 +25,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services._occurrence_claims import occurrences_to_write
 from app.services._template_rows import row_selector_for
-from app.services.card_row_dates import RowDating
+from app.services.card_row_dates import RowDating, re_date_a_bill
 from app.services.recurrence import price_series_at
 from app.services.recurrence_engine._pass import fill_the_line
 from app.services.recurrence_engine._amounts import _derive_row_fields
@@ -124,10 +124,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         return txn
 
     created = fill_the_line(
-        row_selector_for(template, scenario_id), plan, dating, _new_row,
-        lambda row, occurs_on, pay_period_id, dates: dates.put_on(
-            row, occurs_on, pay_period_id,
-        ),
+        row_selector_for(template, scenario_id), plan, dating, _new_row, re_date_a_bill,
     )
 
     db.session.flush()

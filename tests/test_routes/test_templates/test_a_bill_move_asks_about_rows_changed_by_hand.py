@@ -248,11 +248,12 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
     def test_a_crafted_answer_moves_only_a_row_the_page_asked_about(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """"Move" on a paid row, or on a re-priced row before the save's window, moves neither.
+        """"Move" on a paid row, or on one due before the day typed, moves neither.
 
-        The earlier row is this bill's own, changed by hand and still unpaid,
-        so the engine's move would take it (it is held, live, and off the
-        bill's new account); only the page's allow-list -- the rows the save
+        The earlier row is this bill's own, changed by hand, still unpaid and on
+        a third account its owner kept it on, so the engine's move would take it
+        (it is held, live, and off the account the bill had that day); only the
+        page's allow-list -- the rows the save
         asked about -- keeps it.  The same Apply moves the row it asked about,
         so one save shows the list admitting that row and refusing the others.
         """
@@ -263,6 +264,11 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
             )
             repriced_by_the_owner(db.session.get(Transaction, hand), "1500.00")
             repriced_by_the_owner(db.session.get(Transaction, earlier), "1300.00")
+            reserve = create_savings_account(
+                seed_user, db.session, "Reserve", Decimal("5000.00"),
+                observed_on=seed_periods_today[0].start_date,
+            ).id
+            db.session.get(Transaction, earlier).account_id = reserve
             _events.paid(db.session.get(Transaction, paid))
             db.session.commit()
 
@@ -270,14 +276,14 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
                 f"conflict_account_{hand}": "use",
                 f"conflict_account_{paid}": "use",
                 f"conflict_account_{earlier}": "use",
-            }))
+            }, effective_from=seed_periods_today[TODAY].start_date.isoformat()))
 
             assert resp.status_code == 302, resp.get_data(as_text=True)
             assert _row(hand).account_id == bill.savings
             paid_row = _row(paid)
             assert paid_row.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert paid_row.account_id == bill.checking, "a paid row moved"
-            assert _row(earlier).account_id == bill.checking, (
+            assert _row(earlier).account_id == reserve, (
                 "a row the save did not ask about was moved"
             )
 

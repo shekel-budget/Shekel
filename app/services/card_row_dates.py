@@ -60,7 +60,12 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_today import today_on_a_card
-from app.services.definition_accounts import accounts_of, accounts_on
+from app.services.definition_accounts import (
+    MoneyAccounts,
+    accounts_of,
+    accounts_on,
+    accounts_taken,
+)
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     OccurrencePlacement,
@@ -142,8 +147,9 @@ class RowDates(NamedTuple):
         """Write *row* onto the date its schedule now gives it, in that date's paycheck.
 
         The one write of a schedule re-dating a row (**ruling#5682**), whether an edit
-        of the schedule or a rebuilt pay calendar moved the date.  A transfer's goes
-        through :func:`~app.services.transfer_service.re_date`, which calls this.
+        of the schedule or a rebuilt pay calendar moved the date.  A bill's goes through
+        :func:`re_date_a_bill` and a transfer's through
+        :func:`~app.services.transfer_service.re_date`, which move its accounts with it.
 
         Args:
             row: The row, unpaid and live.  Written through the ORM and not flushed.
@@ -186,8 +192,7 @@ def _accounts_its_rows_are_on(
         left: What its accounts are read off: itself, or what a save would leave it as.
     """
     return accounts_of(left).map(lambda accounts: OnItsAccount(
-        accounts.destination_id,
-        _today_its_card_counts_from(definition, accounts.destination_id),
+        accounts, _today_its_card_counts_from(definition, accounts.destination_id),
     ))
 
 
@@ -205,14 +210,19 @@ class OnItsAccount(NamedTuple):
     """One account a definition's rows are on, and whether it is a card that dates them.
 
     Attributes:
-        account_id: The account, a transfer's destination.
-        today: The owner's day where that account is a card that counts rows from their
-            dates, else ``None``, and then every row on it takes its rule's day.  An
-            envelope's row takes its rule's day on a card too.
+        accounts: The account, or a transfer's two.
+        today: The owner's day where the one the money arrives at is a card that counts rows
+            from their dates, else ``None``, and then every row on it takes its rule's day.
+            An envelope's row takes its rule's day on a card too.
     """
 
-    account_id: int
+    accounts: MoneyAccounts
     today: date | None
+
+    @property
+    def account_id(self) -> int | None:
+        """The one a card would be: a transfer's destination."""
+        return self.accounts.destination_id
 
     def came_on(self, on_account: int, saved: date | None) -> date:
         """Return the day a STORED row came onto this card.
@@ -441,7 +451,21 @@ class RowDating:
             return row.first_due_on
         return row.due_date
 
-    def of_a_row_put_here(self, row: Transaction | Transfer) -> RowDates:
+    def moves(self, row: Transaction | Transfer, dates: RowDates) -> bool:
+        """Whether *row* is on other accounts than its item gives it once it has *dates*.
+
+        Asked by the pass of each row it leaves, wherever it sits (**ruling#5375**), and by
+        the edit page's list of what a save would do.  Whether it goes is another question
+        (:func:`~app.services.definition_accounts.keeps_its_accounts`).
+
+        Args:
+            row: The row, before any write.
+            dates: What the pass leaves it with (:meth:`of_a_kept_row`,
+                :meth:`of_a_re_dated_row`).
+        """
+        return accounts_on(row) != self.accounts.on(dates.off_a_card).accounts
+
+    def of_a_row_put_here(self, row: Transaction | Transfer, due: date) -> RowDates:
         """Return the dates of *row*, put on the account its definition gives it by no pass.
 
         For a row changed by hand that its owner moves with its bill, a deleted one
@@ -451,11 +475,14 @@ class RowDating:
 
         Args:
             row: The row, before any write.
+            due: The day that says which account that is: its own
+                :attr:`~app.models._due_date.DueDatedMixin.day_off_a_card`, or the one a
+                pass still to run moves it to.
 
         Returns:
             Its :class:`RowDates`; *row*'s own where it is on that account already.
         """
-        on = self.accounts.on(row.day_off_a_card)
+        on = self.accounts.on(due)
         if accounts_on(row).destination_id == on.account_id:
             return RowDates.of(row)
         today = self._today_for(row, on.today)
@@ -464,6 +491,34 @@ class RowDating:
         return _dates_since(
             today, row.stated_due_date, row.first_due_on, row.day_off_a_card,
         )
+
+
+def re_date_a_bill(
+    row: Transaction, occurs_on: date, pay_period_id: int, dates: RowDates,
+) -> None:
+    """Put unpaid *row* on the date its schedule gives it, and on that day's account.
+
+    **A bill is on the account its item is on the day it is due** (step#5218), so whatever
+    moves the one moves the other: a save of the item, a new paycheck reaching a bill that
+    waited for it, a rebuilt pay calendar.  $123.45 due Jun 10 and re-dated to Jun 28, its
+    item on Savings from Jun 15, goes to Savings.  One changed by hand stays where it is
+    (:func:`~app.services.definition_accounts.accounts_taken`).
+
+    The transfer twin is :func:`~app.services.transfer_service.re_date`.
+
+    Args:
+        row: The bill, live.  Written through the ORM and not flushed.
+        occurs_on: The date it answers from now on, the one it has where it goes to another
+            account alone.
+        pay_period_id: The saved paycheck it is in from now on.
+        dates: Its dates there.
+    """
+    # Read first: the look-up can flush, and must not flush the row half written.
+    account = db.session.get(
+        Account, accounts_taken(row, dates.off_a_card).account_id,
+    )
+    dates.put_on(row, occurs_on, pay_period_id)
+    row.account = account
 
 
 def dates_once_turned(row: Transaction, *, is_envelope: bool) -> RowDates:
@@ -520,4 +575,6 @@ def _dates_since(
     )
 
 
-__all__ = ["OnItsAccount", "RowDates", "RowDating", "dates_once_turned"]
+__all__ = [
+    "OnItsAccount", "RowDates", "RowDating", "dates_once_turned", "re_date_a_bill",
+]

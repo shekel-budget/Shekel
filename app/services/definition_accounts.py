@@ -24,8 +24,12 @@ other: a row says ``account_id`` and an item says ``newest_account_id``.  A form
 account as a row does, and :func:`as_the_item_holds_them` is where what it posts takes the
 item's names.
 
-**What a save leaves is worked out once** (:func:`moved`), for the page that lists what it
+**What a save leaves is worked out once** (:func:`left_by`), for the page that lists what it
 would do and the save alike, and written once (:func:`write_accounts`).
+
+**A planned row is on the accounts its item gives the day it is due**, so a pass that moves
+one or the other moves the row (:func:`accounts_taken`), but for a row that is its owner's to
+move (:func:`keeps_its_accounts`).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain values and rows in, plain
 values out; no query of its own, no Flask symbol.  :func:`write_accounts` alone writes, to the
@@ -39,8 +43,11 @@ from typing import Any, NamedTuple
 from sqlalchemy import ColumnElement, or_
 
 from app.models.ended_accounts import BillEndedAccount, TransferEndedAccounts
+from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from app.services._recurrence_common import holds_a_note
 from app.utils.by_day import ByDay
 
 #: ``{an account as a row and a form name it: as an item holds the one it is on now}``.  A
@@ -176,6 +183,24 @@ def moved(
     )))
 
 
+def left_by(
+    definition: TransactionTemplate | TransferTemplate, stated: Mapping[str, Any],
+) -> ByDay[MoneyAccounts]:
+    """Return the accounts a save of *stated* leaves *definition* on (:func:`moved`).
+
+    Args:
+        definition: The item, before any write of the save.
+        stated: What its form posted, by the names its controls have.  An account it does
+            not mention stays, as one its form keeps locked does, and ``effective_from`` is
+            the day typed beside the amount, absent where the box was left blank.
+    """
+    accounts = accounts_of(definition)
+    return moved(accounts, MoneyAccounts(**{
+        name: stated.get(name, held)
+        for name, held in accounts.newest._asdict().items()
+    }), stated.get("effective_from"))
+
+
 def write_accounts(
     definition: TransactionTemplate | TransferTemplate, accounts: ByDay[MoneyAccounts],
 ) -> None:
@@ -223,6 +248,35 @@ def accounts_on(row: object) -> MoneyAccounts:
     return MoneyAccounts(**{
         name: getattr(row, name, None) for name in NEWEST_ACCOUNT_ATTRIBUTES
     })
+
+
+def keeps_its_accounts(row: Transaction | Transfer) -> bool:
+    """Whether *row* stays where it is when its item, or a new day, would move it.
+
+    Args:
+        row: An unpaid row of an item.
+
+    Returns:
+        ``True`` for one its owner changed by hand, which is asked about first
+        (**ruling#3230**), and for a transfer holding a note, which a save keeps and names
+        (step#6577 owns that).
+    """
+    return row.is_override or (isinstance(row, Transfer) and holds_a_note(row))
+
+
+def accounts_taken(row: Transaction | Transfer, due: date) -> MoneyAccounts:
+    """Return the accounts a pass leaves unpaid *row* on, *due* once it has run.
+
+    Args:
+        row: A row of an item, before any write.
+        due: The day it is due then with no card dating it later.
+
+    Returns:
+        The item's for that day, or the row's own where it keeps them.
+    """
+    if keeps_its_accounts(row):
+        return accounts_on(row)
+    return accounts_of(row.template).on(due)
 
 
 def newest_account_columns(model: type) -> tuple:
@@ -300,8 +354,11 @@ __all__ = [
     "NEWEST_ACCOUNT_ATTRIBUTES",
     "accounts_of",
     "accounts_on",
+    "accounts_taken",
     "as_the_item_holds_them",
     "ended_sets",
+    "keeps_its_accounts",
+    "left_by",
     "moved",
     "moves_money_in",
     "newest_account_columns",

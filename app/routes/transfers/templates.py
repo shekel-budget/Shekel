@@ -25,7 +25,12 @@ from flask_login import current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
-from app.services.definition_accounts import accounts_of, as_the_item_holds_them
+from app.services.definition_accounts import (
+    accounts_of,
+    as_the_item_holds_them,
+    left_by,
+    write_accounts,
+)
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
@@ -135,10 +140,7 @@ logger = logging.getLogger(__name__)
 # **R-R85**).  No update schema declares it (``BaseSchema`` drops unknown
 # keys), so the entry was dead -- and allowlisting it invited a future
 # schema field to archive a template through this door with neither.
-_TEMPLATE_UPDATE_FIELDS = {
-    "name", "newest_from_account_id", "newest_to_account_id",
-    "category_id", "sort_order",
-}
+_TEMPLATE_UPDATE_FIELDS = {"name", "category_id", "sort_order"}
 
 
 @transfers_bp.route("/transfers")
@@ -701,7 +703,7 @@ def update_transfer_template(template_id):
         # The two accounts it moves money between before the save: the chooser asks
         # whether its rows changed by hand move when the save changes either
         # (ruling#3230, task#6540).
-        accounts=accounts_of(template).newest.ids,
+        accounts=accounts_of(template),
         category_id=template.category_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).
@@ -775,8 +777,9 @@ def _apply_update_fields(template, data):
 
     The update route's field loop, over :data:`_TEMPLATE_UPDATE_FIELDS` --
     the columns a submission may set directly; the amount, the rule and
-    ``is_active`` each have their own door.  Its own function since plan
-    step ``pay_calendar:C18-a`` gave the route one more value to hold
+    ``is_active`` each have their own door.  The accounts have theirs too, since they are
+    dated (step#5218, :func:`~app.services.definition_accounts.write_accounts`).  Its own
+    function since plan step ``pay_calendar:C18-a`` gave the route one more value to hold
     (its :class:`~app.routes._recurrence_form_refusals.StrandingCheck`),
     past pylint's local-variable threshold.
 
@@ -784,7 +787,8 @@ def _apply_update_fields(template, data):
         template: The owner-checked :class:`TransferTemplate` being edited.
         data: The validated payload, the recurrence keys already popped.
     """
-    for field, value in as_the_item_holds_them(data).items():
+    write_accounts(template, left_by(template, data))
+    for field, value in data.items():
         if field in _TEMPLATE_UPDATE_FIELDS:
             setattr(template, field, value)
 

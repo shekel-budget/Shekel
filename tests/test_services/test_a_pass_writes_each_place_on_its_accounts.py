@@ -183,7 +183,7 @@ class TestABill:
         off = {
             row.place_in_line for row in db.session.query(Transaction).filter(
                 Transaction.template_id == rent.id,
-            ) if sits_off_its_definitions_accounts(row)
+            ) if sits_off_its_definitions_accounts(row, row.day_off_a_card)
         }
 
         assert off == set(range(3, 11))

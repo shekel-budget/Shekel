@@ -366,19 +366,19 @@ def _stranded_by(
         its regeneration rewrites as rewritten, one it deletes not at all
         (the first question still asks that one: R-PC90's loss).  The first asks
         nothing of a row that regeneration KEEPS though its schedule drops it,
-        one left over from an ended paycheck (**ruling#4960**): no save
-        deletes it, so only where it sits can refuse this one.
+        one left over from an ended paycheck (**ruling#4960**), changed by hand or
+        not: no save deletes it, so only where it sits can refuse this one.
     """
     table_order, model, template_fk = rows_of(walk.definition)
     planned = _planned_rows(model, template_fk, walk)
-    rewrites, retires = (
-        ({}, frozenset()) if walk.save_pass is None
-        else (walk.save_pass.rewrites, walk.save_pass.retires)
+    rewrites, retires, kept = (
+        ({}, frozenset(), frozenset()) if walk.save_pass is None
+        else (walk.save_pass.rewrites, walk.save_pass.retires, walk.save_pass.kept)
     )
     dropped = {} if walk.resolved is None else {
         row_id: found
         for row_id, found in _dropped_rows(calendar, walk, model, planned).items()
-        if row_id not in rewrites
+        if row_id not in kept
     }
     held = rows_held_where_they_sit(
         walk.definition,

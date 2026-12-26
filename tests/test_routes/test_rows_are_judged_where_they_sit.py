@@ -252,12 +252,12 @@ class TestTheOldAccountsRestatement:
 
 
 class TestTheEditDoor:
-    """An ordinary row left behind still blocks the move, for the pass (R-PC99's words)."""
+    """An overdue row goes with its item, so the books it goes to are the ones asked."""
 
-    def test_moving_onto_books_opening_on_a_row_left_behind_is_refused(
+    def test_moving_onto_books_opening_on_an_overdue_row_is_refused(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The walk under the NEW books drops it; it sits on the old account, outside them."""
+        """The save moves it onto Later books (ruling#5375), which open on its day."""
         with app.app_context():
             _old, rows = _account_with_projected_rows(seed_user, seed_periods)
             first_due = min(row.due_date for row in rows)
@@ -275,7 +275,8 @@ class TestTheEditDoor:
                 f'This change cannot be saved: "Recurring rent" is still '
                 f"projected and due {first_due.isoformat()}, and Later books's "
                 f"books open {first_due.isoformat()}.  "
-                f"{_THE_PASS_WOULD_DELETE_IT}  Mark it paid or cancel it "
+                "An opening is the balance at the END of its day, so that unpaid "
+                "item would sit inside it.  Mark it paid or cancel it "
                 "first, then make the change."
             )
 

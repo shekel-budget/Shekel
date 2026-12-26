@@ -49,6 +49,9 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services._occurrence_claims import rows_claiming, unanswered
+from app.services.card_row_dates import RowDates
+from app.services.definition_accounts import accounts_of, accounts_on, keeps_its_accounts
+from app.utils.balance_predicates import is_projected_clause
 
 
 # What the owner can own about a generated row, and therefore the three ways a
@@ -179,14 +182,14 @@ class NamedOccurrences(NamedTuple):
             writes into -- ``recurrence_engine.PlannedOccurrence`` values,
             duck-typed on ``.place_in_line``, ``.occurrence`` and
             ``.period.period_id``.  The only ones a row is CREATED for.
-        kept: ``{row id: the paycheck the rule funds its occurrence in}`` for every
-            row the pass keeps, the occurrence asked by the row's place in its
-            schedule's line, and ``None`` for one that keeps its own date: left over,
-            the rule naming no occurrence for it, or in a paycheck the pass cannot fill
-            (``recurrence_engine._pass`` says which rows are
-            here and why).  One mapping, read by the decision (a dated row not in it is
-            retired) and by the dates derived for each row, so no row is kept without
-            its date being settled.
+        kept: ``{row id: the dates the pass leaves it with}``
+            (:class:`~app.services.card_row_dates.RowDates`) for every row the pass keeps
+            (``recurrence_engine._pass`` says which rows are here and why).  One mapping,
+            read by the decision (a dated row not in it is retired) and by the fields
+            derived for each row, so no row is kept without its date being settled.
+        moved: The ids of those of *kept* that are on other accounts than the definition
+            gives the day each is left on
+            (:meth:`~app.services.card_row_dates.RowDating.moves`).
         line: Every occurrence the rule's walk names, whatever this pass can reach
             (``recurrence_engine.GenerationPlan.line``), duck-typed as *placements*
             is but with a ``period`` that may be ``None`` or unsaved: whose rows are
@@ -196,15 +199,16 @@ class NamedOccurrences(NamedTuple):
             rows move to the date their place now has
             (:attr:`MaintainWork.re_dated`); ``None`` for a definition that repeats
             no more, whose rows move nowhere.
-        before_the_edit: The ids of the rows in a paycheck that ends before the day the
+        before_the_edit: The ids of the rows left in a paycheck that ends before the day the
             save takes effect
             (:meth:`~app.services.generation_schedule.GenerationSchedule.is_before_the_edit`):
-            one the schedule still names is left as it is.  Empty for a pass that is no
-            owner's save.
+            one the schedule still names takes its account from the save and nothing else.
+            Empty for a pass that is no owner's save.
     """
 
     placements: tuple
-    kept: dict
+    kept: "dict[int, RowDates]"
+    moved: frozenset
     line: tuple
     dates: object
     before_the_edit: frozenset
@@ -235,7 +239,9 @@ class MaintainWork(NamedTuple):
         update: Rule-generated rows the pass keeps -- those the definition still
             names and those left over from an ended paycheck
             (:class:`NamedOccurrences`) -- to be brought into line with what it
-            derives for their period.
+            derives for their period.  One in a paycheck before the save takes effect is
+            here where its account changes alone (**ruling#5375**), and takes nothing but
+            that account and its date there (``recurrence_engine._pass``).
         create_in: One :class:`PlacedRow` per row to write -- one per
             occurrence the rule names that NOTHING already answers, each with
             the occurrence it answers.  An occurrence answered by any row --
@@ -295,14 +301,14 @@ class UnruledWork(NamedTuple):
     retained_ids: "list[int]"
 
 
-def classify_unruled_work(rows, *, with_records, reattributed) -> UnruledWork:
+def classify_unruled_work(rows) -> UnruledWork:
     """Decide what a rule-less definition's edit does to each row, WITHOUT writing.
 
     **The maintain pass's ONE retention rule, for the shape that has no
     occurrences to name or drop**: a rule-less definition places its rows by
     hand and no regeneration considers them, so the only refusal left is
-    :func:`classify_maintain_work`'s account arm -- a row whose account the
-    definition moved and which holds the owner's records is retained; every
+    :func:`classify_maintain_work`'s account arm -- a row the definition would move that
+    keeps its own accounts is retained; every
     other row takes the definition whole.  Both engines' twins
     (``transfer_recurrence.propagate_to_unruled_template``,
     ``recurrence_engine.propagate_to_unruled_definition``) spelled this inline
@@ -314,13 +320,15 @@ def classify_unruled_work(rows, *, with_records, reattributed) -> UnruledWork:
     Args:
         rows: The definition's live, rule-owned rows, as the route selected
             them (Projected, not overridden, not soft-deleted).
-        with_records: The ids among *rows* carrying the owner's own records.
-        reattributed: The ids among *rows* an account move would re-file.
 
     Returns:
         The :class:`UnruledWork`, rows in the order given.
     """
-    retained = [row.id for row in rows if row.id in reattributed and row.id in with_records]
+    retained = [
+        row.id for row in rows
+        if keeps_its_accounts(row)
+        and accounts_on(row) != accounts_of(row.template).on(row.day_off_a_card)
+    ]
     held = set(retained)
     return UnruledWork(
         update=[row for row in rows if row.id not in held],
@@ -382,9 +390,7 @@ class MaintainOutcome(NamedTuple):
         )
 
 
-def classify_maintain_work(
-    selector, existing, named, *, with_records, reattributed,
-) -> MaintainWork:
+def classify_maintain_work(selector, existing, named, *, with_records) -> MaintainWork:
     """Decide what a maintain pass must do to each row, WITHOUT writing.
 
     The whole decision of ruling **R-R19**: a row the rule still names is
@@ -398,9 +404,16 @@ def classify_maintain_work(
 
     **A row is retained rather than changed in exactly two shapes**, and both
     are finding **N-292**: the rule no longer fires for this row's occurrence,
-    or the definition has moved the ACCOUNTS the row's records are attributed
-    to.  Neither is safe to apply silently, so the pass leaves the row exactly
-    as it found it and asks.  The second shape is the engine's to claim.
+    or the definition has moved the ACCOUNTS of a row that keeps its own
+    (:func:`~app.services.definition_accounts.keeps_its_accounts`: a transfer with a
+    note).  Neither is safe to apply silently, so the pass leaves the row exactly
+    as it found it and asks.
+
+    **A save's account reaches every unpaid row, wherever it sits** (step#5218,
+    **ruling#5375**), and its name, category, type and price those from the paycheck it takes
+    effect in on.  $80.00 due Dec 8, unpaid and in a paycheck over on Dec 11, moves to
+    Savings with Jan 8's when the bill is moved on Dec 14, and stays in its paycheck on its
+    date (**ruling#4960**).
 
     **"Still names it" is asked of the row's OCCURRENCE since plan step R17**,
     where it was asked of the row's pay PERIOD, and of the key the row holds
@@ -517,11 +530,10 @@ def classify_maintain_work(
     *named.placements*: an occurrence's keys are its own, so a row read for
     another of the line's occurrences blocks none of them.
 
-    **Shared by both engines since plan step R10-b, over two ID SETS rather
+    **Shared by both engines since plan step R10-b, over an ID SET rather
     than a model.**  Every question this asks about a row is one both a
-    Transaction and a Transfer answer identically, and the two that are NOT
-    (what "records" means, and what "the definition moved the accounts" means,
-    since a transfer has two of them) arrive already resolved as sets of ids.
+    Transaction and a Transfer answer identically, and the one that is NOT
+    (what "records" means) arrives already resolved as a set of ids.
 
     Args:
         selector: This pass's :class:`TemplateRowSelector` -- what
@@ -531,7 +543,8 @@ def classify_maintain_work(
             DIFFERENT reads that a caller could pair wrongly, and two values
             that have to agree is the shape this module exists to remove.
         existing: Every row of this template in the pass's WRITE WINDOW at
-            or after its bound.  The window half is the load-bearing one:
+            or after its bound, and for an owner's save the unpaid ones before it
+            (:func:`rows_this_pass_may_maintain`).  The window half is the load-bearing one:
             it is what keeps this domain a superset of the plan's, and so
             what makes the RETIRE branch reachable.  It decides CLASSIFICATION
             -- update, retire, retain, and retain-as-undated -- and
@@ -547,7 +560,6 @@ def classify_maintain_work(
         with_records: Ids of rows carrying the owner's own records, resolved by
             the engine from its own table -- purchases, a note, a settlement
             record or a statement link.
-        reattributed: Ids of rows an ACCOUNT move would re-file (**R-CC36**).
 
     Returns:
         The :class:`MaintainWork` this pass should apply.
@@ -594,10 +606,10 @@ def classify_maintain_work(
             else:
                 work.retire.append(row)
             continue
-        if row.id in named.before_the_edit:
-            continue
-        if row.id in reattributed and row.id in with_records:
+        if row.id in named.moved and keeps_its_accounts(row):
             work.retained_ids.append(row.id)
+            continue
+        if row.id in named.before_the_edit and row.id not in named.moved:
             continue
         work.update.append(row)
 
@@ -721,27 +733,38 @@ def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:
     A window-shaped domain cannot do that whatever the bound is, so ``None``
     once again plainly means "no lower bound".
 
+    **An owner's save reads the unpaid rows of the earlier paychecks too** (step#5218,
+    **ruling#5375**): the account it gives the item reaches every unpaid one.  A paid or
+    deleted row there is nothing a save could change, so neither is read.
+
     Args:
         selector: This pass's :class:`TemplateRowSelector`.
         schedule: The pass's
             :class:`~app.services.generation_schedule.GenerationSchedule` --
             the owner's calendar plus the periods this pass may write into.
         effective_from: Only rows whose pay period ends on or after this date
-            are returned, so the current period is included when the date falls
-            mid-period.  ``None`` applies no lower bound.
+            are returned whatever state they are in, so the current period is included when
+            the date falls mid-period.  ``None`` applies no lower bound.
 
     Returns:
         A list of matching model instances, including soft-deleted and
         immutable rows -- the caller classifies them.
     """
-    return _rows_in_periods(selector, [
-        period.period_id
-        for period in schedule.calendar.saved()
-        if schedule.writes_into(period, effective_from)
-    ])
+    reached, before = [], []
+    for period in schedule.calendar.saved():
+        (reached if schedule.writes_into(period, effective_from) else before).append(
+            period.period_id,
+        )
+    rows = _rows_in_periods(selector, reached)
+    if schedule.takes_effect is None:
+        return rows
+    return _rows_in_periods(
+        selector, before,
+        is_projected_clause(selector.model), selector.model.is_deleted.is_(False),
+    ) + rows
 
 
-def _rows_in_periods(selector, period_ids) -> list:
+def _rows_in_periods(selector, period_ids, *criteria) -> list:
     """Return this template's rows, in this scenario, in *period_ids*.
 
     **THE statement of the query both fetches run.**
@@ -757,6 +780,7 @@ def _rows_in_periods(selector, period_ids) -> list:
         period_ids: The ``budget.pay_periods.id`` values to look in.  Empty
             short-circuits without a query -- ``IN ()`` is not valid SQL and a
             pass with no periods has nothing to find.
+        *criteria: What else a row must be, as SQL.
 
     Returns:
         Every matching row, in no particular order.
@@ -770,6 +794,7 @@ def _rows_in_periods(selector, period_ids) -> list:
             selector.template_fk_col == selector.template.id,
             selector.model.scenario_id == selector.scenario_id,
             selector.model.pay_period_id.in_(ids),
+            *criteria,
         )
         .all()
     )

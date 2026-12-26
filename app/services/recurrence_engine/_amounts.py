@@ -108,7 +108,7 @@ class DerivedRowFields(NamedTuple):
             ``fk_transaction_entries_parent_account`` dragged its purchases
             with it and invalidated any statement link they carried; that key
             is gone and every reader asks the movement's own account, so the
-            arm has nothing left to protect (``_maintain._no_row_is_reattributed``).
+            arm has nothing left to protect.
         name: The template's name.  Also propagated to rows OUTSIDE this pass's
             reach by ``definition_edit.apply_fields``,
             which covers the historic and immutable rows a regeneration never

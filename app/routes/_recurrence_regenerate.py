@@ -31,10 +31,11 @@ because it consumes Flask ``flash`` / ``request`` / ``url_for`` and
 ``current_user``; ``CLAUDE.md::Architecture`` keeps services isolated from
 Flask globals.
 """
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from flask import Response, flash, request, url_for
@@ -58,6 +59,7 @@ from app.routes._retained_notice import flash_retained_notice
 from app.services.amount_ownership import owns_its_amount
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import DefinitionDay, stated_prices
+from app.services.definition_accounts import MoneyAccounts
 from app.services.generation_schedule import (
     GenerationSchedule,
     TakesEffect,
@@ -67,7 +69,12 @@ from app.services.period_population import retained_by_the_unedited_pass
 from app.services.recurrence import RowsComeOn, definition_recurs
 from app.services.recurrence_engine import RegenerationPreview
 from app.services.template_amount_service import current_series
-from app.services.use_the_template import changed_by_hand, takes_its_definitions_price
+from app.services.use_the_template import (
+    PassAhead,
+    changed_by_hand,
+    takes_its_definitions_price,
+)
+from app.utils.by_day import ByDay
 from app.utils.dates import display_today
 
 
@@ -110,8 +117,8 @@ class PreEditTemplateState:
             transfer template's single generated Transfer is an ordinary
             auto-generated row, so sweeping on a rename would silently delete
             it.
-        accounts: The accounts it moved money in before the edit
-            (:func:`~app.services.definition_accounts.accounts_of`, the newest): a bill's one, a
+        accounts: The accounts it moved money in before the edit, by day
+            (:func:`~app.services.definition_accounts.accounts_of`): a bill's one, a
             transfer's two.  The account question compares them with those the edit
             leaves (**ruling#3230**, :func:`account_question`).
         category_id: The category it was filed under before the edit.  A
@@ -132,10 +139,35 @@ class PreEditTemplateState:
     series: tuple[tuple[date | None, Decimal], ...]
     series_number: int
     had_recurrence_rule: bool
-    accounts: tuple[int, ...]
+    accounts: ByDay[MoneyAccounts]
     category_id: int | None
     comes_on: RowsComeOn
     by_hand_off_schedule: frozenset[int]
+
+
+class _RowsHeld(NamedTuple):
+    """The rows a pass holds back for their owner, and where those it moves will be.
+
+    Attributes:
+        model: The row model *held*'s ids name.
+        held: What the pass holds back.
+        goes_to: ``{row id: the id of the paycheck the pass puts it in}`` for those it moves
+            to their new date, before it has.  None once it has run, as when the page is
+            drawn: a row is then where the save leaves it.
+    """
+
+    model: Any
+    held: RecurrenceConflict
+    goes_to: Mapping[int, int] = MappingProxyType({})
+
+    @property
+    def rows(self) -> tuple:
+        """The rows changed by hand that :attr:`held` names, vanished ones left out."""
+        rows = (
+            db.session.get(self.model, row_id)
+            for row_id in (*self.held.overridden, *self.held.deleted)
+        )
+        return tuple(row for row in rows if row is not None)
 
 
 class _EditPass(NamedTuple):
@@ -178,9 +210,10 @@ class _EditPass(NamedTuple):
             return kind.preview_fn(
                 template, self.schedule, self.ctx.scenario_id, effective_from=self.reach,
             )
+        by_hand = changed_by_hand(template, self.ctx)
         return RegenerationPreview(
-            rewrites={}, retires=frozenset(),
-            held=RecurrenceConflict(overridden=changed_by_hand(template, self.ctx)),
+            rewrites={}, retires=frozenset(), kept=frozenset(by_hand),
+            held=RecurrenceConflict(overridden=by_hand),
         )
 
     def run(
@@ -205,33 +238,16 @@ class _EditPass(NamedTuple):
             return conflict
         return None
 
-    def reached(self, model: Any, held: RecurrenceConflict) -> frozenset[int]:
-        """Return which rows changed by hand the edit's own day reaches.
-
-        **The only ones asked about a price or an account** (step#5216, its task#6205): the
-        edit changes neither for a row in a paycheck that ends before the day it takes
-        effect.  The pass holds such a row back all the same, since the edit may take it off
-        the schedule.  **A definition that does not regenerate has no such day**: its save
-        writes every unpaid row it holds, so every one changed by hand is asked about.
-
-        Args:
-            model: The row model *held*'s ids name.
-            held: What the pass holds back.
-
-        Returns:
-            Their ids, live and deleted ones alike; a vanished id is left out.
-        """
-        return frozenset(
-            row.id for row in self._held_rows(model, held)
-            if not (self.regenerates and self.schedule.is_before_the_edit(row))
-        )
-
-    def repriced(
-        self, template: Any, model: Any, held: RecurrenceConflict,
-    ) -> frozenset[int]:
+    def repriced(self, template: Any, asked: _RowsHeld) -> frozenset[int]:
         """Return which rows changed by hand a price the edit stated is a question about.
 
-        Those :meth:`reached` that read the series the price was stated in.  One left by
+        **Those the edit's own day reaches** (step#5216, its task#6205): it changes no price
+        for a row it leaves in a paycheck that ends before the day it takes effect.  The pass
+        holds such a row back all the same, since the edit may take it off the schedule or
+        move it to another account.  A definition that does not regenerate has no such day:
+        its save writes every unpaid row it holds.
+
+        **And that read the series the price was stated in.**  One left by
         an older schedule keeps that schedule's price (step#5216's task#6205,
         **ruling#4960**), so "Follow the template" would offer it a figure it never costs.
 
@@ -248,25 +264,34 @@ class _EditPass(NamedTuple):
 
         Args:
             template: The edited definition, its rule written and its price stated.
-            model: See :meth:`reached`.
-            held: See :meth:`reached`.
+            asked: The rows the pass holds back.
 
         Returns:
-            Their ids; none when the edit stated no price.
+            Their ids, live and deleted ones alike and a vanished one left out; none when
+            the edit stated no price.
         """
         if self.schedule.takes_effect.amount_from is None:
             return frozenset()
         current = current_series(template)
-        return self.reached(model, held) & {
-            row.id for row in self._held_rows(model, held)
+        calendar = self.ctx.calendar()
+
+        def _before_the_edit(row):
+            """Whether *row* is left in a paycheck this price does not reach."""
+            goes_to = asked.goes_to.get(row.id)
+            return self.regenerates and self.schedule.is_before_the_edit(
+                row, None if goes_to is None else calendar.period_by_id(goes_to),
+            )
+
+        return frozenset(
+            row.id for row in asked.rows
             if row.series_number == current
+            and not _before_the_edit(row)
             and (row.is_deleted or owns_its_amount(row))
             and takes_its_definitions_price(row)
-        }
+        )
 
     def asked_to_follow(
-        self, template: Any, before: PreEditTemplateState, model: Any,
-        held: RecurrenceConflict,
+        self, template: Any, before: PreEditTemplateState, asked: _RowsHeld,
     ) -> frozenset[int]:
         """Return which rows changed by hand the save asks to keep or hand back.
 
@@ -286,29 +311,20 @@ class _EditPass(NamedTuple):
         Args:
             template: See :meth:`repriced`.
             before: Its pre-edit state.
-            model: See :meth:`reached`.
-            held: See :meth:`reached`.
+            asked: See :meth:`repriced`.
 
         Returns:
             Their ids.
         """
         if not definition_recurs(template):
             return frozenset()
-        asked = self.repriced(template, model, held) | (
-            held.goes_if_followed - before.by_hand_off_schedule
+        questions = self.repriced(template, asked) | (
+            asked.held.goes_if_followed - before.by_hand_off_schedule
         )
-        return asked - {
-            row.id for row in self._held_rows(model, held)
-            if row.is_deleted and row.id in held.off_schedule
+        return questions - {
+            row.id for row in asked.rows
+            if row.is_deleted and row.id in asked.held.off_schedule
         }
-
-    @staticmethod
-    def _held_rows(model: Any, held: RecurrenceConflict) -> tuple:
-        """Return the rows of *model* changed by hand that *held* names, vanished ones out."""
-        rows = (
-            db.session.get(model, row_id) for row_id in (*held.overridden, *held.deleted)
-        )
-        return tuple(row for row in rows if row is not None)
 
 
 def _pass_of(
@@ -370,23 +386,23 @@ def _apply_the_answers(
     ctx = edit.ctx
     preview = edit.decided(template, kind)
     held = preview.held
-    reached = edit.reached(kind.model, held)
-    asked_to_follow = edit.asked_to_follow(template, before, kind.model, held)
+    ahead = PassAhead(edit.reach, preview.days_left)
+    asked_to_follow = edit.asked_to_follow(template, before, _RowsHeld(
+        kind.model, held,
+        {row_id: left.pay_period_id for row_id, left in preview.rewrites.items()},
+    ))
     move_the_rows_asked(
         kind,
         account_question(
             template, before.accounts,
-            {
-                row_id: preview.rewrites.get(row_id)
-                for row_id in held.overridden if row_id in reached
-            },
+            {row_id: preview.rewrites.get(row_id) for row_id in held.overridden},
             kind.model, ctx,
         ),
-        parse_account_decisions(request.form), ctx,
+        parse_account_decisions(request.form), ctx, ahead,
     )
     return apply_conflict_decisions(
         kind=kind, allowed=asked_to_follow,
-        decisions=decisions, ctx=ctx, effective_from=edit.reach,
+        decisions=decisions, ctx=ctx, ahead=ahead,
     )
 
 
@@ -463,14 +479,12 @@ def _asked_or_none(
     """
     conflict, edit = held
     ctx = edit.ctx
-    reached = edit.reached(kind.model, conflict)
     amount_from = takes_effect.amount_from
     questions = SaveQuestions(
-        follows=edit.asked_to_follow(template, before, kind.model, conflict),
+        follows=edit.asked_to_follow(template, before, _RowsHeld(kind.model, conflict)),
         account=account_question(
             template, before.accounts,
-            dict.fromkeys(row_id for row_id in conflict.overridden if row_id in reached),
-            kind.model, ctx,
+            dict.fromkeys(conflict.overridden), kind.model, ctx,
         ),
     )
     choices = choices_asked(conflict, kind, ctx, questions)

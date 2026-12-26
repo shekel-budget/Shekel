@@ -70,8 +70,9 @@ from app.services.recurrence_engine import (
     resolve_generation_plan,
 )
 from app.services import transfer_service
-from app.services.definition_accounts import accounts_of, accounts_on
+from app.services.definition_accounts import accounts_of
 from app.services.recurrence import price_series_at
+from app.services.use_the_template import PassAhead
 from app.utils.log_events import (
     BUSINESS,
     EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
@@ -134,10 +135,9 @@ class DerivedTransferFields(NamedTuple):
     Attributes:
         from_account_id: The account the money leaves, from the template.
         to_account_id: The account it arrives at.  With *from_account_id* it is
-            the one derived pair whose change is not always applied:
-            :func:`rows_the_definition_reattributes` routes a move on a
-            transfer carrying the owner's own records to the owner as a
-            RETAINED conflict instead.
+            the one derived pair whose change is not always applied: a transfer that
+            keeps its own (:func:`~app.services.definition_accounts.keeps_its_accounts`)
+            goes to the owner as a RETAINED conflict instead.
         name: The template's name.  The transfer's only; each leg's label is
             composed from the ENDPOINTS' names when it is drawn
             (``transfer_legs.leg_label``).
@@ -235,7 +235,7 @@ def _derive_unruled_fields(template, xfer) -> DerivedTransferFields:
         The :class:`DerivedTransferFields` this definition says about *xfer*.
     """
     return _derive_row_fields(
-        template, RowDating.of(template).of_a_row_put_here(xfer),
+        template, RowDating.of(template).of_a_row_put_here(xfer, xfer.day_off_a_card),
     )
 
 
@@ -300,9 +300,8 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     moved in silence -- while the identical edit on a RECURRING template was
     retained and reported.  That is the very inconsistency the step removed,
     re-created in the opposite direction.  Both paths ask
-    :func:`rows_holding_owner_records` and
-    :func:`rows_the_definition_reattributes` now, and the decision itself is
-    ``_recurrence_maintain.classify_unruled_work`` since plan step
+    :func:`~app.services.definition_accounts.keeps_its_accounts` now, and the decision
+    itself is ``_recurrence_maintain.classify_unruled_work`` since plan step
     ``balance:X-bi-7a``, shared with the transaction twin.
 
     **And only the fields that DIFFER are sent**, for the reason
@@ -327,11 +326,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
         NotFoundError: From ``transfer_service.update_transfer``.
         ValidationError: From ``transfer_service.update_transfer``.
     """
-    work = classify_unruled_work(
-        transfers,
-        with_records=rows_holding_owner_records(transfers),
-        reattributed=rows_the_definition_reattributes(transfers, template),
-    )
+    work = classify_unruled_work(transfers)
     for xfer in work.update:
         changed = _what_differs(_derive_unruled_fields(template, xfer), xfer)
         if changed:
@@ -574,42 +569,6 @@ def rows_holding_owner_records(existing) -> "set[int]":
     return {xfer.id for xfer in existing if holds_a_note(xfer)}
 
 
-def rows_the_definition_reattributes(existing, template) -> "set[int]":
-    """Return the ids of transfers whose ENDPOINTS this template has moved.
-
-    The transfer half of what
-    :func:`_recurrence_maintain.classify_maintain_work` needs and cannot ask for
-    itself.  A transaction has ONE account; a transfer has two, and each side's
-    record is filed against its own -- so "the definition moved where this
-    row's records are filed" is a question about the PAIR.
-
-    The move itself is applicable: ``transfer_service.update_transfer`` carries
-    a transfer and both legs between accounts (plan step R10-b), and a transfer
-    carrying nothing of the owner's follows its definition freely, which is the
-    ordinary case and the behaviour the old sweep had.  A transfer that does
-    carry something of the owner's is retained and reported instead.  The
-    reason was its kept payment, whose figure and statement link were filed
-    against the OLD two accounts; no transfer this pass reaches holds a payment
-    since step#6229, which leaves a note as the one thing that holds a transfer
-    back here, and a note is filed against no account (step#6577 owns that).
-
-    Args:
-        existing: The transfers this pass is considering.
-        template: The TransferTemplate, holding its endpoints NOW, or what a save still to
-            be made leaves it (:class:`~app.services.recurring_definition.UnsavedDefinition`),
-            which names both the same way.
-
-    Returns:
-        The subset of their ids sitting on another pair of accounts than the one it is
-        between on the day each is due.
-    """
-    accounts = accounts_of(template)
-    return {
-        xfer.id for xfer in existing
-        if accounts_on(xfer) != accounts.on(xfer.day_off_a_card)
-    }
-
-
 def _create_from_definition(
     fields, template, placed, scenario_id, projected_id,
 ):
@@ -778,13 +737,12 @@ _PASS = MaintainActs(
         EVT_TRANSFER_RECURRENCE_REGENERATED,
         "Transfer recurrence regenerated for template",
     ),
-    _derive_row_fields, rows_holding_owner_records,
-    rows_the_definition_reattributes, _apply_maintain_work,
+    _derive_row_fields, rows_holding_owner_records, _apply_maintain_work,
 )
 
 
-def _put_on_its_definitions_accounts(xfer: Transfer) -> None:
-    """Put unpaid *xfer* on the two accounts its definition gives its occurrence.
+def _put_on_its_definitions_accounts(xfer: Transfer, due: date) -> None:
+    """Put unpaid *xfer* on the two accounts its definition gives a transfer due *due*.
 
     Both at once, so the pair is always one the definition has (task#6540): the owner's
     "Move" and a deleted transfer brought back both make it the transfer as saved.  Into a
@@ -797,9 +755,10 @@ def _put_on_its_definitions_accounts(xfer: Transfer) -> None:
 
     Args:
         xfer: The transfer, naming a definition.
+        due: See :attr:`~app.services.recurrence_engine.AnswerActs.put_on_its_accounts`.
     """
-    dates = RowDating.of(xfer.template).of_a_row_put_here(xfer)
-    accounts = accounts_of(xfer.template).on(dates.off_a_card)
+    dates = RowDating.of(xfer.template).of_a_row_put_here(xfer, due)
+    accounts = accounts_of(xfer.template).on(due)
     where = {
         name: value for name, value in (
             ("from_account_id", accounts.from_account_id),
@@ -849,7 +808,7 @@ _ANSWERS = AnswerActs(
 
 def resolve_conflicts(
     transfer_ids: Sequence[int], action: str, ctx: BalanceContext,
-    effective_from: date | None = None,
+    ahead: PassAhead = PassAhead(),
 ) -> str | None:
     """Resolve transfers a regeneration would hold back, by the owner's answers.
 
@@ -859,9 +818,9 @@ def resolve_conflicts(
         transfer_ids: The Transfer ids to resolve.
         action: See :func:`~app.services.recurrence_engine.apply_the_answers`.
         ctx: See :func:`~app.services.recurrence_engine.apply_the_answers`.
-        effective_from: See :func:`~app.services.recurrence_engine.apply_the_answers`.
+        ahead: See :func:`~app.services.recurrence_engine.apply_the_answers`.
 
     Returns:
         That function's sentence, or ``None``.
     """
-    return apply_the_answers(_ANSWERS, transfer_ids, action, ctx, effective_from)
+    return apply_the_answers(_ANSWERS, transfer_ids, action, ctx, ahead)

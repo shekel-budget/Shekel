@@ -31,7 +31,11 @@ from app.routes._recurrence_form_refusals import (
 )
 from app.routes._redirect_target import RedirectTarget
 from app.services.balance_at import BalanceContext
-from app.services.definition_accounts import accounts_of, as_the_item_holds_them
+from app.services.definition_accounts import (
+    as_the_item_holds_them,
+    ended_sets,
+    left_by,
+)
 from app.services.line_places import DefinitionLine
 from app.services.loan_next_due import settle_on_its_loan
 from app.services.new_rhythm import is_a_new_rhythm
@@ -54,7 +58,9 @@ def definition_left(
     Args:
         template: The definition being edited, owner-checked by the route, before any write.
         data: The validated payload.  An account it does not mention stays the stored one: a
-            transfer pinned to its loan posts no destination.  **Each it does mention is the
+            transfer pinned to its loan posts no destination.  One it changes changes for
+            the days the save says (:func:`~app.services.definition_accounts.left_by`).
+            **Each it does mention is the
             owner's, checked by the caller already**: its opening day is read, and a refusal
             names it.
         ctx: The request's read pass, for its owner's schedule.
@@ -66,11 +72,10 @@ def definition_left(
         ValidationError: The form's "Starting with" names a paycheck its owner has not got
             (:func:`~app.routes._leftover_answer.stated_answer`).
     """
+    accounts = left_by(template, data)
     return UnsavedDefinition(
-        **as_the_item_holds_them({
-            field: data.get(field, stored)
-            for field, stored in accounts_of(template).newest._asdict().items()
-        }),
+        **as_the_item_holds_them(accounts.newest._asdict()),
+        ended_accounts=ended_sets(accounts),
         leftover_setting=setting_left(template, data, ctx.calendar(), display_today()),
     )
 

@@ -93,6 +93,7 @@ from app.services import template_amount_service
 from app.services.amount_ownership import derived_ownership
 from app.services.card_row_dates import RowDates
 from app.services.card_today import today_on_a_card
+from app.services.definition_accounts import accounts_taken
 from app.services.one_off import (
     PlacedDates,
     RowToMove,
@@ -101,6 +102,10 @@ from app.services.one_off import (
 )
 from app.services.pay_calendar import DerivedPeriod
 from app.services.repeating_row_move import repeating_date_after_move
+from app.services.transfer_service._endpoints import (
+    _apply_endpoint_move,
+    _resolve_endpoints,
+)
 
 
 @dataclass(frozen=True)
@@ -392,6 +397,9 @@ def re_date(
 ) -> None:
     """Move unpaid *xfer* to the date its place in its schedule's line now has.
 
+    **And onto the two accounts its item is between that day** (step#5218): the transfer
+    twin of :func:`~app.services.card_row_dates.re_date_a_bill`, whose docstring says why.
+
     **The schedule speaking, never the owner** (step#5216, **ruling#5682**: a change of
     when a transfer falls due re-dates the same transfer).  The maintain pass's writer
     calls it (``transfer_recurrence._apply_maintain_work``), and the pass that fills a new
@@ -413,8 +421,18 @@ def re_date(
         occurs_on: The date it answers from now on.
         pay_period_id: The saved paycheck that funds that date.
         dates: Its :class:`~app.services.card_row_dates.RowDates` there.
+
+    Raises:
+        NotFoundError: An account is not its owner's.
+        ValidationError: See ``_endpoints._resolve_endpoints``.
     """
+    taken = accounts_taken(xfer, dates.off_a_card)
+    # Read first: the look-up can flush, and must not flush the transfer half written.
+    endpoints = _resolve_endpoints(xfer, xfer.user_id, {
+        "from_account_id": taken.from_account_id, "to_account_id": taken.to_account_id,
+    })
     dates.put_on(xfer, occurs_on, pay_period_id)
+    _apply_endpoint_move(xfer, endpoints, None)
 
 
 def follow_its_paycheck(xfer: Transfer, pay_period_id: int) -> None:

@@ -186,8 +186,8 @@ def coming_dates(
             the paychecks it is an envelope in once saved.
         dated_by_its_loan: Whether the loan it pays once saved sets its dates, so its form
             states none.
-        takes_effect_on: The first day whose paycheck's bills go to the accounts named: the
-            form's "Amount effective from", or today.
+        takes_effect_on: The first day whose paycheck's bills take the save's name and
+            category: the form's "Amount effective from", or today.
 
     Returns:
         The :class:`ComingDates`: at least :data:`COMING_DATES_LISTED` where that many are

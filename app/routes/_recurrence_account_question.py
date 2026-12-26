@@ -9,12 +9,12 @@ that particular bill."  **A transfer asks the same of its two accounts**
 (step#5216, its task#6540): one question for each row, whichever of the two the
 save changed, because moved it is on both as saved.
 
-An edit moves the unpaid rows its regeneration maintains (paychecks
-ending on or after the "Amount effective from" date,
-``_recurrence_maintain.rows_this_pass_may_maintain``).  A row changed by hand
+An edit moves every unpaid row due from the "Amount effective from" date on, or every
+unpaid one where that was left blank (**ruling#5375**), one overdue in a paycheck that has
+ended included.  A row changed by hand
 (``is_override``: a price typed over, a moved paycheck, a carry-forward) is the
 regeneration's conflict and is left where it is, so this module states which
-of those rows the conflict chooser asks about -- "Move to <the new accounts>" or
+of those rows the conflict chooser asks about -- "Move to <the accounts its day has now>" or
 "Keep on <its accounts>" -- and which of them the move can be offered for.  A
 definition that does not repeat regenerates nothing and leaves the same rows
 where they are (:func:`~app.services.use_the_template.changed_by_hand`), so it
@@ -46,7 +46,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.card_row_dates import RowDating
 from app.services.cash_ledger import amounts_by_key
-from app.services.definition_accounts import accounts_of, accounts_on
+from app.services.definition_accounts import MoneyAccounts, accounts_of, accounts_on
 from app.services.definition_unarchive import (
     books_named,
     rows_held_where_they_sit,
@@ -57,6 +57,7 @@ from app.services.use_the_template import (
     sits_off_its_definitions_accounts,
     takes_its_definitions_price,
 )
+from app.utils.by_day import ByDay
 
 
 class AskedAccount(NamedTuple):
@@ -65,6 +66,8 @@ class AskedAccount(NamedTuple):
     Attributes:
         on_account: The account the row sits on now, a transfer's two, as the page
             names them (:func:`_named`) -- the "Keep on <this>" side.
+        moves_to: The one the save gives its day, named alike: the "Move to <this>" side.
+            Two rows of one transfer can differ, where another change was waiting.
         books_open_on: When the move cannot be offered: the day the
             new accounts' books open, the later of a transfer's two, on or after
             this row's own day, so moving it there would count it a second time
@@ -79,6 +82,7 @@ class AskedAccount(NamedTuple):
     """
 
     on_account: str
+    moves_to: str
     books_open_on: date | None
     books: str | None
     carried: Decimal | None = None
@@ -116,12 +120,14 @@ class AccountQuestion:
 
     Attributes:
         moved_to: The account the edit moved the bill to, or the two it leaves a
-            transfer between, as the page names them (:func:`_named`).
+            transfer between, once every change has started, as the page names them
+            (:func:`_named`).
         asked: ``{row id: AskedAccount}`` for every live row changed by hand
-            that is not already on *moved_to* -- possibly none, when the edit
+            whose day the edit gave other accounts, and that is not on them already --
+            possibly none, when the edit
             moved the definition over no such row (the page still names the move
             when it asks the price, and a deleted row it brings back returns
-            on *moved_to*).
+            on its definition's accounts).
     """
 
     moved_to: str
@@ -131,7 +137,7 @@ class AccountQuestion:
         """Return the ids of the asked rows the page offers to move.
 
         Returns:
-            Every asked row whose day *moved_to*'s books do not hold.
+            Every asked row whose day the books of the accounts it would go to do not hold.
         """
         return frozenset(
             row_id for row_id, asked in self.asked.items()
@@ -155,7 +161,7 @@ def _named(accounts: Collection[int]) -> str:
 
 def account_question(
     template: TransactionTemplate | TransferTemplate,
-    accounts_before: tuple[int, ...], overridden: Mapping[int, RowAsLeft | None],
+    accounts_before: ByDay[MoneyAccounts], overridden: Mapping[int, RowAsLeft | None],
     model: type[Transaction] | type[Transfer], ctx: BalanceContext,
 ) -> AccountQuestion | None:
     """Return what an edit asks about its rows' accounts, or ``None`` when it moved none.
@@ -166,9 +172,12 @@ def account_question(
     rows offered and the rows moved cannot come to differ.  Asked when the
     edit changed the account a bill moves money in, or either of a transfer's two
     (*accounts_before* is not what the edit leaves), of every row held back
-    because it was changed by hand (*overridden*)
-    that is live and not already on the new accounts
-    (:func:`~app.services.use_the_template.sits_off_its_definitions_accounts`).
+    because it was changed by hand (*overridden*), whichever paycheck it is in
+    (**ruling#5375**), that is live, is due on a day the edit gave other accounts, and is
+    not already on them
+    (:func:`~app.services.use_the_template.sits_off_its_definitions_accounts`).  So one
+    due before the date typed is not asked about, and nor is one an earlier save's "Keep"
+    left where it is.
     A paid row is never a conflict, so it is never asked about and never
     moves; a soft-deleted row is on no balance, so it is not asked about
     either -- "use" brings one back on the definition's accounts, a row re-priced
@@ -189,7 +198,7 @@ def account_question(
 
     Args:
         template: The edited definition, its fields applied.
-        accounts_before: The accounts the definition named before the edit
+        accounts_before: The accounts the definition gave each day before the edit
             (``PreEditTemplateState.accounts``).
         overridden: ``{row id: the row as the regeneration leaves it}`` for every
             row it holds back as changed by hand: its date moved
@@ -205,23 +214,27 @@ def account_question(
         definition's accounts as they were.
     """
     accounts = accounts_of(template)
-    if accounts.newest.ids == accounts_before:
+    if accounts == accounts_before:
         return None
-    rows = [
-        row for row in (db.session.get(model, row_id) for row_id in overridden)
-        if row is not None and not row.is_deleted
-        and sits_off_its_definitions_accounts(row)
-    ]
     dating = RowDating.of(template)
-    moved = {
-        row.id: RowOnAccounts(
-            *accounts.on((row if left is None else left).day_off_a_card),
+    rows, moved = [], {}
+    for row_id, left in overridden.items():
+        row = db.session.get(model, row_id)
+        if row is None or row.is_deleted:
+            continue
+        due = (row if left is None else left).day_off_a_card
+        if (
+            accounts.on(due) == accounts_before.on(due)
+            or not sits_off_its_definitions_accounts(row, due)
+        ):
+            continue
+        rows.append(row)
+        moved[row.id] = RowOnAccounts(
+            *accounts.on(due),
             # A moved row's date is the definition's, stated for its new accounts.
-            dating.of_a_row_put_here(row).due_date if left is None else left.due_date,
+            dating.of_a_row_put_here(row, due).due_date if left is None else left.due_date,
             row.pay_period_id if left is None else left.pay_period_id,
         )
-        for row, left in ((row, overridden[row.id]) for row in rows)
-    }
     held = rows_held_where_they_sit(
         template, (model.id.in_(list(moved)),), ctx.calendar(), {},
         rewrites=moved,
@@ -235,6 +248,7 @@ def account_question(
         asked={
             row.id: AskedAccount(
                 on_account=_named(accounts_on(row).ids),
+                moves_to=_named(accounts_on(moved[row.id]).ids),
                 books_open_on=held[row.id][0].opened_on if row.id in held else None,
                 books=(
                     books_named(accounts_on(moved[row.id]).ids, held[row.id][0].opened_on)

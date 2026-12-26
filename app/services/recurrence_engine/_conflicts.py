@@ -108,6 +108,7 @@ from app.services._recurrence_common import log_resource_access_denied
 from app.services._recurrence_maintain import BLOCK_OVERRIDE, owner_hold_on
 from app.services.definition_accounts import accounts_of
 from app.services.use_the_template import (
+    PassAhead,
     restored_by_use,
     sits_off_its_definitions_accounts,
     takes_its_definitions_price,
@@ -152,22 +153,23 @@ class AnswerActs(NamedTuple):
     Attributes:
         reporting: The engine's :class:`ConflictReporting`.
         model: Its row model, whose ids the answers name.
-        put_on_its_accounts: ``(row) -> None``: put an unpaid row, live or deleted, on the
-            accounts its definition names now, dated for a card it arrives on, everything
-            else about it kept.
+        put_on_its_accounts: ``(row, due) -> None``: put an unpaid row, live or deleted, on
+            the accounts its definition gives one due *due*, dated for a card it arrives on,
+            everything else about it kept.  *due* is the day it is due once the save's pass
+            has run (:meth:`~app.services.use_the_template.PassAhead.day_of`).
         hand_back: ``(row, keeps_its_hold) -> None``: bring it back if it is deleted, make
             its definition price it, and clear its hold unless it keeps it.
     """
 
     reporting: ConflictReporting
     model: type[Transaction] | type[Transfer]
-    put_on_its_accounts: Callable[[Any], None]
+    put_on_its_accounts: Callable[[Any, date], None]
     hand_back: Callable[[Any, bool], None]
 
 
 def apply_the_answers(
     acts: AnswerActs, row_ids: Sequence[int], action: str, ctx: BalanceContext,
-    effective_from: date | None = None,
+    ahead: PassAhead = PassAhead(),
 ) -> str | None:
     """Resolve the rows a regeneration would hold back, by the owner's answers.
 
@@ -206,8 +208,10 @@ def apply_the_answers(
         ctx:             The edit's read pass; its ``user_id`` is the
                          requesting owner's, and rows it does not own are
                          skipped.
-        effective_from:  The bound of the pass that follows, as
-                         ``regenerate_for_template`` takes it: "use" leaves a
+        ahead:           The pass that follows
+                         (:class:`~app.services.use_the_template.PassAhead`):
+                         "move" puts a row on the accounts of the day that pass
+                         leaves it on, and "use" leaves a
                          row its owner put somewhere held there only where
                          that pass would keep it
                          (:func:`~app.services.use_the_template.restored_by_use`).
@@ -228,9 +232,9 @@ def apply_the_answers(
         return None
     picked, skipped_count = _owned(acts, row_ids, ctx)
     if action == "move":
-        _move(acts, picked, ctx, skipped_count)
+        _move(acts, picked, ctx, skipped_count, ahead)
         return None
-    return _hand_back(acts, picked, ctx, skipped_count, effective_from)
+    return _hand_back(acts, picked, ctx, skipped_count, ahead)
 
 
 def _log(
@@ -295,7 +299,7 @@ def _owned(
 
 def _hand_back(
     acts: AnswerActs, picked: Sequence[Any], ctx: BalanceContext, skipped_count: int,
-    effective_from: date | None,
+    ahead: PassAhead,
 ) -> str | None:
     """Hand the owner's "use" picks back to their definition, less those left deleted.
 
@@ -304,7 +308,7 @@ def _hand_back(
         picked: The owner's picked rows (:func:`_owned`).
         ctx: The edit's read pass.
         skipped_count: The ids :func:`_owned` skipped.
-        effective_from: See :func:`apply_the_answers`.
+        ahead: See :func:`apply_the_answers`.
 
     Returns:
         The sentence naming the rows left deleted, or ``None``.
@@ -322,14 +326,15 @@ def _hand_back(
     # out here it came back on the account it was deleted from and was held there for
     # good (the adversarial review of task#3237, H1).
     for row in picked:
-        if row.is_deleted and sits_off_its_definitions_accounts(row):
-            acts.put_on_its_accounts(row)
+        due = ahead.day_of(row)
+        if row.is_deleted and sits_off_its_definitions_accounts(row, due):
+            acts.put_on_its_accounts(row, due)
     db.session.flush()
 
     # **What the unarchive would leave deleted, "use" leaves deleted** (ruling
     # **R-BAL253**), and a row that names no definition is left as it is (ledger row
     # **N-440**): asked once, of every picked row as it stands.
-    use = restored_by_use(picked, ctx, effective_from)
+    use = restored_by_use(picked, ctx, ahead)
     for row in use.handed_back:
         acts.hand_back(row, row.id in use.keep_their_hold)
     db.session.flush()
@@ -346,6 +351,7 @@ def _hand_back(
 
 def _move(
     acts: AnswerActs, rows: Sequence[Any], ctx: BalanceContext, skipped_count: int,
+    ahead: PassAhead,
 ) -> None:
     """Put each live, unpaid row changed by hand on its definition's accounts.
 
@@ -376,14 +382,15 @@ def _move(
         ctx: The edit's read pass; its ``user_id`` is logged.
         skipped_count: The ids :func:`_owned` skipped; those this declines
             are added.
+        ahead: The pass that follows, which says the day each is left due.
     """
     moved = [
         row for row in rows
         if owner_hold_on(row) == BLOCK_OVERRIDE and not row.is_deleted
-        and sits_off_its_definitions_accounts(row)
+        and sits_off_its_definitions_accounts(row, ahead.day_of(row))
     ]
     for row in moved:
-        acts.put_on_its_accounts(row)
+        acts.put_on_its_accounts(row, ahead.day_of(row))
     db.session.flush()
     _log(
         acts, ctx, "move", "moved to the definition's accounts",
@@ -391,8 +398,8 @@ def _move(
     )
 
 
-def _put_on_its_definitions_account(txn: Transaction) -> None:
-    """Put *txn* on its occurrence's account, column and relationship together.
+def _put_on_its_definitions_account(txn: Transaction, due: date) -> None:
+    """Put *txn* on the account of one due *due*, column and relationship together.
 
     **The relationship is assigned, not only the column** (the adversarial
     review of task#3237, M1): a reader of ``txn.account`` later in the
@@ -410,10 +417,11 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
 
     Args:
         txn: The owner's row naming a definition.
+        due: See :attr:`AnswerActs.put_on_its_accounts`.
     """
-    dates = RowDating.of(txn.template).of_a_row_put_here(txn)
+    dates = RowDating.of(txn.template).of_a_row_put_here(txn, due)
     txn.account = db.session.get(
-        Account, accounts_of(txn.template).on(dates.off_a_card).account_id,
+        Account, accounts_of(txn.template).on(due).account_id,
     )
     txn.stated_due_date = dates.due_date
     txn.on_card_from = dates.on_card_from
@@ -450,7 +458,7 @@ _ACTS = AnswerActs(
 
 def resolve_conflicts(
     transaction_ids: Sequence[int], action: str, ctx: BalanceContext,
-    effective_from: date | None = None,
+    ahead: PassAhead = PassAhead(),
 ) -> str | None:
     """Resolve transactions a regeneration would hold back, by the owner's answers.
 
@@ -458,9 +466,9 @@ def resolve_conflicts(
         transaction_ids: The Transaction ids to resolve.
         action: See :func:`apply_the_answers`.
         ctx: See :func:`apply_the_answers`.
-        effective_from: See :func:`apply_the_answers`.
+        ahead: See :func:`apply_the_answers`.
 
     Returns:
         :func:`apply_the_answers`' sentence, or ``None``.
     """
-    return apply_the_answers(_ACTS, transaction_ids, action, ctx, effective_from)
+    return apply_the_answers(_ACTS, transaction_ids, action, ctx, ahead)

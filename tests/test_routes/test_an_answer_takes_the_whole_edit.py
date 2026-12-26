@@ -32,6 +32,7 @@ from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
+from app.services.use_the_template import PassAhead
 from tests._test_helpers import (
     bind_rule_to_loan,
     create_account_of_type,
@@ -388,7 +389,7 @@ class TestARowItsOwnerPutSomewhere:
 
         recurrence_engine.resolve_conflicts(
             [row.id], "update", BalanceContext.build(template.user_id),
-            effective_from=_MAR_7,
+            PassAhead(_MAR_7),
         )
         db.session.commit()
 

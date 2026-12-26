@@ -124,11 +124,11 @@ class TestTheSaveAsks:
 
         assert (
             "You moved <strong>Extra to the card</strong> to "
-            "<strong>Checking → Holiday</strong>, effective Jan 10, 2026."
+            "<strong>Checking → Holiday</strong>."
         ) in page
         assert "Keep on Checking → Savings" in page
         assert "Move to Checking → Holiday" in page
-        assert "They move to Checking → Holiday with it." in page
+        assert "They move to Checking → Holiday with it. Any overdue one does too." in page
         assert f"conflict_account_{row.id}" in page
         assert "conflict_decision_" not in page
         db.session.expire_all()

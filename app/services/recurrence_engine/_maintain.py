@@ -37,6 +37,7 @@ from sqlalchemy import select, union
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services._recurrence_common import holds_a_note
+from app.services.card_row_dates import re_date_a_bill
 from app.services.money_moved import holds_money
 from app.services.recurrence import price_series_at
 from app.services.recurrence_engine._amounts import (
@@ -223,11 +224,12 @@ def rows_holding_owner_records(existing) -> set[int]:
     arm.)  R10-b's argument was about the ACCOUNT-MOVE half of the retention
     rule -- a link is scoped by account, so a linked row must not be moved --
     and that half is retired for this engine at plan step
-    ``credit_card:CC-5-2`` (ruling **R-CC36**, :func:`_no_row_is_reattributed`):
-    a purchase's link is scoped by the PURCHASE's own account, which its row
-    moving never touches.  What this set still decides is the other half:
-    a row the rule no longer names is retired when it carries nothing and
-    RETAINED when it carries any of these.
+    ``credit_card:CC-5-2`` (ruling **R-CC36**): a moved row LEAVES its purchases where
+    their money moved -- a `$60` card swipe stays on the card when its Groceries envelope
+    moves from Checking to Second Checking -- and a purchase's link is scoped by the
+    PURCHASE's own account, which its row moving never touches.  What this set still
+    decides is the other half: a row the rule no longer names is retired when it carries
+    nothing and RETAINED when it carries any of these.
 
     Args:
         existing: The rows this pass is considering.
@@ -248,55 +250,6 @@ def rows_holding_owner_records(existing) -> set[int]:
         ),
     )))
     return holding | {row.id for row in existing if holds_a_note(row)}
-
-
-
-
-def _no_row_is_reattributed(existing, template) -> "frozenset[int]":
-    """Return the ids of rows an account move would re-file: NONE, for a transaction.
-
-    The transaction engine's answer to the question
-    :func:`_recurrence_maintain.classify_maintain_work` asks both engines
-    (``reattributed``: which rows hold records the definition's account move
-    would re-attribute), and the answer is the empty set since plan step
-    ``credit_card:CC-5-2`` (ruling **R-CC36**).
-
-    **Why it was ever non-empty, and why it is not now.**  Through plan step
-    ``credit_card:CC-5-1`` the schema bound a purchase's account to its
-    parent's (``fk_transaction_entries_parent_account``, ON UPDATE CASCADE),
-    so moving a row dragged every purchase onto the new account and
-    invalidated the account-scoped clearing link each carried
-    (``fk_transaction_entries_reconciled_by``); a row holding records was
-    therefore RETAINED where it was and reported (plan step R10-b).  Since
-    ``CC-5-1`` a movement's account is its own (ruling **R-BAL76**; the key
-    is dropped), and since ``CC-5-2`` every reader asks the movement's
-    account rather than its row's (design 3.2's census).  So a moved row
-    LEAVES its purchases where their money moved -- a `$60` card swipe stays
-    on the card when its Groceries envelope moves from Checking to Second
-    Checking, and each purchase's clearing link is scoped by the purchase's
-    own account, which the move never touches.  Nothing on a
-    transaction row is re-filed by its account moving, so nothing is held
-    back for it; a row holding records still RETAINS on the other shape (the
-    rule no longer names its occurrence), which is
-    :func:`rows_holding_owner_records`' half and is unchanged.
-
-    **The TRANSFER engine keeps its own non-empty answer**
-    (``transfer_recurrence.rows_the_definition_reattributes``): its endpoint
-    move carries both shadows AND their movements between accounts by hand
-    (``transfer_service._endpoints._apply_endpoint_move``), so a settled
-    leg's record WOULD be re-filed there.  The two engines differ here
-    because their models do, which is exactly what :class:`MaintainActs`
-    exists to name.
-
-    Args:
-        existing: The rows this pass is considering.  Unread.
-        template: The TransactionTemplate.  Unread.
-
-    Returns:
-        The empty set.
-    """
-    del existing, template
-    return frozenset()
 
 
 
@@ -375,8 +328,9 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # (``line_start.begin_the_line``), beside the rule's write and before any
     # pass, so none is written here either.
     for move in work.re_dated:
-        derived.re_dated[move.row.id].put_on(
+        re_date_a_bill(
             move.row, move.placement.occurrence, move.placement.period.period_id,
+            derived.re_dated[move.row.id],
         )
 
     updated = []
@@ -451,10 +405,10 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
     regular pass's one account-move refusal in the shared place
     (``_recurrence_maintain.classify_unruled_work``, over this engine's
     :func:`rows_holding_owner_records` and the rows whose account the
-    definition moved): a row holding purchases was RETAINED where it was,
+    definition moved then): a row holding purchases was RETAINED where it was,
     because the parent-account key dragged its purchases with it.  That key
     is gone and a moved row leaves its purchases where their money moved
-    (:func:`_no_row_is_reattributed`), so the transaction twin has no arm
+    (:func:`rows_holding_owner_records`), so the transaction twin has no arm
     left to decide -- and asking the classifier anyway would issue the
     owner-records query (one ``SELECT`` per rule-less edit) to intersect it
     with an empty set.  The transfer twin still decides there; the two
@@ -501,6 +455,5 @@ _PASS = MaintainActs(
         logger, "Blocked cross-user recurrence regeneration",
         EVT_RECURRENCE_REGENERATED, "Recurrence regenerated for template",
     ),
-    _derive_row_fields, rows_holding_owner_records,
-    _no_row_is_reattributed, _apply_maintain_work,
+    _derive_row_fields, rows_holding_owner_records, _apply_maintain_work,
 )

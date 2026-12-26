@@ -46,7 +46,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import leftover_setting_service, transfer_service
 from app.services._line_dates import put_by_hand
 from app.services._moved_line import DatedLine
-from app.services.card_row_dates import RowDating
+from app.services.card_row_dates import RowDating, re_date_a_bill
 from app.services.line_on_new_paydays import EnvelopesMoved, restated
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.paycheck_leftover_service import choose_again
@@ -192,10 +192,11 @@ class LinesPlan:
                 dates = dating[row.template].of_a_re_dated_row(
                     row, OccurrencePlacement(bill.due, row.place_in_line, period),
                 )
-                if isinstance(row, Transfer):
-                    transfer_service.re_date(row, bill.due, period.period_id, dates)
-                else:
-                    dates.put_on(row, bill.due, period.period_id)
+                re_date = (
+                    transfer_service.re_date if isinstance(row, Transfer)
+                    else re_date_a_bill
+                )
+                re_date(row, bill.due, period.period_id, dates)
             if bill.chosen is not None:
                 choose_again(row, bill.chosen)
         db.session.flush()

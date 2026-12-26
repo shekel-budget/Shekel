@@ -166,14 +166,15 @@ class TestTheSaveThatPutsItThere:
         ], **off_the_card)
 
     @pytest.mark.parametrize("reach", [
-        ("", _FEB_10, _MAR_15), ("2026-02-01", _MAR_15, _MAR_15), ("2026-04-03", _FEB_10, _MAR_10),
-    ], ids=["from today", "from Feb 1", "from Apr 3"])
+        ("", _MAR_15, _MAR_15), ("2026-02-01", _MAR_15, _MAR_15), ("2026-04-03", _FEB_10, _MAR_10),
+    ], ids=["no day typed", "from Feb 1", "from Apr 3"])
     def test_only_those_it_moves(
         self, auth_client, made, on_the_card, reach,
     ):
         """February's, its paycheck over, and March's are both owed.
 
-        The save moves those in paychecks from "Amount effective from" on, today if blank.
+        The save moves those due from "Amount effective from" on, every one if blank
+        (ruling#5375).
         """
         from_day, february, march = reach
         paying = made(MONTHLY, _FEB_10, "100.00")
@@ -183,8 +184,8 @@ class TestTheSaveThatPutsItThere:
         ], effective_from=from_day, **on_the_card)
 
     @pytest.mark.parametrize("reach", [
-        ("", _FEB_10), ("2026-02-01", _MAR_15),
-    ], ids=["from today", "from Feb 1"])
+        ("", _MAR_15), ("2026-02-01", _MAR_15), ("2026-02-11", _FEB_10),
+    ], ids=["no day typed", "from Feb 1", "from Feb 11"])
     def test_one_from_before_the_dates_there_are_now(
         self, auth_client, made, on_the_card, reach,
     ):
@@ -199,8 +200,8 @@ class TestTheSaveThatPutsItThere:
             ], effective_from=from_day, **on_the_card)
 
     @pytest.mark.parametrize("reach", [
-        ("", _FEB_10), ("2026-02-01", _MAR_15),
-    ], ids=["from today", "from Feb 1"])
+        ("", _MAR_15), ("2026-02-01", _MAR_15), ("2026-02-11", _FEB_10),
+    ], ids=["no day typed", "from Feb 1", "from Feb 11"])
     def test_one_an_end_takes_off_the_schedule(
         self, auth_client, made, on_the_card, reach,
     ):

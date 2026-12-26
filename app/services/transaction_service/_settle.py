@@ -584,10 +584,9 @@ def _reject_another_tender_on_a_paid_row(txn: Transaction, tender: int) -> None:
     A settle of a row already settled is a no-op (:func:`_settle`), which is
     right for a press made twice and would drop a named account: a page drawn
     before another tab marked the $80.00 bill paid from Checking, pressed Paid
-    from Savings, answered OK with the payment still on Checking.  Refused in
-    words, as a Credit press naming another card is
-    (``._credit._reject_another_card_or_day``).  The press is not taken for a
-    correction, because its page named no bank line one would free.
+    from Savings, answered OK with the payment still on Checking.  The press is
+    not taken for a correction, because its page named no bank line one would
+    free.
 
     Args:
         txn: The row pressed.

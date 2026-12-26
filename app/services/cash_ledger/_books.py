@@ -99,11 +99,14 @@ from sqlalchemy import func, text
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
+from app.services.account_projection import is_revolving
+from app.services.liability_sign import worded_balance
 from app.utils.balance_predicates import owner_declared_clause
 # The ONE comparison every refusal below asks, and re-exported through
 # ``cash_ledger`` under its old name; it lives in a pure leaf since plan step
 # ``pay_calendar:C18-a`` because the recurrence walk asks it too.
-from app.utils.books_boundary import books_hold
+from app.utils.books_boundary import books_hold, first_movement_day
+from app.utils.money import money_text
 from app.opening_infrastructure import (
     MATCHED_LINE_DAYS_SQL, SETTLED_MOVEMENTS_SQL,
 )
@@ -112,7 +115,7 @@ from ._openings import BooksStart, BooksStartKind, required_books_start
 
 
 def reject_movement_before_books_open(
-    account_id: int, day: date, *, remedy: str = "",
+    account_id: int, day: date, *, about: str = "",
 ) -> None:
     """Refuse a cash movement dated on or before the day *account_id*'s books start.
 
@@ -155,9 +158,9 @@ def reject_movement_before_books_open(
     copy.  A door may ask first, to refuse in its own words.
 
     **The CALLER owns the ownership scoping, and the message is why that
-    matters.**  The refusal names the account's opening equity so a date box
-    can render it verbatim, and this function applies no ``user_id`` filter of
-    its own.  Every caller today reaches it behind an ownership check -- the
+    matters.**  The refusal names the account and its opening equity so a date
+    box can render it verbatim, and this function applies no ``user_id`` filter
+    of its own.  Every caller today reaches it behind an ownership check -- the
     routes resolve the row by owner before any settle door is entered -- so
     the figure only ever reaches the owner.  A future caller that took an
     account id straight from a request would turn this message into a balance
@@ -167,16 +170,15 @@ def reject_movement_before_books_open(
         account_id: The account the movement belongs to.  Assumed already
             scoped to the acting user by the caller.
         day: The civil day the movement's cash moved.
-        remedy: What the act's own door offers beside restating the opening, a
-            sentence said last: a payment's, on a card
-            (``transaction_service._card_day.past_the_opening``), or a transfer's
-            (``money_writer``).  Empty where the door has none.
+        about: Which money it is, a sentence said last, where the refusal may be read
+            beside others: a transfer's side names the payment (``money_writer``).
+            Empty where the door has nothing to add.
 
     Raises:
         ValidationError: When *day* is on or before the day the account's
             books start.  A 400 rather than a programming error: the day
-            arrives from a date box, and the message names both the offending
-            value and the bound it broke so a surface can render it verbatim.
+            arrives from a date box, and the message says all there is to do
+            (:func:`_movement_refusal`), so a surface renders it verbatim.
         RuntimeError: When the account is no configured loan and carries no
             opening record, propagated from
             :func:`~._openings.required_books_start` -- a broken invariant,
@@ -216,26 +218,41 @@ def reject_movement_before_books_open(
     # terms) is under the same suppression, and the same argument covers it:
     # the one writer of a loan's terms, the setup door
     # (``routes/loan/params.create_params``), flushes the row as it adds it,
-    # so no pending terms row can hide from this read.
+    # so no pending terms row can hide from this read.  The refusal's own reads,
+    # the account and its type, are inside it for the first reason.
     with db.session.no_autoflush:
         start = required_books_start(account_id)
         if books_hold(start.opened_on, day):
             return
-        name = db.session.get(Account, account_id).name
-    refusal = _movement_refusal(name, start, day)
-    raise ValidationError(f"{refusal}  {remedy}" if remedy else refusal)
+        refusal = _movement_refusal(db.session.get(Account, account_id), start, day)
+    raise ValidationError(f"{refusal}  {about}" if about else refusal)
 
 
-def _movement_refusal(name: str, start: BooksStart, day: date) -> str:
-    """Return the sentence refusing money moved on *day*, before *start* holds it.
+def _books_open(account: Account, start: BooksStart) -> str:
+    """Return whose books open, when, and with what: the fact both refusals here rest on.
 
-    **It names the account** (finding#3050): a transfer moves money in two, and a tick
-    on one account's list can be refused by the other's opening.
+    "Visa's books open on 2026-01-20 with $250.00 owed".  The account is named because
+    the act is often on another's page: Credit in Checking's grid dates money on the
+    card (finding#5448), and a transfer moves money in two, so a tick on one account's
+    list can be refused by the other's opening (finding#3050).  The figure is as the
+    account's own page states it (:func:`~app.services.liability_sign.worded_balance`).
+    """
+    opening = worded_balance(account.account_type, start.figure).text
+    return f"{account.name}'s books open on {start.opened_on.isoformat()} with {opening}"
 
-    Three sentences because the three starts (:class:`BooksStartKind`) have
+
+def _movement_refusal(account: Account, start: BooksStart, day: date) -> str:
+    """Return the sentences refusing money moved on *day*, before *start* holds it.
+
+    **What to do is said whole here, so no door adds to it** (step#4602).  Two of the
+    three doors that put money on a card each said the last sentence below, and one-click
+    Paid did not.
+
+    Three refusals because the three starts (:class:`BooksStartKind`) have
     three remedies, and each sentence names the one door that can act on it.
     An opening record of an account that is no loan can be restated to an
-    earlier day.  A loan's start is part of its terms, so the owner is asked
+    earlier day, or the money dated after it: a payment's date is often what is
+    wrong (finding#3050).  A loan's start is part of its terms, so the owner is asked
     to date the money after it instead.  A loan not yet set up starts on an
     opening record the restatement door refuses to move (task#4207), so
     the owner is sent to the loan's setup: its terms move the books start to the
@@ -247,8 +264,18 @@ def _movement_refusal(name: str, start: BooksStart, day: date) -> str:
     and the balance history that lists an opening is on the cash detail
     page, which refuses one (``account_resolver.holds_anchored_cash``).
 
+    **A card's adds what to do about a pending charge.** The card company leaves one out
+    of the balance it shows, so the opening typed may not hold a charge made by then
+    (ruling#5060 and ruling#5061), and only the owner knows. Dated the day after, it
+    counts on top until it is ticked. So a card is told to date it later only on that
+    "if": a charge the balance holds, dated later, would count twice. "Date it" and no
+    box's name, because the doors take the day from different ones: Credit's "Money
+    moved on", a purchase's "Posted", and the bill's due date for a one-click Paid.
+    "Once that day has come", because on the opening day itself the day after is still
+    ahead, and money cannot have moved on it yet (ruling **R-EJ**).
+
     Args:
-        name: The account's name.
+        account: The account whose books they are.
         start: Where the account's books start, which does not hold *day*.
         day: The refused day.
 
@@ -258,33 +285,41 @@ def _movement_refusal(name: str, start: BooksStart, day: date) -> str:
     """
     if start.kind is BooksStartKind.LOAN_TERMS:
         return (
-            f"Money cannot have moved on {day.isoformat()}: {name} started "
-            f"on {start.opened_on.isoformat()} owing ${start.figure:,.2f}, and "
+            f"Money cannot have moved on {day.isoformat()}: {account.name} started "
+            f"on {start.opened_on.isoformat()} owing {money_text(start.figure)}, and "
             "that is what it owed at the end of its first day -- so anything "
             "that moved by then is already inside it.  Date it after "
             f"{start.opened_on.isoformat()}."
         )
     if start.kind is BooksStartKind.LOAN_NOT_SET_UP:
         return (
-            f"Money cannot have moved on {day.isoformat()}: {name} is not "
+            f"Money cannot have moved on {day.isoformat()}: {account.name} is not "
             f"set up yet, so its books open on {start.opened_on.isoformat()}, "
             "and the balance they open with is the closing balance for that "
             "day -- so anything that moved by then is already inside it.  Set "
             "up the loan on its own page, entering the day it started as its "
             "origination date: its books then start on that day."
         )
+    refusal = (
+        f"Money cannot have moved on {day.isoformat()}: {_books_open(account, start)}, "
+        "and that figure is the closing balance for its own day -- so anything "
+        "that moved by then is already inside it."
+    )
+    if not is_revolving(account):
+        return (
+            f"{refusal}  Date it after {start.opened_on.isoformat()}, or restate that "
+            "opening to an earlier day if the records really do start before it."
+        )
     return (
-        f"Money cannot have moved on {day.isoformat()}: {name}'s books "
-        f"open on {start.opened_on.isoformat()} holding "
-        f"${start.figure:,.2f}, and that figure is the closing balance "
-        "for its own day -- so anything that moved by then is already inside "
-        f"it.  Date it after {start.opened_on.isoformat()}, or restate that "
-        "opening to an earlier day if the records really do start before it."
+        f"{refusal}  Restate that opening to an earlier day if the records really do "
+        "start before it.  If that balance left this out, date it "
+        f"{first_movement_day(start.opened_on).isoformat()} or later, once that "
+        "day has come."
     )
 
 
 def reject_line_before_books_open(
-    start: BooksStart, posted_on: date, subject: str,
+    account_id: int, start: BooksStart, posted_on: date, subject: str,
 ) -> None:
     """Refuse an act over a bank line the account's books cannot hold.
 
@@ -330,7 +365,12 @@ def reject_line_before_books_open(
     makes true is that the SCREEN and the DOOR are provably one answer: both
     read the start the pass resolved.
 
+    **It does not say what to do if the opening left a charge out**, as a
+    movement's refusal does on a card (:func:`_movement_refusal`): a line the
+    card company has posted is in the balance it shows.
+
     Args:
+        account_id: The account the line is on, which the refusal names.
         start: Where the account's books start
             (:class:`~._openings.BooksStart`).  The caller proved ownership
             when it built the pass this came from; nothing is re-scoped here.
@@ -354,12 +394,12 @@ def reject_line_before_books_open(
     """
     if books_hold(start.opened_on, posted_on):
         return
+    account = db.session.get(Account, account_id)
     raise ValidationError(
-        f"Your bank posted this line on {posted_on.isoformat()}, and this "
-        f"account's books open on {start.opened_on.isoformat()} holding "
-        f"${start.figure:,.2f} -- an opening equity is the closing "
+        f"Your bank posted this line on {posted_on.isoformat()}, and "
+        f"{_books_open(account, start)} -- an opening equity is the closing "
         "balance for its own day, so that money is already inside it.  "
-        f"Recording {subject} would count it twice.  Restate the account's "
+        f"Recording {subject} would count it twice.  Restate {account.name}'s "
         "opening to an earlier day if your records really do start before "
         "it.  Nothing was changed."
     )

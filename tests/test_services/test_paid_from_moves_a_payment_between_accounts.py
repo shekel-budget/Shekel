@@ -458,8 +458,8 @@ class TestADayTheCardsOpeningHolds:
             _correct(row, card)
 
         assert str(refused.value).endswith(
-            "If that balance left Pharmacy out, save this again with 2026-01-10 or later "
-            'under "Money moved on".'
+            "If that balance left this out, date it 2026-01-10 or later, once that day "
+            "has come."
         )
         _assert_unmoved(row.id, seed_user["account"])
 
@@ -480,19 +480,23 @@ class TestADayTheCardsOpeningHolds:
         card = _card_opened_on(seed_user, date(2026, 1, 2))
         row = _paid(_bill(seed_user, seed_periods[0]), seed_user["account"])
 
-        with pytest.raises(ValidationError, match="save this again with 2026-01-03 or later"):
+        with pytest.raises(ValidationError, match="left this out, date it 2026-01-03 or later"):
             _correct(row, card, day=date(2026, 1, 2))
 
         _assert_unmoved(row.id, seed_user["account"])
 
     def test_on_the_day_the_card_opens_it_waits_for_tomorrow(self, seed_user, seed_periods):
-        """The Visa opened today: no day that has come works, so the sentence says tomorrow."""
+        """The Visa opened today: no day that has come works, so it says to wait for one."""
         today = display_today()
         card = _card_opened_on(seed_user, today)
         row = _paid(_bill(seed_user, seed_periods[0]), seed_user["account"])
         tomorrow = (today + timedelta(days=1)).isoformat()
 
-        with pytest.raises(ValidationError, match=f"save this again tomorrow with {tomorrow}"):
+        with pytest.raises(ValidationError) as refused:
             _correct(row, card)
+
+        assert str(refused.value).endswith(
+            f"date it {tomorrow} or later, once that day has come."
+        )
 
         _assert_unmoved(row.id, seed_user["account"])

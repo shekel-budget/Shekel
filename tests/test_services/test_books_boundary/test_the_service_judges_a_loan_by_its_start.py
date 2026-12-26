@@ -443,9 +443,42 @@ class TestEachStartsRefusalNamesItsOwnDoor:
 
             assert str(refused.value) == (
                 "Money cannot have moved on 2026-03-20: Cash's books "
-                "open on 2026-03-20 holding $1,000.00, and that figure is the "
+                "open on 2026-03-20 with $1,000.00, and that figure is the "
                 "closing balance for its own day -- so anything that moved by "
                 "then is already inside it.  Date it after 2026-03-20, or restate "
                 "that opening to an earlier day if the records really do start "
                 "before it."
+            )
+
+    @pytest.mark.parametrize("held,opens_with", [
+        ("-1250.00", "$1,250.00 owed"),
+        ("0.00", "$0.00 owed"),
+        ("50.00", "$50.00 credit"),
+    ])
+    def test_a_card_is_told_what_it_owed_and_about_a_charge_left_out(
+        self, app, db, seed_user, held, opens_with,
+    ):
+        """A Visa opened Mar 20: named, its balance as its own page states it.
+
+        And the day after, since only the owner knows whether a charge made by then
+        was in the balance the company showed.  It read "this account's books open on
+        2026-03-20 holding $-1,250.00" (finding#5448).
+        """
+        with app.app_context():
+            card = create_account_via_service(
+                seed_user, db.session, "Credit Card", "Visa",
+                anchor_balance=Decimal(held), observed_on=_RECORDED,
+            )
+            db.session.commit()
+
+            with pytest.raises(ValidationError) as refused:
+                reject_movement_before_books_open(card.id, _BETWEEN)
+
+            assert str(refused.value) == (
+                f"Money cannot have moved on 2026-03-13: Visa's books open on "
+                f"2026-03-20 with {opens_with}, and that figure is the closing "
+                "balance for its own day -- so anything that moved by then is "
+                "already inside it.  Restate that opening to an earlier day if "
+                "the records really do start before it.  If that balance left this "
+                "out, date it 2026-03-21 or later, once that day has come."
             )

@@ -558,7 +558,7 @@ class TestComputeReadinessWhatif:
         and stops.  A SMALLER requirement is therefore the ended one, and
         the inequality pins the column against the verdict rather than
         against the walk -- through ``project_profile_salaries``,
-        ``compute_pension_summary``, ``compute_gap_net_biweekly`` and the
+        ``compute_pension_summary``, the income target and the
         gap calculator, none of which this test names.
 
         *It was ``test_merit_horizon_override_moves_the_target`` and drove

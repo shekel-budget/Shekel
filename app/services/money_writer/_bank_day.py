@@ -52,7 +52,7 @@ def state_bank_day(
     ]
     for record, day in _earliest_of_each_account(changed):
         reject_movement_before_books_open(
-            record.account_id, day.day, remedy=which_payment(transfer_of(record)),
+            record.account_id, day.day, about=which_payment(transfer_of(record)),
         )
     for record, day in changed:
         _write(

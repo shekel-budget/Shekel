@@ -94,8 +94,8 @@ the cards either could mean and :func:`the_card` the one it does, each moved
 here from ``transaction_service._credit`` when the purchase doors became the
 second caller: the entry doors cannot reach that package's private module,
 and two spellings of "the owner's one card" would part the first time one of
-them learned an exception (rule 14: move the leaf).  :func:`tick_cards` is
-what the purchase list draws its tick from, beside the "Paid from" accounts
+them learned an exception (rule 14: move the leaf).  The purchase list draws its
+tick from the same cards, beside the "Paid from" accounts
 (:func:`purchase_choices`).
 
 The books boundary on the card's OPENING is not asked by the gate, and by
@@ -384,13 +384,18 @@ def credit_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
     popover draws from it (one card named, two or more to pick from, none and
     an ask to add one), the C key and the palette press at once only when it
     holds one (task#3114), and the purchase list's tick is drawn
-    from it (:func:`tick_cards`).  The owner's active cards
+    from it (:func:`purchase_choices`): none here, no tick on a new purchase, since the
+    door would refuse it in words after the owner had typed it; one, the tick alone;
+    two or more, the tick with a pick (ruling#2888).  The owner's active cards
     (:attr:`OwnerAccounts.cards`), **less the row's own account**
     (task#3234, ruling#3225): on a bill that lives on a card, Paid with
     its card picked records that it went on that card, so Credit there means
-    another card.  With the Visa and the Amex, a bill living on the Amex
-    offers the Visa alone; on the owner's only card it offers none, and
-    Credit is not drawn (``transaction_service.credit_offered``).  It
+    another card, and so does the tick (ruling#3411), every purchase there being
+    filed on the row's card already.  With the Visa and the Amex, a bill living
+    on the Amex offers the Visa alone: $60.00 at Shell on the Visa, ticked, is
+    owed on the Visa and not on the Amex.  On the owner's only card it offers
+    none, and neither Credit (``transaction_service.credit_offered``) nor a new
+    purchase's tick is drawn.  It
     answered the row's own card alone there until that task (decided under
     R-BAL207 at task#2929), and read the cards among the "Paid
     from" list until task#3232, when that list stopped holding
@@ -405,35 +410,6 @@ def credit_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
         may be none.
     """
     return tuple(card for card in owner.cards if card.id != txn.account_id)
-
-
-def tick_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
-    """Return the cards the CC tick on a purchase under *txn* offers; none where it moves nothing.
-
-    The purchase list draws its tick from this (task#2930,
-    ruling#2888: "the tick stays the one control, with a pick only for two or
-    more cards"): no tick where it is empty, the tick alone for one card, and
-    the tick with a pick for two or more.  :func:`credit_cards` less one
-    case: a row that lives on a card files every purchase on that card
-    already, so its tick is not drawn.  It was drawn nowhere there because it
-    could only name the account the purchase is on, and a control that can
-    change nothing is not drawn (ruling **R-CC34**'s reason for the "Paid
-    from" picker); since task#3234 :func:`credit_cards` leaves out
-    the row's own card there, so the tick could name another, and
-    ruling#3411 draws it so, as Credit is, which step#4602 builds.  With
-    no card the tick is not drawn either: the door would refuse it in words
-    (:func:`the_card`), after the owner had typed the purchase.
-
-    Args:
-        txn: The purchase's row, its ``account`` loaded.
-        owner: The row OWNER's :class:`OwnerAccounts`.
-
-    Returns:
-        The cards, in account order, or ``()``.
-    """
-    if is_revolving(txn.account):
-        return ()
-    return credit_cards(txn, owner)
 
 
 def purchase_card(row: PlanItem, account: Account) -> Account | None:
@@ -454,8 +430,8 @@ def purchase_card(row: PlanItem, account: Account) -> Account | None:
       Checking under a row on Savings say (ruling#3227).  Marking that one as on a
       card would say the opposite of the account the list names beside it;
     * **on a revolving account** is wider by a purchase on the card its row lives on.
-      That row files every purchase there and its form draws no tick
-      (:func:`tick_cards`), so a mark would be one its own form cannot un-tick.
+      That row files every purchase there, and its tick offers the other cards alone
+      (:func:`credit_cards`), so a mark would be one its own form cannot un-tick.
 
     An archived card is still the card the purchase is on, though no tick offers it.
     Whether the purchase has POSTED is another question, asked of its bank day.
@@ -514,14 +490,9 @@ def the_card(
 
     **On a row that lives on a card the choices are the OTHER cards** (
     task#3234, ruling#3225), so its refusals say so: on the
-    owner's only card there is no other to put it on (Credit is not drawn
-    there, ``transaction_service.credit_offered``), and with two or more
-    others the count is of those.  No screen's tick there reaches this: the
-    add form draws none (:func:`tick_cards`, until step#4602 builds
-    ruling#3411), and the edit form draws one only on a purchase
-    already on another card, which ``entry_service._details.tick_edit``
-    answers before asking it.  Posted by hand, a tick there reads the same
-    choices.
+    owner's only card there is no other to put it on (neither Credit nor a new
+    purchase's tick is drawn there: :func:`credit_cards` answers none), and with two or
+    more others the count is of those.
 
     Args:
         txn: The row pressed, or the purchase's row.
@@ -628,8 +599,9 @@ class PurchaseChoices:
             (:func:`paid_from_accounts`, the set
             :func:`admitted_purchase_account_id` admits); the picker is drawn
             only when there are two or more (ruling **R-CC34**).
-        cards: The cards the CC tick offers (:func:`tick_cards`): no tick
-            when empty, a pick beside it when two or more.
+        cards: The cards a purchase could go on instead of its row's account
+            (:func:`credit_cards`), which the CC tick offers: no tick when
+            empty, a pick beside it when two or more.
         by_id: Every account of the owner's (:attr:`OwnerAccounts.by_id`): what a
             purchase already recorded was paid from, offered still or not.
     """
@@ -650,6 +622,6 @@ def purchase_choices(txn: Transaction, owner: OwnerAccounts) -> PurchaseChoices:
         The :class:`PurchaseChoices`.
     """
     return PurchaseChoices(
-        accounts=paid_from_accounts(txn, owner), cards=tick_cards(txn, owner),
+        accounts=paid_from_accounts(txn, owner), cards=credit_cards(txn, owner),
         by_id=owner.by_id,
     )

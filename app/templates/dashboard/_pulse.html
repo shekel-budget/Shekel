@@ -18,11 +18,12 @@
      pulse.peak: {balance, end_date, offset} | None (the trough's mirror)
      pulse.still_due: current_period, next_period (Decimals),
        next_period_start, next_period_end (dates|None)
-     pulse.street: {days_total: int, today_offset: int}
-     pulse.due_soon: bill dicts (txn_to_bill_dict anatomy, plus
-       day_offset: int|None and undated: bool) -- consumed ONLY by the
-       street below; the due-soon list itself was removed by developer
-       ruling (per-bill rows live on the grid).
+     pulse.street: a dict a day of the period: day (date), is_today (bool),
+       due (the bills in its box, a list for each due date among them)
+     pulse.due_soon: bill dicts (txn_to_bill_dict anatomy) -- consumed ONLY
+       by the shelf below, for those with no due date; the due-soon list
+       itself was removed by developer ruling (per-bill rows live on the
+       grid).
        No bill names the account its money is on (ruling#6211); a bill on a
        card is not in "still due" (ruling#3524). #}
 {% from "_money_macros.html" import money %}
@@ -112,7 +113,7 @@
   </div>
 </div>
 
-<div class="street" data-street-days="{{ pulse.street.days_total }}">
+<div class="street">
   <div class="street__head">
     <span>This period, day by day &middot;
       {{ pulse.hero.period_start_date.strftime('%b %-d') }} -
@@ -123,74 +124,55 @@
       <a href="{{ url_for('grid.index', offset=0) }}">Open in grid</a>
     </span>
   </div>
-  <div class="street__axis">
-    {% for st in pulse.due_soon_stations %}
-    {% set state = 'overdue' if st.days_until_due is not none and st.days_until_due < 0
-       else ('soon' if st.days_until_due is not none and st.days_until_due <= 3
-       else 'normal') %}
-    {# A station is one day: its dot carries the shared due-date state, and
-       its label stacks that day's bills (one compact name + amount row
-       each), so bills sharing a due date no longer overlap on one point.
-       Bills past the visible cap collapse into a "+N more" line; the grid
-       carries their detail. #}
-    {# A bill due on the period-end date shares the period-end terminus's
-       exact point.  Pin it below the line (the terminus label sits above)
-       and drop its duplicate dot -- the terminus ring already marks the
-       point -- so the two no longer overlap. #}
-    {% set at_end = st.day_offset == pulse.street.days_total %}
-    <div class="street__event street__event--{{ state }}{% if at_end %} street__event--below street__event--at-end{% elif loop.index0 is odd %} street__event--below{% endif %}"
-         data-day="{{ st.day_offset }}">
-      <span class="street__event-label">
-        {# The overdue flag is a DAY state (every bill on the dot's date
-           shares it), so it heads the stack as a group tag -- trailing
-           the last item it read as that item's own flag (polish audit
-           P-DB6). The "+N more" overflow stays a footer line. #}
+  {# One box a day (ruling#7060), so the layout keeps every bill apart from the next. #}
+  <ol class="street__days list-unstyled">
+    {% for box in pulse.street %}
+    <li class="street__day{% if box.due or loop.last %} street__day--holds{% endif %}{% if box.is_today %} street__day--today{% endif %}"
+        {%- if box.is_today %} aria-current="date"{% endif %}>
+      <span class="street__date">
+        {%- if box.is_today %}<span class="text-nowrap">Today,</span> {% endif -%}
+        <span class="text-nowrap">{{ box.day.strftime('%a %-d') }}</span></span>
+      {% for bills in box.due %}
+      {% set until = bills[0].days_until_due %}
+      {% set state = 'overdue' if until < 0 else ('soon' if until <= 3 else 'later') %}
+      <div class="street__due street__due--{{ state }}">
+        {# Of every bill under it, so it heads them: after the last it read as that
+           one's own (polish audit P-DB6). #}
         {% if state == 'overdue' %}
-        <span class="street__station-overdue">overdue</span>
+        <span class="street__overdue">overdue</span>
         {% endif %}
-        {% for ev in st.visible_items %}
-        <span class="street__station-item{% if ev.entry_over_budget %} street__station-item--over{% endif %}">
-          <span class="street__station-name">{{ ev.name }}</span>
-          <span class="street__station-amt font-mono">
-            {%- if ev.is_tracked|default(false) and ev.entry_total is not none -%}
-            {{ money(ev.entry_total) }} / {{ money(ev.amount) }}
-            {%- else -%}
-            {{ money(ev.amount) }}
-            {%- endif -%}
-          </span>
+        {# A bill dated outside this period, as a late one carried into it is, stands in
+           the first or the last box, so it says the date that is not the box's. #}
+        {% if bills[0].due_date != box.day %}
+        <span class="street__own-date">due {{ bills[0].due_date.strftime('%b %-d') }}</span>
+        {% endif %}
+        {% for bill in bills %}
+        <span class="street__bill{% if bill.entry_over_budget %} street__bill--over{% endif %}">
+          {{- bill.name }}
+          <span class="street__amount font-mono">
+            {%- if bill.entry_total is not none %}{{ money(bill.entry_total) }} / {% endif -%}
+            {{ money(bill.amount) }}</span>
         </span>
         {% endfor %}
-        {% if st.extra_count > 0 %}
-        <span class="street__station-more">+{{ st.extra_count }} more</span>
-        {% endif %}
+      </div>
+      {% endfor %}
+      {% if loop.last %}
+      <span class="street__bill">Period ends
+        <span class="street__amount font-mono">{{ money(pulse.hero.balance) }}</span>
       </span>
-    </div>
+      {% endif %}
+    </li>
     {% endfor %}
-    <div class="street__today" data-day="{{ pulse.street.today_offset }}">
-      <span class="street__today-label">Today</span>
-    </div>
-    {# The end-station sits AT the period end on the axis, so it renders
-       the period-end chart point (the cash fold sampled at the period's
-       end_date), not the as-of-today hero -- identical unless an entry is
-       dated after today, and the label must agree with the figure either
-       way (principle 2; SSOT verification 2026-06-12; the producer name
-       here was balances_for until plan step X-g4b deleted it). #}
-    <div class="street__end" data-day="{{ pulse.street.days_total }}">
-      <span class="street__event-label">
-        period ends {{ pulse.hero.period_end_date.strftime('%b %-d') }}
-        <span class="street__event-amt font-mono fw-bold">{{ money(pulse.chart.points[0].balance) }}</span>
-      </span>
-    </div>
-  </div>
+  </ol>
   {# Only an ad-hoc transfer's leg is undated: a transaction always has a due
      date.  A leg holds no purchase, so its figure is its amount alone. #}
-  {% set undated = pulse.due_soon | selectattr("undated") | list %}
+  {% set undated = pulse.due_soon | selectattr("due_date", "none") | list %}
   {% if undated %}
   <div class="street__shelf">
     <span class="text-muted">Anytime this period:</span>
-    {% for ev in undated %}
-    <span>{{ ev.name }}
-      <span class="font-mono">{{ money(ev.amount) }}</span>
+    {% for bill in undated %}
+    <span>{{ bill.name }}
+      <span class="font-mono">{{ money(bill.amount) }}</span>
     </span>
     {% endfor %}
   </div>

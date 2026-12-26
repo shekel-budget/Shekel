@@ -108,12 +108,12 @@
       {% if group.settle.cash_amount is not none %}
       {# Finding N-226, widened by ruling R-FM.  An envelope books
          ``sum(entries)`` over EVERY entry, and two kinds of those do not leave
-         this account at this tick: a purchase on another account (a card
-         swipe, a movement ON the card) and one that has ALREADY posted on its
-         own recorded day.  Both figures are the producer's; this prints them
-         and composes neither. #}
+         this account at this tick: a purchase paid from another account, a card
+         or not, and one that has ALREADY posted on its own recorded day.  Both
+         figures are the producer's; this prints them and composes neither.  The
+         words are ruling#7061's; money does not leave a card. #}
       <span class="d-block text-body-secondary fw-normal fs-xs">
-        {{ money(group.settle.cash_amount) }} leaves your account now -- the rest is on a card or has already posted
+        {{ money(group.settle.cash_amount) }} {{ "goes on" if on_a_card else "leaves" }} {{ account.name }} now. The rest was paid from another account or has already posted.
       </span>
       {% endif %}
     </label>

@@ -18,12 +18,9 @@ Flask-isolated: plain data and ORM rows in, mutations applied in place, no
 """
 
 from dataclasses import dataclass, replace
-from datetime import date
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services.account_projection import is_revolving
-from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -40,7 +37,6 @@ from app.services.status_seam import (
     tender_account_id_of,
     tender_for_status,
 )
-from app.services.transaction_service._card_day import past_the_opening
 from app.services.transaction_service._row_rules import settles_from_entries
 from app.services.transaction_service._settle import settle_transaction
 from app.services.transaction_service._status_rules import (
@@ -211,9 +207,7 @@ def apply_requested_status(
     # what the bank really took.  Correcting a figure therefore does not
     # require undoing the payment, which takes the whole of it away
     # (step#6229) -- the one act of this door that removes what a row recorded.
-    settlement = _correction_for_status(
-        txn, new_status_id, stated, settle_day=settle_day,
-    )
+    settlement = _correction_for_status(txn, new_status_id, stated)
     apply_status_change(
         txn, new_status_id, settle_day=settle_day, settlement=settlement,
         press=press,
@@ -224,8 +218,6 @@ def _correction_for_status(
     txn: Transaction,
     new_status_id: int,
     stated: StatedRecord,
-    *,
-    settle_day: SettleDay | None,
 ) -> Settlement | None:
     """Return the record a submitted figure or tender makes on *txn*, or ``None``.
 
@@ -249,9 +241,11 @@ def _correction_for_status(
     request was never applied at all -- see :func:`apply_requested_status` for
     the two measured failures.
 
-    **Every refusal is asked BEFORE the caller's seam call**, so a refused
-    request leaves the row untouched.  That ordering is the reason this is a
-    separate function rather than three guards inlined among the writes.
+    **Every refusal here is asked BEFORE the caller's seam call**, so a request
+    it refuses leaves the row untouched.  That ordering is the reason this is a
+    separate function rather than three guards inlined among the writes.  A day
+    the account's books already hold is the write's own to refuse, on every
+    account (``cash_ledger.reject_movement_before_books_open``).
 
     The echo rule and the ``corrected`` basis are
     :func:`app.services.status_seam.correction_record`'s, stated once for both
@@ -265,9 +259,6 @@ def _correction_for_status(
             SUBMITTED status when the form carried one, else the row's own.
         stated: The figure and the account the door stated, each ``None``
             where it stated none.
-        settle_day: The day the same save states, or ``None`` when it states
-            none and the row keeps its own: the day a payment moved onto a
-            card is graded on (:func:`_reject_a_day_the_card_holds`).
 
     Returns:
         A :class:`~app.services.status_seam.Settlement` -- ``corrected`` and
@@ -282,8 +273,7 @@ def _correction_for_status(
             / :func:`~app.services.status_seam.reject_tender_without_settled_status`),
             when the row takes its
             figure from its own purchases, when a tender arrives for a row
-            recording no payment movement, from the tender gate, or when the
-            tender is a card whose opening balance holds the payment's day.
+            recording no payment movement, or from the tender gate.
         NotFoundError: When *tender_account_id* names no account of the row's
             owner (the gate's 404).
     """
@@ -340,35 +330,4 @@ def _correction_for_status(
                 f"{txn.name} was closed at $0.00, so it has no payment to move "
                 f"to {named}. Type the amount that moved too."
             )
-    _reject_a_day_the_card_holds(
-        txn, tender, txn.settled_on if settle_day is None else settle_day.day,
-    )
     return replace(record, account_id=tender)
-
-
-def _reject_a_day_the_card_holds(
-    txn: Transaction, tender: int, day: date,
-) -> None:
-    """Refuse moving *txn*'s payment onto a card whose opening balance holds *day*.
-
-    A payment dated on or before the day the card's books open is inside the
-    balance typed then, or was left out of it as a pending charge, and only the
-    owner knows which.  The seam refuses it on every account
-    (``cash_ledger.reject_movement_before_books_open``, asked by the write);
-    asked here first on a card, it says the way past it too, as a Credit press
-    does (``._card_day.past_the_opening``).
-
-    Args:
-        txn: The paid row.
-        tender: The account its payment moves to, admitted.
-        day: The day the payment has once this save lands.
-
-    Raises:
-        ValidationError: When *tender* is a card and its books hold *day*.
-    """
-    account = db.session.get(Account, tender)
-    if is_revolving(account):
-        reject_movement_before_books_open(
-            tender, day,
-            remedy=past_the_opening(txn, account, act="save this again"),
-        )

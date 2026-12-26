@@ -39,10 +39,11 @@ def _street_items(html):
     return [
         (" ".join(re.sub(r"<[^>]+>", " ", said).split()), " ".join(figure.split()))
         for said, figure in re.findall(
-            r'<span class="street__station-item[^"]*">(.*?)'
-            r'<span class="street__station-amt font-mono">(.*?)</span>',
+            r'<span class="street__bill[^"]*">(.*?)'
+            r'<span class="street__amount font-mono">(.*?)</span>',
             html, flags=re.DOTALL,
         )
+        if "Period ends" not in said
     ]
 
 
@@ -51,8 +52,8 @@ def test_a_bill_on_the_card_is_drawn_and_left_out_of_still_due(
 ):  # pylint: disable=unused-argument
     """Rent $300.00 on checking and the phone $45.00 on the card, both this paycheck.
 
-    The page states $300.00 still due and never $345.00, and each bill's
-    station says its name and its figure, the phone's not naming the card.
+    The page states $300.00 still due and never $345.00, and each bill says
+    its name and its figure, the phone's not naming the card.
     """
     with app.app_context():
         card = create_account_of_type(
@@ -84,7 +85,7 @@ def test_an_envelope_bought_in_part_on_the_card_owes_the_rest(
 ):
     """A $500.00 checking envelope, $165.00 of it on the Visa: $335.00 still due.
 
-    Still due is what checking still pays, 500 - 165 = 335.  The station says
+    Still due is what checking still pays, 500 - 165 = 335.  The street says
     the envelope's name and its two figures, and does not name the Visa.
     """
     world = money_moved.make_world(

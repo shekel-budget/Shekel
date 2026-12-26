@@ -87,12 +87,13 @@ render at a time.
 **What this file therefore does NOT prove.** It counts read passes, not clock
 reads.  That gap was real and is now closed for these renders: until
 pay-calendar plan step C2-f2e, ``compute_pension_summary``,
-``compute_gap_net_biweekly`` and ``build_employer_salary_basis`` (since
+the income target and ``build_employer_salary_basis`` (since
 deleted at salary:S3-e-2) each called
 ``date.today()`` for themselves on the very renders below, so this file could
 be green while two cards disagreed across a New Year boundary (ledger row
 **P55**, measured at a salary path one year shorter across 2026-12-31 ->
-2027-01-01).  All three take the pass's day now, and the gate for THAT claim is
+2027-01-01).  The pension takes the pass's day now and the income target reads
+none (step#1090), and the gate for THAT claim is
 ``TestTheRenderDayOpensTheSalaryPath``
 (``test_retirement_dashboard_service/test_the_income_target.py``) --
 still a different question from the one counted here.
@@ -112,7 +113,7 @@ copy, and the two derivations agreed (funded ratio ``0.7463``, required
 until one of them was edited.
 
 ``TestOneLoadPerRender`` counts what a render RUNS rather than what it opens.
-Its subject is the four producers that were duplicated -- the gap inputs, the
+Its subject is the four producers that were duplicated -- the owner's rows, the
 projection context, the projection batch, and the per-account walk -- and the
 walk is the interesting one: its count is NOT one, because the retire-later
 lever legitimately probes many candidate retirement dates.  What the assertion

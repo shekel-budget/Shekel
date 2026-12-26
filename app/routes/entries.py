@@ -24,6 +24,7 @@ from app.routes._typed_figure import typed_figure
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_amounts,
+    refresh_after,
     render_carried_into_cells,
     render_transaction_cell,
 )
@@ -428,7 +429,8 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     The ``balanceChanged`` trigger drives the existing self-refreshes:
     the desktop tfoot balance row and subtotal tbodies, and (via the
     viewport-gated re-dispatch in ``mobile_grid.js``) the mobile This
-    Period summary.
+    Period summary.  An owner's change that takes the row off the grid it was
+    made on reads the page again (:func:`refresh_after`).
 
     Args:
         txn: The parent transaction, post-mutation and post-commit.
@@ -444,7 +446,9 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     if host == "" and is_owner:
         response += render_transaction_cell(txn, wrap_div=True, wrap_oob=True)
         response += render_carried_into_cells(txn.rolled_into)
-    return response, 200, {"HX-Trigger": "balanceChanged"}
+    return response, 200, {
+        "HX-Trigger": refresh_after(txn) if is_owner else "balanceChanged",
+    }
 
 
 def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:

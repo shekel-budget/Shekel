@@ -116,7 +116,7 @@ def record(
     for side in sides:
         if side.bank_day is not None:
             reject_movement_before_books_open(
-                side.account_id, side.bank_day.day, remedy=refused_as,
+                side.account_id, side.bank_day.day, about=refused_as,
             )
     if isinstance(plan, Transfer):
         rows = _sides_of_a_transfer(plan, sides, said)

@@ -61,10 +61,7 @@ from app.exceptions import ValidationError
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.account_projection import is_revolving
-from app.services.cash_ledger import (
-    movement_figure_for,
-    reject_movement_before_books_open,
-)
+from app.services.cash_ledger import movement_figure_for
 from app.services.money_moved import payment_of
 from app.services.movement_account import OwnerAccounts, credit_cards, the_card
 from app.services.settle_day import recorded_settle_day
@@ -72,10 +69,7 @@ from app.services.status_seam import (
     card_paid_on,
     settle_day_for_status,
 )
-from app.services.transaction_service._card_day import (
-    credit_settle_day,
-    past_the_opening,
-)
+from app.services.transaction_service._card_day import credit_settle_day
 from app.services.transaction_service._settle import settle_onto_card
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
@@ -114,10 +108,8 @@ def mark_as_credit(
     a due date changed in the same press makes the day shown one the press
     names, bounded as a typed one is.  The settle verb
     adds its own refusals: a deleted row, a day that has not come (ruling
-    **R-EJ**), a figure it cannot price.  A day on or before the card's books
-    open (S11 of the trace) is refused here first, with the way past it
-    (``._card_day.past_the_opening``).  A row whose settle
-    records $0.00 is refused
+    **R-EJ**), a day on or before the card's books open (S11 of the trace), a
+    figure it cannot price.  A row whose settle records $0.00 is refused
     after it, because nothing moved on the card, so the row would be Paid
     and drawn so rather than Credit; the door's rollback undoes the settle.
 
@@ -135,8 +127,8 @@ def mark_as_credit(
     Raises:
         ValidationError: On the refusals above, or when no card or more than
             one could be the one meant (``movement_account.the_card``).  The settle
-            verb's own refusals leave nothing written; the $0.00 one leaves
-            the settle for the caller's rollback.
+            verb's own refusals and the $0.00 one leave what it had written for
+            the caller's rollback.
         NotFoundError: When *card_account_id* is not an account of the
             row's owner (one answer for "not found" and "not yours").
     """
@@ -160,10 +152,6 @@ def mark_as_credit(
         settle_day = settle_day_for_status(
             txn.user_id, settled_status_id(txn), day, recorded_settle_day(txn),
         )
-    reject_movement_before_books_open(
-        card.id, settle_day.day,
-        remedy=past_the_opening(txn, card, act="press Credit"),
-    )
     settle_onto_card(txn, card, settle_day=settle_day)
     payment = payment_of(txn)
     if payment is None:

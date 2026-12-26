@@ -39,7 +39,7 @@ from app.services.retirement_plan import (
     picture_at,
 )
 from app.utils.dates import add_months, display_today
-from tests._test_helpers import freeze_today, start_test_pay_list
+from tests._test_helpers import NO_TAX_LAW, freeze_today, start_test_pay_list
 
 
 class _FakeAccount:
@@ -447,11 +447,11 @@ def _seed_believed_plan(db, seed_user, *, effective_year, effective_month=1):
 
     A recurring 5% raise from *effective_year* (January unless
     *effective_month* says otherwise) with no end year, on the
-    profile that the pension projects from, that the income target scales
-    from, that the current paycheck is priced from, AND that funds the 401(k)'s
-    5%-of-gross employer contribution -- so the four salary-path reads plan
-    step salary:S3-f-2b threads the believed set into all read the same raise,
-    and a probe that ends it early has to move every one of them.
+    profile that the pension projects from, that the income target's
+    paychecks are priced from, AND that funds the 401(k)'s 5%-of-gross
+    employer contribution -- so the salary-path reads plan step
+    salary:S3-f-2b threads the believed set into all read the same raise, and
+    a probe that ends it early has to move every one of them.
 
     Args:
         db: The test database handle.
@@ -506,9 +506,8 @@ class TestThePointBelievesARaiseSet:
     profile; a probe equal to the stored year IS the stored plan (the memo-key
     discipline ``swr`` already obeys, because every pre-filled rail row submits
     its stored value on every refresh); and the set the point believes is what
-    the pension, the income target, the current paycheck and the payroll feeds
-    all price from -- one belief per picture, which is the two-beliefs-on-one-
-    verdict shape R-SAL20 rejected.
+    the pension, the income target and the payroll feeds all price from -- one
+    belief per picture, where R-SAL20 rejected two beliefs on one verdict.
     """
 
     def test_the_stored_plan_carries_every_recurring_raises_stored_year(
@@ -725,20 +724,20 @@ class TestThePointBelievesARaiseSet:
                 "employer contribution is still priced off the stored raises"
             )
 
-    def test_a_probe_before_this_year_moves_the_current_paycheck(
-        self, app, db, monkeypatch, seed_user, seed_periods_52,
+    def test_a_probe_before_this_year_reprices_the_last_working_year(
+        self, app, db, monkeypatch, seed_user, seed_periods_52, tax_law,
     ):
-        """R-SAL21's case: an end year before this year re-prices TODAY's paycheck.
+        """R-SAL21's case: an end year before this year reaches the income target.
 
         A 5% February raise effective the year BEFORE the current payday's,
-        believed forever, has applied twice by that payday; believed only
-        through its first year it applied once.  From $3,076.92 a paycheck
-        ($80,000.00 / 26), each step rounded to the cent (ruling R-SAL60),
-        the current paycheck's gross, biweekly, is then exact:
+        believed forever, applies every year to the last one worked; believed
+        only through its first year it applied once.  From $3,076.92 a paycheck
+        ($80,000.00 / 26), rounded to the cent (ruling R-SAL60), every paycheck
+        of the last working year is then flat, and with no tax and no line on
+        the profile its net is its pay:
 
-          stored:  3,076.92 x 1.05 = 3,230.766 -> 3,230.77
-                   x 1.05          = 3,392.3085 -> 3,392.31
-          probed:  3,230.77
+          3,076.92 x 1.05 = 3,230.766  -> 3,230.77 a paycheck
+          3,230.77 x 26 / 12 = 7,000.0016... -> 7,000.00 a month
 
         **The owner's pay record reaches back a year** (52 paydays from
         2026-01-02, today pinned to 2027-03-20) since plan step
@@ -750,46 +749,27 @@ class TestThePointBelievesARaiseSet:
         probe.  February rather than January for the same reason: a January
         2026 application lands on 2026-01-01, the day before the entry.
 
-        The years are taken off the CURRENT PAYDAY rather than off today: in
-        early January the period containing today can open in December, and
-        a raise pinned to today's year would then have applied once on both
-        sides (a fixture must hold on every day of the calendar).  Priced
-        through the pass's pricer under the point's set -- the same door the
-        payroll feed prices from -- so the income target's take-home rate and
-        the feed cannot believe two different raise sets.
+        *It asserted the gross of the current paycheck until step#1090, which
+        that paycheck reached the income target through; the target reads the
+        last working year's own paychecks now, under the point's raise set --
+        the same door the payroll feed prices from, so the two cannot believe
+        two different sets.*
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.retirement_dashboard_service import (
-            compute_current_paycheck,
-        )
-
+        tax_law(NO_TAX_LAW)
         freeze_today(monkeypatch, date(2027, 3, 20))
         with app.app_context():
-            current_payday = max(
-                period.start_date for period in seed_periods_52
-                if period.start_date <= display_today()
-            )
-            last_year = current_payday.year - 1
             _, raise_row, _ = _seed_believed_plan(
-                db, seed_user, effective_year=last_year, effective_month=2,
+                db, seed_user, effective_year=2026, effective_month=2,
             )
             inputs = load_retirement_inputs(
                 BalanceContext.build(seed_user["user"].id),
             )
-            probed = inputs.plan_with(
-                raise_probes={raise_row.id: ("year", last_year)},
-            )
-
-            def gross_at(point):
-                return compute_current_paycheck(
-                    inputs.balance_ctx, inputs.gap.salary_profiles,
-                    point.terms_for,
-                ).earnings.gross_biweekly
-
-            assert gross_at(inputs.stored_plan) == Decimal("3392.31")
-            assert gross_at(probed) == Decimal("3230.77")
+            probed = picture_at(inputs, inputs.plan_with(
+                raise_probes={raise_row.id: ("year", 2026)},
+            ))
+            assert probed.net.pre_retirement_net_monthly == Decimal("7000.00")
             assert (
-                picture_at(inputs, probed).net.pre_retirement_net_monthly
+                probed.net.pre_retirement_net_monthly
                 < picture_at(inputs, inputs.stored_plan)
                 .net.pre_retirement_net_monthly
             )

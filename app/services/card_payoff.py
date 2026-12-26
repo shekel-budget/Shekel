@@ -215,8 +215,7 @@ class RepeatChange:
         left: The ids of the payments the switch took out of the old repeat's line
             (:func:`~app.services.new_rhythm.end_the_old_line`) that the new one's did not
             take in (:func:`~app.services.line_start.begin_the_line`): each is on a day the
-            new repeat has nothing for, or beside the one it has.  Empty where it had no
-            repeat.
+            new repeat has nothing for, or beside the one it has.
         old: What it did with the old payments (:func:`_settle_the_old_ones`).
     """
 
@@ -412,30 +411,43 @@ def _repeat_from_this_paycheck(
     return RecurrenceSpec(user_id=user_id, unit=unit, starts_on=starts_on)
 
 
-def current_choice(settings: CardPaymentSettings) -> str | None:
+def current_choice(settings: CardPaymentSettings) -> str:
     """Return the :data:`PAYMENT_CHOICES` token of the payment *settings* names.
 
-    Its mode and its repeat's kind together; ``None`` for a payment whose
-    repeat is neither each payday nor each due date, or that has none.  No
-    door makes one: the card's page is the only door that sets the repeat of
-    a card's payment.
+    Its mode and its repeat's kind together.  **Every card's payment is one of
+    the four**: this module alone sets how one repeats, every 1, and what else
+    rewrites a repeat (a change of paydays or of the card's terms) moves its
+    start and its end; the transfer's own form refuses any part of it
+    (``routes.transfers._helpers.card_payment_repeat_refusal``).
 
     Args:
         settings: The card's payment settings, its definition loaded.
 
     Returns:
-        The token, or ``None``.
+        The token.
+
+    Raises:
+        RuntimeError: The payment is none of the four, which no door makes.
+            Naming one anyway would tell the owner the card is paid as it is
+            not.
     """
-    rule = settings.template.recurrence_rule
-    if rule is None:
-        return None
-    shape = PaymentShape(
-        ref_cache.card_payment_mode_member(settings.mode_id),
-        recurrence_spec(rule).unit,
+    mode = ref_cache.card_payment_mode_member(settings.mode_id)
+    template = settings.template
+    repeat = (
+        recurrence_spec(template.recurrence_rule) if template.recurs else None
     )
-    return next(
-        (token for token, choice in PAYMENT_CHOICES.items() if choice == shape),
-        None,
+    if repeat is not None and repeat.interval_n == 1:
+        shape = PaymentShape(mode, repeat.unit)
+        for token, choice in PAYMENT_CHOICES.items():
+            if choice == shape:
+                return token
+    how_often = (
+        "never" if repeat is None else f"every {repeat.interval_n} {repeat.unit.name}"
+    )
+    raise RuntimeError(
+        f"Card payment '{template.name}' (transfer template {template.id}) pays "
+        f"{mode.name} and repeats {how_often}, which is none of the payments a "
+        f"card can have: {', '.join(PAYMENT_CHOICES)}."
     )
 
 
@@ -499,19 +511,9 @@ def switch_payment(
     settings.mode_id = ref_cache.card_payment_mode_id(shape.mode)
     template = settings.template
     rule = template.recurrence_rule
-    if rule is not None and recurrence_spec(rule).unit is shape.unit:
+    if recurrence_spec(rule).unit is shape.unit:
         return None
     spec = _repeat_from_this_paycheck(template.user_id, shape.unit, ctx)
-    if rule is None:
-        rule = author_rule(spec, ctx.calendar(), template)
-        transfer_service.date_transfers_of_a_new_repeat(template)
-        taken = begin_the_line(
-            template, ctx, pays_into=template.to_account_id, typed_place=None,
-        )
-        return RepeatChange(
-            after=recurrence_spec(rule), left=frozenset(),
-            old=_settle_the_old_ones(template, taken, ctx.as_of),
-        )
     line = DefinitionLine.of(template, ctx, ctx.as_of)
     if line is not None:
         rhythm = NewRhythm(

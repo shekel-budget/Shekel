@@ -52,6 +52,7 @@ class TestScopeAndContracts:
             )
             assert report.scope.account_id == seed_user["account"].id
             assert report.scope.account_name == "Checking"
+            assert report.scope.card_names == ()
             assert report.scope.window_label  # non-empty pay-period label
 
     def test_empty_window_shape(self, app, seed_user, seed_periods, db):
@@ -147,8 +148,7 @@ class TestTheReportReadsTheCashFlowSet:
         """A pay-period window: Rent 500.00 on checking + Phone 45.00 on the card.
 
         spent_total = 500.00 + 45.00 = 545.00, both categories in the
-        breakdown, and the scope still names Checking -- the rows are the
-        set's, the name one member's.
+        breakdown, and the scope names both accounts they are of.
         """
         with app.app_context():
             card = self._card(seed_user, db.session)
@@ -167,6 +167,7 @@ class TestTheReportReadsTheCashFlowSet:
             assert {g.group_name for g in report.breakdown} == {"Home", "Family"}
             assert report.scope.account_id == seed_user["account"].id
             assert report.scope.account_name == "Checking"
+            assert report.scope.card_names == ("Rewards Card",)
 
     def test_the_month_window_reads_the_same_set(
         self, app, seed_user, seed_periods, db,

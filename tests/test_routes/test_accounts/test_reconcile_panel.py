@@ -94,7 +94,8 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 data={"entry_ids": [str(ticked_id)]},
             )
             assert response.status_code == 200
-            assert response.headers.get("HX-Trigger") == "balanceChanged"
+            # The totals and the items: the grid draws both again (step#7156).
+            assert response.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
 
             by_id = {e.ref: e for e in self._entries_of(txn.id)}
             assert by_id[ticked_id].side.bank_day.day == display_today()
@@ -476,6 +477,7 @@ class TestTheReconcileRoutesUngradedBranches:
             assert response.status_code == 200
             assert b"had already been settled elsewhere" in response.data
             assert b"nothing was recorded" not in response.data
+            assert response.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
             by_id = {e.ref: e for e in self._entries_of(txn.id)}
             assert by_id[lands_id].side.bank_day.day == display_today()
 
@@ -508,6 +510,8 @@ class TestTheReconcileRoutesUngradedBranches:
             assert response.status_code == 200
             assert b"nothing was recorded" in response.data
             assert b"had already been settled elsewhere" not in response.data
+            # What was ticked was changed somewhere else, so the page is old too.
+            assert response.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
 
     def test_a_stale_settle_re_renders_the_panel_as_a_designed_400(
         self, app, auth_client, seed_user, seed_periods_today, monkeypatch,
@@ -562,6 +566,8 @@ class TestTheReconcileRoutesUngradedBranches:
             assert response.status_code == 400, response.data
             assert response.headers.get("Shekel-Designed-Fragment") == "1"
             assert b"changed while you were reconciling" in response.data
+            # Nothing was saved, so nothing on the page is told to draw itself again.
+            assert "HX-Trigger" not in response.headers
 
             db.session.expire_all()
             row = db.session.get(Transaction, bill_id)

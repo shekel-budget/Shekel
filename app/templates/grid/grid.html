@@ -391,6 +391,21 @@
 </div>
 </div>
 
+{# --- What draws the table's items again after a save in a window over the page (step#7156) ---
+     items_read.js sends `refresh` here, and the page's own address answers, so each cell,
+     heading and total is what loading the page again would draw.  The inside of the table is
+     put in place, never the table itself, which grid_keyboard.js holds.  This element is
+     outside the table, so the answer never replaces it.
+     `this:replace` drops a read a newer save has overtaken, and `settle:0ms` leaves no moment
+     in which the new cells are there and not yet finished. #}
+<div id="items-read" hidden
+     hx-get="{{ request.full_path }}"
+     hx-trigger="refresh"
+     hx-target=".grid-table"
+     hx-select=".grid-table > *"
+     hx-swap="innerHTML settle:0ms"
+     hx-sync="this:replace"></div>
+
 {# --- Mobile Grid (shown only on mobile) --- #}
 {% include "grid/_mobile_grid.html" %}
 

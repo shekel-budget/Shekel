@@ -635,8 +635,12 @@ def record_reconciliation(account_id):
     a statement is one act, so four purchases and their envelope's close mean
     all five or none.
 
-    Returns the refreshed panel plus ``HX-Trigger: balanceChanged`` so every
-    surface showing a projection recomputes.  A ``ValidationError`` from the
+    Returns the refreshed panel plus two events: ``balanceChanged``, so every
+    surface showing a projection recomputes, and ``itemsChanged``, so the budget
+    grid draws the items themselves again (step#7156), since this answer draws
+    none of them and a save can move one nobody ticked, such as a card's payment.
+    A save that landed on nothing says both, because the items it named were
+    changed somewhere else.  A ``ValidationError`` from the
     settle verb -- an illegal transition a stale panel can still submit -- is
     the designed 400 the app's error handlers already render; nothing is caught
     here, because a half-written reconciliation must not commit.
@@ -732,5 +736,5 @@ def record_reconciliation(account_id):
             **_panel_after_the_save(account, statement),
         ) + ticked_message(account, statement.anchor),
         200,
-        {"HX-Trigger": "balanceChanged"},
+        {"HX-Trigger": "balanceChanged, itemsChanged"},
     )

@@ -39,6 +39,7 @@ from app.services.recurrence._month_coordinate import (
     weekday_reading_of,
 )
 from app.services.recurrence._nominal_day import is_offerable_nominal_day
+from app.services.recurrence._offer import follows_card_due_dates
 from app.services.recurrence._row_day import cadence_scheduled_day
 from app.services.recurrence._spec import (
     FIRST_PLACE_IN_LINE,
@@ -52,6 +53,10 @@ from app.services.recurrence._vocabulary import (
     modelled_placement,
     modelled_unit,
 )
+
+#: How an earlier due date is said once its payment has left the card it was on
+#: (:func:`_is_one_repeat`).
+_EACH_MONTH = Cadence(interval_n=1, unit=RecurrenceUnitEnum.MONTH)
 
 
 def stored_cadence(rule: RecurrenceRule) -> CadenceReading | None:
@@ -641,6 +646,12 @@ def is_its_own_place(rule: RecurrenceRule, place_in_line: int | None) -> bool:
 def _is_one_repeat(earlier: RecurrenceStretch, newest: RecurrenceStretch) -> bool:
     """Whether *earlier*'s bills and *newest*'s are one repeat: one price series, one rhythm.
 
+    **A payment on a card's due dates keeps the days it had once it is sent to another card**
+    (:mod:`app.services.card_line_left`), said as a day of each month: the 27th, before the
+    due dates that follow.  It is the same repeat.  A change between the two that its owner
+    makes opens a series, and one no series can say, a card's worked-out payment, is never
+    monthly: how it repeats is set on its card.
+
     Args:
         earlier: The stretch before.
         newest: The line's newest.
@@ -651,7 +662,11 @@ def _is_one_repeat(earlier: RecurrenceStretch, newest: RecurrenceStretch) -> boo
     if earlier.series_number != newest.series_number:
         return False
     before, now = _cadence_in(earlier), _cadence_in(newest)
-    return before is not None and now is not None and before.cadence == now.cadence
+    if before is None or now is None:
+        return False
+    return before.cadence == now.cadence or (
+        follows_card_due_dates(now.cadence.unit) and before.cadence == _EACH_MONTH
+    )
 
 
 __all__ = [

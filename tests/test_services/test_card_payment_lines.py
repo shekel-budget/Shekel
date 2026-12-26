@@ -32,6 +32,7 @@ from app.services.recurrence import (
     occurrences,
     resolve_line,
 )
+from app.utils.by_day import ByDay
 
 _ALWAYS = date(2020, 1, 1)
 _DEC_4 = date(2026, 12, 4)
@@ -73,7 +74,7 @@ def _line(seed_user):
 
 def _moved(spec, move, calendar, today):
     """*spec*, the whole of its line, once *move* is made on *today*."""
-    new = restated(AuthoredLine(spec), move, calendar, today)
+    new = restated(AuthoredLine(spec), ByDay(move), calendar, today)
     assert not new.earlier
     return new.newest
 
@@ -82,7 +83,7 @@ def _dates(line, terms, calendar, *, through=date(2027, 6, 30)):
     """``{place: due date}`` of *line*, or of a spec that is one, on *terms*, its end obeyed."""
     if isinstance(line, RecurrenceSpec):
         line = AuthoredLine(line)
-    resolved = replace(resolve_line(line, calendar), due_dates=terms)
+    resolved = replace(resolve_line(line, calendar), due_dates=ByDay(terms))
     return {
         one.place_in_line: one.day
         for one in occurrences(resolved, calendar, through=through)
@@ -226,7 +227,7 @@ class TestAnOlderSetOfDates:
 
     def test_each_moves_with_its_own_statements(self, two_sets, calendar):
         """Due the 1st: Dec 15's is Dec 1 and Feb 15's is Feb 1, and neither set starts anew."""
-        new = restated(two_sets, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+        new = restated(two_sets, ByDay(DueDateMove(_DUE_15, _DUE_1)), calendar, _DEC_4)
 
         (older,), newest = new.earlier, new.newest
         assert (older.spec.starts_on, older.spec.starts_at_place, older.through_place) == (
@@ -243,9 +244,9 @@ class TestAnOlderSetOfDates:
 
         The start stored for the newest may stay Feb 1, whose first due date is Feb 15.
         """
-        there = restated(two_sets, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+        there = restated(two_sets, ByDay(DueDateMove(_DUE_15, _DUE_1)), calendar, _DEC_4)
 
-        back = restated(there, DueDateMove(_DUE_1, _DUE_15), calendar, date(2026, 12, 5))
+        back = restated(there, ByDay(DueDateMove(_DUE_1, _DUE_15)), calendar, date(2026, 12, 5))
 
         assert _dates(back, _DUE_15, calendar) == _dates(two_sets, _DUE_15, calendar)
 
@@ -259,7 +260,7 @@ class TestAnOlderSetOfDates:
             two_sets.newest, end_bound=EndsOnDate(on=date(2026, 12, 16)),
         ))
 
-        new = restated(ended, DueDateMove(_DUE_15, due_18), calendar, _DEC_4)
+        new = restated(ended, ByDay(DueDateMove(_DUE_15, due_18)), calendar, _DEC_4)
 
         assert new.newest.end_bound == EndsOnDate(on=date(2026, 12, 18))
         assert new.newest.end_from_place == 8
@@ -274,7 +275,7 @@ class TestAnOlderSetOfDates:
 
         new = restated(
             replace(two_sets, newest=monthly),
-            DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4,
+            ByDay(DueDateMove(_DUE_15, _DUE_1)), calendar, _DEC_4,
         )
 
         assert new.newest == monthly

@@ -68,8 +68,9 @@ What an occurrence IS, per unit
 * ``DUE_DATE`` -- **each statement's due date on a credit card** (plan step
   credit_card:CC-6, ruling#2671), every one on or after ``starts_on``,
   which for this unit is the first day the repeat covers rather than an
-  occurrence (``_resolution``'s module docstring says why).  The dates are the
-  card's :class:`~app.services.card_statement.DueDateSchedule`, which the read
+  occurrence (``_resolution``'s module docstring says why).  Each day asks the
+  card its payment goes to on that day (step#5218) for its
+  :class:`~app.services.card_statement.DueDateSchedule`, which the read
   pass attaches to the resolved value; this pure walk never loads terms, and a
   value without them is refused rather than walked as empty.
 * ``PERIOD`` -- **the qualifying paycheck's own payday**, over every payday the
@@ -299,8 +300,8 @@ unit by unit:
 * ``PERIOD`` -- the owner's paydays (``paydays_from``) counted from
   ``starts_on``, so a payday a rebuild moves, with the paydays before it
   kept, keeps its place: the paycheck in the same position holds it.
-* ``DUE_DATE`` -- the card's due dates (``DueDateSchedule.on_or_after``)
-  counted from ``starts_on``, so a corrected closing or due day keeps each
+* ``DUE_DATE`` -- the due dates of the card paid on each day, counted from
+  ``starts_on``, so a corrected closing or due day keeps each
   due date's place while it moves no due date across ``starts_on``.  One that
   does shifts every later place by one: due the 1st rather than the 15th, a
   statement's Dec 1 falls before a repeat starting Dec 4, and the next
@@ -325,7 +326,7 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.exceptions import ShekelError
-from app.services.card_statement import DueDateSchedule
+from app.services.card_statement import DueDateSchedule, due_dates_of_each_card
 from app.services.pay_calendar import (
     PayCalendar,
     paydays_from,
@@ -339,6 +340,7 @@ from app.services.recurrence._months import (
 )
 from app.services.recurrence._resolution import ResolvedRecurrence
 from app.services.recurrence._stretch import ResolvedStretch
+from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX, DAYS_PER_WEEK
 
 
@@ -526,18 +528,20 @@ def _numbered_in_month(
 
 
 def _due_date_walk(
-    terms: ResolvedStretch, due_dates: DueDateSchedule | None,
+    terms: ResolvedStretch, due_dates: ByDay[DueDateSchedule | None],
 ) -> Iterator[date]:
     """Yield every statement due date on or after ``starts_on``, ascending.
 
     The ``DUE_DATE`` unit's occurrences (plan step credit_card:CC-6): the
     card's :class:`~app.services.card_statement.DueDateSchedule`, which
     yields in date order with no date twice and stops at
-    :data:`~app.utils.dates.CALENDAR_DATE_MAX`, as the three siblings do.
+    :data:`~app.utils.dates.CALENDAR_DATE_MAX`, as the three siblings do.  A payment moved
+    from one card to another falls due on each one's dates while it is on it
+    (:func:`~app.services.card_statement.due_dates_of_each_card`).
 
     Args:
         terms: A due-date repeat's terms.
-        due_dates: Its card's schedule.
+        due_dates: The schedule of the card it pays, by the day.
 
     Returns:
         The due dates on or after ``terms.starts_on``.
@@ -548,7 +552,7 @@ def _due_date_walk(
             without it came round that door, and walking it as empty would
             read as a card payment that never falls due.
     """
-    if due_dates is None:
+    if all(schedule is None for schedule in due_dates.answers):
         raise RecurrenceGenerationError(
             f"a repeat on each statement's due date starting "
             f"{terms.starts_on} was walked without its card's due dates.  "
@@ -556,11 +560,12 @@ def _due_date_walk(
             f"value resolved round it has no dates to walk, and walking none "
             f"would read as a card payment that never falls due."
         )
-    return due_dates.on_or_after(terms.starts_on)
+    return due_dates_of_each_card(due_dates, terms.starts_on)
 
 
 def _unbounded(
-    terms: ResolvedStretch, calendar: PayCalendar, due_dates: DueDateSchedule | None,
+    terms: ResolvedStretch, calendar: PayCalendar,
+    due_dates: ByDay[DueDateSchedule | None],
 ) -> Iterator[date]:
     """Return every date one set of terms names, before any closing bound.
 
@@ -572,7 +577,7 @@ def _unbounded(
     Args:
         terms: The terms.
         calendar: The owner's pay-period schedule.
-        due_dates: The card's due dates, for a repeat on them.
+        due_dates: The due dates of the card it pays, by the day, for a repeat on them.
 
     Returns:
         An ascending iterator of occurrence dates, unbounded for every unit in
@@ -593,13 +598,13 @@ def _unbounded(
 
 
 def _dated_walk(
-    terms: ResolvedStretch, due_dates: DueDateSchedule | None,
+    terms: ResolvedStretch, due_dates: ByDay[DueDateSchedule | None],
 ) -> Iterator[date]:
     """Return the raw dates of a unit whose occurrences are not paydays.
 
     Args:
         terms: The terms, their unit any but ``PERIOD``.
-        due_dates: The card's due dates, for a repeat on them.
+        due_dates: See :func:`_unbounded`.
 
     Returns:
         The dates its cadence names, ascending, before any bound.

@@ -52,6 +52,7 @@ from app.services.recurrence import (
     author_rule,
 )
 from app.services.recurring_definition import UnsavedDefinition, read_definition
+from app.utils.by_day import ByDay
 from tests._test_helpers import create_account_of_type, state_template_price
 
 #: The first payday, and the day each repeat below starts covering.
@@ -155,7 +156,7 @@ def _terms_reads(monkeypatch):
         return load_card_term_versions(account_id)
 
     monkeypatch.setattr(
-        "app.services.balance_at._definition_due_dates.load_card_term_versions",
+        "app.services.card_terms.load_card_term_versions",
         counting,
     )
     return reads
@@ -178,9 +179,9 @@ class TestThePassAttachesTheCardsDates:
 
             resolved = ctx.resolved_recurrence_of(template.recurrence_rule)
 
-            assert resolved.due_dates == DueDateSchedule.of(
+            assert resolved.due_dates == ByDay(DueDateSchedule.of(
                 load_card_term_versions(card.id),
-            )
+            ))
             assert _occurrences(template, ctx) == _DUE_ON_27
 
     def test_every_other_repeat_carries_no_dates_and_reads_no_terms(
@@ -201,7 +202,7 @@ class TestThePassAttachesTheCardsDates:
                 newest_to_account_id=card.id, newest_from_account_id=seed_user["account"].id,
             ))
 
-            assert resolved.due_dates is None
+            assert resolved.due_dates == ByDay(None)
             assert not reads
 
     def test_one_cards_terms_are_read_once_per_pass(
@@ -227,7 +228,7 @@ class TestThePassAttachesTheCardsDates:
             two = ctx.resolved_recurrence_of(second.recurrence_rule)
 
             assert reads == [card.id]
-            assert one.due_dates is two.due_dates
+            assert one.due_dates.newest is two.due_dates.newest
             assert _occurrences(second, ctx) == _DUE_ON_27[1:]
 
     def test_two_cards_with_one_spec_walk_apart(self, app, seed_user):
@@ -331,9 +332,9 @@ class TestARepeatPayingNoCardIsRefused:
             db.session.flush()
 
             resolved = ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), definition)
-            assert resolved.due_dates == DueDateSchedule.of(
+            assert resolved.due_dates == ByDay(DueDateSchedule.of(
                 load_card_term_versions(card.id),
-            )
+            ))
 
 
 @pytest.mark.usefixtures("seed_periods")

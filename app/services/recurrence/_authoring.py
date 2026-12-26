@@ -500,17 +500,19 @@ def reauthor_rule(
 def restate_line(
     rule: RecurrenceRule, line: AuthoredLine, calendar: PayCalendar,
 ) -> None:
-    """Write *line*, which is *rule*'s own on other dates, over the whole of its terms.
+    """Write *line*, which is *rule*'s own said another way, over the whole of its terms.
 
     **For what re-dates a schedule from outside it**: new paydays
-    (:mod:`app.services.pay_period_lines`) and a card's corrected terms
-    (:mod:`app.services.card_payment_lines`).  Each set is written over the one that governs
-    its first place, so it keeps the prices it reads and no set is added; one *line* no
-    longer has, every paycheck of it removed, is deleted.
+    (:mod:`app.services.pay_period_lines`), a card's corrected terms
+    (:mod:`app.services.card_payment_lines`) and a payment moved off its card
+    (:mod:`app.services.card_line_left`).  Each set is written over the one that governs
+    its first place, and one *line* no longer has, every paycheck of it removed, is deleted.
+    **One set said as two keeps the first where it is and adds the other**, for the same
+    places and at the same prices: no bill's amount is about how its day is worked out.
 
     Args:
         rule: The rule.
-        line: Its line (:func:`~._stored.authored_line`) with the starts of its terms, and
+        line: Its line (:func:`~._stored.authored_line`) with its terms restated, and
             its end, moved.  No set starts before a place an older one governs.
         calendar: The owner's pay-period schedule.
 
@@ -519,16 +521,18 @@ def restate_line(
             :func:`~app.services.recurrence.resolve`.
     """
     stored = sorted(rule.stretches, key=lambda stretch: stretch.from_place)
-    specs = [*(terms.spec for terms in line.earlier), line.newest]
     # Every answer first: writing a set's first place changes which governs one.
-    written = [
+    answers = [
         (terms_in_force(stored, spec.starts_at_place), resolve(spec, calendar).newest)
-        for spec in specs
+        for spec in line.specs
     ]
-    for terms, resolved in written:
+    written: list[RecurrenceStretch] = []
+    for governs, resolved in answers:
+        terms = (
+            governs if governs not in written
+            else RecurrenceStretch(series_number=governs.series_number)
+        )
         _write_terms(terms, resolved)
-    _hold(
-        rule, [terms for terms, _ in written],
-        [terms.through_place for terms in line.earlier],
-    )
+        written.append(terms)
+    _hold(rule, written, [terms.through_place for terms in line.earlier])
     _write_end(rule, line.newest)

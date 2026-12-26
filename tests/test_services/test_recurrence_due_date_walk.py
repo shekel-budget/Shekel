@@ -45,6 +45,7 @@ from app.services.recurrence import (
     resolve,
     takes_a_monthly_limit,
 )
+from app.utils.by_day import ByDay
 from tests.test_services.test_recurrence_resolution import build_calendar
 
 _USER_ID = 1
@@ -81,7 +82,7 @@ def _spec(**overrides):
 def _resolved_with_dates(**overrides):
     """The spec resolved and its card's schedule attached, as the read pass will."""
     resolved = resolve(_spec(**overrides), _CALENDAR)
-    return replace(resolved, due_dates=_SCHEDULE)
+    return replace(resolved, due_dates=ByDay(_SCHEDULE))
 
 
 class TestTheRepeatResolves:
@@ -99,7 +100,7 @@ class TestTheRepeatResolves:
         assert resolved.newest.starts_on == _PAYCHECK_START
         assert resolved.newest.interval_n == 1
         assert resolved.newest.placement is PeriodPlacementEnum.CONTAINING_DATE
-        assert resolved.due_dates is None
+        assert resolved.due_dates == ByDay(None)
 
     @pytest.mark.parametrize("interval_n", [2, 3])
     def test_every_other_statement_is_refused(self, interval_n):
@@ -136,7 +137,7 @@ class TestTheRepeatResolves:
         )
 
         with pytest.raises(RecurrenceResolutionError, match="due dates"):
-            replace(monthly, due_dates=_SCHEDULE)
+            replace(monthly, due_dates=ByDay(_SCHEDULE))
 
 
 class TestTheWalk:

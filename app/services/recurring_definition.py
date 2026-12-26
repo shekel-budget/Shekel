@@ -104,7 +104,12 @@ from datetime import date
 from app.extensions import db
 from app.services._line_dates import day_put_by_hand
 from app.services._template_rows import row_selector_for
-from app.services.definition_accounts import EndedSet
+from app.services.definition_accounts import (
+    EndedSet,
+    MoneyAccounts,
+    as_the_item_holds_them,
+    ended_sets,
+)
 from app.services.loan_recurrence_sync import loan_payment_window, windows_of_loans_left
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
@@ -119,6 +124,7 @@ from app.services.recurrence import (
     RowsComeOn,
     RuleReading,
 )
+from app.utils.by_day import ByDay
 from app.utils.leftover import NO_SETTING, LeftoverSetting
 
 logger = logging.getLogger(__name__)
@@ -187,6 +193,22 @@ class UnsavedDefinition:
     newest_from_account_id: int | None = None
     leftover_setting: LeftoverSetting = NO_SETTING
     ended_accounts: tuple[EndedSet, ...] = ()
+
+    @classmethod
+    def on(
+        cls, accounts: ByDay[MoneyAccounts],
+        leftover_setting: LeftoverSetting = NO_SETTING,
+    ) -> "UnsavedDefinition":
+        """Return a definition that moves its money in *accounts*.
+
+        Args:
+            accounts: The accounts, by the day a bill is due.
+            leftover_setting: See :attr:`leftover_setting`.
+        """
+        return cls(
+            **as_the_item_holds_them(accounts.newest._asdict()),
+            ended_accounts=ended_sets(accounts), leftover_setting=leftover_setting,
+        )
 
 
 def resolved_rule_of(

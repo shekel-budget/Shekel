@@ -18,14 +18,20 @@ from datetime import date
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services._line_dates import day_due
+from app.services._line_dates import day_due, keeps_its_cards_day
+from app.services.card_line_left import on_the_days_they_had
 from app.services.card_row_dates import RowDates, RowDating
-from app.services.definition_accounts import keeps_its_accounts
+from app.services.definition_accounts import (
+    MoneyAccounts,
+    accounts_of,
+    keeps_its_accounts,
+)
 from app.services.generation_schedule import GenerationSchedule, TakesEffect
 from app.services.line_places import DefinitionLine
 from app.services.off_schedule import unpaid_rows
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
+    Occurrence,
     OccurrencePlacement,
     RecurrenceSubmission,
     ResolvedRecurrence,
@@ -36,6 +42,7 @@ from app.services.recurring_definition import (
     resolved_submission,
     rows_an_edit_adds,
 )
+from app.utils.by_day import ByDay
 
 
 @dataclass(frozen=True)
@@ -49,12 +56,29 @@ class EditOnceSaved:
             (:meth:`~app.services.card_row_dates.RowDating.once_saved`).
         schedule: The save's pass, which says the rows it reaches.
         rows: The unpaid rows by id, as they stand.
+        accounts: The ones the save leaves the definition on, by the day.
     """
 
     repeat: ResolvedRecurrence
     dating: RowDating
     schedule: GenerationSchedule
     rows: Mapping[int, Transaction | Transfer]
+    accounts: ByDay[MoneyAccounts]
+
+    def keeps_its_cards_day(self, row_id: int, one: Occurrence) -> bool:
+        """Whether an unpaid row stays on the due date of a card the rest leave.
+
+        Args:
+            row_id: The row's id.
+            one: What :attr:`repeat` gives the place it has once saved.
+
+        Returns:
+            :func:`~app.services._line_dates.keeps_its_cards_day`'s answer.
+        """
+        return keeps_its_cards_day(
+            self.rows[row_id], self.accounts,
+            self.repeat.terms_at(one.place_in_line).unit, one.day,
+        )
 
     def day_of(
         self, row_id: int, paycheck: DerivedPeriod | None, place_in_line: int | None,
@@ -143,7 +167,11 @@ def once_saved(
     comes_on = rows_an_edit_adds(template, ctx, submission, line.today)
     rule = template.recurrence_rule
     repeat = resolved_submission(
-        authored_line(rule, submission.applied_to(rule)), left, ctx, comes_on,
+        on_the_days_they_had(
+            authored_line(rule, submission.applied_to(rule)),
+            accounts_of(template), accounts_of(left), ctx.calendar(),
+        ),
+        left, ctx, comes_on,
     )
     schedule = GenerationSchedule.for_pass(
         ctx, comes_on=comes_on, takes_effect=TakesEffect(on=takes_effect_on),
@@ -153,6 +181,7 @@ def once_saved(
         dating=RowDating.once_saved(template, left, repeat, comes_on),
         schedule=schedule,
         rows={row.id: row for row in unpaid_rows(template, ctx)},
+        accounts=accounts_of(left),
     )
 
 

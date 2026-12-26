@@ -559,17 +559,18 @@ def _on_its_date(
     terms = repeat.terms_at(row.number)
     paycheck = paycheck_of(one.day, calendar, terms.placement)
     is_its_date = row.day == one.day
+    stays = row.is_by_hand or saved.keeps_its_cards_day(row.row.row_id, one)
     if takes_its_new_day(
         OccurrencePlacement(one.day, row.number, paycheck),
         is_past=has_passed(repeat, calendar, one, line.today),
         is_there_now=is_its_date and not row.has_its_own_date,
-        by_hand=row.is_by_hand, is_typed=is_typed,
+        by_hand=stays, is_typed=is_typed,
     ):
         return ComingDate(
             place_in_line=row.number, due_now=row.due, due_after=one.day,
             paycheck=paycheck,
         )
-    if not row.is_by_hand and line.is_not_saved_yet(one.day, terms):
+    if not stays and line.is_not_saved_yet(one.day, terms):
         return None
     return _staying(line, saved, row, paycheck if is_its_date else None)
 

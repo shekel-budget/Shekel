@@ -77,6 +77,7 @@ from app.services._recurrence_common import holds_a_note
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.cash_ledger import AmountRule, transfer_amount_rule
+from app.services.definition_accounts import accounts_of
 from app.services.generation_schedule import GenerationSchedule
 from app.services.line_places import DefinitionLine
 from app.services.line_start import begin_the_line
@@ -506,7 +507,7 @@ def switch_payment(
         rule = author_rule(spec, ctx.calendar(), template)
         transfer_service.date_transfers_of_a_new_repeat(template)
         taken = begin_the_line(
-            template, ctx, pays_into=template.newest_to_account_id, typed_place=None,
+            template, ctx, accounts=accounts_of(template), typed_place=None,
         )
         return RepeatChange(
             after=recurrence_spec(rule), left=frozenset(),
@@ -531,7 +532,7 @@ def switch_payment(
         )
     left = end_the_old_line(template)
     taken = begin_the_line(
-        template, ctx, pays_into=template.newest_to_account_id, typed_place=None, left=left,
+        template, ctx, accounts=accounts_of(template), typed_place=None, left=left,
     )
     return RepeatChange(
         after=recurrence_spec(rule), left=left - taken,

@@ -58,6 +58,7 @@ from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import has_passed
+from app.services.card_line_moved import on_the_new_card
 from app.services.line_places import (
     DefinitionLine,
     LinePlace,
@@ -557,6 +558,10 @@ def _dates_kept(
     (:meth:`~app.services.line_places.DefinitionLine.given_up_by`): the newest terms go on
     after it and the older ones stop before it.
 
+    **A payment sent to another card is the one whose dates move all the same**, since they
+    are the card's (:func:`~app.services.card_line_moved.on_the_new_card`), and an end typed
+    beside it is read against the dates it has there.
+
     **An end typed before every bill the line has is refused.**
 
     Args:
@@ -568,10 +573,13 @@ def _dates_kept(
 
     Returns:
         The :class:`SettledNextDue`, its submission stating neither a start nor a reading but
-        for the two above.  An end left as it was refuses nothing: a schedule that has ended
+        for the three above.  An end left as it was refuses nothing: a schedule that has ended
         can be renamed, whatever became of its bills since.
     """
-    kept = replace(submission, starts_on=UNSET, reading=UNSET, taken_by=UNSET)
+    kept = on_the_new_card(
+        line, replace(submission, starts_on=UNSET, reading=UNSET, taken_by=UNSET),
+        definition,
+    )
     end = submission.end_bound_over(line.authored)
     if end == line.authored:
         return SettledNextDue(kept, notice=notice)
@@ -596,7 +604,8 @@ def _dates_kept(
             ),
         )
     if given_up or (
-        end.end_date is not None and begins.day <= end.end_date < rule.newest.starts_on
+        kept.starts_on is UNSET and end.end_date is not None
+        and begins.day <= end.end_date < rule.newest.starts_on
     ):
         kept = replace(
             kept, starts_on=begins.day, reading=reading_on(unended.newest, begins.day),

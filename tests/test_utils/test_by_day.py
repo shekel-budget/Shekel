@@ -47,3 +47,16 @@ def test_what_is_made_of_each_holds_the_same_days():
     assert _CHANGED_TWICE.map(lambda answer: answer == "new") == ByDay(
         True, ((_FEB_28, False),),
     )
+
+
+@pytest.mark.parametrize("first, last, held", [
+    (date(2026, 1, 1), date(2026, 1, 31), ("old",)),
+    (_FEB_9, _FEB_10, ("old", "middle")),
+    (_FEB_10, _FEB_28, ("middle",)),
+    (_FEB_28, None, ("middle", "new")),
+    (_MAR_1, None, ("new",)),
+    (date(2026, 1, 1), None, ("old", "middle", "new")),
+])
+def test_what_held_during_some_days(first, last, held):
+    """Each answer with a day of its own among them, both ends counted."""
+    assert _CHANGED_TWICE.during(first, last) == held

@@ -22,14 +22,19 @@ remember a day.  Read here on every pass, a terms change moves the walk on
 the next one with nothing to keep in step (re-placing the rows a pass already
 stored is task#2675's).
 
-**A due-date repeat whose destination is not a configured card is refused**,
+**A payment moved to another card from a day on takes each card's dates while it is on it**
+(step#5218, **ruling#5374**), so the answer is by the day
+(:func:`~app.services.card_statement.due_dates_of_each_card` walks it).
+
+**One that repeats on due dates now and pays no configured card is refused**,
 with :class:`~app.services.recurrence.RecurrenceResolutionError` naming the
 account: no destination at all (a transaction template, a payroll line's
 rule), an account that is not revolving, or a card with no terms (dormant,
 design 3.4, so it has no statement to fall due).  Each is a state the write
 doors refuse (task#2788), so here it is a broken invariant, and the read side
 fails loudly on one rather than walking it as no dates -- the disposition the
-resolver takes for a stored cadence it cannot model.
+resolver takes for a stored cadence it cannot model.  An older repeat on the due dates of a
+card the payment has left names none for the days it is on no card.
 
 **Why a module of its own**: :mod:`._definition_books` answers which books
 bound a definition, a fact about every account it moves money in; this
@@ -45,20 +50,22 @@ from __future__ import annotations
 from app.models.account import Account
 from app.services.account_projection import is_revolving
 from app.services.card_statement import DueDateSchedule
-from app.services.card_terms import load_card_term_versions
+from app.services.card_terms import due_dates_of_account
+from app.services.definition_accounts import MoneyAccounts, accounts_of
 from app.services.recurrence import (
     AuthoredLine,
     RecurrenceResolutionError,
     follows_card_due_dates,
 )
-from app.services.recurring_transfer_query import destination_account
+from app.services.recurring_transfer_query import account_paid_into, destination_account
+from app.utils.by_day import ByDay
 
 
 def definition_due_dates(
     line: AuthoredLine, definition: object | None,
     memo: "dict[int, DueDateSchedule]",
-) -> DueDateSchedule | None:
-    """Return the card's due dates *line* walks, or ``None`` for one that walks none.
+) -> ByDay[DueDateSchedule | None]:
+    """Return the due dates of the card *line* pays, by the day it pays it.
 
     Each card's terms are read once per *memo* -- the caller's, one per read
     pass -- so a render resolving several repeats into one card pays one
@@ -66,64 +73,68 @@ def definition_due_dates(
 
     Args:
         line: The authored line.  Only its units are read: a line none of whose terms
-            repeat on the due date answers ``None`` without a query.
+            repeat on the due date is answered without a query.
         definition: What moves the money: a transfer template, the form
             preview's unsaved definition, or anything else
-            :func:`~app.services.recurring_transfer_query.destination_account`
-            reads a ``to_account_id`` off -- assumed the pass owner's, as the
+            :func:`~app.services.definition_accounts.accounts_of`
+            reads the accounts of -- assumed the pass owner's, as the
             books floor assumes its accounts are.  ``None`` for a payroll
             line's rule.
         memo: The pass's ``card account id -> schedule`` memo, filled here.
-            A refusal is not memoised, so it fires on every call.
+            An account with no due dates is not memoised, so its refusal fires on every call.
 
     Returns:
-        The destination card's :class:`~app.services.card_statement.DueDateSchedule`
-        where any of its terms repeat on each statement's due date; ``None`` for every
-        other line.
+        For each day, the schedule of the card it pays then; ``None`` for the days it pays
+        none, and for every line none of whose terms repeat on a due date.
 
     Raises:
-        RecurrenceResolutionError: A due-date repeat whose destination is not
-            a configured card: none named, not revolving, or no terms.
+        RecurrenceResolutionError: The line repeats on due dates now, and what it pays now is
+            not a configured card: none named, not revolving, or no terms.
     """
     if not any(follows_card_due_dates(unit) for unit in line.units):
-        return None
-    card = destination_account(definition)
-    if card is None:
-        raise RecurrenceResolutionError(
+        return ByDay(None)
+
+    def paid_on(accounts: MoneyAccounts) -> DueDateSchedule | None:
+        """Return the due dates of the card *accounts* pay, each card's read once."""
+        account = account_paid_into(accounts)
+        if account is None:
+            return None
+        if account.id not in memo:
+            due_dates = due_dates_of_account(account)
+            if due_dates is None:
+                return None
+            memo[account.id] = due_dates
+        return memo[account.id]
+
+    found = accounts_of(definition).map(paid_on)
+    if found.newest is None and follows_card_due_dates(line.newest.unit):
+        raise RecurrenceResolutionError(_why_none(destination_account(definition)))
+    return found
+
+
+def _why_none(account: Account | None) -> str:
+    """Return why a repeat on each statement's due date has no dates on *account*.
+
+    Args:
+        account: What it pays now, which is no configured card.
+
+    Returns:
+        The refusal's sentence.
+    """
+    if account is None:
+        return (
             "A repeat on each statement's due date pays no account: only a "
             "transfer into a credit card repeats on its due dates, so there "
             "is no card whose due dates it could fall on."
         )
-    if card.id not in memo:
-        memo[card.id] = _card_due_dates(card)
-    return memo[card.id]
-
-
-def _card_due_dates(card: Account) -> DueDateSchedule:
-    """Return *card*'s due-date schedule, refusing an account that is not a configured card.
-
-    Args:
-        card: The account a due-date repeat pays into.
-
-    Returns:
-        The :class:`~app.services.card_statement.DueDateSchedule` its terms
-        versions decide.
-
-    Raises:
-        RecurrenceResolutionError: *card* is not revolving, or is a card with
-            no terms.
-    """
-    if not is_revolving(card):
-        raise RecurrenceResolutionError(
-            f"A repeat on each statement's due date pays account {card.id}, "
+    if not is_revolving(account):
+        return (
+            f"A repeat on each statement's due date pays account {account.id}, "
             f"which is not a credit card: only a card has statements to fall "
             f"due."
         )
-    versions = load_card_term_versions(card.id)
-    if not versions:
-        raise RecurrenceResolutionError(
-            f"A repeat on each statement's due date pays card {card.id}, "
-            f"which has no terms yet: its due dates are worked out from its "
-            f"terms, so it has none to fall on until they are stated."
-        )
-    return DueDateSchedule.of(versions)
+    return (
+        f"A repeat on each statement's due date pays card {account.id}, "
+        f"which has no terms yet: its due dates are worked out from its "
+        f"terms, so it has none to fall on until they are stated."
+    )

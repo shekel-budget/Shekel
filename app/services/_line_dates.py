@@ -35,10 +35,16 @@ from datetime import date
 from functools import cached_property
 from typing import Protocol
 
+from app.enums import RecurrenceUnitEnum
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_row_dates import RowDates
 from app.services.card_today import date_its_owner_gave, sits_off_its_rule_day
+from app.services.definition_accounts import (
+    MoneyAccounts,
+    accounts_of,
+    keeps_its_accounts,
+)
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
     NEVER_ENDS,
@@ -49,8 +55,10 @@ from app.services.recurrence import (
     RowsComeOn,
     RuleReading,
     books_admit,
+    follows_card_due_dates,
     occurrences,
 )
+from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX
 
 
@@ -162,7 +170,8 @@ class LineDates:
             The placement whose date and paycheck it takes.  ``None`` for a row with no
             place, one already on its place's date, a settled or deleted one (a deleted
             one moves when it is restored), one whose new date has passed
-            (:func:`has_passed`) or is in no saved paycheck, and one whose owner put it on
+            (:func:`has_passed`) or is in no saved paycheck, one kept on a card the rest have
+            left (:func:`keeps_its_cards_day`), and one whose owner put it on
             another date or in another paycheck
             (:func:`~app.services.card_today.sits_off_its_rule_day`), which is theirs
             until they type a date for it.  **That date is the later word**: a bill carried
@@ -180,7 +189,11 @@ class LineDates:
             is_there_now=row.occurs_on == placement.occurrence and (
                 put_on is None or put_on == placement.occurrence
             ),
-            by_hand=put_on is not None,
+            by_hand=put_on is not None or keeps_its_cards_day(
+                row, accounts_of(row.template),
+                self.resolved.terms_at(placement.place_in_line).unit,
+                placement.occurrence,
+            ),
             is_typed=(
                 self.comes_on is not None
                 and row.place_in_line == self.comes_on.typed_place
@@ -364,7 +377,8 @@ def takes_its_new_day(
         new: That date, and the paycheck that funds it.
         is_past: Whether it is one nothing unpaid can be due on (:func:`has_passed`).
         is_there_now: Whether *new*'s date is the one its row answers and the day it is due.
-        by_hand: Whether its owner put its row where it is (:func:`put_by_hand`).
+        by_hand: Whether its owner put its row where it is (:func:`put_by_hand`), or kept it
+            on the card whose day it has (:func:`keeps_its_cards_day`).
         is_typed: Whether the save was given *new*'s date for this very occurrence.
 
     Returns:
@@ -382,6 +396,33 @@ def takes_its_new_day(
     )
 
 
+def keeps_its_cards_day(
+    row: Transaction | Transfer, accounts: ByDay[MoneyAccounts],
+    repeats_on: RecurrenceUnitEnum, day: date,
+) -> bool:
+    """Whether *day*, the date unpaid *row*'s line now gives it, is another card's than its own.
+
+    **A payment on a card's due dates is due on the day of the card it goes to**
+    (**ruling#2671**).  $350.00 typed for the Visa's Feb 27 and kept there when the rest go to
+    an Amex due the 10th (**ruling#3230**) is still the Visa's, due Feb 27, and Feb 10 is no
+    day of that card's.
+
+    Args:
+        row: An unpaid row of the line, before the pass writes it.
+        accounts: What its item is on, by the day.
+        repeats_on: The unit of the terms its place is planned under.
+        day: The date they give it.
+
+    Returns:
+        ``True`` for one that stays on another account than its item gives *day*
+        (:func:`~app.services.definition_accounts.keeps_its_accounts`).
+    """
+    return (
+        follows_card_due_dates(repeats_on) and keeps_its_accounts(row)
+        and row.to_account_id != accounts.on(day).to_account_id
+    )
+
+
 def endless(resolved: ResolvedRecurrence) -> ResolvedRecurrence:
     """Return *resolved* as if it had no end: which dates its end admits is not asked."""
     return replace(resolved, closing=Closing(authored=NEVER_ENDS))
@@ -394,6 +435,7 @@ __all__ = [
     "day_put_by_hand",
     "endless",
     "has_passed",
+    "keeps_its_cards_day",
     "put_by_hand",
     "takes_its_new_day",
 ]

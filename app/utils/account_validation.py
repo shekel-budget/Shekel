@@ -133,8 +133,8 @@ DUE_DATE_REPEAT_KEEPS_ITS_CARD = (
 
 
 #: The same for a transfer that repeated on the account's due dates and repeats another way
-#: now (step#5218): its payments from then are still for the card's statements.  Changing how
-#: it repeats has been done, so the one way out is a new account.
+#: now, or pays another account (step#5218): its payments from then are still for the card's
+#: statements.  Changing how it repeats has been done, so the one way out is a new account.
 DUE_DATE_PAYMENTS_KEEP_THEIR_CARD = (
     "'{payment}' has payments on the statement due dates of '{card}', so the "
     "account must stay a credit card. Create a new account of the other type "
@@ -456,8 +456,8 @@ def _refuse_leaving_the_card_kind(account):
     repeats = due_date_repeats_into(account.id)
     if repeats:
         payment = repeats[0]
-        still_repeats = follows_card_due_dates(
-            recurrence_spec(payment.recurrence_rule).unit,
+        still_repeats = payment.newest_to_account_id == account.id and (
+            follows_card_due_dates(recurrence_spec(payment.recurrence_rule).unit)
         )
         words = (
             DUE_DATE_REPEAT_KEEPS_ITS_CARD if still_repeats

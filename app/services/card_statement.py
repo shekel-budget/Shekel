@@ -132,9 +132,11 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import takewhile
 from typing import TYPE_CHECKING
 
 from app.exceptions import StatementDatesRefused
+from app.utils.by_day import ByDay
 from app.utils.dates import (
     CALENDAR_DATE_MAX,
     DAYS_FROM_CLOSE_TO_DUE_MAX,
@@ -840,3 +842,31 @@ class DueDateSchedule:
             if due >= day and due != last:
                 last = due
                 yield due
+
+
+def due_dates_of_each_card(
+    due_dates: ByDay[DueDateSchedule | None], day: date,
+) -> Iterator[date]:
+    """Yield the due dates from *day* on of a payment sent to one card and then another.
+
+    **Each date is of the card the payment is on that day** (step#5218, **ruling#5374**), so
+    no date of one card is ever paid to the other.  On a Visa due the 27th until Mar 31 and on
+    an Amex due the 10th since, it falls due Feb 27, Mar 27, Apr 10, May 10.
+
+    Args:
+        due_dates: The schedule of the card it is on, by the day; ``None`` for the days it is
+            on no card.
+        day: The first day to yield from.
+
+    Yields:
+        The due dates, ascending; none for the days it is on no card.
+    """
+    begins = day
+    for until_day, schedule in due_dates.ended:
+        if until_day < begins:
+            continue
+        if schedule is not None:
+            yield from takewhile(until_day.__ge__, schedule.on_or_after(begins))
+        begins = until_day + _ONE_DAY
+    if due_dates.newest is not None:
+        yield from due_dates.newest.on_or_after(begins)

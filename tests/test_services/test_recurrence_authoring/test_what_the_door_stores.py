@@ -326,6 +326,24 @@ class TestWhereTheRepeatBegan:
         assert _began(db, monthly) == (5, began)
 
 
+    @pytest.mark.parametrize(("series", "began"), [(1, 1), (2, 5)])
+    def test_the_days_a_card_gave_before_its_payment_left_it(
+        self, db, monthly, calendar, series, began,
+    ):
+        """Monthly to the 4th place, and on a card's due dates from the 5th.
+
+        A payment sent to another card keeps the days it had, said as a day of each month
+        (step#5218, its task#7044): at the same prices it is one repeat.  A change its owner
+        makes from monthly to the due dates opens the 2nd series, and is another.
+        """
+        reauthor_rule(monthly, replace(
+            recurrence_spec(monthly), unit=RecurrenceUnitEnum.DUE_DATE, starts_at_place=5,
+        ), calendar)
+        read_prices_from(monthly, series)
+
+        assert _began(db, monthly) == (5, began)
+
+
 def _began(db, rule):
     """``(where its dates start, where its repeat began)`` as the rows hold them."""
     db.session.commit()

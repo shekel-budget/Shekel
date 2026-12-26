@@ -2,7 +2,8 @@
 
 New paydays and a card's corrected terms move the dates of a line its owner did not change
 (step#5218, its task#7040).  Each set of terms is written where it stood, so it reads the
-prices it read and no set is added; one with no paycheck left is deleted.
+prices it read; one with no paycheck left is deleted, and one said as two is two, at the same
+prices (its task#7044).
 """
 
 from dataclasses import replace
@@ -15,6 +16,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     NEVER_ENDS,
     AuthoredLine,
+    EarlierTerms,
     EndsOnDate,
     author_rule,
     authored_line,
@@ -126,6 +128,32 @@ def test_a_set_the_line_no_longer_has_is_deleted(db, rent, calendar):
         (3, None, date(2026, 3, 10), 1), (6, None, date(2026, 6, 12), 2),
     ]
     assert db.session.query(RecurrenceStretch).filter_by(rule_id=rent.id).count() == 2
+
+
+def test_a_set_said_as_two_is_two_at_the_same_prices(db, rent, calendar):
+    """The 3rd to the 5th, on the 10th: the 4th and 5th said as the 8th of each month.
+
+    The set that stood keeps its row and its place, and the new one governs from the 4th.
+    Each reads the first series of prices, as the set they were did.
+    """
+    rows = {terms.from_place: terms.id for terms in rent.stretches}
+    line = authored_line(rent)
+    first, second = line.earlier
+
+    restate_line(rent, replace(line, earlier=(
+        first,
+        replace(second, through_place=3),
+        EarlierTerms(
+            replace(second.spec, starts_on=date(2026, 4, 8), starts_at_place=4),
+            through_place=5,
+        ),
+    )), calendar)
+
+    assert _stored(db, rent) == [
+        (1, None, date(2026, 1, 25), 1), (3, None, date(2026, 3, 10), 1),
+        (4, None, date(2026, 4, 8), 1), (6, None, date(2026, 6, 12), 2),
+    ]
+    assert rows.items() <= {terms.from_place: terms.id for terms in rent.stretches}.items()
 
 
 def test_the_end_is_written_with_the_first_place_it_may_stop(db, rent, calendar):

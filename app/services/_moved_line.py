@@ -30,6 +30,7 @@ from app.services.recurrence import (
     occurrences,
     resolve_line,
 )
+from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX
 from app.utils.leftover import EnvelopePaychecks
 
@@ -43,13 +44,14 @@ class DatedLine:
     Attributes:
         line: Its terms, as stored or as they are about to be.
         calendar: The owner's pay calendar.
-        due_dates: The card's due dates, for a line some of whose terms repeat on them.
+        due_dates: The due dates of the card it pays, by the day, for a line some of whose
+            terms repeat on them.
         envelopes: The paychecks its definition is an envelope in, where it can be one.
     """
 
     line: AuthoredLine
     calendar: PayCalendar
-    due_dates: DueDateSchedule | None = None
+    due_dates: ByDay[DueDateSchedule | None] = ByDay(None)
     envelopes: EnvelopePaychecks = EnvelopePaychecks()
 
     @cached_property

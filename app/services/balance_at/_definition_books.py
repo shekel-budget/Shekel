@@ -92,7 +92,7 @@ class DefinitionBooks:
 
 def resolved_with_books(
     line: AuthoredLine, calendar: PayCalendar, books: DefinitionBooks,
-    due_dates: DueDateSchedule | None, card_days: ByDay[CardDays | None],
+    due_dates: ByDay[DueDateSchedule | None], card_days: ByDay[CardDays | None],
 ) -> ResolvedRecurrence | None:
     """Return what *line* MEANS on *calendar*, with what its definition decides attached.
 
@@ -114,7 +114,7 @@ def resolved_with_books(
     memo holds because no account opens there yet, and the revert refusal
     (ruling **R-PC97**) of the books as they stand.  Each hands the due
     dates the same producer reads, so a due-date repeat is walked with its
-    dates on every path; one composed with ``None`` is refused by the walk
+    dates on every path; one composed with none is refused by the walk
     (``recurrence._occurrence``), never walked as no dates.  Each hands the
     card days the same way, read over the books it hands.
 
@@ -122,8 +122,8 @@ def resolved_with_books(
         line: The authored line.
         calendar: The owner's pay calendar.
         books: The definition's :class:`DefinitionBooks`.
-        due_dates: The destination card's due dates for a repeat on each
-            statement's due date, ``None`` for every other unit
+        due_dates: The due dates of the card it pays, by the day, for a repeat on each
+            statement's due date
             (:func:`~._definition_due_dates.definition_due_dates`'s answer).
         card_days: The days its rows came onto the card they are on, ``None``
             for those off a card

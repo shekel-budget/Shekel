@@ -17,13 +17,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Generic, TypeVar
 
 #: What is answered: accounts, a day, anything that compares with ``==``.
 Answer = TypeVar("Answer")
 #: What :meth:`ByDay.map` makes of one.
 Made = TypeVar("Made")
+
+_ONE_DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,26 @@ class ByDay(Generic[Answer]):
         return next(
             (answer for until_day, answer in self.ended if day <= until_day), self.newest,
         )
+
+    def during(self, first: date, last: date | None) -> tuple[Answer, ...]:
+        """Return each answer that holds on some day from *first* through *last*.
+
+        Args:
+            first: The first day asked about.
+            last: The last, or ``None`` for every day from *first* on.
+
+        Returns:
+            The answers, the earliest first.
+        """
+        found, begins = [], first
+        for until_day, answer in (*self.ended, (None, self.newest)):
+            if last is not None and begins > last:
+                break
+            if until_day is None or until_day >= begins:
+                found.append(answer)
+            if until_day is not None:
+                begins = max(begins, until_day + _ONE_DAY)
+        return tuple(found)
 
     def map(self, make: Callable[[Answer], Made]) -> ByDay[Made]:
         """Return what *make* says of each answer, for the days that answer holds.

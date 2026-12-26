@@ -234,10 +234,11 @@ class ResolvedRecurrence:
             same composition (``balance_at.resolved_with_books``) and for the
             same reason :func:`resolve` leaves it unset: it is a fact about the
             DEFINITION, not the rule.  A transfer's is never one.
-        due_dates: The card's :class:`~app.services.card_statement.
-            DueDateSchedule` for a repeat on each statement's due date, which
+        due_dates: The :class:`~app.services.card_statement.DueDateSchedule` of the card
+            a repeat on each statement's due date pays, which
             the walk yields from (plan step credit_card:CC-6,
-            ruling#2671); ``None`` for every other unit.  **:func:`resolve`
+            ruling#2671), by the day it pays it (step#5218); ``None`` for the days it is on
+            no card, and all through for every other unit.  **:func:`resolve`
             leaves it ``None``** for the reason it leaves the books floor:
             the dates are the card's terms, read from the database
             (``balance_at.definition_due_dates``) and attached beside the
@@ -269,7 +270,7 @@ class ResolvedRecurrence:
     closing: Closing
     books_opened: ByDay[date | None] = ByDay(None)
     envelopes: EnvelopePaychecks = EnvelopePaychecks()
-    due_dates: DueDateSchedule | None = None
+    due_dates: ByDay[DueDateSchedule | None] = ByDay(None)
     card_days: ByDay[CardDays | None] = ByDay(None)
     earlier_stops: ByDay[DerivedStop | None] = ByDay(None)
 
@@ -311,7 +312,8 @@ class ResolvedRecurrence:
                 f"{overlapping}; the newest, from place {newest.from_place}, stops at "
                 f"{newest.through_place}."
             )
-        if self.due_dates is not None and not any(
+        has_due_dates = any(schedule is not None for schedule in self.due_dates.answers)
+        if has_due_dates and not any(
             follows_card_due_dates(stretch.unit) for stretch in self.stretches
         ):
             raise RecurrenceResolutionError(

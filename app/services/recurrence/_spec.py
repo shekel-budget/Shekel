@@ -339,8 +339,11 @@ class AuthoredLine:
     earlier: tuple[EarlierTerms, ...] = ()
 
     @property
+    def specs(self) -> tuple[RecurrenceSpec, ...]:
+        """Return each set of its terms, in the order of the places they govern."""
+        return (*(terms.spec for terms in self.earlier), self.newest)
+
+    @property
     def units(self) -> frozenset[RecurrenceUnitEnum]:
         """Return every unit any of its terms repeats by."""
-        return frozenset(
-            spec.unit for spec in (self.newest, *(terms.spec for terms in self.earlier))
-        )
+        return frozenset(spec.unit for spec in self.specs)

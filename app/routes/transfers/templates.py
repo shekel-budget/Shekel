@@ -25,6 +25,7 @@ from flask_login import current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
+from app.services.card_line_left import write_the_days_they_had
 from app.services.definition_accounts import (
     accounts_of,
     as_the_item_holds_them,
@@ -743,13 +744,13 @@ def update_transfer_template(template_id):
                 template,
                 ctx=RecurrenceFormContext(submission=settled, redirect=edit_form),
                 pass_ctx=pass_ctx,
-                pays_into=data.get("to_account_id", template.newest_to_account_id),
+                accounts=left_by(template, data),
             )
         )
     if refusal is not None:
         return refusal
 
-    _apply_update_fields(template, data)
+    _apply_update_fields(template, data, pass_ctx.calendar())
 
     # State the amount as a change to the dated series (plan step X-au-a), a new
     # schedule's own where this save changes how often it repeats (task#6205).  Which
@@ -772,13 +773,15 @@ def update_transfer_template(template_id):
     return _regenerate_and_commit_template(template, before, takes_effect, stranding)
 
 
-def _apply_update_fields(template, data):
+def _apply_update_fields(template, data, calendar):
     """Write the allowlisted fields of *data* onto *template*.
 
     The update route's field loop, over :data:`_TEMPLATE_UPDATE_FIELDS` --
     the columns a submission may set directly; the amount, the rule and
     ``is_active`` each have their own door.  The accounts have theirs too, since they are
-    dated (step#5218, :func:`~app.services.definition_accounts.write_accounts`).  Its own
+    dated (step#5218, :func:`~app.services.definition_accounts.write_accounts`), once each
+    payment on the due dates of a card it leaves has its day written
+    (:func:`~app.services.card_line_left.write_the_days_they_had`).  Its own
     function since plan step ``pay_calendar:C18-a`` gave the route one more value to hold
     (its :class:`~app.routes._recurrence_form_refusals.StrandingCheck`),
     past pylint's local-variable threshold.
@@ -786,8 +789,11 @@ def _apply_update_fields(template, data):
     Args:
         template: The owner-checked :class:`TransferTemplate` being edited.
         data: The validated payload, the recurrence keys already popped.
+        calendar: The owner's pay calendar.
     """
-    write_accounts(template, left_by(template, data))
+    accounts = left_by(template, data)
+    write_the_days_they_had(template, accounts, calendar)
+    write_accounts(template, accounts)
     for field, value in data.items():
         if field in _TEMPLATE_UPDATE_FIELDS:
             setattr(template, field, value)

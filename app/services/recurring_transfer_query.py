@@ -53,7 +53,9 @@ an estimate is priced through those arms now
 (:func:`app.services.cash_ledger.definition_cash_by_row`).
 """
 
+from datetime import timedelta
 from decimal import Decimal
+from itertools import zip_longest
 from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import ColumnElement, or_
@@ -77,6 +79,8 @@ if TYPE_CHECKING:
     # nothing more.
     from app.models.transaction_template import TransactionTemplate
     from app.services.recurring_definition import UnsavedDefinition
+
+_ONE_DAY = timedelta(days=1)
 
 
 def destination_account(
@@ -260,15 +264,20 @@ def transfers_into(account_id: int, user_id: int) -> TransfersInto:
         user_id: The owning user (scopes the query -- ownership is established
             by the caller's chokepoint).
     """
-    ever = _recurring_transfers(user_id, or_(
+    ever = _recurring_transfers(user_id, _pays_or_paid_into(account_id))
+    return TransfersInto(
+        now=[one for one in ever if one.newest_to_account_id == account_id],
+        left=[one for one in ever if one.newest_to_account_id != account_id],
+    )
+
+
+def _pays_or_paid_into(account_id: int) -> ColumnElement[bool]:
+    """Return the criterion for a transfer that pays into *account_id*, now or up to a day."""
+    return or_(
         TransferTemplate.newest_to_account_id == account_id,
         TransferTemplate.ended_accounts.any(
             TransferEndedAccounts.to_account_id == account_id,
         ),
-    ))
-    return TransfersInto(
-        now=[one for one in ever if one.newest_to_account_id == account_id],
-        left=[one for one in ever if one.newest_to_account_id != account_id],
     )
 
 
@@ -297,8 +306,8 @@ def owners_active_recurring_transfer_templates(
 def due_date_repeats_into(account_id: int) -> list[TransferTemplate]:
     """Return every transfer some of whose terms repeat on *account_id*'s statement due dates.
 
-    One that repeated on them once and repeats another way now is among them (step#5218): a
-    payment left from then is still for its statement.
+    One that repeated on them once and repeats another way now, or pays another account since,
+    is among them (step#5218): a payment left from then is still for its statement.
 
     **An ARCHIVED definition counts**, because its rule outlives the archive
     and the read pass walks it for the rows its unarchive would restore: the
@@ -312,19 +321,42 @@ def due_date_repeats_into(account_id: int) -> list[TransferTemplate]:
     Returns:
         The definitions, oldest first; ``[]`` when none repeats on its dates.
     """
-    due_dates = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.DUE_DATE)
     return [
         template for template in db.session.query(TransferTemplate)
         .join(
             RecurrenceRule,
             RecurrenceRule.transfer_template_id == TransferTemplate.id,
         )
-        .filter(TransferTemplate.newest_to_account_id == account_id)
+        .filter(_pays_or_paid_into(account_id))
         .order_by(TransferTemplate.id)
-        if any(
-            terms.unit_id == due_dates for terms in template.recurrence_rule.stretches
-        )
+        if _takes_dates_from(template, account_id)
     ]
+
+
+def _takes_dates_from(template: TransferTemplate, account_id: int) -> bool:
+    """Whether some terms of *template* repeat on the statement due dates of *account_id*.
+
+    Args:
+        template: A recurring transfer that pays into the account, now or up to a day.
+        account_id: The account.
+
+    Returns:
+        ``True`` where a set of its terms repeats on due dates and the transfer is on the
+        account on a day they cover: from the first, until the next set's.
+    """
+    due_dates = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.DUE_DATE)
+    accounts = accounts_of(template)
+    in_order = sorted(
+        template.recurrence_rule.stretches, key=lambda terms: terms.from_place,
+    )
+    return any(
+        account_id == held.to_account_id
+        for terms, following in zip_longest(in_order, in_order[1:])
+        if terms.unit_id == due_dates
+        for held in accounts.during(terms.starts_on, last=(
+            None if following is None else following.starts_on - _ONE_DAY
+        ))
+    )
 
 
 def active_recurring_transfer_template(

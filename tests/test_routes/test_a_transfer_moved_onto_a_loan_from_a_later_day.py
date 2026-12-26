@@ -110,6 +110,23 @@ class TestItsDates:
             _MAR_15, date(2026, 4, 15), date(2026, 5, 15),
         )
 
+    def test_a_loan_day_that_comes_before_the_day_typed(self, auth_client, seed_user, loan):
+        """From Mar 4, the loan due the 3rd: Mar 5's goes to it on its own day, then Apr 3.
+
+        Mar 3 is a day the transfer still goes to Savings, so March's is paid into the loan
+        once, on Mar 5, and no month is left out (a Decision on step#5218).
+        """
+        transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+        with _later(auth_client, _DEC_10):
+            _set_payment_day(auth_client, loan, 3)
+            _saved(
+                auth_client, transfer, to_account_id=str(loan.id), effective_from="2026-03-04",
+            )
+
+        assert _due(transfer) == _TO_SAVINGS + _into_the_loan(
+            date(2026, 3, 5), date(2026, 4, 3), date(2026, 5, 3), date(2026, 6, 3),
+        )
+
     def test_the_edit_page_lists_them_before_the_save(self, auth_client, seed_user, loan):
         """The list shows what the save then leaves."""
         transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")

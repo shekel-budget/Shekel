@@ -22,6 +22,7 @@ import pytest
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.services.balance_at import BalanceContext, balance_at
 from tests._test_helpers import (
@@ -57,6 +58,7 @@ _DEC_1 = date(2025, 12, 1)
 _DEC_8 = date(2025, 12, 8)
 _DEC_10 = date(2025, 12, 10)
 _DEC_14 = date(2025, 12, 14)
+_DEC_31 = date(2025, 12, 31)
 _JAN_1 = date(2026, 1, 1)
 _JAN_8 = date(2026, 1, 8)
 _JAN_10 = date(2026, 1, 10)
@@ -147,6 +149,15 @@ def _before(rent):
 def _phone(seed_user, kind):
     """The phone, none of it paid."""
     return _made(seed_user, kind, MONTHLY, _DEC_8, "80.00")
+
+
+@pytest.fixture(name="card")
+def _a_card(seed_user):
+    """A card opened on Nov 28."""
+    card = _card(seed_user)
+    restate_account_opening(db.session, card, _NOV_28)
+    db.session.commit()
+    return card
 
 
 class TestAMoveFromADateTyped:
@@ -445,6 +456,143 @@ class TestMovedWhileArchived:
         _press(auth_client, phone, "unarchive")
 
         assert _on(phone, _DEC_8, _JAN_8) == [holiday_fund.id] * 2
+
+
+class TestMovedToACardAfterItsDay:
+    """A card counts one from the day it came there (**ruling#2965**), at its own day's price.
+
+    The phone is $80.00 on Dec 8 and $95.00 from Dec 12.  Today is Dec 14 and Dec 8's is
+    unpaid (a Decision on step#5218).
+    """
+
+    @pytest.fixture(name="risen", autouse=True)
+    def _risen(self, auth_client, phone):
+        """$95.00 from Dec 12, typed on Dec 10; then today is Dec 14."""
+        with _later(auth_client, _DEC_10):
+            _saved(auth_client, phone, amount="95.00", effective_from="2025-12-12")
+        with _later(auth_client, _DEC_14):
+            yield
+
+    @staticmethod
+    def _reads_as_it_did(phone, card):
+        """Dec 8's is on *card* from Dec 14 at $80.00, and Jan 8's is $95.00."""
+        late, january = _row_of(phone, _DEC_8), _row_of(phone, _JAN_8)
+        assert _on(phone, _DEC_8, _JAN_8) == [card.id] * 2
+        assert (late.due_date, january.due_date) == (_DEC_14, _JAN_8)
+        assert (_reads(late, _DEC_14), _reads(january, _DEC_14)) == (
+            Decimal("80.00"), Decimal("95.00"),
+        )
+
+    def test_it_keeps_its_price(self, auth_client, phone, kind, card):
+        """Moved, and saved again; then paid, the card moves by $80.00.
+
+        A bill is $80.00 more owed on it, and a transfer pays it down by $80.00.
+        """
+        before = _held(card, _DEC_31, _DEC_14)
+        _saved(auth_client, phone, **_moved_to(kind, card))
+        self._reads_as_it_did(phone, card)
+        _saved(auth_client, phone, name="Mobile")
+        self._reads_as_it_did(phone, card)
+
+        _pay(auth_client, _row_of(phone, _DEC_8))
+
+        assert _held(card, _DEC_31, _DEC_14) - before == (
+            Decimal("-80.00") if kind == "bill" else Decimal("80.00")
+        )
+
+    def test_archived_and_brought_back(self, auth_client, phone, kind, card):
+        """Moved while it was archived: the same, and the Recurring page opens."""
+        _press(auth_client, phone, "archive")
+        _saved(auth_client, phone, **_moved_to(kind, card))
+        _press(auth_client, phone, "unarchive")
+
+        self._reads_as_it_did(phone, card)
+
+
+def test_a_deleted_one_asked_back_onto_a_card(auth_client, seed_user, kind, card):
+    """$40.00 due Dec 13 was deleted; "Follow the template" as the item moves restores it.
+
+    It is $42.00 from Dec 14, the day of the move, so Dec 13's is still $40.00.
+    """
+    dec_13 = date(2025, 12, 13)
+    water = _made(seed_user, kind, MONTHLY, dec_13, "40.00")
+    with _later(auth_client, _DEC_14):
+        late = _row_of(water, dec_13)
+        _delete(auth_client, late)
+
+        _answered(auth_client, water, _follow(late), **_moved_to(kind, card), amount="42.00")
+
+        late = _row_of(water, dec_13)
+        assert (_account_of(late), late.due_date) == (card.id, _DEC_14)
+        assert _reads(late, _DEC_14) == Decimal("40.00")
+
+
+class TestClosingTheAccountItLeft:
+    """An unpaid one still there in a paycheck not ended holds the account, as one to come does."""
+
+    @staticmethod
+    def _closes(client, account_id, kind):
+        """Whether the page closes the account: a transfer's by Archive, a bill's by Delete.
+
+        Archive asks nothing about bills, and Delete archives an account with a history and
+        removes one with none.
+        """
+        act = "archive" if kind == "transfer" else "hard-delete"
+        response = client.post(f"/accounts/{account_id}/{act}")
+        assert response.status_code == 302
+        db.session.expire_all()
+        account = db.session.get(Account, account_id)
+        return account is None or not account.is_active
+
+    def test_one_carried_forward(self, auth_client, phone, kind, holiday_fund):
+        """Dec 8's, carried into Dec 12's paycheck, stays when the item moves from Dec 10.
+
+        Its paycheck of Nov 28 has ended and the one it is in now has not.  Paid, it is that
+        account's history.
+        """
+        before = _account_of(_row_of(phone, _DEC_8))
+        ended = db.session.query(PayPeriod).filter_by(start_date=_NOV_28).one()
+        with _later(auth_client, _DEC_14):
+            response = auth_client.post(f"/pay-periods/{ended.id}/carry-forward", data={})
+            assert response.status_code == 200
+            _saved(
+                auth_client, phone, **_moved_to(kind, holiday_fund),
+                effective_from=_DEC_10.isoformat(),
+            )
+            assert _on(phone, _DEC_8, _JAN_8) == [before, holiday_fund.id]
+
+            assert not self._closes(auth_client, before, kind)
+
+            _pay(auth_client, _row_of(phone, _DEC_8))
+            assert self._closes(auth_client, before, kind)
+
+    def test_one_overdue_holds_nothing(self, auth_client, phone, kind, holiday_fund):
+        """Dec 8's is unpaid in Nov 28's paycheck, which has ended: it is the account's history."""
+        before = _account_of(_row_of(phone, _DEC_8))
+        with _later(auth_client, _DEC_14):
+            _saved(
+                auth_client, phone, **_moved_to(kind, holiday_fund),
+                effective_from=_DEC_10.isoformat(),
+            )
+            assert _on(phone, _DEC_8, _JAN_8) == [before, holiday_fund.id]
+
+            assert self._closes(auth_client, before, kind)
+
+    def test_one_kept_there_by_hand(self, auth_client, phone, kind, holiday_fund):
+        """Jan 8's was typed to $95.00 and kept off Holiday Fund; deleted, it holds nothing."""
+        row = _row_of(phone, _JAN_8)
+        before = _account_of(row)
+        with _later(auth_client, _DEC_10):
+            _type_over(auth_client, row, "95.00")
+            _answered(
+                auth_client, phone, _where(row, "keep"), **_moved_to(kind, holiday_fund),
+            )
+            assert _on(phone, _DEC_8, _JAN_8) == [holiday_fund.id, before]
+
+            assert not self._closes(auth_client, before, kind)
+
+            _delete(auth_client, _row_of(phone, _JAN_8))
+            assert self._closes(auth_client, before, kind)
 
 
 class TestOneChangedByHand:

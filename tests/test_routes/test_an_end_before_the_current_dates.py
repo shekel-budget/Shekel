@@ -310,8 +310,8 @@ class TestAnOlderBillAnEndStops:
 
             assert "You changed Mar 25, 2026 by hand" in listed.text
 
-    def test_a_loans_payoff_stops_no_older_bill(self, app, put_off):
-        """An end on Feb 28 stops Mar 25's and all after it; a payoff then, Apr 20's on alone."""
+    def test_a_loans_payoff_stops_what_an_end_does(self, app, put_off):
+        """Each on Feb 28 stops Mar 25's, on the older dates, and every one after it."""
         with app.app_context():
             definition = db.session.get(type(put_off), put_off.id)
             line = DefinitionLine.of(
@@ -327,8 +327,7 @@ class TestAnOlderBillAnEndStops:
             assert named(Closing(authored=EndsOnDate(on=_FEB_28))) == [_FEB_25]
             assert named(Closing(
                 authored=NEVER_ENDS, derived=ClosesOn(on=_FEB_28),
-                derived_from=line.resolved.newest.from_place,
-            )) == [_FEB_25, _MAR_25]
+            )) == [_FEB_25]
 
 
 class TestTheScheduleIsStillThere:

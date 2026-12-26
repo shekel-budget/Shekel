@@ -24,7 +24,7 @@ class DueDatedMixin:
     the one written on a card's bill for the card to count it from (ruling#2965,
     ruling#2976); empty where there is none, and the one a writer names.
     :attr:`due_date` is what a
-    page shows and a price is read on, and **it cannot be assigned**: an edit that read
+    page shows, and **it cannot be assigned**: an edit that read
     it and wrote it back would turn a day the app worked out into one the owner gave.
     """
 
@@ -109,6 +109,19 @@ class DueDatedMixin:
         return day_before_its_card(
             self.due_date, given=self.first_due_on, on_card_from=self.on_card_from,
         )
+
+    @property
+    def priced_on(self) -> date | None:
+        """The day this row's price is read on, where its definition's prices give it one.
+
+        **The day it is due, but for the one a card dated it later** (a Decision on
+        step#5218).  $100.00 due Jan 7 and $120.00 from Jan 15, moved onto a card on Jan
+        28: the card counts it from Jan 28 (ruling#2965), and it is Jan 7's $100.00 still.
+
+        A row nobody gave a day is priced on the one it shows; ``None`` where
+        :attr:`due_date` is.
+        """
+        return self.due_date if self.stated_due_date is None else self.day_off_a_card
 
     @hybrid_property
     def payday(self) -> date:

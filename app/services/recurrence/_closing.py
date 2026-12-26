@@ -474,14 +474,11 @@ class Closing:
             $200.00 every paycheck from Mar 1, ended Feb 28: new paydays move Mar 1 to
             Feb 27 and the end to Feb 26, and Feb 28's $50.00 is still owed; its owner
             typing Feb 26 drops it.  Its date is the same either way.
-        derived_from: The first place *derived* may stop, the newest terms' own: a payment
-            still owed under the loan's older dates is not one its payoff takes away.
     """
 
     authored: EndBound
     derived: DerivedStop | None = None
     stops_from: int = FIRST_PLACE_IN_LINE
-    derived_from: int = FIRST_PLACE_IN_LINE
 
     def end_admits(self, *, place_in_line: int, occurrence: date) -> bool:
         """Return whether the end the OWNER stated leaves *occurrence*.
@@ -501,14 +498,16 @@ class Closing:
     def admits(self, *, place_in_line: int, occurrence: date) -> bool:
         """Return whether an occurrence walk may still emit *occurrence*.
 
-        BOTH must allow it, each from the first place it may stop.  The signature is
+        BOTH must allow it, the owner's from the first place it may stop and the derived one
+        at every place: a loan paid off is owed nothing under its older dates either (a
+        Decision on step#5218).  The signature is
         :meth:`~app.services.recurrence.EndBound.admits`'s unchanged, so the
         walk that already asked the authored bound asks this instead and no
         call site learns a new shape.
 
         Args:
             place_in_line: The occurrence's place in its schedule's line
-                (step#5216): what a count bound stops at, and what each stop is held to
+                (step#5216): what a count bound stops at, and what the owner's is held to
                 the first place of.
             occurrence: The date being considered.
 
@@ -517,11 +516,7 @@ class Closing:
         """
         if not self.end_admits(place_in_line=place_in_line, occurrence=occurrence):
             return False
-        return (
-            self.derived is None
-            or place_in_line < self.derived_from
-            or self.derived.admits(occurrence)
-        )
+        return self.derived is None or self.derived.admits(occurrence)
 
     def has_closed(
         self, *, on: date, reading: Callable[[], BoundReading],

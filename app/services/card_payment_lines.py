@@ -31,10 +31,11 @@ in, plain values out; no Flask symbol.  It flushes and never commits.
 
 import enum
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import takewhile
+from itertools import islice, takewhile
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
@@ -57,6 +58,7 @@ from app.services.pay_calendar import PayCalendar
 from app.services.period_population import retained_by_the_unedited_pass
 from app.services.recurrence import (
     AuthoredLine,
+    Occurrence,
     RecurrenceSpec,
     authored_line,
     definition_recurs,
@@ -143,9 +145,26 @@ def _after(moves: ByDay[DueDateMove | None]) -> ByDay[DueDateSchedule | None]:
     return moves.map(lambda move: None if move is None else move.after)
 
 
+@dataclass(frozen=True)
+class _StillToPay:
+    """Which payments of a line are still to be made.
+
+    Attributes:
+        today: The owner's day.
+        settled: The places nothing is still to be paid at: paid, cancelled or deleted.
+    """
+
+    today: date
+    settled: frozenset[int]
+
+    def has(self, one: Occurrence) -> bool:
+        """Return whether *one* is still to be paid and not overdue."""
+        return one.day >= self.today and one.place_in_line not in self.settled
+
+
 def restated(
     line: AuthoredLine, moves: ByDay[DueDateMove | None], calendar: PayCalendar,
-    today: date,
+    today: date, settled: frozenset[int] = frozenset(),
 ) -> AuthoredLine:
     """Return *line* with each set of its terms on a card's due dates on the new ones.
 
@@ -163,19 +182,21 @@ def restated(
             the days it pays none.
         calendar: The owner's pay calendar.
         today: The owner's day.
+        settled: The places nothing is still to be paid at: paid, cancelled or deleted.
 
     Returns:
         The line to store; *line* itself where nothing changes, and where the end would come
         before its first payment of all, which has none for a new date to be about.
     """
+    to_pay = _StillToPay(today, settled)
     new = with_its_end(
         DatedLine(line, calendar, due_dates=_before(moves)),
         DatedLine(
             AuthoredLine(
-                newest=_on_the_new_dates(line.newest, None, moves, calendar, today),
+                newest=_on_the_new_dates(line.newest, None, moves, calendar, to_pay),
                 earlier=tuple(
                     replace(terms, spec=_on_the_new_dates(
-                        terms.spec, terms.through_place, moves, calendar, today,
+                        terms.spec, terms.through_place, moves, calendar, to_pay,
                     ))
                     for terms in line.earlier
                 ),
@@ -193,24 +214,25 @@ def restated(
 
 def _on_the_new_dates(
     spec: RecurrenceSpec, through_place: int | None, moves: ByDay[DueDateMove | None],
-    calendar: PayCalendar, today: date,
+    calendar: PayCalendar, to_pay: _StillToPay,
 ) -> RecurrenceSpec:
     """Return one set of a line's terms starting where the new terms keep its statements.
 
     **A statement near today is paired and the rest follow from it**: the one
-    :data:`_PLACES_BACK` places before the first due today or later, or before the set's
-    last, takes its new due date (:meth:`DueDateMove.taken_by`) at the place it had, and the
-    set starts as many due dates before that as it has places before it.  A change from a
-    date on can skip a statement or bring two to one day, so a place counted from a start
-    years back would be another statement's.  Where the stored start already gives the paired
-    statement its new date it stands.
+    :data:`_PLACES_BACK` places before the first still to come, or before the set's last,
+    takes its new due date (:meth:`DueDateMove.taken_by`) at the place it had, and the set
+    starts as many due dates before that as it has places before it.  A change from a date on
+    can skip a statement or bring two to one day, so a place counted from a start years back
+    would be another statement's.  Where the stored start already gives the paired statement
+    its new date it stands.  Where the payment changes card near today, the first still to
+    come is paired instead (:func:`_paired`).
 
     Args:
         spec: The set, as stored.
         through_place: The last place it governs, or ``None`` for the newest.
         moves: See :func:`restated`.
         calendar: The owner's pay calendar.
-        today: The owner's day.
+        to_pay: Which of its payments are still to be made.
 
     Returns:
         The set to store, at the same first place; *spec* itself where it repeats another
@@ -223,20 +245,66 @@ def _on_the_new_dates(
         AuthoredLine(spec), calendar, due_dates=_before(moves),
     ).without_its_end():
         nearby.append(occurrence)
-        if occurrence.day >= today or occurrence.place_in_line == through_place:
+        if to_pay.has(occurrence) or occurrence.place_in_line == through_place:
             break
-    if not nearby:
+    paired = _paired(nearby, moves, to_pay.today) if nearby else None
+    if paired is None:
         return spec
-    paired = nearby[0]
-    its_new_day = moves.on(paired.day).taken_by(paired.day)
     stands = DatedLine(AuthoredLine(spec), calendar, due_dates=_after(moves)).first_from(
         paired.place_in_line, paired.place_in_line,
     )
-    if stands is not None and stands.day == its_new_day:
+    if stands == paired:
         return spec
     return replace(spec, starts_on=_due_dates_before(
-        _after(moves), its_new_day, paired.place_in_line - spec.starts_at_place,
+        _after(moves), paired.day, paired.place_in_line - spec.starts_at_place,
     ))
+
+
+def _paired(
+    nearby: Sequence[Occurrence], moves: ByDay[DueDateMove | None], today: date,
+) -> Occurrence | None:
+    """Return the statement the rest of its set follow from, on its new due date.
+
+    The earliest of *nearby* where all of them, and their new dates, are days the payment
+    goes to one card.  **Where it changes card among them the last takes the first due date
+    from today, past one for each statement before it that is due by then** (a Decision on
+    step#5218), since a corrected date can pass the day of the change either way:
+
+    * $200.00 to the Visa on the 10th until Mar 13, and to the Amex on the 27th since.  With
+      the Visa's due day corrected to the 20th, Mar 10's statement is due Mar 20, when the
+      payment is the Amex's: it is due on the Amex's Mar 27.
+    * The Visa on the 3rd and the Amex on the 10th.  With the Amex's corrected to the 17th on
+      Mar 12, Mar 17 is a due date after the change that Mar 10 was not: the next payment, on
+      Apr 10, is due Mar 17.  Corrected on Apr 1 it is due Apr 17, and with that one made
+      already on Mar 12 it pays Mar 17's, so the next is due Apr 17.
+
+    Args:
+        nearby: The set's occurrences near today, in order, at least one.
+        moves: See :func:`restated`.
+        today: The owner's day.
+
+    Returns:
+        The occurrence, on its new day, one gone by too where its own statement's is.
+        ``None`` where no due date is left.
+    """
+    last = nearby[-1]
+    new_days = [moves.on(one.day).taken_by(one.day) for one in nearby]
+    keeps_its_card = [
+        moves.since(day) == moves.since(one.day)
+        for one, day in zip(nearby, new_days, strict=True)
+    ]
+    if all(keeps_its_card) and moves.since(nearby[0].day) == moves.since(last.day):
+        return nearby[0]._replace(day=new_days[0])
+    if keeps_its_card[-1] and new_days[-1] < today:
+        return last._replace(day=new_days[-1])
+    before_it = {
+        day for day, keeps in zip(new_days[:-1], keeps_its_card, strict=False)
+        if keeps and day >= today
+    }
+    day = next(
+        islice(due_dates_of_each_card(_after(moves), today), len(before_it), None), None,
+    )
+    return None if day is None else last._replace(day=day)
 
 
 def _due_dates_before(
@@ -246,8 +314,7 @@ def _due_dates_before(
 
     Args:
         due_dates: The due dates of the card a payment is on, by the day.
-        day: One of them, unless its statement's new date falls on a day the payment is on
-            another account: the last one before it is then the first counted.
+        day: One of them.
         count: How many to go back.
 
     Returns:
@@ -422,7 +489,10 @@ def _follow(
     """
     rule, calendar = template.recurrence_rule, ctx.calendar()
     old = authored_line(rule)
-    new = restated(old, moves, calendar, ctx.as_of)
+    rows = {} if ctx.scenario is None else rows_by_place(template, ctx)
+    new = restated(old, moves, calendar, ctx.as_of, frozenset(
+        place for place, row in rows.items() if not _is_owed(row)
+    ))
     if new != old:
         restate_line(rule, new, calendar)
         db.session.flush()

@@ -25,6 +25,15 @@ def test_each_day_has_the_answer_that_held_it(day, answer):
     assert _CHANGED_TWICE.on(day) == answer
 
 
+@pytest.mark.parametrize("day, first", [
+    (date.min, date.min), (_FEB_9, date.min), (_FEB_10, _FEB_10), (_FEB_28, _FEB_10),
+    (_MAR_1, _MAR_1), (date.max, _MAR_1),
+])
+def test_the_first_day_an_answer_holds(day, first):
+    """The day after the one before it ended; the first has held since ever."""
+    assert _CHANGED_TWICE.since(day) == first
+
+
 def test_every_answer_the_newest_last():
     """What a reader that needs all of them loads."""
     assert _CHANGED_TWICE.answers == ("old", "middle", "new")

@@ -17,6 +17,7 @@ otherwise, and every save posts what its page renders.
 from datetime import date
 from decimal import Decimal
 from html import unescape
+from typing import NamedTuple
 
 import pytest
 
@@ -449,6 +450,107 @@ class TestFromADateTyped:
         assert _sent(payment) == [
             (_JAN_27, "Visa"), (_FEB_27, "Visa"), (date(2026, 3, 15), "Visa"),
             (date(2026, 4, 15), "Amex"), (date(2026, 5, 15), "Amex"),
+        ]
+
+
+class _Correction(NamedTuple):
+    """A due day corrected while a move waits, and the unpaid payments it leaves.
+
+    Attributes:
+        start: The day the payment goes to the Amex from.
+        card: The card corrected.
+        closed_on: A day a statement of it closes.
+        due_on: The day that one is due once corrected.
+        left: ``(due date, card)`` of each payment after January's.
+    """
+
+    start: date
+    card: str
+    closed_on: str
+    due_on: str
+    left: list[tuple[date, str]]
+
+
+_AMEX_FROM_APRIL = [(_APR_10, "Amex"), (_MAY_10, "Amex")]
+
+
+class TestADueDayCorrectedAcrossTheMove:
+    """A corrected date can pass the day the move starts, either way (a Decision).
+
+    Each day's payment is its own card's: none is due twice, and no due date is left out.
+    The Visa is due the 27th and the Amex the 10th, and the correction is made on Feb 5.
+    """
+
+    @pytest.mark.parametrize("case", [
+        # Mar 27's statement is due Apr 2, when the payment is the Amex's.  It was planned on
+        # the Amex's Apr 10, beside the Amex's own.
+        pytest.param(_Correction(
+            _APR_1, "Visa", "2026-01-05", "2026-02-02",
+            [(date(2026, 3, 2), "Visa"), *_AMEX_FROM_APRIL],
+        ), id="the-old-cards-last-passes-it"),
+        # Mar 27's was the Amex's to pay; the Visa's Mar 10 comes before Mar 14.
+        pytest.param(_Correction(
+            date(2026, 3, 14), "Visa", "2026-01-05", "2026-01-10",
+            [(_FEB_10, "Visa"), (_MAR_10, "Visa"), *_AMEX_FROM_APRIL],
+        ), id="the-old-card-has-one-more-before-it"),
+        # The Amex's Mar 10 came before Mar 14, and its Mar 20 comes after.
+        pytest.param(_Correction(
+            date(2026, 3, 14), "Amex", "2026-01-05", "2026-01-20",
+            [
+                (_FEB_27, "Visa"), (_MAR_20, "Amex"), (date(2026, 4, 20), "Amex"),
+                (date(2026, 5, 20), "Amex"),
+            ],
+        ), id="the-new-card-has-one-more-after-it"),
+        # The Amex's Mar 10 was its first after Mar 5; due the 1st, its first is Apr 1.
+        pytest.param(_Correction(
+            date(2026, 3, 5), "Amex", "2026-01-19", "2026-02-01",
+            [(_FEB_27, "Visa"), (_APR_1, "Amex"), (date(2026, 5, 1), "Amex")],
+        ), id="the-new-cards-first-falls-before-it"),
+    ])
+    def test_each_due_date_is_paid_once(
+        self, auth_client, payment, visa, amex, case,
+    ):
+        """The payments left, the same once saved again; and the due day put back restores them."""
+        january = [(_JAN_27, "Visa")]
+        card, first = {
+            "Visa": (visa, {"statement_closes_on": "2026-01-05", "payment_due_on": "2026-01-27"}),
+            "Amex": (amex, {"statement_closes_on": "2026-01-19", "payment_due_on": "2026-02-10"}),
+        }[case.card]
+        with _later(auth_client, _FEB_1):
+            before = _moved(auth_client, payment, amex, effective_from=case.start.isoformat())
+        with _later(auth_client, _FEB_5):
+            _corrected(
+                auth_client, card,
+                statement_closes_on=case.closed_on, payment_due_on=case.due_on,
+            )
+            db.session.expire_all()
+            assert _sent(payment) == january + case.left
+
+            _saved(auth_client, payment, name="Pay the cards")
+            assert _sent(payment) == january + case.left, "saved again"
+
+            _corrected(auth_client, card, **first)
+            db.session.expire_all()
+            assert _sent(payment) == before, "put back"
+
+    def test_those_paid_ahead_leave_the_next_cards_first(
+        self, auth_client, payment, visa, amex,
+    ):
+        """The Visa's Feb 27 and Mar 27 are paid on Feb 1, then its due day becomes the 2nd.
+
+        Those statements' new dates are Mar 2 and Apr 2, and both are paid.  Apr 2 is a day
+        the payment is the Amex's, so the Visa has one date fewer: the next is still Apr 10.
+        """
+        with _later(auth_client, _FEB_1):
+            _pay(auth_client, _row_of(payment, _FEB_27))
+            _pay(auth_client, _row_of(payment, _MAR_27))
+            _moved(auth_client, payment, amex, **_FROM_APR_1)
+        with _later(auth_client, _FEB_5):
+            _corrected(auth_client, visa, payment_due_on="2026-02-02")
+            db.session.expire_all()
+
+        assert _sent(payment) == [
+            (_JAN_27, "Visa"), (_FEB_27, "Visa"), (_MAR_27, "Visa"), *_AMEX_FROM_APRIL,
         ]
 
 

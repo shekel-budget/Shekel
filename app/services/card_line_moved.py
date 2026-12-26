@@ -12,6 +12,11 @@ had (:mod:`app.services.card_line_left`).
 "from Apr 1", February's and March's are still the Visa's, on the 27th, and the Amex's first is
 Apr 10.
 
+**No new set of dates is started where the ones it has already give those days**
+(:func:`without_a_needless_start`, a Decision on step#5218): the payment asks each day's own
+card, so "from Apr 1" the dates divide by themselves, and still do when either card's terms
+are corrected before then.
+
 **Asked by a save that types no "Next due" date.**  One typed says where the dates begin
 itself (:mod:`app.services.next_due`), and so does a change of how often the payment repeats.
 
@@ -21,14 +26,16 @@ the save leaves in, a submission out; no Flask symbol and no write.
 
 from dataclasses import replace
 from datetime import date, timedelta
+from itertools import takewhile
 from operator import attrgetter
 
-from app.services._line_dates import has_passed
+from app.services._line_dates import endless, has_passed
 from app.services.card_statement import due_dates_of_each_card
 from app.services.definition_accounts import accounts_of
 from app.services.line_places import DefinitionLine, LinePlace
 from app.services.recurrence import (
     NEVER_ENDS,
+    UNSET,
     AuthoredLine,
     MonthReading,
     RecurrenceSubmission,
@@ -101,6 +108,51 @@ def on_the_new_card(
     )
 
 
+def without_a_needless_start(
+    line: DefinitionLine, submission: RecurrenceSubmission, definition: UnsavedDefinition,
+) -> RecurrenceSubmission:
+    """Return *submission* stating no start where its dates are the line's own without one.
+
+    A start begins a new set of dates at a fixed place, and a card's corrected due day can
+    leave one due date more or fewer before that place than there was.  So a payment on due
+    dates gets a new set only where it changes a date.
+
+    Args:
+        line: The payment's line as it stands.
+        submission: What the save's date came to, how often it repeats unchanged.
+        definition: What the save leaves the payment on.
+
+    Returns:
+        *submission* with neither a start, its reading nor its place where the payments of the
+        line's newest terms before that place keep the day they have, and the one there has
+        the day stated.  Every later one then follows, on the same card's dates.  Itself where
+        the payment repeats another way, where it states no start, and where it says how far
+        the older terms are kept (``SettledPlaces.kept_through``).
+    """
+    rule = line.template.recurrence_rule
+    if (
+        submission.starts_at_place is UNSET or submission.places.kept_through is not UNSET
+        or not follows_card_due_dates(submission.applied_to(rule).unit)
+    ):
+        return submission
+    kept = replace(submission, starts_on=UNSET, reading=UNSET, places=SettledPlaces())
+    spec = replace(kept.applied_to(rule), end_bound=NEVER_ENDS)
+    had, has = (
+        {
+            one.place_in_line: one.day for one in takewhile(
+                lambda one: one.place_in_line <= submission.starts_at_place,
+                occurrences(resolved, line.ctx.calendar(), through=CALENDAR_DATE_MAX),
+            ) if one.place_in_line >= spec.starts_at_place
+        }
+        for resolved in (
+            endless(line.resolved), line.ctx.resolved_for(AuthoredLine(spec), definition),
+        )
+    )
+    return kept if has == {
+        **had, submission.starts_at_place: submission.starts_on,
+    } else submission
+
+
 def _may_be_due_from(line: DefinitionLine, first: LinePlace) -> date:
     """Return the earliest day *first* may be due once it takes another card's dates.
 
@@ -125,4 +177,4 @@ def _may_be_due_from(line: DefinitionLine, first: LinePlace) -> date:
     return follows if would_be >= starts_on else starts_on
 
 
-__all__ = ["on_the_new_card"]
+__all__ = ["on_the_new_card", "without_a_needless_start"]

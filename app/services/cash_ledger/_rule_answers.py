@@ -215,7 +215,10 @@ def _salary_answer(txn, basis: AmountBasis) -> Decimal:
 
 
 def _template_answer(txn, _basis: AmountBasis) -> Decimal:
-    """Rule 3: a recurring row is worth what its definition states on its due date.
+    """Rule 3: a recurring row is worth what its definition states on the day it is priced.
+
+    That is its due date, but for one a card dated later
+    (:attr:`~app.models._due_date.DueDatedMixin.priced_on`).
 
     Read off the price series the row names (``Transaction.series_number``), so a bill
     an old schedule left due keeps that schedule's price (**ruling#4960**).
@@ -227,13 +230,13 @@ def _template_answer(txn, _basis: AmountBasis) -> Decimal:
         txn: The template-generated row being priced.
 
     Returns:
-        The definition's stated amount as of the row's due date.
+        The definition's stated amount as of that day.
 
     Raises:
         AmountUnresolvable: See :func:`_stated_amount`.
     """
     return _stated_amount(
-        txn.template, txn.due_date, f"Transaction {txn.id}",
+        txn.template, txn.priced_on, f"Transaction {txn.id}",
         series_number=txn.series_number, to_account_id=None,
     )
 
@@ -263,7 +266,7 @@ def _transfer_own_answer(xfer, _basis: AmountBasis) -> Decimal:
 
 
 def _transfer_template_answer(xfer, _basis: AmountBasis) -> Decimal:
-    """Rule 3, on a transfer: its definition states the price on its due date.
+    """Rule 3, on a transfer: its definition states the price on the day it is priced.
 
     The transfer entry of :func:`_template_answer`'s arm, through the same
     shared producer (:func:`_stated_amount`), so a transfer and a transaction
@@ -277,13 +280,14 @@ def _transfer_template_answer(xfer, _basis: AmountBasis) -> Decimal:
         xfer: The template-generated transfer being priced.
 
     Returns:
-        The definition's stated amount as of the transfer's due date.
+        The definition's stated amount as of
+        :attr:`~app.models._due_date.DueDatedMixin.priced_on`.
 
     Raises:
         AmountUnresolvable: See :func:`_stated_amount`.
     """
     return _stated_amount(
-        xfer.template, xfer.due_date, f"Transfer {xfer.id}",
+        xfer.template, xfer.priced_on, f"Transfer {xfer.id}",
         series_number=xfer.series_number, to_account_id=xfer.to_account_id,
     )
 

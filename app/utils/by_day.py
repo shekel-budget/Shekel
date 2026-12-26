@@ -85,6 +85,21 @@ class ByDay(Generic[Answer]):
             (answer for until_day, answer in self.ended if day <= until_day), self.newest,
         )
 
+    def since(self, day: date) -> date:
+        """Return the first day of those the answer for *day* holds.
+
+        Args:
+            day: The day asked about.
+
+        Returns:
+            The day after the earlier answer before it ended; :data:`datetime.date.min` for
+            the first answer.  Two days have it in common where nothing changed between them.
+        """
+        return max(
+            (until_day + _ONE_DAY for until_day, _answer in self.ended if until_day < day),
+            default=date.min,
+        )
+
     def during(self, first: date, last: date | None) -> tuple[Answer, ...]:
         """Return each answer that holds on some day from *first* through *last*.
 

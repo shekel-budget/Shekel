@@ -20,7 +20,11 @@ import pytest
 
 from app.enums import RecurrenceUnitEnum
 from app.services.card_payment_lines import DueDateMove, restated
-from app.services.card_statement import DueDateSchedule, close_of_statement_paid_on
+from app.services.card_statement import (
+    DueDateSchedule,
+    close_of_statement_paid_on,
+    due_dates_of_each_card,
+)
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     NEVER_ENDS,
@@ -80,10 +84,16 @@ def _moved(spec, move, calendar, today):
 
 
 def _dates(line, terms, calendar, *, through=date(2027, 6, 30)):
-    """``{place: due date}`` of *line*, or of a spec that is one, on *terms*, its end obeyed."""
+    """``{place: due date}`` of *line*, or of a spec that is one, on *terms*, its end obeyed.
+
+    *terms* is one card's, or the ``ByDay`` of the card it is sent to each day.
+    """
     if isinstance(line, RecurrenceSpec):
         line = AuthoredLine(line)
-    resolved = replace(resolve_line(line, calendar), due_dates=ByDay(terms))
+    resolved = replace(
+        resolve_line(line, calendar),
+        due_dates=terms if isinstance(terms, ByDay) else ByDay(terms),
+    )
     return {
         one.place_in_line: one.day
         for one in occurrences(resolved, calendar, through=through)
@@ -280,6 +290,101 @@ class TestAnOlderSetOfDates:
 
         assert new.newest == monthly
         assert new.earlier[0].spec.starts_on == date(2026, 6, 1)
+
+
+class TestSentToAnotherCardFromADay:
+    """One card's due day corrected, and the payment on that card only before a day or since.
+
+    A Decision on step#5218.  Every card here closes its statement 20 days before it is due.
+    The payment starts Jan 3, 2026, and goes to the second card from Mar 1, 14 or 27.
+    """
+
+    @staticmethod
+    def _corrections():
+        """Each ``(moves, before, after)``: either card's due day to another, the other's kept."""
+        days = (3, 10, 17, 24, 28)
+        starts = (date(2026, 3, 1), date(2026, 3, 14), date(2026, 3, 27))
+        for old, new, other in product(days, repeat=3):
+            if new == old or not 1 <= 20 + new - old <= 28:
+                continue
+            was, now = _terms((_ALWAYS, old, 20)), _terms((_ALWAYS, new, 20 + new - old))
+            corrected = DueDateMove(was, now)
+            kept = DueDateMove(*[_terms((_ALWAYS, other, 20))] * 2)
+            for first, second in ((corrected, kept), (kept, corrected)):
+                for start in starts:
+                    moves = ByDay(second, ((start - timedelta(days=1), first),))
+                    yield (
+                        moves, moves.map(lambda move: move.before),
+                        moves.map(lambda move: move.after),
+                    )
+
+    @pytest.fixture(name="paying")
+    def _paying(self, line):
+        """The payment, from Jan 3."""
+        return replace(line, starts_on=date(2026, 1, 3))
+
+    @pytest.mark.parametrize("paid_ahead", [False, True])
+    @pytest.mark.parametrize("today", [
+        date(2026, month, day) for month in (2, 3, 4, 5, 6) for day in (1, 12, 22)
+    ])
+    def test_every_due_date_to_come_is_paid_once(self, paying, calendar, today, paid_ahead):
+        """The payments to come have each due date from today, past the ones paid before them.
+
+        Worked here from every payment before the first to come, where the code looks at two:
+        each due by its own statement's new date pays one of them, unless that is a day the
+        payment goes to the other card.  The first to come keeps its statement's where that
+        has gone by.
+        """
+        last, checked = date(2026, 9, 30), 0
+        for moves, before, after in self._corrections():
+            had = _dates(paying, before, calendar, through=last)
+            to_come = [place for place, day in had.items() if day >= today]
+            settled = frozenset(to_come[:1] if paid_ahead else ())
+            first = to_come[len(settled)]
+            new_days = {place: moves.on(day).taken_by(day) for place, day in had.items()}
+            keeps = {
+                place for place, day in had.items()
+                if moves.since(new_days[place]) == moves.since(day)
+            }
+            paid_first = {
+                new_days[place] for place in keeps
+                if place < first and new_days[place] >= today
+            }
+            expected = list(takewhile(
+                last.__ge__, due_dates_of_each_card(after, today),
+            ))[len(paid_first):]
+            if first in keeps and new_days[first] < today:
+                expected.insert(0, new_days[first])
+
+            new = _dates(
+                restated(AuthoredLine(paying), moves, calendar, today, settled),
+                after, calendar, through=last,
+            )
+
+            assert [day for place, day in new.items() if place >= first] == expected, (
+                f"{had} became {new}"
+            )
+            checked += 1
+        assert checked == 360
+
+    @pytest.mark.parametrize("today", [date(2026, 1, 2), date(2026, 2, 15), date(2026, 3, 20)])
+    def test_two_sets_of_dates_never_name_one_day_twice(self, paying, calendar, today):
+        """The second card's payments are a set of dates of their own, as a date typed makes them."""
+        for moves, before, after in self._corrections():
+            place, start = next(
+                (place, day) for place, day in _dates(paying, before, calendar).items()
+                if moves.since(day) != date.min
+            )
+            line = AuthoredLine(
+                newest=replace(paying, starts_on=start, starts_at_place=place),
+                earlier=(EarlierTerms(paying, through_place=place - 1),),
+            )
+
+            days = list(_dates(
+                restated(line, moves, calendar, today), after, calendar,
+            ).values())
+
+            assert days == sorted(set(days)), days
 
 
 class TestTheNearestStatement:

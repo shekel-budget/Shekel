@@ -153,6 +153,18 @@ class TestATransferThatHasLeft:
         ended, = _reload(TransferTemplate, transfer.id).ended_accounts
         assert ended.from_account_id == old.id
 
+    @pytest.mark.parametrize("days_before", [1, 0])
+    def test_one_that_left_before_the_first_payday(
+        self, auth_client, seed_user, old, day_before, days_before,
+    ):
+        """Moved "from" the first payday, or the day before it: no paycheck has one there."""
+        _a_transfer_that_left(old, seed_user, day_before(0) - timedelta(days=days_before))
+
+        auth_client.post(f"/accounts/{old.id}/archive")
+
+        assert _flashes(auth_client) == ["Account 'Old' archived."]
+        assert _reload(Account, old.id).is_active is False
+
 
 class TestABillThatLeft:
     """A bill on the old account through its fourth, or its fifth."""

@@ -318,7 +318,7 @@ states comes from the reference cache, loaded once per process
 """
 from collections.abc import Iterator
 from datetime import date
-from itertools import chain, islice
+from itertools import chain, islice, takewhile, zip_longest
 from typing import NamedTuple
 
 from app.enums import (
@@ -823,6 +823,32 @@ def _require_walkable(terms: ResolvedStretch) -> None:
         )
 
 
+def _short_of(
+    following: ResolvedStretch | None, terms: ResolvedStretch, walk: Iterator[date],
+) -> Iterator[date]:
+    """Return *walk*, of *terms*, up to where *following* takes over a card's due dates.
+
+    **A due date is one payment's** (step#5218).  Two sets of terms on due dates walk the
+    same dates, each day's own card's, and which date a place has moves when a card's terms
+    are corrected.  A payment sent to the Visa until Mar 13 and to the Amex since: the
+    Visa's Mar 10 corrected to the 20th is a day the Amex is paid on, and read on to its
+    next date it would be the Amex's Mar 27, which is the next set's first.
+
+    Args:
+        following: The set after *terms*, or ``None`` for the newest.
+        terms: The set *walk* is of.
+        walk: The dates it names, ascending.
+
+    Returns:
+        The dates; every one of them unless both sets repeat on due dates.
+    """
+    if following is None or not (
+        terms.unit is following.unit is RecurrenceUnitEnum.DUE_DATE
+    ):
+        return walk
+    return takewhile(following.starts_on.__gt__, walk)
+
+
 def occurrences(
     resolved: ResolvedRecurrence,
     calendar: PayCalendar,
@@ -906,8 +932,10 @@ def occurrences(
     _require_generable(resolved)
     # A list, so that a set with no walk is refused here and not at its first date.
     walks = [
-        (terms, _unbounded(terms, calendar, resolved.due_dates))
-        for terms in resolved.stretches
+        (terms, _short_of(following, terms, _unbounded(
+            terms, calendar, resolved.due_dates,
+        )))
+        for terms, following in zip_longest(resolved.stretches, resolved.stretches[1:])
     ]
     return chain.from_iterable(
         _of_terms(terms, walk, resolved.closing, through) for terms, walk in walks

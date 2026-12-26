@@ -173,6 +173,8 @@ def _stated_amount(
     makes (``compute_due_date``'s answer, which always exists), a one-time row
     nobody gave a day is due on its paycheck's first day by the one function
     that answers ``row.due_date`` (``due_days.day_a_row_shows``, step#6536),
+    each is priced on that day or the one it had before a card dated it later
+    (``row.priced_on``, step#5218),
     and an occurrence no row answers yet is dated as its row would be.  So
     ``on_date`` is a ``date`` here by construction, and a refusal over a state
     that cannot arise is a fence.
@@ -186,7 +188,7 @@ def _stated_amount(
 
     Args:
         template: The transaction or transfer template that states the price.
-        on_date: The row's own due date, or the date the occurrence's row
+        on_date: The day the row is priced on, or the date the occurrence's row
             would carry.
         subject: What is being priced, for the refusal message -- a row
             (``"Transfer 123"``) or an occurrence.

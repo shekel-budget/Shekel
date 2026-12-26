@@ -2,9 +2,9 @@
 Shekel Budget App -- only its owner changing when a bill ends drops an older unpaid one
 
 Step#5216, its task#6607.  A pass asked every unpaid bill from before a schedule's current dates
-whether the schedule's end reached it, and an end the app had worked out, moved by new paydays or
-set by a loan's payoff, dropped one that was still owed.  An end its owner types may stop one, and
-"Never" plans it again (step#5218).
+whether the schedule's end reached it, and an end the app had worked out, moved by new paydays,
+dropped one that was still owed.  An end its owner types may stop one, and "Never" plans it again
+(step#5218).  So does a loan's payoff, and the loan open again plans it (a Decision on step#5218).
 
 Paydays are every second Friday from Jan 2, 2026.
 """
@@ -372,8 +372,8 @@ class TestALoansPayoff:
     def test_one_planned_and_then_undone(self, auth_client, seed_user):
         """$210,000.00 planned for Mar 21 pays it off; that payment is then deleted.
 
-        April's and May's go and come back.  March's stays throughout, the same row, and the
-        loan paid off owes nothing with it still planned.
+        March's, still on the 25th, goes with April's and May's: the loan is owed nothing
+        from Mar 21.  All three come back on the days they had.
         """
         loan = _loan(seed_user, date(2025, 12, 10), 25)
         own = _own_payment(seed_user, loan)
@@ -382,7 +382,6 @@ class TestALoansPayoff:
         _set_payment_day(auth_client, loan, 10)
         before = _to_pay(own, _MAR_20)
         assert [day for day, _amount in before] == [_MAR_25, _APR_10, _MAY_10]
-        march = _row_of(own, _MAR_25).id
         payoff = create_transfer(
             seed_user, seed_user["account"], loan,
             db.session.query(PayPeriod).filter_by(start_date=_MAR_13).one(),
@@ -390,7 +389,7 @@ class TestALoansPayoff:
         )
         db.session.commit()
 
-        assert _ended(auth_client, own, _MAR_20, name="House") == before[:1]
+        assert _ended(auth_client, own, _MAR_20, name="House") == []
         assert balance_at(
             loan, BalanceContext.build(seed_user["user"].id, as_of=_MAR_20), _APR_10,
         ) == Decimal("0.00")
@@ -398,4 +397,3 @@ class TestALoansPayoff:
         assert auth_client.delete(f"/transfers/instance/{payoff.id}").status_code == 200
         _saved(auth_client, own, name="Mortgage")
         assert _to_pay(own, _MAR_20) == before
-        assert _row_of(own, _MAR_25).id == march

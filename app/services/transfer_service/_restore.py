@@ -144,6 +144,7 @@ def put_a_deleted_one_on(xfer: Transfer, where: Mapping[str, object]) -> None:
     _apply_endpoint_move(
         xfer, _resolve_endpoints(xfer, xfer.user_id, dict(where)), None,
     )
-    for day in ("due_date", "on_card_from"):
-        if day in where:
-            setattr(xfer, day, where[day])
+    if "due_date" in where:
+        xfer.stated_due_date = where["due_date"]
+    if "on_card_from" in where:
+        xfer.on_card_from = where["on_card_from"]

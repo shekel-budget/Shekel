@@ -465,7 +465,6 @@ def _narrowed(
             authored=authored,
             derived=loan_payment_window(definition, resolved, ctx),
             stops_from=resolved.closing.stops_from,
-            derived_from=resolved.newest.from_place,
         ),
         earlier_stops=windows_of_loans_left(definition, resolved, ctx),
     )

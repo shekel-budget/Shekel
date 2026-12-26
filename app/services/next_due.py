@@ -58,7 +58,7 @@ from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import has_passed
-from app.services.card_line_moved import on_the_new_card
+from app.services.card_line_moved import on_the_new_card, without_a_needless_start
 from app.services.line_places import (
     DefinitionLine,
     LinePlace,
@@ -443,6 +443,10 @@ def settle_on_line(
         settled = _on_another_day(rule, submission, line, definition)
     else:
         settled = _re_dated(rule, submission, line, definition)
+    if not settled.starts_a_new_rhythm:
+        settled = replace(settled, submission=without_a_needless_start(
+            line, settled.submission, definition,
+        ))
     return with_its_places(line, settled)
 
 

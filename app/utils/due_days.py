@@ -65,9 +65,9 @@ def day_a_row_shows(
 ) -> date:
     """Return the day a row of a definition is due, whether or not anybody gave it one.
 
-    **The one statement of it** (step#6536): what a page shows, a price is read on and a
-    card counts from, for a row as it stands (``row.due_date``, which spells it once more
-    for a query) and for one a save is about to place or move.
+    **The one statement of it** (step#6536): what a page shows and a card counts from, for a
+    row as it stands (``row.due_date``, which spells it once more for a query) and for one a
+    save is about to place or move.  Its price is read on ``row.priced_on``.
 
     Args:
         stated: The day the owner, the bank or a schedule gave, or ``None``.

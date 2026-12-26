@@ -27,6 +27,7 @@ from app.services.balance_at import BalanceContext, balance_at
 from tests._test_helpers import (
     create_account_of_type,
     rebuild_calendar,
+    restate_account_opening,
     shift_form_value,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -48,6 +49,7 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
 from tests.test_routes.test_definition_edit_strands_no_row import _account_opened_on
+from tests.test_services.test_due_date_repeat_read_pass import _card
 
 _NOV_28 = date(2025, 11, 28)
 _DEC_1 = date(2025, 12, 1)
@@ -58,8 +60,10 @@ _JAN_1 = date(2026, 1, 1)
 _JAN_8 = date(2026, 1, 8)
 _JAN_10 = date(2026, 1, 10)
 _FEB_1 = date(2026, 2, 1)
+_FEB_8 = date(2026, 2, 8)
 _MAR_1 = date(2026, 3, 1)
 _MAR_6 = date(2026, 3, 6)
+_MAR_8 = date(2026, 3, 8)
 _MAR_10 = date(2026, 3, 10)
 _MAR_15 = date(2026, 3, 15)
 _MAR_25 = date(2026, 3, 25)
@@ -190,6 +194,30 @@ class TestAMoveFromADateTyped:
         _add_paychecks(auth_client, 12)
         assert held() == due, "saved again"
         assert _rows(rent)
+
+    @pytest.mark.parametrize("kind", ["transfer"], indirect=True)
+    def test_one_holding_a_note_before_it_is_not_reported(
+        self, auth_client, phone, holiday_fund,
+    ):
+        """Jan 8's holds a note and stays by its own day, so neither save says it was left.
+
+        A note keeps a transfer where a move would take it, and the page then names it
+        (:meth:`TestAMoveWithNoDate.test_one_holding_a_note`).  This move starts Mar 1.
+        """
+        before = _account_of(_row_of(phone, _JAN_8))
+        with _later(auth_client, _DEC_10):
+            assert _save(
+                auth_client, _row_of(phone, _JAN_8), notes="Call them first",
+            ).status_code == 200
+
+            moved = _saved(
+                auth_client, phone, to_account_id=str(holiday_fund.id), **_FROM_MAR_1,
+            )
+            renamed = _saved(auth_client, phone, name="Mobile")
+
+        assert _on(phone, _JAN_8, _MAR_8) == [before, holiday_fund.id]
+        assert LEFT_IN_PLACE not in moved
+        assert LEFT_IN_PLACE not in renamed
 
     def test_a_save_that_leaves_the_account_alone_leaves_its_start(
         self, auth_client, rent, before, holiday_fund,
@@ -378,6 +406,32 @@ class TestOneChangedByHand:
             ]
             assert _reads(_row_of(phone, _DEC_8), _DEC_14) == Decimal("95.00")
 
+    def test_one_kept_is_not_asked_by_a_later_change_that_starts_after_it(
+        self, auth_client, seed_user, phone, kind, holiday_fund,
+    ):
+        """Jan 8's was kept off Holiday Fund.  Moved to Reserve from Mar 1, it is not asked.
+
+        The second change gives January no other account, so its answer stands.
+        """
+        reserve = create_account_of_type(
+            seed_user, db.session, "Savings", "Reserve",
+            anchor_balance=Decimal("0.00"), observed_on=_NOV_28,
+        )
+        db.session.commit()
+        row = _row_of(phone, _JAN_8)
+        before = _account_of(row)
+        with _later(auth_client, _DEC_10):
+            _type_over(auth_client, row, "95.00")
+            _answered(
+                auth_client, phone, _where(row, "keep"), **_moved_to(kind, holiday_fund),
+            )
+
+            _saved(auth_client, phone, **_moved_to(kind, reserve), **_FROM_MAR_1)
+
+        assert _on(phone, _DEC_8, _JAN_8, _FEB_8, _MAR_8) == [
+            holiday_fund.id, before, holiday_fund.id, reserve.id,
+        ]
+
     def test_from_a_day_typed_only_one_due_from_it_is_asked(
         self, auth_client, phone, kind, holiday_fund,
     ):
@@ -445,22 +499,49 @@ class TestTheTwoSidesOfATransfer:
             for row in (_row_of(definition, day) for day in days)
         ]
 
+    @pytest.fixture(name="reserve")
+    def _reserve(self, seed_user):
+        """A second savings account, opened empty on Nov 28."""
+        account = create_account_of_type(
+            seed_user, db.session, "Savings", "Reserve",
+            anchor_balance=Decimal("0.00"), observed_on=_NOV_28,
+        )
+        db.session.commit()
+        return account.id
+
     def test_each_day_keeps_the_side_not_changed(
-        self, auth_client, seed_user, phone, holiday_fund,
+        self, auth_client, seed_user, phone, holiday_fund, reserve,
     ):
         """From Holiday Fund since Mar 1, then sent to Reserve with no day typed."""
         checking = seed_user["account"].id
-        reserve = create_account_of_type(
-            seed_user, db.session, "Savings", "Reserve",
-            anchor_balance=Decimal("0.00"), observed_on=_NOV_28,
-        ).id
-        db.session.commit()
         with _later(auth_client, _DEC_10):
             _saved(auth_client, phone, from_account_id=str(holiday_fund.id), **_FROM_MAR_1)
 
             _saved(auth_client, phone, to_account_id=str(reserve))
 
-        assert self._pairs(phone, _JAN_8, date(2026, 3, 8)) == [
+        assert self._pairs(phone, _JAN_8, _MAR_8) == [
+            (checking, reserve), (holiday_fund.id, reserve),
+        ]
+
+    def test_the_question_names_the_two_of_its_own_day(
+        self, auth_client, seed_user, phone, holiday_fund, reserve,
+    ):
+        """Jan 8's was typed to $95.00: it would go Checking to Reserve, and March's is not it.
+
+        From Holiday Fund since Mar 1, then sent to Reserve with no day typed.
+        """
+        checking = seed_user["account"].id
+        row = _row_of(phone, _JAN_8)
+        with _later(auth_client, _DEC_10):
+            _saved(auth_client, phone, from_account_id=str(holiday_fund.id), **_FROM_MAR_1)
+            _type_over(auth_client, row, "95.00")
+
+            page = _said(_edit(auth_client, phone, to_account_id=str(reserve)))
+            _answered(auth_client, phone, _where(row, "use"), to_account_id=str(reserve))
+
+        assert "Move to Checking → Reserve" in page
+        assert "Move to Holiday Fund → Reserve" not in page
+        assert self._pairs(phone, _JAN_8, _MAR_8) == [
             (checking, reserve), (holiday_fund.id, reserve),
         ]
 
@@ -485,7 +566,7 @@ class TestTheTwoSidesOfATransfer:
 
             _saved(auth_client, phone, to_account_id=str(checking), **_FROM_MAR_1)
 
-        assert self._pairs(phone, _JAN_8, date(2026, 3, 8)) == [
+        assert self._pairs(phone, _JAN_8, _MAR_8) == [
             (checking, savings), (holiday_fund.id, checking),
         ]
 
@@ -505,3 +586,31 @@ class TestTheTwoSidesOfATransfer:
             "This would make them both Holiday Fund for the transfers due from "
             "Feb 1, 2026 until Feb 28, 2026."
         ) in page
+
+
+def test_an_overdue_one_a_card_dates_by_the_day_it_came_on_stays(auth_client, seed_user):
+    """Dec 13's bill came onto the Visa on Dec 17, and goes to the Amex from Mar 1.
+
+    The Visa opened Dec 15, so a charge of Dec 13 would be in its opening; this one is a charge
+    of Dec 17, the day it came on.  The Amex opened Dec 2 and holds no row of December's, so
+    asked for that day it would answer Dec 13, and the next save would drop the bill.
+    """
+    bill_day, opened, came_on = date(2025, 12, 13), date(2025, 12, 15), date(2025, 12, 17)
+    phone = _made(seed_user, "bill", MONTHLY, bill_day, "80.00")
+    cards = {}
+    for name, opened_on in (("Amex", date(2025, 12, 2)), ("Visa", opened)):
+        with _later(auth_client, opened_on):
+            card = _card(seed_user, name)
+            # The helper opens every account's books before the calendar.
+            restate_account_opening(db.session, card, opened_on)
+            db.session.commit()
+            cards[name] = card.id
+    with _later(auth_client, came_on):
+        _saved(auth_client, phone, account_id=str(cards["Visa"]))
+        _saved(auth_client, phone, account_id=str(cards["Amex"]), **_FROM_MAR_1)
+        _saved(auth_client, phone, name="Mobile")
+
+        assert _on(phone, bill_day, date(2026, 2, 13), date(2026, 3, 13)) == [
+            cards["Visa"], cards["Visa"], cards["Amex"],
+        ]
+        assert _row_of(phone, bill_day).due_date == came_on

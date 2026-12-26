@@ -27,7 +27,7 @@ from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.account_validation import DUE_DATE_PAYMENTS_KEEP_THEIR_CARD
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
@@ -215,6 +215,42 @@ class TestWithNoDateTyped:
                 (_JAN_27, "Visa"), (_FEB_27, "Visa"),
                 (_MAR_10, "Amex"), (_APR_10, "Amex"), (_MAY_10, "Amex"),
             ]
+
+    def test_one_paid_ahead_is_not_the_new_cards_next(
+        self, auth_client, seed_user, payment,
+    ):
+        """Feb 27's paid to the Visa on Feb 1, and an Amex is due on the 28th: it is owed Feb 28.
+
+        The new card's dates begin at the first payment not yet paid, the day after the one
+        before it.  Begun at the one paid, Feb 28 would be that one's and planned nowhere.
+        """
+        amex = _another(auth_client, seed_user, "Amex", 28)
+        with _later(auth_client, _FEB_1):
+            _pay(auth_client, _row_of(payment, _FEB_27))
+
+            assert _moved(auth_client, payment, amex) == [
+                (_JAN_27, "Visa"), (_FEB_27, "Visa"), (date(2026, 2, 28), "Amex"),
+                (date(2026, 3, 28), "Amex"), (date(2026, 4, 28), "Amex"),
+            ]
+
+    def test_one_the_new_cards_opening_counts_is_not_its_first(
+        self, auth_client, seed_user, payment,
+    ):
+        """Moved on Feb 10 to an Amex due that day and opened that day: the first is Mar 10.
+
+        Its opening is what it owed at the end of Feb 10.  Three payments in all: January's to
+        the Visa, then Mar 10 and Apr 10, since a date the opening holds takes no place.
+        """
+        with _later(auth_client, _FEB_10):
+            amex = _card(seed_user, "Amex", due_day=10)
+            # The helper opens every account's books before the calendar.
+            restate_account_opening(db.session, amex, _FEB_10)
+            db.session.commit()
+
+            assert _moved(
+                auth_client, payment, amex,
+                recurrence_end_mode="after_occurrences", max_occurrences="3",
+            ) == [(_JAN_27, "Visa"), (_MAR_10, "Amex"), (_APR_10, "Amex")]
 
     def test_a_deleted_one_stays_deleted(self, auth_client, payment, amex):
         """Feb 27's deleted on Feb 1: nothing is due until Mar 10."""

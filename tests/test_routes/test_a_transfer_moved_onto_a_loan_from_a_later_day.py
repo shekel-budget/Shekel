@@ -17,12 +17,18 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import RecurrenceUnitEnum
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
+from app.models.account import Account
 from app.services.balance_at import BalanceContext
 from app.services.obligations_aggregator import todays_price
-from tests._test_helpers import create_loan_account, rebuild_calendar
+from tests._test_helpers import (
+    create_account_of_type,
+    create_loan_account,
+    rebuild_calendar,
+)
 from tests.oracles.recurrence_baseline import MONTHLY
+from tests.oracles.recurrence_baseline._shape import ShapeCadence
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
 from tests.test_routes.test_a_line_re_dated import _rows
@@ -133,6 +139,27 @@ class TestItsDates:
             date(2026, 5, 1), date(2026, 5, 15), date(2026, 5, 29),
         )
 
+    def test_one_every_second_paycheck(self, auth_client, seed_user, loan):
+        """Feb 20's into Savings is due midway between Feb 6 and Mar 6, two dates of the loan's.
+
+        It pays neither, so it stays: the loan's first is Mar 6, on its every second payday
+        from Dec 12, the paycheck its first installment is in.
+        """
+        transfer = _made(
+            seed_user, "transfer",
+            ShapeCadence(2, RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE),
+            date(2025, 12, 26), "300.00",
+        )
+        with _later(auth_client, _DEC_10):
+            _saved(auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1)
+
+        assert _due(transfer) == [
+            (date(2025, 12, 26), "Savings"), (date(2026, 1, 23), "Savings"),
+            (date(2026, 2, 20), "Savings"),
+        ] + _into_the_loan(
+            date(2026, 3, 6), date(2026, 4, 3), date(2026, 5, 1), date(2026, 5, 29),
+        )
+
 
 class TestItsAmounts:
     """What the loan's page says of its payment is said of what goes into the loan alone."""
@@ -167,6 +194,42 @@ class TestItsAmounts:
 
         assert transfer.name in page
         assert "next payment, Mar 15" in page
+
+
+def test_one_that_leaves_a_loan_pays_it_no_longer_than_it_lasts(auth_client, seed_user):
+    """$100.00 more a month to a $900.00 loan is sent to Holiday Fund from May 1.
+
+    The loan is paid off Feb 15: $300.00 on Dec 15, Jan 15 and then what is left, with the
+    $100.00 of Jan 5 and Feb 5.  So nothing is planned on Mar 5 or Apr 5, though the transfer
+    still pays the loan until Apr 30.
+    """
+    rebuild_calendar(seed_user["user"].id, _NOV_28, 14, 14)
+    loan = create_loan_account(
+        seed_user, db.session, "Car loan", principal=Decimal("900.00"), term=60,
+        origination_date=_NOV_28, payment_day=15,
+    )
+    holiday_fund = create_account_of_type(
+        seed_user, db.session, "Savings", "Holiday Fund",
+        anchor_balance=Decimal("0.00"), observed_on=_NOV_28,
+    )
+    payment = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+    # The helper names every transfer and its savings account alike.
+    payment.name = "Car payment"
+    db.session.get(Account, payment.newest_to_account_id).name = "Emergency Fund"
+    db.session.commit()
+    extra = _made(seed_user, "transfer", MONTHLY, _JAN_5, "100.00")
+    with _later(auth_client, _DEC_10):
+        _saved(auth_client, payment, to_account_id=str(loan.id))
+        _saved(auth_client, extra, to_account_id=str(loan.id))
+
+        _saved(
+            auth_client, extra, to_account_id=str(holiday_fund.id),
+            effective_from="2026-05-01",
+        )
+
+    assert _due(extra) == _into_the_loan(_JAN_5, _FEB_5) + [
+        (date(2026, 5, 5), "Holiday Fund"), (date(2026, 6, 5), "Holiday Fund"),
+    ]
 
 
 def test_onto_a_loan_taken_out_after_an_unpaid_one(auth_client, seed_user):

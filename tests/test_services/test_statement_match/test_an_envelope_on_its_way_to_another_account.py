@@ -14,7 +14,7 @@ from app.services.definition_accounts import accounts_of, moved, write_accounts
 from app.services.statement_match import PurchaseCreation
 from app.services.statement_match._offerable import offerable_templates
 from app.utils.dates import display_today
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, restate_account_opening
 
 from ._builders import (
     a_bank_line,
@@ -74,6 +74,8 @@ def test_a_purchase_goes_in_the_account_of_its_own_paycheck(seed_user):
     placed = a_one_off_envelope(seed_user, name="Corner Market")
     paycheck = a_later_period(seed_user)
     joint = _another_account(seed_user, paycheck.start_date + _ONE_DAY)
+    # The helper opens every account's books before the calendar.
+    restate_account_opening(db.session, joint, paycheck.start_date + _ONE_DAY)
     _moves_to(placed.template, joint, display_today() + _ONE_DAY)
     line = a_bank_line(
         seed_user, an_import(seed_user), amount="-31.56", posted_on=paycheck.start_date,

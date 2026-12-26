@@ -607,7 +607,7 @@ def add_months(start: date, months: int) -> date:
 
     Args:
         start: The starting date.
-        months: Number of months to add (non-negative).
+        months: Number of months to add; negative to step back.
 
     Returns:
         A new :class:`datetime.date` ``months`` months after ``start``,

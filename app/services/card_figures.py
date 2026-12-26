@@ -42,6 +42,7 @@ from app.services.balance_at import (
     next_card_payment,
 )
 from app.services.card_statement import terms_in_effect
+from app.services.payoff_row import repeats_on_paydays
 from app.utils.money import percent_complete
 
 if TYPE_CHECKING:
@@ -144,7 +145,7 @@ class CardNextPayment:
             every reader of it reads.
         leaves: The name of the account the payment comes out of.
         on_paydays: Whether the payment is the card's payoff rows, each dated
-            a payday (:data:`app.services.card_payoff.PAYOFF_ROWS`), so the
+            a payday (:func:`app.services.payoff_row.repeats_on_paydays`), so the
             card's page names the day a payday; a payment the owner scheduled
             with the card company falls on each statement's due date instead.
     """
@@ -264,13 +265,9 @@ def _of_the_card(
     Returns:
         The :class:`CardNextPayment`.
     """
-    choice = card_payoff.current_choice(settings)
     return CardNextPayment(
         dated_on=payment.dated_on,
         amount=payment.amount,
         leaves=settings.template.newest_from_account.name,
-        on_paydays=(
-            choice is not None
-            and card_payoff.PAYMENT_CHOICES[choice] == card_payoff.PAYOFF_ROWS
-        ),
+        on_paydays=repeats_on_paydays(settings.template, None),
     )

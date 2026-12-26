@@ -148,7 +148,7 @@ class TestTheDay:
         line = a_line(seed_user, posted_on=day)
         restate_account_opening(db.session, seed_user["account"], day)
 
-        with pytest.raises(ValidationError, match="this account's books open"):
+        with pytest.raises(ValidationError, match="Checking's books open on"):
             make(seed_user, line, savings)
 
         assert nothing_written(seed_user)

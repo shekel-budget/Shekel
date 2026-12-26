@@ -18,24 +18,20 @@ import pytest
 
 from app import ref_cache
 from app.enums import (
-    CardPaymentModeEnum,
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
     StatusEnum,
 )
 from app.extensions import db
-from app.models.card_payment_settings import CardPaymentSettings
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import (
-    card_payoff,
     definition_edit,
     template_amount_service,
     transfer_service,
 )
-from app.services.balance_at import BalanceContext
-from tests._test_helpers import clear_the_schedule, transfer_amount
+from tests._test_helpers import transfer_amount
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _placement, _saved
 from tests.test_routes.test_card_repeating_row_moved import _reads
 from tests.test_routes.test_card_row_moved import _move, _save_row, _save_transfer
@@ -443,7 +439,7 @@ class TestARepeatRemoved:
         assert _reads(following, _FEB_14) == Decimal("50.00")
 
     @pytest.mark.usefixtures("on_feb_14")
-    def test_what_each_transfer_keeps(self, auth_client, seed_user, seed_periods):
+    def test_what_each_transfer_keeps(self, seed_user, seed_periods):
         """Only a payday the repeat gave goes, and only where the day shown is the same."""
         template = self._every_payday(seed_user)
         rows = db.session.query(Transfer).filter_by(
@@ -470,30 +466,3 @@ class TestARepeatRemoved:
         assert [period.start_date for period in seed_periods[:5]] == [
             row.payday for row in rows
         ]
-
-
-@pytest.mark.usefixtures("on_feb_14", "seed_periods")
-def test_a_cards_payment_given_a_repeat_dates_what_it_finds(seed_user):
-    """The card's page writes a repeat onto a payment that has none, the second such door."""
-    card = _card(seed_user)
-    template = _payoff(seed_user, card)
-    row = db.session.query(Transfer).filter_by(
-        transfer_template_id=template.id, occurs_on=_FEB_13,
-    ).one()
-    clear_the_schedule(template)
-    row.stated_due_date = row.occurs_on = None
-    db.session.commit()
-    settings = db.session.query(CardPaymentSettings).filter_by(
-        transfer_template_id=template.id,
-    ).one()
-
-    card_payoff.switch_payment(
-        settings,
-        card_payoff.PaymentShape(
-            CardPaymentModeEnum.CARD_BALANCE, RecurrenceUnitEnum.PERIOD,
-        ),
-        BalanceContext.build(seed_user["user"].id),
-    )
-    db.session.commit()
-
-    assert _held(row) == (_FEB_13, _FEB_13, _FEB_13)

@@ -2,12 +2,11 @@
 Shekel Budget App -- Retirement Dashboard Inputs and Resolvers
 
 The LOADER and the resolvers behind the retirement picture: what a render
-reads from the database once (:func:`load_gap_inputs`), and the single
+reads from the database once (:func:`load_retirement_rows`), and the single
 definitions of the questions that picture asks of the user's settings --
 which retirement date is planned and who owns it, what safe-withdrawal rate
 applies, what estimated retirement tax rate is stored, what the pension
-benefit sums to, what the owner's current paycheck is, and what the
-final-year take-home comes to.
+benefit sums to, and what the last working year's take-home comes to.
 
 **It stopped ORCHESTRATING at plan step C2-f2d-2.**  ``compute_gap_data``
 lived here and was one of the two implementations of "the retirement picture
@@ -20,6 +19,7 @@ All functions accept plain data (the render's read pass, loaded inputs) and
 return plain data.  No Flask imports.
 """
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -30,15 +30,12 @@ from app.models.pension_profile import PensionProfile
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.models.user import UserSettings
-from app.services import (
-    paycheck_calculator,
-    pension_calculator,
-)
-from app.services.pay_calendar import PayCadence, PayCalendar
+from app.services import pension_calculator
+from app.services.pay_calendar import PayCalendar
 from app.services.payroll_basis import PayrollBasis
 from app.services.salary_raises import RaiseTerms
-from app.utils.dates import add_months
-from app.utils.money import round_money
+from app.utils.dates import MONTHS_PER_YEAR, add_months
+from app.utils.money import ZERO, round_money
 
 
 # Default safe-withdrawal-rate percentage when the user has no
@@ -52,9 +49,7 @@ _DEFAULT_SWR_PCT = Decimal("4.00")
 
 # Percentage scaler.  ``safe_withdrawal_rate`` is stored as a fractional
 # decimal (4% as ``Decimal("0.0400")``) while the default above is stated in
-# percent, and the engine states a paycheck's take-home rate in percent
-# (``Earnings.take_home_rate_pct``) while the gap comparison scales by the
-# fraction.  Named so the conversion direction is explicit at both sites.
+# percent.  Named so the conversion direction is explicit.
 _PCT_SCALE = Decimal("100")
 
 
@@ -70,13 +65,7 @@ class PensionSummary:
     immutable result rather than parallel locals: the summed monthly
     pension income (the gap calculator's pension input) and the
     per-pension derivation entries (the P3c page's footer; the pre-P3b "last
-    benefit only" field this superseded is gone -- audit finding D6).  *It
-    carried the last qualifying pension's salary-by-year series too, for the
-    gap-comparison projection to reuse, until plan step salary:X-av-3a read
-    that projection's final-year pay off the pay list's walk directly: the
-    series was the LAST pension's profile's while the gap scaled the FIRST
-    active profile's take-home rate, two profiles on one figure whenever an
-    owner held more than one.*
+    benefit only" field this superseded is gone -- audit finding D6).
 
     Attributes:
         monthly_income: The summed monthly benefit across all qualifying
@@ -100,10 +89,16 @@ class RetirementRows:
     the active salary profiles.
 
     What the ``/retirement`` page's assumptions rail renders from and what
-    the gap analysis loads first (:class:`GapInputs` extends this with the pay
-    cadence).  ONE loader, :func:`load_retirement_rows`, so the rail a refusal
-    re-renders and the picture the page derives read the same three rows the
-    same way (plan step salary:S3-f-4).
+    the picture is derived from
+    (:attr:`~app.services.retirement_plan.RetirementInputs.gap`).  ONE loader,
+    :func:`load_retirement_rows`, so the rail a refusal re-renders and the
+    picture the page derives read the same three rows the same way (plan step
+    salary:S3-f-4), and the retire-later solver's binary-search probes read
+    one load of them, re-deriving only what depends on the date.
+
+    It holds rows alone.  A subclass carried the owner's pay cadence beside
+    them until step#1090, for a last-year figure converted at the latest
+    rhythm; each paycheck of that year carries its own.
 
     Attributes:
         settings: The user's :class:`UserSettings`, or ``None``.
@@ -116,97 +111,26 @@ class RetirementRows:
     salary_profiles: list[SalaryProfile]
 
 
-@dataclass(frozen=True)
-class GapInputs(RetirementRows):
-    """The once-per-request loaded inputs the gap analysis reads.
-
-    Returned by :func:`load_gap_inputs` and carried on
-    :class:`~app.services.retirement_plan.RetirementInputs`, so every producer
-    on the page shares one loader for the date-independent inputs -- the
-    retire-later solver's binary-search probes load these ONCE and re-derive
-    only the date-dependent parts (salary path, pension benefit, growth
-    horizon) per probe.
-
-    **It carried the owner's current paycheck until plan step salary:S3-f-2a,
-    and that field went for two reasons at once.**  It was priced at load by a
-    direct engine call that passed no calibration, so the verdict's income
-    target and the payroll feed beside it priced ONE payday two ways (ruling
-    **R-SAL21** as amended; the figures are at
-    :func:`compute_current_paycheck`).  And it was a snapshot where the value
-    is a function of the PLAN POINT: a what-if over a raise's end year (plan
-    step S3-f-2b) can move this year's paycheck, so the picture derives it per
-    point from the pass's pricer rather than reading one loaded here.  The
-    ``_CurrentPay`` record that held it -- a net figure beside the breakdown
-    that figure was copied from -- went with it; the engine's own
-    :class:`~app.services.paycheck_calculator.PaycheckBreakdown` is the value.
-
-    Attributes:
-        settings: The user's :class:`UserSettings`, or ``None``
-            (:class:`RetirementRows`).
-        pensions: The user's active :class:`PensionProfile` rows
-            (:class:`RetirementRows`).
-        salary_profiles: The user's active :class:`SalaryProfile` rows
-            (:class:`RetirementRows`).
-        pay_cadence: How often the owner is paid
-            (:class:`~app.services.pay_calendar.PayCadence`), loaded here at
-            plan step R7a-2a so the gap analysis and every lever probe measure
-            pre-retirement income against the same rhythm.  It is
-            date-independent like everything else on this bundle, which is why
-            a probe at month offset ``m`` never reloads it.
-    """
-
-    pay_cadence: PayCadence
-
-
 #: What a plan point believes a profile's raises to be: the profile's rows'
 #: terms with each recurring raise's end year read off the point.  The
 #: :class:`~app.services.retirement_plan.PlanPoint` is the one producer of it
 #: (its ``terms_for``); every salary-path reader below TAKES one rather than
 #: reading ``profile.raises``, so a probe over one raise's end year reaches the
-#: pension, the income target, the current paycheck and the payroll feeds
-#: through one input (plan step salary:S3-f-2b, rulings **R-SAL20**, **R-SAL21**).
+#: pension, the income target and the payroll feeds through one input (plan
+#: step salary:S3-f-2b, rulings **R-SAL20**, **R-SAL21**).
 TermsFor = Callable[[SalaryProfile], tuple[RaiseTerms, ...]]
-
-
-@dataclass(frozen=True)
-class BelievedPayroll:
-    """The owner's payroll as ONE plan point believes it.
-
-    The parameter object :func:`compute_gap_net_biweekly` takes for what the
-    point resolved (plan step salary:S3-f-2b): the raise set each profile is
-    believed under, and the current paycheck priced under that set.  It exists
-    because that producer was already at five arguments when the believed set
-    became its sixth input, and a sixth positional argument -- or a disable --
-    is not the remedy; the two travel together because they are one fact
-    stated twice over, the set and a paycheck priced from it, and a caller
-    holding one without the other could price the target's rate under one
-    belief and its salary path under another.
-
-    Built once per point by
-    :func:`~app.services.retirement_plan._derive_picture`.  The pension summary
-    takes :attr:`terms_for` alone, because that is all it reads.
-
-    Attributes:
-        terms_for: ``profile -> tuple[RaiseTerms, ...]``, the point's believed
-            set for any profile (see :data:`TermsFor`).
-        current_paycheck: The owner's current paycheck off the pass's pricer
-            under that set (:func:`compute_current_paycheck`), or ``None``
-            when they have no active profile or no current period.
-    """
-
-    terms_for: TermsFor
-    current_paycheck: paycheck_calculator.PaycheckBreakdown | None
 
 
 def load_retirement_rows(balance_ctx) -> RetirementRows:
     """Load the owner's retirement rows -- the settings, pensions and profiles.
 
-    The one spelling of the three queries.  :func:`load_gap_inputs` reads
-    them through here and adds the pay cadence; the ``/retirement`` routes
-    read them through here for the assumptions rail's own renders -- a Save's
-    answer and the readiness what-if's refusal -- which derive no picture and
-    so need no bundle (plan step salary:S3-f-4).  The owner comes off the READ
-    PASS the route built, as for every producer below a route.
+    The one spelling of the three queries, and it runs once per picture
+    render: :func:`app.services.retirement_plan.load_retirement_inputs` reads
+    them through here for the picture.  The ``/retirement`` routes read them
+    through here for the assumptions rail's own renders -- a Save's answer and
+    the readiness what-if's refusal -- which derive no picture (plan step
+    salary:S3-f-4).  The owner comes off the READ PASS the route built, as for
+    every producer below a route.
 
     Args:
         balance_ctx: The request's
@@ -231,63 +155,6 @@ def load_retirement_rows(balance_ctx) -> RetirementRows:
     )
     return RetirementRows(
         settings=settings, pensions=pensions, salary_profiles=salary_profiles,
-    )
-
-
-def load_gap_inputs(balance_ctx):
-    """Load the gap analysis's per-request inputs in one place.
-
-    **The owner comes off the READ PASS** (plan step C2-f2d-1): the caller
-    holds one for the whole render, and taking a bare ``user_id`` beside it is
-    what let this producer and the lever solver each open a pass of their own.
-
-    **It runs ONCE per render, since plan step C2-f2d-2**, because its one
-    caller is :func:`app.services.retirement_plan.load_retirement_inputs` and a
-    route calls that.  It ran twice until then -- the gap producer's copy and
-    the lever solver's -- which is 46 of the 179 queries a ``/retirement``
-    render issued on a production clone, including a whole paycheck-engine run
-    (ledger row **P57**).
-
-    Args:
-        balance_ctx: The render's
-            :class:`~app.services.balance_at.BalanceContext` -- the owner, the
-            baseline scenario and the day, pinned once by the route.
-
-    Returns:
-        A :class:`GapInputs` bundle (settings, active pensions, active
-        salary profiles, and the owner's pay cadence).
-
-    Raises:
-        PayCalendarError: The owner has no resolvable pay cadence -- no
-            ``budget.pay_schedule`` row, which since plan step C4-b-2 IMPLIES no
-            pay periods (``fk_pay_periods_schedule``).
-            The gap's pre-retirement income is their paycheck converted to a
-            month, so there is no honest figure without it.  **Raised where the
-            calendar is BUILT since plan step pay_calendar:C4-d** (ruling
-            R-PC45) -- ``balance_ctx.calendar()`` reaches
-            :func:`app.services.pay_calendar.calendar_for`, which refuses that
-            owner -- rather than where the cadence is read;
-            :attr:`app.services.pay_calendar.PayCalendar.cadence` is total now.
-    """
-    rows = load_retirement_rows(balance_ctx)
-    return GapInputs(
-        settings=rows.settings,
-        pensions=rows.pensions,
-        salary_profiles=rows.salary_profiles,
-        # Resolved once here (plan step R7a-2a): the retire-later solver
-        # probes this bundle dozens of times per request and the cadence does
-        # not move with a candidate retirement date.
-        #
-        # **Off the pass's own calendar rather than through ``cadence_for``**
-        # (plan step R-F16).  The pass memoizes ONE calendar for the whole
-        # render and every producer on this page reads it, so a second door
-        # here was one extra ``budget.pay_schedule`` query for a value the
-        # pass derives once whoever asks first -- which is the rule
-        # :attr:`app.services.pay_calendar.PayCalendar.cadence` states in as
-        # many words ("a caller that ALREADY holds a calendar must use this").
-        # Both doors refuse the same owner, so the ``Raises`` above is
-        # unchanged.
-        pay_cadence=balance_ctx.calendar().cadence,
     )
 
 
@@ -414,81 +281,6 @@ def compute_pension_summary(
                 "benefit": benefit,
             })
     return PensionSummary(monthly_income, per_pension)
-
-
-def compute_current_paycheck(
-    balance_ctx, salary_profiles: list[SalaryProfile], terms_for: TermsFor,
-) -> paycheck_calculator.PaycheckBreakdown | None:
-    """The owner's current paycheck, priced by the PASS's pricer.
-
-    **ONE producer of a paycheck on ``/retirement``, since plan step
-    salary:S3-f-2a** (ruling **R-SAL21** as amended 2026-09-12).  This was
-    ``_compute_current_pay``: a direct
-    :func:`~app.services.paycheck_calculator.calculate_paycheck` call that
-    loaded the tax configs itself and passed NO ``calibration=``, while the
-    payroll feed beside it priced the same payday through
-    :meth:`~app.services.balance_at.BalanceContext.paychecks` WITH the
-    profile's calibration -- the pricer the payroll feeds, the grid's salary
-    rows and the salary pages' projections read.  (``/savings``' own
-    current-paycheck door priced the way this one did until plan step
-    salary:C12-b took it, ledger row **P62**'s last site.)  Measured on the developer's data
-    on 2026-09-12: one 2026-09-10 paycheck at net ``$2,541.49`` by this door
-    and ``$2,572.78`` by the pricer (taxes ``$355.14`` against ``$323.85``,
-    the gross ``$3,631.74`` identical), and through the income target that is
-    required savings ``$1,120,707.00 -> $1,162,269.00``.  Ledger row **P62**
-    had recorded the two as agreeing; that was never measured across the
-    calibration.  Reading the pass's pricer here is also what prices the
-    current payday ONCE per render where it was priced twice, and for an owner
-    whose profile funds an account it builds no second
-    :class:`~app.services.income_service.ProfilePaychecks` at all -- the
-    feed loader already built that profile's, and the pricer's memo answers.
-
-    **Derived per PLAN POINT rather than loaded once**, which is the other
-    half of that ruling and why this is a resolver
-    :func:`~app.services.retirement_plan._derive_picture` calls rather than a
-    field of :class:`GapInputs`.  A what-if over a raise's end year (plan step
-    S3-f-2b, which is where *terms_for* arrived) can move THIS YEAR's paycheck
-    when the probed year precedes it, so the picture at a point prices the
-    current paycheck under that point's raise set or the income target and the
-    salary path it scales would disagree.  At the stored set every point
-    derives the same paycheck, the pricer is the one the feed loader built,
-    and its per-payday memo makes the repeats free; a probed set is a pricer
-    of its own, memoized under the set, so ten probes at one belief share one.
-
-    **WHICH period is current comes off the read pass** (plan step C2-f2d-1,
-    corrected by its adversarial code review): the pass's ONE memoized
-    calendar and its pinned ``as_of``, so the verdict, the levers and every
-    probe resolve it from one clock rather than each reading
-    ``date.today()``.  A period is not cosmetic -- it selects the displayed
-    balance and the contribution basis.
-
-    Args:
-        balance_ctx: The render's read pass.  Its calendar decides which
-            period is current, its ``as_of`` is the day it is decided for,
-            and its pricer prices it.
-        salary_profiles: The owner's active salary profiles; the FIRST is the
-            page's current profile, the same rule
-            :func:`compute_gap_net_biweekly` projects the salary path from.
-        terms_for: The raise set that profile is believed under at this plan
-            point (see :data:`TermsFor`).
-
-    Returns:
-        The current period's
-        :class:`~app.services.paycheck_calculator.PaycheckBreakdown`, or
-        ``None`` when the owner has no active salary profile or no saved
-        period covers the pass's day.
-    """
-    if not salary_profiles:
-        return None
-    current_period = balance_ctx.calendar().period_containing(
-        balance_ctx.as_of,
-    )
-    if current_period is None:
-        return None
-    profile = salary_profiles[0]
-    return balance_ctx.paychecks().for_profile(
-        profile, terms_for(profile),
-    ).at(current_period)
 
 
 def recurring_raises(salary_profiles: list[SalaryProfile]) -> list[SalaryRaise]:
@@ -655,136 +447,89 @@ def resolve_planned_retirement_date(
     return resolve_retirement_date_provenance(pensions, settings)["date"]
 
 
-@dataclass(frozen=True)
-class GapPaycheck:
-    """The net paycheck the retirement gap compares against, and the rhythm it is paid at.
-
-    Plan step **salary:X-av-2** (ruling **R-SAL70**): the gap calculator turns
-    this paycheck into a month, and the count it converts with must be the
-    one the paycheck is paid at.  :func:`compute_gap_net_biweekly` answers
-    two different paychecks -- the projected final-year one, divided by the
-    gap inputs' cadence (the LATEST era's, which governs the years ahead),
-    or the CURRENT one standing in when that projection cannot be made,
-    which the engine priced at the era in force on today's payday.  It
-    returned the net alone, and the caller converted both at the latest
-    era's count: right for the first, and wrong for the second whenever a
-    later rhythm is on record -- a monthly ``$4,017.50`` net read as
-    ``$8,704.58`` a month under a later biweekly era (made-up figures).
-
-    Attributes:
-        net: The net pay for one paycheck.
-        cadence: The rhythm that paycheck is paid at.
-    """
-
-    net: Decimal
-    cadence: PayCadence
-
-
-def compute_gap_net_biweekly(
-    gap: GapInputs,
-    payroll: BelievedPayroll,
+def compute_final_year_net_monthly(
+    balance_ctx,
+    salary_profiles: list[SalaryProfile],
+    terms_for: TermsFor,
     planned_retirement_date: date | None,
-    as_of: date,
-    calendar: PayCalendar,
-) -> GapPaycheck:
-    """Project the final-year net biweekly pay for the gap comparison.
+) -> Decimal:
+    """The owner's take-home a month in the last year before they retire.
 
-    Scales the projected final-year gross biweekly (from the raise-aware
-    salary projection) by the current effective take-home rate
-    (net / gross), so the gap calculator compares retirement income
-    against a raise-adjusted pre-retirement take-home figure rather than
-    today's pay.  Returns the current net biweekly unchanged when there
-    is no salary profile, no horizon, no positive current pay, or no
-    projectable salary series -- and ``Decimal("0")`` when there is no
-    current paycheck at all.
+    The income the retirement gap measures savings and pension against, and
+    the page's "Income to replace": the net of every paycheck of the twelve
+    months ending on the retirement date, each priced by the read pass's one
+    pricer, over the months those paychecks stand for::
 
-    **The take-home rate is the ENGINE's own** (plan step salary:S3-f-2a):
-    :attr:`~app.services.paycheck_calculator.Earnings.take_home_rate_pct`,
-    scaled from the percent the salary breakdown page states to the fraction
-    this scales by.  This function divided net by gross itself until then --
-    a second spelling of one ratio, whose zero-gross guard was a second copy
-    of the one that property already carries as its ``None``.  Scaling a
-    ``Decimal`` by 100 and back is exact, so the figure is unchanged.
+        sum(net pay) / sum(12 / the paycheck's own paychecks a year)
+
+    **Priced from that year's own paychecks since step#1090.**  It was the pay
+    rate of December 1 of the retirement year times TODAY's paycheck's net
+    over gross until then: a second formula for net pay beside the engine,
+    reading one paycheck of the wrong year.  A paycheck's ratio is its own --
+    a third paycheck of a month skips the lines taken twice a month -- so the
+    figure moved with the day the page was opened (finding#1483).  No day the
+    page is opened reaches this function.
+
+    **A year of them, because no one paycheck is a year's take-home.**  Over
+    twelve months a line taken twice a month, a raise that lands inside the
+    year and a yearly limit each count for what they come to.  A payday ON the
+    retirement date is in, as it is in the page's own projection
+    (:func:`~app.services.retirement_projection.resolve_projection_axis`), and
+    the one a year before it is out.
+
+    **Each paycheck counts for its own share of a year** (ruling#622:
+    a priced paycheck is converted at the rhythm it was priced at), so a
+    27-payday year is no richer a month than a 26-payday one, and a change of
+    rhythm inside the year weighs each side by the months it paid.  Made-up:
+    six monthly paychecks of $6,000.00 and then 13 every two weeks of
+    $3,000.00 are $75,000.00 over 6 + 6 months, $6,250.00 a month.
 
     Args:
-        gap: The render's :class:`GapInputs`, read for the owner's active
-            salary profiles (the first is the profile whose final-year pay is
-            projected) and the pay cadence of the zero-paycheck answer.
-        payroll: What the plan point believes (:class:`BelievedPayroll`):
-            the owner's current paycheck off the pass's pricer
-            (:func:`compute_current_paycheck`; ``None`` when they have no
-            active profile or no current period), and the raise set the
-            salary path is projected under when this has to open one.  **A
-            per-point ARGUMENT rather than a field of *gap* since plan step
-            salary:S3-f-2a**, because it is derived per plan point where the
-            bundle is loaded once per render (see :class:`GapInputs`); the
-            believed set joined it at S3-f-2b.
-        planned_retirement_date: The projection horizon, or ``None``.
-        as_of: The read pass's pinned day, whose YEAR opens the salary path.
-            It was ``date.today()`` here until pay-calendar plan step C2-f2e
-            (ledger row **P55**): one of the last three producers on
-            ``/retirement`` to resolve the clock for itself, on a render that
-            already held a pass with a pinned day.  The three are asked once
-            per plan point and the retire-later lever probes about ten, so one
-            render read the clock about thirteen times -- and the reads are
-            ``.year``, so they diverge across a NEW YEAR: the verdict card
-            projecting its salary path from year N while the lever card beside
-            it projects from N+1, which is the two-cards-two-clocks shape plan
-            step C2-f2d-1 measured at ``$4.18`` for the read pass itself.
-        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`
-            (the read pass's), whose rhythms the final year's pay is walked
-            at (plan step salary:X-av-3a).
+        balance_ctx: The render's read pass
+            (:class:`~app.services.balance_at.BalanceContext`): its calendar
+            answers which paydays the year holds, projected past the saved
+            schedule, and its pricer prices them -- the paychecks the payroll
+            feeds of the same picture read, so the two cannot price one payday
+            two ways.
+        salary_profiles: The owner's active salary profiles; the FIRST is the
+            job whose pay is the target.
+        terms_for: The raise set that profile is believed under at this plan
+            point (see :data:`TermsFor`).
+        planned_retirement_date: The day the year ends on, at this plan point,
+            or ``None`` when the owner has set none.  One already past is
+            answered the same way, from the year before it.
 
     Returns:
-        The :class:`GapPaycheck`: the projected final-year net at the rhythm
-        its pay is walked at; the current net at the rhythm it was priced at
-        (:attr:`~app.services.paycheck_calculator.PeriodInfo.cadence`) when the
-        projection cannot be performed; ``Decimal("0")`` at the gap inputs'
-        cadence when there is no current paycheck, which is ``$0.00`` a month
-        at any count.
+        The monthly figure, rounded once to the cent.  ``Decimal("0")`` with
+        no retirement date or no active profile, where the page says what is
+        missing and shows no target, and with no payday in that year (a date
+        before the owner's first, or past the last day the calendar reaches).
     """
-    if payroll.current_paycheck is None:
-        return GapPaycheck(net=Decimal("0"), cadence=gap.pay_cadence)
-    earnings = payroll.current_paycheck.earnings
-    net_biweekly = earnings.net_pay
-    # The current paycheck, when it has to stand in for the final year's, is
-    # converted at the rhythm the engine PRICED it at (ruling R-SAL70).
-    current = GapPaycheck(
-        net=net_biweekly, cadence=payroll.current_paycheck.period.cadence,
+    if planned_retirement_date is None or not salary_profiles:
+        return ZERO
+    year_before = add_months(planned_retirement_date, -MONTHS_PER_YEAR)
+    profile = salary_profiles[0]
+    paychecks = balance_ctx.paychecks().for_profile(
+        profile, terms_for(profile),
+    ).over(
+        period
+        for period in balance_ctx.calendar().projection_axis(
+            year_before, planned_retirement_date,
+        )
+        if period.start_date > year_before
     )
-    # ``None`` when the engine's gross is not positive -- the one zero-gross
-    # guard, stated where the ratio is defined rather than repeated here.
-    take_home_rate_pct = earnings.take_home_rate_pct
-    if not (
-        gap.salary_profiles
-        and planned_retirement_date
-        and net_biweekly > 0
-        and take_home_rate_pct is not None
-    ):
-        return current
-
-    if planned_retirement_date.year < as_of.year:
-        return current
-
-    profile = gap.salary_profiles[0]
-    # F-20 / MED-06 / F-032: the rate's denominator is the same per-period
-    # gross the engine reports (the pre-Commit-17 ``annual_salary /
-    # pay_periods`` recompute silently dropped any applicable SalaryRaise).
-    effective_take_home_rate = take_home_rate_pct / _PCT_SCALE
-    # The final year's pay RATE off the ONE walk the paychecks and the
-    # pension's salary path read (plan step salary:X-av-3a; a rate rather
-    # than a paycheck's base since task#3100, ruling#3089), on the
-    # December 1 the pension evaluates each year at.  It was the pension
-    # path's final yearly salary divided back into a paycheck (plan step
-    # balance:X-aw's ``gross_per_paycheck``): a division of a product the
-    # walk had already made, now read at the rate itself.
-    final = PayrollBasis(
-        profile, calendar, payroll.terms_for(profile),
-    ).pay_rate_on(date(planned_retirement_date.year, 12, 1))
-    return GapPaycheck(
-        net=round_money(final.per_paycheck * effective_take_home_rate),
-        cadence=final.cadence,
+    if not paychecks:
+        return ZERO
+    # Counted by rhythm and converted once each, never a paycheck's share
+    # added up (``PayCadence.paychecks_to_months`` says what that misses).
+    counts = Counter(paycheck.period.cadence for paycheck in paychecks)
+    months = sum(
+        (cadence.paychecks_to_months(Decimal(count))
+         for cadence, count in counts.items()),
+        ZERO,
     )
+    total = sum((paycheck.earnings.net_pay for paycheck in paychecks), ZERO)
+    return round_money(total / months)
 
 
 def resolve_estimated_tax_rate(

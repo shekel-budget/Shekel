@@ -16,7 +16,7 @@ from ._helpers import _seed_projecting_account
 #: The three LOADS ran twice per page render and three times per fragment; the
 #: WALK ran once more than the render had distinct plans to ask about.
 _ONCE_PER_RENDER = (
-    ("app.services.retirement_dashboard_service", "load_gap_inputs"),
+    ("app.services.retirement_dashboard_service", "load_retirement_rows"),
     ("app.services.retirement_projection", "build_projection_context"),
     ("app.services.retirement_projection", "load_projection_batch"),
 )
@@ -37,8 +37,8 @@ class TestOneLoadPerRender:
         """GET /retirement runs each loader exactly once.
 
         Two producers, one load.  Before this step the verdict producer and the
-        lever solver each ran the whole set: the gap inputs (a settings, a
-        pension and a salary query plus a full paycheck-engine run), the account
+        lever solver each ran the whole set: the retirement rows (a settings, a
+        pension and a salary query, plus a full paycheck-engine run then), the account
         query behind the projection context, and the batch (deductions,
         contributions, params, and a balance fold per account).
         """
@@ -112,16 +112,16 @@ class TestOneLoadPerRender:
 
         with counting_calls(*_ONCE_PER_RENDER) as render_only:
             assert auth_client.get("/retirement").status_code == 200
-        baseline = render_only["load_gap_inputs"]
+        baseline = render_only["load_retirement_rows"]
 
         with counting_calls(*_ONCE_PER_RENDER) as render_plus_one:
             assert auth_client.get("/retirement").status_code == 200
             with app.app_context():
-                retirement_dashboard_service.load_gap_inputs(
+                retirement_dashboard_service.load_retirement_rows(
                     BalanceContext.build(seed_user["user"].id),
                 )
 
-        assert render_plus_one["load_gap_inputs"] == baseline + 1, (
+        assert render_plus_one["load_retirement_rows"] == baseline + 1, (
             "the call counter did not see a deliberately repeated load, so "
             "the assertions beside it grade nothing"
         )

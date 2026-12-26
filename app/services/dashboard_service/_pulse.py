@@ -13,9 +13,11 @@ Pure aggregation -- no Flask imports, no database writes.
 
 from __future__ import annotations
 
-from datetime import date
+from collections import defaultdict
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import groupby
+from operator import itemgetter
 from typing import TYPE_CHECKING
 
 from app.models.user import UserSettings
@@ -63,14 +65,6 @@ _ZERO = Decimal("0")
 # could not honestly close while it stood.
 _CHART_HORIZON_MONTHS = SIX_MONTHS
 
-# Most rows a single street station shows before collapsing the remainder
-# into a "+N more" line.  Several bills regularly share one due date
-# (groceries, gas, spending money budgeted every paycheck), so a day is a
-# station -- one dot whose label stacks that day's bills.  This caps the
-# stack height so a busy day cannot overflow the fixed-height band; the
-# rest of the day's detail lives on the grid (the "Open in grid" link).
-_STREET_STATION_MAX_VISIBLE = 3
-
 
 # ── Pulse producer (canvas + street + due-soon) ────────────────────
 
@@ -100,14 +94,11 @@ def compute_pulse_section(
         case as ``trough``): the highest projected end balance ahead, the
         exact mirror of ``trough`` over the same full forward horizon.
       * ``still_due`` -- see :func:`_still_due`.
-      * ``street`` -- see :func:`_street` (the current period's
-        day-span and today's offset within it).
+      * ``street`` -- see :func:`_street` (the current period's days,
+        each with the bills drawn in its box).
       * ``due_soon`` -- see :func:`_due_soon` (the flat bill list;
         the template's "anytime this period" shelf reads its undated
         rows).
-      * ``due_soon_stations`` -- see :func:`_due_soon_stations` (the
-        dated rows grouped per day for the street axis, so bills sharing a
-        due date render as one station instead of overlapping).
 
     Args:
         section: The render's :class:`~._section.DashboardSection`, or ``None``
@@ -301,9 +292,8 @@ def compute_pulse_section(
             [item for item in unpaid if section.cash_flow.is_on_balance_account(item)],
             contributions, budgets, current_period, next_period,
         ),
-        "street": _street(current_period, balance_ctx.as_of),
+        "street": _street(current_period, due_soon, balance_ctx.as_of),
         "due_soon": due_soon,
-        "due_soon_stations": _due_soon_stations(due_soon),
     }
 
 
@@ -803,43 +793,55 @@ def _row_still_due(
     return contribution
 
 
-def _street(current_period: "DerivedPeriod", as_of: date) -> dict:
-    """Build the street band's day-span and today's offset within it.
+def _street(
+    current_period: "DerivedPeriod", due_soon: list[dict], as_of: date,
+) -> list[dict]:
+    """Return the current period's days in order, each with the bills in its box.
 
-    The street band lays the current period out day by day, and the
-    due-soon rows already position each dated event at
-    ``(due_date - current_period.start_date).days`` (see
-    :func:`_due_soon`).  These two numbers SHARE that same basis so
-    the band's percentage math lines up: the period start is day 0, the
-    period end is ``days_total``, and an event due on the start sits at 0
-    while one due on the end sits at ``days_total``.
+    The street draws the period one box to a day (ruling#7060).  It drew a line with
+    each day's bills on a point of it until then, a fixed distance apart whatever the
+    width of what they said, so labels printed over one another (finding#5447); in a box
+    the layout keeps them apart and nothing measures them.
 
-      * ``days_total`` -- ``(end_date - start_date).days``: the day span
-        of the current period.  The period-end station on the street sits
-        at this offset (the far right of the band).
-      * ``today_offset`` -- ``(as_of - start_date).days``: where the
-        "Today" marker falls on the band.  It CANNOT fall outside ``[0,
-        days_total]`` since pay-calendar plan step C2-f2e: the period is the
-        one the pass's own day falls in and *as_of* is that same day, so
-        ``start_date <= as_of <= end_date`` holds by construction.  It could
-        before -- the period came from the STORED span and this offset from a
-        second ``date.today()``, so a render crossing midnight placed the
-        marker one day past a period the other clock had already left.  The JS
-        still clamps defensively.
+    **A bill is in the box of the day it is budgeted to**
+    (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`): its due date, or
+    the period's first or last day when that date is outside the period, as a late bill
+    carried into it is.  (The calendar draws a card's bill dated outside its period on
+    its due date itself, a day the street has no box for.)  Bills in one box can then
+    have different due dates, so they are grouped by theirs: "overdue" is said once for
+    each, and the page says a date that is not the box's own.
+
+    An item with no due date is in no box: only an ad-hoc transfer's leg has none
+    (:attr:`~app.models._due_date.DueDatedMixin.due_date`), and the page lists it on the
+    "anytime this period" shelf.
 
     Args:
         current_period: The period containing the pass's day.
-        as_of: The read pass's pinned day -- the render's ONE clock, shared
-            with the due-soon list's days-until-due and the hero's staleness
-            count.
+        due_soon: The bills, :func:`_due_soon`'s list, in due-date order.
+        as_of: The read pass's pinned day: the render's ONE clock, shared with the
+            bills' ``days_until_due`` and the hero's staleness count.
 
     Returns:
-        A dict with integer keys ``days_total`` and ``today_offset``.
+        One dict a day, first to last, with keys ``day`` (the date), ``is_today``, and
+        ``due``: the bills in the box, one list for each due date among them, earliest
+        first; empty for a day with none.
     """
-    return {
-        "days_total": (current_period.end_date - current_period.start_date).days,
-        "today_offset": (as_of - current_period.start_date).days,
-    }
+    boxes: dict[date, list[dict]] = defaultdict(list)
+    for bill in due_soon:
+        if bill["due_date"] is not None:
+            boxes[current_period.attribution_day(bill["due_date"])].append(bill)
+    length = (current_period.end_date - current_period.start_date).days + 1
+    days = [current_period.start_date + timedelta(days=n) for n in range(length)]
+    return [
+        {
+            "day": day,
+            "is_today": day == as_of,
+            "due": [
+                list(bills) for _, bills in groupby(boxes[day], key=itemgetter("due_date"))
+            ],
+        }
+        for day in days
+    ]
 
 
 def _due_soon(
@@ -849,20 +851,10 @@ def _due_soon(
     current_period: "DerivedPeriod",
     as_of: date,
 ) -> list[dict]:
-    """Build the current period's due-soon rows (the street / mobile list).
+    """Build the current period's due-soon rows (what the street draws).
 
     Reuses the shared row query and the shared :func:`txn_to_bill_dict`
-    bill builder (the same dicts the live bills card renders), then adds
-    two fields each row needs for the street band and its mobile
-    fallback:
-
-      * ``day_offset`` -- ``(due_date - current_period.start_date).days``
-        for a dated row, so the row sits at the right day on the
-        full-width street axis spanning the current period; ``None`` for
-        an undated one.
-      * ``undated`` -- ``True`` when the item has no ``due_date``, which only
-        an ad-hoc transfer's leg can lack (it lands on the "anytime this
-        period" shelf, not a day position).
+    bill builder.
 
     A bill ON another member of the cash-flow set is listed but not in the
     still-due totals (ruling#3524,
@@ -903,8 +895,7 @@ def _due_soon(
             tomorrow.
 
     Returns:
-        A list of bill dicts (see :func:`txn_to_bill_dict`) each carrying
-        the extra ``day_offset`` and ``undated`` keys.
+        A list of bill dicts (see :func:`txn_to_bill_dict`).
     """
     due_soon: list[dict] = []
     for txn in rows:
@@ -913,72 +904,16 @@ def _due_soon(
         key = cell_key(txn)
         if has_nothing_to_pay(txn, contributions[key]):
             continue
-        bill = txn_to_bill_dict(
+        due_soon.append(txn_to_bill_dict(
             txn, as_of, contributions[key], budgets[key],
-        )
-        if txn.due_date is not None:
-            bill["day_offset"] = (txn.due_date - current_period.start_date).days
-            bill["undated"] = False
-        else:
-            bill["day_offset"] = None
-            bill["undated"] = True
-        due_soon.append(bill)
+        ))
 
     # Dated rows first, sorted by due_date; undated rows last, by name.
     due_soon.sort(
         key=lambda b: (
-            b["undated"],
+            b["due_date"] is None,
             b["due_date"] if b["due_date"] is not None else current_period.start_date,
             b["name"],
         )
     )
     return due_soon
-
-
-def _due_soon_stations(due_soon: list[dict]) -> list[dict]:
-    """Group the dated due-soon rows into per-day street stations.
-
-    The street band positions each dated row at ``(day_offset / days) *
-    100%``; rows sharing a ``due_date`` share a ``day_offset`` and so land
-    on the same point.  Rendering one label per row there stacks them on a
-    single pixel (the original overlap bug).  Instead a *day* is one
-    station: a single dot whose label lists that day's bills.
-
-    The input is the :func:`_due_soon` output, already sorted
-    ``(undated, due_date, name)``.  Dated rows therefore lead the list in
-    chronological order and ``day_offset`` is monotonic across them, so
-    consecutive grouping by ``day_offset`` yields one entry per calendar
-    day in axis order.  Undated rows (``day_offset`` ``None``) are dropped
-    here -- they belong on the "anytime this period" shelf, not the axis.
-
-    Every row in a station shares one ``due_date``, hence one
-    ``days_until_due`` (carried on the station for the dot's overdue /
-    soon / normal state) -- it is read from the first member.  The visible
-    rows are capped at :data:`_STREET_STATION_MAX_VISIBLE`; any remainder
-    is reported as ``extra_count`` for a "+N more" line.
-
-    Args:
-        due_soon: The sorted bill-dict list from :func:`_due_soon`.
-
-    Returns:
-        One station dict per dated day, in axis order, each with keys
-        ``day_offset`` (int), ``days_until_due`` (int | None), ``count``
-        (int -- total bills that day), ``visible_items`` (the capped
-        bill-dict list), and ``extra_count`` (int -- bills beyond the cap).
-    """
-    dated = [bill for bill in due_soon if not bill["undated"]]
-
-    stations: list[dict] = []
-    for day_offset, members in groupby(dated, key=lambda b: b["day_offset"]):
-        group = list(members)
-        count = len(group)
-        stations.append(
-            {
-                "day_offset": day_offset,
-                "days_until_due": group[0]["days_until_due"],
-                "count": count,
-                "visible_items": group[:_STREET_STATION_MAX_VISIBLE],
-                "extra_count": max(0, count - _STREET_STATION_MAX_VISIBLE),
-            }
-        )
-    return stations

@@ -441,7 +441,9 @@ class TestARowCreditPutOnTheCard:
     def test_a_press_the_opening_refuses_says_when_to_press(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Opened Jan 22, today, and the row dated Jan 18: refused, and told tomorrow.
+        """Opened Jan 22, today, and the row dated Jan 18: refused, and told Jan 23.
+
+        In Checking's grid, so it says whose books they are: the card's (finding#5448).
 
         The cell carries the refusal in its title, so the page is read with its tags.
         """
@@ -457,10 +459,12 @@ class TestARowCreditPutOnTheCard:
         refused = auth_client.post(f"/transactions/{row.id}/mark-credit")
 
         assert refused.status_code == 400
+        said = html_lib.unescape(refused.get_data(as_text=True))
+        assert "Visa's books open on 2026-01-22 with $250.00 owed" in said
         assert (
-            "If that balance left Pharmacy out, press Credit tomorrow with 2026-01-23 or "
-            'later under "Money moved on".'
-        ) in html_lib.unescape(refused.get_data(as_text=True))
+            "If that balance left this out, date it 2026-01-23 or later, once that day "
+            "has come."
+        ) in said
 
 
 class TestTheDayTheCardsBooksOpen:

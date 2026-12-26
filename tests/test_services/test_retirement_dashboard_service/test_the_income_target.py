@@ -1,5 +1,7 @@
-"""The paycheck the income target compares against: the final year's gross at today's take-home
-rate, the day the salary path opens on, and the pass's own pricer behind the current paycheck.
+"""The day the pension's salary path opens on, and the pass's own pricer behind the income target.
+
+Which paychecks the target reads and what a month of them is:
+``test_the_last_working_year.py``.
 """
 
 from datetime import date
@@ -22,164 +24,28 @@ from tests._test_helpers import (
 
 from ._helpers import (
     _picture,
-    _AS_OF,
     _pay_calendar,
     _paid,
-    _gap_inputs,
     _stored_terms,
-    _believed,
-    _current_paycheck,
 )
-
-
-class TestComputeGapNetBiweekly:
-    """Pin the gap-comparison net-biweekly scaling (quality-pass B7).
-
-    ``compute_gap_net_biweekly`` scales the projected final-year gross
-    biweekly by the current effective take-home rate (net / gross) so the
-    gap calculator compares retirement income against a raise-adjusted
-    pre-retirement take-home figure rather than today's pay.  The cleanup
-    (ce65229) reshaped the inputs into a ``_CurrentPay`` snapshot but
-    left the scaling arithmetic itself unpinned; these tests assert the
-    formula and its early-return guards on hand-computed values,
-    independent of the tax engine that produces the real net / gross.
-    *The snapshot went at plan step salary:S3-f-2a and the paycheck arrives
-    as the engine's own breakdown; the figures these cases pin did not move,
-    which is what the scaling's exactness claim rests on.*
-
-    *They supplied the salary series directly until plan step
-    salary:X-av-3a*, which deleted that argument: the producer walks the
-    profile's pay list to the retirement year's December 1 itself.  The
-    cases hand it a transient profile with ONE raise-free pay entry
-    (:func:`_paid`) and a derived calendar (:func:`_pay_calendar`), so the
-    final year's pay is the entry's and the case stays pure (no DB) -- the
-    asserted numbers still depend only on the scaling math under test.
-    """
-
-
-    def test_scales_final_gross_by_current_take_home_rate(self):
-        """Final-year gross is scaled by today's net/gross take-home rate.
-
-        Inputs chosen so every step is exact and hand-checkable:
-
-          effective take-home rate = 2000.00 / 2500.00 = 0.80
-          final-year gross biweekly = the pay entry, raise-free = 5038.46
-                                      ($131,000.00 / 26 = 5038.4615...,
-                                      the paycheck the migration records)
-          gap net biweekly = 5038.46 * 0.80
-                           = 4030.768  -> 4030.77 (quantize .01)
-
-        Exact equality catches a regression in either quantize step or in
-        the rate denominator -- the engine ``gross_biweekly`` is reused so
-        the rate stays raise-aware (the pre-Commit-17 ``annual / periods``
-        recompute silently dropped any applicable raise).
-        """
-        profile = _paid("5038.46")
-        pay = _current_paycheck(
-            Decimal("2000.00"), Decimal("2500.00"), Decimal("65000.00"),
-        )
-        result = retirement_dashboard_service.compute_gap_net_biweekly(
-            _gap_inputs(profile), _believed(pay), date(2055, 1, 1),
-            _AS_OF, _pay_calendar(),
-        )
-        assert result.net == Decimal("4030.77")
-
-    def test_a_non_terminating_rate_is_carried_at_full_precision(self):
-        """The take-home rate reaches the scaling UNROUNDED.
-
-        Every other ratio in this class is exact at two decimals of percent
-        (0.80, 0.7735), so none of them can see a rounding added to
-        ``Earnings.take_home_rate_pct`` -- the engine property this scales by
-        since plan step salary:S3-f-2a, whose docstring still calls it a
-        DISPLAY pre-computation (an adversarial review of that step).  Here
-        the rate is ``2000 / 3000 = 0.666...``:
-
-          final-year gross = the pay entry, raise-free = 2,500.00
-                             ($65,000.00 / 26)
-          x 0.666...       = 1,666.666...  -> 1,666.67 (quantize .01)
-
-        A rate quantized to two decimals of percent (66.67%) answers
-        ``1,666.75``; to one decimal (66.7%) ``1,667.50``.  Only the
-        unrounded ratio answers the line asserted.
-        """
-        profile = _paid("2500.00")
-        pay = _current_paycheck(
-            Decimal("2000.00"), Decimal("3000.00"), Decimal("65000.00"),
-        )
-        result = retirement_dashboard_service.compute_gap_net_biweekly(
-            _gap_inputs(profile), _believed(pay), date(2055, 1, 1),
-            _AS_OF, _pay_calendar(),
-        )
-        assert result.net == Decimal("1666.67")
-
-    def test_returns_current_net_when_no_retirement_horizon(self):
-        """No planned retirement date -> current net biweekly, unscaled.
-
-        The first guard returns the paycheck's net verbatim when any of
-        salary profile / horizon / positive current pay is missing.  A
-        ``None`` horizon must not scale (and must not raise), so the gap
-        calculator falls back to comparing against today's take-home.
-        """
-        profile = SalaryProfile()
-        pay = _current_paycheck(
-            Decimal("1800.00"), Decimal("2250.00"), Decimal("58500.00"),
-        )
-        result = retirement_dashboard_service.compute_gap_net_biweekly(
-            _gap_inputs(profile), _believed(pay), None,
-            _AS_OF, _pay_calendar(),
-        )
-        assert result.net == Decimal("1800.00")
-
-    def test_returns_zero_when_there_is_no_current_paycheck(self):
-        """No current paycheck -> ``Decimal("0")``, whatever else is set.
-
-        The owner has no active profile or no saved period covers the pass's
-        day, so :func:`compute_current_paycheck` answered ``None``.  There is
-        no net to fall back on and nothing to scale; the producer answers zero
-        pre-retirement pay rather than raising on the missing record, which is
-        what the ``_CurrentPay(Decimal("0"), None)`` snapshot answered before
-        plan step salary:S3-f-2a made the breakdown the argument.
-        """
-        result = retirement_dashboard_service.compute_gap_net_biweekly(
-            _gap_inputs(SalaryProfile()), _believed(None), date(2055, 1, 1),
-            _AS_OF, _pay_calendar(),
-        )
-        assert result.net == Decimal("0")
-
-    def test_returns_current_net_when_current_gross_is_zero(self):
-        """A non-positive gross -> unscaled net, no divide-by-zero.
-
-        With profile, horizon and a positive net all present, the rate is the
-        engine's ``take_home_rate_pct``, which is ``None`` when the gross is
-        not positive.  The helper must return the current net rather than
-        divide by zero.  The state is built by hand -- the engine prices no
-        paycheck with a positive net over a zero gross -- so this pins the
-        guard's arm, not a reachable render.
-        """
-        profile = SalaryProfile()
-        pay = _current_paycheck(Decimal("1500.00"), Decimal("0"), Decimal("0"))
-        result = retirement_dashboard_service.compute_gap_net_biweekly(
-            _gap_inputs(profile), _believed(pay), date(2055, 1, 1),
-            _AS_OF, _pay_calendar(),
-        )
-        assert result.net == Decimal("1500.00")
 
 
 class TestTheRenderDayOpensTheSalaryPath:
     """Every salary path on ``/retirement`` starts at the READ PASS's year.
 
-    The producers that open one -- :func:`compute_pension_summary`,
-    :func:`compute_gap_net_biweekly`, and ``build_employer_salary_basis``
-    until plan step salary:S3-e-2 deleted it (the payroll feed prices every
-    period's gross through the paycheck engine now, so that page has no
-    salary path of its own for the employer base) -- each called
-    ``date.today().year`` for themselves until pay-calendar plan step
-    **C2-f2e**, which is ledger row **P55**.  They run once per PLAN POINT
-    and the retire-later lever probes about ten, so one render read the clock
-    about thirteen times; because the reads are ``.year`` they diverge only
-    across a NEW YEAR, and then the verdict card projects its path from year N
-    while the lever card beside it projects from N+1.  The two cases that
-    graded the deleted producer went with it.
+    The producers that opened one -- :func:`compute_pension_summary`, which
+    still does, the income target until step#1090 (it reads the paychecks of
+    the year before the retirement date and no day), and
+    ``build_employer_salary_basis`` until plan step salary:S3-e-2 deleted it
+    (the payroll feed prices every period's gross through the paycheck engine
+    now, so that page has no salary path of its own for the employer base) --
+    each called ``date.today().year`` for themselves until pay-calendar plan
+    step **C2-f2e**, which is ledger row **P55**.  They run once per PLAN
+    POINT and the retire-later lever probes about ten, so one render read the
+    clock about thirteen times; because the reads are ``.year`` they diverge
+    only across a NEW YEAR, and then the verdict card projects its path from
+    year N while the lever card beside it projects from N+1.  The cases that
+    graded the other two went with them.
 
     Each case asserts the path MOVES with the supplied day rather than sitting
     where the frozen fixture clock is.  Asserting "it starts this year" would
@@ -240,54 +106,20 @@ class TestTheRenderDayOpensTheSalaryPath:
         assert [year for year, _ in early_window] == [2027, 2028, 2029]
         assert [year for year, _ in late_window] == [2028, 2029, 2030]
 
-    def test_the_gap_path_opens_at_the_pass_year(self):
-        """``compute_gap_net_biweekly``'s walk uses the pass's year.
-
-        An owner with a retirement date in SETTINGS and no pension profile is
-        reachable, and the producer walks the first profile's pay list to the
-        retirement year itself.  A raise-free $3,846.15-a-paycheck profile
-        walks flat, so the FIGURE is the same from any pass before the
-        horizon; the observable difference is the horizon guard: a pass
-        pinned PAST the retirement year has no final year to walk and the
-        producer returns the current net unchanged.
-        """
-        pay = _current_paycheck(
-            Decimal("2000.00"), Decimal("2500.00"), Decimal("100000.00"),
-        )
-        gap = _gap_inputs(self._profile())
-
-        # Pass pinned BEFORE the horizon: the final year's gross (the entry,
-        # $3,846.15) is scaled by the take-home rate (2000 / 2500 = 0.80) ->
-        # $3,076.92.
-        before = retirement_dashboard_service.compute_gap_net_biweekly(
-            gap, _believed(pay), date(2030, 6, 30), date(2027, 3, 20),
-            _pay_calendar(),
-        )
-        assert before.net == Decimal("3076.92")
-
-        # Pass pinned AFTER it: no year to project, so the producer falls back
-        # to the current net.  A producer reading its own clock would answer
-        # the line above for both.
-        after = retirement_dashboard_service.compute_gap_net_biweekly(
-            gap, _believed(pay), date(2030, 6, 30), date(2032, 3, 20),
-            _pay_calendar(),
-        )
-        assert after.net == Decimal("2000.00")
-
     def test_the_RENDER_threads_its_own_day_into_the_salary_path(
         self, app, db, seed_user, seed_periods,
     ):
         """A /retirement RENDER opens its salary path at the pass's year.
 
-        **The three cases above cannot see the line this step actually
-        changed** (found by C2-f2e's adversarial design review, 2026-08-18).
-        They call each producer directly with a literal day, so they grade what
-        a producer DOES with a day it is handed -- while the fix is one
-        assignment, ``as_of = inputs.balance_ctx.as_of`` in
-        ``retirement_plan._derive_picture``, which is the only place any of the
-        three is called from in ``app/``. A regression writing ``date.today()``
-        there would leave all three green, and
-        ``TestOneReadPassPerRender`` counts passes rather than clocks.
+        **The case above cannot see the line that step actually changed**
+        (found by C2-f2e's adversarial design review, 2026-08-18).  It calls
+        the producer directly with a literal day, so it grades what the
+        producer DOES with a day it is handed -- while the fix is the
+        ``inputs.balance_ctx.as_of`` handed to it in
+        ``retirement_plan._derive_picture``, the only place it is called from
+        in ``app/``.  A regression writing ``date.today()`` there would leave
+        it green, and ``TestOneReadPassPerRender`` counts passes rather than
+        clocks.
 
         This case goes through the route's own two steps
         (:func:`_picture`) at two pinned days in DIFFERENT years and requires
@@ -342,8 +174,8 @@ class TestTheRenderDayOpensTheSalaryPath:
             ]
 
 
-class TestTheCurrentPaycheckIsThePassPricers:
-    """``/retirement``'s current paycheck is the pass's pricer's, STUB-PRICED.
+class TestTheTargetIsThePassPricers:
+    """``/retirement``'s income target is the pass's pricer's, STUB-PRICED.
 
     Plan step **salary:S3-f-2a**, ruling **R-SAL21** as amended.  The verdict's
     income target scaled by a paycheck ``_compute_current_pay`` priced with a
@@ -372,19 +204,20 @@ class TestTheCurrentPaycheckIsThePassPricers:
     (same gross, the SS cap far away), so their difference is ``$0.00``, and
     net is ``2,000.00 - 453.00 = 1,547.00``.
 
-    A retirement date is set so the SCALING arm runs -- the final-year gross
-    of a raise-free profile is the same ``$2,000.00``, scaled by the engine's
-    take-home rate back to the same net -- and the picture states it per
-    MONTH: ``net x 26 / 12``, rounded once.  Both cases are the same seed with
-    one stub present or not, which is what shows the stub is the whole
-    difference; the priced case failed on the tree before plan step S3-f-2a
-    (``4001.83`` where ``3351.83`` is asserted).
+    The owner retires on 2050-01-01, and every paycheck of the raise-free
+    profile's last working year nets the same, the stub reaching each -- so
+    the picture states it per MONTH: ``net x 26 / 12``, rounded once.  Both
+    cases are the same seed with one stub present or not, which is what shows
+    the stub is the whole difference; the priced case failed on the tree
+    before plan step S3-f-2a (``4001.83`` where ``3351.83`` is asserted).
 
     **RE-BASED by rulings R-SAL42 and R-SAL100** (plan step salary:S11-c-2c):
     until that step the priced side was an ACTIVE calibration at the same
     four dollars as effective rates (10% / 5% / 6.2% / 1.45%), which the step
-    deleted with the rates path; the subject -- the verdict scales the
-    pricer's priced net -- and every figure are unchanged.
+    deleted with the rates path; the subject -- the verdict reads the
+    pricer's priced net -- and every figure are unchanged.  *They were scaled
+    from the current paycheck until step#1090 read the last working year's
+    own; for a raise-free profile the two come to one figure.*
     """
 
     @pytest.fixture(autouse=True)
@@ -422,7 +255,7 @@ class TestTheCurrentPaycheckIsThePassPricers:
             )
         db.session.commit()
 
-    def test_the_stub_priced_net_is_what_the_verdict_scales_by(
+    def test_the_stub_priced_net_is_what_the_verdict_reads(
         self, app, db, seed_user, seed_periods_today,
     ):
         """A pay stub reaches the income target: $1,547.00 a paycheck.
@@ -436,7 +269,7 @@ class TestTheCurrentPaycheckIsThePassPricers:
             picture = _picture(seed_user["user"].id)
             assert picture.net.pre_retirement_net_monthly == Decimal("3351.83")
 
-    def test_without_a_stub_the_formulas_net_is_what_it_scales_by(
+    def test_without_a_stub_the_formulas_net_is_what_it_reads(
         self, app, db, seed_user, seed_periods_today,
     ):
         """The same owner with no pay stub: $1,847.00 a paycheck.

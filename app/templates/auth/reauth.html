@@ -25,7 +25,7 @@
         </p>
 
         <form method="POST"
-              action="{{ url_for('auth.reauth', next=next) if next else url_for('auth.reauth') }}">
+              action="{{ url_for('auth.reauth', next=next, pressed=pressed) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-3">
             <label for="password" class="form-label">Password</label>
@@ -66,9 +66,9 @@
         </div>
         {# A passkey re-confirm (step#2538, ruling#3541): passkey.js asks
            this page's options, has the device sign them, and posts its
-           answer in ``credential``, keeping the page's ``next``. #}
+           answer in ``credential``, keeping the page's address. #}
         <form method="POST"
-              action="{{ url_for('auth.passkey_re_confirm', next=next) if next else url_for('auth.passkey_re_confirm') }}"
+              action="{{ url_for('auth.passkey_re_confirm', next=next, pressed=pressed) }}"
               data-passkey-re-confirm
               data-options-url="{{ url_for('auth.passkey_re_confirm_options') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

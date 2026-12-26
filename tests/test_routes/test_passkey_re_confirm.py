@@ -303,14 +303,16 @@ class TestAReConfirm:
 
         Deactivating a companion asks the re-confirm
         (``@fresh_login_required()``).  The page is reached by the redirect the
-        decorator sends, as a browser follows it; its ``next`` is the action's
-        absolute URL, which is refused, so the owner lands on the dashboard.
+        decorator sends, as a browser follows it; its ``next`` is the page the
+        button is on, so the owner comes back to it (step#2174).
         """
         _, _, authenticator = owner
         companion_id = seed_companion["user"].id
         deactivate = f"/settings/companions/{companion_id}/deactivate"
         _make_stale(auth_client)
-        bounced = auth_client.post(deactivate)
+        bounced = auth_client.post(
+            deactivate, headers={"Referer": "http://localhost/settings?section=companions"},
+        )
         assert _lands_on(bounced) == "/reauth"
         assert db.session.get(User, companion_id).is_active is True
 
@@ -318,7 +320,9 @@ class TestAReConfirm:
             auth_client, authenticator, "?" + urlsplit(bounced.headers["Location"]).query,
         )
 
-        assert _lands_on(response) == "/dashboard"
+        assert response.headers["Location"] == "/settings?section=companions"
+        back = auth_client.get(response.headers["Location"]).get_data(as_text=True)
+        assert "Nothing has been changed yet" in back
         assert _lands_on(auth_client.post(deactivate)) == "/settings"
         db.session.expire_all()
         assert db.session.get(User, companion_id).is_active is False
@@ -368,8 +372,9 @@ class TestAReConfirm:
 
         assert response.headers["Location"] == "/settings"
 
-    def test_an_unsafe_next_is_not(self, auth_client, owner):
-        """Posted straight to the door with an absolute ``next``: the dashboard instead.
+    @pytest.mark.parametrize("unsafe", ["https%3A%2F%2Fevil.com", "%2F%2F%2F%2Fevil.com"])
+    def test_an_unsafe_next_is_not(self, auth_client, owner, unsafe):
+        """Posted straight to the door with another site's ``next``: the dashboard instead.
 
         The page's form drops an unsafe ``next`` already, so the post here
         names it itself: the route's own check is what is graded.
@@ -379,7 +384,7 @@ class TestAReConfirm:
 
         response = post_answer(
             auth_client, page, form, answer,
-            action="/reauth/passkey?next=https%3A%2F%2Fevil.com",
+            action=f"/reauth/passkey?next={unsafe}",
         )
 
         assert "evil.com" not in response.headers["Location"]
@@ -464,8 +469,8 @@ class TestAReConfirm:
     def test_a_companion_re_confirms_by_her_passkey(self, companion_client, seed_companion):
         """Her own passkey restarts her window, and she lands on her own page.
 
-        Never the owner's dashboard, which answers her 404: the one landing
-        rule a sign-in follows, a safe ``next`` or none.
+        Never the owner's dashboard, which answers her 404.  Asked for from a
+        page of her own, she comes back to that page (step#2174).
         """
         _, authenticator = add_committed(seed_companion["user"])
         _make_stale(companion_client)
@@ -476,9 +481,9 @@ class TestAReConfirm:
         assert _lands_on(response) == "/companion/"
         assert companion_client.get(response.headers["Location"]).status_code == 200
         assert datetime.fromisoformat(_fresh_login_at(companion_client)) >= before
-        assert _lands_on(
-            _re_confirm(companion_client, authenticator, "?next=%2Fsettings"),
-        ) == "/companion/"
+        returned = _re_confirm(companion_client, authenticator, "?next=%2Fsecurity")
+        assert _lands_on(returned) == "/security"
+        assert companion_client.get(returned.headers["Location"]).status_code == 200
 
     def test_an_account_with_a_code_is_asked_no_code(self, auth_client, owner):
         """The passkey stands in for the password and the code alike (ruling#3465)."""
@@ -629,11 +634,13 @@ class TestARefusal:
         assert (record.failed_login_count, record.locked_until) == (2, None)
         assert browser_count(user.id) == 1
 
-    def test_a_refusal_keeps_the_pages_next(self, auth_client, owner):
-        """Sent back to the page it came from, its safe ``next`` still on it."""
-        response = _re_confirm(auth_client, _forger(owner[2]), "?next=%2Fsettings")
+    def test_a_refusal_keeps_the_pages_address(self, auth_client, owner):
+        """Sent back to the page it came from, its ``next`` and ``pressed`` still on it."""
+        response = _re_confirm(
+            auth_client, _forger(owner[2]), "?next=%2Fsettings&pressed=1",
+        )
 
-        assert response.headers["Location"] == "/reauth?next=/settings"
+        assert response.headers["Location"] == "/reauth?next=/settings&pressed=1"
 
 
 class TestTheTries:

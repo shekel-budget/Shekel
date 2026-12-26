@@ -275,6 +275,11 @@ class TestOnePaycheckProjectionPerProfilePerRender:
             "times; the amount model's pricer is the pass's, over the pass's "
             "one calendar"
         )
+        assert calendars["rhythm_held_at"] == 1, (
+            f"/savings priced its one job's year of pay "
+            f"{calendars['rhythm_held_at']} times; goals and debt-to-income "
+            "read one level, off the pass's pricer"
+        )
 
     def test_savings_prices_its_current_paycheck_through_the_pricer(
         self, app, db, auth_client, seed_user, seed_periods_today,

@@ -60,15 +60,18 @@ def year_at_terms_of(
     the rhythm's paychecks a year.
 
     * **At payday's terms**: the pay, the rhythm, the lines in force and
-      their inflation (:meth:`~app.services.payroll_basis.PayrollBasis
-      .hold_terms_on`), and the tax law of *payday*'s year, so nothing that
-      has not happened yet is in the figure.  A pay stub of an earlier year
-      is still priced on its own payday's law (ruling **R-SAL77**).
+      their inflation, and the pay stubs dated by then
+      (:meth:`~app.services.payroll_basis.PayrollBasis.hold_terms_on`), and
+      the tax law of *payday*'s year, so nothing that has not happened yet is
+      in the figure.  A pay stub of an earlier year is still priced on its
+      own payday's law (ruling **R-SAL77**).
     * **A calendar year from its first payday**: a yearly cap and the Social
       Security limit start again on January 1, so a year read from there
       holds each exactly once, and it is the same year from every day of this
       one.  Next year and not this one, because this one's early paychecks
-      were paid at whatever the terms were then.
+      were paid at whatever the terms were then.  A line taken every third
+      or fourth paycheck, or every second year, is in more paychecks of one
+      year than of the next, and moves the figure by that much each January.
     * **N paydays, not every payday of that year**: about one biweekly year
       in eleven holds 27, and a job does not pay more a month in it.
 

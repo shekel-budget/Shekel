@@ -238,9 +238,10 @@ def todays_price(
     """Return what one occurrence of each of *templates* commits on the read pass's day.
 
     **The ONE producer of a definition's figure on the Recurring and savings
-    pages** (ruling#2693, plan step **X-bp**): the Recurring page's
-    Amount and monthly columns, the Archived drawer's Amount, the
-    emergency-fund floor and each goal's monthly contribution all read it.
+    pages** (ruling#2693, plan step **X-bp**): the Recurring page's Amount
+    and monthly columns (a salary row's monthly is :func:`years_pay`'s), the
+    Archived drawer's Amount, the emergency-fund floor and each goal's
+    monthly contribution all read it.
 
     **It prices a SET** (task#4236, ruling#4162): the definitions no
     paycheck prices are handed to the amount model's definition doors in one

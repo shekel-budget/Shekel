@@ -4,7 +4,6 @@ A leaf of :mod:`app.services.payroll_basis` (task#3576); the package's
 docstring states what the value is and why it holds what it holds.
 """
 from collections import Counter
-from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -22,12 +21,9 @@ from app.services.pay_calendar import (
     rhythm_held_at,
 )
 from app.services.recurrence import (
-    NEVER_ENDS,
-    Closing,
     ResolvedRecurrence,
     cadence_of,
     has_ended,
-    paydays_taken,
     read_rule,
     recurrence_spec,
     resolve,
@@ -44,7 +40,7 @@ from app.services.salary_raises import (
 )
 from app.utils.money import ZERO, round_money
 
-from ._line_cadence import _WalkedCadence
+from ._line_cadence import _paydays_at_terms_of, _WalkedCadence
 from ._values import (
     RhythmChangeWithoutPay,
     _at_rhythm,
@@ -158,7 +154,7 @@ class PayrollBasis:
         **What the job pays NOW, carried forward** (step#3129,
         ruling#7125): a paycheck after *payday* is priced as this one's terms
         would pay it, so a year of them is the year's pay with nothing that
-        has not happened yet.  Four terms are held, each read where the
+        has not happened yet.  Five terms are held, each read where the
         engine already reads it:
 
         * **the pay**: the rate on the last day *payday*'s paycheck pays for
@@ -166,10 +162,13 @@ class PayrollBasis:
           and a paycheck a raise starts inside gives the new pay, not its
           blend;
         * **the rhythm** (:func:`~app.services.pay_calendar.rhythm_held_at`);
-        * **the lines in force** (:meth:`_taken_on`): one no paycheck has
-          taken yet is left out, one still to take a paycheck keeps on, one
-          already ended stays ended, and one taken only once is not repeated;
-        * **a line's inflation** (:meth:`terms_day`).
+        * **the lines in force** (:func:`~._line_cadence
+          ._paydays_at_terms_of`): one no paycheck has taken yet is left out,
+          one that ends keeps on until the first paycheck that misses it, and
+          one taken only once is not repeated;
+        * **a line's inflation** (:meth:`terms_day`);
+        * **the pay stubs** (:attr:`pay_stubs`): one dated after *payday*
+          is left out.
 
         A yearly cap and the Social Security limit are not terms: they apply
         within whichever year is priced.  The tax law is not this value's to
@@ -193,6 +192,20 @@ class PayrollBasis:
         if self.terms_held_on is None:
             return payday
         return min(payday, self.terms_held_on)
+
+    @property
+    def pay_stubs(self) -> "list[Any]":
+        """The job's pay stubs, the engine's one read of them.
+
+        With terms held (:meth:`hold_terms_on`), those dated on or before the
+        held payday: a stub prices the taxes of every paycheck from its own
+        on, so one typed before its payday would otherwise price the year of
+        an earlier paycheck's terms.
+        """
+        stubs = self.profile.pay_stubs
+        if self.terms_held_on is None:
+            return stubs
+        return [stub for stub in stubs if stub.payday <= self.terms_held_on]
 
     @cached_property
     def raises(self) -> "tuple[RaiseTerms, ...]":
@@ -267,51 +280,11 @@ class PayrollBasis:
                 continue
             resolved = resolve(recurrence_spec(rule), self.calendar)
             if resolved not in walks:
-                walks[resolved] = _WalkedCadence(self._taken_on(resolved))
+                walks[resolved] = _WalkedCadence(_paydays_at_terms_of(
+                    self.terms_held_on, resolved, self.calendar,
+                ))
             cadences[deduction] = walks[resolved]
         return cadences
-
-    def _taken_on(self, resolved: ResolvedRecurrence) -> Iterator[date]:
-        """Yield the paydays a line's rule is taken on, under this basis's terms.
-
-        :func:`~app.services.recurrence.paydays_taken`, and with terms held
-        (:meth:`hold_terms_on`) the line as the held paycheck finds it:
-
-        * no paycheck on or before the held one has taken it: it is not in
-          force yet, so it is taken on none;
-        * it repeats, and still takes a paycheck on or after the held one: it
-          is in force, so the end its rule states is put aside;
-        * it takes none from the held one on: it has ended, and stays ended;
-        * only one paycheck ever takes it: it does not repeat, so it keeps
-          its end.  A $1,000.00 bonus entered to be paid once would otherwise
-          be paid on every paycheck after it, $26,000.00 a year.
-
-        **Asked of the walk, not of the rule's dates**: a line starting on a
-        day between two paydays is first taken by the paycheck its placement
-        names, and one ending after a number of times ends on a payday no
-        column states.
-
-        Args:
-            resolved: The line's rule, resolved against this calendar.
-
-        Returns:
-            The paydays, ascending, read as far as they are asked for.
-        """
-        held_on = self.terms_held_on
-        if held_on is None:
-            return paydays_taken(resolved, self.calendar)
-        taken = paydays_taken(resolved, self.calendar)
-        first = next(taken, None)
-        if first is None or first > held_on:
-            return iter(())
-        # A walk names a payday once for each occurrence taken on it, so the
-        # second PAYCHECK is the first later payday, not the next one named.
-        second = next((payday for payday in taken if payday > first), None)
-        if second is not None and (
-            second >= held_on or any(payday >= held_on for payday in taken)
-        ):
-            resolved = replace(resolved, closing=Closing(NEVER_ENDS))
-        return paydays_taken(resolved, self.calendar)
 
     def line_applies_on(self, line, payday: date) -> bool:
         """Whether *line* is taken on the paycheck of *payday*.

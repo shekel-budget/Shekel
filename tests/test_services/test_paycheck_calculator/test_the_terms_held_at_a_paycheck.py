@@ -24,6 +24,7 @@ from ._helpers import (
     fixed_days_era,
     job_basis,
     job_calendar,
+    twelve_rule,
     twenty_four_rule,
 )
 
@@ -162,7 +163,7 @@ class TestTheRhythmIsHeld:
 
 
 class TestTheLinesInForceAreHeld:
-    """A line counts from the first paycheck that takes it until the last one."""
+    """A line counts from the first paycheck that takes it until the first that misses it."""
 
     def test_a_line_no_paycheck_has_taken_yet_is_left_out(self):
         """$200.00 from 2027-02-12: out when held at 01-29, in when held at 02-12."""
@@ -197,6 +198,61 @@ class TestTheLinesInForceAreHeld:
             basis.hold_terms_on(date(2026, 12, 18)), date(2027, 6, 4),
         ) == [Decimal("120.00")]
         assert _taken(basis.hold_terms_on(date(2027, 1, 1)), date(2027, 6, 4)) == []
+
+    def test_a_line_that_ends_at_a_months_third_paycheck_is_kept_until_one_misses_it(self):
+        """$620.00 twice a month, last taken 2027-01-15, and $640.00 in its place from 02-01.
+
+        01-29, January's third paycheck, takes no twice-a-month line, so held
+        there the job still pays $620.00; February's first, 02-12, takes the
+        new one and not the old.  However the end is entered: on January 31,
+        on the last paycheck itself, or as the 26 times it has been taken by
+        then (24 in 2026, and 01-01 and 01-15).
+        """
+        for end in (
+            {"end_date": date(2027, 1, 31)}, {"end_date": date(2027, 1, 15)},
+            {"max_occurrences": 26},
+        ):
+            old = FakeDeduction(amount="620.00", recurrence_rule=twenty_four_rule(JOB_OPENS))
+            for column, value in end.items():
+                setattr(old.recurrence_rule, column, value)
+            new = FakeDeduction(
+                amount="640.00", recurrence_rule=twenty_four_rule(date(2027, 2, 1)),
+            )
+            basis = job_basis(lines=[old, new])
+            assert basis.line_applies_on(old, date(2027, 1, 15)), end
+            assert not basis.line_applies_on(old, date(2027, 2, 12)), end
+            for held_on, amount in (
+                (date(2027, 1, 15), "620.00"), (date(2027, 1, 29), "620.00"),
+                (date(2027, 2, 12), "640.00"),
+            ):
+                assert _taken(
+                    basis.hold_terms_on(held_on), date(2028, 6, 2),
+                ) == [Decimal(amount)], (end, held_on)
+
+    def test_a_line_taken_once_a_month_is_kept_until_its_next_month(self):
+        """$45.00 on each month's first paycheck to 2026-12-31, and $50.00 from 2027-01-01.
+
+        December's is 12-04.  12-18 takes neither and still pays the $45.00;
+        01-01 takes the $50.00.  2028-06-02 is a month's first paycheck.
+        """
+        old = FakeDeduction(amount="45.00", recurrence_rule=twelve_rule(date(2026, 1, 1)))
+        old.recurrence_rule.end_date = date(2026, 12, 31)
+        new = FakeDeduction(amount="50.00", recurrence_rule=twelve_rule(date(2027, 1, 1)))
+        basis = job_basis(lines=[old, new])
+        for held_on, amount in (
+            (date(2026, 12, 4), "45.00"), (date(2026, 12, 18), "45.00"),
+            (date(2027, 1, 1), "50.00"),
+        ):
+            assert _taken(
+                basis.hold_terms_on(held_on), date(2028, 6, 2),
+            ) == [Decimal(amount)], held_on
+
+    def test_a_line_ended_before_any_paycheck_took_it_is_on_none(self):
+        """Entered to end the day before it starts to be taken: no paycheck takes it, held or not."""
+        rule = twenty_four_rule(date(2026, 12, 18))
+        rule.end_date = date(2026, 12, 17)
+        basis = job_basis(lines=[FakeDeduction(amount="75.00", recurrence_rule=rule)])
+        assert _taken(basis.hold_terms_on(date(2026, 12, 18)), date(2027, 6, 4)) == []
 
     def test_a_line_ending_after_a_number_of_times_ends_on_its_last(self):
         """$100.00 taken 24 times from 2026-01-02, every paycheck: the 24th is 2026-11-20.

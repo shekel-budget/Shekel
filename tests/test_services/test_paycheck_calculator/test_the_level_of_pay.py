@@ -173,8 +173,8 @@ class TestItMovesWhenThePayDoes:
 
         52,000.00 at 02-25, whose last paid day is 02-19.  03-11 pays
         02-20..03-05, the raise inside it, and answers the new pay: 2,100.00 x
-        26 = $54,600.00, $4,550.00 a month.  Its own $2,030.00 paycheck, half
-        old pay and half new, would make $52,780.00.  07-15 is the first whose
+        26 = $54,600.00, $4,550.00 a month.  Its own $2,030.00 paycheck,
+        seven days of old pay and three of new, would make $52,780.00.  07-15 is the first whose
         last paid day, 07-09, has the second: 2,310.00 x 26 = $60,060.00.
         """
         calendar = job_calendar(
@@ -219,6 +219,29 @@ class TestItMovesWhenThePayDoes:
             (date(2027, 1, 1), "52000.00"),
             (date(2027, 1, 29), "52000.00"),
             (date(2027, 2, 12), "46800.00"),
+        ):
+            assert _level(basis, payday).annual_net == Decimal(annual), payday
+
+    def test_a_deduction_replaced_moves_it_once_by_the_difference(self):
+        """$620.00 twice a month to 2027-01-31, and $640.00 in its place from 02-01.
+
+        52,000.00 - 24 x 620.00 = $37,120.00, $3,093.33 a month, through
+        01-29, January's third paycheck, which takes neither; 52,000.00 - 24 x
+        640.00 = $36,640.00, $3,053.33, from 02-12.  With neither counted at
+        01-29 the month would read $4,333.33 for two weeks.
+        """
+        ending = _twice_a_month("620.00")
+        ending.recurrence_rule.end_date = date(2027, 1, 31)
+        starting = FakeDeduction(
+            amount="640.00", recurrence_rule=twenty_four_rule(date(2027, 2, 1)),
+        )
+        basis = job_basis(lines=[ending, starting])
+        assert _one_paycheck(basis, date(2027, 1, 29)) == Decimal("2000.00")
+        for payday, annual in (
+            (date(2027, 1, 15), "37120.00"),
+            (date(2027, 1, 29), "37120.00"),
+            (date(2027, 2, 12), "36640.00"),
+            (date(2027, 2, 26), "36640.00"),
         ):
             assert _level(basis, payday).annual_net == Decimal(annual), payday
 

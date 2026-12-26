@@ -120,12 +120,13 @@ def paycheck_on(calendar: PayCalendar, day: date) -> "DerivedPeriod | None":
 def current_paycheck(calendar: PayCalendar, day: date) -> "DerivedPeriod | None":
     """Return the paycheck an owner's pay is read from on *day*, or ``None``.
 
-    **The one statement of which paycheck is the current one** for every
-    surface that says what the owner is paid now: the savings page's goals and
-    debt-to-income, the Recurring page's salary row, the create form's first
-    pay date and the salary form's pay period (step#3129).  Each spelled it
-    until then, and the savings page's parted from the rest outside the saved
-    schedule: it read the saved period alone and said there was no salary.
+    **One statement for the surfaces that say what the owner is paid now**:
+    the savings page's goals and debt-to-income, the Recurring page's salary
+    row, the create form's first pay date and the salary form's pay period
+    (step#3129).  Each spelled it until then, and the savings page's parted
+    from the rest outside the saved schedule: it read the saved period alone
+    and said there was no salary.  The Salary page asks another question,
+    which SAVED paycheck to open on, and answers it from the calendar.
 
     * The paycheck covering *day*, saved or projected past the saved schedule.
     * **Before the first saved payday, the first saved paycheck**: no paycheck

@@ -17,7 +17,9 @@ import pytest
 
 from app.enums import WithholdingKindEnum
 from app.services.balance_at import BalanceContext
+from app.services.paycheck_calculator import project_salary, year_at_terms_of
 from app.tax_law import TaxLaw
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import (
     NO_TAX_LAW,
     add_test_pay_stub,
@@ -25,6 +27,7 @@ from tests._test_helpers import (
     made_up_fica,
     made_up_year,
     no_income_tax_state,
+    record_test_pay_stub_year_to_date,
 )
 
 from ._helpers import _create_profile, _make_salary_template
@@ -116,6 +119,71 @@ class TestThePricersLevel:
         )
 
         assert level.annual_net == Decimal("47489.00")
+
+    def test_a_pay_stub_typed_before_its_payday_waits_for_it(self, db, seed_user, tax_law):
+        """2027-01-01's stub, printing $144.50 Social Security, on file by 2026-12-30.
+
+        December 18's paycheck is the current one until then, so the year is
+        26 x (2,000.00 - 124.00 - 29.00) = $48,022.00, as with no stub.  From
+        01-01 the stub's $0.50 over 2027's $144.00 is in it: 26 x (2,000.00 -
+        144.50 - 29.00) = $47,489.00.
+        """
+        tax_law(_TWO_YEARS)
+        profile = _profile(db, seed_user)
+        add_test_pay_stub(profile, date(2027, 1, 1), "2000.00", {
+            WithholdingKindEnum.FEDERAL_INCOME: "0.00",
+            WithholdingKindEnum.STATE_INCOME: "0.00",
+            WithholdingKindEnum.SOCIAL_SECURITY: "144.50",
+            WithholdingKindEnum.MEDICARE: "29.00",
+        })
+        db.session.commit()
+        for day, annual in (
+            (date(2026, 12, 30), "48022.00"), (date(2027, 1, 1), "47489.00"),
+        ):
+            ctx = BalanceContext.build(seed_user["user"].id, as_of=day)
+            level = ctx.paychecks().for_profile(profile).level(
+                ctx.calendar().span_containing(day),
+            )
+            assert level.annual_net == Decimal(annual), day
+
+    def test_a_pay_stub_not_due_yet_is_out_of_the_years_social_security_count(
+        self, db, seed_user,
+    ):
+        """$5,000.00 a paycheck, 6.2% to $100,000.00: 310.00 on twenty of the year, then none.
+
+        The one stub the terms of 2026-12-18 hold is 12-04's, whose Social
+        Security the limit had set to nothing.  2027-01-01's is on file early
+        and prints $320.00, $10.00 over the rule, and that as its year to
+        date.  Its $10.00 on any paycheck, or its year to date begun from,
+        would end the charges at a different figure.
+        """
+        profile = _profile(db, seed_user, pay="5000.00")
+        exact = {
+            WithholdingKindEnum.FEDERAL_INCOME: "0.00",
+            WithholdingKindEnum.STATE_INCOME: "0.00",
+            WithholdingKindEnum.MEDICARE: "72.50",
+        }
+        add_test_pay_stub(profile, date(2026, 12, 4), "5000.00", {
+            **exact, WithholdingKindEnum.SOCIAL_SECURITY: "0.00",
+        })
+        early = {**exact, WithholdingKindEnum.SOCIAL_SECURITY: "320.00"}
+        record_test_pay_stub_year_to_date(
+            add_test_pay_stub(profile, date(2027, 1, 1), "5000.00", early), "5000.00", early,
+        )
+        db.session.commit()
+        ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 12, 18))
+        limited = replace(made_up_fica(), ss_wage_base=Decimal("100000.00"))
+        payroll = payroll_on(ctx.paychecks().for_profile(profile).basis, {
+            2026: hand_built_law(
+                2026, bracket_set=None, state_config=None, fica_config=limited,
+            ),
+        })
+
+        year = project_salary(*year_at_terms_of(payroll, date(2026, 12, 18)))
+
+        assert [paid.taxes.social_security for paid in year] == (
+            [Decimal("310.00")] * 20 + [Decimal("0.00")] * 6
+        )
 
 
 @pytest.mark.usefixtures("seed_periods")

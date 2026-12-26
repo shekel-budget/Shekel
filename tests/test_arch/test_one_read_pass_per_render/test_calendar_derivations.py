@@ -585,6 +585,11 @@ class TestOneCalendarDerivationPerRender:
             "for three investment accounts, so a producer is deriving PER "
             "ACCOUNT rather than reading the read pass's memo"
         )
+        assert counts["rhythm_held_at"] == 1, (
+            f"/savings priced its one job's year of pay {counts['rhythm_held_at']} "
+            "times for three investment accounts, so a producer is holding the "
+            "calendar PER ACCOUNT"
+        )
 
     @pytest.mark.parametrize("path", ["/grid", "/dashboard"])
     @pytest.mark.usefixtures("seed_periods_today")

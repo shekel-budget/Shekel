@@ -69,7 +69,7 @@ from app.routes._recurrence_form_render import (
 )
 from app.routes._form_errors import load_form_or_redirect
 from app.routes._redirect_target import RedirectTarget
-from app.routes._unarchive_act import unarchive_definition
+from app.routes._unarchive_act import UnarchiveActs, unarchive_definition
 from app.schemas.validation import RECURRENCE_SUBMISSION_KEY
 from app.routes.templates._bp import templates_bp
 
@@ -493,8 +493,11 @@ def unarchive_template(template_id):
             ),
             redirect=RedirectTarget("templates.list_templates"),
         ),
-        restore=_restore_rows,
-        bring_into_line=lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND),
+        UnarchiveActs(
+            recurrence_engine.put_hidden_rows_on_their_accounts,
+            _restore_rows,
+            lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND),
+        ),
     )
     if not isinstance(unarchived, tuple):
         return unarchived

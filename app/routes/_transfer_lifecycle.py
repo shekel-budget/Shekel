@@ -57,8 +57,8 @@ from app.routes._standing_payment import (
     maintain_or_refuse,
     sync_loan_payment_start_or_refuse,
 )
-from app.routes._unarchive_act import unarchive_definition
-from app.services import transfer_service
+from app.routes._unarchive_act import UnarchiveActs, unarchive_definition
+from app.services import transfer_recurrence, transfer_service
 from app.services.account_use import is_on_it_from_now
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import accounts_of, accounts_on
@@ -251,10 +251,11 @@ def unarchive_transfer_definition(
 
     return unarchive_definition(
         template, ctx,
-        restore=lambda transfers: _restore_through_the_service(
-            template, transfers, ctx,
+        UnarchiveActs(
+            transfer_recurrence.put_hidden_rows_on_their_accounts,
+            lambda transfers: _restore_through_the_service(template, transfers, ctx),
+            lambda: _settle_the_loan_then_maintain(template, ctx),
         ),
-        bring_into_line=lambda: _settle_the_loan_then_maintain(template, ctx),
     )
 
 
@@ -296,8 +297,8 @@ def _archived_where_it_still_pays(
     """Return the archived accounts *template* would still move money in, once unarchived.
 
     A transfer moved to another account from a later date pays the account it leaves until
-    then (step#5218), and an unpaid one can sit on an account its definition has left for
-    good.  An account's archive is held up by neither while the transfer is archived.
+    then (step#5218), and one changed by hand can sit on an account its definition has left
+    for good.  An account's archive is held up by neither while the transfer is archived.
 
     Args:
         template: The definition being unarchived, the accounts it names now both active.

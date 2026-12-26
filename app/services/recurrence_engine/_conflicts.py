@@ -325,11 +325,7 @@ def _hand_back(
     # the account question, which asks nothing of a deleted row, never reaches it.  Left
     # out here it came back on the account it was deleted from and was held there for
     # good (the adversarial review of task#3237, H1).
-    for row in picked:
-        due = ahead.day_of(row)
-        if row.is_deleted and sits_off_its_definitions_accounts(row, due):
-            acts.put_on_its_accounts(row, due)
-    db.session.flush()
+    put_deleted_rows_on_their_accounts(acts, picked, ahead)
 
     # **What the unarchive would leave deleted, "use" leaves deleted** (ruling
     # **R-BAL253**), and a row that names no definition is left as it is (ledger row
@@ -347,6 +343,27 @@ def _hand_back(
         kept_deleted_count=len(use.left_deleted),
     )
     return use.notice
+
+
+def put_deleted_rows_on_their_accounts(
+    acts: AnswerActs, rows: Sequence[Any], ahead: PassAhead = PassAhead(),
+) -> None:
+    """Put each soft-deleted row of *rows* on its definition's accounts, still deleted.
+
+    What an answer that brings a row back does first (:func:`_hand_back`), and so does an
+    unarchive (``routes._unarchive_act``): the books are then asked about the account the
+    row comes back on.  A live row is left alone.
+
+    Args:
+        acts: The engine's :class:`AnswerActs`.
+        rows: The rows that would come back, less any that keeps its own accounts.
+        ahead: See :func:`apply_the_answers`.
+    """
+    for row in rows:
+        due = ahead.day_of(row)
+        if row.is_deleted and sits_off_its_definitions_accounts(row, due):
+            acts.put_on_its_accounts(row, due)
+    db.session.flush()
 
 
 def _move(
@@ -454,6 +471,15 @@ _ACTS = AnswerActs(
     ),
     Transaction, _put_on_its_definitions_account, _hand_a_row_back,
 )
+
+
+def put_hidden_rows_on_their_accounts(rows: Sequence[Transaction]) -> None:
+    """Put a bill's hidden rows on its accounts, before an unarchive brings them back.
+
+    Args:
+        rows: See :func:`put_deleted_rows_on_their_accounts`.
+    """
+    put_deleted_rows_on_their_accounts(_ACTS, rows)
 
 
 def resolve_conflicts(

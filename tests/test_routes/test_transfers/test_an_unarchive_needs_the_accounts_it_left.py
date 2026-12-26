@@ -20,6 +20,7 @@ from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import create_account_of_type, rebuild_calendar
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes.test_a_change_of_rhythm import _made
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 
@@ -113,7 +114,26 @@ def test_one_with_no_row_there_yet(auth_client, joint, transfer):
 
 
 def test_one_whose_account_changed_while_it_was_archived(auth_client, joint, transfer):
-    """Its hidden rows are still Savings', so Savings is named rather than an error shown."""
+    """Its hidden rows come back on Joint, so Savings holds nothing up."""
+    transfer_id, _savings_id = _archive_both(auth_client, transfer)
+    _saved(
+        auth_client, db.session.get(TransferTemplate, transfer_id),
+        to_account_id=str(joint.id),
+    )
+
+    assert _REFUSED not in _press(auth_client, f"/transfers/{transfer_id}/unarchive")
+    assert _live(transfer_id)[:3] == [
+        (date(2025, 12, 5), "Joint"), (date(2026, 1, 5), "Joint"),
+        (date(2026, 2, 5), "Joint"),
+    ]
+
+
+def test_one_changed_by_hand_that_stays_there(auth_client, joint, transfer):
+    """January's amount was typed, so it stays in Savings: named rather than an error shown."""
+    january = db.session.query(Transfer).filter_by(
+        transfer_template_id=transfer.id, due_date=date(2026, 1, 5),
+    ).one()
+    _type_over(auth_client, january, "250.00")
     transfer_id, _savings_id = _archive_both(auth_client, transfer)
     _saved(
         auth_client, db.session.get(TransferTemplate, transfer_id),

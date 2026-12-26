@@ -79,6 +79,12 @@ not, and the walk's judgment above asks the named ones as well.  Every door
 that bounds a planned row by the books asks the same two questions, not only
 here (``app.services.planned_rows_books``).
 
+**A hidden row is on the account it comes back on when it is asked** (step#5218's
+Decision, from **ruling#5375**): the unarchive and the chooser's "use" first put each one
+that follows its definition on the account that gives its day
+(:func:`hidden_rows_that_follow`), as a save does a row it can see.  A door that refuses a
+move of the books asks of it where it was hidden.
+
 **The conflict chooser's "use the template" restores by this scope too**
 (ruling **R-BAL253**, developer 2026-10-09, "Leave it deleted, both kinds"):
 both engines' ``resolve_conflicts`` ask
@@ -122,7 +128,7 @@ from app.services.balance_at import (
     row_books_opened_on,
 )
 from app.services.cash_ledger import books_start
-from app.services.definition_accounts import accounts_of, accounts_on
+from app.services.definition_accounts import accounts_of, accounts_on, keeps_its_accounts
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.recurrence import ResolvedRecurrence, occurrence_walk
 from app.services.recurring_definition import resolved_rule_of
@@ -538,7 +544,7 @@ def unarchive_scope(
     composition its walk took.  Every hidden row, a rule-less definition's too, is
     judged on its own day as well, against the books of the account it sits on
     (:func:`own_day_held`, rulings **R-PC96** and **R-PC99**), the governing
-    ones: an unarchive restores rows as they stand.
+    ones: an unarchive restores rows where they are by the time it asks.
 
     Args:
         definition: The transaction or transfer template.
@@ -614,6 +620,27 @@ def _own_day_inside(definition, calendar: PayCalendar) -> tuple[dict, dict]:
     )
 
 
+def hidden_rows_that_follow(definition) -> "list[Transaction] | list[Transfer]":
+    """Return the hidden rows an unarchive puts on *definition*'s accounts first.
+
+    A save of a definition moves every unpaid row to the account it gives that row's day
+    (step#5218, **ruling#5375**), and cannot see a hidden one.  So the unarchive does it,
+    before it asks :func:`unarchive_scope_on` whose books hold each.
+
+    Args:
+        definition: The owner-checked transaction or transfer template.
+
+    Returns:
+        Its soft-deleted, still-Projected rows, less those that stay where they are
+        (:func:`~app.services.definition_accounts.keeps_its_accounts`).
+    """
+    _table_order, model, _template_fk = rows_of(definition)
+    return [
+        row for row in db.session.query(model).filter(*_hidden_rows(definition))
+        if not keeps_its_accounts(row)
+    ]
+
+
 def unarchive_scope_on(definition, ctx: BalanceContext) -> UnarchiveScope:
     """Return :func:`unarchive_scope` for *definition* as it stands on a read pass.
 
@@ -624,8 +651,9 @@ def unarchive_scope_on(definition, ctx: BalanceContext) -> UnarchiveScope:
 
     Args:
         definition: The owner-checked transaction or transfer template.
-        ctx: A PRE-WRITE read pass for its owner at the unarchive and the
-            edit doors; at the conflict chooser, a pass of the edit's own,
+        ctx: A PRE-WRITE read pass for its owner at the edit doors; at the
+            unarchive, one built once its hidden rows are on the accounts they come
+            back on; at the conflict chooser, a pass of the edit's own,
             built after its staged write
             (:func:`~app.services.use_the_template.restored_by_use`).
 
@@ -784,6 +812,7 @@ __all__ = [
     "books_named",
     "dropped_by_the_books",
     "own_books_day",
+    "hidden_rows_that_follow",
     "own_day_held",
     "rows_held_where_they_sit",
     "rows_of",

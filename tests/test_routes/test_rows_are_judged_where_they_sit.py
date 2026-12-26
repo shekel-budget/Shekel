@@ -340,7 +340,11 @@ class TestTheRevert:
 
 
 class TestTheUnarchive:
-    """Hidden rows left on the old account, named by the books that hold each (R-PC99).
+    """Hidden rows named by the books of the account each comes back on (R-PC99).
+
+    That is the account the definition is on now (step#5218's Decision, from
+    **ruling#5375**), and the old one for a row changed by hand, which nothing here asks
+    about (**ruling#3230**).
 
     Staged directly.  Through the doors this state arises only from rows
     the owner DELETED by hand while the definition was active -- no refusal
@@ -352,10 +356,10 @@ class TestTheUnarchive:
     def test_rows_inside_the_old_accounts_books_stay_deleted_and_are_named(
         self, app, auth_client, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The notice names the account they sit on."""
+        """Both changed by hand, so they stay on the old account, which the notice names."""
         with app.app_context():
             template_id, old, (first, second) = _archived_then_moved(
-                auth_client, seed_user, seed_periods,
+                auth_client, seed_user, seed_periods, changed_by_hand=True,
             )
             _moved_to_a_new_account(seed_user, _fresh_template(template_id))
             _open_books_directly(old, second.due_date)
@@ -374,13 +378,61 @@ class TestTheUnarchive:
             ) in resp.data
             _assert_only_deleted(template_id, {first.id, second.id})
 
-    def test_rows_only_the_walk_drops_stay_deleted_for_their_schedule(
+    def test_rows_inside_the_old_accounts_books_come_back_on_the_new_one(
         self, app, auth_client, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """Moved onto books opening on the second row's day: they sit outside them."""
+        """Nobody changed them, so they go with their item, whose books open before them."""
+        with app.app_context():
+            template_id, old, (first, second) = _archived_then_moved(
+                auth_client, seed_user, seed_periods,
+            )
+            new = _moved_to_a_new_account(seed_user, _fresh_template(template_id))
+            _open_books_directly(old, second.due_date)
+            _db.session.commit()
+
+            resp = auth_client.post(
+                f"/templates/{template_id}/unarchive", follow_redirects=True,
+            )
+
+            assert resp.status_code == 200
+            assert b"stay deleted" not in resp.data
+            _assert_only_deleted(template_id, set())
+            assert {first.account_id, second.account_id} == {new.id}
+
+    def test_rows_the_new_accounts_books_hold_stay_deleted_and_are_named(
+        self, app, auth_client, db, seed_user, seed_periods,
+    ):  # pylint: disable=unused-argument
+        """Moved onto books opening on the second row's day, which hold both."""
         with app.app_context():
             template_id, _old, (first, second) = _archived_then_moved(
                 auth_client, seed_user, seed_periods,
+            )
+            later = _account_opened_on(seed_user, "Later books", second.due_date)
+            _fresh_template(template_id).newest_account_id = later.id
+            _db.session.commit()
+
+            resp = auth_client.post(
+                f"/templates/{template_id}/unarchive", follow_redirects=True,
+            )
+
+            assert resp.status_code == 200
+            assert _flashed(
+                f"2 items due {first.due_date.isoformat()} to "
+                f"{second.due_date.isoformat()} stay deleted: they fall inside "
+                f"Later books's books, which open {second.due_date.isoformat()}."
+            ) in resp.data
+            _assert_only_deleted(template_id, {first.id, second.id})
+
+    def test_rows_only_the_walk_drops_stay_deleted_for_their_schedule(
+        self, app, auth_client, db, seed_user, seed_periods,
+    ):  # pylint: disable=unused-argument
+        """Changed by hand, and moved onto books opening on the second row's day.
+
+        They stay on the old account, outside those books.
+        """
+        with app.app_context():
+            template_id, _old, (first, second) = _archived_then_moved(
+                auth_client, seed_user, seed_periods, changed_by_hand=True,
             )
             later = _account_opened_on(seed_user, "Later books", second.due_date)
             _fresh_template(template_id).newest_account_id = later.id
@@ -624,8 +676,17 @@ def _cancelled_first_row_left_on_the_old_account(seed_user, seed_periods):
     return old, first
 
 
-def _archived_then_moved(auth_client, seed_user, seed_periods):
-    """A rent archived through its door, its first two rows then orphaned in place.
+def _archived_then_moved(
+    auth_client, seed_user, seed_periods, *, changed_by_hand=False,
+):
+    """A rent archived through its door, for a case to move its definition.
+
+    Args:
+        auth_client: The signed-in client.
+        seed_user: The owner.
+        seed_periods: The paychecks.
+        changed_by_hand: Whether its owner had changed the first two rows, which then stay
+            on the account they are on.
 
     Returns:
         ``(template_id, old, (first, second))``.
@@ -636,6 +697,9 @@ def _archived_then_moved(auth_client, seed_user, seed_periods):
     assert auth_client.post(f"/templates/{template_id}/archive").status_code == 302
     _db.session.expire_all()
     ordered = sorted(_rows_of(template_id), key=lambda row: row.occurs_on)
+    for row in ordered[:2]:
+        row.is_override = changed_by_hand
+    _db.session.commit()
     return template_id, old, (ordered[0], ordered[1])
 
 

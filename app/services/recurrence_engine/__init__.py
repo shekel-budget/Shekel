@@ -83,6 +83,8 @@ from app.services.recurrence_engine._conflicts import (
     AnswerActs,
     ConflictReporting,
     apply_the_answers,
+    put_deleted_rows_on_their_accounts,
+    put_hidden_rows_on_their_accounts,
     resolve_conflicts,
 )
 from app.services.recurrence_engine._generate import (
@@ -128,6 +130,8 @@ __all__ = [
     "preview_regeneration",
     "preview_regeneration_for_template",
     "propagate_to_unruled_definition",
+    "put_deleted_rows_on_their_accounts",
+    "put_hidden_rows_on_their_accounts",
     "regenerate_definition",
     "regenerate_for_template",
     "resolve_conflicts",

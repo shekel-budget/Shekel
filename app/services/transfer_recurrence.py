@@ -66,6 +66,7 @@ from app.services.recurrence_engine import (
     apply_the_answers,
     fill_the_line,
     preview_regeneration,
+    put_deleted_rows_on_their_accounts,
     regenerate_definition,
     resolve_generation_plan,
 )
@@ -804,6 +805,15 @@ _ANSWERS = AnswerActs(
     ),
     Transfer, _put_on_its_definitions_accounts, _hand_a_transfer_back,
 )
+
+
+def put_hidden_rows_on_their_accounts(rows: Sequence[Transfer]) -> None:
+    """Put a transfer's hidden rows on its accounts, before an unarchive brings them back.
+
+    Args:
+        rows: See :func:`~app.services.recurrence_engine.put_deleted_rows_on_their_accounts`.
+    """
+    put_deleted_rows_on_their_accounts(_ANSWERS, rows)
 
 
 def resolve_conflicts(

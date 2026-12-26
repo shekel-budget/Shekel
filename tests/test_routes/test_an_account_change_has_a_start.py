@@ -41,6 +41,7 @@ from tests.test_routes.test_a_transfer_move_asks_about_rows_changed_by_hand impo
 )
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _answered,
+    _delete,
     _follow,
     _type_over,
 )
@@ -380,6 +381,70 @@ class TestAChangeStillToCome:
         assert _on(rent, _JAN_1, _FEB_1, _MAR_1) == [reserve.id] * 3
         assert rent.ended_accounts == []
         assert holiday_fund.id not in {_account_of(row) for row in _rows(rent).values()}
+
+
+class TestMovedWhileArchived:
+    """A save cannot see a hidden bill, so each takes its item's account as it comes back."""
+
+    @pytest.fixture(name="on_dec_14", autouse=True)
+    def _on_dec_14(self, auth_client, phone):
+        """Today is Dec 14: Dec 8's phone is unpaid, in a paycheck that ended Dec 11."""
+        assert _rows(phone)
+        with _later(auth_client, _DEC_14):
+            yield
+
+    def test_an_overdue_one(self, auth_client, seed_user, phone, kind, holiday_fund):
+        """Archived, moved to Holiday Fund, brought back: Dec 8's is there with the rest.
+
+        A bill leaves Checking at $1,000.00 on Dec 31 and Holiday Fund at 500 - 80 =
+        $420.00.  A transfer leaves Checking for it: 1,000 - 80 = $920.00, and 500 + 80 =
+        $580.00.
+        """
+        _press(auth_client, phone, "archive")
+        _saved(auth_client, phone, **_moved_to(kind, holiday_fund))
+        _press(auth_client, phone, "unarchive")
+
+        assert _on(phone, _DEC_8, _JAN_8, _FEB_8) == [holiday_fund.id] * 3
+        assert tuple(
+            _held(account, date(2025, 12, 31), _DEC_14)
+            for account in (seed_user["account"], holiday_fund)
+        ) == (
+            (Decimal("1000.00"), Decimal("420.00")) if kind == "bill"
+            else (Decimal("920.00"), Decimal("580.00"))
+        )
+
+    def test_from_a_later_day(self, auth_client, phone, kind, holiday_fund):
+        """From Feb 1: Dec 8's and Jan 8's come back where they were, Feb 8's does not."""
+        before = _account_of(_row_of(phone, _DEC_8))
+        _press(auth_client, phone, "archive")
+        _saved(
+            auth_client, phone, **_moved_to(kind, holiday_fund),
+            effective_from=_FEB_1.isoformat(),
+        )
+        _press(auth_client, phone, "unarchive")
+
+        assert _on(phone, _DEC_8, _JAN_8, _FEB_8) == [before, before, holiday_fund.id]
+
+    def test_one_changed_by_hand_stays(self, auth_client, phone, kind, holiday_fund):
+        """Dec 8's was typed to $95.00: nothing here asks about it (**ruling#3230**)."""
+        row = _row_of(phone, _DEC_8)
+        before = _account_of(row)
+        _type_over(auth_client, row, "95.00")
+        _press(auth_client, phone, "archive")
+        _saved(auth_client, phone, **_moved_to(kind, holiday_fund))
+        _press(auth_client, phone, "unarchive")
+
+        assert _on(phone, _DEC_8, _JAN_8) == [before, holiday_fund.id]
+        assert _reads(_row_of(phone, _DEC_8), _DEC_14) == Decimal("95.00")
+
+    def test_one_deleted_before_the_move(self, auth_client, phone, kind, holiday_fund):
+        """An unarchive brings back one its owner deleted too, and on the same account."""
+        _delete(auth_client, _row_of(phone, _DEC_8))
+        _saved(auth_client, phone, **_moved_to(kind, holiday_fund))
+        _press(auth_client, phone, "archive")
+        _press(auth_client, phone, "unarchive")
+
+        assert _on(phone, _DEC_8, _JAN_8) == [holiday_fund.id] * 2
 
 
 class TestOneChangedByHand:

@@ -222,8 +222,8 @@ def _resolve_grid_context(user_id, request_args, settings):
 
     **All three period reads come off the pass's own calendar since plan step
     C2-f2b**, through the one resolver
-    :func:`~app.routes.grid._shared._resolve_visible_window` the self-refresh
-    fragments also call.  What that consolidated is the number of CLOCK READS,
+    :func:`~app.routes.grid._shared._resolve_visible_window` a phone's read
+    also calls.  What that consolidated is the number of CLOCK READS,
     not the number of clocks: ``get_current_period`` defaulted to
     ``date.today()`` and ``BalanceContext.build`` defaults to the same, so the
     two agreed except across midnight, where one request could seat the current

@@ -1,31 +1,19 @@
-{# Summary subtotal rows -- the two self-refreshing <tbody> sections.
-   Returned by the grid.subtotal_rows HTMX endpoint and also included
-   inline by grid/grid.html for the initial render.
+{# Summary subtotal rows -- one of the table's two totals sections, a whole
+   <tbody>: Total Income, or Total Expenses with Net Cash Flow.
+
+   Included by grid/grid.html for the page and by grid/_table_figures.html
+   for the table's read after a change, once per section each.
 
    The grid keeps Total Income grouped with the income block and Total
    Expenses + Net Cash Flow grouped with the expense block, so the two
    groups live in two separate <tbody> elements at different positions
-   in the table.  A <table> may hold multiple <tbody> elements, so
-   wrapping each group in its own <tbody> (rather than tagging bare <tr>
-   elements with hx-swap-oob, whose table-row parsing is unreliable)
-   lets htmx swap a whole, parseable table section.
+   in the table.  A <table> may hold multiple <tbody> elements, so each
+   group is a whole, parseable table section that htmx can put in its
+   place by its id; a bare <tr> is not one.
 
-   ONE GET per balanceChanged: only the income <tbody> carries the
-   self-refresh hx-get / hx-trigger / hx-swap="outerHTML"; the endpoint
-   response also carries the expense <tbody> as an hx-swap-oob fragment
-   (a whole <tbody id=...> is a parseable OOB target, unlike a bare
-   <tr>), so the single GET refreshes both sections.  The expense
-   <tbody> therefore has the matching id but no trigger of its own.
-
-   Two render modes:
-     - Endpoint response (``oob`` true): emit BOTH <tbody> sections --
-       income (with the self-refresh trigger) and expense (as an
-       hx-swap-oob fragment) -- so one GET refreshes both.
-     - Initial page-load include (``oob`` false): grid.html includes
-       this once per section via the ``section`` variable, so each
-       <tbody> lands at its own position in the table.  The expense
-       <tbody> is emitted as a plain section here (no hx-swap-oob),
-       because the OOB target does not exist until the page is built.
+   NEITHER SECTION ASKS FOR ITS OWN REDRAW (step#7148).  The income one did,
+   and was replaced by the answer: htmx keeps a waiting request on the element
+   that asks, so a bill paid during the read was never counted.
 
    The figures are computed in the balance-at seam with Decimal and passed
    in via ``columns``; this template only displays them.  They are the SAME
@@ -40,30 +28,19 @@
    account.
 
    Expected context (* required):
-     periods *    -- the visible `PeriodWindow` (plan step C2-f2b).
-     columns *    -- dict[period_id -> GridColumn], each with .income /
-                     .expense / .net Decimals.  A period absent from it
-                     renders blank cells.
-     num_periods  -- visible column count, for the self-refresh url.
-     start_offset -- window offset, for the self-refresh url.
-     account      -- the grid Account (None for the zero-accounts edge),
-                     for the self-refresh url's account_id.
-     oob          -- (optional) bool, default false.  True for the
-                     grid.subtotal_rows HTMX response (emit both
-                     sections, expense as an OOB fragment).
-     section      -- (include-only) "income" or "expense": which single
-                     <tbody> to render on the initial page-load include.
-                     Ignored when ``oob`` is true.
+     periods *  -- the visible `PeriodWindow` (plan step C2-f2b).
+     columns *  -- dict[period_id -> GridColumn], each with .income /
+                   .expense / .net Decimals.  A period absent from it
+                   renders blank cells.
+     section *  -- "income" or "expense": which <tbody> to draw.
+     oob        -- (optional) bool, default false.  True in the table's
+                   read, whose sections go to their places by id.
 #}
 {% from "_money_macros.html" import money %}
 {% from "grid/_grid_row_macros.html" import mstart %}
-{% set _refresh_url = url_for('grid.subtotal_rows', periods=num_periods|default(periods|length), offset=start_offset|default(0), account_id=account.id) if account else url_for('grid.subtotal_rows', periods=num_periods|default(periods|length), offset=start_offset|default(0)) %}
-
-{%- macro income_tbody(periods, columns, refresh_url) -%}
+{% if section == "income" %}
 <tbody id="grid-subtotals-income"
-       hx-get="{{ refresh_url }}"
-       hx-trigger="balanceChanged from:body"
-       hx-swap="outerHTML"
+       {% if oob %}hx-swap-oob="true"{% endif %}
        aria-live="polite"
        aria-atomic="true">
   {# --- Total Income Subtotal (server-side Decimal) --- #}
@@ -77,9 +54,7 @@
     {% endfor %}
   </tr>
 </tbody>
-{%- endmacro -%}
-
-{%- macro expense_tbody(periods, columns, oob) -%}
+{% else %}
 <tbody id="grid-subtotals-expense"
        {% if oob %}hx-swap-oob="true"{% endif %}
        aria-live="polite"
@@ -110,13 +85,4 @@
     {% endfor %}
   </tr>
 </tbody>
-{%- endmacro -%}
-
-{% if oob %}
-  {{ income_tbody(periods, columns, _refresh_url) }}
-  {{ expense_tbody(periods, columns, True) }}
-{% elif section == "income" %}
-  {{ income_tbody(periods, columns, _refresh_url) }}
-{% else %}
-  {{ expense_tbody(periods, columns, False) }}
 {% endif %}

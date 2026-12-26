@@ -9,6 +9,7 @@ from app.models.investment_params import InvestmentParams
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 
+from tests._grid_reads import table_read
 from tests._test_helpers import (
     create_hysa_account,
     create_loan_account,
@@ -820,7 +821,7 @@ class TestTheAccrualRowLabelIsPerKind:
     def test_the_balance_row_refresh_labels_the_row_too(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The self-refresh partial supplies its own label, not an empty one.
+        """The table's read supplies its own label, not an empty one.
 
         Each of the three render entries resolves the label independently, so a
         ``balanceChanged`` refresh that dropped it would swap a headless row
@@ -829,11 +830,7 @@ class TestTheAccrualRowLabelIsPerKind:
         hysa = create_hysa_account(
             seed_user, db.session, seed_periods_today[0], Decimal("100000.00"),
         )
-        resp = auth_client.get(
-            f"/grid/balance-row?periods=6&offset=0&account_id={hysa.id}",
-        )
-        assert resp.status_code == 200
-        html = resp.data.decode()
+        html = table_read(auth_client, f"?account_id={hysa.id}")
         row = html[html.index("modelled-accrual-row"):]
         assert "Interest" in row[:row.index("</tr>")]
 

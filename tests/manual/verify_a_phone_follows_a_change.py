@@ -1,6 +1,7 @@
-"""Change an item on a phone's grid in a real browser, and see every place it is drawn follow.
+"""Change an item on the grid in a real browser, and see every place it is drawn follow.
 
-step#4866.  A phone draws one item in several places: its card, its paycheck's totals, its line
+step#4866, on a phone; the table's totals and balances, on a computer, are step#7148's.  A phone
+draws one item in several places: its card, its paycheck's totals, its line
 and every later balance on the Plan tab, and the header's "your bank should show".  After each
 change a card can make, each of them must say what loading the page again says, with an open card
 left open and what was half typed still there; after two changes, the second made while the first
@@ -303,6 +304,70 @@ class TestTheHeadersBalance:
         assert computer.deliver_the_held() == 1
 
         assert computer.page.locator('[name="anchor_balance"]:visible').count() == 1
+
+
+# ── The table's totals and balances ─────────────────────────────────
+
+
+@pytest.fixture(name="envelopes")
+def _envelopes(seed_user, world) -> list[Transaction]:
+    """Groceries, Fuel and Gifts, each with some of its budget spent, in this paycheck.
+
+    Paying one drops what it had left: 200 - 30, 100 - 10 and 80 - 20.  A bill paid at its price
+    would leave every total where it was.
+    """
+    now = current_pay_period(seed_user["user"].id)
+    made = [
+        world.groceries,
+        create_envelope_txn(seed_user, db.session, now, "Fuel", "100.00"),
+        create_envelope_txn(seed_user, db.session, now, "Gifts", "80.00"),
+    ]
+    db.session.commit()
+    for envelope, spent in zip(made, ("30.00", "10.00", "20.00"), strict=True):
+        bought(envelope, Decimal(spent), display_today())
+    db.session.commit()
+    return made
+
+
+def _expenses(grid: Grid) -> str:
+    """This paycheck's Total Expenses as the table says it, the first figure of its row."""
+    row = grid.page.locator("#grid-subtotals-expense tr", has_text="Total Expenses")
+    return row.locator("td").first.inner_text().strip()
+
+
+class TestTheTablesTotals:
+    """They count every change, however quickly one follows another."""
+
+    @pytest.mark.parametrize(("presses", "says"), [(2, "$231"), (3, "$171")])
+    def test_presses_made_while_the_totals_are_read(self, computer, envelopes, presses, says):
+        """The last read asked for stands, and it was answered after every press.
+
+        The paycheck plans 200 + 100 + 80, the $61.00 of Water and the $50.00 to savings: $491.
+        (The $75.00 on the card is paid from the next one.)  Groceries drops 170 of it, Fuel 90
+        and Gifts 60: 491 - 170 - 90 = $231, and 231 - 60 = $171.
+        """
+        computer.visit()
+        assert _expenses(computer) == "$491"
+        computer.holding = ("/grid/table", "/anchor-display")
+        for envelope in envelopes[:presses]:
+            _press_paid(computer, envelope)
+        assert computer.deliver_the_held() == 2 * presses
+
+        assert _expenses(computer) == says
+        computer.says_what_a_reload_says(_ON_THE_TABLE)
+
+    def test_a_change_after_a_read_that_failed(self, computer, envelopes):
+        """The next change's read counts both: what asks is still there, whatever was answered."""
+        computer.visit()
+        computer.page.route("**/grid/table?*", lambda route: route.abort(), times=1)
+        _press_paid(computer, envelopes[0])
+        computer.settle()
+        assert _expenses(computer) == "$491"
+
+        _press_paid(computer, envelopes[1])
+        computer.settle()
+        assert _expenses(computer) == "$231"
+        computer.says_what_a_reload_says(_ON_THE_TABLE)
 
 
 # ── The phone's own places ──────────────────────────────────────────

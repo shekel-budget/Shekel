@@ -330,7 +330,7 @@ def test_a_refusal_is_said_where_the_popup_was_opened(budget, case):
     assert card.status_code == refused.status
     assert card.headers[DESIGNED_FRAGMENT_HEADER] == "1"
     assert card.headers[RETARGET_HEADER] == "#popup-refusal"
-    assert card.headers[RESWAP_HEADER] == "innerHTML show:top"
+    assert card.headers[RESWAP_HEADER] == "innerHTML show:.txn-full-edit-content:top"
     assert "HX-Trigger" not in card.headers
     said = html.unescape(card.get_data(as_text=True))
     assert refused.says in said

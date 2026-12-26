@@ -53,8 +53,9 @@ POPUP_OVER_CARD_HEADER = "Shekel-Popup-Over-Card"
 # Where both popups say a refusal: the top of each, empty until one comes.
 _POPUP_REFUSAL_PLACE = "#popup-refusal"
 
-# Brings the reason into view: the button pressed can stand a screen below it.
-_POPUP_REFUSAL_SWAP = "innerHTML show:top"
+# Brings the popup's top into view, its name and its X above the reason: the button
+# pressed can stand a screen below them.
+_POPUP_REFUSAL_SWAP = "innerHTML show:.txn-full-edit-content:top"
 
 # What a press is told when its item was changed after the popup was drawn.  The popup
 # keeps the version it was drawn with, so pressing again is refused again.

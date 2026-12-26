@@ -28,6 +28,18 @@ var activePopoverQuickForm = null;
 // every open -- so each open below just starts a fresh controller.
 var activePopoverFetchController = null;
 
+// Whether a phone's card opened the popover, not a cell of the table.  Its
+// answers land in cells a phone hides, so the server says a refusal in the
+// popover itself (popupOverCard's header, below) and the page is read again once
+// it closes (step#6598).  What opened it decides, never the window's width: a
+// phone turned on its side with it open is still over its card.
+var popupOverCard = false;
+
+// The presses made in a popover and not yet answered, each by its request; and
+// whether one made in a card's popover has been.
+const waitingPresses = new Set();
+var cardPressAnswered = false;
+
 // Fallback dimensions used only before content has been injected and the
 // popover has zero offsetHeight/Width.  Real values come from
 // popover.offsetHeight / offsetWidth once showPopover runs.
@@ -160,7 +172,8 @@ function attachPopoverResizeHandling() {
 }
 
 /**
- * Position and show the popover below (or above) the given cell.
+ * Position and show the popover for what opened it: below (or above) the
+ * opener's cell, or as a phone's sheet.
  *
  * The popover uses position:fixed so coordinates are relative to the
  * viewport.  This allows it to escape the grid-scroll-wrapper's
@@ -173,14 +186,17 @@ function attachPopoverResizeHandling() {
  * placement with the real offsetHeight/offsetWidth and wires up observers
  * that keep it aligned as the content grows.
  *
- * Returns the popover element for further setup.
+ * Returns the popover element for further setup, or null when there is none to
+ * open: one still waiting for its answer stays (closeFullEdit).
  */
-function positionPopover(cell) {
+function positionPopover(opener) {
     var popover = document.getElementById('txn-popover');
     if (!popover) return null;
 
     // Close any existing popover first.
-    closeFullEdit();
+    if (!closeFullEdit()) return null;
+    popupOverCard = Boolean(opener.closest('.mobile-card-wrapper'));
+    const cell = opener.closest('td');
 
     // Mobile: bottom sheet -- CSS handles positioning via fixed position.
     if (window.innerWidth < 768) {
@@ -352,8 +368,7 @@ function showPopover(popover, html) {
  * Loads the form HTML via fetch and positions the popover below the cell.
  */
 function openFullEdit(txnId, triggerEl) {
-    const cell = triggerEl.closest('td');
-    const popover = positionPopover(cell);
+    const popover = positionPopover(triggerEl);
     if (!popover) return;
     // Must be stashed after positionPopover, which calls closeFullEdit
     // and would otherwise clear the reference we just set.
@@ -396,8 +411,7 @@ function openFullEdit(txnId, triggerEl) {
  * balance already holds the payment (ruling#6698), so the popover says so.
  */
 function openTransferFullEdit(xferId, triggerEl, legAccountId, paidWaits) {
-    const cell = triggerEl.closest('td');
-    const popover = positionPopover(cell);
+    const popover = positionPopover(triggerEl);
     if (!popover) return;
     activePopoverQuickForm = triggerEl.closest('.txn-quick-edit');
 
@@ -429,7 +443,7 @@ function openTransferFullEdit(xferId, triggerEl, legAccountId, paidWaits) {
  */
 function openFullCreate(categoryId, periodId, txnTypeId, accountId, triggerEl) {
     const cell = triggerEl.closest('td');
-    const popover = positionPopover(cell);
+    const popover = positionPopover(triggerEl);
     if (!popover) return;
     activePopoverQuickForm = triggerEl.closest('.txn-quick-edit');
 
@@ -469,8 +483,20 @@ function openFullCreate(categoryId, periodId, txnTypeId, accountId, triggerEl) {
 
 /**
  * Close the full edit popover and clean up listeners.
+ *
+ * One a phone's card opened stays while a press in it is unanswered, since its
+ * refusal has nowhere else to be said; a sheet being dragged shut goes back up.
+ * Closed after an answer, it reads the page again: one press moves the card, the
+ * Plan tab's line and every later balance, and the page is their one producer.
+ *
+ * Returns whether it closed.
  */
 function closeFullEdit() {
+    if (popupOverCard && activePopover && waitingPresses.size) {
+        activePopover.style.transform = '';
+        return false;
+    }
+
     // Abort any in-flight action-card fetch so a late response cannot
     // repopulate or reopen the card after it has been closed or replaced.
     // This is also the sequence guard: positionPopover() calls closeFullEdit()
@@ -531,7 +557,36 @@ function closeFullEdit() {
     if (wrapper) {
         wrapper.removeEventListener('scroll', closeFullEdit);
     }
+
+    if (cardPressAnswered) htmx.trigger(document.body, 'gridRefresh');
+    popupOverCard = false;
+    cardPressAnswered = false;
+    return true;
 }
+
+// Every request of a card's popover says what opened it: the server says a
+// refusal in the popover then (routes/_refused_press.py, POPUP_OVER_CARD_HEADER
+// -- the two names must stay in sync).
+document.addEventListener('htmx:configRequest', function(e) {
+    if (popupOverCard && activePopover?.contains(e.target)) {
+        e.detail.headers['Shekel-Popup-Over-Card'] = '1';
+    }
+});
+
+// A press waits from its sending to its answer.  "beforeOnLoad" is the answer's
+// first event, before the swap that closes the popover; "afterRequest" is the only
+// one of the two a lost connection raises, and it is no answer.
+document.addEventListener('htmx:beforeRequest', function(e) {
+    if (activePopover?.contains(e.target) && e.detail.requestConfig.verb !== 'get') {
+        waitingPresses.add(e.detail.xhr);
+    }
+});
+document.addEventListener('htmx:beforeOnLoad', function(e) {
+    if (waitingPresses.delete(e.detail.xhr) && popupOverCard) cardPressAnswered = true;
+});
+document.addEventListener('htmx:afterRequest', function(e) {
+    waitingPresses.delete(e.detail.xhr);
+});
 
 /**
  * Click-outside handler -- closes the popover when clicking anywhere else.

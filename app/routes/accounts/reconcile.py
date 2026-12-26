@@ -74,12 +74,14 @@ from app.utils.digit_strings import parse_row_id, parse_row_ids
 from app.utils.error_fragments import flatten_schema_errors
 
 
-def panel_id(account_id: int) -> str:
-    """Return the reconcile panel's DOM id for one account.
+#: The DOM id of the panel in the window that follows a typed balance.  Its own,
+#: because the window opens over the account's page too, which draws the list
+#: under :func:`panel_id`.
+_WINDOW_PANEL_ID = "reconcile-panel-modal"
 
-    Stated once so the POST's re-render lands on whichever copy of the panel
-    submitted it: the modal prompt roots at a fixed id, the detail page's
-    section at a per-account one, and both post to the same route.
+
+def panel_id(account_id: int) -> str:
+    """Return the DOM id of the reconcile panel an account's own page draws.
 
     PUBLIC because it has consumers in two modules -- this one and
     ``app.routes.accounts.detail``, which renders the detail page's copy of the
@@ -94,6 +96,28 @@ def panel_id(account_id: int) -> str:
         The DOM id string.
     """
     return f"reconcile-panel-{account_id}"
+
+
+def _submitted_panel_id(account_id: int) -> str:
+    """Return the DOM id of the panel a save was sent from, which its answer keeps.
+
+    The window and the account's own page draw the list under two ids and post it
+    to one route.  Answered under the page's id, the window's list took that id
+    too, so the next save in the same window was drawn in the page behind it and
+    the window went on offering what had just been saved (task#7189).
+
+    Asked of ``HX-Target``, the id htmx says the answer goes to, and only the
+    window's own is taken from it: anything else is the page's.
+
+    Args:
+        account_id: The account whose panel was posted.
+
+    Returns:
+        The DOM id string.
+    """
+    if request.headers.get("HX-Target") == _WINDOW_PANEL_ID:
+        return _WINDOW_PANEL_ID
+    return panel_id(account_id)
 
 
 def _submitted_corrections(
@@ -242,7 +266,7 @@ def _panel_after_the_save(
         The template context (:func:`reconcile_context`).
     """
     return reconcile_context(
-        account, panel=panel_id(account.id), statement=statement,
+        account, panel=_submitted_panel_id(account.id), statement=statement,
         ctx=BalanceContext.build(current_user.id),
     )
 
@@ -539,7 +563,7 @@ def prompt_fragment(
     # it happens, off a pass opened after that write.
     ctx = BalanceContext.build(current_user.id)
     context = reconcile_context(
-        account, panel="reconcile-panel-modal",
+        account, panel=_WINDOW_PANEL_ID,
         statement=reconcile_service.Statement(
             ctx.calendar(), account.id, governing, ctx.scenario_id,
         ),

@@ -435,3 +435,20 @@ def test_the_same_save_from_the_dashboard(computer, world):
     assert not _was_loaded_again(computer)
     assert _reads(computer) == 0
     assert not said
+
+
+def test_two_saves_over_the_accounts_own_page(computer, world, seed_user):
+    """The second save's answer lands in the window, not in the same list on the page behind."""
+    computer.visit(f"/accounts/{seed_user['account'].id}/details")
+    computer.page.locator('[hx-get*="anchor-form"]').first.click()
+    computer.settle()
+    computer.page.fill('[name="anchor_balance"]', "800.00")
+    computer.page.locator('form[id^="anchor-editor-"] button[type=submit]').click()
+    computer.settle()
+    window = computer.page.locator(WINDOW)
+    for item in (world.water, world.groceries):
+        box = f'input[name="transaction_ids"][value="{item.id}"]'
+        _tick(window, ("transaction_ids", item.id))
+        _save(computer, window)
+        assert window.locator(box).count() == 0
+        assert computer.page.locator(f"main {box}").count() == 0

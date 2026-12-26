@@ -254,10 +254,10 @@
       blank cell too, where it says why there is nothing to pay. -#}
   {% if is_leg and not cancelled %}{{ payment_markers(payment_notes[key]) }}{% endif %}
 
-  {# One-click mark-paid (rebuild decision 1, audit A1): revealed on
-     cell hover via CSS for projected transactions only -- the exact
-     precondition of the projected -> done|received transition.  CSS draws
-     it LEFT of the amount (ruling#7121), whatever its place here.  The
+  {# One-click mark-paid (rebuild decision 1, audit A1): for projected
+     transactions only -- the exact precondition of the projected ->
+     done|received transition.  CSS shows it when the amount is pointed
+     at, LEFT of it (ruling#7121), so it stays after `.txn-open` here.  The
      response replaces this cell's wrapper content in place.  A LEG's
      door is the transfer's own (transfers.mark_done), told which cell
      asked by `leg_account_id` so it renders this leg back. #}

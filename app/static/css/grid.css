@@ -191,6 +191,7 @@ thead .sticky-col {
    .paybtn is placed against. */
 .txn-chip {
   --chip-pad: 0.45rem;
+  --check-gap: 0.3rem;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -214,7 +215,14 @@ thead .sticky-col {
   color: var(--shekel-text-secondary);
 }
 
+/* The amount's own area runs left to the edge of .paybtn, so a pointer
+   goes from one to the other over no blank strip, and it lies on top, so
+   the pixel they share opens the card. */
 .txn-chip .txn-open {
+  position: relative;
+  z-index: 1;
+  margin-left: calc(-1 * var(--check-gap));
+  padding-left: var(--check-gap);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -269,17 +277,15 @@ thead .sticky-col {
   border-style: dashed;
 }
 
-/* One-click mark-paid: hidden at rest, revealed on the hovered (or
-   keyboard-focused) cell only.  The dashed outline previews the chip
-   the click will complete.  Drawn over the blank space left of the
-   amount and never in the row with it, so revealing it cannot move the
-   amount out from under the pointer (ruling#7121); opaque, since it
+/* One-click mark-paid: hidden at rest.  Drawn over the blank space left
+   of the amount and never in the row with it, so showing it cannot move
+   the amount out from under the pointer (ruling#7121); opaque, since it
    covers the chip's outline. */
 .paybtn {
   display: none;
   position: absolute;
   inset-block: 0;
-  right: calc(100% - var(--chip-pad) + 0.3rem);
+  right: calc(100% - var(--chip-pad) + var(--check-gap));
   width: 18px;
   height: 18px;
   margin-block: auto;
@@ -307,9 +313,13 @@ thead .sticky-col {
   border-style: dashed;
 }
 
-.grid-table td:hover .txn-chip.st-projected .paybtn,
+/* Shown by pointing at the amount, by focus, or by the keyboard's cursor,
+   never by pointing at or clicking the blank part of the cell: the check
+   would appear under that pointer, and its next press would pay the bill. */
+.grid-table .txn-chip.st-projected .txn-open:hover ~ .paybtn,
+.grid-table .txn-chip.st-projected .paybtn:hover,
 .grid-table td:focus-within .txn-chip.st-projected .paybtn,
-.grid-table td.cell-focused .txn-chip.st-projected .paybtn {
+.grid-table td.cell-focused.by-key .txn-chip.st-projected .paybtn {
   display: inline-flex;
 }
 

@@ -6,7 +6,8 @@ transactions AND transfers -- in one pass.  This is the orchestrator the ROUTE
 runs after the extend, regenerate, reset or rolling-top-up door has created
 new periods; until ruling **R-R38** those doors ran it themselves.  A regenerate
 then brings every row into line as well (:func:`bring_active_templates_into_line`),
-since the bills it kept are in paychecks both new and old.
+since the bills it kept are in paychecks both new and old.  An account's opening moved
+earlier adds the rows it had left out (:func:`add_rows_of_an_account`).
 
 It lives in its own module rather than inside either recurrence engine
 because it must call BOTH: the transaction engine
@@ -57,6 +58,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import moves_money_in
 from app.services.generation_schedule import GenerationSchedule
 
 
@@ -171,6 +173,42 @@ def populate_periods_from_active_templates(
     return created
 
 
+def add_rows_of_an_account(
+    ctx: BalanceContext, account_id: int, as_of: date,
+) -> int:
+    """Add the recurring rows missing from an account's planned paychecks.
+
+    What an opening moved to an earlier day needs (finding#4882).  A definition's dates
+    start above the opening of every account it moves money in (ruling **R-PC85**), so
+    the later opening left some out, and nothing made them until each was next edited:
+    checking opened Jan 20 has no Jan 18 bill, and opened Jan 10 it owes one.
+
+    **It only adds.**  An earlier opening admits dates and drops none, so no row that
+    exists has anything to change: one paid, cancelled, deleted or moved by hand answers
+    its date as it stands.  A paycheck that has ended gets nothing.  A transfer whose
+    other account opens later still is bounded by that one.  An item moved off the account
+    from a day still to come is one of its items (step#5218): its earlier bills are on it.
+
+    Args:
+        ctx: The read pass, opened after the opening was written.
+        account_id: The account, its owner's.
+        as_of: The owner's civil day, which the pass adds rows from.
+
+    Returns:
+        How many rows were added, a transfer being one; none for an owner with no
+        baseline scenario.
+    """
+    if ctx.scenario is None:
+        return 0
+    schedule = GenerationSchedule.for_pass(ctx, is_an_edit=False)
+    return sum(
+        len(engine.generate_for_template(
+            template, schedule, ctx.scenario_id, effective_from=as_of,
+        ))
+        for template, engine in _active_templates(ctx.user_id, on_account=account_id)
+    )
+
+
 def bring_active_templates_into_line(ctx: BalanceContext, as_of: date) -> list[int]:
     """Run the pass nobody's edit asked for over every active template.
 
@@ -227,14 +265,24 @@ def retained_by_the_unedited_pass(
 
 
 def _active_templates(
-    user_id: int,
+    user_id: int, *, on_account: int | None = None,
 ) -> Iterator[tuple[TransactionTemplate | TransferTemplate, ModuleType]]:
-    """Yield each of *user_id*'s active templates with the engine that writes its rows."""
+    """Yield *user_id*'s active templates, each with the engine that writes its rows.
+
+    Args:
+        user_id: The owner.
+        on_account: The account to keep to, for those with a bill on it now or before; every
+            one where it is ``None``.
+
+    Yields:
+        Each template and its engine.
+    """
     for model, engine in (
         (TransactionTemplate, recurrence_engine),
         (TransferTemplate, transfer_recurrence),
     ):
-        for template in (
-            db.session.query(model).filter_by(user_id=user_id, is_active=True).all()
-        ):
+        templates = db.session.query(model).filter_by(user_id=user_id, is_active=True)
+        if on_account is not None:
+            templates = templates.filter(moves_money_in(model, on_account))
+        for template in templates.all():
             yield template, engine

@@ -226,7 +226,7 @@ class RecurringRow:
             or after ``as_of``, or ``None`` when the definition has no
             future recurring occurrence (no rule, or expired).  For a card's
             worked-out payment, the day of the payment *amount* is, ``None``
-            with no row left (:func:`_next_date`, task#3894).
+            with no payment to come (:func:`_next_date`, task#3894).
         share_pct: This row's monthly equivalent as a percentage (0-100) of
             its section's committed monthly total, for the share bar; ``None``
             when the row does not contribute (non-recurring, or
@@ -511,7 +511,7 @@ def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
         as_of: The read pass's day.
 
     Returns:
-        The day, or ``None`` with no next occurrence or no row left.
+        The day, or ``None`` with no next occurrence or no payment to come.
     """
     if is_card_payment_definition(item.template):
         return item.price.next_row_on

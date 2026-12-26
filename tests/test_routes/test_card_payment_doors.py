@@ -34,11 +34,15 @@ def _card(seed_user, name="Visa"):
 
 
 def _work_it_out(template):
-    """Give *template* card-payment settings, statement mode, and commit."""
+    """Give *template* a card's settings, all it owes each payday, and commit.
+
+    The payment a card is made with (``card_payoff.PAYOFF_ROWS``), and the one of the four
+    a card with no terms can have.
+    """
     db.session.add(CardPaymentSettings(
         template=template, user_id=template.user_id,
         mode_id=ref_cache.card_payment_mode_id(
-            CardPaymentModeEnum.STATEMENT_BALANCE,
+            CardPaymentModeEnum.CARD_BALANCE,
         ),
     ))
     db.session.commit()

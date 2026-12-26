@@ -29,6 +29,12 @@ scenario, in this order:
    the pass that follows removes an untouched row left over and never one of these;
 5. the oldest.
 
+**A card's payment on paydays takes a row only where it still sits on the payday it answers**
+(step#4601): one its owner moved is not that paycheck's payment, which asks for what the card
+owes when the paycheck starts (**ruling#4909**).  A cancelled one an earlier switch left off
+the line is taken in like any other, and the switch plans it again
+(:func:`app.services.card_payoff.switch_payment`).
+
 **A deleted one never takes the date typed** (step#5216's task#6408, ``typed_place``).  Mar 10
 deleted and "Mar 10" typed beside "every 2 months": a new one is due that day (**ruling#5860**),
 and the deleted one is off the schedule.  On any other date a deleted one keeps its place and
@@ -65,12 +71,13 @@ from app.services._line_dates import endless
 from app.services.balance_at import BalanceContext
 from app.services.line_places import DefinitionLine, dated_rows
 from app.services.new_rhythm import TakesOver, rows_replaced
+from app.services.payoff_row import is_paid_each_payday, sits_on_its_payday
 from app.services.recurrence import (
     ResolvedRecurrence,
     authored_line,
+    is_its_own_place,
     occurrences,
     read_prices_from,
-    where_its_repeat_began,
 )
 from app.services.recurring_definition import UnsavedDefinition
 from app.services.template_amount_service import current_series, open_next_series
@@ -174,10 +181,15 @@ def _answering(
         """Whether *row*'s owner deleted it, which an archived definition's is not."""
         return row.is_deleted and template.is_active
 
+    # A card's payoff row is its paycheck's and no other's, so one its owner moved off the
+    # payday it answers is no answer to it: that paycheck gets a payment of its own, and the
+    # one moved is not a second one in the paycheck it is in (step#4601, ruling#4909).
+    each_payday = isinstance(template, TransferTemplate) and is_paid_each_payday(template)
     on_a_date = [
         row for row in rows
         if row.occurs_on in place_on
         and not (is_deleted(row) and place_on[row.occurs_on] == typed_place)
+        and (not each_payday or sits_on_its_payday(row))
     ]
     if not on_a_date:
         return ()
@@ -318,10 +330,10 @@ def price_those_taken_from(
             which reaches no bill already due.
     """
     series_number = current_series(template)
-    begins = where_its_repeat_began(template.recurrence_rule)
+    rule = template.recurrence_rule
     for row in dated_rows(template):
         if (
-            row.place_in_line is not None and row.place_in_line >= begins
+            is_its_own_place(rule, row.place_in_line)
             and row.due_date >= typed_from and row.series_number != series_number
         ):
             _take_in(row, row.place_in_line, series_number)

@@ -68,6 +68,9 @@ is named at the $800.00 it pays, and with $800 sent monthly from Feb 2 it
 pays $0.00 and Feb 2's $800.00 is named, as it would be were that paycheck
 saved.
 
+**And so does the card's next payment** (step#4601, finding#5105), where no saved
+row is left to be it (:meth:`CardEstimate.payments_to_come`).
+
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
 """
@@ -322,7 +325,38 @@ class CardEstimate:
             if credit.is_payment and day < credit.dated_on <= read_to
         ]
 
-    def _first_day_past_the_plan(self) -> "date | None":
+    def payments_to_come(self, past: date) -> "list[_Credit]":
+        """Return the card's own estimated payments, as far as the first dated after *past*.
+
+        What the card's saved rows leave open (step#4601, finding#5105): read May 10
+        in the last saved paycheck, the next payday's row does not exist, and the
+        payment it would be is the next all the same.  The card's own payment alone,
+        never another transfer into the card, which :meth:`payments_after` counts.
+        The walk runs to that first one and no further; there always is one, since
+        nobody can give a card's payment a last day (its form locks the repeat).
+
+        Args:
+            past: The day, no earlier than the pass's.  One dated by it can be taken
+                in after it (today's is, tomorrow: ruling R-G) and is among them.
+
+        Returns:
+            The payments dated from the pass's day on, that first one among them and
+            any after it an earlier walk priced, ascending; ``[]`` for a card
+            no worked-out payment pays now (an archived one's among them), and for
+            an owner with no saved paycheck.
+
+        Raises:
+            AmountUnresolvable: See :meth:`_walked`.
+        """
+        first = self._first_day_past_the_plan(past)
+        if first is None:
+            return []
+        return [
+            payment.credit for payment in self._walked(first).payments
+            if payment.credit.dated_on >= self.tier.ctx.as_of
+        ]
+
+    def _first_day_past_the_plan(self, after: "date | None" = None) -> "date | None":
         """Return the first day the card's payment falls on past the last saved paycheck.
 
         Its repeat's first occurrence there (:func:`_first_occurrence_after`),
@@ -333,6 +367,9 @@ class CardEstimate:
         occurrence after the last saved paycheck's end is on a projected
         paycheck and one by it on a saved one.
 
+        Args:
+            after: A day it must fall after too; ``None`` for no such day.
+
         Returns:
             The earliest such day among the card's worked-out payments;
             ``None`` with none, or for an owner with no saved paycheck.
@@ -342,13 +379,14 @@ class CardEstimate:
         horizon = calendar.horizon()
         if horizon is None:
             return None
+        start = horizon if after is None else max(horizon, after)
         return min(
             (
                 first
                 for first in (
                     _first_occurrence_after(
                         ctx.resolved_recurrence_of(template.recurrence_rule),
-                        calendar, horizon,
+                        calendar, start,
                     )
                     for template in self.tier.card_payment_definitions()
                 )

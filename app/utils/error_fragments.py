@@ -19,6 +19,7 @@ are all designed partials already and keep their unconditional swap in the
 htmx config; they do not need the marker.
 """
 
+from flask import flash, render_template
 from flask.typing import ResponseReturnValue
 
 # Response header marking a 4xx/5xx body as a designed fragment built for
@@ -41,6 +42,10 @@ RETARGET_HEADER = "HX-Retarget"
 # (ruling **R-CC128**), replacing it whole, while the press's own target is a
 # cell whose inside it replaces.
 RESWAP_HEADER = "HX-Reswap"
+
+# The page's own container of messages (``base.html``), which every page has.
+# ``app.js`` keeps a grid popover open when an answer lands in it.
+_MESSAGES_REGION = "#anchor-ack-mount"
 
 # The uniform user-facing message for a foreign-key ``IntegrityError`` --
 # one definition shared by the transaction, entries, and transfer
@@ -149,3 +154,23 @@ def flatten_schema_errors(errors: dict[str, list[str]]) -> str:
         joined = " ".join(messages)
         parts.append(joined if field == "_schema" else f"{field}: {joined}")
     return "; ".join(parts)
+
+
+def refused_with_a_message(message: str) -> ResponseReturnValue:
+    """Answer an HTMX form whose save was refused with a message and nothing else.
+
+    For a form that has nowhere of its own to draw a refusal, a grid cell's quick
+    create among them: a bare 400 reaches the browser and is never shown.  The words
+    join the page's own messages, and the form keeps what was typed.
+
+    Args:
+        message: The refusal, in the words its owner reads.
+
+    Returns:
+        The designed 400.
+    """
+    flash(message, "danger")
+    return designed_error(
+        render_template("_messages_alone.html"), 400,
+        retarget=_MESSAGES_REGION, reswap="beforeend",
+    )

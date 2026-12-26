@@ -621,6 +621,23 @@ def where_its_repeat_began(rule: RecurrenceRule) -> int:
     return began.from_place
 
 
+def is_its_own_place(rule: RecurrenceRule, place_in_line: int | None) -> bool:
+    """Whether the way *rule* repeats now gives *place_in_line*, or an older way did.
+
+    A change of how often a definition repeats leaves the old repeat's bills at places
+    before :func:`where_its_repeat_began`, or takes them out of the line
+    (**ruling#5684**), so either is a row this repeat did not write.
+
+    Args:
+        rule: The rule.
+        place_in_line: A row's place, or ``None`` for one in no line.
+
+    Returns:
+        ``True`` for a place at or past the one this repeat began at.
+    """
+    return place_in_line is not None and place_in_line >= where_its_repeat_began(rule)
+
+
 def _is_one_repeat(earlier: RecurrenceStretch, newest: RecurrenceStretch) -> bool:
     """Whether *earlier*'s bills and *newest*'s are one repeat: one price series, one rhythm.
 
@@ -640,6 +657,7 @@ def _is_one_repeat(earlier: RecurrenceStretch, newest: RecurrenceStretch) -> boo
 __all__ = [
     "authored_line",
     "cadence_of",
+    "is_its_own_place",
     "kept_terms",
     "price_series_at",
     "recurrence_spec",

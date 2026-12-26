@@ -22,15 +22,16 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum, StatusEnum
+from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext, statements_to_fall_due
 from app.services.cash_ledger import amounts_by_key
 from app.services.payoff_row import is_payoff_row
-from app.services.recurrence import cadence_of
 from tests._test_helpers import priced_alone
+from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import _rebuild
+from tests.test_routes.test_card_repeating_row_moved import _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
@@ -64,10 +65,10 @@ def _on_feb_1():
         yield
 
 
-@pytest.fixture(name="on_feb_2")
-def _on_feb_2():
-    """Today is Feb 2, inside Jan 30's paycheck."""
-    with _held_at(_FEB_2):
+@pytest.fixture(name="on_jan_8")
+def _on_jan_8():
+    """Today is Jan 8, inside Jan 2's paycheck, so every later one can be rebuilt."""
+    with _held_at(date(2026, 1, 8)):
         yield
 
 
@@ -186,6 +187,8 @@ _FEB_5 = date(2026, 2, 5)
 _FEB_6 = date(2026, 2, 6)
 _FEB_7 = date(2026, 2, 7)
 _FEB_8 = date(2026, 2, 8)
+_FEB_10 = date(2026, 2, 10)
+_FEB_13 = date(2026, 2, 13)
 _FEB_27 = date(2026, 2, 27)
 
 #: Each payment mode's definition, as the card's page makes it (``card_payoff.PAYMENT_CHOICES``).
@@ -339,97 +342,55 @@ class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
         assert feb_6 == (_EIGHT_HUNDRED, Decimal("-600.00"))
 
 
-def _kept_past_its_paycheck(client, seed_user, seed_periods, card, due_on):
-    """The card's payday payment and its row dated Feb 2 in Jan 2's paycheck.
+class TestAPayoffRowDatedAfterItsPaycheck:
+    """A payoff row dated after its paycheck's last day counts money dated by its own day.
 
-    On Feb 2 the statement payment due *due_on* is moved into Jan 2's paycheck, which ended
-    Jan 15, so it is dated Feb 2 (ruling#4823).  The card's payment is then switched to
-    each payday, and the chooser is told to keep that row.  Jan 30's payoff row is cancelled,
-    so the kept one is first to pay what the card owes.
-
-    Returns:
-        The payment's definition and the kept row.
-    """
-    payment = _scheduled(seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE)
-    kept = _row_of(payment, due_on)
-    transfer_service.update_transfer(
-        kept.id, kept.user_id, pay_period_id=seed_periods[0].id,
-    )
-    db.session.commit()
-    switched = client.post(f"/accounts/{card.id}/card/payment", data={
-        "payment": "payoff", "conflict_apply": "1", f"conflict_decision_{kept.id}": "keep",
-    })
-    assert switched.status_code == 302, switched.data[:400]
-    db.session.expire_all()
-    own = _row_of(payment, _JAN_30)
-    transfer_service.update_transfer(
-        own.id, own.user_id, status_id=ref_cache.status_id(StatusEnum.CANCELLED),
-    )
-    db.session.commit()
-    assert cadence_of(payment.recurrence_rule).unit is RecurrenceUnitEnum.PERIOD
-    assert not is_payoff_row(kept)
-    assert (kept.due_date, kept.pay_period_id) == (_FEB_2, seed_periods[0].id)
-    return payment, kept
-
-
-class TestAPaymentDatedAfterItsPaycheck:
-    """A card's payment dated after its paycheck's last day counts money dated by its own day.
-
-    (``_card_payment_rule._payment_of``.)  No payoff row is moved there (ruling#4910); a
-    scheduled payment is, and kept through a switch to paydays it is still one (a Decision
-    on step#5218).
+    (``_card_payment_rule._payment_of``.)  No payoff row is moved there (ruling#4910); one
+    cancelled, whose paychecks are then rebuilt shorter, keeps its date in the paycheck its
+    place now falls in, and set back to unpaid it asks again until the next save dates it
+    (finding#7074).
     """
 
-    @pytest.mark.usefixtures("on_feb_2")
+    @pytest.mark.usefixtures("on_jan_8")
     def test_it_counts_money_dated_by_its_own_day(
         self, auth_client, seed_user, seed_periods,
     ):
-        """The kept row dated Feb 2 in the paycheck that ended Jan 15: it asks $700.00.
+        """Feb 13's, cancelled, is filed in Jan 30 to Feb 5 by a weekly rebuild: $700.00.
 
-        $800 bought Jan 20.  On Feb 3 the owner records $100 sent to the card, dated Jan 30
-        and moved Feb 2, and states the card owes $900 on Feb 2 (a $200 charge that day).  The
-        row pays the balance at the end of Feb 1, 800, less the $100 dated by its own day:
-        $700.00, under the $900 now owed.  Its paycheck's last day alone as the last day it
-        counts money from put that $100 before it, and the row asked 800 + 100 - 100 =
-        $800.00 (measured with the change reverted).
+        $800 bought Jan 3 and every other payment cancelled, $100 is to be sent to the card
+        on Feb 13 too.  Set back, the row pays the $800 owed at the end of Feb 12 less the
+        $100 dated its own day, and the card ends at 800 - 100 - 700 = $0.00.  Its paycheck's
+        last day alone as the last day it counts money from left the $100 out: it asked
+        $800.00 and the card ended $100.00 in credit (measured with the rule changed).
         """
         card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 20))
-        _payment, kept = _kept_past_its_paycheck(
-            auth_client, seed_user, seed_periods, card, _JAN_27,
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        payment = _payoff(seed_user, card)
+        row = _row_of(payment, _FEB_13)
+        assert auth_client.post(
+            f"/transfers/instance/{row.id}/cancel",
+        ).status_code == 200
+        _rebuild(auth_client, _JAN_16, cadence_days="7")
+        for other in db.session.query(Transfer).filter_by(
+            transfer_template_id=payment.id,
+            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+        ):
+            transfer_service.update_transfer(
+                other.id, other.user_id,
+                status_id=ref_cache.status_id(StatusEnum.CANCELLED),
+            )
+        _one_off(
+            seed_user, card, _row_of(payment, date(2026, 2, 20)).pay_period,
+            "100.00", _FEB_13,
         )
-        with _held_at(_FEB_3):
-            extra = _one_off(seed_user, card, seed_periods[2], "100.00", _JAN_30)
-            _settle(extra, _FEB_2)
-            _true_up(card, "900.00", _FEB_2)
-            db.session.expire_all()
-            ctx = BalanceContext.build(seed_user["user"].id, as_of=_FEB_3)
-            price = priced_alone(amounts_by_key, kept, ctx.amounts())
+        db.session.refresh(row)
+        assert _save(
+            auth_client, row, status_id=str(ref_cache.status_id(StatusEnum.PROJECTED)),
+        ).status_code == 200
+        db.session.refresh(row)
+        assert is_payoff_row(row)
+        assert (row.due_date, row.payday) == (_FEB_13, _JAN_30)
 
-        assert price == Decimal("700.00")
-
-    @pytest.mark.usefixtures("on_feb_2")
-    def test_marked_on_its_date_it_stays_off_the_statement_before_it(
-        self, auth_client, seed_user, seed_periods,
-    ):
-        """The card closes on the 1st: the row dated Feb 2 is no part of the Feb 1 statement.
-
-        $800 bought Jan 20, the card closing on the 1st and due on the 20th.  Dated Feb 2,
-        after the Feb 1 close, the row leaves the statement the whole $800.00 and pays the
-        $800 owed at the end of Feb 1.  Marked as paid that day, it counts from Feb 2, the
-        earlier of its date and the day it moved, and the statement still reads $800.00.
-        Before task#4588 the marked row counted from its paycheck's clamp of its date,
-        inside the Feb 1 statement, which then read $0.00.
-        """
-        card = _card(seed_user, due_day=20, days=19)
-        _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 20))
-        payment, kept = _kept_past_its_paycheck(
-            auth_client, seed_user, seed_periods, card, _JAN_20,
-        )
-        read_on_feb_2 = {"closes": _FEB_1, "row_on": _FEB_2, "as_of": _FEB_2}
-        planned = _statement_and_row(seed_user, card, payment, read_on_feb_2)
-        _settle(kept, _FEB_2)
-        marked = _statement_and_row(seed_user, card, payment, read_on_feb_2)
-
-        assert planned == (_EIGHT_HUNDRED, _EIGHT_HUNDRED)
-        assert marked == (_EIGHT_HUNDRED, _EIGHT_HUNDRED)
+        ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 1, 8))
+        assert priced_alone(amounts_by_key, row, ctx.amounts()) == Decimal("700.00")
+        assert _balances(seed_user, card, date(2026, 1, 8), _FEB_27)[1] == _ZERO

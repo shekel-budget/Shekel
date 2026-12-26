@@ -62,21 +62,27 @@ Boundary discipline: no Flask import; the caller owns the transaction.
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import date
 
 from app import ref_cache
-from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
+from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.card_payment_settings import CardPaymentSettings
+from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_recurrence, transfer_service
+from app.services._recurrence_common import holds_a_note
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
+from app.services.cash_ledger import AmountRule, transfer_amount_rule
 from app.services.generation_schedule import GenerationSchedule
 from app.services.line_places import DefinitionLine
 from app.services.line_start import begin_the_line
 from app.services.new_rhythm import NewRhythm, TakesOver, end_the_old_line
+from app.services.old_card_payment import is_an_old_payment
+from app.services.planned_rows_books import revert_refusal
 from app.services.recurrence import (
     RecurrenceSpec,
     author_rule,
@@ -84,6 +90,7 @@ from app.services.recurrence import (
     reauthor_rule,
     recurrence_spec,
 )
+from app.utils.balance_predicates import is_cancelled, is_projected_clause
 
 #: The payment's name: plain words with the card's own name in them, never an
 #: id (task#2933).
@@ -180,6 +187,26 @@ PAYMENT_CHOICES: dict[str, PaymentShape] = {
 
 
 @dataclass(frozen=True)
+class OldPayments:
+    """What a switch did with the payments of the schedules before it, by the day each is due.
+
+    Only those their owner would look for (step#4601's Decision): one they moved, one
+    holding a note, one due before today, and one that was cancelled.  The plain ones to
+    come are what the switch says it replaces, and go without a list.
+
+    Attributes:
+        removed: The days of the unpaid ones removed, in order.
+        cancelled: The days of the unpaid ones cancelled to keep their note, in order.
+        planned_again: The days of those an earlier switch left cancelled and this one
+            set back to unpaid, in order.
+    """
+
+    removed: tuple[date, ...] = ()
+    cancelled: tuple[date, ...] = ()
+    planned_again: tuple[date, ...] = ()
+
+
+@dataclass(frozen=True)
 class RepeatChange:
     """A switch that rewrote the payment's repeat.
 
@@ -190,10 +217,12 @@ class RepeatChange:
             take in (:func:`~app.services.line_start.begin_the_line`): each is on a day the
             new repeat has nothing for, or beside the one it has.  Empty where it had no
             repeat.
+        old: What it did with the old payments (:func:`_settle_the_old_ones`).
     """
 
     after: RecurrenceSpec
     left: frozenset[int]
+    old: OldPayments
 
 
 @dataclass(frozen=True)
@@ -438,10 +467,12 @@ def switch_payment(
 ) -> RepeatChange | None:
     """Make the card's payment *shape*: its mode, and its repeat when its kind changes.
 
-    The rows are not touched here: they follow through the maintain pass,
-    which the door runs so that rows the owner typed over can be asked about
-    first.  A change of amount alone moves no row, because no row stores a
-    worked-out figure (ruling#2667), so it needs no pass.
+    The rows follow through the maintain pass, which the door runs so that rows the
+    owner typed over can be asked about first.  **But for the old ones with no amount
+    typed on them**, which are settled here (:func:`_settle_the_old_ones`): the pass keeps
+    one its owner moved or wrote a note on, and one from a paycheck that has ended, and it
+    leaves a cancelled one as it is.  A change of amount alone moves no row,
+    because no row stores a worked-out figure (ruling#2667), so it needs no pass.
 
     The repeat is re-authored in place (``recurrence.reauthor_rule``), so the rule keeps
     its id and every row its lineage.  **It is a change of how often the payment repeats**
@@ -474,10 +505,13 @@ def switch_payment(
     if rule is None:
         rule = author_rule(spec, ctx.calendar(), template)
         transfer_service.date_transfers_of_a_new_repeat(template)
-        begin_the_line(
+        taken = begin_the_line(
             template, ctx, pays_into=template.newest_to_account_id, typed_place=None,
         )
-        return RepeatChange(after=recurrence_spec(rule), left=frozenset())
+        return RepeatChange(
+            after=recurrence_spec(rule), left=frozenset(),
+            old=_settle_the_old_ones(template, taken, ctx.as_of),
+        )
     line = DefinitionLine.of(template, ctx, ctx.as_of)
     if line is not None:
         rhythm = NewRhythm(
@@ -492,9 +526,120 @@ def switch_payment(
         )
     reauthor_rule(rule, spec, ctx.calendar())
     if line is None:
-        return RepeatChange(after=recurrence_spec(rule), left=frozenset())
+        return RepeatChange(
+            after=recurrence_spec(rule), left=frozenset(), old=OldPayments(),
+        )
     left = end_the_old_line(template)
     taken = begin_the_line(
         template, ctx, pays_into=template.newest_to_account_id, typed_place=None, left=left,
     )
-    return RepeatChange(after=recurrence_spec(rule), left=left - taken)
+    return RepeatChange(
+        after=recurrence_spec(rule), left=left - taken,
+        old=_settle_the_old_ones(template, taken - left, ctx.as_of),
+    )
+
+
+def _settle_the_old_ones(
+    template: TransferTemplate, taken_back: frozenset[int], today: date,
+) -> OldPayments:
+    """Leave the card's payment no unpaid row but its present repeat's and those typed over.
+
+    step#4601's Decisions: a payment with no amount typed on it asks for whatever the card
+    owes, so an old one beside the present repeat's is a second payment for the same money
+    (finding#4927, :mod:`app.services.old_card_payment`), and one the new repeat takes back
+    is its own again (:func:`_plan_again`).
+
+    Args:
+        template: The card's payment, its repeat rewritten and its line begun
+            (:func:`~app.services.line_start.begin_the_line`), so each row says which
+            repeat it is of.
+        taken_back: The ids of the rows the line took in that this switch did not take out
+            of the one before: an earlier switch had.
+        today: The owner's day.
+
+    Returns:
+        The :class:`OldPayments`.
+    """
+    planned_again = _plan_again(template, taken_back)
+    removed, cancelled = _take_the_old_ones_off(template, today)
+    return OldPayments(
+        removed=removed, cancelled=cancelled, planned_again=planned_again,
+    )
+
+
+def _plan_again(
+    template: TransferTemplate, taken_back: frozenset[int],
+) -> tuple[date, ...]:
+    """Set back to unpaid each cancelled payment the new repeat took back.
+
+    An earlier switch cancels a payment to keep its note, and an undo cancels an old paid
+    one, each because another schedule's asked for the money
+    (:mod:`app.services.old_card_payment`).  That reason ends when its date is the
+    schedule's again; left cancelled, it answers the date and nothing pays it.  **Whose
+    cancel it was is not stored**, so one its owner cancelled before the earlier switch is
+    planned again too, and the page names each (step#4601's Decision).
+
+    Args:
+        template: The card's payment.
+        taken_back: See :func:`_settle_the_old_ones`.
+
+    Returns:
+        The day each is due, in order.  One with an amount typed on it is not among them,
+        since only its owner cancels that; nor one its accounts' books hold
+        (:func:`~app.services.planned_rows_books.revert_refusal`), a day on which no
+        payment is planned.
+    """
+    days = []
+    for row_id in taken_back:
+        row = db.session.get(Transfer, row_id)
+        if (
+            row.is_deleted or not is_cancelled(row)
+            or transfer_amount_rule(row) is not AmountRule.CARD_PAYMENT
+            or revert_refusal(row) is not None
+        ):
+            continue
+        transfer_service.update_transfer(
+            row.id, template.user_id,
+            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+        )
+        days.append(row.due_date)
+    return tuple(sorted(days))
+
+
+def _take_the_old_ones_off(
+    template: TransferTemplate, today: date,
+) -> tuple[tuple[date, ...], tuple[date, ...]]:
+    """Remove the card's old unpaid payments, or cancel one to keep its note.
+
+    One from a paycheck that has ended goes too, which narrows **ruling#4960** for this
+    payment alone: the card still owes the money, and its next payment asks for it.
+
+    Args:
+        template: The card's payment (:func:`_settle_the_old_ones`).
+        today: The owner's day.
+
+    Returns:
+        The days of those removed worth naming, and of those cancelled, each in order.
+    """
+    old = [
+        row for row in db.session.query(Transfer).filter(
+            Transfer.transfer_template_id == template.id,
+            Transfer.user_id == template.user_id,
+            Transfer.is_deleted.is_(False),
+            is_projected_clause(Transfer),
+        )
+        if is_an_old_payment(row)
+    ]
+    removed, cancelled = [], []
+    for row in sorted(old, key=lambda row: (row.due_date, row.id)):
+        if holds_a_note(row):
+            cancelled.append(row.due_date)
+            transfer_service.update_transfer(
+                row.id, template.user_id,
+                status_id=ref_cache.status_id(StatusEnum.CANCELLED),
+            )
+            continue
+        if row.is_override or row.due_date < today:
+            removed.append(row.due_date)
+        transfer_service.delete_transfer(row.id, template.user_id)
+    return tuple(removed), tuple(cancelled)

@@ -95,13 +95,15 @@ Undo this {{ 'deposit' if txn.is_income else 'payment' }}?
 
 {#- The same question for a transfer, whose payment is on both its accounts.  It
     names no planned amount: a payment the app works out may ask another figure
-    once this one is gone. -#}
+    once this one is gone.  One from an earlier schedule of its card's payment is
+    not waiting to be paid again: `undo.leaves_it` says so in its place (step#4601). -#}
 {% macro transfer_undo_question(xfer, undo, amount, w) -%}
+{%- set then = '. ' ~ undo.leaves_it if undo.leaves_it else ', and the transfer is waiting to be paid again.' -%}
 Undo this payment?
-{%- if undo.moved is none %} It was closed at $0.00, and the transfer
-{%- elif undo.moved.left_on == undo.moved.reached_on %} The {{ money(amount) }} moved on {{ undo.moved.left_on.strftime('%b %-d') }} is removed from both accounts, and the transfer
-{%- else %} The {{ money(amount) }} that left {{ xfer.from_account.name }} on {{ undo.moved.left_on.strftime('%b %-d') }} and reached {{ xfer.to_account.name }} on {{ undo.moved.reached_on.strftime('%b %-d') }} is removed from both accounts, and the transfer
-{%- endif %} is waiting to be paid again.
+{%- if undo.moved is none %} It was closed at $0.00{{ then }}
+{%- elif undo.moved.left_on == undo.moved.reached_on %} The {{ money(amount) }} moved on {{ undo.moved.left_on.strftime('%b %-d') }} is removed from both accounts{{ then }}
+{%- else %} The {{ money(amount) }} that left {{ xfer.from_account.name }} on {{ undo.moved.left_on.strftime('%b %-d') }} and reached {{ xfer.to_account.name }} on {{ undo.moved.reached_on.strftime('%b %-d') }} is removed from both accounts{{ then }}
+{%- endif %}
 {{- lines_after(w) }}
 {%- endmacro %}
 
@@ -127,12 +129,13 @@ Undo this payment?
 {#- **The plan an undo opens, as text**: the amount, due date and paycheck the
     item was planned at, which its payment did not change.  `undo` says how
     they are changed, and nothing where the undo would be refused, whose reason
-    stands above.  `due_is_its_repeats`: the date comes from how the item
+    stands above, or would leave the item cancelled (`leaves_it`, a transfer's
+    alone), which opens none of them.  `due_is_its_repeats`: the date comes from how the item
     repeats, so no undo opens it. -#}
 {% macro plan_facts(undo, planned, due_date, period_label, due_is_its_repeats, carried=none) %}
 <div class="small text-body-secondary mb-2">
   {{ plan_list(planned, due_date, period_label, carried) }}
-  {%- if undo.refusal is none %}
+  {%- if undo.refusal is none and not undo.leaves_it %}
   To change {{ 'the planned amount or the paycheck' if due_is_its_repeats else 'these' }}, {{ undo.act }} first.
   {%- endif %}
   {%- if due_is_its_repeats %}

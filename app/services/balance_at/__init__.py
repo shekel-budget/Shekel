@@ -97,9 +97,10 @@ kill.
   it, with no assertion applied -- which is ONE figure per account rather than
   the per-assertion plug that telescopes.  See :mod:`._outstanding`.
   :func:`cash_last_record_on` is not a balance either: it is the latest
-  day on or before NOW the books hold a record (a settled row or a
-  true-up), which is where the bank comparison's drawn days end when the
-  records run past the last statement line (finding BAL-651,
+  day on or before NOW the books hold a record (a settled row, a
+  true-up, or on a card a bill counted from its date), which is where
+  the bank comparison's drawn days end when the records run past the
+  last statement line (finding BAL-651,
   ruling#2346, ruling#2399 and ruling#2400).  :func:`cash_estimated_flows` is no
   balance either: the cash fold's ESTIMATED occurrences past the last saved
   paycheck one at a time (:class:`EstimatedFlow`), which the analytics month
@@ -348,7 +349,14 @@ from ._cash_flow import (
     cash_estimated_flows,
     cash_last_record_on,
 )
-from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
+from ._cash_plan import (
+    OwnDatedItem,
+    OwnDay,
+    card_books_open_on,
+    own_day_on_a_card,
+    purchase_day_on_a_card,
+    tick_day_on_a_card,
+)
 from ._card_books import CardBooks, card_books, movements_on_top
 from ._card_owed import InterestCharge
 from ._card_rewards import AutomaticRedemption, CardRewards, CashBackShort
@@ -590,10 +598,12 @@ __all__ = [
     "loan_principal_paid_in_year",
     "movements_on_top",
     "next_card_payment",
+    "own_day_on_a_card",
     "payments_lowered_on",
     "payments_raised_on",
     "plan_item_day",
     "positions",
+    "purchase_day_on_a_card",
     "records_balance_at",
     "resolved_with_books",
     "row_books_opened_on",

@@ -55,7 +55,9 @@ from flask.typing import ResponseReturnValue
 
 from app.enums import AccountOpeningSourceEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.account import Account
+from app.routes._period_population import add_rows_an_earlier_opening_admits
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._door_meaning import door_meaning_refusal
 from app.services import cash_ledger, liability_sign, opening_service
@@ -475,6 +477,25 @@ def _cash_back_said(account: Account, rewards: "Decimal | None") -> str:
     return f", with ${rewards} of cash back"
 
 
+def _added_said(added: int) -> str:
+    """Return the sentence naming what an earlier opening added, or nothing for none.
+
+    Args:
+        added: How many recurring rows the save added.
+
+    Returns:
+        A sentence with a space before it, or ``""``.  Said last: what comes before
+        it on checking calls the opening "that figure".
+    """
+    if added == 0:
+        return ""
+    what = "1 planned item" if added == 1 else f"{added} planned items"
+    return (
+        f" {what} the later opening had left out "
+        f"{'was' if added == 1 else 'were'} added, from this paycheck on."
+    )
+
+
 def _restatement_failure(account_id: int, message: str) -> ResponseReturnValue:
     """Flash *message* and return to the edit page carrying the card.
 
@@ -506,8 +527,12 @@ def restate_opening(account_id):
     :func:`app.services.opening_service.apply_opening_restatement`, which --
     under the owner's write lock this POST's transaction took before the route
     ran (:mod:`app.db_transaction`, plan step ``balance:X-bn``) -- declines a
-    submission that changes nothing (ruling **R-EQ**), re-bases the account's
-    posted anchor corrections onto the new day and figure, and commits.
+    submission that changes nothing (ruling **R-EQ**).  This route commits the rest.
+
+    **An opening moved EARLIER adds the recurring rows the later one had left out**
+    (finding#4882, :func:`~app.routes._period_population.add_rows_an_earlier_opening_admits`),
+    in the same transaction, and the message says how many.  Moved later it can leave
+    none behind (ruling **R-PC88**), and one that changes only the figure frees no date.
 
     **Every money and date refusal belongs to the service, and this route adds
     none of its own.**  The day is bounded there by all FIVE rules
@@ -560,6 +585,7 @@ def restate_opening(account_id):
     asks_owed = data["asks_owed"]
     raw_rewards = data.get("opening_rewards")
     rewards = None if raw_rewards is None else Decimal(str(raw_rewards))
+    opened_on = cash_ledger.required_books_start(account_id).opened_on
 
     try:
         outcome = opening_service.apply_opening_restatement(
@@ -601,12 +627,18 @@ def restate_opening(account_id):
             "info",
         )
     else:
+        added = (
+            add_rows_an_earlier_opening_admits(account)
+            if data["opened_on"] < opened_on else 0
+        )
+        db.session.commit()
         flash(
             "Books restated: this account now opens on "
             f"{data['opened_on'].isoformat()} "
             f"{'owing' if asks_owed else 'holding'} "
             f"${data['opening_equity']}{_cash_back_said(account, rewards)}. "
-            + (_RESET_AFTER if typed_balance_sets_it(account) else _CHECKED_AFTER),
+            + (_RESET_AFTER if typed_balance_sets_it(account) else _CHECKED_AFTER)
+            + _added_said(added),
             "success",
         )
     # No log line here.  ``opening_service.stage_account_opening`` logs the

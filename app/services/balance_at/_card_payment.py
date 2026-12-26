@@ -82,9 +82,9 @@ while one dated the closing day is inside the statement, which it lowers; an ear
 row paid late is not paid twice; and a purchase on the row's own day rolls to the
 next row.  In the everything-on-the-card amount, that makes the next payday after
 a purchase the one that pays it off (ruling#2910), whichever paycheck the
-purchase's row sits in.  An each-payday row dated after its paycheck ends, which a
-scheduled payment moved there and kept off the new line at a switch to paydays is,
-counts money dated by its own day as well (:func:`~._card_payment_rule._payment_of`).
+purchase's row sits in.  An each-payday row dated after its paycheck ends, which one
+cancelled and then filed elsewhere by a rebuilt pay calendar can be, counts money
+dated by its own day as well (:func:`~._card_payment_rule._payment_of`).
 
 **Money dated by the day before an overdue row lands counts wherever its window
 ends.**  Only an overdue row has such money, because only its landing day is later

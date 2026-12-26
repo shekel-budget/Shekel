@@ -95,7 +95,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
                 account=account, opening=BooksOpening(day, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opened_on == day
 
     def test_the_refusal_names_the_row_and_its_due_day(
@@ -136,7 +136,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
                 opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_SOFT_DELETED_row_bounds_nothing(
         self, app, db, seed_user, seed_periods,
@@ -153,7 +153,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
                 opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_HAND_ENTERED_projected_row_bounds_nothing(
         self, app, db, seed_user, seed_periods,
@@ -185,7 +185,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
                 ),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_projected_recurring_TRANSFER_into_the_account_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -331,7 +331,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
                 account=account, opening=BooksOpening(day, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_the_envelope_paychecks_LAST_day_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -373,7 +373,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
                 account=account, opening=BooksOpening(day, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
 
 class TestTheDefinitionsAccountsBoundItsRows:
@@ -433,7 +433,7 @@ class TestTheDefinitionsAccountsBoundItsRows:
                 opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_the_NEW_account_is_refused_over_the_rows_left_on_the_old_one(
         self, app, db, seed_user, seed_periods,

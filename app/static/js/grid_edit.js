@@ -32,7 +32,8 @@ var activePopoverFetchController = null;
 // answers land in cells a phone hides, so the server says a refusal in the
 // popover itself (popupOverCard's header, below) and the page is read again once
 // it closes (step#6598).  What opened it decides, never the window's width: a
-// phone turned on its side with it open is still over its card.
+// phone turned on its side with it open is still over its card.  A change here
+// runs tests/manual/verify_popup_over_a_card.py: pytest sees none of it.
 var popupOverCard = false;
 
 // The presses made in a popover and not yet answered, each by its request; and
@@ -537,6 +538,7 @@ function closeFullEdit() {
         popover.style.bottom = '';
 
         popover.classList.add('d-none');
+        if (waitingPresses.size) keepUntilAnswered(popover);
         popover.innerHTML = '';
     }
     activePopover = null;
@@ -586,7 +588,24 @@ document.addEventListener('htmx:beforeOnLoad', function(e) {
 });
 document.addEventListener('htmx:afterRequest', function(e) {
     waitingPresses.delete(e.detail.xhr);
+    if (!waitingPresses.size) {
+        for (const kept of document.querySelectorAll('.popup-kept')) kept.remove();
+    }
 });
+
+/**
+ * Keep what a closing popover held on the page, unseen, until its press is answered.
+ *
+ * htmx raises an answer's news, "the balances changed" among it, on the button
+ * pressed.  Emptied with the popover, that button was off the page and nobody heard:
+ * the bill was stored and the totals stayed as they were (finding#7145).
+ */
+function keepUntilAnswered(popover) {
+    const kept = document.createElement('div');
+    kept.className = 'popup-kept d-none';
+    kept.append(...popover.childNodes);
+    document.body.append(kept);
+}
 
 /**
  * Click-outside handler -- closes the popover when clicking anywhere else.

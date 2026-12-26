@@ -766,7 +766,8 @@ class TestBuildPensionLines:
 
         gross 4,625.00/mo at a 20% estimated tax:
           net = round(4625.00 * 0.80) = 3,700.00
-        Months June 2042 to May 2046 -> window_start 2042, window_end 2046.
+        Months June 2042 to May 2046: the line carries the first one's first
+        day and the last one's last.
         """
         lines = _build_pension_lines(
             [self._entry(
@@ -778,8 +779,8 @@ class TestBuildPensionLines:
         line = lines[0]
         assert line["gross_monthly"] == Decimal("4625.00")
         assert line["net_monthly"] == Decimal("3700.00")
-        assert line["window_start"] == 2042
-        assert line["window_end"] == 2046
+        assert line["pay_from"] == date(2042, 6, 1)
+        assert line["pay_to"] == date(2046, 5, 31)
         assert line["years_of_service"] == Decimal("30.00")
         assert line["high_salary_average"] == Decimal("100000.00")
 

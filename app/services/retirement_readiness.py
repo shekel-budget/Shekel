@@ -305,9 +305,9 @@ def _build_pension_lines(pension_benefits, effective_tax_rate):
     Returns:
         list of dicts with ``name``, ``benefit_multiplier``,
         ``high_years_count``, ``years_of_service``,
-        ``high_salary_average``, ``window_start`` / ``window_end`` (the
-        years the averaged run of months begins and ends in, ``None``
-        when there is none), ``gross_monthly``, and
+        ``high_salary_average``, ``pay_from`` / ``pay_to`` (the first and
+        last day of the months averaged, ``None`` when there are none),
+        ``gross_monthly``, and
         ``net_monthly``.
     """
     keep_fraction = 1 - effective_tax_rate
@@ -321,8 +321,8 @@ def _build_pension_lines(pension_benefits, effective_tax_rate):
             "high_years_count": entry["consecutive_high_years"],
             "years_of_service": benefit.years_of_service,
             "high_salary_average": benefit.high_salary_average,
-            "window_start": months[0].first.year if months else None,
-            "window_end": months[-1].last.year if months else None,
+            "pay_from": months[0].first if months else None,
+            "pay_to": months[-1].last if months else None,
             "gross_monthly": benefit.monthly_benefit,
             "net_monthly": round_money(benefit.monthly_benefit * keep_fraction),
         })

@@ -274,6 +274,7 @@ measured in the 6P, 6M and 1Y views in Chromium, and in 6P and 6M in Firefox.
 |---|---|---|---|
 | Unpaid amount, pointed at | Moved left, the check under the pointer | Stay where it is, and open its card wherever on it he clicks | Fix |
 | The check | Took a place in the row, after the amount | Show over the blank space left of the amount | Move |
+| The rest of the cell, clicked | Opened the card, or paid the bill, by what the check had pushed under the pointer | Open the bill's card, a paid bill's too | Fix |
 | What shows the check | The pointer anywhere in the cell, or the grid's cursor | The pointer on the amount or the check, focus, or a cursor a key moved | Narrow |
 | Space, and Pay in the palette | Pressed the check | The same | Leave |
 | Paid and credit amounts | Their mark after the amount | The same | Leave |
@@ -287,3 +288,8 @@ does not keep it. Shown from the whole cell, the check appears under a pointer t
 left of the amount, and that click pays the bill. So the amount shows it, the amount's own area runs
 to the check's edge, and a click on the blank part of a cell, which puts the grid's cursor there,
 does not show it.
+
+**Josh's second pick (ruling#7133):** a click anywhere in a bill's cell, except on the check, opens
+the bill's card. With the amount standing still, a click beside it had stopped doing so. The
+direction not picked left the card to the amount alone. Where a cell holds two bills, one above the
+other, the click opens the one it is level with.

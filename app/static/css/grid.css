@@ -64,10 +64,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Hover model (C3 rebuild): a mild full-row tint plus a stronger tint
-   on the hovered cell only -- the one-click mark-paid reveal is
-   cell-scoped, per the rebuild decisions in docs/design/grid_audit.md
-   (no crosshair, no row-wide reveal). */
+/* Hover model (C3 rebuild, docs/design/grid_audit.md): a mild full-row
+   tint plus a stronger tint on the hovered cell only, no crosshair. */
 .grid-table tbody tr:hover td,
 .grid-table tbody tr:active td {
   background-color: color-mix(in srgb, var(--shekel-surface) 65%, var(--shekel-row-hover));
@@ -76,7 +74,6 @@
 .grid-table tbody tr:hover td:hover {
   background-color: var(--shekel-row-hover);
 }
-
 
 /* Sticky first column (row labels) */
 .sticky-col {
@@ -186,6 +183,11 @@ thead .sticky-col {
    period's cell for add-purchase actions and grid_keyboard.js starts
    the keyboard cursor at th.current-period. */
 
+/* A click anywhere in an item's cell opens its card (grid_edit.js). */
+.grid-table td.cell:has(.txn-open) {
+  cursor: pointer;
+}
+
 /* Status chips: settled and credit amounts render as filled pills;
    projected stays plain text until hover previews the chip.  It is what
    .paybtn is placed against. */
@@ -223,7 +225,6 @@ thead .sticky-col {
   z-index: 1;
   margin-left: calc(-1 * var(--check-gap));
   padding-left: var(--check-gap);
-  cursor: pointer;
   display: inline-flex;
   align-items: center;
 }

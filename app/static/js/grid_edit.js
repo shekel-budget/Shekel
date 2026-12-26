@@ -2,7 +2,7 @@
  * grid_edit.js -- Grid editing via the anchored action card.
  *
  * C3 rebuild (decision 2, docs/design/grid_audit.md): clicking a
- * transaction cell's amount (.txn-open) opens ONE anchored card --
+ * transaction's cell (amountClicked, below) opens ONE anchored card --
  * the full-edit partial in #txn-popover -- carrying the status
  * actions, the inline amount edit, the purchases section, and the
  * rare deep-edit fields behind a "More options" collapse.  The old
@@ -750,12 +750,46 @@ document.addEventListener('click', function(e) {
     day.setCustomValidity(held ? day.dataset.unpaidSays : '');
 }, true);
 
+/**
+ * The amount whose card a click on the grid opens, or null for a click that
+ * opens none.
+ *
+ * It is the amount clicked, or the one whose cell a pointer clicked anywhere
+ * else in (ruling#7133): beside the amount, on its due date, under it.  The
+ * Mark paid check and a payment's note are in the cell too and answer for
+ * themselves, so one press never does two things.  Items in one cell stand one
+ * above the other, and the click is the nearest one's; a row that is gone has
+ * no amount and opens nothing (_transaction_cell_gone.html).
+ *
+ * A script's click on a cell, the palette's Go to row, only puts the keyboard
+ * cursor there: `detail` counts a pointer's clicks, so it has none.
+ */
+function amountClicked(e) {
+    const amount = e.target.closest('.txn-open[data-cell]');
+    if (amount) return amount;
+
+    const cell = e.target.closest('.grid-table td.cell');
+    if (!cell || e.detail === 0) return null;
+    if (e.target.closest('.paybtn, [data-bs-toggle]')) return null;
+
+    let nearest = null;
+    let least = Infinity;
+    for (const item of cell.children) {
+        const box = item.getBoundingClientRect();
+        const away = Math.max(box.top - e.clientY, e.clientY - box.bottom, 0);
+        if (away < least) {
+            nearest = item;
+            least = away;
+        }
+    }
+    return nearest && nearest.querySelector('.txn-open[data-cell]');
+}
+
 // --- Delegated click handlers (CSP-compliant, replaces inline onclick) ---
 document.addEventListener('click', function(e) {
-    // Open the anchored action card from a cell's amount -- a transaction's
-    // or a transfer leg's.  The .paybtn sibling never matches this selector,
-    // so one press never does both; grid.css keeps the two apart on screen.
-    var openTarget = e.target.closest('.txn-open[data-cell]');
+    // Open the anchored action card of the item clicked -- a transaction's
+    // or a transfer leg's.
+    var openTarget = amountClicked(e);
     if (openTarget) {
         openCellFullEdit(openTarget);
         return;

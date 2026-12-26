@@ -1,7 +1,7 @@
 {% from "_money_macros.html" import money %}
 {% from "grid/_grid_row_macros.html" import payment_markers %}
 {# Transaction cell -- displays amount with status badge.
-   Clicking opens the inline edit form via HTMX.
+   Clicking anywhere in its cell but the check opens its action card.
 
    ONE partial for TWO item shapes (plan step balance:X-bi-6-1, ruling
    R-BAL87): a plan row (a Transaction) and a transfer LEG (a TransferLeg --
@@ -128,8 +128,8 @@
    else ('credit' if (drawn and drawn.on_card) else 'projected')) %}
 {% if wrap_div is defined and wrap_div %}<div id="{{ dom_id }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %}>{% endif %}
 <div class="txn-chip st-{{ chip_state }}{% if error_msg %} text-danger{% elif is_conflict %} text-warning{% endif %}">
-  {# Clicking the amount opens the anchored action card (rebuild
-     decision 2): grid_edit.js's delegated handler reads data-txn-id
+  {# Clicking the amount, or its cell beside it, opens the anchored action
+     card (rebuild decision 2): grid_edit.js's delegated handler reads data-txn-id
      and fetches the transaction full-edit partial into #txn-popover,
      anchored to this cell -- or, for a LEG, reads data-xfer-id plus
      data-leg-account-id and fetches the TRANSFER's full-edit partial,

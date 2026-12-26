@@ -636,7 +636,7 @@ class Transaction(
     # database's** (plan step ``credit_card:CC-5-4a-4``, rulings **R-CC54**
     # and **R-CC64**).  A payment or a purchase is money that moved, and a
     # row holding one is history: the ONE act that takes a movement off the
-    # books (:mod:`app.services.movement_removal`) deletes each movement
+    # books (:func:`app.services.money_writer.remove`) deletes each movement
     # itself, and nothing else may.  So this relationship carries no
     # ``delete`` cascade and no ``delete-orphan``, and ``passive_deletes="all"``
     # tells the unit of work to leave the children to the database, whose

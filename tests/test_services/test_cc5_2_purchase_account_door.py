@@ -68,7 +68,7 @@ def _swipe(row, user_id, account_id=None, **overrides):
         "account_id": account_id,
         **overrides,
     })
-    return event(entry_service.create_entry(row.id, user_id, details).id)
+    return event(entry_service.create_entry(row.id, user_id, details).side.id)
 
 
 class TestWhichAccountAPurchaseNames:
@@ -337,7 +337,7 @@ class TestTheBooksBoundaryIsTheMovementsAccounts:
     def test_a_card_purchase_cannot_be_dated_on_the_cards_opening_day(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """``record_settle_day`` reads the ENTRY's account, whatever its row names.
+        """``money_writer`` asks of the ENTRY's account, whatever its row names.
 
         The card opened the day before the frozen today; checking's books
         opened before the seeded calendar.  The same day settles a checking

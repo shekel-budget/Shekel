@@ -15,13 +15,13 @@ every earlier split from that module used -- it was at the 1000-line ceiling and
 finding **N-152** recorded that the next change to it would hit the gate again.
 This is that change.  The split is by responsibility rather than by line count:
 these functions are the ONLY place a transfer's status is written, and each
-side's record and settle day move with it here on every status move.  Three
-acts that move no status write a side's record elsewhere: an endpoint move
-relocates it and lowers its day (``_endpoints``, through
-``status_seam.land_moved_side_record``), a delete takes it off the books
-(``_delete``, through ``movement_removal.remove_movements``), and a reconcile
+side's record and settle day move with it here on every status move.  The
+acts that move no status have a side's record written elsewhere: a delete takes it
+off the books (``_delete``, through ``money_writer.remove``); a reconcile
 marks it cleared by a statement (``_settle.record_leg_clearing``, through
-``status_seam.record_side_clearing``).  Plan step
+``money_writer.in_balance``); and an answer to which typed balance had it is
+kept (``_balance_question.record_yes`` and ``_paying_balance.record_paying_answer``,
+through ``in_balance`` and ``not_in_balance``).  Plan step
 X-f2-c3 then made ``transfer_service`` a PACKAGE (**N-152** / **N-156**) and
 this module a leaf of it; the responsibility is unchanged and the file moved from
 ``app/services/_transfer_status.py``.
@@ -72,8 +72,8 @@ from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
 from app.services.transfer_service._card_dates import (
     DatedPayment,
     balance_it_came_after,
-    balances_without_it,
     pair_card_dates,
+    say_it_is_not_in,
     taken_on_its_due_date,
 )
 from app.services.transfer_service._side_days import (
@@ -104,8 +104,7 @@ def _resolved_days(
     the pair shares when neither side has evidence
     (:func:`~._side_days.pair_fallback_day`), then hands both to
     :func:`~._side_days.resolve_pair_days`.  The applier
-    (:func:`apply_status_to_all_three`) calls it, and the endpoint move asks
-    the same resolver itself (``_endpoints._moved_days``), so a borrowed day
+    (:func:`apply_status_to_all_three`) calls it, so a borrowed day
     has one derivation in ``app/`` (the REC-552 study's seam S6).  A record is
     dated exactly while its transfer is settled, so a
     side's current day is the record's day; a side holding no record -- a
@@ -131,11 +130,8 @@ def _resolved_days(
     """
     transfer = legs[0].transfer
     current, fallback_day = _days_now(legs)
-    # Off the RELATIONSHIPS: an endpoint move earlier in this act has assigned
-    # them, and the columns read the old accounts until a flush.
-    accounts = (transfer.from_account, transfer.to_account)
     by_date = resolve_pair_days(
-        current, stated, fallback_day, pair_card_dates(legs, accounts, None),
+        current, stated, fallback_day, pair_card_dates(legs, None),
     )
     after = balance_it_came_after(DatedPayment(
         transfer=transfer, settlement=settlement, before=current, by_date=by_date,
@@ -150,7 +146,7 @@ def _resolved_days(
     if after is None:
         return by_date, None
     return resolve_pair_days(
-        current, stated, fallback_day, pair_card_dates(legs, accounts, after),
+        current, stated, fallback_day, pair_card_dates(legs, after),
     ), after
 
 
@@ -186,11 +182,9 @@ def days_by_date(legs: "tuple[TransferLeg, TransferLeg]") -> PairDays:
     Returns:
         Both sides' days.
     """
-    transfer = legs[0].transfer
     current, fallback_day = _days_now(legs)
     return resolve_pair_days(
-        current, NO_DAYS, fallback_day,
-        pair_card_dates(legs, (transfer.from_account, transfer.to_account), None),
+        current, NO_DAYS, fallback_day, pair_card_dates(legs, None),
     )
 
 
@@ -358,9 +352,9 @@ def apply_status_to_all_three(
     **The ONE writer of a transfer's status, and of each side's record and
     day on every status move** (plan steps ``balance:X-bi-6-4c-3`` and
     ``X-bi-6-4d-2``): a settle, a revert, a cancel, a figure correction and a
-    day correction all come through here.  (An endpoint move and a delete
-    write a side's record without moving the status: the module docstring
-    names both.)  Whenever the pair is in or entering the settled band each
+    day correction all come through here.  (A delete and a statement's
+    clearing write a side's record without moving the status: the module
+    docstring names both.)  Whenever the pair is in or entering the settled band each
     side takes ITS OWN day (:func:`_resolved_days`, ruling **R-BAL142**).  A
     day correction is an identity status change carrying a stated day, and a
     Save that states nothing moves no side that holds evidence (finding
@@ -450,20 +444,17 @@ def apply_status_to_all_three(
     days, after = (
         _resolved_days(legs, stated, settlement) if settles else (NO_DAYS, None)
     )
+    if settles:
+        # Kept when the payment is undone, where the figure is not: it is what
+        # the owner said about the plan, not about the payment, and the next
+        # Paid reads it (step#6229's first Decision).
+        say_it_is_not_in(transfer, None if after is None else after.anchor_id)
     # The sides BEFORE the transfer's status, so the arm reads the status the
     # act is leaving.
     status_seam.sync_side_records(
         legs, new_status_id, days=tuple(days), settlement=settlement,
         press=press,
     )
-    if settles:
-        # Kept when the payment is undone, where the figure is not: it is what
-        # the owner said about the plan, not about the payment, and the next
-        # Paid reads it (step#6229's first Decision).
-        transfer.after_balance_id = None if after is None else after.anchor_id
-        # A balance it is not in did not show it: a Yes given as that one, or one
-        # before it, was typed had linked the two.
-        status_seam.release_side_clearing(legs[1], balances_without_it(transfer))
     undoes = transfer.status_id in settled_status_ids() and not settles
     status_seam.apply_status_change(transfer, new_status_id)
     if undoes and is_an_old_payment(transfer):

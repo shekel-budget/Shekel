@@ -521,6 +521,7 @@ class TestAMovementsAccountIsItsOwnAndItsOwnerIsItsRows:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             db.session.flush()
 
             assert entry.account_id == parent.account_id
@@ -637,6 +638,7 @@ class TestALinkCannotOutliveItsSettleDay:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             record_settle_day(entry, an_entered_day(date(2026, 1, 6)))
             entry.reconciled_by_id = opening.id
             db.session.flush()
@@ -681,6 +683,7 @@ class TestALinkCannotOutliveItsSettleDay:
                     purchased_on=opening.observed_on,
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             record_settle_day(entry, an_entered_day(opening.observed_on))
             entry.reconciled_by_id = opening.id
             db.session.flush()
@@ -715,6 +718,7 @@ class TestALinkCannotOutliveItsSettleDay:
                     purchased_on=opening.observed_on,
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             record_settle_day(entry, an_entered_day(opening.observed_on))
             entry.reconciled_by_id = opening.id
             db.session.flush()

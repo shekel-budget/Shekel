@@ -654,8 +654,8 @@ def update_transfer_template(template_id):
     # identical edit had it applied, by a sweep that destroyed and rebuilt every
     # generated row -- so one edit meant two different things depending on
     # whether the transfer repeated.  ``transfer_service.update_transfer`` can
-    # move a transfer between accounts now (ruling **R-BAL168**: a moving
-    # side's payment record goes with it), so the refusal has no cause left
+    # move an unpaid transfer between accounts now, and a definition's edit
+    # reaches no paid one, so the refusal has no cause left
     # and :func:`propagate_to_non_repeating_transfers` states the accounts with
     # the rest of the definition; a transfer holding the owner's records (a
     # note) is retained there rather than moved

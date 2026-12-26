@@ -41,8 +41,8 @@ takes its own bank day through the ordinary MATCH door, and no second
 transfer is made (item 3 of the card).
 
 **The record names the transfer at the revision the act LEFT it**
-(:class:`~._creations.CreatedSubject`, task#5267): read after the settle's
-flush, so the settle's own write is never taken for an owner's edit.  What
+(``money_writer.attach``, task#5267), so the settle's own write is never
+taken for an owner's edit.  What
 the match NAMES is the payment the settle wrote on this account, as a minted
 residual is recorded as its row and named as its payment.
 
@@ -92,6 +92,7 @@ from app.models.statement_import import BankStatementLine
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.cash_ledger import books_hold, required_books_start
+from app.services.money_writer import Made
 from app.services.one_time_transfer import (
     OneTimeTransferToPlace,
     free_name,
@@ -110,7 +111,7 @@ from app.utils.log_events import (
 
 from ._accept import MatchContent, record_match
 from ._card_offers import transfer_waits
-from ._creations import CreatedSubject, MadeTransfer, TransferCreation
+from ._creations import MadeTransfer, TransferCreation
 from ._held_transfers import held_for_transfer, reject_unanswered
 from ._loan_month import loan_due_date, loan_month_question
 from ._offers import BankLine
@@ -118,7 +119,7 @@ from ._reads import ReviewSet
 from ._resolve import load_lines
 from ._rules import is_inflow
 from ._scope import ReviewScope, future_line_refusal
-from ._subjects import CandidateRow, RowKind
+from ._subjects import CandidateRow
 from ._transfer_ends import TRANSFER_SUBJECT, CameBackTransfer
 from ._valuation import payment_row
 from ._verbs import TRANSFER_SHUT_CASH_BACK
@@ -506,10 +507,7 @@ def _made(
         transfer.id, scope.owner_id,
         side_days=(transfer_service.SideDay(scope.account_id, movement.day),),
     )
-    # **The settle's writes are FLUSHED before either read**: the revisions a
-    # creation records, the transfer's and its definition's, are the ones the
-    # act LEFT (``CreatedSubject``), and the payment the match names needs its
-    # id.
+    # FLUSHED before the payment is read: the match names it by its id.
     db.session.flush()
     return transfer, payment_row(
         leg_of(transfer, scope.account_id), scope.calendar,
@@ -617,16 +615,8 @@ def make_transfer_from_line(
             lines=[movement.line], rows=[payment],
             # **Created, and recorded as the TRANSFER** (task#5267): what
             # an undo takes back is the transfer and its definition, never
-            # only this side's payment.  So both revisions are recorded
-            # (task#5699): the owner edits the definition on the Transfers
-            # page, an edit the settled transfer never takes.
-            created=(
-                CreatedSubject(
-                    kind=RowKind.LEG, row_id=transfer.id,
-                    version_id=transfer.version_id,
-                    definition_version_id=transfer.template.version_id,
-                ),
-            ),
+            # only this side's payment.
+            created=(Made(transfer_id=transfer.id),),
         ),
         # A standing rule never reaches this door (``ReviewedBatch`` refuses
         # a rule pass carrying a transfer): a person pressed it.

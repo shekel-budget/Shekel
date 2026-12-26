@@ -13,7 +13,12 @@ from astroid import nodes
 
 from pylint.checkers import BaseChecker
 
-from ._common import _called_name_in, _is_string_const, _module_in_allowlist
+from ._common import (
+    _bulk_written_names,
+    _called_name_in,
+    _module_in_allowlist,
+    _setattr_name,
+)
 
 # Status seam (W9907): the single attribute the transaction status seam owns.
 # Every non-transfer ``Transaction.status_id`` assignment must go through
@@ -65,18 +70,6 @@ _PROJECTED_ID_NAME = "projected_id"
 # The ref-cache status lookup shares the column's name: ``status_id(...)``
 # bare or ``ref_cache.status_id(...)`` qualified.
 _STATUS_LOOKUP_NAMES = frozenset({_STATUS_ID_ATTR})
-# The dynamic-attribute builtin whose literal-string form writes a column the
-# AssignAttr visitor never sees.
-_SETATTR_BUILTIN = "setattr"
-# Bulk-write method names: the SQLAlchemy ``Query.update({...})`` /
-# ``Update.values(...)`` forms that write columns without ever producing an
-# AssignAttr.  Matched syntactically by method name, so a plain-dict
-# ``.update(status_id=...)`` in future code would also be flagged; the fix is
-# the subscript form (``payload["status_id"] = ...``), which stays visible to
-# review at the model boundary -- an acceptable nudge for a fence whose
-# dangerous failure mode is the false negative.
-_BULK_WRITE_METHODS = frozenset({"update", "values"})
-_DICT_BUILTIN = "dict"
 
 
 def _is_projected_status_expr(node: nodes.NodeNG) -> bool:
@@ -106,21 +99,6 @@ def _is_projected_status_expr(node: nodes.NodeNG) -> bool:
     return isinstance(member, nodes.Name) and member.name == _PROJECTED_MEMBER
 
 
-def _is_status_id_key(node: nodes.NodeNG) -> bool:
-    """Return True if ``node`` is a ``status_id`` key in a bulk-write dict.
-
-    Matches the three key spellings a SQLAlchemy update dict admits: the string
-    literal ``"status_id"``, the column attribute ``Transaction.status_id``,
-    and a bare ``status_id`` name holding the column.  ``filing_status_id`` (the
-    tax tables) is a different string/attribute and is never matched.
-    """
-    if _is_string_const(node):
-        return node.value == _STATUS_ID_ATTR
-    if isinstance(node, nodes.Attribute):
-        return node.attrname == _STATUS_ID_ATTR
-    return isinstance(node, nodes.Name) and node.name == _STATUS_ID_ATTR
-
-
 def _is_born_settled_ctor(node: nodes.Call) -> bool:
     """Return True for a model constructor whose ``status_id=`` is not Projected.
 
@@ -138,56 +116,6 @@ def _is_born_settled_ctor(node: nodes.Call) -> bool:
         and not _is_projected_status_expr(keyword.value)
         for keyword in node.keywords or []
     )
-
-
-def _is_setattr_status_write(node: nodes.Call) -> bool:
-    """Return True for ``setattr(<x>, "status_id", ...)`` with the literal name.
-
-    Only the literal-string form is statically visible; a dynamic field loop
-    (``setattr(txn, field, value)``) is not matched and remains governed by the
-    loop's own ``status_id`` exclusion (the mutations-route pattern).
-    """
-    if not (
-        isinstance(node.func, nodes.Name)
-        and node.func.name == _SETATTR_BUILTIN
-        and len(node.args) >= 2
-    ):
-        return False
-    target_attr = node.args[1]
-    return _is_string_const(target_attr) and target_attr.value == _STATUS_ID_ATTR
-
-
-def _is_bulk_status_write(node: nodes.Call) -> bool:
-    """Return True for a ``.update(...)`` / ``.values(...)`` writing ``status_id``.
-
-    Matches the three statically visible payload shapes: a ``status_id=``
-    keyword (``.values(status_id=...)``), a dict literal carrying a
-    ``status_id`` key (string, column attribute, or bare name), and a
-    ``dict(status_id=...)`` builder call.  A payload dict built elsewhere and
-    passed by name is not statically visible and is not matched.
-    """
-    if not (
-        isinstance(node.func, nodes.Attribute)
-        and node.func.attrname in _BULK_WRITE_METHODS
-    ):
-        return False
-    if any(keyword.arg == _STATUS_ID_ATTR for keyword in node.keywords or []):
-        return True
-    for arg in node.args:
-        if isinstance(arg, nodes.Dict) and any(
-            _is_status_id_key(key) for key, _value in arg.items
-        ):
-            return True
-        if (
-            isinstance(arg, nodes.Call)
-            and isinstance(arg.func, nodes.Name)
-            and arg.func.name == _DICT_BUILTIN
-            and any(
-                keyword.arg == _STATUS_ID_ATTR for keyword in arg.keywords or []
-            )
-        ):
-            return True
-    return False
 
 
 class ShekelTransactionStatusBypassChecker(BaseChecker):
@@ -289,8 +217,8 @@ class ShekelTransactionStatusBypassChecker(BaseChecker):
         """
         if not (
             _is_born_settled_ctor(node)
-            or _is_setattr_status_write(node)
-            or _is_bulk_status_write(node)
+            or _setattr_name(node) == _STATUS_ID_ATTR
+            or _STATUS_ID_ATTR in _bulk_written_names(node)
         ):
             return
         if _module_in_allowlist(node, _STATUS_SEAM_MODULES):

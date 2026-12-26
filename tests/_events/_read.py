@@ -219,8 +219,8 @@ def _named(plan: Transaction | Transfer | Plan) -> Plan:
 def _reject_stale_lists(plan: Transaction | Transfer, stored: dict[int, Row]) -> None:
     """Fail where the session has *plan*'s movements loaded and *stored* says otherwise.
 
-    Which movements there are, and every column an event is read off: the reconcile panel's
-    tick is a bulk update, which a loaded movement knows of only if it is read again.
+    Which movements there are, and every column an event is read off: a bulk update is known
+    to a loaded movement only if it is read again.
 
     A plan no session holds is passed over, since its lists are of an earlier moment by
     nature, and so is a list not loaded.
@@ -258,8 +258,7 @@ def events_of(plan: Transaction | Transfer | Plan) -> tuple[Event, ...]:
     and the stored rows disagree.**  A test shares its session with the app, so a door that
     writes a movement and leaves the plan's list stale shows a page the wrong money in the
     same request; a check that read only the stored rows would pass over it
-    (``entry_service.create_entry`` expires the list for that reason, and
-    ``reconcile_service.record_settled_days`` reads again what it ticked).
+    (``entry_service.create_entry`` expires the list for that reason).
 
     Args:
         plan: The row, the transfer, or a :class:`~tests._events.Plan` naming one by id.

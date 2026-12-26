@@ -6,7 +6,7 @@ The delete discloses through its confirm dialog before the press; the "Paid
 from" picker is a ``<select>`` inside the page's Save form, so it discloses
 under the control, before the pick, in a caption the route derives through
 the withdrawal's own read twin (``match_withdrawal.pending_for_movements``,
-the same derivation the seam's write uses at ``_re_point``).  The caption is
+the same derivation ``money_writer.move_account`` frees them by).  The caption is
 one with the amount box's since ruling#6495.
 """
 

@@ -71,6 +71,13 @@ Rules implemented:
   status analog of the balance seam's own call fence, which was deleted at plan
   step E1e once structure made it unnecessary -- the status seam has no such
   structural boundary, so this name fence stays.
+* ``shekel-money-moved-write`` (W9911, :mod:`.event_writes`): flags a purchase, a
+  payment, a transfer's side or a bank line's match written outside
+  ``app.services.money_writer``: a column set on a row, a literal ``setattr``, a row
+  built, or a statement that changes rows.  Each of the writer's acts raises the version
+  an open page compares, frees or keeps the bank line and moves the balance the money
+  was in, and a bare write forgets all three (step#6235).  Structure will hold it once
+  step#6237 replaces the tables; until then this name fence does.
 * ``shekel-private-module-import`` (W9910, :mod:`.package_privacy`): the
   balance arc's Phase D gate (step D-gate) -- a package's private modules are
   private. A module outside package ``P`` may not import ``P._x``, nor any
@@ -123,6 +130,7 @@ from ._fence_rulings import (
     _SEAM_PRIVATE_CONTEXT_MODULES,
 )
 from .disable_rationale import ShekelDisableRationaleChecker
+from .event_writes import ShekelMoneyMovedWriteChecker
 from .money import ShekelMoneyChecker
 from .package_privacy import ShekelPackagePrivacyChecker
 from .refname import ShekelRefNameChecker
@@ -152,6 +160,7 @@ __all__ = [
     "ShekelBalanceSeamChecker",
     "ShekelDisableRationaleChecker",
     "ShekelMoneyChecker",
+    "ShekelMoneyMovedWriteChecker",
     "ShekelPackagePrivacyChecker",
     "ShekelRefNameChecker",
     "ShekelTransactionStatusBypassChecker",
@@ -173,4 +182,5 @@ def register(linter) -> None:
     linter.register_checker(ShekelDisableRationaleChecker(linter))
     linter.register_checker(ShekelBalanceSeamChecker(linter))
     linter.register_checker(ShekelTransactionStatusBypassChecker(linter))
+    linter.register_checker(ShekelMoneyMovedWriteChecker(linter))
     linter.register_checker(ShekelPackagePrivacyChecker(linter))

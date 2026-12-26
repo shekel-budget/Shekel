@@ -69,7 +69,7 @@ Architecture (``CLAUDE.md``):
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
 from app.services.stated_figure import StatedFigure
-from app.services import status_seam, transaction_service
+from app.services import money_writer, transaction_service
 from app.services.status_seam import Settlement
 from app.services.transfer_legs import TransferLeg, cell_key, item_of
 from app.services.transfer_service._side_days import PairDays
@@ -328,8 +328,8 @@ def record_leg_clearing(leg: TransferLeg, anchor_id: int) -> None:
     The reconcile panel's tick, which holds legs, records the link AFTER the
     settle verb returns -- the verb is shared with the grid's Mark Paid, which
     no statement has shown.  The side's record is read as it stands now (the
-    settle just wrote it) and linked by the status seam's Transfer arm
-    (``status_seam.record_side_clearing``): per SIDE and never mirrored to the
+    settle just wrote and flushed it) and linked by the writer
+    (``money_writer.in_balance``): per SIDE and never mirrored to the
     other side, whose account's statement nobody read in this act; a side
     closed at ``$0.00`` holds no record and keeps no link (ruling
     **R-BAL141**).  Until plan step ``balance:X-bi-6-4d-2`` it linked the
@@ -347,4 +347,5 @@ def record_leg_clearing(leg: TransferLeg, anchor_id: int) -> None:
             this account by construction.  Its transfer has just settled.
         anchor_id: The ``budget.account_anchor_history`` row the statement is.
     """
-    status_seam.record_side_clearing(leg, anchor_id)
+    if leg.record is not None:
+        money_writer.in_balance([leg.record.id], anchor_id)

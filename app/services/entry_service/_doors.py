@@ -20,17 +20,18 @@ from datetime import date
 from uuid import UUID
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.user import User
-from app import ref_cache
 from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
-from app.services import match_press, match_withdrawal, movement_removal
-from app.services.money_moved import Share, purchases_of
-from app.services.movement_account import re_point_movement
+from app.services import match_press, money_writer
+from app.services.money_moved import (
+    Share,
+    purchases_of,
+    share_owned_by,
+    shares_of,
+)
 from app.services.owned_transaction import load_owned_transaction
-from app.services.settle_day import recorded_settle_day
-from app.services.settle_day_writer import record_settle_day
+from app.services.settle_day import settle_day_of
 from app.services.entry_service._details import (
     EntryDetails,
     charged_on,
@@ -71,7 +72,7 @@ _UPDATABLE_FIELDS = frozenset({
 
 # The CC tick and its "Which card" pick (task#3142): what they ask
 # is ``_details.tick_edit``'s, and the door writes it as a MOVE of the
-# purchase's account (``movement_account.re_point_movement``), never as
+# purchase's account (``money_writer.move_account``), never as
 # columns of these names.
 _TICK_FIELDS = frozenset({"on_card", "card_account_id"})
 
@@ -116,7 +117,7 @@ def create_entry(
     details: EntryDetails,
     *,
     form_key: UUID | None = None,
-) -> TransactionEntry:
+) -> Share:
     """Create a new purchase entry against a transaction.
 
     Validates ownership (including companion resolution), entry
@@ -142,7 +143,7 @@ def create_entry(
     it, and an add takes nothing else off the books.
 
     Returns:
-        The newly created TransactionEntry (flushed, id available).
+        The purchase as recorded, flushed: its id and version are the stored ones.
 
     Raises:
         NotFoundError: Transaction not found or not accessible by this
@@ -261,43 +262,22 @@ def create_entry(
     _reject_future_posting_day(posting_day)
     _reject_settled_before_purchase(details.purchased_on, posting_day)
 
-    entry = TransactionEntry(
-        transaction_id=transaction_id,
-        # The account the money MOVED THROUGH -- the caller's, gated above,
-        # else the row's own (plan step ``credit_card:CC-5-2``: a card swipe
-        # in a checking envelope is a movement ON the card, ruling **R-CC15**,
-        # and folds there, **R-BAL75**).  Written explicitly rather than
-        # derived at flush time, so this line cannot be silently wrong --
-        # only absent, which is a NOT NULL violation.
-        account_id=account_id,
-        # The ROW's owner, never the caller (``user_id`` below is the AUTHOR,
-        # a companion's own id when a companion records the purchase).
-        # ``fk_transaction_entries_owner_transaction`` refuses any other value
-        # (plan step ``credit_card:CC-5-1``, ruling **R-BAL76**).
-        owner_id=txn.user_id,
-        user_id=user_id,
-        amount=details.figure.amount,
-        description=details.description,
-        purchased_on=details.purchased_on,
-        # WHO WROTE the figure, stated by the caller with the figure itself
-        # (plan step **X-bi-3e-1**, ruling **R-BAL61**): the form says a
-        # person did, the born-purchase builder says the bank did.  It was
-        # inferred from the day beside the figure until that step.  NOT NULL
-        # and no default on the column, so a writer that says nothing is
-        # refused at flush rather than guessed for.
-        figure_source_id=ref_cache.movement_figure_source_id(
-            details.figure.source,
+    recorded = money_writer.record(
+        txn,
+        # The account the money MOVED THROUGH: the caller's, gated above, else the
+        # row's own (plan step ``credit_card:CC-5-2``).
+        [money_writer.NewSide(account_id, settle_day)],
+        money_writer.NewEvent(
+            # WHO WROTE the figure, stated by the caller with it (ruling **R-BAL61**):
+            # the form says a person did, a bank line's purchase says the bank did.
+            money_writer.Figure(details.figure.amount, details.figure.source),
+            # The AUTHOR, a companion's own id when a companion records the purchase.
+            by_user_id=user_id, name=details.description,
+            own_day=details.purchased_on, form_key=form_key,
         ),
-        form_key=form_key,
     )
-    # The posting day and the basis that says how it is known, written as
-    # ONE pair (plan step **X-az**).  Assigned through the shared writer
-    # rather than as two constructor kwargs so this door and
-    # :func:`update_entry` cannot come to disagree about which columns the
-    # pair is -- and so the constructor cannot state half of it.
-    record_settle_day(entry, settle_day)
-    db.session.add(entry)
     db.session.flush()
+    (entry_id,) = recorded.side_ids
 
     log_event(
         logger, logging.INFO, EVT_ENTRY_CREATED, BUSINESS,
@@ -305,7 +285,7 @@ def create_entry(
         user_id=user_id,
         owner_id=owner_id,
         transaction_id=transaction_id,
-        entry_id=entry.id,
+        entry_id=entry_id,
         amount=str(details.figure.amount),
         # WHICH account the money moved through (plan step CC-5-2): a receipt
         # naming the row alone cannot tell a checking debit from a card
@@ -328,31 +308,39 @@ def create_entry(
         ),
     )
 
-    # **The row's ``entries`` are expired here**, which the CC payback's sync
-    # did for this door until task#2930.  The purchase was written by its
-    # foreign key, not
-    # appended to the collection, so a collection this request already loaded
-    # (the ownership read, a caller's earlier walk) does not hold it, and
-    # every later reader of ``txn.purchases`` in the request would miss it.
-    # Measured at task#2930 with the sync call gone and no expiry:
-    # 11 tests across ``test_covering_movement``, ``test_statement_match`` and
-    # ``test_mark_paid_entries`` read the row without its new purchase (an
-    # envelope closed empty, then given one, still summed $0.00), the count
-    # the task's review re-measured.
+    # The row's list is read again, in its own order: a purchase made on an earlier day
+    # than one already in it is not its last.
     db.session.expire(txn, ["entries"])
+    return shares_of([entry_id])[entry_id]
 
+
+def _recorded_for(entry_id: int, owner_id: int) -> Share:
+    """Return the entry *entry_id* names, proven *owner_id*'s before any refusal is asked.
+
+    By the record's OWN owner and not its plan's (plan step ``balance:X-bi-6-4c-4``).
+
+    Args:
+        entry_id: The entry a door was asked to change or remove.
+        owner_id: Whose budget the user acts on.
+
+    Raises:
+        NotFoundError: It is not there, or not theirs.
+    """
+    entry = share_owned_by(owner_id, entry_id)
+    if entry is None:
+        raise NotFoundError(f"Entry {entry_id} not found.")
     return entry
 
 
 def _posting_day_after(
-    entry: TransactionEntry, valid_updates: dict,
+    entry: Share, valid_updates: dict,
 ) -> date | None:
     """Return the posting day *entry* would carry once *valid_updates* is applied.
 
     The RESULT the update door's two day rules are checked on: the submitted
     pair's day where the submission carries ``settle_day``, else the stored
-    pair's (:func:`~app.services.settle_day.recorded_settle_day`), and
-    ``None`` where the result carries no day at all -- the outstanding state.
+    pair's, and ``None`` where the result carries no day at all -- the
+    outstanding state.
 
     Args:
         entry: The purchase being updated, as stored.
@@ -363,7 +351,7 @@ def _posting_day_after(
     """
     resulting = (
         valid_updates["settle_day"] if "settle_day" in valid_updates
-        else recorded_settle_day(entry)
+        else settle_day_of(entry.side.bank_day)
     )
     return resulting.day if resulting is not None else None
 
@@ -372,7 +360,7 @@ def update_entry(
     entry_id: int, user_id: int, *,
     press: match_press.Press | None = None,
     **kwargs,
-) -> TransactionEntry:
+) -> None:
     """Update an existing entry.
 
     Allowed fields: figure, description, purchased_on, settle_day, on_card,
@@ -382,7 +370,7 @@ def update_entry(
     (task#3142, ruling#2888): changing the tick MOVES the purchase -- onto
     the owner's card, back to its row's account, or to another card -- through
     the one write of a movement's account
-    (``movement_account.re_point_movement``): the day it ends with graded on
+    (``money_writer.move_account``): the day it ends with graded on
     the new account's books, every match naming it withdrawn under *press*,
     its clearing link released.  The posting day the save left unmoved goes
     with the old account (``_details.settle_day_after_move``).  What the tick
@@ -397,12 +385,10 @@ def update_entry(
 
     **``settle_day`` is the PAIR, not the column** (plan step **X-az**): a
     :class:`app.services.settle_day.SettleDay` carrying the day AND how that day
-    is known, written to ``settled_on`` and ``settled_day_basis_id`` together by
-    :func:`app.services.settle_day_writer.record_settle_day`.  The key is not a column
-    name because the value is not one column, and the three callers each state a
-    different basis -- the entry PATCH ``entered``, the statement matcher
-    ``observed``, and the reconcile panel writes its own ``asserted`` days
-    through its bulk ``UPDATE`` rather than through this door.
+    is known, written together by :func:`app.services.money_writer.state_bank_day`.
+    The key is not a column name because the value is not one column, and the two
+    callers each state a different basis: the entry PATCH ``entered``, the statement
+    matcher ``observed``.  Reconcile's ticks, ``asserted``, ask the writer themselves.
 
     The day it carries records when the bank took the money.  For a hand-typed
     purchase that is an observation the user makes LATER -- off a statement, or
@@ -424,9 +410,6 @@ def update_entry(
             can free a line: the tick's move, which takes the purchase out of
             its own matches (task#3142).
         **kwargs: Fields to update (must be a subset of allowed fields).
-
-    Returns:
-        The updated TransactionEntry.
 
     Raises:
         NotFoundError: Entry not found or not accessible, or the picked card
@@ -452,20 +435,8 @@ def update_entry(
     if not valid_updates:
         raise ValidationError("No fields to update.")
 
-    entry = db.session.get(TransactionEntry, entry_id)
-    if entry is None:
-        raise NotFoundError(f"Entry {entry_id} not found.")
-
-    # Re-validate ownership on the MOVEMENT's own owner column (plan step
-    # ``balance:X-bi-6-4c-4``).  It read the parent row's ``user_id`` from
-    # plan step ``pay_calendar:C13-b``, and walked
-    # ``entry.transaction.pay_period.user_id`` before that; the two columns
-    # are one value by key (``fk_transaction_entries_owner_transaction``), and
-    # the movement's is the one a transfer's movement keeps once
-    # ``X-bi-6-4d`` re-parents it onto the transfer and it has no row.
     owner_id = resolve_owner_id(user_id)
-    if entry.owner_id != owner_id:
-        raise NotFoundError(f"Entry {entry_id} not found.")
+    entry = _recorded_for(entry_id, owner_id)
 
     # The row's own payment record is the status seam's to write (plan step
     # **X-bi-3a**); checked after ownership for the 404 reason below, and
@@ -476,11 +447,12 @@ def update_entry(
     # row's purchases are closed -- and that refusal reads the parent ROW,
     # which a transfer's payment record will not have.
     _reject_settlement_record(entry)
+    row = entry.plan
     # The rule the other two doors ask (**ruling#4901**), after ownership
     # so a non-owner still gets the 404 rather than a message confirming the
     # row exists.  Only a PURCHASE reaches it, and the one door that writes a
     # purchase (:func:`create_entry`) writes it under a row, never a shadow.
-    _reject_closed_purchases(entry.transaction)
+    _reject_closed_purchases(row)
     # **What the CC tick asks of this purchase** (task#3142,
     # ruling#2888; :func:`~._details.tick_edit`): a MOVE onto the card, back to
     # the row's account or to another card, or nothing.  After the
@@ -491,20 +463,15 @@ def update_entry(
     moves_to = tick_edit(
         entry, valid_updates.get("on_card"), valid_updates.get("card_account_id"),
     )
-    # The edit that makes a recorded clearing fact FALSE: the owner moving the day it
-    # was seen on.  It releases it below; see the comment there for why releasing
-    # rather than refusing.  Asked of what was SUBMITTED, before the day the save's
-    # other changes leave: a corrected date moves a ticked purchase's day with it and
-    # contradicts no tick (``_details.day_with_a_new_date``), and the CC tick's move
-    # releases the link in the one write of the account.
-    releases_the_link = (
-        _posting_day_after(entry, valid_updates) != entry.settled_on
-    )
     # The posting day the save's other changes leave, BEFORE the two day rules
     # below, so they are checked on the result.
-    valid_updates |= posting_day_update(
+    left_by_the_rest = posting_day_update(
         entry, valid_updates, moves=moves_to is not None,
     )
+    valid_updates |= left_by_the_rest
+    # A corrected date moves a ticked purchase's posting day with it and contradicts no
+    # tick (``_details.day_with_a_new_date``); a day the owner submitted does.
+    follows_its_date = moves_to is None and bool(left_by_the_rest)
 
     # The same boundary the create door applies, and only when the caller is
     # actually moving the date -- a partial update that leaves ``purchased_on``
@@ -521,7 +488,7 @@ def update_entry(
     # directions can break the pair invariant.
     resulting_posting_day = _posting_day_after(entry, valid_updates)
     _reject_settled_before_purchase(
-        valid_updates.get("purchased_on", entry.purchased_on),
+        valid_updates.get("purchased_on", entry.happened.day),
         resulting_posting_day,
     )
     # The posting day's own bound (ruling **R-FM**, plan step X-f3b): a day the
@@ -531,102 +498,33 @@ def update_entry(
     # would otherwise carry through -- of which production has none.
     _reject_future_posting_day(resulting_posting_day)
 
-    # **The tick's MOVE, before the loop** (task#3142): through the
+    # **The tick's MOVE, first** (task#3142): through the
     # one write of a movement's account, which grades the day the purchase
     # ends with on the new account's books, withdraws every match naming it
     # under the save's press (the edit form named those lines first, ruling
     # **R-CC80**, and posts them back, **R-CC127**) and releases its clearing
-    # link.  Before the loop, so the posting day the loop writes is written
-    # against the account the purchase is on (``record_settle_day`` reads the
-    # column).  CC-380's case: a tick on a purchase matched to a checking line
+    # link.  First, so the posting day below is checked against the account the
+    # purchase is then on.  CC-380's case: a tick on a purchase matched to a checking line
     # moves it onto the card and frees that line, where it was admitted with
     # the match standing.
     if moves_to is not None:
-        re_point_movement(
-            entry, moves_to, day=resulting_posting_day,
-            press=press,
+        money_writer.move_account(
+            entry_id, moves_to, day=resulting_posting_day, press=press,
         )
-    # The tick and its pick are written above, as the move, so the loop
-    # writes the rest.
-    written = {
-        field: value for field, value in valid_updates.items()
-        if field not in _TICK_FIELDS
-    }
-    for field, value in written.items():
-        # Two keys are VALUES rather than columns, and each is written through
-        # the one writer of its pair.  ``settle_day`` is the day AND the basis
-        # that says how the day is known, and
-        # :func:`app.services.settle_day_writer.record_settle_day` writes both (plan
-        # step **X-az**).  A ``setattr`` here would put a
-        # :class:`~app.services.settle_day.SettleDay` into ``settled_on`` and
-        # leave the basis unwritten, which the table's own
-        # ``ck_transaction_entries_settle_day_basis_pairing`` would then refuse
-        # -- but the point of the branch is that the pair has exactly one writer,
-        # not that the constraint would catch a second one.
-        if field == "settle_day":
-            record_settle_day(entry, value)
-            continue
-        # ``figure`` is the amount AND who wrote it (plan step **X-bi-3e-1**,
-        # ruling **R-BAL61**): the source moves exactly when the figure is
-        # written, and it is the caller's statement -- the PATCH's ``typed``,
-        # the matcher's ``observed``.  This door used to RAISE a typed figure
-        # to ``observed`` whenever a submission carried an ``observed`` day,
-        # figure written or not; ruling R-BAL61 measured that premise false
-        # (every bank-observed day ever written onto a settled row was a
-        # day-only confirmation), so a day-only edit -- on the owner's word or
-        # the bank's -- leaves the source alone: nothing about who wrote the
-        # figure changed.
-        if field == "figure":
-            entry.amount = value.amount
-            entry.figure_source_id = ref_cache.movement_figure_source_id(
-                value.source,
-            )
-            continue
-        setattr(entry, field, value)
-    # **Moving the posting day RELEASES the clearing fact** (plan step X-f3a-1,
-    # ruling **R-FL**).  ``reconciled_by_id`` records that a named statement was
-    # seen to show this purchase ON that day; a user moving the day is
-    # correcting the observation, not confirming it, and the two facts must not
-    # be left to disagree.
-    #
-    # **Releasing rather than refusing is deliberate, and the alternative was
-    # measured.**  A link whose day the date rule would not pick is
-    # UNRENDERABLE while an assertion resets the ledger -- the fold emits the
-    # purchase on its settle day and the correction on the statement's, so the
-    # balance stops equalling what the user asserted (see
-    # ``StatementCoverage._index_holding`` for the theorem and the
-    # production figure).  Refusing the edit would trap a user who is doing
-    # exactly what the panel's own copy asks -- *"correct it if your statement
-    # shows a different day"* -- so the day wins and the observation is dropped
-    # back to UNKNOWN, where the date rule answers it exactly as it did before
-    # any of this shipped.  Re-ticking on the next statement records it again.
-    #
-    # It fires on ANY day SUBMITTED that is not the stored one, including ``None``,
-    # which is also what ``ck_transaction_entries_cleared_needs_settle_day`` requires.
-    #
-    # **It does NOT fire when only the BASIS moves** (plan step **X-az**).  The
-    # link records that a named statement was seen to show this purchase ON a
-    # named day; re-stating the same day on a better-known basis agrees with
-    # that observation rather than contradicting it.  That is the case the
-    # statement matcher produces when a bank line CONFIRMS a day the reconcile
-    # panel had recorded as an upper bound -- the day is unchanged, the basis
-    # rises from ``asserted`` to ``observed``, and releasing the link there
-    # would drop a true observation for a write that strengthened it.  The
-    # predicate above compares the submitted DAY with the stored one for
-    # exactly that reason, where a naive ``valid_updates["settle_day"] !=
-    # <the stored pair>`` would compare the BASIS too and release on a
-    # confirmation.
-    #
-    # **Putting a purchase on the CARD released it too, and that arm was a 500
-    # fix** (found by X-f3b's trace, 2026-08-15): the flag flipped on beside a
-    # standing link, which ``ck_transaction_entries_card_purchase_clears_nowhere``
-    # refused, raised an unhandled ``IntegrityError`` (reproduced on a
-    # production clone against entry 87).  The flag and its CHECK went at
-    # step#1034, and the tick's move releases the link in the one write
-    # of the account (``movement_account.re_point_movement``), for the same
-    # reason: a statement of the old account never showed money on the new one.
-    if releases_the_link:
-        entry.reconciled_by_id = None
+    figure = valid_updates.get("figure")
+    money_writer.edit(
+        entry_id,
+        # The source moves exactly when the figure is written, and it is the caller's
+        # statement: a day-only edit, on the owner's word or the bank's, says nothing
+        # about who wrote the figure (ruling **R-BAL61**).
+        figure=None if figure is None else money_writer.Figure(figure.amount, figure.source),
+        name=valid_updates.get("description"),
+        own_day=valid_updates.get("purchased_on"),
+    )
+    if "settle_day" in valid_updates:
+        money_writer.state_bank_day(
+            {entry_id: valid_updates["settle_day"]}, follows_its_date=follows_its_date,
+        )
     db.session.flush()
 
     log_event(
@@ -634,7 +532,7 @@ def update_entry(
         "Transaction entry updated",
         user_id=user_id,
         owner_id=owner_id,
-        transaction_id=entry.transaction_id,
+        transaction_id=row.id,
         entry_id=entry_id,
         # Sorting fields_changed keeps the structured log deterministic
         # so dashboards can group by it without ordering noise.
@@ -642,10 +540,8 @@ def update_entry(
         # WHICH account the purchase is on after the edit, as the add door
         # logs it: a CC tick can move it (task#3142), and a receipt
         # naming only the fields could not tell a move from a re-tick.
-        account_id=entry.account_id,
+        account_id=entry.side.account_id if moves_to is None else moves_to,
     )
-
-    return entry
 
 
 def delete_entry(
@@ -678,22 +574,15 @@ def delete_entry(
         PageOutOfDate: When the press would free other bank lines than
             *press*'s page named.
     """
-    entry = db.session.get(TransactionEntry, entry_id)
-    if entry is None:
-        raise NotFoundError(f"Entry {entry_id} not found.")
-
-    # Re-validate ownership on the MOVEMENT's own owner column, for the
-    # reason :func:`update_entry` gives (plan step ``balance:X-bi-6-4c-4``).
     owner_id = resolve_owner_id(user_id)
-    if entry.owner_id != owner_id:
-        raise NotFoundError(f"Entry {entry_id} not found.")
+    entry = _recorded_for(entry_id, owner_id)
 
     # The row's own payment record is withdrawn by a REVERT, never here (plan
     # step **X-bi-3a**); named first, so the refusal says which act owns it.
     _reject_settlement_record(entry)
-    _reject_closed_purchases(entry.transaction)
+    _reject_closed_purchases(entry.plan)
 
-    transaction_id = entry.transaction_id
+    transaction_id = entry.plan.id
     # Off the books through the ONE act every door that removes a movement
     # calls (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**): out of
     # the matches naming it -- a bank line matched to this purchase is no
@@ -707,9 +596,8 @@ def delete_entry(
     # asserting exactly what they did.  The X names the line first since plan
     # step ``credit_card:CC-5-4a-5`` (ruling **R-CC80**, closing finding
     # **CC-367**), and the act compares what it named (ruling **R-CC127**).
-    movement_removal.remove_movements(
-        [entry], owner_id, because=match_withdrawal.LEFT_THE_BOOKS,
-        press=press,
+    money_writer.remove(
+        [entry_id], owner_id, because=money_writer.LEFT_THE_BOOKS, press=press,
     )
     db.session.flush()
 

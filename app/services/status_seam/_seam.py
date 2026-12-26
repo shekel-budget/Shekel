@@ -20,7 +20,7 @@ Split out of the single ``status_seam`` module at plan step **X-au-c3**; see
 Mutates the passed row in place and does NOT commit -- the caller owns the
 session boundary.  It flushes EXPLICITLY only where the covering movement's
 own writes must (``_covering``: a payment re-pointed, or taken off the books
-through ``movement_removal``); a lazy load of ``row.entries`` may autoflush
+through ``money_writer.remove``); a lazy load of ``row.entries`` may autoflush
 outside a caller's ``no_autoflush``.  No Flask imports.
 """
 
@@ -396,12 +396,12 @@ def apply_status_change(
     exceptions are the covering movement's own**, and each may FLUSH: a
     payment a ``$0.00`` or ``purchases`` record takes off the books has its
     matches withdrawn before it is deleted (``_covering._withdraw`` through
-    ``movement_removal.remove_movements``, plan step
+    ``money_writer.remove``, plan step
     ``credit_card:CC-5-4a-3``), as has one an undo takes off (step#6229),
     because those members must go while the
     rows they link still exist; and a payment re-pointed by a named
     tender leaves its matches before its account moves
-    (``_covering._re_point``), because the member's composite key would
+    (``money_writer.move_account``), because the member's composite key would
     refuse the account change while it stands.
 
     Args:

@@ -27,7 +27,7 @@ is history, which the definition door asks
 on, the account door's history arm archives on for its rule-less
 definitions' live rows (the database refusing a hidden one holding one,
 rulings **R-CC89**, **R-CC92**), and the row door removes through
-:mod:`app.services.movement_removal` before it gets here -- and the database
+:func:`app.services.money_writer.remove` before it gets here -- and the database
 refuses the delete otherwise (``fk_transaction_entries_transaction_id``, NO
 ACTION).  Until that step the movements CASCADED with their rows, and this act
 reversed each purchase's postings first so their legs would not strand; a row

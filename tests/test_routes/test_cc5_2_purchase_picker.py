@@ -94,7 +94,7 @@ def _swipe(
             card_account_id=None if card is None else card.id,
         ),
     )
-    return event(recorded.id)
+    return event(recorded.side.id)
 
 
 def _inline_list(html, txn_id, prefix="tp"):

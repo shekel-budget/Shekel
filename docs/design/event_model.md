@@ -438,10 +438,32 @@ reconciling and the bank agreement ask it, and none of them can tell which table
 answers in shares, each holding the side its money moved through and the plan it was for. The day
 the bank took a side's money, and the day the event happened, are each worked out by one function
 (`_days.py`), with how each is known. So step#6237 changes the tables behind this reader and no
-caller of it. step#6232 moves the last readers that still name the columns. In `statement_match/`
-and `reconcile_service/` what still names them is what writes them, which step#6235 puts behind one
-writer, and the match's own record of its act: which lines and which records it joined, which
-`statement_import/` reads as well.
+caller of it.
+
+**One writer speaks them too** (step#6235): `app/services/money_writer/`. It records an event, edits
+it, moves a side to another account, states the day the bank took it or takes that day back, says
+which balance had the money or did not, joins records to a bank line, lets them go, and removes an
+event. Each act is one function, whatever kind of money it is asked of. Three are not asked of every
+kind yet: a side of a transfer does not move to another account, since its account is the transfer's
+too until step#6237, and only a transfer closes at nothing or is said not to be in a balance. A
+change to a record raises its version. Joining it to a bank line, or letting it go, raises none
+until step#6237 puts the line on the side. Pages, imports and the other services call it with
+values, ids and the plan. The lint rule `shekel-money-moved-write` refuses a write anywhere else,
+and says what it cannot see. What is still refused for one kind of money and allowed for another is
+refused above the writer, but for that one move, and step#6240 settles each.
+
+**What still names the columns**, and the step that ends it:
+
+- The reader, the writer, the models, and `transfer_legs/`, which loads a transfer's records:
+  step#6237. Whether a bill holds a purchase or a payment at all is asked of its model
+  (`Transaction.purchases`, `covering_movements`).
+- `status_seam/`: the bill row's own copy of its payment's day and balance goes at step#6236. Who
+  stated an amount, which the reader does not say, is read there until step#6237.
+- `transfer_service/`: `after_balance_id` of an unpaid transfer, which stays the transfer's. A few
+  reads in the middle of a save, where a query would save the transfer half-made, go at step#6237.
+- `statement_match/`, `statement_import/` and `match_withdrawal.py`: the match's own record of which
+  lines and which records it joined, which step#6237 moves onto the side.
+- `card_cash_back.py`: `form_key`, by which a form sent twice records one redemption.
 
 There is no value for the event itself yet, since nothing reads one: its day and its name are on the
 share. And the day money moved and the day a typed balance was true are two types that refuse to be

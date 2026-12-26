@@ -562,7 +562,7 @@ def parent_entries(movement: TransactionEntry) -> list[TransactionEntry]:
     """Return the loaded list of movements *movement*'s parent holds, it among them.
 
     The list the one removal act takes a movement out of after deleting it
-    (``movement_removal.remove_movements``, its step 3), so a reconcile that
+    (``money_writer.remove``), so a reconcile that
     walks the parent's movements later in the same request -- the settle
     verbs', the entry door's re-derivation -- never meets one that is gone.
     **Asked here since leaf ``X-bi-6-4c-4``** because a transfer's payment
@@ -609,9 +609,8 @@ def transfer_sides(transfer: Transfer) -> "tuple[TransferLeg, TransferLeg]":
     records (**ruling#2136**): the status applier's seam pass on a move
     that touches the settled band (``transfer_service._status``, behind Mark
     Paid, a settle, a revert and statement match's accept; a cancel reads no
-    record and builds :func:`~._leg.side_legs`) and the endpoint move
-    (``transfer_service._endpoints``) build them here, so the two lists load
-    together (:func:`preload_side_records`) where each side's lazy read was a
+    record and builds :func:`~._leg.side_legs`) builds them here, so the two
+    lists load together (:func:`preload_side_records`) where each side's lazy read was a
     query of its own.  A list the session already holds is left as it is, so
     an act that runs after another in the same request reads what that one
     wrote, and a batch whose writer pre-loaded every transfer's records first

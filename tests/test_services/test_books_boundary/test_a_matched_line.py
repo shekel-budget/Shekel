@@ -144,7 +144,7 @@ class TestAMatchedLineBoundsTheBooksToo:
         Raw SQL on purpose, exactly as ``test_the_database_trigger.py``'s
         :class:`TestTheDatabaseSeesWhatTheOrmCannot` argues: an ORM call
         would prove only that the service refusal fires.  A match member is
-        written by ``statement_match._accept._record`` today, and the whole
+        written by ``money_writer.attach`` today, and the whole
         point of the constraint is the writer nobody enumerated.
         """
         with app.app_context():

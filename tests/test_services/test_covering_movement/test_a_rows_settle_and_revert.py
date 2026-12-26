@@ -606,7 +606,7 @@ class TestAMoveOutsideTheBandReadsNoRecord:
 
 
 class TestARecordThatMovesMarksItsRow:
-    """``_record_moved``: the row's counter follows its record, and only a change.
+    """The row's counter follows its record, and only a change.
 
     Plan step ``balance:X-bi-4b-2``.  The settled figure lives on the
     covering movement alone, so a figure correction writes this table and

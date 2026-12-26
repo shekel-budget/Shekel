@@ -65,10 +65,9 @@ Architecture:
     (``settle_day``, ``cash_ledger``, ``pay_period_service``,
     ``transfer_legs``), the books grade (``planned_rows_books``), whether a
     row is one of a card's own items (``card_item``), the figure
-    and press values (``stated_figure``, ``match_press``), the match
-    withdrawal (``match_withdrawal``) and the one act that takes a movement
-    off the books (``movement_removal``, which reaches
-    ``match_withdrawal``) -- never on the higher-level services
+    and press values (``stated_figure``, ``match_press``), what would come
+    free (``match_withdrawal``), the writer of money that moved
+    (``money_writer``) -- never on the higher-level services
     that call it (``transaction_service``, ``transfer_service``, the route
     layer, and the loan / paycheck settle paths).  Living below its callers is
     what keeps it free of an import cycle: were the seam in
@@ -98,7 +97,7 @@ Architecture:
     -- the caller owns the session boundary; it flushes explicitly only in
     the covering movement's own teardown and re-point
     (:func:`apply_status_change`'s docstring says which) and in a side
-    record's own teardown and endpoint move (:mod:`._side`).
+    record's own teardown (:mod:`._side`).
 """
 
 from app.services.status_seam._record import (
@@ -106,7 +105,6 @@ from app.services.status_seam._record import (
     booked_tender_id,
     card_paid_on,
     correction_record,
-    covering_movement_of,
     recorded_settlement,
     is_put_on_a_card,
     settled_on_a_card,
@@ -128,11 +126,6 @@ from app.services.status_seam._covering import (
     record_clearing,
 )
 from app.services.status_seam._side import (
-    free_moving_side_record,
-    land_moved_side_record,
-    record_side_clearing,
-    record_side_left_out,
-    release_side_clearing,
     sync_side_records,
 )
 from app.services.status_seam._way_back import (
@@ -156,18 +149,12 @@ __all__ = [
     "apply_status_change",
     "pending_payment_withdrawal",
     "record_clearing",
-    "free_moving_side_record",
-    "land_moved_side_record",
-    "record_side_clearing",
-    "record_side_left_out",
-    "release_side_clearing",
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",
     "booked_tender_id",
     "card_paid_on",
     "correction_record",
-    "covering_movement_of",
     "recorded_settlement",
     "is_put_on_a_card",
     "settled_on_a_card",

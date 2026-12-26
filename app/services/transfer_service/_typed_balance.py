@@ -57,8 +57,8 @@ from app.services.cash_ledger import (
     cash_anchor_facts,
     governing_anchor_on,
 )
+from app.services.money_moved import payment_of
 from app.services.scenario_resolver import get_baseline_scenario
-from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import (
     TransferLeg,
     cell_key,
@@ -453,11 +453,11 @@ def _already_recorded(
         return False
     if not answer.already_in:
         return is_projected(transfer) and transfer.after_balance_id == balance.anchor_id
-    record = leg_of(transfer, card.id).record
+    payment = payment_of(leg_of(transfer, card.id))
     return (
-        record is not None
-        and record.reconciled_by_id == balance.anchor_id
-        and recorded_settle_day(record).day == answer.sent_on
+        payment is not None
+        and payment.side.balance_id == balance.anchor_id
+        and payment.side.bank_day.civil == answer.sent_on
         and said_the_same(transfer, answer.paying)
     )
 

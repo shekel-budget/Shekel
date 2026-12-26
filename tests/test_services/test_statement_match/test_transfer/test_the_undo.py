@@ -283,7 +283,7 @@ class TestMatchingTheOtherLineIsNotAnEdit:
     def test_the_match_never_writes_the_DEFINITION(self, app, db, seed_user):
         """task#5699: its revision stands, so the record's needs no restamp.
 
-        The premise ``MadeTransfers.restamp`` rests on;
+        The premise ``money_writer.attach`` rests on (``Joined.still_unedited``);
         ``test_the_paying_day`` pins it for the match that moves the
         transfer.
         """
@@ -339,7 +339,7 @@ class TestOneMatchOverTwoMadeTransfers:
     two +$500.00 lines of day 7 are then matched to both sides in ONE act,
     which writes both transfers (day 7 is not the borrowed day 5), so the
     restamp walks two records and must skip the stale one
-    (``MadeTransfers.restamp``'s per-record check).
+    (``MadeTransfers.current`` names the others).
     """
 
     def _both_pressed_the_second_renamed(self, seed_user):

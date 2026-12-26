@@ -12,8 +12,7 @@ a tier that sees only writes the ORM mediates.
 
 **What this suite grades is the tier the listener could not reach.**  Each
 refusal is asserted through the spelling that used to get past: a bulk
-``query.update()`` -- the shape ``reconcile_service.record_settled_days``
-already uses in production -- a bulk ``query.delete()``, and a raw statement.
+``query.update()`` -- a shape this app already writes other tables in -- a bulk ``query.delete()``, and a raw statement.
 Every case reads its result back from PostgreSQL rather than from the session,
 because a refusal that only the ORM believes in is the thing being replaced.
 
@@ -138,8 +137,7 @@ class TestTheDatabaseRefusesEverySpelling:
         """``query.update()`` fires no listener, and is refused anyway.
 
         This is the spelling finding **N-287**'s harm sentence names: the app
-        already writes this way in production
-        (``reconcile_service.record_settled_days``), so a future door editing an
+        already writes other tables this way, so a future door editing an
         assertion would most plausibly do it here, invisibly to the object
         layer.
         """

@@ -10,7 +10,9 @@ it is both's: it lived in the stub door's module until plan step
 paydays.  What each door SAYS is its own (ruling **R-SAL93**, "Each door names
 its own"), passed in as :func:`payday_refusal_for_door`'s ``door_words``.
 The day the create form offers its first entry, :func:`first_entry_payday`,
-lives here beside the rule it must satisfy (task#3170).
+lives here beside the rule it must satisfy (task#3170), and so does the rule
+it is one reading of: which paycheck is an owner's current one,
+:func:`current_paycheck` (step#3129).
 
 Flask-free, and no query of its own: everything is asked of the owner's
 :class:`~app.services.pay_calendar.PayCalendar`, which the caller's
@@ -115,22 +117,45 @@ def paycheck_on(calendar: PayCalendar, day: date) -> "DerivedPeriod | None":
     return span
 
 
+def current_paycheck(calendar: PayCalendar, day: date) -> "DerivedPeriod | None":
+    """Return the paycheck an owner's pay is read from on *day*, or ``None``.
+
+    **The one statement of which paycheck is the current one** for every
+    surface that says what the owner is paid now: the savings page's goals and
+    debt-to-income, the Recurring page's salary row, the create form's first
+    pay date and the salary form's pay period (step#3129).  Each spelled it
+    until then, and the savings page's parted from the rest outside the saved
+    schedule: it read the saved period alone and said there was no salary.
+
+    * The paycheck covering *day*, saved or projected past the saved schedule.
+    * **Before the first saved payday, the first saved paycheck**: no paycheck
+      has come yet, and this is the next one priceable (ruling **R-SAL79**).
+      For an owner who has stated ``history_opens_on`` the rhythm may hold
+      earlier paydays, but those are counts and never periods.
+
+    Args:
+        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`.
+        day: The day asked about.
+
+    Returns:
+        The period, or ``None`` for an owner holding no payday:
+        ``span_containing`` answers ``None`` only there and before the first.
+    """
+    current = calendar.span_containing(day)
+    if current is not None:
+        return current
+    return calendar.periods[0] if calendar.periods else None
+
+
 def first_entry_payday(calendar: PayCalendar, today: date) -> date | None:
     """Return the payday the create form's first pay entry defaults to, or ``None``.
 
     **The owner's current payday** (ruling **R-SAL90**, "defaults to your
-    current one"): the paycheck covering *today*, saved or projected past the
-    saved schedule, because the pay the owner types is what they are paid
-    now.  **Before the first payday, the first payday**: no pay has come yet,
-    the first is the one the typed pay will be, and it is the owner's next
-    payday, the latest the doors take.  Either way a day
+    current one"): the payday of :func:`current_paycheck`, because the pay
+    the owner types is what they are paid now, and before the first payday it
+    is what that one will pay.  Either way a day
     :func:`payday_refusal_for_door` takes: it opens a paycheck the app holds
     or projects and is no later than the next payday.
-
-    ``span_containing`` answers ``None`` only for an empty calendar or a day
-    before :meth:`~app.services.pay_calendar.PayCalendar.opening_bound`, so
-    the opening covers both: the first payday, or ``None`` for an owner
-    holding no payday, whom the form points to the pay-period settings.
 
     *Until task#3170 the form read the SAVED period covering today*
     (``period_containing``), *and left the box empty past the saved
@@ -142,14 +167,14 @@ def first_entry_payday(calendar: PayCalendar, today: date) -> date | None:
         today: The owner's civil today, the day the doors' rule reads.
 
     Returns:
-        The payday, or ``None`` when the calendar holds none.
+        The payday, or ``None`` when the calendar holds none, whose owner the
+        form points to the pay-period settings.
     """
-    current = calendar.span_containing(today)
-    if current is not None:
-        return current.start_date
-    return calendar.opening_bound()
+    current = current_paycheck(calendar, today)
+    return None if current is None else current.start_date
 
 
 __all__ = [
-    "first_entry_payday", "not_a_payday", "paycheck_on", "payday_refusal_for_door",
+    "current_paycheck", "first_entry_payday", "not_a_payday", "paycheck_on",
+    "payday_refusal_for_door",
 ]

@@ -524,6 +524,11 @@ class TestTodaysPaycheckBecomesAMonthAtItsOwnRhythm:
     record ends, so the calendar's LATEST rhythm pays 52 a year while today's
     paycheck was priced at 26.  Every surface below read the latest count
     until this step, and each expected value is paired with what that read.
+
+    The savings page's two read a YEAR of paychecks at today's terms since
+    step#3129 (ruling#7125), today's rhythm among them, where the retirement
+    gap still turns the one paycheck into a month.  These paychecks are all
+    alike, so both ways come to the same figure.
     """
 
     @pytest.fixture(autouse=True)

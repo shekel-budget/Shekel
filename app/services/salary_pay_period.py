@@ -35,7 +35,7 @@ from app.services.pay_calendar import (
     paydays_from,
     scheduled_payday,
 )
-from app.services.salary_paydays import not_a_payday
+from app.services.salary_paydays import current_paycheck, not_a_payday
 
 #: How many of the owner's next paychecks the job's page lists with the days
 #: each pays for: enough to see the rhythm, and past a holiday the next one.
@@ -169,9 +169,7 @@ def pay_period_view(
     Returns:
         The :class:`PayPeriodView`.
     """
-    latest = calendar.span_containing(today)
-    if latest is None and calendar.periods:
-        latest = calendar.periods[0]
+    latest = current_paycheck(calendar, today)
     upcoming = tuple(
         UpcomingPaycheck(
             payday=payday,

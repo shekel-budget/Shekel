@@ -25,6 +25,7 @@ from app import ref_cache
 from app.enums import GoalModeEnum, IncomeUnitEnum
 from app.services.pay_calendar import PayCadence
 from app.services.pay_rhythm import FixedDays
+from app.services.paycheck_calculator import PayLevel
 from app.services.savings_goal_service import (
     calculate_required_contribution,
     GoalTargetSpec,
@@ -42,6 +43,18 @@ _BIWEEKLY = PayCadence(FixedDays(14))
 #: 7 days between paydays, 52 a year.  Chosen for the counterexamples because
 #: every figure it produces is exactly double the biweekly one.
 _WEEKLY = PayCadence(FixedDays(7))
+
+
+def _paying(net, cadence):
+    """A year of paychecks that each take home *net* at *cadence*.
+
+    What an income-relative target is a share of since step#3129
+    (ruling#7125).  Every case below stated one paycheck's net until then, and
+    a job whose paychecks are all alike pays the same either way, so each
+    expected target is the one it was.  The gross is not read here.
+    """
+    annual = Decimal(net) * cadence.periods_per_year
+    return PayLevel(annual_net=annual, annual_gross=annual, cadence=cadence)
 
 
 # ── TestCalculateRequiredContribution ────────────────────────────
@@ -432,8 +445,7 @@ class TestResolveGoalTarget:
                 income_unit_id=None,
                 income_multiplier=None,
             ),
-            Decimal("2000.00"),
-            _BIWEEKLY,
+            _paying("2000.00", _BIWEEKLY),
         )
         assert result == Decimal("5000.00")
 
@@ -452,8 +464,7 @@ class TestResolveGoalTarget:
                 income_unit_id=None,
                 income_multiplier=None,
             ),
-            Decimal("2000.00"),
-            _BIWEEKLY,
+            _paying("2000.00", _BIWEEKLY),
         )
         assert result == Decimal("0.00")
 
@@ -471,8 +482,7 @@ class TestResolveGoalTarget:
                 income_unit_id=paychecks_id,
                 income_multiplier=Decimal("3.00"),
             ),
-            Decimal("2000.00"),
-            _BIWEEKLY,
+            _paying("2000.00", _BIWEEKLY),
         )
         assert result == Decimal("6000.00")
 
@@ -496,8 +506,7 @@ class TestResolveGoalTarget:
                 income_unit_id=months_id,
                 income_multiplier=Decimal("3.00"),
             ),
-            Decimal("2000.00"),
-            _BIWEEKLY,
+            _paying("2000.00", _BIWEEKLY),
         )
         assert result == Decimal("13000.00"), (
             f"Expected exactly $13,000.00 but got {result} -- "
@@ -521,8 +530,7 @@ class TestResolveGoalTarget:
                 income_unit_id=months_id,
                 income_multiplier=Decimal("3.00"),
             ),
-            Decimal("1234.56"),
-            _BIWEEKLY,
+            _paying("1234.56", _BIWEEKLY),
         )
         assert result == Decimal("8024.64")
 
@@ -540,13 +548,12 @@ class TestResolveGoalTarget:
                 income_unit_id=paychecks_id,
                 income_multiplier=Decimal("0.50"),
             ),
-            Decimal("2000.00"),
-            _BIWEEKLY,
+            _paying("2000.00", _BIWEEKLY),
         )
         assert result == Decimal("1000.00")
 
     def test_resolve_no_salary_returns_zero(self):
-        """Income-relative goal with net_biweekly_pay=$0 returns $0.00."""
+        """A salary that comes to nothing is a $0.00 target."""
         ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
         paychecks_id = ref_cache.income_unit_id(IncomeUnitEnum.PAYCHECKS)
         result = resolve_goal_target(
@@ -556,8 +563,7 @@ class TestResolveGoalTarget:
                 income_unit_id=paychecks_id,
                 income_multiplier=Decimal("3.00"),
             ),
-            Decimal("0.00"),
-            _BIWEEKLY,
+            _paying("0.00", _BIWEEKLY),
         )
         assert result == Decimal("0.00")
 
@@ -572,8 +578,7 @@ class TestResolveGoalTarget:
                     income_unit_id=None,
                     income_multiplier=Decimal("3.00"),
                 ),
-                Decimal("2000.00"),
-                _BIWEEKLY,
+                _paying("2000.00", _BIWEEKLY),
             )
 
     def test_resolve_income_relative_missing_multiplier_raises(self):
@@ -588,8 +593,7 @@ class TestResolveGoalTarget:
                     income_unit_id=paychecks_id,
                     income_multiplier=None,
                 ),
-                Decimal("2000.00"),
-                _BIWEEKLY,
+                _paying("2000.00", _BIWEEKLY),
             )
 
     def test_resolve_returns_decimal_type(self):
@@ -603,8 +607,7 @@ class TestResolveGoalTarget:
                 income_unit_id=paychecks_id,
                 income_multiplier=Decimal("3.00"),
             ),
-            Decimal("2000.00"),
-            _BIWEEKLY,
+            _paying("2000.00", _BIWEEKLY),
         )
         assert isinstance(result, Decimal)
 
@@ -625,8 +628,7 @@ class TestResolveGoalTarget:
                 income_unit_id=months_id,
                 income_multiplier=Decimal("6.00"),
             ),
-            Decimal("3500.00"),
-            _BIWEEKLY,
+            _paying("3500.00", _BIWEEKLY),
         )
         assert result == Decimal("45500.00")
 
@@ -660,8 +662,8 @@ class TestCadenceIsTheOwners:
             income_unit_id=months_id,
             income_multiplier=Decimal("3.00"),
         )
-        weekly = resolve_goal_target(spec, Decimal("2000.00"), _WEEKLY)
-        biweekly = resolve_goal_target(spec, Decimal("2000.00"), _BIWEEKLY)
+        weekly = resolve_goal_target(spec, _paying("2000.00", _WEEKLY))
+        biweekly = resolve_goal_target(spec, _paying("2000.00", _BIWEEKLY))
         assert weekly == Decimal("26000.00")
         assert biweekly == Decimal("13000.00")
 
@@ -682,11 +684,62 @@ class TestCadenceIsTheOwners:
             income_multiplier=Decimal("3.00"),
         )
         assert resolve_goal_target(
-            spec, Decimal("2000.00"), _WEEKLY,
+            spec, _paying("2000.00", _WEEKLY),
         ) == Decimal("6000.00")
         assert resolve_goal_target(
-            spec, Decimal("2000.00"), _BIWEEKLY,
+            spec, _paying("2000.00", _BIWEEKLY),
         ) == Decimal("6000.00")
+
+    def test_a_years_months_and_a_years_paychecks_are_one_target(self):
+        """12 months and 26 paychecks of a job whose paychecks are NOT all alike.
+
+        Made-up: $2,000.00 every two weeks with $120.00 taken twice a month
+        is 52,000.00 - 24 x 120.00 = $49,120.00 a year.  Twelve months of it
+        and 26 paychecks of it are that year; three months are
+        49,120.00 / 4 = $12,280.00, and three paychecks 3 x 49,120.00 / 26 =
+        $5,667.69 (5,667.6923...), an average paycheck and no actual one.
+        """
+        salary = PayLevel(
+            annual_net=Decimal("49120.00"), annual_gross=Decimal("52000.00"),
+            cadence=_BIWEEKLY,
+        )
+        for unit, count, target in (
+            (IncomeUnitEnum.MONTHS, "12.00", "49120.00"),
+            (IncomeUnitEnum.PAYCHECKS, "26.00", "49120.00"),
+            (IncomeUnitEnum.MONTHS, "3.00", "12280.00"),
+            (IncomeUnitEnum.PAYCHECKS, "3.00", "5667.69"),
+        ):
+            assert self._target(unit, count, salary) == Decimal(target), (unit, count)
+
+    def test_the_year_is_multiplied_before_it_is_divided(self):
+        """3 months of a $12,000.10 year: 36,000.30 / 12 = 3,000.025, so $3,000.03.
+
+        A month divided out first is 1,000.008333..., and three of them are
+        3,000.02499..., a cent less.
+        """
+        salary = PayLevel(
+            annual_net=Decimal("12000.10"), annual_gross=Decimal("12000.10"),
+            cadence=_BIWEEKLY,
+        )
+        assert self._target(IncomeUnitEnum.MONTHS, "3.00", salary) == Decimal("3000.03")
+
+    @pytest.mark.parametrize("unit", list(IncomeUnitEnum))
+    def test_no_salary_is_no_target(self, unit):
+        """An owner with no salary configured: $0.00, which the goal's card explains."""
+        assert self._target(unit, "3.00", None) == Decimal("0.00")
+
+    @staticmethod
+    def _target(unit, count, salary):
+        """The target of a goal of *count* of *unit* of *salary*."""
+        return resolve_goal_target(
+            GoalTargetSpec(
+                goal_mode_id=ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE),
+                target_amount=None,
+                income_unit_id=ref_cache.income_unit_id(unit),
+                income_multiplier=Decimal(count),
+            ),
+            salary,
+        )
 
     def test_a_fixed_target_does_not_move_with_the_cadence(self):
         """A FIXED goal states dollars, so no cadence can touch it."""
@@ -698,10 +751,10 @@ class TestCadenceIsTheOwners:
             income_multiplier=None,
         )
         assert resolve_goal_target(
-            spec, Decimal("2000.00"), _WEEKLY,
+            spec, _paying("2000.00", _WEEKLY),
         ) == Decimal("5000.00")
         assert resolve_goal_target(
-            spec, Decimal("2000.00"), _BIWEEKLY,
+            spec, _paying("2000.00", _BIWEEKLY),
         ) == Decimal("5000.00")
 
     def test_paychecks_covered_doubles_for_a_weekly_owner(self):

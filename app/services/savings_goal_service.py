@@ -13,6 +13,7 @@ from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 from app import ref_cache
 from app.enums import GoalModeEnum, IncomeUnitEnum
 from app.services.pay_calendar import PayCadence
+from app.services.paycheck_calculator import PayLevel
 from app.utils.dates import add_months, months_between
 from app.utils.money import (
     MONTHS_PER_YEAR,
@@ -165,42 +166,40 @@ class GoalTargetSpec:
     income_multiplier: Decimal | None
 
 
-def resolve_goal_target(
-    spec: GoalTargetSpec,
-    net_biweekly_pay: Decimal,
-    pay_cadence: PayCadence,
-) -> Decimal:
+def resolve_goal_target(spec: GoalTargetSpec, salary: PayLevel | None) -> Decimal:
     """Resolve the dollar target for a savings goal.
 
     For fixed-mode goals, returns the spec's ``target_amount`` directly.
     For income-relative goals, computes the target from the income
-    multiplier and the user's current net biweekly pay.
+    multiplier and a year of the owner's take-home pay.
 
     This is a pure function -- it does not query the database.
 
-    Conversion factors:
-        Paychecks: target = multiplier * net_biweekly_pay
-        Months:    target = multiplier * pay_cadence.per_paycheck_to_monthly(
-                   net_biweekly_pay)
+    Conversion::
 
-    **The months conversion is per-OWNER since plan step R7a-2a**, where it read
-    a hardcoded ``26 / 12``.  A "3 months of salary" goal for a weekly-paid
-    owner resolved to ``multiplier * pay * 26 / 12`` -- half the true target,
-    because they receive 52 paychecks a year and not 26.
+        months      target = multiplier * annual net / 12
+        paychecks   target = multiplier * annual net / paychecks a year
 
-    Intermediate results are NOT quantized -- only the final result
-    is rounded to 2 decimal places to avoid penny-level rounding
-    drift (e.g. 3 months at $2,000/paycheck = exactly $13,000.00,
-    not $12,999.99).
+    **Both are a share of one YEAR** (step#3129, ruling#7125), so twelve
+    months of salary and a year's count of paychecks are one target, and
+    neither moves at a payday a deduction or an allowance skips.  Both were
+    multiples of the current paycheck until then.  The paychecks a year are
+    those of the year that was priced
+    (:attr:`~app.services.paycheck_calculator.PayLevel.cadence`), the owner's
+    own count: a hardcoded 26 told a weekly-paid owner half their target
+    until plan step R7a-2a.
+
+    Intermediate results are NOT quantized -- only the final result is
+    rounded -- and the year is multiplied before it is divided: three months
+    of a ``12,000.10`` year is ``3,000.03``, where a month divided out first
+    and tripled rounds to ``3,000.02``.
 
     Args:
         spec: What the goal is aiming at -- see :class:`GoalTargetSpec`.
-        net_biweekly_pay: Current projected net pay for one paycheck, from
-            the paycheck calculator.  Used only for income-relative
-            goals.
-        pay_cadence: How often the owner is paid
-            (:class:`~app.services.pay_calendar.PayCadence`).  Read only by the
-            MONTHS unit, which is the only branch that leaves paycheck space.
+        salary: What the owner's jobs pay in a year at today's terms
+            (:class:`~app.services.paycheck_calculator.PayLevel`), or
+            ``None`` with no salary configured, which is a ``$0.00`` target.
+            Read only for income-relative goals.
 
     Returns:
         The resolved dollar target as a Decimal, quantized to 2
@@ -233,15 +232,7 @@ def resolve_goal_target(
     paychecks_id = ref_cache.income_unit_id(IncomeUnitEnum.PAYCHECKS)
     months_id = ref_cache.income_unit_id(IncomeUnitEnum.MONTHS)
 
-    if spec.income_unit_id == paychecks_id:
-        result = multiplier * net_biweekly_pay
-    elif spec.income_unit_id == months_id:
-        # Paycheck space to month space, at the OWNER's cadence.
-        # Quantize only the final result, not the intermediate.
-        result = multiplier * pay_cadence.per_paycheck_to_monthly(
-            net_biweekly_pay,
-        )
-    else:
+    if spec.income_unit_id not in (paychecks_id, months_id):
         # Unknown unit -- defensive fallback with warning.
         logger.warning(
             "Unknown income_unit_id=%d for income-relative goal; "
@@ -253,7 +244,13 @@ def resolve_goal_target(
             else Decimal("0.00")
         )
 
-    return round_money(result)
+    if salary is None:
+        return Decimal("0.00")
+    shares_of_the_year = (
+        salary.cadence.periods_per_year if spec.income_unit_id == paychecks_id
+        else MONTHS_PER_YEAR
+    )
+    return round_money(multiplier * salary.annual_net / shares_of_the_year)
 
 
 def calculate_required_contribution(current_balance, target_amount, remaining_periods):

@@ -19,7 +19,13 @@ from tests._test_helpers import (
     make_investment_account,
 )
 
-from ._helpers import _CALENDAR_DOOR, _seed_projecting_account, _seed_dashboard_owner
+from ._helpers import (
+    _CALENDAR_DOOR,
+    _HELD_CALENDAR_DOOR,
+    _owners_derivations,
+    _seed_dashboard_owner,
+    _seed_projecting_account,
+)
 
 #: The regeneration's engine call, as ``(module path, attribute)``.  Counted
 #: beside the calendar so a salary write's case proves the regeneration it
@@ -107,18 +113,26 @@ class TestOneCalendarDerivationPerRender:
     def test_savings_derives_the_calendar_once(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
-        """GET /savings derives the owner's pay calendar exactly once."""
+        """GET /savings derives the owner's pay calendar exactly once.
+
+        And holds it once, at the current paycheck's rhythm, for the year of
+        pay its goals and debt-to-income both read (step#3129).
+        """
         with app.app_context():
             _seed_projecting_account(db, seed_user, seed_periods_today)
 
-        with counting_calls(_CALENDAR_DOOR) as counts:
+        with counting_calls(_CALENDAR_DOOR, _HELD_CALENDAR_DOOR) as counts:
             resp = auth_client.get("/savings")
 
         assert resp.status_code == 200
-        assert counts["derive_periods"] == 1, (
-            f"/savings derived the pay calendar {counts['derive_periods']} "
+        assert _owners_derivations(counts) == 1, (
+            f"/savings derived the pay calendar {_owners_derivations(counts)} "
             "times; the route opens one read pass and every producer below it "
             "must read that pass's memo"
+        )
+        assert counts["rhythm_held_at"] == 1, (
+            f"/savings priced its one job's year of pay {counts['rhythm_held_at']} "
+            "times; ProfilePaychecks.level remembers it by payday"
         )
 
     def test_retirement_derives_the_calendar_once(
@@ -155,7 +169,7 @@ class TestOneCalendarDerivationPerRender:
         with app.app_context():
             _seed_dashboard_owner(db, seed_user, seed_periods_today)
 
-        with counting_calls(_CALENDAR_DOOR) as counts:
+        with counting_calls(_CALENDAR_DOOR, _HELD_CALENDAR_DOOR) as counts:
             resp = auth_client.get("/")
 
         assert resp.status_code == 200
@@ -168,10 +182,18 @@ class TestOneCalendarDerivationPerRender:
             "the debt track did not render, so this count was taken over a "
             "producer that returned early"
         )
-        assert counts["derive_periods"] == 1, (
-            f"/ derived the pay calendar {counts['derive_periods']} times; the "
+        assert _owners_derivations(counts) == 1, (
+            f"/ derived the pay calendar {_owners_derivations(counts)} times; the "
             "route opens one read pass and every producer below it must read "
             "that pass's memo"
+        )
+        # The goal track and the debt track are two producers, each asking for
+        # the owner's year of pay (step#3129); the pass's pricer answers the
+        # second from its memo.
+        assert counts["rhythm_held_at"] == 1, (
+            f"/ priced its one job's year of pay {counts['rhythm_held_at']} "
+            "times for its two tracks; ProfilePaychecks.level remembers it by "
+            "payday"
         )
 
     def test_dashboard_fragments_derive_the_calendar_once_each(
@@ -554,12 +576,12 @@ class TestOneCalendarDerivationPerRender:
                 )
             db.session.commit()
 
-        with counting_calls(_CALENDAR_DOOR) as counts:
+        with counting_calls(_CALENDAR_DOOR, _HELD_CALENDAR_DOOR) as counts:
             resp = auth_client.get("/savings")
 
         assert resp.status_code == 200
-        assert counts["derive_periods"] == 1, (
-            f"/savings derived the pay calendar {counts['derive_periods']} times "
+        assert _owners_derivations(counts) == 1, (
+            f"/savings derived the pay calendar {_owners_derivations(counts)} times "
             "for three investment accounts, so a producer is deriving PER "
             "ACCOUNT rather than reading the read pass's memo"
         )

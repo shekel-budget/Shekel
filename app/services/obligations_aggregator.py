@@ -150,6 +150,7 @@ from app.services.cash_ledger import (
 from app.services.own_day_bills import OwnDayBill, due_on_their_own_day
 from app.services.recurrence import RuleReading, cadence_of, has_ended
 from app.services.recurring_definition import read_definition
+from app.services.salary_paydays import current_paycheck
 from app.utils.money import round_money
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -575,22 +576,16 @@ def _todays_paycheck(
     profile drives the template in this scenario, prices the paycheck of the
     span containing the pass's day.
 
-    ``span_containing`` rather than the saved ``period_containing``: it IS
-    the savings page's current period wherever the saved schedule covers the
-    day, and past the horizon it keeps answering with the projected paycheck,
-    so the row there is priced at that day's paycheck.  **Before the first
-    SAVED payday** (the calendar's ``opening_bound``) **it prices that first
-    saved paycheck** (ruling **R-SAL79**): there is no paycheck today to
+    Which paycheck is today's is
+    :func:`~app.services.salary_paydays.current_paycheck`'s to say, the
+    savings page's too since step#3129: past the horizon the projected
+    paycheck, and **before the first SAVED payday that first saved paycheck**
+    (ruling **R-SAL79**): there is no paycheck today to
     price, and the copy was exactly the figure the ruling retired -- one a
     salary EDIT made in that window left at GROSS pay when the ruling was
     made, because the edit door wrote the gross and ``salary_regeneration``
     re-stated the net only once a saved period contained the day (the gross
-    write went at plan step salary:X-av-3a, the re-statement at X-bp).  For
-    an owner who has stated
-    ``history_opens_on`` the backward rhythm may hold earlier paydays, but
-    those are counts and never periods, so the first saved paycheck is the
-    next one priceable.  The savings page shows no current pay in that
-    window; this row shows that paycheck.
+    write went at plan step salary:X-av-3a, the re-statement at X-bp).
 
     ``None`` -- the definition is priced by its own rule instead
     (:data:`_TODAYS_PRICE_BY_RULE`) -- for every definition no active profile
@@ -632,13 +627,9 @@ def _todays_paycheck(
     basis = ctx.amounts_or_none()
     if basis is None:
         return None
-    calendar = ctx.calendar()
-    today = calendar.span_containing(ctx.as_of)
+    today = current_paycheck(ctx.calendar(), ctx.as_of)
     if today is None:
-        # Before the first payday (R-SAL79), or a calendar with no payday.
-        if not calendar.periods:
-            return None
-        today = calendar.periods[0]
+        return None
     return basis.salary.paycheck_on(template.id, today)
 
 

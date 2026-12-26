@@ -297,7 +297,7 @@ class TestIncomeRelativeGoalDashboard:
         """Income-relative goal on the dashboard shows calculated target.
 
         With a salary profile configured, an income-relative goal
-        resolves its target from net biweekly pay * multiplier.
+        resolves its target from a year of net pay and the multiplier.
         """
         with app.app_context():
             filing = db.session.query(FilingStatus).first()
@@ -341,7 +341,7 @@ class TestIncomeRelativeGoalDashboard:
     ):
         """Income-relative goal with no salary profile shows $0.00 target.
 
-        Without a salary profile, net_biweekly_pay is $0 and the
+        Without a salary profile there is no salary to read and the
         resolved target is $0.  has_salary_data should be False.
         """
         with app.app_context():
@@ -438,7 +438,7 @@ class TestIncomeRelativeGoalDashboard:
                 BalanceContext.build(seed_user["user"].id),
             )
             gd = result["goal_data"][0]
-            # resolved_target = 1 * net_biweekly_pay > 0 (salary exists).
+            # resolved_target = one average paycheck > 0 (salary exists).
             # progress_pct = 1000 / resolved_target * 100.
             # The exact percentage depends on the salary amount,
             # but it must be > 0 (balance is $1000 and target is > 0).

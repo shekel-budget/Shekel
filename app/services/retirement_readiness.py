@@ -167,9 +167,8 @@ def compute_readiness_whatif(
     ``build_employer_salary_basis`` (since deleted, at plan step
     salary:S3-e-2) reading ``date.today().year`` for themselves.
     Pay-calendar plan step C2-f2e threaded the pass's day into all three and
-    closed ledger row **P55**, so both computations now open their salary
-    path on the same year by construction; the income target reads no day
-    since step#1090.
+    closed ledger row **P55**; the income target reads no day since
+    step#1090, nor the pension since step#7110.
 
     Args:
         inputs: The render's
@@ -307,23 +306,23 @@ def _build_pension_lines(pension_benefits, effective_tax_rate):
         list of dicts with ``name``, ``benefit_multiplier``,
         ``high_years_count``, ``years_of_service``,
         ``high_salary_average``, ``window_start`` / ``window_end`` (the
-        projected high-salary window's first and last year, ``None``
-        when the window is empty), ``gross_monthly``, and
+        years the averaged run of months begins and ends in, ``None``
+        when there is none), ``gross_monthly``, and
         ``net_monthly``.
     """
     keep_fraction = 1 - effective_tax_rate
     lines = []
     for entry in pension_benefits:
         benefit = entry["benefit"]
-        window_years = [year for year, _ in benefit.high_salary_years]
+        months = benefit.high_months
         lines.append({
             "name": entry["name"],
             "benefit_multiplier": entry["benefit_multiplier"],
             "high_years_count": entry["consecutive_high_years"],
             "years_of_service": benefit.years_of_service,
             "high_salary_average": benefit.high_salary_average,
-            "window_start": min(window_years) if window_years else None,
-            "window_end": max(window_years) if window_years else None,
+            "window_start": months[0].first.year if months else None,
+            "window_end": months[-1].last.year if months else None,
             "gross_monthly": benefit.monthly_benefit,
             "net_monthly": round_money(benefit.monthly_benefit * keep_fraction),
         })

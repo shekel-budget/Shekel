@@ -108,8 +108,8 @@ class RetirementProjectionContext:
 
     **The ``employer_salary_basis`` field is GONE** (plan step
     **salary:S3-e-2**, ruling **R-SAL15**).  It carried this page's own
-    salary path -- ``pension_calculator.project_profile_salaries`` divided
-    by the owner's paycheck count, evaluated at December of each year -- as
+    salary path -- the pension's yearly salaries of then, each at its
+    December, divided by the owner's paycheck count -- as
     the ``beyond=`` arm the payroll feed fell back to past the owner's saved
     calendar, so ``/retirement`` had a second producer of a projected
     paycheck's gross beside the engine's, differing on AS-OF.  The feed

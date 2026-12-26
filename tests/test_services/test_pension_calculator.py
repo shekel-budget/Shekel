@@ -1,24 +1,26 @@
 """
 Shekel Budget App -- Unit Tests for Pension Calculator
 
-Tests the pension benefit calculation including years of service,
-high-salary average computation, and salary projection integration.
+Tests the pension benefit calculation: years of service, the months of
+service, the highest-paid run of them, and the pay each is counted at.
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
 from app.services.pension_calculator import (
-    PensionBenefit,
+    ServiceMonth,
     calculate_benefit,
-    project_profile_salaries,
     _calculate_years_of_service,
     _compute_high_salary_average,
+    _service_months,
     ZERO,
 )
+from app.utils.dates import add_months
+from app.utils.money import round_money
 from tests._test_helpers import biweekly_window, payroll_basis
 
 
@@ -77,153 +79,258 @@ class FakePayEntry:
 
 
 class FakeProfile:
-    """A salary profile carrying exactly what the pension's salary path reads.
+    """A salary profile carrying exactly what the pension's months of service read.
 
-    Plan step salary:X-av-3a replaced the yearly salary with a PAY LIST, and
-    :func:`project_profile_salaries` walks it through
-    :meth:`~app.services.payroll_basis.PayrollBasis.pay_rate_on`: ONE entry
-    paying *pay* (one paycheck's gross) from :data:`_ENTRY_PAYDAY`, raised by
-    *raises*.  Its ``user_id`` owns the calendar ``payroll_basis`` derives for
-    it; no user row has that id, and nothing here reads one.
+    A PAY LIST (plan step salary:X-av-3a): one entry paying *pay* (one
+    paycheck's gross) from :data:`_ENTRY_PAYDAY`, and any *later* entries, each
+    a ``(payday, pay)``; raised by *raises*.  Its ``user_id`` owns the calendar
+    ``payroll_basis`` derives for it; no user row has that id, and nothing here
+    reads one.
     """
 
-    def __init__(self, pay, raises, *, user_id=1):
+    def __init__(self, pay, raises, *, later=(), user_id=1):
         self.user_id = user_id
-        self.pay_entries = [FakePayEntry(_ENTRY_PAYDAY, Decimal(pay))]
+        self.pay_entries = [
+            FakePayEntry(payday, Decimal(amount))
+            for payday, amount in ((_ENTRY_PAYDAY, pay), *later)
+        ]
         self.raises = raises
         #: The job's pay periods end six days before payday (ruling#3096),
         #: as every profile the suite builds states.
         self.period_end_days_before_payday = 6
 
 
-def _salary_path(pay, raises, start_year, end_year):
-    """The pension's salary path for a biweekly profile paid *pay* from :data:`_ENTRY_PAYDAY`.
+def _job(pay, raises=(), *, later=()):
+    """The pay walk of a job paid every two weeks, *pay* from :data:`_ENTRY_PAYDAY`."""
+    return payroll_basis(
+        FakeProfile(pay, list(raises), later=later), biweekly_window(_ENTRY_PAYDAY, 1),
+    )
 
-    Each year's figure is the walk's pay on December 1 times 26 paychecks
-    (ruling R-SAL59: the yearly figure is pay x paychecks a year, never
-    divided back out), with each raise step rounded to the cent as a stub
+
+def _december_pay(pay, raises, start_year, end_year):
+    """``(year, yearly pay)`` over each December, for a job paid *pay* a paycheck.
+
+    December is after every landing in this module but those a case names, so
+    each figure is the walk's pay with that year's raises in it, times 26
+    paychecks (ruling R-SAL59: the yearly figure is pay x paychecks a year,
+    never divided back out), each raise step rounded to the cent as a stub
     prints it (ruling R-SAL60).
     """
-    return project_profile_salaries(
-        payroll_basis(
-            FakeProfile(pay, raises), biweekly_window(_ENTRY_PAYDAY, 1),
-        ),
-        start_year,
-        end_year,
-    )
+    basis = _job(pay, raises)
+    return [
+        (year, basis.yearly_pay_over(date(year, 12, 1), date(year, 12, 31)))
+        for year in range(start_year, end_year + 1)
+    ]
+
+
+def _months(*yearly_pay):
+    """Months of service in a row from January 2040, one for each figure given."""
+    return [
+        ServiceMonth(
+            add_months(date(2040, 1, 1), index),
+            add_months(date(2040, 1, 1), index + 1) - timedelta(days=1),
+            Decimal(pay),
+        )
+        for index, pay in enumerate(yearly_pay)
+    ]
 
 
 # ── Tests ────────────────────────────────────────────────────────
 
 
 class TestCalculateBenefit:
+    """The benefit: multiplier x years of service x the plan's highest average."""
+
     def test_basic_benefit(self):
-        """multiplier * years * average = expected benefit."""
-        salary_by_year = [
-            (2040, Decimal("80000")),
-            (2041, Decimal("82000")),
-            (2042, Decimal("84000")),
-            (2043, Decimal("86000")),
-        ]
+        """A flat job: the average is its yearly pay.
+
+        3,200.00 x 26 = 83,200.00.  2018-07-01 to 2043-07-01 is 9,131 days
+        / 365.25 = 24.999... -> 25.00 years.
+        0.0185 x 25.00 x 83,200.00 = 38,480.00 a year; / 12 = 3,206.666...
+        """
         result = calculate_benefit(
             benefit_multiplier=Decimal("0.0185"),
             consecutive_high_years=4,
             hire_date=date(2018, 7, 1),
             planned_retirement_date=date(2043, 7, 1),
-            salary_by_year=salary_by_year,
+            basis=_job("3200.00"),
         )
         assert result.years_of_service == Decimal("25.00")
-        assert result.high_salary_average == Decimal("83000.00")
-        # 0.0185 * 25 * 83000 = 38387.50
-        assert result.annual_benefit == Decimal("38387.50")
-        assert result.monthly_benefit == Decimal("3198.96")
+        assert result.high_salary_average == Decimal("83200.00")
+        assert result.annual_benefit == Decimal("38480.00")
+        assert result.monthly_benefit == Decimal("3206.67")
 
-    def test_high_salary_average_correct_window(self):
-        """Highest consecutive window selected."""
-        salary_by_year = [
-            (2035, Decimal("60000")),
-            (2036, Decimal("70000")),
-            (2037, Decimal("80000")),
-            (2038, Decimal("90000")),
-            (2039, Decimal("85000")),
-        ]
+    def test_only_pay_earned_before_the_retirement_date_is_averaged(self):
+        """The last 48 months before a June retirement, and no raise after it.
+
+        step#7110's own case.  $4,000.00 a paycheck and 3% each July 1 from
+        2042, retiring 2046-06-01.  Each step to the cent, x 26:
+
+          to June 2042   4,000.00 -> 104,000.00
+          July 2042      4,120.00 -> 107,120.00
+          July 2043      4,243.60 -> 110,333.60
+          July 2044      4,370.91 -> 113,643.66
+          July 2045      4,502.04 -> 117,053.04
+          July 2046      4,637.10 -> 120,564.60, after he has left
+
+        June 2042 through May 2046 is one month at the first, twelve at each
+        of the next three and eleven at the fifth:
+          104,000.00 + 1,285,440.00 + 1,324,003.20 + 1,363,723.92
+          + 1,287,583.44 = 5,364,750.56; / 48 = 111,765.636... -> 111,765.64
+
+        Whole calendar years at their December pay, 2043 to 2046, read
+        115,398.73: the figure this must not be.  2016-06-01 to 2046-06-01 is
+        10,957 days / 365.25 -> 30.00 years, so
+        0.0185 x 30.00 x 111,765.64 = 62,029.930... a year, / 12 = 5,169.16.
+
+        The raise of July 2046 is in the walk and moves nothing: ending the
+        raises in 2045 answers the same to the cent.
+        """
+        for last_year in (None, 2045):
+            result = calculate_benefit(
+                benefit_multiplier=Decimal("0.0185"),
+                consecutive_high_years=4,
+                hire_date=date(2016, 6, 1),
+                planned_retirement_date=date(2046, 6, 1),
+                basis=_job("4000.00", [FakeRaise(
+                    percentage="0.03", effective_date=date(2042, 7, 1),
+                    is_recurring=True, terminal_year=last_year,
+                )]),
+            )
+            assert len(result.high_months) == 48
+            assert result.high_months[0].first == date(2042, 6, 1)
+            assert result.high_months[-1].last == date(2046, 5, 31)
+            assert result.high_salary_average == Decimal("111765.64")
+            assert result.years_of_service == Decimal("30.00")
+            assert result.annual_benefit == Decimal("62029.93")
+            assert result.monthly_benefit == Decimal("5169.16")
+
+    def test_a_month_a_raise_starts_inside_counts_each_weekday_at_its_pay(self):
+        """5% from Thursday 2027-04-15, retiring 2027-05-01, one high year.
+
+        April's 22 weekdays are 10 before the 15th at 52,000.00 a year and 12
+        from it at 54,600.00: 1,175,200.00 / 22 = 53,418.1818...  The twelve
+        months are eleven at 52,000.00 and April:
+        625,418.1818... / 12 = 52,118.181... -> 52,118.18.
+        """
+        basis = _job("2000.00", [
+            FakeRaise(percentage="0.05", effective_date=date(2027, 4, 15)),
+        ])
+        assert round_money(
+            basis.yearly_pay_over(date(2027, 4, 1), date(2027, 4, 30))
+        ) == Decimal("53418.18")
+
         result = calculate_benefit(
             benefit_multiplier=Decimal("0.0185"),
-            consecutive_high_years=3,
-            hire_date=date(2010, 1, 1),
-            planned_retirement_date=date(2040, 1, 1),
-            salary_by_year=salary_by_year,
-        )
-        # Best 3-year window: 2037-2039 = (80000+90000+85000)/3 = 85000
-        assert result.high_salary_average == Decimal("85000.00")
-
-    def test_fewer_years_than_window(self):
-        """Less data than window uses all available."""
-        salary_by_year = [
-            (2040, Decimal("80000")),
-            (2041, Decimal("85000")),
-        ]
-        result = calculate_benefit(
-            benefit_multiplier=Decimal("0.0185"),
-            consecutive_high_years=4,
-            hire_date=date(2030, 1, 1),
-            planned_retirement_date=date(2042, 1, 1),
-            salary_by_year=salary_by_year,
-        )
-        assert result.high_salary_average == Decimal("82500.00")
-
-    def test_empty_salary_projections(self):
-        """No salary data returns zero benefit."""
-        result = calculate_benefit(
-            benefit_multiplier=Decimal("0.0185"),
-            consecutive_high_years=4,
-            hire_date=date(2020, 1, 1),
-            planned_retirement_date=date(2045, 1, 1),
-            salary_by_year=[],
-        )
-        assert result.annual_benefit == ZERO
-        assert result.monthly_benefit == ZERO
-
-    def test_monthly_is_annual_divided_by_12(self):
-        """Monthly benefit = annual / 12."""
-        salary_by_year = [(2040, Decimal("100000"))]
-        result = calculate_benefit(
-            benefit_multiplier=Decimal("0.02"),
             consecutive_high_years=1,
-            hire_date=date(2020, 1, 1),
-            planned_retirement_date=date(2040, 1, 1),
-            salary_by_year=salary_by_year,
+            hire_date=date(2016, 6, 1),
+            planned_retirement_date=date(2027, 5, 1),
+            basis=basis,
         )
-        expected_annual = Decimal("0.02") * Decimal("20.00") * Decimal("100000")
-        expected_monthly = (expected_annual / 12).quantize(Decimal("0.01"))
-        assert result.monthly_benefit == expected_monthly
+        assert result.high_salary_average == Decimal("52118.18")
+
+    def test_the_highest_months_may_be_earlier_than_the_last(self):
+        """A pay cut: the run averaged ends before it, the latest that does.
+
+        $3,000.00 a paycheck, then $2,000.00 recorded from Friday 2027-06-04.
+        That paycheck pays 2027-05-16 through 05-29, two weeks ending six days
+        before it, so May 2027 is part at the new pay and April is the last
+        month wholly at the old.  One high year: May 2026 through April 2027
+        at 3,000.00 x 26 = 78,000.00.
+        """
+        result = calculate_benefit(
+            benefit_multiplier=Decimal("0.0185"),
+            consecutive_high_years=1,
+            hire_date=date(2016, 6, 1),
+            planned_retirement_date=date(2030, 6, 1),
+            basis=_job("3000.00", later=[(date(2027, 6, 4), "2000.00")]),
+        )
+        assert result.high_salary_average == Decimal("78000.00")
+        assert result.high_months[0].first == date(2026, 5, 1)
+        assert result.high_months[-1].last == date(2027, 4, 30)
+
+    def test_service_before_the_first_recorded_pay_is_counted_at_it(self):
+        """Hired in 2016, pay recorded from the end of 2025, retiring 2026-12-01.
+
+        $2,000.00 a paycheck and 10% from 2026-07-01.  The 48 months are
+        December 2022 through November 2026: 43 at 52,000.00, the 36 before
+        2025-11-30 at the first entry's pay (ruling R-SAL59), and 5 at
+        57,200.00.  (2,236,000.00 + 286,000.00) / 48 = 52,541.666...
+        """
+        result = calculate_benefit(
+            benefit_multiplier=Decimal("0.0185"),
+            consecutive_high_years=4,
+            hire_date=date(2016, 6, 1),
+            planned_retirement_date=date(2026, 12, 1),
+            basis=_job("2000.00", [
+                FakeRaise(percentage="0.10", effective_date=date(2026, 7, 1)),
+            ]),
+        )
+        assert result.high_months[0].first == date(2022, 12, 1)
+        assert result.high_salary_average == Decimal("52541.67")
 
     def test_very_short_service(self):
-        """Less than 1 year of service.
+        """Five months of service: all five are averaged.
 
         days = (2026-06-01 - 2026-01-01) = 151
         years = (151 / 365.25).quantize(0.01) = 0.41
-        high_salary_avg = 80000.00 (window min(4,1)=1)
-        annual = 0.0185 * 0.41 * 80000 = 606.80
+        average = 3,076.92 x 26 = 79,999.92 (January through May)
+        annual = 0.0185 * 0.41 * 79,999.92 = 606.799... -> 606.80
         monthly = 606.80 / 12 = 50.57
         """
-        salary_by_year = [(2026, Decimal("80000"))]
         result = calculate_benefit(
             benefit_multiplier=Decimal("0.0185"),
             consecutive_high_years=4,
             hire_date=date(2026, 1, 1),
             planned_retirement_date=date(2026, 6, 1),
-            salary_by_year=salary_by_year,
+            basis=_job("3076.92"),
         )
-        assert result.years_of_service == Decimal("0.41"), (
-            f"Expected 0.41 years, got {result.years_of_service}"
+        assert len(result.high_months) == 5
+        assert result.years_of_service == Decimal("0.41")
+        assert result.high_salary_average == Decimal("79999.92")
+        assert result.annual_benefit == Decimal("606.80")
+        assert result.monthly_benefit == Decimal("50.57")
+
+    @pytest.mark.parametrize("retires", [date(2026, 7, 5), date(2026, 6, 1)])
+    def test_no_whole_month_of_service_is_no_benefit(self, retires):
+        """Hired 2026-06-10: gone in 25 days, or a date before the hire date."""
+        result = calculate_benefit(
+            benefit_multiplier=Decimal("0.0185"),
+            consecutive_high_years=4,
+            hire_date=date(2026, 6, 10),
+            planned_retirement_date=retires,
+            basis=_job("3076.92"),
         )
-        assert result.annual_benefit == Decimal("606.80"), (
-            f"Expected annual 606.80, got {result.annual_benefit}"
+        assert not result.high_months
+        assert result.high_salary_average == ZERO
+        assert result.annual_benefit == ZERO
+        assert result.monthly_benefit == ZERO
+
+
+class TestServiceMonths:
+    """Months are counted back from the retirement date, whole ones only."""
+
+    def test_months_end_the_day_before_the_date_and_leave_no_gap(self):
+        """Retiring on the 31st: each month steps from the date, short ones clamped.
+
+        2027-03-31 back to a hire on 2026-12-15: 02-28, 01-31 and 12-31 begin
+        the three whole months, and 12-15 to 12-30 is in none.
+        """
+        months = _service_months(
+            date(2026, 12, 15), date(2027, 3, 31), _job("2000.00"),
         )
-        assert result.monthly_benefit == Decimal("50.57"), (
-            f"Expected monthly 50.57, got {result.monthly_benefit}"
-        )
+        assert [(month.first, month.last) for month in months] == [
+            (date(2026, 12, 31), date(2027, 1, 30)),
+            (date(2027, 1, 31), date(2027, 2, 27)),
+            (date(2027, 2, 28), date(2027, 3, 30)),
+        ]
+
+    def test_a_month_beginning_on_the_hire_date_is_whole(self):
+        """Hired 2026-01-15, retiring 2026-03-15: two months; hired a day later, one."""
+        basis = _job("2000.00")
+        retires = date(2026, 3, 15)
+        assert len(_service_months(date(2026, 1, 15), retires, basis)) == 2
+        assert len(_service_months(date(2026, 1, 16), retires, basis)) == 1
 
 
 class TestYearsOfService:
@@ -245,38 +352,52 @@ class TestYearsOfService:
 
 
 class TestHighSalaryAverage:
-    def test_single_year(self):
-        avg, window = _compute_high_salary_average(
-            [(2040, Decimal("80000"))], 1
-        )
-        assert avg == Decimal("80000.00")
+    """The highest-paid run of months in a row, and its average."""
 
     def test_highest_at_end(self):
-        data = [
-            (2036, Decimal("60000")),
-            (2037, Decimal("70000")),
-            (2038, Decimal("80000")),
-            (2039, Decimal("90000")),
-        ]
-        avg, window = _compute_high_salary_average(data, 2)
-        # Best 2-year: 2038-2039 = (80000+90000)/2 = 85000
+        """The best two of a rising four are the last: (80,000 + 90,000) / 2."""
+        months = _months("60000", "70000", "80000", "90000")
+        avg, run = _compute_high_salary_average(months, 2)
         assert avg == Decimal("85000.00")
-        assert len(window) == 2
+        assert run == months[2:]
+
+    def test_highest_in_the_middle(self):
+        """(80,000 + 90,000 + 85,000) / 3 = 85,000, with lower pay on both sides."""
+        months = _months("60000", "70000", "80000", "90000", "85000", "50000")
+        avg, run = _compute_high_salary_average(months, 3)
+        assert avg == Decimal("85000.00")
+        assert run == months[2:5]
+
+    def test_fewer_months_than_the_run_averages_them_all(self):
+        """Two months for a run of 48: (80,000 + 85,000) / 2 = 82,500."""
+        months = _months("80000", "85000")
+        assert _compute_high_salary_average(months, 48) == (
+            Decimal("82500.00"), months,
+        )
+
+    def test_of_equal_runs_the_latest_is_named(self):
+        """Flat pay: every run averages the same, and the last one is his last months."""
+        months = _months("80000", "80000", "80000")
+        avg, run = _compute_high_salary_average(months, 2)
+        assert avg == Decimal("80000.00")
+        assert run == months[1:]
+
+    def test_runs_a_fraction_of_a_cent_apart_are_told_apart(self):
+        """50,000.004 beats 50,000.003, though both average to 50,000.00."""
+        months = _months("50000.004", "50000.003")
+        avg, run = _compute_high_salary_average(months, 1)
+        assert avg == Decimal("50000.00")
+        assert run == months[:1]
 
 
+class TestTheYearlyPayAMonthIsCountedAt:
+    """The yearly pay a month of service is counted at, year after year.
 
-
-class TestProjectSalariesByYear:
-    """The pension's salary path, re-stated on the pay list's walk (plan step salary:X-av-3a).
-
-    ``project_salaries_by_year(annual_salary, raises, ...)`` compounded a
-    stored yearly salary and was deleted with it; the path is
-    :func:`project_profile_salaries` now, the walk's pay on each December 1
-    times the paychecks a year.  Each case keeps its rule and its raises; the
-    salary is the one paycheck the migration writes for it,
-    round-half-up(yearly / 26), so the yearly figures move by the
-    pay-times-count product (ruling R-SAL59) and by each raise step's cent
-    rounding (ruling R-SAL60).
+    Read over each December (:func:`_december_pay`), so each figure is the
+    pay in force once that year's raises have landed.  The pay is one
+    paycheck's, ``round-half-up(yearly / 26)``, so each yearly figure is the
+    pay-times-count product (ruling R-SAL59) with each raise step rounded to
+    the cent (ruling R-SAL60).
     """
 
     def test_no_raises(self):
@@ -285,7 +406,7 @@ class TestProjectSalariesByYear:
         $80,000 a year is 3,076.92 a paycheck (80,000 / 26 = 3,076.923...);
         3,076.92 x 26 = 79,999.92.
         """
-        result = _salary_path("3076.92", [], 2026, 2028)
+        result = _december_pay("3076.92", [], 2026, 2028)
         assert len(result) == 3
         for _year, salary in result:
             assert salary == Decimal("79999.92")
@@ -293,8 +414,8 @@ class TestProjectSalariesByYear:
     def test_with_recurring_raise(self):
         """Recurring 3% raise with no end year compounds each year.
 
-        Each year is evaluated at December 1, so the March application
-        always applies.  From 3,076.92 a paycheck, one cent-rounded step per
+        Each year is read over December, so the March application always
+        applies.  From 3,076.92 a paycheck, one cent-rounded step per
         year:
         2026: 3,076.92 x 1.03 = 3,169.2276 -> 3,169.23; x 26 = 82,399.98
         2027: 3,169.23 x 1.03 = 3,264.3069 -> 3,264.31; x 26 = 84,872.06
@@ -304,7 +425,7 @@ class TestProjectSalariesByYear:
             FakeRaise(percentage="0.03", effective_date=date(2026, 3, 1),
                       is_recurring=True),
         ]
-        result = _salary_path("3076.92", raises, 2026, 2028)
+        result = _december_pay("3076.92", raises, 2026, 2028)
         # 3,169.23 x 26
         assert result[0][1] == Decimal("82399.98"), (
             f"2026 salary: expected 82399.98, got {result[0][1]}"
@@ -322,26 +443,23 @@ class TestProjectSalariesByYear:
         """A raise with no end year extrapolates to retirement.
 
         A 2.5% recurring raise believed indefinitely from 2026 to 2046, on
-        3,461.54 a paycheck ($90,000 / 26), makes the last 4 years the
-        highest, which is what the high-salary window must then select.
+        3,461.54 a paycheck ($90,000 / 26), makes the last 48 months the
+        highest, which is the run the average must then be of.
         """
         raises = [
             FakeRaise(percentage="0.025", effective_date=date(2026, 1, 1),
                       is_recurring=True),
         ]
-        salary_by_year = _salary_path("3461.54", raises, 2026, 2046)
         result = calculate_benefit(
             benefit_multiplier=Decimal("0.0185"),
             consecutive_high_years=4,
             hire_date=date(2006, 6, 1),
             planned_retirement_date=date(2046, 6, 1),
-            salary_by_year=salary_by_year,
+            basis=_job("3461.54", raises),
         )
-        high_years = [y for y, _ in result.high_salary_years]
-        # The 4 highest consecutive salary years must be the last 4
-        assert high_years == [2043, 2044, 2045, 2046], (
-            f"Expected highest years near retirement, got {high_years}"
-        )
+        # The highest 48 months in a row are the last 48.
+        assert result.high_months[0].first == date(2042, 6, 1)
+        assert result.high_months[-1].last == date(2046, 5, 31)
 
 
 class TestTheEndYearOnEachRaise:
@@ -352,12 +470,12 @@ class TestTheEndYearOnEachRaise:
     walk at plan step salary:X-av-3a**, where the stored fact became one
     paycheck (3,846.15 for $100,000 / 26) and each raise step rounds to the
     cent (ruling R-SAL60), so every figure below is the walk's per-paycheck
-    pay on December 1 times 26 and each case lists its steps.  The rules are
+    pay in December times 26 and each case lists its steps.  The rules are
     unchanged: an end year stops a raise, no end year compounds, a raise is
     never pulled before its start, applications walk in date order.
 
-    Each raise evaluates at December 1, so the effective month never gates
-    the December-of-year application.
+    Each year is read over December (:func:`_december_pay`), so the month a
+    raise lands in never keeps it out of its own year.
     """
 
     def test_a_raise_with_an_end_year_stops_while_one_without_continues(self):
@@ -382,7 +500,7 @@ class TestTheEndYearOnEachRaise:
             FakeRaise(percentage="0.10", effective_date=date(2026, 7, 1),
                       is_recurring=True),
         ]
-        result = dict(_salary_path("3846.15", raises, 2026, 2031))
+        result = dict(_december_pay("3846.15", raises, 2026, 2031))
         # 4,653.85 x 26 (both raises applied once)
         assert result[2026] == Decimal("121000.10")
         # 6,813.71 x 26 (both raises still applying)
@@ -407,24 +525,24 @@ class TestTheEndYearOnEachRaise:
             FakeRaise(percentage="0.10", effective_date=date(2026, 7, 1),
                       is_recurring=True),
         ]
-        result = dict(_salary_path("3846.15", raises, 2026, 2030))
+        result = dict(_december_pay("3846.15", raises, 2026, 2030))
         assert result[2026] == Decimal("110000.02")   # 4,230.77 x 26
         assert result[2028] == Decimal("133100.24")   # 5,119.24 x 26
         assert result[2029] == Decimal("146410.16")   # 5,631.16 x 26
         assert result[2030] == Decimal("161051.28")   # 6,194.28 x 26
 
-    def test_a_year_is_the_pay_in_force_on_december_1_never_a_paycheck(self):
-        """5% from Monday 2026-11-30: 2026's salary is 2,100.00 x 26 = 54,600.00.
+    def test_a_month_is_the_pay_in_force_over_it_never_a_paycheck(self):
+        """5% from Monday 2026-11-30: December pays 2,100.00 x 26 = 54,600.00.
 
-        task#3100: the pension's yearly salary is the pay in force ON
-        December 1 times the paychecks a year
+        task#3100: a month of service is counted at the pay in force on its
+        days times the paychecks a year
         (:meth:`~app.services.payroll_basis.PayrollBasis.pay_rate_on`).  The
         paycheck dated nearest it, 12-04, pays 11-15..11-28, every day before
         the raise, so its base and its rate are both 2,000.00, and either
         times 26, 52,000.00, would miss a raise in force all December.
         """
         raises = [FakeRaise(percentage="0.05", effective_date=date(2026, 11, 30))]
-        assert _salary_path("2000.00", raises, 2026, 2026) == [
+        assert _december_pay("2000.00", raises, 2026, 2026) == [
             (2026, Decimal("54600.00")),
         ]
 
@@ -443,7 +561,7 @@ class TestTheEndYearOnEachRaise:
                       is_recurring=True,
                       terminal_year=2028),
         ]
-        result = dict(_salary_path("3846.15", raises, 2026, 2030))
+        result = dict(_december_pay("3846.15", raises, 2026, 2030))
         assert result[2026] == Decimal("110000.02")   # 4,230.77 x 26
         assert result[2028] == Decimal("133100.24")   # 5,119.24 x 26
         assert result[2029] == Decimal("133100.24")   # plateau
@@ -471,7 +589,7 @@ class TestTheEndYearOnEachRaise:
             FakeRaise(percentage="0.10", effective_date=date(2031, 7, 1),
                       is_recurring=True),
         ]
-        result = dict(_salary_path("3846.15", raises, 2026, 2032))
+        result = dict(_december_pay("3846.15", raises, 2026, 2032))
         assert result[2028] == Decimal("99999.90")   # not live yet
         assert result[2029] == Decimal("99999.90")   # NOT pulled to 2029 (H1)
         assert result[2030] == Decimal("99999.90")
@@ -516,7 +634,7 @@ class TestTheEndYearOnEachRaise:
             FakeRaise(percentage="0.10", effective_date=date(2026, 1, 1),
                       is_recurring=True),
         ]
-        result = dict(_salary_path("3846.15", raises, 2026, 2030))
+        result = dict(_december_pay("3846.15", raises, 2026, 2030))
         # Third year of the walk above: 5,259.25 x 26.
         assert result[2028] == Decimal("136740.50")
         # Fifth year of the walk above: 6,452.53 x 26.
@@ -557,9 +675,9 @@ class TestTheEndYearOnEachRaise:
         late = FakeRaise(flat_amount="2000", effective_date=date(2035, 5, 1),
                          is_recurring=False)
         pay = "3846.15"
-        alone = dict(_salary_path(pay, [recurring], 2026, 2035))
-        with_within = dict(_salary_path(pay, [recurring, within], 2026, 2035))
-        with_late = dict(_salary_path(pay, [recurring, late], 2026, 2035))
+        alone = dict(_december_pay(pay, [recurring], 2026, 2035))
+        with_within = dict(_december_pay(pay, [recurring, within], 2026, 2035))
+        with_late = dict(_december_pay(pay, [recurring, late], 2026, 2035))
 
         # Ten cent-rounded 3% steps from 3,846.15: 5,168.91 x 26.
         assert alone[2035] == Decimal("134391.66")
@@ -602,7 +720,7 @@ class TestTheEndYearOnEachRaise:
         ending = FakeRaise(percentage="0.04", effective_date=date(2026, 1, 1),
                            is_recurring=True,
                            terminal_year=2031)
-        result = dict(_salary_path("3846.15", [flat, ending], 2026, 2040))
+        result = dict(_december_pay("3846.15", [flat, ending], 2026, 2040))
         assert result[2031] == Decimal("136878.56")
         assert result[2032] == Decimal("138378.50")
         assert result[2033] == Decimal("139878.44")
@@ -640,7 +758,7 @@ class TestTheEndYearOnEachRaise:
                       is_recurring=True,
                       terminal_year=2031),
         ]
-        result = dict(_salary_path("3846.15", raises, 2026, 2035))
+        result = dict(_december_pay("3846.15", raises, 2026, 2035))
         # 4,060.57 x 26 (both apply)
         assert result[2026] == Decimal("105574.82")
         # Its last believed year: six of each.  5,325.88 x 26.

@@ -64,10 +64,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Hover model (C3 rebuild): a mild full-row tint plus a stronger tint
-   on the hovered cell only -- the one-click mark-paid reveal is
-   cell-scoped, per the rebuild decisions in docs/design/grid_audit.md
-   (no crosshair, no row-wide reveal). */
+/* Hover model (C3 rebuild, docs/design/grid_audit.md): a mild full-row
+   tint plus a stronger tint on the hovered cell only, no crosshair. */
 .grid-table tbody tr:hover td,
 .grid-table tbody tr:active td {
   background-color: color-mix(in srgb, var(--shekel-surface) 65%, var(--shekel-row-hover));
@@ -76,7 +74,6 @@
 .grid-table tbody tr:hover td:hover {
   background-color: var(--shekel-row-hover);
 }
-
 
 /* Sticky first column (row labels) */
 .sticky-col {
@@ -186,15 +183,24 @@ thead .sticky-col {
    period's cell for add-purchase actions and grid_keyboard.js starts
    the keyboard cursor at th.current-period. */
 
+/* A click anywhere in an item's cell opens its card (grid_edit.js). */
+.grid-table td.cell:has(.txn-open) {
+  cursor: pointer;
+}
+
 /* Status chips: settled and credit amounts render as filled pills;
-   projected stays plain text until hover previews the chip. */
+   projected stays plain text until hover previews the chip.  It is what
+   .paybtn is placed against. */
 .txn-chip {
+  --chip-pad: 0.45rem;
+  --check-gap: 0.3rem;
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   border: 1px solid transparent;
   border-radius: 999px;
-  padding: 0 0.45rem;
+  padding: 0 var(--chip-pad);
 }
 
 /* The number is the hero: plain (projected) amounts render in the
@@ -211,8 +217,14 @@ thead .sticky-col {
   color: var(--shekel-text-secondary);
 }
 
+/* The amount's own area runs left to the edge of .paybtn, so a pointer
+   goes from one to the other over no blank strip, and it lies on top, so
+   the pixel they share opens the card. */
 .txn-chip .txn-open {
-  cursor: pointer;
+  position: relative;
+  z-index: 1;
+  margin-left: calc(-1 * var(--check-gap));
+  padding-left: var(--check-gap);
   display: inline-flex;
   align-items: center;
 }
@@ -266,22 +278,25 @@ thead .sticky-col {
   border-style: dashed;
 }
 
-/* One-click mark-paid: hidden at rest, revealed on the hovered (or
-   keyboard-focused) cell only.  The dashed outline previews the chip
-   the click will complete. */
+/* One-click mark-paid: hidden at rest.  Drawn over the blank space left
+   of the amount and never in the row with it, so showing it cannot move
+   the amount out from under the pointer (ruling#7121); opaque, since it
+   covers the chip's outline. */
 .paybtn {
   display: none;
+  position: absolute;
+  inset-block: 0;
+  right: calc(100% - var(--chip-pad) + var(--check-gap));
   width: 18px;
   height: 18px;
-  margin-left: 0.3rem;
+  margin-block: auto;
   border: 1.5px solid var(--shekel-done);
   border-radius: 50%;
-  background: color-mix(in srgb, var(--shekel-done) 10%, transparent);
+  background: color-mix(in srgb, var(--shekel-done) 10%, var(--shekel-row-hover));
   color: var(--shekel-done);
   font-size: 0.7rem;
   line-height: 1;
   padding: 0;
-  flex: none;
   align-items: center;
   justify-content: center;
 }
@@ -299,9 +314,13 @@ thead .sticky-col {
   border-style: dashed;
 }
 
-.grid-table td:hover .txn-chip.st-projected .paybtn,
+/* Shown by pointing at the amount, by focus, or by the keyboard's cursor,
+   never by pointing at or clicking the blank part of the cell: the check
+   would appear under that pointer, and its next press would pay the bill. */
+.grid-table .txn-chip.st-projected .txn-open:hover ~ .paybtn,
+.grid-table .txn-chip.st-projected .paybtn:hover,
 .grid-table td:focus-within .txn-chip.st-projected .paybtn,
-.grid-table td.cell-focused .txn-chip.st-projected .paybtn {
+.grid-table td.cell-focused.by-key .txn-chip.st-projected .paybtn {
   display: inline-flex;
 }
 

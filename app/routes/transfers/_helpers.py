@@ -716,10 +716,10 @@ def _render_post_mutation_cell(xfer, *, leg_trigger, cell_trigger):
     ``_transfer_cell.html`` is returned.  The two paths can carry different
     HX-Trigger events (a status change refreshes the grid but renders the
     transfer cell with a balance recompute), so each trigger is supplied
-    explicitly; a card's Mark Paid carries ``mobileCardSettled`` in place of
-    the leg trigger, the event the transaction twin emits, so the This Period
-    summary's self-refresh blocks on it and the page is not reloaded under
-    the swapped card.
+    explicitly; a card's Mark Paid carries ``balanceChanged`` in place of
+    the leg trigger, the event the transaction twin emits, so a phone draws
+    its other figures again (``grid.partials.phone_figures``) and the page is
+    not reloaded under the swapped card.
 
     Args:
         xfer: The mutated Transfer.
@@ -734,7 +734,7 @@ def _render_post_mutation_cell(xfer, *, leg_trigger, cell_trigger):
         db.session.refresh(xfer)
         response = _render_leg_surface(xfer, leg)
         trigger = (
-            "mobileCardSettled" if leg.target.render_mode == "mobile_card"
+            "balanceChanged" if leg.target.render_mode == "mobile_card"
             else leg_trigger
         )
         return response, 200, {"HX-Trigger": trigger}

@@ -125,12 +125,13 @@ def _mark_done_success_response(txn, target):
 
     Forks on the rendering surface the request came from:
 
-      * ``target.render_mode == "mobile_card"``: return the single
-        re-rendered mobile card + ``HX-Trigger: mobileCardSettled``.  The
-        card swaps in place (no reload); the owner This Period summary
-        blocks listen for ``mobileCardSettled`` and self-refresh, while
-        the companion page has no summary blocks so only the card
-        updates.
+      * ``target.render_mode == "mobile_card"``: the single re-rendered
+        mobile card, which swaps in place (no reload).  To the OWNER it
+        carries ``HX-Trigger: balanceChanged``, on which the grid draws
+        its other figures again: the header's balance, the totals, the
+        other cards and the Plan tab (step#4866).  To a COMPANION it
+        carries no event: the page shows none of those, and loads itself
+        again on that one (``companion.js``).
       * otherwise (desktop grid / full-edit popover): the desktop cell +
         ``HX-Trigger: balanceChanged`` -- a targeted swap, no reload.
         The freshly settled cell swaps in place (``hx-target`` is the
@@ -159,13 +160,15 @@ def _mark_done_success_response(txn, target):
         A Flask ``(html, status, headers)`` response tuple.
     """
     if target.render_mode == "mobile_card":
-        return (
-            render_mobile_card(
-                txn, card_prefix=target.card_prefix, can_edit=target.can_edit,
-            ),
-            200,
-            {"HX-Trigger": "mobileCardSettled"},
+        card = render_mobile_card(
+            txn, card_prefix=target.card_prefix, can_edit=target.can_edit,
         )
+        # Whose row it is decides, as at the purchase doors
+        # (``entries._entry_mutation_response``), never ``can_edit``, which
+        # the browser posts.
+        if txn.user_id == current_user.id:
+            return card, 200, {"HX-Trigger": "balanceChanged"}
+        return card, 200, {}
     return render_transaction_cell(txn), 200, {"HX-Trigger": "balanceChanged"}
 
 

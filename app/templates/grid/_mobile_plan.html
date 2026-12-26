@@ -11,6 +11,11 @@
    `data-bs-parent="#plan-accordion"` -- opening one card closes any
    other.  No custom JS is needed for the open/close behavior.
 
+   Drawn by the page, and drawn again whole after any change by the
+   phone's read (_phone_figures.html, step#4866), every card closed;
+   mobile_grid.js then opens the one that was open.  Each card's button
+   has an id so htmx gives it back the focus it held.
+
    Distinct from "This Period":
      - This Period focuses on a single pay period with prev/next
        arrows and full edit affordances (Mark Paid, Edit Amount,
@@ -107,7 +112,7 @@
          way that fights the balance-right layout; the lighter
          `.btn` shell keeps the collapse toggle while leaving the
          visual to our utility classes. #}
-      <button type="button"
+      <button type="button" id="plan-toggle-{{ period.period_id }}"
               class="btn w-100 text-start p-3 collapsed plan-period-toggle"
               data-bs-toggle="collapse"
               data-bs-target="#plan-period-{{ period.period_id }}"

@@ -3,7 +3,7 @@ Shekel Budget App -- Grid route package: what the page and its partials share.
 
 What BOTH halves of this package share, and nothing else.  The budget grid
 renders once as a full page (:mod:`~app.routes.grid.page`) and then re-renders
-three fragments of itself on HTMX events (:mod:`~app.routes.grid.partials`) --
+fragments of itself on HTMX events (:mod:`~app.routes.grid.partials`) --
 and the fragments must agree with the page they are replacing, figure for
 figure.  These are the producers that make that agreement structural rather
 than a claim two modules keep: :func:`_resolve_visible_window` is the ONE

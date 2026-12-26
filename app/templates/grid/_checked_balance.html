@@ -12,11 +12,21 @@
    save or a Cancel puts the cell back.  The figure is the button; the line under it is not,
    so ``hx-target`` names the cell.
 
+   THE CELL IS NEVER REPLACED BY WHAT IT READS (step#4866): its answer, the whole cell, goes
+   INSIDE it (``hx-select``, ``innerHTML``).  htmx sends nothing for an element that is gone,
+   so while the answer replaced the cell, a change made during the read was never read; and an
+   editor a tap had just asked for, landing after the answer, found no cell to land in.
+   ``this:replace`` stops a read a newer change has made old.  ``hx-disinherit`` keeps both
+   from the button, whose answer is the whole editor and which no change may stop.
+
    Expected context: account, check (services.bank_check.BankCheck). #}
 <div id="anchor-cell"
      hx-get="{{ url_for('accounts.anchor_display', account_id=account.id) }}"
      hx-trigger="balanceChanged from:body"
-     hx-swap="outerHTML">
+     hx-select="#anchor-cell > *"
+     hx-swap="innerHTML"
+     hx-sync="this:replace"
+     hx-disinherit="hx-select hx-sync">
   <div id="anchor-display"
        hx-get="{{ url_for('accounts.anchor_form', account_id=account.id) }}"
        hx-trigger="click"

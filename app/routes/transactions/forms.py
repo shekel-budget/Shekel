@@ -639,7 +639,7 @@ def _resolve_grid_cell():
     not this owner's, and a single lookup answers "no such period" and "not
     yours" with the identical 404 the security response rule asks for.  There
     is no comparison left for a later edit to drop.  This is the shape plan
-    step C2-f2b put on ``grid.partials.mobile_this_period_summary`` and plan
+    step C2-f2b put on ``grid.partials.phone_figures`` and plan
     step C2-f3c put on ``_resolve_carry_forward_context`` one module over.
 
     **It did NOT take the last ORM ``PayPeriod`` out of this blueprint, and a

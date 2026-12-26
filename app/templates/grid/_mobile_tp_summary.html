@@ -1,30 +1,15 @@
-{# Mobile "This Period" summary -- self-refreshing money totals.
+{# Mobile "This Period" summary -- the paycheck's money totals.
 
    Owner-only.  The companion route passes no ``columns`` (Q-2 (c) of the
    mobile-first v3 plan), so the ``columns is defined`` guard makes this
    partial render nothing on the companion page -- there the card swap alone
    is the whole update.
 
-   Why it self-refreshes: the mobile / companion Mark Paid path swaps a
-   single card in place and fires ``HX-Trigger: mobileCardSettled``
-   instead of the desktop ``gridRefresh`` (which reloads the whole
-   page).  Settling a transaction changes the projected balance and the
-   period subtotals, so without a refresh these numbers would go stale.
-   The root element below mirrors the desktop ``_balance_row.html``
-   self-refresh convention: ``hx-get`` its own route on
-   ``mobileCardSettled from:body`` and ``outerHTML``-swap itself, which
-   re-arms the trigger each cycle.
-
-   All four owner-mobile money figures stay correct on one request:
-     - Net Cash Flow and Projected Balance render inline here (the
-       primary swap body).
-     - The Income and Expense section-header totals live in
-       ``_mobile_this_period.html`` (inside the collapsible card
-       headers).  This partial refreshes them via ``hx-swap-oob``
-       fragments keyed to their span ids -- emitted ONLY when the route
-       sets ``oob`` true, never on the initial page-load include (where
-       HTMX ignores ``hx-swap-oob`` and the duplicate spans would
-       otherwise double the totals on screen).
+   Drawn by the page, and drawn again after any change by the phone's
+   read (``_phone_figures.html``), which puts it back in its place by its
+   id.  It asked for its own redraw until step#4866, and was replaced by
+   the answer: a second change made while the first was being read was
+   queued on an element that then left the page, and was never shown.
 
    Ruling R-P: this card renders ruling R-O's three conditional lines -- Timing
    timing, Book vs bank, Contributions and the modelled return -- on R-O's own rule, so
@@ -46,35 +31,26 @@
                      decide the four conditional bars.  Deliberately NOT the
                      visible window's flags: this card is a one-period surface,
                      so ruling R-O's "at least one visible column" is "this
-                     column", and the self-refresh endpoint has no window to
-                     evaluate anyway -- feeding it the grid's window would
-                     make the initial include and the refresh disagree.
+                     column", and the phone's read has no window to evaluate
+                     anyway -- feeding it the grid's window would make the
+                     initial include and the read disagree.
      accrual_label -- the modelled-return bar's per-kind heading, resolved in
                      the route from classify_account (ruling R-AI): "Interest"
                      on an HYSA, "Growth" on a 401(k), "Appreciation" on a
                      house.  REQUIRED wherever ``period_row_flags`` is -- the
-                     two arrive together from all three render entries, and
+                     two arrive together (``routes/grid/_figures``), and
                      the one include that supplies neither (the companion
                      page) is already suppressed whole by the ``columns is
                      defined`` guard above.  Deliberately NOT defaulted: a
                      fallback word would let a fourth render entry ship a
                      silently wrong label, which is the shape ruling R-AI's
                      "no default-less ``.get``" reasoning rejects.
-     account      -- (optional) the grid Account, for the self-refresh
-                     url_for's ``account_id``.  ``None`` for the
-                     zero-accounts edge.
-     oob          -- (optional) bool, default false.  True only when
-                     rendered as the ``grid.mobile_this_period_summary``
-                     HTMX response, so the OOB header-total fragments
-                     are emitted for the refresh but not the initial
-                     include.
+     oob          -- (optional) bool, default false.  True only in the
+                     phone's read, where this finds its place by its id.
 #}
 {% if columns is defined %}
 {% set col = columns.get(period.period_id) %}
-<div id="mobile-tp-summary-{{ period.period_id }}"
-     hx-get="{{ url_for('grid.mobile_this_period_summary', period_id=period.period_id, account_id=account.id) if account else url_for('grid.mobile_this_period_summary', period_id=period.period_id) }}"
-     hx-trigger="mobileCardSettled from:body"
-     hx-swap="outerHTML"
+<div id="mobile-tp-summary-{{ period.period_id }}"{% if oob %} hx-swap-oob="true"{% endif %}
      aria-live="polite"
      aria-atomic="true">
 
@@ -163,20 +139,6 @@
     </div>
   </div>
   {% endif %}
-  {% endif %}
-
-  {# --- Out-of-band refresh of the section-header totals ---
-       Only on the HTMX response (oob=true); on the initial include
-       these are skipped so the header totals are not duplicated. #}
-  {% if oob and col is not none %}
-    <span id="mobile-tp-income-total-{{ period.period_id }}"
-          hx-swap-oob="true" class="font-mono fw-bold">
-      {% if col.income %}{{ money(col.income, cents=false) }}{% else %}$0{% endif %}
-    </span>
-    <span id="mobile-tp-expense-total-{{ period.period_id }}"
-          hx-swap-oob="true" class="font-mono fw-bold">
-      {% if col.expense %}{{ money(col.expense, cents=false) }}{% else %}$0{% endif %}
-    </span>
   {% endif %}
 
 </div>

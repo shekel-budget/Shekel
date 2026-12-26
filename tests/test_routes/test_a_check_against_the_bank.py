@@ -173,12 +173,16 @@ class TestTheGrid:
         )
 
     def test_it_draws_itself_again_when_a_balance_changes(self, auth_client, checking):
-        """The cell listens, and the box that replaces it while it is open does not."""
+        """The cell listens, and the box that replaces it while it is open does not.
+
+        What it reads goes inside it (step#4866), so it is there to hear the next change.
+        """
         cell = _get(auth_client, f"/accounts/{checking.id}/anchor-display")
-        opening = cell.split("<div id=\"anchor-cell\"", 1)[1].split(">", 1)[0]
+        opening = cell.split('<div id="anchor-cell"', 1)[1].split("<div", 1)[0]
         assert f'hx-get="/accounts/{checking.id}/anchor-display"' in opening
         assert 'hx-trigger="balanceChanged from:body"' in opening
-        assert 'hx-swap="outerHTML"' in opening
+        assert 'hx-swap="innerHTML"' in opening
+        assert 'hx-select="#anchor-cell > *"' in opening
         # The figure opens the box over the WHOLE cell, line and listener with it.
         figure = cell.split('<div id="anchor-display"', 1)[1].split(">", 1)[0]
         assert 'hx-target="#anchor-cell"' in figure

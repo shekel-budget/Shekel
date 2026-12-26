@@ -69,9 +69,9 @@
        mobile grid AND the companion page -- the old `#txn-cell-<id>`
        target only existed in the CSS-hidden desktop table on /grid and
        not at all on companion.  The hidden inputs tell the route to
-       return one re-rendered card (+ `HX-Trigger: mobileCardSettled`,
-       which the owner This Period summary blocks self-refresh on)
-       instead of the desktop cell + full-page-reload `gridRefresh`.
+       return one re-rendered card instead of the desktop cell, with
+       `HX-Trigger: balanceChanged` for the owner, whose page then draws
+       its other figures again, and nothing for a companion.
        `id_prefix` may be undefined when this partial is included
        outside the macro (legacy test scaffolding); the guards default
        to the bare `card-<id>` form. #}

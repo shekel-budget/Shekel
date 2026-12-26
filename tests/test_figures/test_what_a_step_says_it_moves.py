@@ -156,6 +156,27 @@ def test_a_card_names_its_charges(db, seed_user, world, tmp_path):
     }
 
 
+def test_a_phone_reads_its_grid_once(db, tmp_path):
+    """The page that is gone goes in every window, by step#4866's module, and nothing else moves.
+
+    The grid's own page stays as it is, and so does one whose name only begins as the other's.
+    """
+    kept = {
+        "balance/1/x": "610.00", "page/grid": "610.00, 40.00",
+        "page/grid/balance-row": "610.00", "page/grid/this-period-summary-of": "1.00",
+    }
+    gone = "page/grid/this-period-summary"
+    module = MODULES / "a_phone_reads_its_grid_once.py"
+
+    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), {
+        **kept, gone: "no amount", f"{gone}/paycheck-2026-01-02": "40.00, 610.00",
+        f"{gone}/paycheck-2026-01-16": "0.00, 610.00",
+    })
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == kept
+
+
 def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
     """One page is new for each account, by step#1247's module, and nothing else moves.
 

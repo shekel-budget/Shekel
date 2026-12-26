@@ -1,14 +1,15 @@
 """
 Shekel Budget App -- Grid route package: the three self-refreshing fragments.
 
-The HTMX partials the grid page re-renders in place rather than reloading:
-the sticky ``<tfoot>`` balance row and the two summary subtotal ``<tbody>``
-sections (both on ``balanceChanged``), and the mobile "This Period" money
-summary (on ``mobileCardSettled`` after a mobile / companion Mark Paid).
+The HTMX partials the grid page re-renders in place rather than reloading,
+each on ``balanceChanged``:
+the sticky ``<tfoot>`` balance row, the two summary subtotal ``<tbody>``
+sections, and what a phone shows (its cards' figures, its totals and its Plan
+tab).
 
 **Each one answers for the SAME window the page it is patching is showing**,
-which is why they share :func:`_resolve_partial_window` rather than parsing
-``periods`` / ``offset`` three times, and why every figure comes off the one
+which is why the table's two share :func:`_resolve_partial_window` rather than
+parsing ``periods`` / ``offset`` twice, and why every figure comes off the one
 :func:`~app.routes.grid._shared._build_grid_view` call the full render also
 reads (ruling R-K): a fragment computed by a second producer could disagree
 with the row above it and the user would see the contradiction, not the cause.
@@ -31,6 +32,8 @@ from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import integer_arg
 
 from app.routes.grid._bp import grid_bp
+from app.routes.grid._figures import _phone_figures, _read_figures
+from app.routes.grid._rows import _build_grid_row_data
 from app.routes.grid._shared import (
     _accrual_row_label,
     _build_grid_view,
@@ -44,7 +47,7 @@ class _PartialBase(NamedTuple):
 
     Produced by :func:`_resolve_partial_base`, the account-resolve prefix
     that all three self-refresh endpoints -- :func:`balance_row`,
-    :func:`subtotal_rows`, and :func:`mobile_this_period_summary` -- share.
+    :func:`subtotal_rows`, and :func:`phone_figures` -- share.
     The resolver's no-baseline ``None`` (and each route's 204 on it) moved to
     the application handler at plan step X-v2, ruling R-BW.
 
@@ -144,7 +147,7 @@ def _resolve_partial_window(user_id):
     recompute their summary for the same visible window, so the
     resolution is one definition shared by both.  Builds on
     :func:`_resolve_partial_base` so the scenario + account prefix is the
-    same one :func:`mobile_this_period_summary` uses.
+    same one :func:`phone_figures` uses.
 
     **The window itself is resolved by
     :func:`~app.routes.grid._shared._resolve_visible_window`**, the same
@@ -295,67 +298,60 @@ def subtotal_rows():
     )
 
 
-@grid_bp.route("/grid/this-period-summary")
+@grid_bp.route("/grid/phone")
 @require_owner
-def mobile_this_period_summary():
-    """HTMX partial: the mobile "This Period" money summary for one period.
+def phone_figures():
+    """HTMX partial: every figure a phone shows, drawn again after a change.
 
-    Recomputes the period's Net Cash Flow + Projected Balance and the
-    Income / Expense section-header totals, then returns
-    ``grid/_mobile_tp_summary.html`` with ``oob=True`` so the response
-    refreshes all four figures (the balance + net inline, the two
-    header totals out-of-band) in a single swap.  The self-refreshing
-    ``#mobile-tp-summary-<period_id>`` element on the mobile grid fires
-    this on ``mobileCardSettled from:body`` after a mobile Mark Paid,
-    which swaps one card in place rather than reloading the page.
+    A phone draws one item in several places: its card, the totals of its paycheck, its line on
+    the Plan tab and every later balance there.  This answers with all of them at once, from
+    the one builder ``GET /grid`` draws them from
+    (:func:`~app.routes.grid._figures._phone_figures`), so no two of them can disagree and each
+    is what loading the page again would show (step#4866).
 
-    Owner-only (``@require_owner``): the companion view shows no
-    subtotal / balance blocks, so it has nothing to refresh.
+    ``#phone-read`` (``grid/_mobile_grid.html``) asks for it on every ``balanceChanged`` below
+    768 px.  The Plan tab's body is the answer proper; the rest goes to its place by its id.
+    The purchase lists, the forms and the buttons are not in it, since a card may be open with
+    a purchase half typed: one changed from outside its card waits for a reload
+    (``grid/_phone_figures.html``).
 
-    Returns 204 No Content -- a swap-nothing no-op that leaves the existing
-    summary DOM untouched -- when no ``period_id`` is supplied, or the period
-    does not exist or belongs to another user.  204 (rather than 404) keeps an
-    idempotent GET refresh from blanking the summary on a transient miss,
-    mirroring :func:`balance_row`'s no-op contract.  A user with no baseline
-    scenario gets the same 204 from the application-level
-    ``BaselineMissingError`` handler (plan step X-v2) rather than from a guard
-    here.
+    Query parameters: ``period_id``, the paycheck This Period shows; ``account_id``, the
+    balance line's account, as on the page.  By id and never by ``offset``, which counts from
+    today's paycheck and would name another one after a payday.
 
-    **The OWNERSHIP check is STRUCTURAL since plan step C2-f2b.**  This route
-    resolved the submitted id with ``db.session.get(PayPeriod, ...)`` and then
-    compared ``period.user_id`` against the requester -- the IDOR guard written
-    out by hand, in a place a later edit could drop it and no test would see
-    the difference (both states answer 204).  It asks the read pass's own
-    calendar now, which holds ONE owner's paydays, so another user's id is
-    simply absent and there is no comparison left to forget.  The lookup is
-    cheap: the calendar is a per-pass memo, so the column set below reads the
-    same derivation rather than a second one.  *On the MISS path it is not
-    free* -- an unknown or another owner's id now costs one calendar
-    derivation before the 204, where the ORM lookup cost one primary-key
-    ``session.get``.  Stated rather than glossed, because this docstring is
-    the record of a security decision.
+    Owner-only (``@require_owner``): a companion's page shows no totals and no Plan, and loads
+    itself again after a purchase.
+
+    Returns 204 No Content, which leaves the page as it is, when no ``period_id`` is given, when
+    the period does not exist or belongs to another user, and when no saved paycheck covers
+    today.  A user with no baseline scenario gets the same 204 from the application-level
+    ``BaselineMissingError`` handler (plan step X-v2) rather than from a guard here.
+
+    **The OWNERSHIP check is STRUCTURAL since plan step C2-f2b.**  The submitted id is asked of
+    the read pass's own calendar, which holds ONE owner's paydays, so another user's id is
+    simply absent and there is no comparison to forget.  On the miss path that costs one
+    calendar derivation before the 204, where an ORM lookup would cost one primary-key read.
     """
     base = _resolve_partial_base(current_user.id)
-
+    resolved = _resolve_visible_window(base.balance_ctx, 1, 0)
     period_id = request.args.get("period_id", type=integer_arg)
-    if period_id is None:
+    period = (
+        None if period_id is None
+        else base.balance_ctx.calendar().period_by_id(period_id)
+    )
+    if resolved is None or period is None:
         return "", 204
-    period = base.balance_ctx.calendar().period_by_id(period_id)
-    if period is None:
-        return "", 204
+    current_period, _ = resolved
 
-    # Kind-aware balance, subtotals and accrual from the ONE seam view (the
-    # kind-correct-grid feature).  Since plan step X-g3b every kind reads the
-    # modelled balance; an account that models no return resolves no tier, so
-    # its figure IS the cash-flow running balance.
-    view, _anchor = _build_grid_view(base.cash_flow, base.balance_ctx)
-
+    figures = _read_figures(base.balance_ctx, base.cash_flow)
+    row_data = _build_grid_row_data(
+        figures.items, [period], False, figures.categories,
+    )
     return render_template(
-        "grid/_mobile_tp_summary.html",
+        "grid/_phone_figures.html",
+        **_phone_figures(figures, current_period, period),
         period=period,
-        columns=view.columns,
-        period_row_flags=view.row_flags([period]),
-        accrual_label=_accrual_row_label(base.account),
-        account=base.account,
-        oob=True,
+        income_row_keys=row_data.income_row_keys,
+        expense_row_keys=row_data.expense_row_keys,
+        matched_by_row_period=row_data.matched_by_row_period,
     )

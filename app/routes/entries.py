@@ -427,10 +427,10 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
       not receive it.
 
     The ``balanceChanged`` trigger drives the existing self-refreshes:
-    the desktop tfoot balance row and subtotal tbodies, and (via the
-    viewport-gated re-dispatch in ``mobile_grid.js``) the mobile This
-    Period summary.  An owner's change that takes the row off the grid it was
-    made on reads the page again (:func:`refresh_after`).
+    the desktop tfoot balance row and subtotal tbodies, and below 768 px
+    what a phone shows (``grid.partials.phone_figures``).  An owner's change
+    that takes the row off the grid it was made on reads the page again
+    (:func:`refresh_after`).
 
     Args:
         txn: The parent transaction, post-mutation and post-commit.

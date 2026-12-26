@@ -31,7 +31,7 @@ class TestCellFragmentsResolveOwnershipStructurally:
     no test able to see the difference.  They ask the owner's derived pay
     calendar now: it holds ONE owner's whole schedule and nothing else, so
     another user's id is simply ABSENT and there is no comparison left to
-    forget.  Same shape as ``grid.partials.mobile_this_period_summary``
+    forget.  Same shape as ``grid.partials.phone_figures``
     (C2-f2b) and ``transactions._resolve_carry_forward_context`` (C2-f3c).
 
     ``test_transaction_auth.TestFormRenderingOwnership`` still owns the three foreign-period

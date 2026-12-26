@@ -296,8 +296,9 @@ class BaseConfig:
     # rate limit.  Without this ceiling, an authenticated attacker could
     # spam any unprotected mutating endpoint at full request rate.  The
     # numbers are conservative enough to permit normal HTMX-driven grid
-    # editing (per-action fan-out is roughly 2 requests per mark-done)
-    # while still capping abuse.  Format: semicolon-separated list of
+    # editing while still capping abuse: each route is counted by itself,
+    # so a change and each of the reads the grid sends after it have the
+    # whole ceiling to themselves.  Format: semicolon-separated list of
     # ``<count> per <window>`` strings, parsed by Flask-Limiter into
     # individual Limit objects.
     RATELIMIT_DEFAULT = "200 per hour;30 per minute"

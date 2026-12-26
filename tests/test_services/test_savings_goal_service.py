@@ -14,7 +14,7 @@ step: the same dollars answer differently for an owner paid weekly.
 """
 
 from dataclasses import astuple
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -870,7 +870,7 @@ class TestCalculateTrajectory:
             required = ceil(3000 / 6) = 500.00
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         target_date = date(2026, 10, 3)
         result = calculate_trajectory(
@@ -898,7 +898,7 @@ class TestCalculateTrajectory:
             required = ceil(5000 / 3) = 1666.67
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         target_date = date(2026, 7, 3)
         result = calculate_trajectory(
@@ -927,7 +927,7 @@ class TestCalculateTrajectory:
             required = ceil(1000 / 12) = 83.34
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         target_date = date(2027, 4, 3)
         result = calculate_trajectory(
@@ -949,7 +949,7 @@ class TestCalculateTrajectory:
         With $0 monthly, no projected date or months can be computed.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         result = calculate_trajectory(
             current_balance=Decimal("3000.00"),
@@ -970,7 +970,7 @@ class TestCalculateTrajectory:
         months_to_goal=0, projected_completion_date=today.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         result = calculate_trajectory(
             current_balance=Decimal("7000.00"),
@@ -990,7 +990,7 @@ class TestCalculateTrajectory:
         months_to_goal and projected_completion_date are still computed.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         # remaining = 6000 - 3000 = 3000, months = ceil(3000/500) = 6
         result = calculate_trajectory(
@@ -1011,7 +1011,7 @@ class TestCalculateTrajectory:
         remaining=$500, $500/mo -> exactly 1 month, not 0.something.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         # remaining = 6000 - 5500 = 500, months = ceil(500/500) = 1
         result = calculate_trajectory(
@@ -1028,7 +1028,7 @@ class TestCalculateTrajectory:
         remaining=$3,000, $700/mo -> 3000/700 = 4.2857 -> ceil = 5.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         # remaining = 6000 - 3000 = 3000, months = ceil(3000/700) = 5
         result = calculate_trajectory(
@@ -1047,7 +1047,7 @@ class TestCalculateTrajectory:
         NOT 1666.66.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         result = calculate_trajectory(
             current_balance=Decimal("1000.00"),
@@ -1067,7 +1067,7 @@ class TestCalculateTrajectory:
         are None.  months_to_goal is still computed normally.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         # remaining = 6000 - 3000 = 3000, months = ceil(3000/500) = 6
         result = calculate_trajectory(
@@ -1087,7 +1087,7 @@ class TestCalculateTrajectory:
         remaining = 0 - balance = negative -> goal met.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         result = calculate_trajectory(
             current_balance=Decimal("3000.00"),
@@ -1104,7 +1104,7 @@ class TestCalculateTrajectory:
         A withdrawal (negative amount) cannot drive progress toward the goal.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         result = calculate_trajectory(
             current_balance=Decimal("3000.00"),
@@ -1122,7 +1122,7 @@ class TestCalculateTrajectory:
         without precision loss or performance issues.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         # remaining = 100000 - 0 = 100000, months = ceil(100000/1) = 100000
         result = calculate_trajectory(
@@ -1141,7 +1141,7 @@ class TestCalculateTrajectory:
         Same month = on_track, regardless of day.
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         # remaining = 6000 - 3000 = 3000, months = ceil(3000/500) = 6
         # projected = 2026-10-03
@@ -1161,7 +1161,7 @@ class TestCalculateTrajectory:
         months_to_goal and projected_completion_date are None (no contribution).
         """
         mock_date.today.return_value = date(2026, 4, 3)
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        mock_date.side_effect = date
 
         result = calculate_trajectory(
             current_balance=Decimal("3000.00"),

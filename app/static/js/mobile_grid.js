@@ -137,13 +137,26 @@
     // can see.  A JS gate (not an hx-trigger event filter) because htmx
     // filters compile via Function(), which the CSP blocks (script-src
     // 'self', no unsafe-eval).  768 matches the app's mobile breakpoint
-    // (grid_edit.js bottom-sheet checks).  The companion page has no
-    // `#phone-read`: it loads itself again (companion.js).
+    // (Bootstrap's `d-md-none`, grid_edit.js bottom-sheet checks).  The
+    // companion page has no `#phone-read`: it loads itself again
+    // (companion.js).
+    var narrow = window.matchMedia('(max-width: 767.98px)');
+    var changed = false;
     document.body.addEventListener('balanceChanged', function() {
         var read = document.getElementById('phone-read');
-        if (!read || window.innerWidth >= 768) return;
-        if (typeof htmx === 'undefined') return;
+        if (!read) return;
+        changed = true;
+        if (!narrow.matches || typeof htmx === 'undefined') return;
         htmx.trigger(read, 'refresh');
+    });
+
+    // A phone on its side is wide enough for the table, and a change
+    // draws again only what is on the screen, so the other layout still
+    // says what it was loaded with: turned after a change, the page is
+    // loaded again (step#4866).  The table's cells have no read of their
+    // own to send instead.  With nothing changed, turning does nothing.
+    narrow.addEventListener('change', function() {
+        if (changed) window.location.reload();
     });
 
     // The answer draws every Plan paycheck closed and every card's

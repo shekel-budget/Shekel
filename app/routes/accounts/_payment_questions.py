@@ -33,7 +33,9 @@ from app.utils.error_fragments import designed_error
 
 #: What the controls of one payment are named by, before its transfer id.
 _ANSWER_PREFIX = "payment_answer-"
+_DRAWN_PREFIX = "payment_asked-"
 _DAY_PREFIX = "payment_sent_on-"
+_AMOUNT_PREFIX = "payment_amount-"
 _PAYING_PREFIX = "payment_paying-"
 
 
@@ -46,6 +48,8 @@ class PaymentQuestion:
         chosen: The answer given already, where the window is drawn again; ``None`` until
             there is one, and for one given before the payment last changed.
         sent_on: The day in the Yes's box: the one given, else the one filled in for him.
+        amount: The amount in the Yes's box, given or filled in as :attr:`sent_on` is;
+            ``None`` where the payment has an amount of its own, and no box.
         paying_chosen: What was said already of the paying account's balance, as
             :attr:`chosen` is; ``None`` too for one said of a balance typed since.
         error: Why the answer was refused, or ``None``.
@@ -56,6 +60,7 @@ class PaymentQuestion:
     payment: PaymentAsked
     chosen: bool | None
     sent_on: date
+    amount: Decimal | None
     paying_chosen: bool | None
     error: str | None
     starts_here: bool
@@ -66,9 +71,22 @@ class PaymentQuestion:
         return f"{_ANSWER_PREFIX}{self.payment.transfer_id}"
 
     @property
+    def drawn_field(self) -> str:
+        """Return the name of the box that says the window asks about it.
+
+        Its answer cannot say so: a choice nobody has made posts nothing.
+        """
+        return f"{_DRAWN_PREFIX}{self.payment.transfer_id}"
+
+    @property
     def day_field(self) -> str:
         """Return the name the day it was sent posts under."""
         return f"{_DAY_PREFIX}{self.payment.transfer_id}"
+
+    @property
+    def amount_field(self) -> str:
+        """Return the name the amount sent posts under."""
+        return f"{_AMOUNT_PREFIX}{self.payment.transfer_id}"
 
     @property
     def paying_field(self) -> str:
@@ -99,11 +117,25 @@ def submitted_answers(form: Mapping[str, str]) -> dict[int, PaymentAnswer]:
         said = {
             "answer": posted,
             "sent_on": form.get(f"{_DAY_PREFIX}{transfer_id}", ""),
+            "amount": form.get(f"{_AMOUNT_PREFIX}{transfer_id}", ""),
             "paying": form.get(f"{_PAYING_PREFIX}{transfer_id}", ""),
         }
         if not _payment_answer_schema.validate(said):
             answers[transfer_id] = _payment_answer_schema.load(said)
     return answers
+
+
+def questions_drawn(form: Mapping[str, str]) -> frozenset[int]:
+    """Return the payments the window *form* came from asks about, by transfer id.
+
+    Args:
+        form: The query string its comparison is asked with.
+    """
+    ids = (
+        parse_row_id(field.removeprefix(_DRAWN_PREFIX))
+        for field in form if field.startswith(_DRAWN_PREFIX)
+    )
+    return frozenset(transfer_id for transfer_id in ids if transfer_id is not None)
 
 
 def payment_questions_response(
@@ -130,7 +162,7 @@ def payment_questions_response(
         "account": account,
         "typed": liability_sign.worded_balance(account.account_type, balance),
         "figure": liability_sign.shown_figure(account.account_type, balance),
-        "read_on": refused.read_on,
+        "read_on": refused.asked.read_on,
         "save_url": url_for(
             "accounts.true_up", account_id=account.id, revert=revert_context,
         ),
@@ -162,19 +194,37 @@ def _questions(
         (payment.transfer_id for payment, answer in heard if answer is None), None,
     )
     return [
-        PaymentQuestion(
-            payment=payment,
-            chosen=None if answer is None else answer.already_in,
-            sent_on=(
-                payment.yes.sent_on if answer is None or answer.sent_on is None
-                else answer.sent_on
-            ),
-            paying_chosen=(
-                None if answer is None or payment.yes.paying is None
-                else payment.yes.paying.heard(answer.paying)
-            ),
+        _question(
+            payment, answer,
             error=refused.facts if refused.about == payment.transfer_id else None,
             starts_here=payment.transfer_id == needs_him,
         )
         for payment, answer in heard
     ]
+
+
+def _question(
+    payment: PaymentAsked, answer: PaymentAnswer | None, *,
+    error: str | None, starts_here: bool,
+) -> PaymentQuestion:
+    """Return one payment as the window draws it, each box as he left it or filled in.
+
+    Args:
+        payment: The payment.
+        answer: What was said of it, or ``None``.
+        error: Why that was refused, or ``None``.
+        starts_here: Whether the cursor starts on it.
+    """
+    chosen = paying_chosen = None
+    sent_on, amount = payment.yes.sent_on, payment.amount
+    if answer is not None:
+        chosen = answer.already_in
+        sent_on = sent_on if answer.sent_on is None else answer.sent_on
+        amount = amount if answer.amount is None else answer.amount
+        if payment.yes.paying is not None:
+            paying_chosen = payment.yes.paying.heard(answer.paying)
+    return PaymentQuestion(
+        payment=payment, chosen=chosen, sent_on=sent_on,
+        amount=amount if payment.yes.asks_amount else None,
+        paying_chosen=paying_chosen, error=error, starts_here=starts_here,
+    )

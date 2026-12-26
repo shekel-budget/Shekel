@@ -22,11 +22,23 @@ payoff asks $800.00 and checking ends at 2,000 - 200 - 800 = $1,000.00.  No: it 
 after, the payoff asks 800 - 200 = $600.00 and checking ends at 2,000 - 200 - 600 =
 $1,200.00.
 
-**Who is asked about**: a payment whose amount the card does not work out, planned by the
-end of the paycheck after the balance's (**ruling#7165**, :mod:`._could_hold`), that he has
-not already said is outside this balance or one after it.  A payment not in Jan 17's balance
-was not in Jan 10's either, so a balance typed for an earlier day asks nothing about it and
-leaves that answer alone.
+**Who is asked about** (**ruling#7165**): each payment planned by the end of the paycheck
+after the balance's (:mod:`._could_hold`) that he has not already said is outside this balance
+or one after it.  A payment not in Jan 17's balance was not in Jan 10's either, so a balance
+typed for an earlier day asks nothing about it and leaves that answer alone.
+
+* One with **an amount of its own** is asked about at every balance.
+* One **the card works out** only while what he types is less than the records come to, each
+  Yes counted in: something brought the balance down that Shekel has not been told of.  They
+  are asked about one at a time, oldest first.  $800.00 on the card, $500.00 of it the Jan 16
+  payoff, sent, and $300.00 typed: his Yes to the $500.00 explains it all, and Jan 30's $300.00
+  is never asked about.  :meth:`PaymentsAsked.asks` is the one rule, and the form's preview,
+  the window and the save read it.
+
+**One the card works out is named at what it asked before this balance**, and a Yes says how
+much of it he sent.  $800.00 on the card, the whole of it sent and $0.00 typed: read after, the
+payoff asks $0.00 and there is nothing to ask of.  So :func:`payments_asked` is called before
+the balance is stored, and the save's recorder is handed what it answered.
 
 The one question the payment's popup also asks is worded and stored by
 :mod:`._balance_question`, whose parts this composes.  That module asks about the card's
@@ -45,6 +57,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import joinedload
 
+from app.enums import MovementFigureSourceEnum
 from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -59,6 +72,7 @@ from app.services.cash_ledger import (
     governing_anchor_on,
 )
 from app.services.money_moved import payment_of
+from app.services.stated_figure import StatedFigure
 from app.services.transfer_legs import (
     TransferLeg,
     cell_key,
@@ -103,6 +117,10 @@ _CHANGED = (
     "changed since."
 )
 
+#: What a Yes about a payment the card works out is told where it says no amount.
+_NO_AMOUNT = (
+    "Nothing was saved. Enter the amount you sent. It must be more than $0.00."
+)
 
 #: How :attr:`PaymentAsked.shown` spells a payment: its version, then its amount.
 _SHOWN = re.compile(r"[0-9]+-[0-9]+\.[0-9]{2}")
@@ -119,16 +137,19 @@ class PaymentAnswer:
         sent_on: The day it was sent, which a Yes marks it Paid on; ``None`` for a No.
         paying: What a Yes says of the paying account's last balance, or ``None`` where
             the page did not ask (:attr:`YesAsks.paying`).
+        amount: What a Yes says was sent, or ``None`` where the page did not ask
+            (:attr:`YesAsks.asks_amount`) or its box was blank.
     """
 
     shown: str
     already_in: bool
     sent_on: date | None = None
     paying: BalanceAnswer | None = None
+    amount: Decimal | None = None
 
     @property
     def posted(self) -> str:
-        """Return the answer as a form posts it.  The day is a box of its own."""
+        """Return the answer as a form posts it.  The day and the amount are boxes."""
         return spelled(self.already_in, self.shown)
 
     @classmethod
@@ -155,10 +176,13 @@ class YesAsks:
         sent_on: The day it is filled in with, the owner's to change.
         paying: The question about the paying account's last balance, for a day sent on
             or before that balance's; ``None`` where no balance typed could hold it.
+        asks_amount: Whether it says how much was sent: the card works the payment out, so it
+            has no amount of its own.  Filled in with :attr:`PaymentAsked.amount`.
     """
 
     sent_on: date
     paying: PayingQuestion | None
+    asks_amount: bool
 
 
 @dataclass(frozen=True)
@@ -171,7 +195,7 @@ class PaymentAsked:
         transfer_id: The payment.
         version_id: Its version.
         name: Its name.
-        amount: What marking it Paid would record.
+        amount: What marking it Paid would record, before the balance typed.
         dated: The day it is planned for.
         paid_from: The name of the account it leaves.
         yes: What a Yes goes on to say of it.
@@ -218,58 +242,123 @@ class PaymentAsked:
             return None
         return answer
 
+    def sent(self, answer: PaymentAnswer) -> Decimal | None:
+        """Return how much a Yes about this payment says was sent.
+
+        Args:
+            answer: The Yes.
+
+        Returns:
+            The payment's own amount, or the one he gave where the card works it out;
+            ``None`` where he gave none, or none above ``$0.00``.
+        """
+        if not self.yes.asks_amount:
+            return self.amount
+        if answer.amount is None or answer.amount <= ZERO:
+            return None
+        return answer.amount
+
+
+@dataclass(frozen=True)
+class PaymentsAsked:
+    """What a balance typed for a card asks before it is saved.
+
+    Attributes:
+        read_on: The day the balance is typed for, a blank box read as today.
+        in_turn: Every payment it could ask about, in the order it asks: those with an
+            amount of their own, oldest first, then those the card works out, oldest first.
+        lower_by: How much less is owed by the balance typed than by the records, ``0.00``
+            where it is no less.
+    """
+
+    read_on: date
+    in_turn: "tuple[PaymentAsked, ...]"
+    lower_by: Decimal
+
+    def asks(self, answers: Mapping[int, PaymentAnswer]) -> "tuple[PaymentAsked, ...]":
+        """Return the payments asked about once *answers* are given.
+
+        One the card works out is asked about only once every payment before it is
+        answered, and while the Yeses leave the balance typed lower than the records.  One
+        already answered stays: what he said of it is heard.
+
+        Args:
+            answers: What was said so far, by transfer id.
+
+        Returns:
+            The payments, in the order of :attr:`in_turn`.  An answer it leads to may ask
+            about one more.
+        """
+        asked = ()
+        for payment in self.in_turn:
+            if payment.yes.asks_amount and payment.heard(answers) is None:
+                told = counted_in(asked, answers)
+                if told is None or told >= self.lower_by:
+                    continue
+            asked = (*asked, payment)
+        return asked
+
 
 class PaymentsUnanswered(AnswerRefused):
     """A balance's save was refused over the payments it asks about; nothing is stored.
 
     Attributes:
         facts: What happened and what to do.
-        read_on: The day the balance was typed for, a blank box read as today.
-        payments: Every payment the save asks about, oldest first.  Empty where the only
-            one asked about has since been paid, cancelled or moved.
+        asked: What the balance could ask about, and the balance it asks of.
+        payments: The payments it asks about once the answers given are heard.  Empty
+            where the only one asked about has since been paid, cancelled or moved.
         about: The one payment :attr:`facts` is of, where it is of one: the id an answer
             was refused for.  ``None`` where it is of them all.
     """
 
     def __init__(
-        self, facts: str, read_on: date, payments: "tuple[PaymentAsked, ...]",
+        self, facts: str, asked: PaymentsAsked, payments: "tuple[PaymentAsked, ...]",
         about: int | None = None,
     ) -> None:
-        """Keep the day and the payments beside the facts every refusal carries."""
+        """Keep what was asked beside the facts every refusal carries."""
         super().__init__(facts)
-        self.read_on = read_on
+        self.asked = asked
         self.payments = payments
         self.about = about
 
 
 def payments_asked(
-    card: Account, read_on: date, balance: Decimal, ctx: BalanceContext,
-) -> "tuple[PaymentAsked, ...]":
-    """Return the payments saving *balance* for *read_on* would ask about, saving nothing.
+    card: Account, read_on: date, balance: Decimal, records: Decimal, ctx: BalanceContext,
+) -> PaymentsAsked:
+    """Return what saving *balance* for *read_on* must ask, before it is stored.
 
-    For the balance form as it is typed.  A balance that already stands for the day is
-    asked about as the save asks: only what it was never answered for.
+    The form asks as it is typed, and the save asks before it stores the balance.  One that
+    already stands for the day is asked about the payments it was never answered for, and
+    about none the card works out: what such a payment asks comes from that balance now,
+    and the save that stored it asked.
 
     Args:
         card: The account.  Any but a card is asked nothing.
         read_on: The day the balance is typed for.
         balance: The held balance typed.
-        ctx: The route's read pass.
+        records: What the account's records come to on that day, held
+            (:func:`app.services.balance_at.records_balance_at`).
+        ctx: A read pass opened before the balance is stored.
 
     Returns:
-        The payments, oldest first.
+        The :class:`PaymentsAsked`.
     """
+    lower_by = max(balance - records, ZERO)
     if not is_revolving(card):
-        return ()
+        return PaymentsAsked(read_on, (), lower_by)
     facts = cash_anchor_facts(card.id)
     since = [fact for fact in facts if fact.observed_on.civil > read_on]
     by_then = facts[:len(facts) - len(since)]
-    typed = (
-        by_then[-1]
-        if already_stands(governing_anchor_on(card.id, read_on), balance, read_on)
-        else CashAnchorFact.unsaved(card.id, read_on)
-    )
-    return _as_asked(typed, _unanswered(card, [typed, *since], ctx), ctx)
+    stands = already_stands(governing_anchor_on(card.id, read_on), balance, read_on)
+    typed = by_then[-1] if stands else CashAnchorFact.unsaved(card.id, read_on)
+    could_hold = _as_asked(typed, _unanswered(card, [typed, *since], ctx), ctx)
+    of_their_own = [payment for payment in could_hold if not payment.yes.asks_amount]
+    worked_out = [] if stands else [
+        payment for payment in could_hold
+        # One that asked $0.00 had nothing to send.
+        if payment.yes.asks_amount and payment.amount > ZERO
+    ]
+    return PaymentsAsked(read_on, (*of_their_own, *worked_out), lower_by)
 
 
 def counted_in(
@@ -283,33 +372,32 @@ def counted_in(
     against.
 
     Args:
-        payments: The payments asked about.
+        payments: The payments asked about (:meth:`PaymentsAsked.asks`).
         answers: What was said so far, by transfer id.
 
     Returns:
-        The payments answered Yes together, ``0.00`` with none asked about.
+        The amounts the Yeses say were sent, together; ``0.00`` with none asked about.
     """
     heard = [(payment, payment.heard(answers)) for payment in payments]
     if any(answer is None for _payment, answer in heard):
         return None
-    return sum(
-        (payment.amount for payment, answer in heard if answer.already_in), ZERO,
-    )
+    sent = [payment.sent(answer) for payment, answer in heard if answer.already_in]
+    return None if None in sent else sum(sent, ZERO)
 
 
 def record_payment_answers(
-    card: Account, read_on: date, answers: Mapping[int, PaymentAnswer],
+    card: Account, asked: PaymentsAsked, answers: Mapping[int, PaymentAnswer],
 ) -> bool:
-    """Record what was said of each unpaid payment the balance typed for *read_on* could hold.
+    """Record what was said of each payment a balance typed for a card asks about.
 
     Called by the balance's save once the balance stands in the session, new or the one
-    already there.  Every answer is checked against the payments as they are now before
-    the first is recorded.
+    already there.  Every answer is checked against the payments as they were asked about,
+    in the same transaction, before the first is recorded.
 
     Args:
-        card: The account the balance was typed for.  Any account but a card is asked
-            nothing: the save's form refuses one whose kind changed while it was open.
-        read_on: The day the balance was typed for.
+        card: The card.
+        asked: What the save must ask (:func:`payments_asked`), worked out before the
+            balance was stored.
         answers: What was said, by transfer id.
 
     Returns:
@@ -320,49 +408,42 @@ def record_payment_answers(
         PaymentsUnanswered: A payment has no answer, one that has an answer changed since
             the page was drawn, or an answer cannot be so: its day is missing, after the
             balance's, or before what the owner's schedule or an account's records hold,
-            or a Yes says nothing of the paying account's last balance, which it must.
+            it says no amount where it must, or a Yes says nothing of the paying account's
+            last balance, which it must.
     """
-    if not is_revolving(card):
-        return False
-    facts = cash_anchor_facts(card.id)
-    at = max(
-        index for index, fact in enumerate(facts) if fact.observed_on.civil == read_on
-    )
-    balance = facts[at]
-    # A pass of its own, read after the balance was staged.
-    ctx = BalanceContext.build(card.user_id)
-    asked = {
-        leg.transfer.id: leg
-        for leg in _unanswered(card, facts[at:], ctx)
-    }
-    payments = _as_asked(balance, list(asked.values()), ctx)
+    balance = [
+        fact for fact in cash_anchor_facts(card.id)
+        if fact.observed_on.civil == asked.read_on
+    ][-1]
+    payments = asked.asks(answers)
+    ids = {payment.transfer_id for payment in asked.in_turn}
     changed = any(
         payment.transfer_id in answers and payment.heard(answers) is None
-        for payment in payments
+        for payment in asked.in_turn
     ) or not all(
         _already_recorded(card, balance, transfer_id, answer)
-        for transfer_id, answer in answers.items() if transfer_id not in asked
+        for transfer_id, answer in answers.items() if transfer_id not in ids
     )
     if changed:
-        raise PaymentsUnanswered(_CHANGED, read_on, payments)
-    if asked.keys() - answers.keys():
-        raise PaymentsUnanswered(_UNANSWERED, read_on, payments)
-    for transfer_id, leg in asked.items():
+        raise PaymentsUnanswered(_CHANGED, asked, payments)
+    if any(payment.transfer_id not in answers for payment in payments):
+        raise PaymentsUnanswered(_UNANSWERED, asked, payments)
+    for payment in payments:
         try:
-            _record(leg, balance, answers[transfer_id])
+            _record(payment, balance, answers[payment.transfer_id])
         except ValidationError as refused:
             raise PaymentsUnanswered(
                 refused.facts if isinstance(refused, PageOutOfDate)
                 else f"Nothing was saved. {refused}",
-                read_on, payments, about=transfer_id,
+                asked, payments, about=payment.transfer_id,
             ) from refused
-    return bool(asked)
+    return bool(payments)
 
 
 def _unanswered(
     card: Account, since: Sequence[CashAnchorFact], ctx: BalanceContext,
 ) -> "list[TransferLeg]":
-    """Return the card's side of each payment a balance must ask about, oldest first.
+    """Return the card's side of each payment a balance could hold, oldest first.
 
     Args:
         card: The card.
@@ -374,18 +455,16 @@ def _unanswered(
         since no Yes about it could be recorded.
     """
     balance = since[0]
-    # An owner with no scenario has no transfer: each names one.
-    if ctx.scenario is None or not records_reach(card, balance.observed_on.civil):
+    if not records_reach(card, balance.observed_on.civil):
         return []
     answered = {fact.anchor_id for fact in since}
     legs = [
         leg
         for leg in planned_transfer_legs(
-            card.id, ctx.scenario.id, options=(joinedload(Transfer.pay_period),),
+            card.id, ctx.scenario_id, options=(joinedload(Transfer.pay_period),),
         )
         if leg.is_income
         and may_be_in(leg.transfer, balance.observed_on.civil, ctx.calendar())
-        and has_an_amount_of_its_own(leg.transfer)
         and leg.transfer.after_balance_id not in answered
     ]
     return sorted(legs, key=lambda leg: (dated_from(leg.transfer), leg.transfer.id))
@@ -423,6 +502,7 @@ def _as_asked(
             yes=YesAsks(
                 sent_on=filled_in_day(leg.transfer, balance, calendar),
                 paying=paying[leg.transfer.from_account_id],
+                asks_amount=not has_an_amount_of_its_own(leg.transfer),
             ),
         )
         for leg in legs
@@ -459,30 +539,35 @@ def _already_recorded(
         payment is not None
         and payment.side.balance_id == balance.anchor_id
         and payment.side.bank_day.civil == answer.sent_on
+        and answer.amount in (None, payment.amount)
         and said_the_same(transfer, answer.paying)
     )
 
 
 def _record(
-    leg: TransferLeg, balance: CashAnchorFact, answer: PaymentAnswer,
+    payment: PaymentAsked, balance: CashAnchorFact, answer: PaymentAnswer,
 ) -> None:
     """Store one answer: No names the balance, Yes marks the payment Paid and links it.
 
-    A Yes stores what was said of the paying account's last balance with it.
+    A Yes stores what was said of the paying account's last balance with it, and of a
+    payment the card works out, the amount he says he sent.  Settled without it, the
+    payment would be recorded at what it asks once this balance stands: $0.00 where he
+    sent the whole of it.
 
     Args:
-        leg: The card's side of the payment.
+        payment: The payment, as it was asked about.
         balance: The balance typed.
         answer: What was said of it.
 
     Raises:
-        AnswerRefused: As :func:`~._balance_question.key_after`,
+        AnswerRefused: No amount is given where there must be one, and as
+            :func:`~._balance_question.key_after`,
             :func:`~._balance_question.days_it_was_sent` and
             :func:`~._paying_balance.paying_answer`.
         PageOutOfDate: As :func:`~._paying_balance.paying_answer`.
         ValidationError: As :func:`~._balance_question.days_it_was_sent`.
     """
-    transfer = leg.transfer
+    transfer = db.session.get_one(Transfer, payment.transfer_id)
     said = BalanceAnswer(
         balance_id=balance.anchor_id,
         already_in=answer.already_in,
@@ -493,9 +578,18 @@ def _record(
     if not answer.already_in:
         transfer.after_balance_id = after_balance_id
         return
+    amount = payment.sent(answer)
+    if amount is None:
+        raise AnswerRefused(_NO_AMOUNT)
     sent = days_it_was_sent(transfer, answer.sent_on)
     said_of_the_payer = paying_answer(transfer, said)
     transfer.after_balance_id = after_balance_id
-    settle_transfer(transfer.id, transfer.user_id, side_days=sent)
+    settle_transfer(
+        transfer.id, transfer.user_id, side_days=sent,
+        submitted=(
+            StatedFigure(amount=amount, source=MovementFigureSourceEnum.TYPED)
+            if payment.yes.asks_amount else None
+        ),
+    )
     record_yes(transfer, said)
     record_paying_answer(transfer, said_of_the_payer)

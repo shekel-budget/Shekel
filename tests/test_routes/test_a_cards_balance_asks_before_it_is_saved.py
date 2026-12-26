@@ -336,6 +336,7 @@ class TestTheWindow:
         assert press(window, _SAVE).posted == {
             "payments_shown": ["true"], "asks_owed": ["true"],
             "anchor_balance": ["800.00"], "observed_on": ["2026-01-10"],
+            f"payment_asked-{extra.id}": ["true"],
         }
         assert press(window, _SAVE, **_yes(extra)).posted[f"payment_sent_on-{extra.id}"] == [
             _JAN_5.isoformat(),
@@ -636,25 +637,49 @@ class TestYourRecords:
             "in this balance."
         )
 
-    @pytest.mark.parametrize("told", [
-        (True, "Your records $500.00 You entered $500.00 Difference $0.00"),
-        (False, "Your records $800.00 You entered $500.00 Difference -$300.00"),
-    ])
-    def test_the_window_counts_each_yes(self, client, seed_user, payment, told):
-        """Waits, then shows what the saved balance is measured against."""
-        (already_in, reads), card = told, payment.to_account
-        window = _window(client, card, "500.00")
-        said = (_yes if already_in else _no)(payment)
-
-        assert _compared(client, window) == _WAITS_IN_THE_WINDOW
-        assert _compared(client, window, **said).startswith(reads)
-
-        _answered(client, window, **said)
+    @staticmethod
+    def _measured_against(seed_user, card):
+        """What the balance saved for Jan 17 is measured against on the card's own list."""
         saved = cash_anchor_history(
             card, BalanceContext.build(seed_user["user"].id, as_of=_JAN_17),
         ).rows[0]
         assert saved.observed_on == _JAN_17
-        assert saved.ledger == (Decimal("-500.00") if already_in else Decimal("-800.00"))
+        return saved.ledger
+
+    def test_the_window_counts_each_yes(self, client, seed_user, payment):
+        """Waits, then shows what the saved balance is measured against."""
+        card = payment.to_account
+        window = _window(client, card, "500.00")
+
+        assert _compared(client, window) == _WAITS_IN_THE_WINDOW
+        assert _compared(client, window, **_yes(payment)).startswith(
+            "Your records $500.00 You entered $500.00 Difference $0.00",
+        )
+
+        assert _answered(client, window, **_yes(payment)).status_code == 200
+        assert self._measured_against(seed_user, card) == Decimal("-500.00")
+
+    def test_a_no_leads_to_the_payoff(self, client, seed_user, payment):
+        """Still $300.00 under the records, so Save asks about Jan 30's payoff, 800 - 300."""
+        card, payoff = payment.to_account, _row_of(payment.template, _JAN_30)
+        window = _window(client, card, "500.00")
+        assert f"payment_answer-{payoff.id}" not in window
+        assert _compared(client, window, **_no(payment)) == (
+            "Your records show once you answer: Save asks whether 1 more unpaid payment is "
+            "already in this balance."
+        )
+
+        more = _refused(client, card, window, **_no(payment))
+
+        assert _UNANSWERED in _says(more)
+        assert "Is the $500.00 payment" in _says(_question(more, payoff))
+        assert " checked" in _question(more, payment)
+        assert _compared(client, more) == _WAITS_IN_THE_WINDOW
+        assert _compared(client, more, **_no(payoff)).startswith(
+            "Your records $800.00 You entered $500.00 Difference -$300.00",
+        )
+        assert _answered(client, more, **_no(payoff)).status_code == 200
+        assert self._measured_against(seed_user, card) == Decimal("-800.00")
 
     def test_the_window_waits_for_every_answer(self, client, seed_user, seed_periods, payment):
         """One of two told, then both: 800 - 300 - 20 = $480.00."""

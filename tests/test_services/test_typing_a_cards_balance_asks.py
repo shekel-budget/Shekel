@@ -230,7 +230,7 @@ class TestWhatIsAsked:
                 account_name="Checking", typed=Decimal("1000.00"),
                 balance=cash_ledger.cash_anchor_facts(seed_user["account"].id)[-1],
                 already_out=None,
-            )),
+            ), asks_amount=False),
         ),)
 
     @pytest.mark.usefixtures("on_jan_10")
@@ -251,8 +251,13 @@ class TestWhatIsAsked:
         ]
 
     @pytest.mark.usefixtures("on_jan_17")
-    def test_an_amount_the_card_works_out_is_not_asked_about(self, seed_user, seed_periods, card):
-        """The Jan 16 payoff's figure came from the balance, so it came after it."""
+    def test_a_payoff_is_not_asked_about_at_what_the_records_say(
+        self, seed_user, seed_periods, card,
+    ):
+        """$800.00 typed, which the records come to: nothing says the payoff was sent.
+
+        Typed lower, it is asked about (``test_a_payment_sent_early_asks``).
+        """
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _payoff(seed_user, card)
 

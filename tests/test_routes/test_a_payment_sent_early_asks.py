@@ -30,7 +30,9 @@ import pytest
 from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.transfer import Transfer
+from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.cash_anchor_service import apply_anchor_true_up
+from app.services.cash_ledger import cash_anchor_facts
 from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
 from tests._events import event_of
@@ -54,6 +56,8 @@ from tests.test_services.test_card_payment_follows_what_is_owed import _balances
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend, _type_over
 from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
+_JAN_3 = date(2026, 1, 3)
+_JAN_16 = date(2026, 1, 16)
 _JAN_20 = date(2026, 1, 20)
 _JAN_27 = date(2026, 1, 27)
 _JAN_28 = date(2026, 1, 28)
@@ -133,11 +137,32 @@ def _ends_right(seed_user, card, today):
 def _save(card, owes, answers=None):
     """Save *owes* as the card's balance for Jan 28, as its form does, and re-read everything."""
     try:
-        apply_anchor_true_up(
+        return apply_anchor_true_up(
             account=card, new_balance=-Decimal(owes), observed_on=_JAN_28, answers=answers or {},
         )
     finally:
         db.session.expire_all()
+
+
+def _refusal(card, owes, answers=None):
+    """Save as :func:`_save`, expecting the refusal, which stored no balance."""
+    before = cash_anchor_facts(card.id)
+    with pytest.raises(PaymentsUnanswered) as refused:
+        _save(card, owes, answers)
+    assert cash_anchor_facts(card.id) == before
+    return refused.value
+
+
+def _in_it(asked, amount=None, sent_on=_JAN_27):
+    """A Yes about *asked*, sent on Jan 27: what it shows, or *amount* typed over it."""
+    return {asked.transfer_id: PaymentAnswer(
+        asked.shown, True, sent_on, amount=asked.amount if amount is None else Decimal(amount),
+    )}
+
+
+def _not_in(asked):
+    """A No about *asked*."""
+    return {asked.transfer_id: PaymentAnswer(asked.shown, False)}
 
 
 def _asks(owes):
@@ -229,6 +254,140 @@ class TestTheSaveAsks:
         with pytest.raises(PaymentsUnanswered) as again:
             _save(card, "790.00")
         assert [asked.transfer_id for asked in again.value.payments] == [payment.id]
+
+
+@pytest.mark.usefixtures("payoff")
+class TestTheSaveAsksAboutThePayoff:
+    """The payment the card works out, while the balance is lower than the records (ruling#7165).
+
+    Jan 30's payoff asks the whole $800.00, and the records come to it.
+    """
+
+    @pytest.fixture(name="owed_since")
+    def _owed_since(self, seed_user, seed_periods, card):
+        """$500.00 more, bought Jan 3, which Jan 16's payoff asks and nobody has marked paid."""
+        _spend(seed_user, card, seed_periods[0], "500.00", _JAN_3)
+
+    @pytest.mark.parametrize(("typed", "amount", "checking"), [
+        ("0.00", None, "200.00"), ("500.00", "300.00", "200.00"),
+        ("400.00", "400.00", "200.00"), ("540.00", "300.00", "160.00"),
+    ], ids=["all of it", "part of it", "half of it", "part, and $40.00 bought since"])
+    def test_already_in_it(  # pylint: disable=too-many-arguments
+        self, seed_user, card, today, typed, amount, checking,
+    ):
+        """Named at what it asked before the balance, and recorded at what he says he sent.
+
+        By hand: 1,000 - what he sent - what the balance leaves to pay.  The control saved it
+        and asked nothing: $1,000.00 left with $0.00 typed.
+
+        Pylint: ``too-many-arguments`` -- the three fixtures the example stands on, and its
+        case.
+        """
+        refused = _refusal(card, typed)
+        (asked,) = refused.payments
+        assert (asked.amount, asked.dated, asked.yes.sent_on, asked.yes.asks_amount) == (
+            Decimal("800.00"), _JAN_30, _JAN_28, True,
+        )
+        assert refused.asked.lower_by == Decimal("800.00") - Decimal(typed)
+
+        _save(card, typed, _in_it(asked, amount))
+
+        event = event_of(db.session.get(Transfer, asked.transfer_id))
+        assert event.amount == Decimal(amount or "800.00")
+        assert {side.bank_day.day for side in event.sides} == {_JAN_27}
+        assert _balances(seed_user, card, today, _FEB_13) == (
+            Decimal(checking), Decimal("0.00"),
+        )
+
+    @pytest.mark.parametrize(("typed", "checking"), [("0.00", "1000.00"), ("500.00", "500.00")])
+    def test_not_in_it(self, seed_user, card, today, typed, checking):
+        """Not sent: it stays unpaid and asks what the balance leaves, 1,000 - that."""
+        (asked,) = _refusal(card, typed).payments
+
+        _save(card, typed, _not_in(asked))
+
+        _is_unpaid(db.session.get(Transfer, asked.transfer_id))
+        assert _balances(seed_user, card, today, _FEB_13) == (
+            Decimal(checking), Decimal("0.00"),
+        )
+
+    @pytest.mark.parametrize("typed", ["800.00", "850.00"])
+    def test_no_lower_than_the_records(self, card, typed):
+        """Nothing brought it down, so nothing is asked."""
+        assert _save(card, typed).outcome is AnchorTrueUpOutcome.COMMITTED
+
+    @pytest.mark.parametrize("answer", [_in_it, _not_in])
+    def test_the_same_save_sent_twice(self, card, answer):
+        """The second records nothing, and one that says another amount was sent is refused."""
+        (asked,) = _refusal(card, "0.00").payments
+        assert _save(card, "0.00", answer(asked)).outcome is AnchorTrueUpOutcome.COMMITTED
+
+        assert _save(card, "0.00", answer(asked)).outcome is AnchorTrueUpOutcome.UNCHANGED
+        if answer is _in_it:
+            assert "has changed since" in _refusal(card, "0.00", _in_it(asked, "799.00")).facts
+
+    def test_a_balance_that_already_stands(self, card):
+        """Typed again, $0.00 asks nothing: the payoff's figure comes from it now."""
+        _typed(card, "0.00", _JAN_28)
+
+        assert _save(card, "0.00").outcome is AnchorTrueUpOutcome.UNCHANGED
+
+    @pytest.mark.parametrize("amount", [None, "0.00", "-5.00"])
+    def test_an_amount_that_cannot_be(self, card, amount):
+        """Blank or no more than $0.00: refused, naming the payment, with nothing stored."""
+        (asked,) = _refusal(card, "0.00").payments
+        answer = PaymentAnswer(
+            asked.shown, True, _JAN_27, amount=None if amount is None else Decimal(amount),
+        )
+
+        refused = _refusal(card, "0.00", {asked.transfer_id: answer})
+
+        assert (refused.facts, refused.about) == (
+            "Nothing was saved. Enter the amount you sent. It must be more than $0.00.",
+            asked.transfer_id,
+        )
+        _is_unpaid(db.session.get(Transfer, asked.transfer_id))
+
+    @pytest.mark.usefixtures("owed_since")
+    def test_a_yes_that_explains_it_asks_no_more(self, seed_user, card, today):
+        """Jan 16's $500.00 sent and $800.00 typed: Jan 30's $800.00 is never asked about.
+
+        By hand, 500 + 800 bought and 1,000 held: 1,000 - 500 - 800 = -$300.00.
+        """
+        (asked,) = _refusal(card, "800.00").payments
+        assert (asked.amount, asked.dated) == (Decimal("500.00"), _JAN_16)
+
+        _save(card, "800.00", _in_it(asked))
+
+        assert _balances(seed_user, card, today, _FEB_13) == (
+            Decimal("-300.00"), Decimal("0.00"),
+        )
+
+    @pytest.mark.usefixtures("owed_since")
+    @pytest.mark.parametrize("answer", ["a no", "less than the difference"])
+    def test_what_is_left_asks_about_the_next(self, seed_user, card, today, answer):
+        """$500.00 typed, $800.00 under the records: Jan 30's $800.00 was sent, not Jan 16's.
+
+        With $100.00 of Jan 16's sent too, $400.00 is typed.  By hand, whatever pays the rest:
+        1,000 - 1,300 bought = -$300.00.
+        """
+        typed, said = ("500.00", _not_in) if answer == "a no" else (
+            "400.00", lambda first: _in_it(first, "100.00"),
+        )
+        (first,) = _refusal(card, typed).payments
+        assert (first.amount, first.dated) == (Decimal("500.00"), _JAN_16)
+
+        refused = _refusal(card, typed, said(first))
+        assert [asked.dated for asked in refused.payments] == [_JAN_16, _JAN_30]
+        assert refused.about is None
+        second = refused.payments[1]
+        assert second.amount == Decimal("800.00")
+
+        _save(card, typed, {**said(first), **_in_it(second)})
+
+        assert _balances(seed_user, card, today, _FEB_13) == (
+            Decimal("-300.00"), Decimal("0.00"),
+        )
 
 
 class TestThePopupAsks:

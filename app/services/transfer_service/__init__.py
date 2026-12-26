@@ -141,6 +141,7 @@ from app.services.transfer_service._settle import (
 from app.services.transfer_service._typed_balance import (
     PaymentAnswer,
     PaymentAsked,
+    PaymentsAsked,
     PaymentsUnanswered,
     YesAsks,
     counted_in,
@@ -166,6 +167,7 @@ __all__ = [
     "LineAsks",
     "PaymentAnswer",
     "PaymentAsked",
+    "PaymentsAsked",
     "PaymentsUnanswered",
     "PayingQuestion",
     "PayoffMove",

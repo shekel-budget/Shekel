@@ -289,7 +289,7 @@ class TestWhatIsNotAsked:
         _type_over(auth_client, off, "80.00")
         _type_over(auth_client, on, "90.00")
         off.place_in_line = None
-        paying.recurrence_rule.unit_id = _unmodelled_unit_id()
+        paying.recurrence_rule.newest.unit_id = _unmodelled_unit_id()
         db.session.flush()
 
         with app.test_request_context():

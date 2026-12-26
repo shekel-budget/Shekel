@@ -161,7 +161,7 @@ class TestTheFirstOccurrenceIsTheWalksFirstYield:
             resolved = resolve(
                 recurrence_baseline.build_shape_spec(shape), calendar,
             )
-            seeded = resolved.starts_on
+            seeded = resolved.newest.starts_on
             walked = [
                 occurrence.day for occurrence in occurrences(
                     resolved, calendar, through=calendar.horizon(),
@@ -220,7 +220,7 @@ class TestTheFirstOccurrenceIsTheWalksFirstYield:
             calendar,
         )
 
-        assert resolved.starts_on == date(2026, 1, 16)
+        assert resolved.newest.starts_on == date(2026, 1, 16)
         assert dates_through(
             resolved, calendar, date(2026, 3, 1),
         )[0] == date(2026, 1, 16)
@@ -247,7 +247,7 @@ class TestTheFirstOccurrenceIsTheWalksFirstYield:
             calendar,
         )
 
-        assert resolved.starts_on == date(2026, 1, 15)
+        assert resolved.newest.starts_on == date(2026, 1, 15)
         assert dates_through(
             resolved, calendar, date(2026, 3, 1),
         )[0] == date(2026, 1, 15)

@@ -189,18 +189,16 @@ class TestTheEditDoor:
     cannot be created with books before the first payday).
     """
 
-    def test_moving_the_account_onto_an_orphans_due_day_is_saved(
+    def test_moving_the_account_onto_an_orphans_due_day_is_refused(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """Re-expressed under R-PC99 (developer-ruled): it asserted a REFUSAL here.
+        """The orphan goes with its item, onto books that count its day already.
 
         One save moves the start later AND the item onto books opening on
-        the planned orphan's day.  The orphan stays on the account it sits
-        on, whose books open long before it, so it stays planned there.  The
-        ruled outcome, verbatim from the chosen option: "Moving Rent onto
-        books opening 01-16 saves: the orphan stays planned on Checking at
-        -$10, as it should."  The refusal it used to give told the owner the
-        item would sit inside books it does not sit on.
+        the planned orphan's day.  Every unpaid bill takes the new account
+        (ruling#5375), so the orphan would sit inside them and be planned
+        nowhere (a Decision on step#5218).  Under ruling R-PC99 alone, when a
+        save left the orphan on the account it sat on, this was saved.
         """
         with app.app_context():
             ordered = _first_row_cancelled(seed_user, seed_periods)
@@ -209,11 +207,16 @@ class TestTheEditDoor:
             )
             template = _edited_onto(ordered, later)
 
+            day = ordered[1].due_date.isoformat()
             assert definition_edit_refusal(
                 template, BalanceContext.build(seed_user["user"].id), None,
                 _a_save_made_today(),
-            ) is None
-            assert ordered[1].account_id != later.id
+            ) == (
+                f'This change cannot be saved: "Recurring rent" is still projected '
+                f"and due {day}, and Later books's books open {day}.  An opening is "
+                "the balance at the END of its day, so that unpaid item would sit "
+                "inside it.  Mark it paid or cancel it first, then make the change."
+            )
 
     def test_unticking_the_envelope_box_puts_the_orphan_inside_its_own_books(
         self, app, db, seed_user, seed_periods,
@@ -428,7 +431,7 @@ def _orphaned(rows):
     """
     ordered = sorted(rows, key=lambda row: row.occurs_on)
     template = ordered[0].template
-    template.recurrence_rule.starts_on = ordered[2].occurs_on
+    template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
     _db.session.flush()
     return (ordered[0], ordered[1]), template
 
@@ -447,8 +450,8 @@ def _first_row_cancelled(seed_user, seed_periods):
 def _edited_onto(ordered, account):
     """Apply one edit to the rows' definition: onto *account*, its start on the third row."""
     template = ordered[0].template
-    template.account_id = account.id
-    template.recurrence_rule.starts_on = ordered[2].occurs_on
+    template.newest_account_id = account.id
+    template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
     _db.session.flush()
     return template
 
@@ -500,7 +503,7 @@ def _first_row_of_a_monthly_first_bill(seed_user, seed_periods, account, starts_
     """A $10.00 monthly bill placed into the paycheck starting on or after each occurrence."""
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=account.id,
+        newest_account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),
@@ -539,7 +542,7 @@ def _envelope_orphan_on_books_opening_on_its_payday(
     status_seam.apply_status_change(
         ordered[0], ref_cache.status_id(StatusEnum.CANCELLED),
     )
-    ordered[0].template.recurrence_rule.starts_on = ordered[2].occurs_on
+    ordered[0].template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
     payday = ordered[1].due_date
     _open_books_directly(account, payday - _ONE_DAY if day_before else payday)
     return account, ordered

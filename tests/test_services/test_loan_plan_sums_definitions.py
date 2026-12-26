@@ -116,8 +116,8 @@ def _definition(seed_user, loan, base, *, name, cadence=None, bind=True):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan.id,
         name=name,
     )
     db.session.add(template)
@@ -406,7 +406,7 @@ class TestAnOccurrenceNoRowAnswers:
             seed_user, account, Decimal("100.00"), name="Early sweep",
             bind=False,
         )
-        early.recurrence_rule.starts_on = date(2025, 11, 1)
+        early.recurrence_rule.newest.starts_on = date(2025, 11, 1)
         db.session.flush()
         template_amount_service.set_amount(
             early, Decimal("100.00"), effective_on=date(2025, 11, 1),
@@ -444,7 +444,7 @@ class TestAnOccurrenceNoRowAnswers:
             seed_user, account, _LEVEL, name="Payment", bind=False,
         )
         rule = template.recurrence_rule
-        rule.starts_on = date(2025, 6, 1)
+        rule.newest.starts_on = date(2025, 6, 1)
         db.session.flush()
         template_amount_service.set_amount(
             template, _LEVEL, effective_on=date(2025, 6, 1),
@@ -535,7 +535,7 @@ class TestTheEstimateIsWhatGenerationWouldWrite:
             # first paycheck starting on or after it).
             assert payment.due_date == compute_due_date(
                 template.recurrence_rule, period.start_date.replace(day=1),
-                period,
+                period, place_in_line=None,
             )
         assert any(p.due_date.day != 1 for p in estimates), (
             "a payday-dated estimate must differ from the occurrence on the 1st"
@@ -884,7 +884,7 @@ class TestTheLatestAssertionIsTheBoundary:
         sweep = _definition(
             seed_user, account, Decimal("500.00"), name="Sweep", bind=False,
         )
-        sweep.recurrence_rule.starts_on = date(2026, 5, 1)
+        sweep.recurrence_rule.newest.starts_on = date(2026, 5, 1)
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
 

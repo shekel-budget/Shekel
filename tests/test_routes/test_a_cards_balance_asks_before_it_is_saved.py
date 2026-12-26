@@ -59,7 +59,7 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_one_time_transfer_doors import _one_time, _submit
+from tests.test_routes.test_one_time_transfer_doors._helpers import _one_time, _submit
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
     _cancel,
@@ -244,8 +244,8 @@ def _each_payday(seed_user, card, amount):
     The payments before it are cancelled, so one is asked about.
     """
     template = TransferTemplate(
-        user_id=seed_user["user"].id, from_account_id=seed_user["account"].id,
-        to_account_id=card.id, name="Extra each payday",
+        user_id=seed_user["user"].id, newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=card.id, name="Extra each payday",
     )
     db.session.add(template)
     db.session.flush()

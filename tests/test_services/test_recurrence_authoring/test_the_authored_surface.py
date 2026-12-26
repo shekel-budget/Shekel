@@ -11,10 +11,11 @@ import pytest
 from app import ref_cache
 from app.extensions import db as _db
 from app.models.recurrence_rule import RecurrenceRule
+from app.models.recurrence_stretch import RecurrenceStretch
 from app.services.pay_calendar import calendar_for
 from tests.oracles.recurrence_baseline import BASELINE_CADENCES, EVERY_PERIOD
 from app.services.recurrence import RecurrenceSpec, author_rule, recurrence_spec, resolve
-from app.services.recurrence import _authoring
+from app.services.recurrence import _authoring, _stored
 from tests._test_helpers import (
     bare_expense_template,
     create_savings_account,
@@ -26,6 +27,7 @@ from tests._test_helpers import (
 
 from ._helpers import (
     _AUTHORED_COLUMNS,
+    _LINE_COLUMNS,
     _OWNING_ARC_COLUMNS,
     _DERIVED_COLUMNS,
     _DB_ASSIGNED_COLUMNS,
@@ -37,40 +39,46 @@ from ._helpers import (
 )
 
 
-def _columns_assigned_by_the_write_door() -> set[str]:
-    """Return every ``rule.<column> = ...`` target inside ``_author``.
+def _columns_assigned_by(name: str, *functions: str) -> set[str]:
+    """Return every ``<name>.<column> = ...`` target inside *functions* of the write door.
 
     Read from the SOURCE rather than inferred from behaviour, because the
     property is about what the function can write at all, and a column it never
     assigns is invisible to every behavioural check -- a value nobody writes
     also never changes.
 
+    Args:
+        name: What they call the row they write.
+        functions: Every function that writes the line, or a set of its terms.
+
     Returns:
         The assigned attribute names.
     """
     source = inspect.getsource(_authoring)
     tree = ast.parse(source)
-    door = next(
+    doors = [
         node for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and node.name == "_author"
-    )
+        if isinstance(node, ast.FunctionDef) and node.name in functions
+    ]
+    assert len(doors) == len(functions), "a function of the write door was renamed"
     return {
         target.attr
+        for door in doors
         for node in ast.walk(door)
         if isinstance(node, ast.Assign)
         for target in node.targets
         if isinstance(target, ast.Attribute)
         and isinstance(target.value, ast.Name)
-        and target.value.id == "rule"
+        and target.value.id == name
     }
 
 
 class TestTheAuthoredSurfaceIsWholeAndClosed:
-    """Every column of the table is either authored or assigned by the database.
+    """Every column of both tables is either authored or assigned by the database.
 
     The door writes a whole ``RecurrenceSpec`` rather than a field at a time,
     which is only meaningful if the door actually COVERS the table.  Add a
-    column to ``budget.recurrence_rules`` and forget the door, and it silently
+    column to ``budget.recurrence_stretches`` and forget the door, and it silently
     stops being able to author it: the column takes its server default forever,
     no writer can set it, and no other test notices -- the round-trip and
     idempotence checks both pass, because a value nobody writes also never
@@ -98,17 +106,23 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
     """
 
     def test_the_write_door_assigns_every_column_the_database_does_not(self):
-        """``_author`` writes every column but the DB-assigned and RETIRED ones."""
-        table_columns = {
-            column.key for column in RecurrenceRule.__table__.columns
-        }
+        """``_write_end`` writes a line and three functions a set of its terms, whole.
 
-        assert _columns_assigned_by_the_write_door() == (
-            table_columns - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS
-            - _OWNING_ARC_COLUMNS
+        Every column but the DB-assigned and RETIRED ones.  ``_write_terms`` writes what a
+        set says, ``_terms_from`` the prices it reads, and ``_hold`` how far it goes.  The
+        line's ``stretches`` is its relationship to its terms, not a column.
+        """
+        line = {column.key for column in RecurrenceRule.__table__.columns}
+        terms = {column.key for column in RecurrenceStretch.__table__.columns}
+
+        assert _columns_assigned_by("rule", "_write_end") == (
+            line - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS - _OWNING_ARC_COLUMNS
+        )
+        assert _columns_assigned_by("terms", "_write_terms", "_terms_from", "_hold") == (
+            terms - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS
         ), (
-            "budget.recurrence_rules and the write door have diverged.  A "
-            "column ``_author`` does not assign cannot be authored at all -- "
+            "budget.recurrence_stretches and the write door have diverged.  A "
+            "column none of these assigns cannot be authored at all -- "
             "it would keep its server default forever, and neither the "
             "round-trip nor the idempotence check would notice, because a "
             "value nobody writes also never changes."
@@ -131,13 +145,14 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
             "round-trip assertions expect it to hold still, and the resolver "
             "assertion expects it to follow the schedule."
         )
-        table_columns = {
-            column.key for column in RecurrenceRule.__table__.columns
-        }
+        line = {column.key for column in RecurrenceRule.__table__.columns}
+        terms = {column.key for column in RecurrenceStretch.__table__.columns}
 
+        assert set(_LINE_COLUMNS) == (
+            line - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS - _OWNING_ARC_COLUMNS
+        )
         assert set(_AUTHORED_COLUMNS) | set(_DERIVED_COLUMNS) == (
-            table_columns - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS
-            - _OWNING_ARC_COLUMNS
+            terms - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS
         )
 
     @pytest.mark.usefixtures("seed_periods")
@@ -249,24 +264,24 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
             db.session.flush()
             resolved = resolve(recurrence_spec(rule), calendar)
             assert derived_columns(rule) == {
-                "interval_n": resolved.interval_n,
-                "unit_id": ref_cache.recurrence_unit_id(resolved.unit),
+                "interval_n": resolved.newest.interval_n,
+                "unit_id": ref_cache.recurrence_unit_id(resolved.newest.unit),
                 "unit_has_day_of_month": (
-                    ref_cache.recurrence_unit_has_day_of_month(resolved.unit)
+                    ref_cache.recurrence_unit_has_day_of_month(resolved.newest.unit)
                 ),
                 "placement_id": ref_cache.period_placement_id(
-                    resolved.placement,
+                    resolved.newest.placement,
                 ),
-                "shift_id": ref_cache.business_day_shift_id(resolved.shift),
-                "starts_on": resolved.starts_on,
-                "nominal_day": resolved.nominal_day,
+                "shift_id": ref_cache.business_day_shift_id(resolved.newest.shift),
+                "starts_on": resolved.newest.starts_on,
+                "nominal_day": resolved.newest.nominal_day,
                 # The member's value is what the column names (plan step
                 # recurrence:R8-c); every baseline cadence reads its day.
                 "weekday_reading": (
-                    None if resolved.weekday_reading is None
-                    else resolved.weekday_reading.value
+                    None if resolved.newest.weekday_reading is None
+                    else resolved.newest.weekday_reading.value
                 ),
-                "max_per_month": resolved.max_per_month,
+                "max_per_month": resolved.newest.max_per_month,
             }, (
                 f"the {cadence} rule's stored cadence columns disagree "
                 f"with what the resolver answers for it, so the table states "
@@ -283,7 +298,9 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         them.
         """
         table_columns = {
-            column.key for column in RecurrenceRule.__table__.columns
+            column.key
+            for model in (RecurrenceRule, RecurrenceStretch)
+            for column in model.__table__.columns
         }
 
         assert _RETIRED_COLUMNS <= table_columns, (
@@ -319,8 +336,13 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         still a field nothing carries, and whether ``resolve`` carries what it
         is handed is graded separately, by
         ``test_recurrence_resolution.TestTotality``.
+
+        **And one function beside the door, since step#5218**: what a spec says of the
+        OLDER terms (``starts_at_place``, ``kept_through``) reaches the table through
+        ``_stored.kept_terms``, the one answer to which of them a line keeps, which the door
+        stores as it is.
         """
-        source = inspect.getsource(_authoring)
+        source = inspect.getsource(_authoring) + inspect.getsource(_stored.kept_terms)
         carriers = {"spec", "resolved"}
         read_from_spec = {
             node.attr

@@ -16,8 +16,7 @@
    A line can be one the new schedule has nothing due for: it stays due, so it says "no
    change".  So does one whose new date the saved paychecks do not reach (task#6408).
    Under the list, those with the date each waits for, the ones the save asks about
-   (task#6204), and the older ones its end drops that "Never" would not bring back
-   (task#6411). #}
+   (task#6204), and the ones its end drops that "Never" would not bring back (task#6411). #}
 {% from "_money_macros.html" import money %}
 {% macro coming_row(one, compares) %}
 {% set can_pick = one.could_take_the_date %}

@@ -32,8 +32,8 @@ def _make_template(seed_user, *, name="Payment"):
     )
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings.id,
         name=name,
     )
     db.session.add(template)

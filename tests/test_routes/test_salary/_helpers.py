@@ -49,7 +49,7 @@ def _create_profile(seed_user):
 
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -127,7 +127,7 @@ def _create_other_user_profile():
 
     template = TransactionTemplate(
         user_id=other_user.id,
-        account_id=account.id,
+        newest_account_id=account.id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -239,16 +239,17 @@ def _prefill_attributes(html, deduction_id):
 
 def _authored_columns(rule):
     """Every column the write door authors, for a column-for-column comparison."""
+    terms = rule.newest
     return {
-        "unit_id": rule.unit_id,
-        "unit_has_day_of_month": rule.unit_has_day_of_month,
-        "placement_id": rule.placement_id,
-        "shift_id": rule.shift_id,
-        "interval_n": rule.interval_n,
-        "starts_on": rule.starts_on,
-        "nominal_day": rule.nominal_day,
-        "weekday_reading": rule.weekday_reading,
-        "max_per_month": rule.max_per_month,
+        "unit_id": terms.unit_id,
+        "unit_has_day_of_month": terms.unit_has_day_of_month,
+        "placement_id": terms.placement_id,
+        "shift_id": terms.shift_id,
+        "interval_n": terms.interval_n,
+        "starts_on": terms.starts_on,
+        "nominal_day": terms.nominal_day,
+        "weekday_reading": terms.weekday_reading,
+        "max_per_month": terms.max_per_month,
         "end_date": rule.end_date,
         "max_occurrences": rule.max_occurrences,
     }
@@ -359,7 +360,7 @@ def _create_second_user_salary_profile(second_user_data):
 
     template = TransactionTemplate(
         user_id=second_user_data["user"].id,
-        account_id=second_user_data["account"].id,
+        newest_account_id=second_user_data["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -411,7 +412,7 @@ def _create_inactive_profile(seed_user, name="Old Job"):
         db.session.flush()
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),

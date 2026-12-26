@@ -62,8 +62,8 @@ def _loan_payment_template(seed_user):
     loan_account = create_loan_account(seed_user, db.session)
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan_account.id,
         name="Loan Payment",
         is_active=True,
     )
@@ -141,8 +141,8 @@ class TestALoanPaymentsClosingBoundIsDerived:
                 data={
                     "name": template.name,
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(),
                     **end_bound_payload(EndsAfterOccurrences(count=6)),
@@ -175,8 +175,8 @@ class TestALoanPaymentsClosingBoundIsDerived:
                 data={
                     "name": "Renamed Payment",
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(states_a_start=False),
                 },
@@ -251,15 +251,15 @@ class TestALoanPaymentsOpeningBoundIsDerived:
         """
         with app.app_context():
             template = _loan_payment_template(seed_user)
-            before = template.recurrence_rule.starts_on
+            before = template.recurrence_rule.newest.starts_on
 
             resp = auth_client.post(
                 f"/transfers/{template.id}",
                 data={
                     "name": template.name,
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(),
                     "starts_on": "2027-06-01",
@@ -273,7 +273,7 @@ class TestALoanPaymentsOpeningBoundIsDerived:
             rule = db.session.get(
                 TransferTemplate, template.id,
             ).recurrence_rule
-            assert rule.starts_on == before
+            assert rule.newest.starts_on == before
 
     def test_an_ordinary_edit_that_states_no_start_still_saves(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -299,11 +299,11 @@ class TestALoanPaymentsOpeningBoundIsDerived:
         """
         with app.app_context():
             template = _loan_payment_template(seed_user)
-            params = load_loan_params(template.to_account_id)
+            params = load_loan_params(template.newest_to_account_id)
             first_installment = first_installment_date(
                 params.origination_date, params.payment_day,
             )
-            before = template.recurrence_rule.starts_on
+            before = template.recurrence_rule.newest.starts_on
             assert before > first_installment, (
                 "precondition: the fixture's start is not the loan's first"
             )
@@ -316,8 +316,8 @@ class TestALoanPaymentsOpeningBoundIsDerived:
                 data={
                     "name": "Renamed Loan Payment",
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(
                         unit=RecurrenceUnitEnum.MONTH, states_a_start=False,
@@ -330,8 +330,8 @@ class TestALoanPaymentsOpeningBoundIsDerived:
             stored = db.session.get(TransferTemplate, template.id)
             assert stored.name == "Renamed Loan Payment"
             assert stored.recurrence_rule is not None, "the absent key cleared the rule"
-            assert stored.recurrence_rule.starts_on == before
-            assert stored.recurrence_rule.starts_at_place == 1
+            assert stored.recurrence_rule.newest.starts_on == before
+            assert stored.recurrence_rule.newest.from_place == 1
 
 
 class TestALoanPaymentCannotBeMadeOneTime:
@@ -366,8 +366,8 @@ class TestALoanPaymentCannotBeMadeOneTime:
                 data={
                     "name": template.name,
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     "recurrence_unit": "",
                     "recurrence_placement": "",
@@ -409,8 +409,8 @@ class TestALoanPaymentCannotBeMadeOneTime:
                 data={
                     "name": template.name,
                     "amount": "200.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     "recurrence_unit": "",
                     "recurrence_placement": "",
@@ -446,8 +446,8 @@ class TestALoanPaymentCannotBeMadeOneTime:
                 data={
                     "name": template.name,
                     "amount": "200.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     "recurrence_unit": "",
                     "recurrence_placement": "",

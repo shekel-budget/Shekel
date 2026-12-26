@@ -31,6 +31,7 @@ from app.routes._recurrence_form_refusals import (
 )
 from app.routes._redirect_target import RedirectTarget
 from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import left_by
 from app.services.line_places import DefinitionLine
 from app.services.loan_next_due import settle_on_its_loan
 from app.services.new_rhythm import is_a_new_rhythm
@@ -38,10 +39,6 @@ from app.services.next_due import settle_next_due
 from app.services.recurrence import RecurrenceSubmission
 from app.services.recurring_definition import UnsavedDefinition
 from app.utils.dates import display_today
-
-
-#: The accounts a definition moves money in, as its form and its row both name them.
-DEFINITION_ACCOUNTS = ("to_account_id", "account_id", "from_account_id")
 
 
 def definition_left(
@@ -57,7 +54,9 @@ def definition_left(
     Args:
         template: The definition being edited, owner-checked by the route, before any write.
         data: The validated payload.  An account it does not mention stays the stored one: a
-            transfer pinned to its loan posts no destination.  **Each it does mention is the
+            transfer pinned to its loan posts no destination.  One it changes changes for
+            the days the save says (:func:`~app.services.definition_accounts.left_by`).
+            **Each it does mention is the
             owner's, checked by the caller already**: its opening day is read, and a refusal
             names it.
         ctx: The request's read pass, for its owner's schedule.
@@ -69,12 +68,9 @@ def definition_left(
         ValidationError: The form's "Starting with" names a paycheck its owner has not got
             (:func:`~app.routes._leftover_answer.stated_answer`).
     """
-    return UnsavedDefinition(
-        **{
-            field: data.get(field, getattr(template, field, None))
-            for field in DEFINITION_ACCOUNTS
-        },
-        leftover_setting=setting_left(template, data, ctx.calendar(), display_today()),
+    return UnsavedDefinition.on(
+        left_by(template, data),
+        setting_left(template, data, ctx.calendar(), display_today()),
     )
 
 
@@ -117,7 +113,7 @@ def settle_next_due_for_update(
         flash(str(refused), "danger")
         return redirect.to_response()
     if bounds_are_the_loans(template, pass_ctx) or a_move_gives_its_dates_to_a_loan(
-        template, leaves.to_account_id,
+        template, leaves.newest_to_account_id,
     ):
         return submission
     settled = settle_next_due(
@@ -178,7 +174,7 @@ def settle_loan_dates_for_update(
     leaves = definition_left(template, data, pass_ctx)
     if not (
         bounds_are_the_loans(template, pass_ctx)
-        or a_move_gives_its_dates_to_a_loan(template, leaves.to_account_id)
+        or a_move_gives_its_dates_to_a_loan(template, leaves.newest_to_account_id)
     ):
         return submission
     settled = settle_on_its_loan(line, submission, leaves)
@@ -189,7 +185,6 @@ def settle_loan_dates_for_update(
 
 
 __all__ = [
-    "DEFINITION_ACCOUNTS",
     "definition_left",
     "settle_loan_dates_for_update",
     "settle_next_due_for_update",

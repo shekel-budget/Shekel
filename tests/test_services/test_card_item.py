@@ -70,7 +70,7 @@ def _card(seed_user, name="Visa"):
 def _definitions_on(account_id):
     """Every transaction definition on *account_id*."""
     return db.session.query(TransactionTemplate).filter(
-        TransactionTemplate.account_id == account_id,
+        TransactionTemplate.newest_account_id == account_id,
     ).all()
 
 
@@ -89,7 +89,7 @@ class TestTheFirstCallMakesTheItem:
             item = card_item_for(card, kind)
             db.session.commit()
 
-            assert item.account_id == card.id
+            assert item.newest_account_id == card.id
             assert item.user_id == card.user_id
             assert item.name == name
             assert item.category_id is None
@@ -176,7 +176,7 @@ class TestTheDoorsQuestions:
             other_card = _card(seed_user, name="Amex")
             item = card_item_for(card, kind)
             other = TransactionTemplate(
-                user_id=card.user_id, account_id=card.id, category_id=None,
+                user_id=card.user_id, newest_account_id=card.id, category_id=None,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
                 leftover_answer_id=leftover_answer_for(),
                 name="Statement credit",
@@ -204,7 +204,7 @@ class TestOneCardHoldsAllThree:
                 seed_user["categories"]["Groceries"].id
             )
             ordinary = TransactionTemplate(
-                user_id=card.user_id, account_id=card.id, category_id=None,
+                user_id=card.user_id, newest_account_id=card.id, category_id=None,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
                 name="Interest",
                 leftover_answer_id=leftover_answer_for(is_envelope=True),

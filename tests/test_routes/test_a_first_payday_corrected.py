@@ -92,7 +92,7 @@ def _by_paycheck(seed_user, kind, starts_on):
             "100.00",
         )
         if kind == "transfer":
-            restate_account_opening(db.session, item.to_account, date(2025, 11, 1))
+            restate_account_opening(db.session, item.newest_to_account, date(2025, 11, 1))
             db.session.commit()
     if kind == "income":
         item.transaction_type_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)

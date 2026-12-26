@@ -101,6 +101,7 @@ from app.schemas.validation import (
 )
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import MoneyAccounts, accounts_of
 from app.services.definition_edit import date_rows_of_a_new_repeat
 from app.services.line_start import begin_the_line
 from app.services.new_rhythm import end_the_old_line, rhythm_of
@@ -115,6 +116,7 @@ from app.services.recurrence import (
     reauthor_rule,
     recurrence_spec,
 )
+from app.utils.by_day import ByDay
 
 
 def author_recurrence_for_create(
@@ -167,8 +169,7 @@ def author_recurrence_for_create(
     **The refusal is the write door's, worded here** (plan step R7d-g).  The
     schema grades the stop against the AUTHORED start; the door stores the
     NORMALISED one, and for an every-paycheck cadence authored entirely before
-    the owner's first payday the two part -- the stored pair would invert and
-    ``ck_recurrence_rules_valid_window`` would answer the flush with a 500.
+    the owner's first payday the two part, and the stored pair would never happen.
     The door refuses off the stored pair (:class:`~app.services.recurrence
     .EmptyAuthoredWindowError`) and this says so in the sentence the schema
     would have used, naming the first occurrence the rule would actually have.
@@ -251,7 +252,7 @@ def resolve_recurrence_rule_for_update(
     *,
     ctx: RecurrenceFormContext,
     pass_ctx: BalanceContext,
-    pays_into: int | None = None,
+    accounts: ByDay[MoneyAccounts] | None = None,
 ) -> Response | None:
     """Re-point, rebuild, or CLEAR a template's recurrence rule for an update.
 
@@ -345,10 +346,10 @@ def resolve_recurrence_rule_for_update(
             pre-write side derives the owner's schedule once.  Regeneration
             afterwards builds a FRESH pass, as a writer must: a pass built
             here would memoise the loan as it stood before the re-author.
-        pays_into: The account the save leaves a transfer paying into, ``None`` for a
-            definition that pays into none.  The transfer route writes its accounts
+        accounts: The ones the save leaves a transfer on, by the day; ``None`` for a bill
+            or a payroll line, which stays on its own.  The transfer route writes its accounts
             after this, and a line that begins here on each statement's due date takes
-            its dates from that card's terms
+            its dates from the terms of the card it pays
             (:func:`~app.services.line_start.begin_the_line`).
 
     Returns:
@@ -361,6 +362,8 @@ def resolve_recurrence_rule_for_update(
     """
     submission = ctx.submission
     rule = template.recurrence_rule
+    if accounts is None:
+        accounts = accounts_of(template)
     # **The spec the re-point branch hands the write door, merged ONCE** (plan
     # step R7e): the inverted-window refusal grades it and ``reauthor_rule``
     # below is handed it, so the two read one authored spec by construction
@@ -403,20 +406,20 @@ def resolve_recurrence_rule_for_update(
             return _refuse_empty_window(refused, ctx)
         if ends_the_line:
             begin_the_line(
-                template, pass_ctx, pays_into=pays_into,
+                template, pass_ctx, accounts=accounts,
                 typed_place=submission.typed_place,
                 left=end_the_old_line(template),
             )
         return None
 
     return _author_a_first_cadence(
-        template, ctx=ctx, pass_ctx=pass_ctx, pays_into=pays_into,
+        template, ctx=ctx, pass_ctx=pass_ctx, accounts=accounts,
     )
 
 
 def _author_a_first_cadence(
     template: RecurrenceOwner, *, ctx: RecurrenceFormContext, pass_ctx: BalanceContext,
-    pays_into: int | None,
+    accounts: ByDay[MoneyAccounts],
 ) -> Response | None:
     """Author, or clear, the rule of an update that re-points none.
 
@@ -429,7 +432,7 @@ def _author_a_first_cadence(
         template: The definition being edited.  Mutated in place.
         ctx: The form context: the submission, and where a refusal sends the user.
         pass_ctx: The route's pre-write pass, whose calendar the rule is authored against.
-        pays_into: See :func:`resolve_recurrence_rule_for_update`.
+        accounts: The ones the save leaves it on, by the day.
 
     Returns:
         ``None`` when the caller continues, or a refusal's redirect: no start stated, or
@@ -439,7 +442,7 @@ def _author_a_first_cadence(
     # **The one UPDATE branch that AUTHORS**, and therefore the one that needs
     # the first occurrence the update schemas stopped requiring.  Adding a
     # cadence to a template that had none builds a fresh rule below, and a rule
-    # cannot be authored without a start (``budget.recurrence_rules.starts_on``
+    # cannot be authored without a start (``budget.recurrence_stretches.starts_on``
     # is NOT NULL) -- so an unstated one would reach the write door as a
     # ``RecurrenceResolutionError``, which is a broken-invariant signal and not
     # a field the user can fix.
@@ -480,7 +483,7 @@ def _author_a_first_cadence(
         _date_what_the_repeat_finds(template)
         if not isinstance(template, PaycheckLine):
             begin_the_line(
-                template, pass_ctx, pays_into=pays_into,
+                template, pass_ctx, accounts=accounts,
                 typed_place=submission.typed_place,
             )
     elif submission.clears_the_recurrence:

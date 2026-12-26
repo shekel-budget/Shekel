@@ -138,7 +138,7 @@ def _drive_nominal_day(page, kind: str, url: str) -> None:
     on.  So a day option is offered ONLY where the chosen date leaves that
     question open, and it must be DISABLED as well as hidden everywhere else:
     a stale day beside a date that never clamped is exactly what
-    ``ck_recurrence_rules_nominal_day`` refuses, and a rendered-HTML
+    ``ck_recurrence_stretches_nominal_day`` refuses, and a rendered-HTML
     assertion cannot tell "hidden" from "hidden and still submitting".  Only
     the days ABOVE the chosen one are meaningful, so 2026-04-30 must offer the
     31st and not the 30th, and moving to a month that holds them all must

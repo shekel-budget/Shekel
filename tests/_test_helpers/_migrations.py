@@ -521,6 +521,46 @@ def with_the_envelope_flag_back(step):
     return run
 
 
+#: step#5218's revision, which moved a rule's terms into a table of their own; its
+#: ``downgrade()`` is the one statement that puts them back on the rule.
+_STRETCHES_REVISION_FILE = "b3e7d14a9c52_a_schedules_earlier_terms_are_kept.py"
+
+
+def put_the_terms_back_on_the_rule(db_session):
+    """Run ``b3e7d14a9c52``'s downgrade: ``budget.recurrence_rules`` holds its terms again.
+
+    **What a migration case that names one of those columns does first.**  The suite's
+    database is built at head, where a rule's day, its unit and the rest are each set of
+    its terms' (``budget.recurrence_stretches``, step#5218).  A rule the case made through
+    the application before this is carried down with its newest set.
+
+    No rule can be read or written through the mapped classes afterwards, until
+    :func:`give_the_rules_their_sets_again`.  Skipped where it has run already, so a case
+    may call it beside a helper that does.
+
+    Args:
+        db_session: The test ``db.session``.  Committed.
+    """
+    if db_session.execute(text(
+        "SELECT to_regclass('budget.recurrence_stretches')"
+    )).scalar() is None:
+        return
+    run_migration_callable(
+        load_migration_module(_STRETCHES_REVISION_FILE).downgrade, db_session,
+    )
+
+
+def give_the_rules_their_sets_again(db_session):
+    """Run ``b3e7d14a9c52``'s upgrade, after :func:`put_the_terms_back_on_the_rule`.
+
+    Args:
+        db_session: The test ``db.session``.  Committed.
+    """
+    run_migration_callable(
+        load_migration_module(_STRETCHES_REVISION_FILE).upgrade, db_session,
+    )
+
+
 #: PostgreSQL's SQLSTATE for ``raise_exception``: what a PL/pgSQL ``RAISE
 #: EXCEPTION`` with no ``ERRCODE`` reports, which is how every trigger and
 #: rule function this schema installs refuses a write.

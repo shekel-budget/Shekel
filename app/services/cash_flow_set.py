@@ -128,7 +128,7 @@ from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.models.transfer_template import TransferTemplate
+from app.services.definition_accounts import MoneyAccounts, accounts_on
 from app.services.money_moved import holds_money, rows_moving_money_on
 from app.services.transfer_legs import (
     PlanItem,
@@ -341,9 +341,11 @@ def draws_with_its_money(cash_flow: CashFlowSet, row: Transaction) -> bool:
 
 
 def leg_accounts_shown(
-    cash_flow: CashFlowSet, transfer: Transfer | TransferTemplate,
+    cash_flow: CashFlowSet, accounts: MoneyAccounts,
 ) -> tuple[int, ...]:
-    """Return the accounts whose leg of *transfer* the set draws (rulings **R-CC23**, **R-CC38**).
+    """Return which of a transfer's *accounts* the set draws its leg of.
+
+    Rulings **R-CC23** and **R-CC38**.
 
     The ONE reader-facing spelling of the rule (the row spelling,
     ``far_leg_clause``, went at leaf ``X-bi-6-1b``): a
@@ -376,8 +378,8 @@ def leg_accounts_shown(
 
     Args:
         cash_flow: The set.
-        transfer: A transfer the caller loaded, or the recurring transfer
-            template an estimated occurrence is of.
+        accounts: The two a transfer the caller loaded is between, or an estimated
+            occurrence of a recurring one.
 
     Returns:
         The account ids to draw a leg for: one when the transfer touches a
@@ -386,17 +388,17 @@ def leg_accounts_shown(
         (``ck_transfers_different_accounts``).
     """
     members = set(cash_flow.member_ids)
-    on_from = transfer.from_account_id in members
-    on_to = transfer.to_account_id in members
+    on_from = accounts.from_account_id in members
+    on_to = accounts.to_account_id in members
     if on_from and on_to:
         balance_id = cash_flow.balance.id
-        if balance_id in (transfer.from_account_id, transfer.to_account_id):
+        if balance_id in (accounts.from_account_id, accounts.to_account_id):
             return (balance_id,)
-        return (transfer.from_account_id,)
+        return (accounts.from_account_id,)
     if on_from:
-        return (transfer.from_account_id,)
+        return (accounts.from_account_id,)
     if on_to:
-        return (transfer.to_account_id,)
+        return (accounts.to_account_id,)
     return ()
 
 
@@ -450,7 +452,7 @@ def set_transfer_legs(
         The legs, in transfer order then side order; ``[]`` for none.
     """
     return grid_transfer_legs(
-        transfers, lambda transfer: leg_accounts_shown(cash_flow, transfer),
+        transfers, lambda transfer: leg_accounts_shown(cash_flow, accounts_on(transfer)),
     )
 
 

@@ -149,11 +149,11 @@ def _changed(client, definition, **typed):
 
 def _refused(client, definition, **typed):
     """Save the edit, assert it changed nothing, and answer the page it lands on."""
-    before = _stored(definition), definition.recurrence_rule.unit_id, _live_dates(definition)
+    before = _stored(definition), definition.recurrence_rule.newest.unit_id, _live_dates(definition)
     page = _edit(client, definition, **typed).data.decode()
     db.session.expire_all()
     assert before == (
-        _stored(definition), definition.recurrence_rule.unit_id, _live_dates(definition),
+        _stored(definition), definition.recurrence_rule.newest.unit_id, _live_dates(definition),
     )
     return page
 
@@ -206,7 +206,7 @@ class TestWhereItStarts:
 
         _changed(auth_client, own, **_repeats(_EVERY_PAYCHECK))
 
-        assert own.recurrence_rule.starts_on == _APR_10
+        assert own.recurrence_rule.newest.starts_on == _APR_10
         assert _live_dates(own) == [
             date(2026, 1, 25), date(2026, 2, 25), date(2026, 3, 25),
             _APR_10, _APR_24, _MAY_8,
@@ -320,7 +320,7 @@ class TestALaterSaveLeavesIt:
 
     def test_the_loans_due_day_moves(self, auth_client, own):
         """Due the 5th: every paycheck still pays it, from the same payday."""
-        _set_payment_day(auth_client, db.session.merge(own).to_account, 5)
+        _set_payment_day(auth_client, db.session.merge(own).newest_to_account, 5)
 
         assert self._holds(own)
 
@@ -443,8 +443,8 @@ class TestATransferMovedOntoTheLoan:
         """Apr 1 takes Mar 27's place, and none is left to pay on Mar 27."""
         extra = TransferTemplate(
             user_id=seed_user["user"].id, name="To savings",
-            from_account_id=seed_user["account"].id,
-            to_account_id=_savings(seed_user).id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=_savings(seed_user).id,
         )
         db.session.add(extra)
         db.session.flush()
@@ -483,7 +483,7 @@ class TestASecondTransferBecomesThePayment:
     @pytest.fixture(name="extra")
     def _paid_twice(self, auth_client, seed_user, own):
         """$100.00 into the loan on the 15th, February and March paid."""
-        extra = _standing(seed_user, own.to_account, _FEB_15, price="100.00")
+        extra = _standing(seed_user, own.newest_to_account, _FEB_15, price="100.00")
         _pay_each(auth_client, extra, [_FEB_15, _MAR_15])
         return extra
 
@@ -528,7 +528,7 @@ class TestASecondTransferBecomesThePayment:
 
         It passed before too: a line's first place is the loan's next installment's.
         """
-        extra = _standing(seed_user, own.to_account, _MAY_1, price="100.00")
+        extra = _standing(seed_user, own.newest_to_account, _MAY_1, price="100.00")
         assert _stored(extra) == (_MAY_1, 1)
 
         _press(auth_client, own, "archive")

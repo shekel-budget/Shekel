@@ -32,23 +32,27 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from heapq import merge
+from itertools import chain, takewhile
 from operator import attrgetter
+from typing import TypeVar
 
 from app.services._edit_once_saved import EditOnceSaved, once_saved
-from app.services._line_dates import has_passed, stays_from_before, takes_its_new_day
+from app.services._line_dates import LineDates, has_passed, takes_its_new_day
 from app.services.line_places import DefinitionLine, LinePlace
 from app.services.line_start import BeginningLine, once_it_begins
 from app.services.loan_next_due import settle_on_its_loan
 from app.services.next_due import SettledNextDue, settle_on_line
 from app.services.off_schedule import (
     GoneRow,
-    OffSchedule,
+    RowOnceSaved,
+    StayingRow,
     places_never_removed,
     taken_off_schedule,
 )
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     UNSET,
+    Occurrence,
     OccurrencePlacement,
     RecurrenceSubmission,
     books_admit,
@@ -63,6 +67,8 @@ COMING_DATES_LISTED = 5
 
 #: How many it holds after the one that takes the date typed, however far ahead that is.
 _LISTED_AFTER_THE_TYPED_ONE = 2
+
+_One = TypeVar("_One")
 
 
 @dataclass(frozen=True)
@@ -139,8 +145,8 @@ class ComingDates:
         asked_about: The days of those the save asks whether to keep, in order, however far
             ahead of :attr:`dates` they are: each was changed by hand, and this save takes
             it off the schedule.
-        gone_for_good: The unpaid ones from before the schedule's current dates that the end
-            stated removes, in order: taking the end away later does not bring them back.
+        gone_for_good: The unpaid ones the end typed removes that taking it away would not
+            bring back (:func:`~app.services.off_schedule.taken_off_schedule`), in order.
     """
 
     dates: tuple[ComingDate, ...] = ()
@@ -180,8 +186,8 @@ def coming_dates(
             the paychecks it is an envelope in once saved.
         dated_by_its_loan: Whether the loan it pays once saved sets its dates, so its form
             states none.
-        takes_effect_on: The first day whose paycheck's bills go to the accounts named: the
-            form's "Amount effective from", or today.
+        takes_effect_on: The first day whose paycheck's bills take the save's name and
+            category: the form's "Amount effective from", or today.
 
     Returns:
         The :class:`ComingDates`: at least :data:`COMING_DATES_LISTED` where that many are
@@ -194,48 +200,24 @@ def coming_dates(
         BaselineMissingError: See
             :func:`~app.services.recurring_definition.resolved_submission`.
     """
-    if dated_by_its_loan:
-        settled = settle_on_its_loan(line, submission, definition)
-    else:
-        settled = settle_on_line(line, submission, definition)
-        if settled.refusal is not None and submission.taken_by is not UNSET:
-            settled = settle_on_line(
-                line, replace(submission, taken_by=UNSET), definition,
-            )
+    settled = _settled(line, submission, definition, dated_by_its_loan=dated_by_its_loan)
     if settled.refusal is not None:
         return ComingDates(refusal=settled.refusal)
     saved = once_saved(line, settled.submission, definition, takes_effect_on)
-    typed_place = settled.submission.typed_place
     begins = (
-        once_it_begins(line, saved.repeat, typed_place=typed_place)
+        once_it_begins(line, saved.repeat, typed_place=settled.submission.typed_place)
         if settled.starts_a_new_rhythm else None
     )
-    off = taken_off_schedule(
-        line, saved.repeat, begins, changes_the_end=saved.changes_the_end,
-    )
-    # A change of rhythm settles afresh which row answers each date; on any other save each
-    # row keeps the place it has.
-    held = line.rows if begins is None else {
-        number: line.place_taken_by(row, number) for number, row in begins.rows.items()
-    }
-    lines = _on_their_own(line, saved, off, begins)
-    on_its_dates = _on_its_dates(line, saved, held, typed_place=typed_place)
-    planned = _still_to_be_planned(
-        line, saved, held, is_a_new_rhythm=settled.starts_a_new_rhythm,
-    )
-    if settled.starts_a_new_rhythm:
-        lines, planned = _beside_the_old_ones(
-            line, settled, lines, _merged(on_its_dates, planned),
-        )
-    else:
-        lines, planned = _on_the_same_places(line, settled, lines + on_its_dates, planned)
+    off = taken_off_schedule(line, saved.repeat, begins)
+    lines, planned = _lines(line, settled, saved, begins, off.staying)
+    newest = saved.repeat.newest
     return ComingDates(
-        dates=_listed(settled, saved.repeat.starts_on, lines, planned),
+        dates=_listed(settled, newest.starts_on, lines, planned),
         notice=settled.notice,
         gone_by=None if settled.gone_by is None else DateGoneBy(
             day=settled.gone_by,
             new_schedule_starts=(
-                saved.repeat.starts_on if settled.starts_a_new_rhythm else None
+                newest.starts_on if settled.starts_a_new_rhythm else None
             ),
         ),
         asks_what_starts_it=settled.names_no_date,
@@ -244,33 +226,117 @@ def coming_dates(
     )
 
 
-def _on_their_own(
-    line: DefinitionLine, saved: EditOnceSaved, off: OffSchedule,
-    begins: BeginningLine | None,
+def _settled(
+    line: DefinitionLine, submission: RecurrenceSubmission,
+    definition: UnsavedDefinition, *, dated_by_its_loan: bool,
+) -> SettledNextDue:
+    """Return what the save's date comes to, a pick that cannot take it dropped.
+
+    Args:
+        line: See :func:`coming_dates`, as every argument here.
+        submission: What the edit form states.
+        definition: The accounts the form names.
+        dated_by_its_loan: Whether its loan sets its dates.
+
+    Returns:
+        The :class:`~app.services.next_due.SettledNextDue`.
+    """
+    if dated_by_its_loan:
+        return settle_on_its_loan(line, submission, definition)
+    settled = settle_on_line(line, submission, definition)
+    if settled.refusal is not None and submission.taken_by is not UNSET:
+        return settle_on_line(line, replace(submission, taken_by=UNSET), definition)
+    return settled
+
+
+def _lines(
+    line: DefinitionLine, settled: SettledNextDue, saved: EditOnceSaved,
+    begins: BeginningLine | None, off: Iterable[StayingRow],
+) -> tuple[list[ComingDate], Iterator[ComingDate]]:
+    """Return every line with something to pick or that is out of order, and the rest in order.
+
+    Args:
+        line: The line as it stood.
+        settled: What the save's date came to.
+        saved: What the save leaves.
+        begins: The line a new repeat begins, or ``None``.
+        off: The rows that stay due off the schedule.
+
+    Returns:
+        ``(lines, rest)``, as :func:`_on_the_same_places` has them.  **One planned by the
+        older terms is among** *lines*: it can be due after the newest terms' first.
+    """
+    held = _held_once_saved(line, begins)
+    on_its_dates = _on_its_dates(
+        line, saved, held, typed_place=settled.submission.typed_place,
+    )
+
+    def is_older(coming: ComingDate) -> bool:
+        """Whether *coming* is under the terms from before the newest."""
+        return coming.place_in_line < saved.repeat.newest.from_place
+
+    older, planned = _parted(
+        _still_to_be_planned(
+            line, saved, held, is_a_new_rhythm=settled.starts_a_new_rhythm,
+        ),
+        is_older,
+    )
+    lines = _off_the_schedule(line, saved, off) + older
+    if not settled.starts_a_new_rhythm:
+        return _on_the_same_places(line, settled, lines + on_its_dates, planned)
+    return _beside_the_old_ones(
+        line, settled, lines + [one for one in on_its_dates if is_older(one)],
+        _merged([one for one in on_its_dates if not is_older(one)], planned),
+    )
+
+
+def _held_once_saved(
+    line: DefinitionLine, begins: BeginningLine | None,
+) -> Mapping[int, LinePlace]:
+    """Return the rows that hold a place once the save is made, by that place.
+
+    Args:
+        line: The line as it stood.
+        begins: The line a new repeat begins, or ``None``.
+
+    Returns:
+        Each at the place it has, on any save but a change of how often it repeats, which
+        settles afresh which row answers each of its dates and leaves the older ones theirs.
+    """
+    if begins is None:
+        return line.rows
+    return {
+        number: place for number, place in line.rows.items()
+        if not begins.takes_over.replaces_place(place)
+    } | {
+        number: line.place_taken_by(row, number) for number, row in begins.rows.items()
+    }
+
+
+def _off_the_schedule(
+    line: DefinitionLine, saved: EditOnceSaved, off: Iterable[StayingRow],
 ) -> list[ComingDate]:
-    """Return the rows that stay due though *saved* gives them no date.
+    """Return the lines of the rows that stay due though *saved* gives them no date.
 
     Args:
         line: The line as it stood.
         saved: What the save leaves.
-        off: What the save takes off the schedule.
-        begins: The line a new repeat begins, or ``None``.
+        off: Those rows.
 
     Returns:
-        Those from before its dates, and those a save never removes unasked, in any order.
-        The save dates again those left over from an ended paycheck alone: one off the
-        schedule that is kept for its owner's records stays as it is, account and all.
+        One for each.  The save dates again those left over from an ended paycheck alone:
+        one kept for its owner's records stays as it is, account and all.
     """
     return [
-        *_from_before(line, saved, begins),
-        *(
-            ComingDate(
-                place_in_line=row.place_in_line, due_now=row.day,
-                due_after=saved.day_of(row.row_id, None) if row.is_left_over else row.day,
-                paycheck=line.ctx.calendar().period_by_id(row.pay_period_id),
-            )
-            for row in off.staying
-        ),
+        ComingDate(
+            place_in_line=row.place_in_line, due_now=row.day,
+            due_after=(
+                saved.day_of(row.row_id, None, row.place_in_line)
+                if row.is_left_over else row.day
+            ),
+            paycheck=line.ctx.calendar().period_by_id(row.pay_period_id),
+        )
+        for row in off
     ]
 
 
@@ -280,6 +346,18 @@ def _merged(
     """Return *some*, in any order, and those of *in_order*, by the day each is listed at."""
     listed_on = attrgetter("listed_on")
     return merge(sorted(some, key=listed_on), in_order, key=listed_on)
+
+
+def _parted(
+    in_order: Iterator[_One], is_before: Callable[[_One], bool],
+) -> tuple[list[_One], Iterator[_One]]:
+    """Return those at the head of *in_order* that are *is_before*, and the rest."""
+    head: list[_One] = []
+    for one in in_order:
+        if not is_before(one):
+            return head, chain((one,), in_order)
+        head.append(one)
+    return head, iter(())
 
 
 def _through(
@@ -454,36 +532,47 @@ def _staying(
     """
     return ComingDate(
         place_in_line=place.number, due_now=place.due,
-        due_after=saved.day_of(place.row.row_id, paycheck),
+        due_after=saved.day_of(place.row.row_id, paycheck, place.number),
         paycheck=line.ctx.calendar().period_by_id(place.row.pay_period_id),
     )
 
 
-def _from_before(
-    line: DefinitionLine, saved: EditOnceSaved, begins: BeginningLine | None,
-) -> list[ComingDate]:
-    """Return the unpaid rows from before *saved*'s dates start, each on its own day.
+def _on_its_date(
+    line: DefinitionLine, saved: EditOnceSaved, row: LinePlace, one: Occurrence, *,
+    is_typed: bool,
+) -> ComingDate | None:
+    """Return the line of the unpaid *row*, whose place *saved* gives the date *one*.
 
     Args:
         line: The line as it stood.
         saved: What the save leaves.
-        begins: The line a new repeat begins, which takes some of them out, or ``None``.
+        row: The row, at the place it has once saved.
+        one: That place's date.
+        is_typed: Whether the date typed is for it.
 
     Returns:
-        Those of how it repeated before, and those kept from before a re-dating, but for one
-        an end the save changes stops (:func:`~app.services._line_dates.stays_from_before`).
+        On its new date where the pass moves it
+        (:func:`~app.services._line_dates.takes_its_new_day`), else on its own day; ``None``
+        where the saved paychecks do not reach the date, and :func:`_on_its_dates` says which.
     """
-    return [
-        _staying(line, saved, row) for row in line.rows.values()
-        if row.number < saved.repeat.starts_at_place and row.is_unpaid
-        and not (
-            begins is not None
-            and begins.takes_over.replaces(row.number, row.day, is_paid=False)
+    calendar, repeat = line.ctx.calendar(), saved.repeat
+    terms = repeat.terms_at(row.number)
+    paycheck = paycheck_of(one.day, calendar, terms.placement)
+    is_its_date = row.day == one.day
+    stays = row.is_by_hand or saved.keeps_its_cards_day(row.row.row_id, one)
+    if takes_its_new_day(
+        OccurrencePlacement(one.day, row.number, paycheck),
+        is_past=has_passed(repeat, calendar, one, line.today),
+        is_there_now=is_its_date and not row.has_its_own_date,
+        by_hand=stays, is_typed=is_typed,
+    ):
+        return ComingDate(
+            place_in_line=row.number, due_now=row.due, due_after=one.day,
+            paycheck=paycheck,
         )
-        and stays_from_before(
-            saved.repeat, row.number, row.day, changes_the_end=saved.changes_the_end,
-        )
-    ]
+    if not stays and line.is_not_saved_yet(one.day, terms):
+        return None
+    return _staying(line, saved, row, paycheck if is_its_date else None)
 
 
 def _on_its_dates(
@@ -503,36 +592,34 @@ def _on_its_dates(
         .takes_its_new_day`).  One whose date the saved paychecks do not reach on that date
         too, in no paycheck, where the pass removes it and the next extension plans it again;
         and on its own day, with that date beside it, where no pass removes it
-        (:func:`~app.services.off_schedule.places_never_removed`).  Every other on its own.
+        (:func:`~app.services.off_schedule.places_never_removed`).  Every other on its own,
+        but for one the end stops (:func:`_off_the_schedule` has those that stay all the same).
     """
-    calendar, last = line.ctx.calendar(), max(held, default=0)
-    repeat = saved.repeat
+    dates = LineDates(saved.repeat, line.ctx.calendar(), line.today)
+    last = max(held, default=0)
+    dated = {
+        one.place_in_line: one for one in takewhile(
+            lambda one: one.place_in_line <= last,
+            occurrences(saved.repeat, line.ctx.calendar(), through=CALENDAR_DATE_MAX),
+        )
+    }
     found: list[ComingDate] = []
     past_the_saved: dict[int, date] = {}
-    for one in occurrences(repeat, calendar, through=CALENDAR_DATE_MAX):
-        if one.place_in_line > last:
-            break
-        row = held.get(one.place_in_line)
-        if row is None or not row.is_unpaid:
+    for number, row in held.items():
+        if not row.is_unpaid:
             continue
-        paycheck = paycheck_of(one.day, calendar, repeat.placement)
-        is_its_date = row.day == one.day
-        if takes_its_new_day(
-            OccurrencePlacement(one.day, row.number, paycheck),
-            is_past=has_passed(repeat, calendar, one.day, line.today),
-            is_there_now=is_its_date and not row.has_its_own_date,
-            by_hand=row.is_by_hand, is_typed=row.number == typed_place,
-        ):
-            found.append(ComingDate(
-                place_in_line=row.number, due_now=row.due, due_after=one.day,
-                paycheck=paycheck,
-            ))
-        elif not row.is_by_hand and line.is_not_saved_yet(one.day, repeat):
-            past_the_saved[row.number] = one.day
-        else:
-            found.append(
-                _staying(line, saved, row, paycheck if is_its_date else None),
+        as_saved = RowOnceSaved(number, row.day)
+        if dates.is_on_its_own_day(as_saved):
+            if dates.names(as_saved):
+                found.append(_staying(line, saved, row))
+        elif number in dated:
+            coming = _on_its_date(
+                line, saved, row, dated[number], is_typed=number == typed_place,
             )
+            if coming is None:
+                past_the_saved[number] = dated[number].day
+            else:
+                found.append(coming)
     waiting = places_never_removed(line, past_the_saved)
     return found + [
         replace(
@@ -545,11 +632,46 @@ def _on_its_dates(
     ]
 
 
+def _in_step(
+    places: Iterator[LinePlace], key: Callable[[LinePlace], int | date],
+) -> Callable[[int | date], LinePlace | None]:
+    """Return the answer to which of *places* is at a *key*, asked in rising order of it.
+
+    Args:
+        places: Places by rising *key*, without end if need be.
+        key: What each is asked for by.
+
+    Returns:
+        A function of the key wanted: the place there, or ``None`` for none.
+    """
+    ahead = next(places, None)
+
+    def at(wanted: int | date) -> LinePlace | None:
+        """Return the place at *wanted*, no less than what was asked before."""
+        nonlocal ahead
+        while ahead is not None and key(ahead) < wanted:
+            ahead = next(places, None)
+        return ahead if ahead is not None and key(ahead) == wanted else None
+
+    return at
+
+
+def _planned_by_day(line: DefinitionLine) -> Iterator[LinePlace]:
+    """Yield *line*'s places no row holds, by the day each is due, without end."""
+    begins = line.resolved.newest.from_place
+    day = attrgetter("day")
+    older, current = _parted(
+        (place for place in line.places() if place.number not in line.rows),
+        lambda place: place.number < begins,
+    )
+    return merge(sorted(older, key=day), current, key=day)
+
+
 def _still_to_be_planned(
     line: DefinitionLine, saved: EditOnceSaved, held: Mapping[int, LinePlace], *,
     is_a_new_rhythm: bool,
 ) -> Iterator[ComingDate]:
-    """Yield *saved*'s dates that no row answers yet, in order.
+    """Yield *saved*'s dates that no row answers yet, by place.
 
     Args:
         line: The line as it stood.
@@ -567,31 +689,35 @@ def _still_to_be_planned(
         now; its Jul 15 is new.
     """
     calendar, repeat = line.ctx.calendar(), saved.repeat
-    of_old = attrgetter("day" if is_a_new_rhythm else "number")
-    of_new = attrgetter("day" if is_a_new_rhythm else "place_in_line")
-    planned = (
-        place for place in line.of_this_rhythm(line.places())
-        if place.number not in line.rows
+    at_place = _in_step(
+        (place for place in line.places() if place.number not in line.rows),
+        attrgetter("number"),
     )
-    now = next(planned, None)
+    on_day = _in_step(_planned_by_day(line), attrgetter("day"))
     for one in occurrences(repeat, calendar, through=CALENDAR_DATE_MAX):
         if one.place_in_line in held:
             continue
-        paycheck = paycheck_of(one.day, calendar, repeat.placement)
+        terms = repeat.terms_at(one.place_in_line)
+        paycheck = paycheck_of(one.day, calendar, terms.placement)
         last_day = one.day if paycheck is None else paycheck.end_date
-        if last_day < line.today or not books_admit(repeat, calendar, one.day):
+        if last_day < line.today or not books_admit(repeat, calendar, one):
             continue
-        if paycheck is None and not line.is_not_saved_yet(one.day, repeat):
+        if paycheck is None and not line.is_not_saved_yet(one.day, terms):
             continue
-        while now is not None and of_old(now) < of_new(one):
-            now = next(planned, None)
+        now = (
+            on_day(one.day)
+            if is_a_new_rhythm and one.place_in_line >= repeat.newest.from_place
+            else at_place(one.place_in_line)
+        )
         is_due_now = (
-            now is not None and of_old(now) == of_new(one)
-            and line.is_not_planned_yet(now) and line.still_has(now)
+            now is not None and line.is_not_planned_yet(now) and line.still_has(now)
         )
         yield ComingDate(
             place_in_line=one.place_in_line, due_now=now.day if is_due_now else None,
-            due_after=saved.day_of_one_added(one.day, paycheck), paycheck=paycheck,
+            due_after=saved.day_of_one_added(
+                OccurrencePlacement(one.day, one.place_in_line, paycheck),
+            ),
+            paycheck=paycheck,
         )
 
 

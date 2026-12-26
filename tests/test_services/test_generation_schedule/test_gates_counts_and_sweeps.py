@@ -12,7 +12,7 @@ from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._events import paid
-from tests._test_helpers import make_cadence_rule, populate_in_a_fresh_pass
+from tests._test_helpers import make_cadence_rule, populate_in_a_fresh_pass, state_end
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
 from app.services.amount_ownership import state_own_amount
@@ -125,7 +125,7 @@ class TestABoundedRuleDoesNotRestartItsCount:
             template = _make_template(
                 seed_user, EVERY_PERIOD,
             )
-            template.recurrence_rule.max_occurrences = 3
+            state_end(template.recurrence_rule, max_occurrences=3)
             db.session.flush()
 
             recurrence_engine.generate_for_template(
@@ -179,8 +179,8 @@ class TestTheTransferEngineTakesTheSameSchedule:
         )
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             name="Savings Sweep",
         )
         db.session.add(template)

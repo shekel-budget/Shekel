@@ -241,7 +241,7 @@ class TestTheHistoryWindowIsTheApplicationsCalendar:
     """``history_opens_on``'s bound is the app's calendar, stated once.
 
     Plan step **balance:X-bh-2**.  The two sibling date CHECKs
-    (``ck_recurrence_rules_starts_on_range``,
+    (``ck_recurrence_stretches_starts_on_range``,
     ``ck_template_amount_versions_effective_date_range``) each spell
     2000-01-01 and 2100-12-31 as LITERALS, so this application's calendar
     window is already stated in three places and two of them cannot be

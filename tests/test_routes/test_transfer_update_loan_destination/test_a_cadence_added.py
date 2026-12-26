@@ -72,7 +72,7 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         )
         template = _reload(template)
         assert template.recurrence_rule is None, "a refused edit authored a rule"
-        assert template.to_account_id == loan.id
+        assert template.newest_to_account_id == loan.id
         assert _generated_into(loan) == []
 
     def test_never_writes_the_unbounded_rule_from_the_loans_first_installment(
@@ -103,7 +103,7 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         _assert_saved(resp, auth_client)
         rule = _reload(template).recurrence_rule
         assert rule is not None, _flashes(auth_client)
-        assert rule.starts_on == _FIRST_INSTALLMENT
+        assert rule.newest.starts_on == _FIRST_INSTALLMENT
         assert rule.end_date is None and rule.max_occurrences is None
         generated = _generated_into(loan)
         assert generated, "the definition generated nothing"
@@ -128,7 +128,7 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         _assert_saved(resp, auth_client)
         rule = _reload(template).recurrence_rule
         assert rule is not None, _flashes(auth_client)
-        assert rule.starts_on == _FIRST_INSTALLMENT
+        assert rule.newest.starts_on == _FIRST_INSTALLMENT
         assert rule.end_date is None and rule.max_occurrences is None
 
     def test_into_a_paid_loan_both_bounds_are_the_owners(
@@ -161,7 +161,7 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         _assert_saved(resp, auth_client)
         rule = _reload(template).recurrence_rule
         assert rule is not None, _flashes(auth_client)
-        assert rule.starts_on == _TYPED_START
+        assert rule.newest.starts_on == _TYPED_START
         assert rule.end_date == _LATER_STOP
         generated = [
             row for row in _generated_into(loan)
@@ -208,7 +208,7 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
             **_cadence(starts_on=date(2026, 4, 16)),
         )
         _assert_saved(resp, auth_client)
-        assert _reload(template).recurrence_rule.starts_on == date(2026, 4, 16)
+        assert _reload(template).recurrence_rule.newest.starts_on == date(2026, 4, 16)
 
     def test_on_a_paid_loan_the_schema_grades_the_owners_pair(
         self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -287,5 +287,5 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         _assert_saved(resp, auth_client)
         rule = _reload(template).recurrence_rule
         assert rule is not None, _flashes(auth_client)
-        assert rule.starts_on == _TYPED_START
+        assert rule.newest.starts_on == _TYPED_START
         assert rule.end_date == _LATER_STOP

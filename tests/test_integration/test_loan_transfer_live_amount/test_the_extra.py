@@ -44,8 +44,8 @@ def test_a_definitions_standing_extra_is_read_off_its_own_settings_row(
         # A definition with no settings row: not a loan payment, no extra.
         plain = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=loan.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=loan.id,
             name="No settings row",
         )
         db.session.add(plain)

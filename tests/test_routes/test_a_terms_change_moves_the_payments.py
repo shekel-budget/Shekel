@@ -177,7 +177,7 @@ def _corrected(auth_client, card, **typed):
 def _starts(template):
     """``(date, place)`` where *template*'s line starts, read back."""
     db.session.expire_all()
-    return template.recurrence_rule.starts_on, template.recurrence_rule.starts_at_place
+    return template.recurrence_rule.newest.starts_on, template.recurrence_rule.newest.from_place
 
 
 def _figure(row_id, seed_user):
@@ -399,7 +399,7 @@ class TestAPaymentItsEndHasStopped:
     ):
         """From Jan 21, ended Jan 31; then due the 20th, and "Never" (step#5216).
 
-        April's statement is place 4.  Read from Jan 21 under the new terms the first due
+        April's statement is place 4: the first is due Jan 20 now.  Read from Jan 21 under the new terms the first due
         date is Feb 20, so a line left as it was called April's its third.  Feb 27's payment,
         unpaid in a paycheck that has ended, stays due whatever the end is (ruling#4960).
         """
@@ -415,7 +415,7 @@ class TestAPaymentItsEndHasStopped:
             _corrected(auth_client, card)
 
             assert _live_dates(template) == left
-            assert _starts(template) == (date(2026, 2, 20), 2)
+            assert _starts(template) == (date(2026, 1, 20), 1)
             _saved(auth_client, template, recurrence_end_mode="never")
             assert _row_on(template, date(2026, 4, 20)).place_in_line == 4
 
@@ -432,8 +432,8 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             card, _template = _card_with_payment(seed_user)
             monthly = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=card.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=card.id,
                 name="Monthly extra",
             )
             db.session.add(monthly)
@@ -976,7 +976,7 @@ class TestRecordsAndRefusals:
         """
         with app.app_context():
             card, template = _card_with_payment(seed_user)
-            source = db.session.get(Account, template.from_account_id)
+            source = db.session.get(Account, template.newest_from_account_id)
             source.account_type_id = db.session.query(AccountType).filter_by(
                 name="Credit Card",
             ).one().id

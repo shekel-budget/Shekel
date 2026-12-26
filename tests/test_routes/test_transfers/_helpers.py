@@ -72,8 +72,8 @@ def _create_template(seed_user, savings_acct, with_rule=True):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings_acct.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings_acct.id,
         name="Monthly Savings",
     )
     db.session.add(template)

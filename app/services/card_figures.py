@@ -268,6 +268,6 @@ def _of_the_card(
     return CardNextPayment(
         dated_on=payment.dated_on,
         amount=payment.amount,
-        leaves=settings.template.from_account.name,
-        on_paydays=repeats_on_paydays(settings.template),
+        leaves=settings.template.newest_from_account.name,
+        on_paydays=repeats_on_paydays(settings.template, None),
     )

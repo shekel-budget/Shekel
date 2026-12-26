@@ -83,8 +83,8 @@ def _add_kinds(seed_user, periods, savings, first, count):
         )
         transfer_template = TransferTemplate(
             user_id=user_id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             name=f"To Savings {number}",
         )
         db.session.add(transfer_template)

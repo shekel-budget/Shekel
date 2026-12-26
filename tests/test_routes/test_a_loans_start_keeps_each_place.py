@@ -42,7 +42,7 @@ from tests._test_helpers import (
     make_loan_payment_template,
 )
 from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_a_line_re_dated import _pay, _rows
+from tests.test_routes.test_a_line_re_dated import _pay, _re_date, _rows
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _savings
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _saved
 from tests.test_routes.test_card_repeating_row_moved import _row_of, _schedule, _standing
@@ -125,7 +125,7 @@ class TestTheLoansPaymentIsArchived:
         assert _live_dates(extra) == [_FEB_15, _MAR_15, _APR_1, _MAY_1]
         assert set(_rows(extra)) == every
         assert _row_of(extra, _MAY_1).id == may
-        assert extra.recurrence_rule.starts_on == _APR_1
+        assert extra.recurrence_rule.newest.starts_on == _APR_1
 
     def test_a_loan_years_older(self, auth_client, seed_user):
         """First installment Mar 18 2023: April and May move to the 18th, none beside them."""
@@ -140,7 +140,7 @@ class TestTheLoansPaymentIsArchived:
             _FEB_15, _MAR_15, date(2026, 4, 18), date(2026, 5, 18),
         ]
         assert set(_rows(extra)) == every
-        assert extra.recurrence_rule.starts_on == date(2026, 4, 18)
+        assert extra.recurrence_rule.newest.starts_on == date(2026, 4, 18)
 
     def test_the_transfers_first_payment_is_two_months_ahead(
         self, auth_client, seed_user,
@@ -217,6 +217,44 @@ class TestTheLoansPaymentIsArchived:
 
         assert _live_dates(extra) == [date(2026, 2, 1), march, april, _MAY_1]
         assert _row_of(extra, april).id == aprils
+
+    def test_payments_still_ahead_from_the_older_dates_move_too(
+        self, auth_client, seed_user,
+    ):
+        """The fifth is stated as Jun 10: April's and May's, due the 15th, move to the 1st.
+
+        Read from the one before the newest dates alone, May's moved and April's stayed on
+        the 15th, fourteen days late (step#5218).
+        """
+        own, extra = _beside_the_payment(seed_user, _loan(seed_user, _DEC_10), _FEB_15)
+        _pay(auth_client, _row_of(extra, _FEB_15))
+        april, may = _row_of(extra, _APR_15).id, _row_of(extra, _MAY_15).id
+        _re_date(extra, date(2026, 6, 10), 5)
+
+        _press(auth_client, own, "archive")
+
+        assert _live_dates(extra) == [_FEB_15, _MAR_15, _APR_1, _MAY_1]
+        assert (_row_of(extra, _APR_1).id, _row_of(extra, _MAY_1).id) == (april, may)
+        newest = extra.recurrence_rule.newest
+        assert (newest.starts_on, newest.from_place) == (_APR_1, 3)
+
+    def test_a_month_its_owner_left_out_is_not_owed(self, auth_client, seed_user):
+        """The fourth is stated as Jun 10, so nothing is paid for May: April's stays too.
+
+        A start put at April's place would make the fourth May 1's, a month the owner left
+        out.  So April's keeps its 15th and the loan's day starts with the fourth, on Jun 1.
+        """
+        own, extra = _beside_the_payment(seed_user, _loan(seed_user, _DEC_10), _FEB_15)
+        _pay(auth_client, _row_of(extra, _FEB_15))
+        april = _row_of(extra, _APR_15).id
+        _re_date(extra, date(2026, 6, 10), 4)
+
+        _press(auth_client, own, "archive")
+
+        assert _live_dates(extra) == [_FEB_15, _MAR_15, _APR_15]
+        assert _row_of(extra, _APR_15).id == april
+        newest = extra.recurrence_rule.newest
+        assert (newest.starts_on, newest.from_place) == (date(2026, 6, 1), 4)
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -361,7 +399,7 @@ class TestTheOtherDoorsThatWriteTheStart:
 
         assert _live_dates(extra) == [_FEB_15, _MAR_15, _MAY_1]
         assert _row_of(extra, _MAY_1).id == april
-        assert extra.recurrence_rule.starts_on == _MAY_1
+        assert extra.recurrence_rule.newest.starts_on == _MAY_1
 
 
 @pytest.mark.usefixtures("seed_periods")

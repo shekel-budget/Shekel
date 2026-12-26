@@ -69,8 +69,8 @@ class TestAnEditCannotRePhaseARule:
             assert _phase_of(rule) == 3, (
                 "the edit re-phased a rule whose phase nothing else states"
             )
-            assert rule.interval_n == 6
-            assert rule.unit_id == ref_cache.recurrence_unit_id(
+            assert rule.newest.interval_n == 6
+            assert rule.newest.unit_id == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.PERIOD,
             )
             # All recurrence keys popped so the caller's setattr loop
@@ -149,8 +149,8 @@ class TestAnEditCannotRePhaseARule:
             )
             assert result is None
             assert _phase_of(rule) == 2
-            assert rule.interval_n == 7
-            assert rule.unit_id == ref_cache.recurrence_unit_id(
+            assert rule.newest.interval_n == 7
+            assert rule.newest.unit_id == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.PERIOD,
             )
 
@@ -214,4 +214,4 @@ class TestUpdateKeepsTheStatedStartsPhase:
             ) is None
 
             assert _phase_of(rule) == 2
-            assert rule.starts_on == seed_periods[2].start_date
+            assert rule.newest.starts_on == seed_periods[2].start_date

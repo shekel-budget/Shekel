@@ -13,6 +13,7 @@ import pytest
 
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
+from app.services.definition_accounts import accounts_of
 from tests._cards import add_card, add_savings
 from tests._dropdowns import read_dropdowns
 from tests._form_controls import enabled_form_controls
@@ -165,7 +166,7 @@ class TestALinkToTheForm:
 
         assert response.headers["Location"].endswith("/transfers")
         (made,) = db.session.query(TransferTemplate).filter_by(name="Extra to the card").all()
-        assert (made.from_account_id, made.to_account_id) == (accounts["Checking"].id, card.id)
+        assert accounts_of(made).newest.ids == (accounts["Checking"].id, card.id)
 
 
 class TestAnOwnerWithNothingToTransferBetween:
@@ -193,8 +194,8 @@ class TestAnOwnerWithNothingToTransferBetween:
 def _savings_to_checking(seed_user, accounts):
     """A repeating transfer from Savings to Checking, its pair the reverse of the builder's."""
     template = make_transfer_template(db.session, seed_user, to_account=accounts["Savings"])
-    template.from_account_id = accounts["Savings"].id
-    template.to_account_id = accounts["Checking"].id
+    template.newest_from_account_id = accounts["Savings"].id
+    template.newest_to_account_id = accounts["Checking"].id
     return template
 
 
@@ -266,6 +267,6 @@ class TestAnEditForm:
         assert "updated." in response.get_data(as_text=True)
         db.session.expire_all()
         stored = db.session.get(TransferTemplate, template.id)
-        assert (stored.from_account_id, stored.to_account_id) == (
+        assert (stored.newest_from_account_id, stored.newest_to_account_id) == (
             accounts["Savings"].id, accounts["Checking"].id,
         )

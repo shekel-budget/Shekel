@@ -79,7 +79,10 @@ def rule_day_of_row(row: Transaction | Transfer, period: DerivedPeriod) -> date:
         The day.
     """
     return day_on_a_card(
-        compute_due_date(row.template.recurrence_rule, row.occurs_on, period),
+        compute_due_date(
+            row.template.recurrence_rule, row.occurs_on, period,
+            place_in_line=row.place_in_line,
+        ),
         row.on_card_from,
     )
 
@@ -183,6 +186,7 @@ def sits_off_its_rule_day(row: Transaction | Transfer, calendar: PayCalendar) ->
     """
     own = period_of_occurrence(
         row.template.recurrence_rule, row.occurs_on, calendar,
+        place_in_line=row.place_in_line,
     )
     if own is None or row.pay_period_id != own.period_id:
         return True

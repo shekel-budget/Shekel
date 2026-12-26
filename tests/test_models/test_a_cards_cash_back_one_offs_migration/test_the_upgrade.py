@@ -83,7 +83,7 @@ class TestTheOldShapeIsWhatTheFixtureBuilds:
             ):
                 row = db.session.get(Transaction, row_id)
                 definition = _one_off_of(row)
-                assert definition.account_id == card.id
+                assert definition.newest_account_id == card.id
                 assert row.amount_source_id == ref_cache.amount_source_id(
                     AmountSourceEnum.TEMPLATE,
                 )
@@ -232,7 +232,7 @@ class TestTheUpgrade:
 
             item = held_cash_back_item(card.id)
             assert item.name == CASH_BACK_ITEM_NAME
-            assert item.account_id == card.id
+            assert item.newest_account_id == card.id
             assert item.user_id == seed_user["user"].id
             assert item.category_id is None
             assert item.transaction_type_id == ref_cache.txn_type_id(

@@ -344,7 +344,6 @@ def compute_goal_progress(balance_ctx: BalanceContext) -> list[GoalProgress]:
     account_data = _compute_account_projections(goal_accounts, ctx)
 
     return _compute_goal_progress(
-        core.balance_ctx.user_id,
         account_data,
         _GoalInputs(
             salary=_salary_level(core.balance_ctx),
@@ -768,7 +767,6 @@ def compute_dashboard_data(balance_ctx: BalanceContext):
 
     # ── Savings goals ───────────────────────────────────────────
     goal_data = _compute_goal_progress(
-        core.balance_ctx.user_id,
         account_data,
         _GoalInputs(
             salary=salary,

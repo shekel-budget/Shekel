@@ -161,7 +161,7 @@ def _persisted(to_account):
     """Return the template this module's POST created into *to_account*, or None."""
     return (
         db.session.query(TransferTemplate)
-        .filter_by(to_account_id=to_account.id, name=_NAME)
+        .filter_by(newest_to_account_id=to_account.id, name=_NAME)
         .one_or_none()
     )
 
@@ -243,7 +243,7 @@ class TestAStopStatedForANewLoanPayment:
         rule = template.recurrence_rule
         assert rule.end_date is None and rule.max_occurrences is None
         # The start was derived beside it: the same door, both bounds.
-        assert rule.starts_on == _FIRST_INSTALLMENT
+        assert rule.newest.starts_on == _FIRST_INSTALLMENT
 
     def test_an_absent_bound_is_accepted(
         self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -300,7 +300,7 @@ class TestAStopStatedForANewLoanPayment:
         template = _persisted(loan)
         assert template is not None, _flashes(auth_client)
         assert template.recurrence_rule.end_date == _LATER_STOP
-        assert template.recurrence_rule.starts_on == typed_start
+        assert template.recurrence_rule.newest.starts_on == typed_start
         generated = (
             db.session.query(Transfer)
             .filter(Transfer.transfer_template_id == template.id)
@@ -372,7 +372,7 @@ class TestAStopStatedForANewLoanPayment:
         assert resp.headers["Location"].endswith("/transfers"), (
             _flashes(auth_client)
         )
-        assert _persisted(loan).recurrence_rule.starts_on == date(2026, 4, 16)
+        assert _persisted(loan).recurrence_rule.newest.starts_on == date(2026, 4, 16)
 
     def test_an_archived_payment_does_not_count(
         self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument

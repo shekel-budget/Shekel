@@ -382,8 +382,8 @@ with app.app_context():
     second = TransferTemplate(
         user_id=USER_ID,
         name="Van extra principal (planted)",
-        from_account_id=van.from_account_id,
-        to_account_id=van.to_account_id,
+        newest_from_account_id=van.from_account_id,
+        newest_to_account_id=van.to_account_id,
         is_active=True,
     )
     db.session.add(second)
@@ -408,7 +408,7 @@ with app.app_context():
     db.session.flush()
     ctx4 = BalanceContext.build(USER_ID)
     print(f"# DOOR 4 horizon={calendar_for(USER_ID).horizon()} "
-          f"rule starts_on={rule.starts_on} end_date={rule.end_date}")
+          f"rule starts_on={rule.newest.starts_on} end_date={rule.end_date}")
     windows("D4-PRE", [second], as_name="PLANTED")
     created = transfer_recurrence.generate_for_template(
         second, GenerationSchedule.for_pass(ctx4), ctx4.scenario_id,

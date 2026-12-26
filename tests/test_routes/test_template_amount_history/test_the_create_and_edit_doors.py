@@ -336,7 +336,7 @@ class TestEditRecordsThePrice:
                 "name": "Money Market Contribution",
                 "amount": "250.00",
                 "from_account_id": seed_user["account"].id,
-                "to_account_id": template.to_account_id,
+                "to_account_id": template.newest_to_account_id,
                 "category_id": seed_user["categories"]["Rent"].id,
                 "effective_from": "2026-05-21",
             }, follow_redirects=True)
@@ -400,7 +400,7 @@ class TestTheOptimisticLockCounter:
                 "name": "Money Market Savings",
                 "amount": "250.00",
                 "from_account_id": seed_user["account"].id,
-                "to_account_id": template.to_account_id,
+                "to_account_id": template.newest_to_account_id,
                 "category_id": seed_user["categories"]["Rent"].id,
                 "version_id": str(before),
             }, follow_redirects=True)

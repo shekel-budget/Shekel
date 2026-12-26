@@ -114,8 +114,8 @@ class TestTransferGeneration:
 
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="No Rule Transfer",
             )
             db.session.add(template)
@@ -535,8 +535,8 @@ class TestAGeneratedTransfersCategoryAndKeptRows:
 
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             name="Shadow Test Transfer",
             category_id=category_id,
         )
@@ -665,8 +665,8 @@ class TestATransferRecordsItsOccurrence:
         )
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             name="Occurrence Transfer",
         )
         db.session.add(template)

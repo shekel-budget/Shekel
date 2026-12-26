@@ -93,8 +93,8 @@ def _build_full_user_data(db, seed_user, periods):
 
     transfer_tpl = TransferTemplate(
         user_id=user.id,
-        from_account_id=account.id,
-        to_account_id=savings_account.id,
+        newest_from_account_id=account.id,
+        newest_to_account_id=savings_account.id,
         name="Monthly Savings",
     )
     db.session.add(transfer_tpl)
@@ -242,8 +242,8 @@ def seed_full_second_user_data(app, db, seed_second_user, seed_second_periods):
 
     transfer_tpl = TransferTemplate(
         user_id=user.id,
-        from_account_id=account.id,
-        to_account_id=savings_account.id,
+        newest_from_account_id=account.id,
+        newest_to_account_id=savings_account.id,
         name="Bi-Weekly Savings",
     )
     db.session.add(transfer_tpl)

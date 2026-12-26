@@ -38,7 +38,6 @@ import pytest
 
 from app.services.recurrence import (
     EMPTY,
-    FIRST_PLACE_IN_LINE,
     INDEFINITE,
     NEVER_ENDS,
     BoundReading,
@@ -75,7 +74,7 @@ def _reading(*occurrences, horizon=date(2099, 12, 31)):
     """
     value = BoundReading(
         occurrences=tuple(occurrences), horizon=horizon,
-        starts_at_place=FIRST_PLACE_IN_LINE,
+        last_place=len(occurrences),
     )
     return lambda: value
 
@@ -472,7 +471,7 @@ class TestTheHorizonBetweenTheTwoStops:
         """
         walk = BoundReading(
             occurrences=_INSTALLMENTS, horizon=date(2099, 12, 31),
-            starts_at_place=FIRST_PLACE_IN_LINE,
+            last_place=len(_INSTALLMENTS),
         )
         authored = EndsOnDate(on=date(2030, 12, 31))
         derived = ClosesOn(on=_CLOSES)

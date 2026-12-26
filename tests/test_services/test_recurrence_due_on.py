@@ -39,7 +39,7 @@ def test_only_the_first_is_due_on_it():
     """05-14, then every payday after its paycheck's: 05-21, 06-04 and so on."""
     resolved, days = _walked(EVERY_PERIOD, DueOn(date(2026, 5, 14)))
 
-    assert resolved.starts_on == date(2026, 5, 14)
+    assert resolved.newest.starts_on == date(2026, 5, 14)
     assert days == [
         date(2026, 5, 14), date(2026, 5, 21), date(2026, 6, 4), date(2026, 6, 18),
         date(2026, 7, 2), date(2026, 7, 16), date(2026, 7, 30),
@@ -74,7 +74,7 @@ def test_before_the_first_paycheck_it_is_that_paychecks_payday():
     """No paycheck could pay one due 2026-01-01."""
     resolved, days = _walked(EVERY_PERIOD, DueOn(date(2026, 1, 1)))
 
-    assert (resolved.starts_on, days[0]) == (payday(0), payday(0))
+    assert (resolved.newest.starts_on, days[0]) == (payday(0), payday(0))
 
 
 def test_every_other_cadence_means_its_date_already():

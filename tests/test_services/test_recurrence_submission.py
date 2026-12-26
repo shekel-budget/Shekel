@@ -30,6 +30,7 @@ from app.services.recurrence import (
     RecurrenceResolutionError,
     RecurrenceSpec,
     RecurrenceSubmission,
+    SettledPlaces,
     SubmittedCadence,
     WeekdayReading,
     author_rule,
@@ -254,12 +255,13 @@ class TestAStartStatedOverPaychecks:
         """With the place that takes it, it is stored as typed and read back as the day."""
         rule = _stored_capped_paycheck_rule(db, seed_user)
         applied = RecurrenceSubmission(
-            cadence=self._PAYCHECK, starts_on=self._FEB_4, starts_at_place=3,
+            cadence=self._PAYCHECK, starts_on=self._FEB_4,
+            places=SettledPlaces(starts_at=3),
         ).applied_to(rule)
 
         assert applied.starts_on == DueOn(self._FEB_4)
         reauthor_rule(rule, applied, calendar_for(rule.user_id))
-        assert (rule.starts_on, rule.starts_at_place) == (self._FEB_4, 3)
+        assert (rule.newest.starts_on, rule.newest.from_place) == (self._FEB_4, 3)
         assert recurrence_spec(rule) == applied
 
     def test_one_not_settled_names_its_paycheck(self, db, seed_user):
@@ -271,7 +273,7 @@ class TestAStartStatedOverPaychecks:
 
         assert applied.starts_on == self._FEB_4
         reauthor_rule(rule, applied, calendar_for(rule.user_id))
-        assert rule.starts_on == date(2026, 1, 30)
+        assert rule.newest.starts_on == date(2026, 1, 30)
 
     def test_a_date_stored_by_a_monthly_rule_names_its_paycheck(self, db, seed_user):
         """Made every paycheck with no date stated, 2026-02-10 is a day of 01-30's paycheck."""
@@ -281,7 +283,7 @@ class TestAStartStatedOverPaychecks:
 
         assert applied.starts_on == _STORED_START
         reauthor_rule(rule, applied, calendar_for(rule.user_id))
-        assert rule.starts_on == date(2026, 1, 30)
+        assert rule.newest.starts_on == date(2026, 1, 30)
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -340,8 +342,8 @@ class TestTheMergeReadsNoStoredCadence:
         surplus = RecurrenceUnit(name="Blue Moon")
         db.session.add(surplus)
         db.session.flush()
-        rule.unit_id = surplus.id
-        rule.unit_has_day_of_month = surplus.has_day_of_month
+        rule.newest.unit_id = surplus.id
+        rule.newest.unit_has_day_of_month = surplus.has_day_of_month
         db.session.flush()
         with pytest.raises(RecurrenceResolutionError):
             recurrence_spec(rule)
@@ -367,36 +369,40 @@ class TestOnlyANamedCadenceIsApplied:
             RecurrenceSubmission(cadence=cadence).applied_to(rule)
 
 
-class TestWhetherTheEndIsChanged:
-    """:meth:`changes_the_end`: a stated end the rule does not already have (task#6607)."""
+class TestWhereTheEndStopsFrom:
+    """The first place a stated end may stop, where no line settled it (step#5218)."""
 
-    @pytest.mark.parametrize("cadence, end, changes", [
-        (_MONTHLY, _STORED_STOP, False),
-        (_MONTHLY, UNSET, False),
-        (_MONTHLY, EndsOnDate(on=date(2026, 12, 30)), True),
-        (_MONTHLY, EndsAfterOccurrences(count=11), True),
-        (_MONTHLY, NEVER_ENDS, True),
-        (_EVERY_PAYCHECK, _STORED_STOP, False),
-        (UNSET, NEVER_ENDS, False),
-        (None, NEVER_ENDS, False),
+    @pytest.mark.parametrize("end, stops_from", [
+        (_STORED_STOP, 4),
+        (UNSET, 4),
+        (EndsOnDate(on=date(2026, 12, 30)), 1),
+        (EndsAfterOccurrences(count=11), 1),
+        (NEVER_ENDS, 1),
     ])
-    def test_against_the_stored_end(self, db, seed_user, cadence, end, changes):
-        """The form posts the stored end back on every save, which changes nothing.
+    def test_against_the_stored_end(self, db, seed_user, end, stops_from):
+        """The form posts the stored end back on every save, which keeps the place it had.
 
-        Nor does one naming no repeat, whose end no door applies.  A count of 11 stops where
-        the stored date does, Dec 10, and is another end all the same: more bills later, or a
-        start moved, part the two.
+        Another reaches the whole line: only a payroll line's is left unsettled, and it has no
+        bill already due.  A count of 11 stops where the stored date does, Dec 10, and is
+        another end all the same.
         """
         rule = _stored_monthly_rule(db, seed_user)
-        submission = RecurrenceSubmission(cadence=cadence, end_bound=end)
+        rule.end_from_place = 4
 
-        assert submission.changes_the_end(rule) is changes
+        applied = RecurrenceSubmission(cadence=_MONTHLY, end_bound=end).applied_to(rule)
 
-    def test_a_definition_with_no_rule(self):
-        """There is no stored end to change."""
-        submission = RecurrenceSubmission(cadence=_MONTHLY, end_bound=_STORED_STOP)
+        assert applied.end_from_place == stops_from
 
-        assert submission.changes_the_end(None) is False
+    def test_a_settled_one_is_kept(self, db, seed_user):
+        """Where the line said which bills an end may stop, that is what is stored."""
+        rule = _stored_monthly_rule(db, seed_user)
+
+        applied = RecurrenceSubmission(
+            cadence=_MONTHLY, end_bound=EndsOnDate(on=date(2026, 12, 30)),
+            places=SettledPlaces(end_from=3),
+        ).applied_to(rule)
+
+        assert applied.end_from_place == 3
 
 
 class TestACreateAuthorsFromTheSubmission:

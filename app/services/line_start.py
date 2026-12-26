@@ -69,12 +69,21 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence, transfer_service
 from app.services._line_dates import endless
 from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import MoneyAccounts
 from app.services.line_places import DefinitionLine, dated_rows
 from app.services.new_rhythm import TakesOver, rows_replaced
 from app.services.payoff_row import is_paid_each_payday, sits_on_its_payday
-from app.services.recurrence import ResolvedRecurrence, occurrences, recurrence_spec
+from app.services.recurrence import (
+    AuthoredLine,
+    ResolvedRecurrence,
+    is_its_own_place,
+    occurrences,
+    read_prices_from,
+    recurrence_spec,
+)
 from app.services.recurring_definition import UnsavedDefinition
 from app.services.template_amount_service import current_series, open_next_series
+from app.utils.by_day import ByDay
 
 
 class _TakenRow(NamedTuple):
@@ -209,7 +218,10 @@ def _places_by_date(
     resolved: ResolvedRecurrence, ctx: BalanceContext,
     rows: Collection[Transaction | Transfer],
 ) -> dict[date, int]:
-    """Return ``{date: place}`` of *resolved*'s line, no end asked, as far as *rows* reach."""
+    """Return ``{date: place}`` of *resolved*'s newest terms, no end asked, as far as *rows* reach.
+
+    The line that begins is theirs alone: an older repeat's bills keep the rows they have.
+    """
     if not rows:
         return {}
     return {
@@ -218,6 +230,7 @@ def _places_by_date(
             endless(resolved), ctx.calendar(),
             through=max(row.occurs_on for row in rows),
         )
+        if occurrence.place_in_line >= resolved.newest.from_place
     }
 
 
@@ -238,7 +251,7 @@ def once_it_begins(
         with no baseline scenario.
     """
     template, ctx = line.template, line.ctx
-    takes_over = TakesOver(saved.starts_at_place, saved.starts_on)
+    takes_over = TakesOver(saved.newest.from_place, saved.newest.starts_on)
     if ctx.scenario is None:
         return BeginningLine(takes_over, {})
     leaving = rows_replaced(template, takes_over)
@@ -254,7 +267,8 @@ def once_it_begins(
 
 def begin_the_line(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext, *,
-    pays_into: int | None, typed_place: int | None, left: frozenset[int] = frozenset(),
+    accounts: ByDay[MoneyAccounts], typed_place: int | None,
+    left: frozenset[int] = frozenset(),
 ) -> frozenset[int]:
     """Open *template*'s next prices, and give each date of its new line the row that answers it.
 
@@ -271,10 +285,10 @@ def begin_the_line(
         template: The definition, its rule written.  Its rows are written through the ORM.
         ctx: The caller's read pass, which may be older than the rule: a rule's meaning is
             kept by what it says, never by its id.  Its day says which rows are due already.
-        pays_into: The account the save leaves a transfer paying into, ``None`` for a bill or
-            a paycheck.  **Not read off** *template*, whose accounts an edit writes after its
-            rule: a repeat on each statement's due date takes its dates from that card's
-            terms.  Owner-checked by the caller.
+        accounts: The ones the save leaves it on, by the day.  **Not read off** *template*,
+            whose accounts an edit writes after its
+            rule: a repeat on each statement's due date takes its dates from the terms of the
+            card a transfer pays.  Owner-checked by the caller.
         typed_place: See :func:`_answering`.
         left: The ids of the rows a change of rhythm just took out of the old line.
 
@@ -283,8 +297,11 @@ def begin_the_line(
     """
     series_number = open_next_series(template)
     rule = template.recurrence_rule
+    read_prices_from(rule, series_number)
+    # Its new repeat alone: the older terms name none of the new line's dates, and those on
+    # the due dates of a card this save leaves have none until its accounts are written.
     resolved = ctx.resolved_for(
-        recurrence_spec(rule), UnsavedDefinition(to_account_id=pays_into),
+        AuthoredLine(recurrence_spec(rule)), UnsavedDefinition.on(accounts),
     )
     if resolved is None:
         return frozenset()
@@ -322,7 +339,7 @@ def price_those_taken_from(
     rule = template.recurrence_rule
     for row in dated_rows(template):
         if (
-            rule.is_its_own_place(row.place_in_line)
+            is_its_own_place(rule, row.place_in_line)
             and row.due_date >= typed_from and row.series_number != series_number
         ):
             _take_in(row, row.place_in_line, series_number)

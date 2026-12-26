@@ -426,7 +426,9 @@ def _estimated_flows(
             member, balance_ctx, first_day, last_day,
         ):
             if isinstance(flow.template, TransferTemplate) and (
-                member.id not in leg_accounts_shown(cash_flow, flow.template)
+                member.id not in leg_accounts_shown(
+                    cash_flow, flow.priced.unwritten.accounts,
+                )
             ):
                 continue
             if flow.priced.cash == 0:

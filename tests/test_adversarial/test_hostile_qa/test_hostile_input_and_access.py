@@ -368,8 +368,8 @@ class TestCrossResourceIDOR:
 
             template2 = TransferTemplate(
                 user_id=second_user["user"].id,
-                from_account_id=second_user["account"].id,
-                to_account_id=savings_acct2.id,
+                newest_from_account_id=second_user["account"].id,
+                newest_to_account_id=savings_acct2.id,
                 name="Other Savings Transfer",
             )
             db.session.add(template2)

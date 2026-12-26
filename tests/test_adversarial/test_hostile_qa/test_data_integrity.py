@@ -59,8 +59,8 @@ class TestReferentialIntegrity:
             # Create a transfer template referencing both accounts.
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=checking_id,
-                to_account_id=savings.id,
+                newest_from_account_id=checking_id,
+                newest_to_account_id=savings.id,
                 name="Monthly Savings",
                 is_active=True,
             )

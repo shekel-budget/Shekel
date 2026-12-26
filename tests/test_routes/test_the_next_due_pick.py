@@ -17,6 +17,7 @@ from datetime import date
 
 import pytest
 
+from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _rows
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
     _live_dates,
@@ -153,7 +154,7 @@ class TestTheOwnersPick:
         _saved(auth_client, paying, starts_on="2026-02-10", next_due_taken_by="2")
 
         assert _live_dates(paying)[:2] == [_FEB_25, date(2026, 3, 10)]
-        assert _starts(paying) == (_FEB_10, 1)
+        assert _starts(paying) == (date(2026, 3, 10), 2)
 
     def test_a_date_left_alone_moves_nothing(self, auth_client, seed_user, kind):
         """The box still says Feb 25: a pick posted with it re-dates no bill."""
@@ -211,17 +212,21 @@ class TestABillMovedByHand:
 
 @pytest.mark.usefixtures("seed_periods")
 class TestADatePastTheSavedPaychecks:
-    """The rule stores one start, so a bill with no row ahead of it would never be planned."""
+    """Each set of dates is kept, so a bill with no row yet stays on the day it had."""
 
-    def test_one_that_would_lose_the_bills_before_it(self, auth_client, seed_user, kind):
-        """Jul 20 typed: May 25 and Jun 25 have no row yet, and nothing would write them."""
+    def test_the_bills_before_it_keep_their_days(self, auth_client, seed_user, kind):
+        """Jul 20 typed: May 25 and Jun 25 have no row yet and are due all the same."""
         paying = _monthly(seed_user, kind, _FEB_25)
 
-        _refused_with(
-            auth_client, paying,
-            "Jul 20, 2026 is too far ahead: May 25, 2026 comes before it",
-            starts_on="2026-07-20",
-        )
+        listed = listed_by(auth_client, paying, starts_on="2026-07-20")
+        _saved(auth_client, paying, starts_on="2026-07-20")
+
+        assert [one.due_after for one in listed.dates[:6]] == [
+            _FEB_25, _MAR_25, _APR_25, date(2026, 5, 25), date(2026, 6, 25),
+            date(2026, 7, 20),
+        ]
+        # February's is the 1st, so July's is the 6th.
+        assert _starts(paying) == (date(2026, 7, 20), 6)
 
     def test_the_first_bill_with_no_row_yet(self, auth_client, seed_user, kind):
         """Jun 10 typed and May's picked: the three before it have rows, so none is lost."""

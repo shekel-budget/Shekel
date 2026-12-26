@@ -158,9 +158,9 @@ class TestPreviewRecurrence:
 
         This endpoint reads ``interval_n`` / ``starts_on`` / ``repeats_on``
         straight from ``request.args``.  The two form schemas bound them and
-        the columns carry ``ck_recurrence_rules_positive_interval`` /
-        ``ck_recurrence_rules_starts_on_range`` /
-        ``ck_recurrence_rules_nominal_day`` -- but nothing bounds THIS path,
+        the columns carry ``ck_recurrence_stretches_positive_interval`` /
+        ``ck_recurrence_stretches_starts_on_range`` /
+        ``ck_recurrence_stretches_nominal_day`` -- but nothing bounds THIS path,
         and it is reachable by anyone signed in.  The resolution door refuses
         every one by mirroring the columns' own domains, which is the rule the
         endpoint's docstring states: each bound lives on the column and its
@@ -590,7 +590,7 @@ class TestPreviewRecurrence:
             # NULL from plan step R7c-b, so "carries no start" is no longer an
             # expressible outcome and the honest check is that the stored date
             # is the submitted one, normalised onto this owner's own paycheck.
-            assert template.recurrence_rule.starts_on == (
+            assert template.recurrence_rule.newest.starts_on == (
                 calendar_for(seed_user["user"].id)
                 .span_containing(stated_start).start_date
             )

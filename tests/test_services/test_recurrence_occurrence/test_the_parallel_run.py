@@ -578,7 +578,7 @@ class TestTheParallelRun:
             resolved = resolve(
                 recurrence_baseline.build_shape_spec(shape), calendar,
             )
-            if resolved.unit is RecurrenceUnitEnum.PERIOD:
+            if resolved.newest.unit is RecurrenceUnitEnum.PERIOD:
                 continue
             emitted = occurrence_placements(resolved, calendar)
             if not emitted:
@@ -594,7 +594,7 @@ class TestTheParallelRun:
                 # skip lets a shape that quietly stops emitting hide.
                 skipped.append(shape.label)
                 continue
-            assert emitted[0].occurrence == resolved.starts_on, shape.label
+            assert emitted[0].occurrence == resolved.newest.starts_on, shape.label
             checked += 1
         assert skipped == ["horizon_bound.monthly_first"], skipped
         # 309 captured shapes less the 41 pay-period-space ones, less the one
@@ -627,7 +627,7 @@ class TestTheParallelRun:
             resolved = resolve(
                 recurrence_baseline.build_shape_spec(shape), calendar,
             )
-            if resolved.unit is not RecurrenceUnitEnum.PERIOD:
+            if resolved.newest.unit is not RecurrenceUnitEnum.PERIOD:
                 continue
             for placement in occurrence_placements(resolved, calendar):
                 assert placement.occurrence in starts[shape.long_cadence], (
@@ -729,7 +729,7 @@ class TestTheParallelRunFiringControls:
             # any occurrence the walk names does (step#5216).
             next_place = (
                 emitted[-1].place_in_line + 1 if emitted
-                else resolved.starts_at_place
+                else resolved.newest.from_place
             )
             return iter(emitted + [Occurrence(next_place, calendar.horizon())])
 

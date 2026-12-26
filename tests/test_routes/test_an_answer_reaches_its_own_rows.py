@@ -265,7 +265,7 @@ class TestAOneTimeItemOnACard:
             seed_user, seed_periods[1], is_envelope=True, amount="80.00",
             due_date=_JAN_16,
         )
-        row.template.account_id = row.account_id = card.id
+        row.template.newest_account_id = row.account_id = card.id
         db.session.commit()
         return row
 

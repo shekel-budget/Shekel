@@ -75,6 +75,7 @@ from app.services.account_projection import is_revolving_type
 from app.services.card_item import CARD_ITEM_WORDS, item_kind_held_by
 from app.services.card_payoff import card_payment_on
 from app.services.ledger_lines import accounts_hold_lines
+from app.services.recurrence import follows_card_due_dates, recurrence_spec
 from app.services.recurring_transfer_query import due_date_repeats_into
 
 
@@ -128,6 +129,16 @@ DUE_DATE_REPEAT_KEEPS_ITS_CARD = (
     "'{payment}' repeats on each statement due date of '{card}', so the "
     "account must stay a credit card. Change how '{payment}' repeats first, "
     "or create a new account of the other type."
+)
+
+
+#: The same for a transfer that repeated on the account's due dates and repeats another way
+#: now, or pays another account (step#5218): its payments from then are still for the card's
+#: statements.  Changing how it repeats has been done, so the one way out is a new account.
+DUE_DATE_PAYMENTS_KEEP_THEIR_CARD = (
+    "'{payment}' has payments on the statement due dates of '{card}', so the "
+    "account must stay a credit card. Create a new account of the other type "
+    "instead."
 )
 
 
@@ -362,7 +373,8 @@ def _validate_account_type_change(account, new_type_id, balance_ctx):
     card holding an item of its own** (:data:`CARD_ITEM_KEEPS_ITS_CARD`,
     step#1038, step#1247): its redemptions, interest and fees are a card's.  **The same for a
     transfer repeating on the account's due dates**
-    (:data:`DUE_DATE_REPEAT_KEEPS_ITS_CARD`): its dates are the card's terms',
+    (:data:`DUE_DATE_REPEAT_KEEPS_ITS_CARD`), or that did
+    (:data:`DUE_DATE_PAYMENTS_KEEP_THEIR_CARD`): its dates are the card's terms',
     and the read pass refuses every walk of one paying no card.
 
     **A change of what a goal on the account IS -- savings to debt, or a loan
@@ -443,12 +455,15 @@ def _refuse_leaving_the_card_kind(account):
         )
     repeats = due_date_repeats_into(account.id)
     if repeats:
-        return (
-            DUE_DATE_REPEAT_KEEPS_ITS_CARD.format(
-                card=account.name, payment=repeats[0].name,
-            ),
-            "warning",
+        payment = repeats[0]
+        still_repeats = payment.newest_to_account_id == account.id and (
+            follows_card_due_dates(recurrence_spec(payment.recurrence_rule).unit)
         )
+        words = (
+            DUE_DATE_REPEAT_KEEPS_ITS_CARD if still_repeats
+            else DUE_DATE_PAYMENTS_KEEP_THEIR_CARD
+        )
+        return (words.format(card=account.name, payment=payment.name), "warning")
     return None
 
 

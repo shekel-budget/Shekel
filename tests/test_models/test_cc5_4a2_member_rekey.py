@@ -739,7 +739,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         _as_the_past_recorded_it(act, row.id)
 
         template = db.session.get(TransactionTemplate, template_id)
-        template.account_id = other.id
+        template.newest_account_id = other.id
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             definition_edit.propagate_to_unruled_rows(template, refiled=False)
         assert "fk_statement_match_members_transaction_account" in str(caught.value)
@@ -748,7 +748,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         _run(_M.upgrade, db.session)
         members = _members(act)
         template = db.session.get(TransactionTemplate, template_id)
-        template.account_id = other.id
+        template.newest_account_id = other.id
         definition_edit.propagate_to_unruled_rows(template, refiled=False)
         db.session.commit()
 

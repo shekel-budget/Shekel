@@ -45,10 +45,12 @@ from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.recurrence._frequency import placement_member, unit_member
 from app.services.recurrence._placement import place
 from app.services.recurrence._row_day import date_row
+from app.services.recurrence._stored import terms_at
 
 
 def compute_due_date(
     rule: RecurrenceRule, occurrence: date, period: DerivedPeriod,
+    *, place_in_line: int | None,
 ) -> date:
     """Return the date a generated row answering *occurrence* is due on.
 
@@ -69,7 +71,8 @@ def compute_due_date(
     :func:`~app.services.recurrence._row_day.date_row` **since plan step
     ``pay_calendar:C18-a``**, so the occurrence walk dates a placement
     exactly as this dates the row (ruling **R-PC86** bounds generation by
-    the row's CASH day); this function reads the rule's unit and placement
+    the row's CASH day); this function reads the unit and placement of the terms the
+    occurrence was planned under (step#5218, :func:`~._stored.terms_at`)
     and hands them there.
 
     Args:
@@ -82,6 +85,8 @@ def compute_due_date(
             (the seam's estimate of a row not yet written, plan step
             R16-b-2).  Read for the days it covers, which are DERIVED from the
             owner's payday set since pay-calendar plan step C2-f3c.
+        place_in_line: The occurrence's place in the rule's line, which says the terms it
+            was planned under; ``None`` for a row no line has taken in.
 
     Returns:
         The date the row is due on.
@@ -95,19 +100,21 @@ def compute_due_date(
     # The dating itself is the pure leaf the occurrence walk asks too (plan
     # step pay_calendar:C18-a, ruling R-PC86): one body for "the day a row
     # carries", whichever caller holds the rule.
+    terms = terms_at(rule, place_in_line)
     return date_row(
         occurrence, period,
-        unit=unit_member(rule.unit_id),
-        placement=placement_member(rule.placement_id),
+        unit=unit_member(terms.unit_id),
+        placement=placement_member(terms.placement_id),
     )
 
 
 def period_of_occurrence(
     rule: RecurrenceRule, occurrence: date, calendar: PayCalendar,
+    *, place_in_line: int | None,
 ) -> DerivedPeriod | None:
     """Return the pay period *rule* places *occurrence* in, read from a rule row.
 
-    :func:`~app.services.recurrence._placement.place` with the rule's own placement,
+    :func:`~app.services.recurrence._placement.place` with the placement of its terms there,
     for a caller holding a row rather than a walk: which paycheck is a row's own, where
     the owner may have moved it (**ruling#2991**,
     ``card_today.date_left_by_a_move``).
@@ -116,11 +123,13 @@ def period_of_occurrence(
         rule: The RecurrenceRule.
         occurrence: The date its cadence named, a row's ``occurs_on``.
         calendar: The owner's pay calendar.
+        place_in_line: The row's place in the line, as :func:`compute_due_date` takes it.
 
     Returns:
         The pay period, or ``None`` when the saved schedule does not reach *occurrence*.
     """
-    return place(occurrence, calendar, placement_member(rule.placement_id))
+    terms = terms_at(rule, place_in_line)
+    return place(occurrence, calendar, placement_member(terms.placement_id))
 
 
 __all__ = ["compute_due_date", "period_of_occurrence"]

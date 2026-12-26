@@ -73,7 +73,7 @@ def _a_bill(seed_user, periods, *, from_index=0, savings_opened_on=None, account
         restate_account_opening(db.session, savings, savings_opened_on)
     savings = savings.id
     template = _create_template(seed_user, cadence=EVERY_PERIOD)
-    template.account_id = account_id or seed_user["account"].id
+    template.newest_account_id = account_id or seed_user["account"].id
     recurrence_engine.generate_for_template(
         template, GenerationSchedule.for_period_ids(
             BalanceContext.build(template.user_id),
@@ -160,7 +160,7 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
             assert f'name="conflict_account_{hand}"' in text
             assert "Keep on Checking" in text and "Move to Savings" in text
             assert "conflict_decision_" not in text, "an account move asked the price"
-            assert db.session.get(TransactionTemplate, bill.tid).account_id == bill.checking
+            assert db.session.get(TransactionTemplate, bill.tid).newest_account_id == bill.checking
             assert {_row(row_id).account_id for row_id in bill.rows.values()} == {
                 bill.checking,
             }, "a row moved before the owner answered"
@@ -184,7 +184,7 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
             assert row.account_id == bill.savings
             assert resolved_amount(row) == Decimal("1500.00")
             assert row.is_override is True
-            assert db.session.get(TransactionTemplate, bill.tid).account_id == bill.savings
+            assert db.session.get(TransactionTemplate, bill.tid).newest_account_id == bill.savings
             assert {
                 _row(bill.rows[index]).account_id
                 for index in range(TODAY, len(seed_periods_today))
@@ -248,11 +248,12 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
     def test_a_crafted_answer_moves_only_a_row_the_page_asked_about(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """"Move" on a paid row, or on a re-priced row before the save's window, moves neither.
+        """"Move" on a paid row, or on one due before the day typed, moves neither.
 
-        The earlier row is this bill's own, changed by hand and still unpaid,
-        so the engine's move would take it (it is held, live, and off the
-        bill's new account); only the page's allow-list -- the rows the save
+        The earlier row is this bill's own, changed by hand, still unpaid and on
+        a third account its owner kept it on, so the engine's move would take it
+        (it is held, live, and off the account the bill had that day); only the
+        page's allow-list -- the rows the save
         asked about -- keeps it.  The same Apply moves the row it asked about,
         so one save shows the list admitting that row and refusing the others.
         """
@@ -263,6 +264,11 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
             )
             repriced_by_the_owner(db.session.get(Transaction, hand), "1500.00")
             repriced_by_the_owner(db.session.get(Transaction, earlier), "1300.00")
+            reserve = create_savings_account(
+                seed_user, db.session, "Reserve", Decimal("5000.00"),
+                observed_on=seed_periods_today[0].start_date,
+            ).id
+            db.session.get(Transaction, earlier).account_id = reserve
             _events.paid(db.session.get(Transaction, paid))
             db.session.commit()
 
@@ -270,14 +276,14 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
                 f"conflict_account_{hand}": "use",
                 f"conflict_account_{paid}": "use",
                 f"conflict_account_{earlier}": "use",
-            }))
+            }, effective_from=seed_periods_today[TODAY].start_date.isoformat()))
 
             assert resp.status_code == 302, resp.get_data(as_text=True)
             assert _row(hand).account_id == bill.savings
             paid_row = _row(paid)
             assert paid_row.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert paid_row.account_id == bill.checking, "a paid row moved"
-            assert _row(earlier).account_id == bill.checking, (
+            assert _row(earlier).account_id == reserve, (
                 "a row the save did not ask about was moved"
             )
 
@@ -601,7 +607,7 @@ class TestTheMoveActRefusesWhatItMayNotMove:
             transaction_service.delete_transaction(
                 db.session.get(Transaction, gone), seed_user["user"].id,
             )
-            db.session.get(TransactionTemplate, bill.tid).account_id = bill.savings
+            db.session.get(TransactionTemplate, bill.tid).newest_account_id = bill.savings
             db.session.flush()
 
             notice = recurrence_engine.resolve_conflicts(
@@ -623,7 +629,7 @@ class TestTheMoveActRefusesWhatItMayNotMove:
             bill = _a_bill(seed_user, seed_periods_today)
             hand = bill.rows[TODAY + 1]
             repriced_by_the_owner(db.session.get(Transaction, hand), "1500.00")
-            db.session.get(TransactionTemplate, bill.tid).account_id = bill.savings
+            db.session.get(TransactionTemplate, bill.tid).newest_account_id = bill.savings
             db.session.flush()
 
             recurrence_engine.resolve_conflicts(

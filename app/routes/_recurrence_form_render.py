@@ -114,11 +114,11 @@ class RecurrenceStart:
     """What the "Starts on" row of a recurrence form starts on.
 
     What states WHEN a rule first fires
-    (:attr:`~app.models.recurrence_rule.RecurrenceRule.starts_on` and how it
+    (:attr:`~app.models.recurrence_stretch.RecurrenceStretch.starts_on` and how it
     is read: its 0-or-1 ``nominal_day`` or, since plan step recurrence:R8-c,
     its ``weekday_reading``), held as one value because the form renders them
     as one row and the table refuses them apart
-    (``ck_recurrence_rules_nominal_day``, ``ck_recurrence_rules_weekday_reading``).
+    (``ck_recurrence_stretches_nominal_day``, ``ck_recurrence_stretches_weekday_reading``).
     Two context keys would let a route render a reading beside a date it does
     not fit -- which the write door refuses, so it would be a 500 out of an
     ordinary edit.
@@ -612,10 +612,11 @@ def edit_form_starts_on(
     # display (see the docstring), and a ``ref`` id the enum does not name is
     # the same class of state.  It answers no choices, which renders the
     # control hidden above the warning that tells the user to pick a cadence.
-    unit = modelled_unit(rule.unit_id)
+    terms = rule.newest
+    unit = modelled_unit(terms.unit_id)
     if loans_ctx is None or stored_cadence(rule) is None:
-        starts_on = rule.starts_on
-        reading = stored_month_reading(rule.nominal_day, rule.weekday_reading)
+        starts_on = terms.starts_on
+        reading = stored_month_reading(terms.nominal_day, terms.weekday_reading)
     else:
         first = loan_first_payment(template, loans_ctx)
         starts_on = first.starts_on
@@ -671,7 +672,7 @@ def _next_due_start(template: Any, ctx: BalanceContext) -> RecurrenceStart:
         starts_on=due.first.day,
         reading=due.reading,
         **_reading_choices(
-            modelled_unit(template.recurrence_rule.unit_id), due.first.day,
+            modelled_unit(template.recurrence_rule.newest.unit_id), due.first.day,
         ),
         next_due=due,
     )

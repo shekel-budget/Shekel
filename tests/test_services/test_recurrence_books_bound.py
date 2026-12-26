@@ -53,6 +53,8 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
+    AuthoredLine,
+    Closing,
     EndsAfterOccurrences,
     RecurrenceSpec,
     RuleReading,
@@ -67,6 +69,7 @@ from app.services.recurrence import (
 )
 from app.services import recurrence_engine
 from app.services.recurring_definition import read_definition
+from app.utils.by_day import ByDay
 from app.utils.leftover import EnvelopePaychecks, EnvelopeTurn
 from tests._test_helpers import (
     make_cadence_rule,
@@ -130,7 +133,7 @@ class TestTheWalkStopsAtTheBooks:
             occurrence_placements(resolved, calendar),
         )
 
-        bounded = replace(resolved, books_opened_on=date(2026, 3, 26))
+        bounded = replace(resolved, books_opened=ByDay(date(2026, 3, 26)))
 
         walked = _dates(occurrence_placements(bounded, calendar))
         assert date(2026, 3, 22) not in walked
@@ -146,7 +149,7 @@ class TestTheWalkStopsAtTheBooks:
             first_payday=_PREPENDED, cadence_days=14, count=12,
         )
         bounded = replace(
-            _monthly(date(2026, 3, 22)), books_opened_on=date(2026, 4, 22),
+            _monthly(date(2026, 3, 22)), books_opened=ByDay(date(2026, 4, 22)),
         )
 
         walked = _dates(occurrence_placements(bounded, calendar))
@@ -160,7 +163,7 @@ class TestTheWalkStopsAtTheBooks:
             first_payday=_PREPENDED, cadence_days=14, count=12,
         )
         bounded = replace(
-            _monthly(date(2026, 3, 22)), books_opened_on=date(2026, 3, 21),
+            _monthly(date(2026, 3, 22)), books_opened=ByDay(date(2026, 3, 21)),
         )
 
         assert _dates(occurrence_placements(bounded, calendar))[0] == (
@@ -178,7 +181,7 @@ class TestTheWalkStopsAtTheBooks:
             first_payday=_PREPENDED, cadence_days=14, count=12,
         )
         bounded = replace(
-            _monthly(date(2026, 3, 22)), books_opened_on=date(2026, 3, 26),
+            _monthly(date(2026, 3, 22)), books_opened=ByDay(date(2026, 3, 26)),
         )
         horizon = calendar.horizon()
 
@@ -211,7 +214,7 @@ class TestTheWalkStopsAtTheBooks:
         )
         unbounded = occurrence_placements(resolved, calendar)
         bounded = occurrence_placements(
-            replace(resolved, books_opened_on=date(2026, 4, 25)), calendar,
+            replace(resolved, books_opened=ByDay(date(2026, 4, 25))), calendar,
         )
 
         unplaced = [p.occurrence for p in unbounded if p.period is None]
@@ -234,7 +237,7 @@ class TestTheWalkStopsAtTheBooks:
         )
         resolved = _monthly(date(2026, 3, 22))
 
-        assert resolved.books_opened_on is None
+        assert resolved.books_opened == ByDay(None)
         assert _dates(occurrence_placements(resolved, calendar)) == [
             date(2026, month, 22) for month in range(3, 9)
         ]
@@ -254,7 +257,7 @@ class TestWhatTheBooksDrop:
             first_payday=_PREPENDED, cadence_days=14, count=12,
         )
         resolved = _monthly(date(2026, 3, 22))
-        bounded = replace(resolved, books_opened_on=date(2026, 4, 22))
+        bounded = replace(resolved, books_opened=ByDay(date(2026, 4, 22)))
 
         dropped = placements_below_the_books(bounded, calendar)
         kept = occurrence_placements(bounded, calendar)
@@ -294,7 +297,7 @@ class TestWhatTheBooksDrop:
             ),
             calendar,
         )
-        bill = replace(every_paycheck, books_opened_on=date(2026, 4, 12))
+        bill = replace(every_paycheck, books_opened=ByDay(date(2026, 4, 12)))
         envelope = replace(bill, envelopes=EnvelopePaychecks(first=True))
 
         assert _dates(placements_below_the_books(bill, calendar)) == [
@@ -319,7 +322,7 @@ class TestWhatTheBooksDrop:
         )
 
         dropped = placements_below_the_books(
-            replace(resolved, books_opened_on=date(2026, 4, 25)), calendar,
+            replace(resolved, books_opened=ByDay(date(2026, 4, 25))), calendar,
         )
 
         assert _dates(dropped) == [date(2026, 4, 22)]
@@ -348,7 +351,7 @@ class TestTheCashDayIsCompared:
                 date(2026, 3, 24),
                 placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
             ),
-            books_opened_on=date(2026, 3, 25),
+            books_opened=ByDay(date(2026, 3, 25)),
         )
 
         placements = occurrence_placements(bounded, calendar)
@@ -362,7 +365,7 @@ class TestTheCashDayIsCompared:
             first_payday=_PREPENDED, cadence_days=14, count=12,
         )
         bounded = replace(
-            _monthly(date(2026, 3, 25)), books_opened_on=date(2026, 3, 26),
+            _monthly(date(2026, 3, 25)), books_opened=ByDay(date(2026, 3, 26)),
         )
 
         assert _dates(occurrence_placements(bounded, calendar))[0] == (
@@ -386,7 +389,7 @@ class TestTheCashDayIsCompared:
             ),
             calendar,
         )
-        bounded = replace(resolved, books_opened_on=date(2026, 3, 26))
+        bounded = replace(resolved, books_opened=ByDay(date(2026, 3, 26)))
 
         assert _dates(occurrence_placements(bounded, calendar))[:2] == [
             date(2026, 4, 9), date(2026, 4, 23),
@@ -438,8 +441,8 @@ class TestTheRowDateIsOneDerivation:
                         for p in placed
                     ), "precondition: some row day differs from its occurrence"
                 for p in placed:
-                    assert resolved.row_date(p) == (
-                        compute_due_date(rule, p.occurrence, p.period)
+                    assert resolved.row_date(p) == compute_due_date(
+                        rule, p.occurrence, p.period, place_in_line=p.place_in_line,
                     ), name
 
 
@@ -448,7 +451,7 @@ class TestTheFloorIsTheAccounts:
 
     def test_the_pure_resolver_attaches_no_floor(self):
         """A fact about accounts is not the pure resolver's to read."""
-        assert _monthly(date(2026, 3, 22)).books_opened_on is None
+        assert _monthly(date(2026, 3, 22)).books_opened == ByDay(None)
 
     def test_a_transaction_template_takes_its_account_s_opening(
         self, app, db, seed_user, seed_periods,
@@ -463,7 +466,7 @@ class TestTheFloorIsTheAccounts:
             rule = _monthly_rule(template, seed_periods[0].start_date)
             ctx = BalanceContext.build(seed_user["user"].id)
 
-            assert ctx.resolved_recurrence_of(rule).books_opened_on == opened
+            assert ctx.resolved_recurrence_of(rule).books_opened == ByDay(opened)
 
     def test_a_transfer_takes_the_LATER_of_its_two_openings(
         self, app, db, seed_user, seed_periods,
@@ -485,15 +488,19 @@ class TestTheFloorIsTheAccounts:
             class _Transfer:  # pylint: disable=too-few-public-methods
                 """A definition naming two accounts, as a transfer does."""
 
-                from_account_id = seed_user["account"].id
-                to_account_id = destination.id
+                newest_from_account_id = seed_user["account"].id
+                newest_to_account_id = destination.id
 
-            assert ctx.resolved_for(spec, _Transfer()).books_opened_on == later
+            assert ctx.resolved_for(
+                AuthoredLine(newest=spec), _Transfer(),
+            ).books_opened == ByDay(later)
             swapped = _Transfer()
-            swapped.from_account_id, swapped.to_account_id = (
+            swapped.newest_from_account_id, swapped.newest_to_account_id = (
                 destination.id, seed_user["account"].id,
             )
-            assert ctx.resolved_for(spec, swapped).books_opened_on == later
+            assert ctx.resolved_for(
+                AuthoredLine(newest=spec), swapped,
+            ).books_opened == ByDay(later)
 
     def test_a_definition_moving_no_money_has_no_floor(
         self, app, db, seed_user, seed_periods,
@@ -507,7 +514,7 @@ class TestTheFloorIsTheAccounts:
                 starts_on=seed_periods[0].start_date,
             )
 
-            assert ctx.resolved_for(spec, None).books_opened_on is None
+            assert ctx.resolved_for(AuthoredLine(newest=spec), None).books_opened == ByDay(None)
 
 
 class TestGenerationStopsAtTheBooks:
@@ -582,7 +589,7 @@ class TestAnEnvelopeComparesItsPaychecksLastDay:
             calendar,
         )
         return calendar, replace(
-            resolved, books_opened_on=books,
+            resolved, books_opened=ByDay(books),
             envelopes=EnvelopePaychecks(first=is_envelope),
         )
 
@@ -691,7 +698,7 @@ class TestTheEnvelopeFlagIsTheDefinitions:
             payday = seed_periods[3].start_date
             assert as_envelope.envelopes.on(payday) is True
             assert as_bill.envelopes.on(payday) is False
-            assert as_envelope.books_opened_on == as_bill.books_opened_on == opened
+            assert as_envelope.books_opened == as_bill.books_opened == ByDay(opened)
             assert replace(as_envelope, envelopes=as_bill.envelopes) == as_bill
 
     def test_a_transfer_is_never_an_envelope(
@@ -709,10 +716,10 @@ class TestTheEnvelopeFlagIsTheDefinitions:
             class _Transfer:  # pylint: disable=too-few-public-methods
                 """A definition naming two accounts and no envelope flag."""
 
-                from_account_id = seed_user["account"].id
-                to_account_id = seed_user["account"].id
+                newest_from_account_id = seed_user["account"].id
+                newest_to_account_id = seed_user["account"].id
 
-            assert ctx.resolved_for(spec, _Transfer()).envelopes == (
+            assert ctx.resolved_for(AuthoredLine(newest=spec), _Transfer()).envelopes == (
                 EnvelopePaychecks()
             )
 
@@ -771,7 +778,7 @@ class TestTheBooksNeverEndTheRule:
             first_payday=_PREPENDED, cadence_days=14, count=12,
         )
         bounded = replace(
-            _monthly(date(2026, 3, 22)), books_opened_on=date(2026, 3, 26),
+            _monthly(date(2026, 3, 22)), books_opened=ByDay(date(2026, 3, 26)),
         )
 
         walk = occurrence_walk(bounded, calendar)
@@ -783,23 +790,24 @@ class TestTheBooksNeverEndTheRule:
         assert _dates(walk.below_the_books) == [date(2026, 3, 22)]
         assert sorted(_dates(walk.kept) + _dates(walk.below_the_books)) == (
             _dates(occurrence_placements(
-                replace(bounded, books_opened_on=None), calendar,
+                replace(bounded, books_opened=ByDay(None)), calendar,
             ))
         )
 
     def test_a_count_spent_below_the_books_still_ends_the_rule(self):
         """Twice from 03-22 over books opening 03-26: 03-22 happened, 04-22 is the second.
 
-        The firing control is the same reading with the books' half left
-        off -- the shape the closing read before this ruling -- which never
-        ends.
+        Each occurrence holds its place in the line (step#5216), so the second says it is
+        the second whether or not the first is beside it.  The books' half is what a rule
+        spent WHOLLY below them ends by: once from 03-22, the same reading with that half
+        left off has named nothing, and never ends.
         """
         calendar = build_calendar(
             first_payday=_PREPENDED, cadence_days=14, count=12,
         )
         bounded = replace(
             _monthly(date(2026, 3, 22), times=2),
-            books_opened_on=date(2026, 3, 26),
+            books_opened=ByDay(date(2026, 3, 26)),
         )
         walk = occurrence_walk(bounded, calendar)
         reading = RuleReading(
@@ -817,8 +825,19 @@ class TestTheBooksNeverEndTheRule:
         assert bounded.closing.has_closed(
             on=after_the_second, reading=reading.bound_reading,
         )
-        rows_only = replace(reading, below_the_books=())
-        assert not bounded.closing.has_closed(
+
+        once = replace(bounded, closing=Closing(authored=EndsAfterOccurrences(1)))
+        walk = occurrence_walk(once, calendar)
+        spent = replace(
+            reading, resolved=once, placements=walk.kept,
+            below_the_books=walk.below_the_books,
+        )
+        assert _dates(spent.placements) == []
+        assert once.closing.has_closed(
+            on=after_the_second, reading=spent.bound_reading,
+        )
+        rows_only = replace(spent, below_the_books=())
+        assert not once.closing.has_closed(
             on=after_the_second, reading=rows_only.bound_reading,
         )
 
@@ -883,7 +902,7 @@ def _transaction_template(seed_user, name, *, account_id=None, is_envelope=False
     """Create a live, priced expense template on *account_id* (default seeded)."""
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=account_id or seed_user["account"].id,
+        newest_account_id=account_id or seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,

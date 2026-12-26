@@ -24,7 +24,8 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
-from app.services.own_day_bills import due_on_their_own_day
+from app.services.definition_accounts import pays_its_account_from
+from app.services.own_day_bills import due_on_their_own_day, without_the_ones_done
 from app.services.recurring_definition import read_definition
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_templates,
@@ -447,7 +448,7 @@ def _payment_strips(definitions, total_payment, balance_ctx):
 
 
 def _next_payments(readings, balance_ctx):
-    """Return each definition's next payment: its due date and what it debits.
+    """Return each definition's next payment into the loan: its due date and what it debits.
 
     The strips' one ask of the amount model (:func:`_payment_strips`): each
     definition's next placement on or after the pass's as-of
@@ -464,7 +465,9 @@ def _next_payments(readings, balance_ctx):
         readings: Each definition mapped to its composed reading
             (:func:`~app.services.recurring_definition.read_definition`).
         balance_ctx: The read pass: its ``as_of`` bounds the placement, its
-            amount basis prices a loan payment.
+            amount basis prices a loan payment.  A definition that pays another
+            account until a later day has its next payment into the loan after it
+            (step#5218).
 
     Returns:
         ``{template: (next_due, per_payment)}`` for each definition with an
@@ -476,10 +479,10 @@ def _next_payments(readings, balance_ctx):
     """
     next_rows = {}
     own_days = due_on_their_own_day(readings, balance_ctx)
-    for template, reading in readings.items():
+    for template, reading in without_the_ones_done(readings, balance_ctx).items():
         placed = next_placement(
             template.recurrence_rule, reading, own_days.get(template),
-            balance_ctx.as_of,
+            pays_its_account_from(template, balance_ctx.as_of),
         )
         if placed is not None:
             period, next_due = placed
@@ -487,7 +490,7 @@ def _next_payments(readings, balance_ctx):
                 template=template,
                 due_date=next_due,
                 period_start=period.start_date,
-                to_account_id=template.to_account_id,
+                to_account_id=template.newest_to_account_id,
                 series_number=None,
             )
     cash = definition_cash_by_row(

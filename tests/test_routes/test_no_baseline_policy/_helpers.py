@@ -295,8 +295,8 @@ def _build_baseline_less_owner(db):
     )
     xfer_template = TransferTemplate(
         user_id=user.id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=hysa.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=hysa.id,
         name="Policy Transfer Definition",
     )
     db.session.add(xfer_template)

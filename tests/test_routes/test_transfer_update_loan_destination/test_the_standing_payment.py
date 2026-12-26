@@ -30,7 +30,7 @@ class TestTheStandingPaymentCannotChangeDestination:
         """Return the loan's COMMITTED standing payment and its stored start."""
         template = make_loan_payment_template(db.session, seed_user, loan)
         db.session.commit()
-        return template, template.recurrence_rule.starts_on
+        return template, template.recurrence_rule.newest.starts_on
 
     @pytest.mark.parametrize("elsewhere", ["savings", "another loan"])
     def test_moved_off_its_loan_is_refused(
@@ -65,8 +65,8 @@ class TestTheStandingPaymentCannotChangeDestination:
             resp, template, LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION, auth_client,
         )
         template = _reload(template)
-        assert template.to_account_id == loan.id
-        assert template.recurrence_rule.starts_on == stored_start
+        assert template.newest_to_account_id == loan.id
+        assert template.recurrence_rule.newest.starts_on == stored_start
         assert _generated_into(destination) == []
 
     def test_a_settings_carrying_second_payment_may_not_move_either(
@@ -102,7 +102,7 @@ class TestTheStandingPaymentCannotChangeDestination:
         _assert_refused_to_the_edit_form(
             resp, second, LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION, auth_client,
         )
-        assert _reload(second).to_account_id == loan.id
+        assert _reload(second).newest_to_account_id == loan.id
 
     @pytest.mark.parametrize("shape", [
         pytest.param({}, id="a partial submission with no cadence key"),
@@ -131,8 +131,8 @@ class TestTheStandingPaymentCannotChangeDestination:
             resp, template, LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION, auth_client,
         )
         template = _reload(template)
-        assert template.to_account_id == loan.id
-        assert template.recurrence_rule.starts_on == stored_start
+        assert template.newest_to_account_id == loan.id
+        assert template.recurrence_rule.newest.starts_on == stored_start
 
     def test_a_second_transfer_into_a_paid_loan_may_move(
         self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -155,8 +155,8 @@ class TestTheStandingPaymentCannotChangeDestination:
         )
 
         _assert_saved(resp, auth_client)
-        assert _reload(second).to_account_id == savings.id, _flashes(auth_client)
-        assert _reload(standing).to_account_id == loan.id
+        assert _reload(second).newest_to_account_id == savings.id, _flashes(auth_client)
+        assert _reload(standing).newest_to_account_id == loan.id
 
     def test_an_edit_that_keeps_the_destination_is_not_a_move(
         self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -186,8 +186,8 @@ class TestTheStandingPaymentCannotChangeDestination:
         _assert_saved(resp, auth_client)
         template = _reload(template)
         assert template.name == renamed, _flashes(auth_client)
-        assert template.to_account_id == loan.id
-        assert template.recurrence_rule.starts_on == stored_start
+        assert template.newest_to_account_id == loan.id
+        assert template.recurrence_rule.newest.starts_on == stored_start
 
 
 class TestTheDestinationIsOwnerCheckedBeforeItIsRead:
@@ -211,7 +211,7 @@ class TestTheDestinationIsOwnerCheckedBeforeItIsRead:
         foreign_loan = _mortgage(seed_second_user, name="Not Yours")
         savings = _savings(seed_user)
         template = _recurring_into(seed_user, savings)
-        stored_start = template.recurrence_rule.starts_on
+        stored_start = template.recurrence_rule.newest.starts_on
 
         def _never(account_id):
             raise AssertionError(
@@ -233,5 +233,5 @@ class TestTheDestinationIsOwnerCheckedBeforeItIsRead:
             resp, template, "Invalid destination account.", auth_client,
         )
         template = _reload(template)
-        assert template.to_account_id == savings.id
-        assert template.recurrence_rule.starts_on == stored_start
+        assert template.newest_to_account_id == savings.id
+        assert template.recurrence_rule.newest.starts_on == stored_start

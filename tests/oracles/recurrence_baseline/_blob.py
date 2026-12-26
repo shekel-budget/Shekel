@@ -197,7 +197,9 @@ def capture_shape(
     lines = []
     for placement in matched:
         period = placement.period
-        due = _row_date.compute_due_date(rule, placement.occurrence, period)
+        due = _row_date.compute_due_date(
+            rule, placement.occurrence, period, place_in_line=placement.place_in_line,
+        )
         lines.append(
             f"{shape.label} idx={period.period_index:03d} "
             f"period={period.start_date.isoformat()}..{period.end_date.isoformat()} "

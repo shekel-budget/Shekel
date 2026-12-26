@@ -48,11 +48,9 @@ from app.enums import (
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
-    NEVER_ENDS,
-    Closing,
     RecurrenceResolutionError,
     RecurrenceSpec,
-    ResolvedRecurrence,
+    ResolvedStretch,
     is_offerable_nominal_day,
     occurrence_placements,
     offerable_nominal_days,
@@ -229,12 +227,12 @@ class TestTheFirstOccurrenceIsAuthored:
             build_calendar(),
         )
 
-        assert resolved.starts_on == date(2026, 7, 15)
-        assert resolved.interval_n == 1
-        assert resolved.unit is RecurrenceUnitEnum.MONTH
-        assert resolved.placement is PeriodPlacementEnum.CONTAINING_DATE
-        assert resolved.shift is BusinessDayShiftEnum.NONE
-        assert resolved.nominal_day is None
+        assert resolved.newest.starts_on == date(2026, 7, 15)
+        assert resolved.newest.interval_n == 1
+        assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
+        assert resolved.newest.placement is PeriodPlacementEnum.CONTAINING_DATE
+        assert resolved.newest.shift is BusinessDayShiftEnum.NONE
+        assert resolved.newest.nominal_day is None
 
     @pytest.mark.parametrize(
         "cadence",
@@ -263,7 +261,7 @@ class TestTheFirstOccurrenceIsAuthored:
         spec = spec_for(cadence, stated)
 
         answers = {
-            resolve(spec, calendar).starts_on
+            resolve(spec, calendar).newest.starts_on
             for calendar in (
                 build_calendar(),
                 build_calendar(count=4),
@@ -291,7 +289,7 @@ class TestTheFirstOccurrenceIsAuthored:
             calendar,
         )
 
-        assert resolved.starts_on == date(2026, 1, 15)
+        assert resolved.newest.starts_on == date(2026, 1, 15)
         placed = [
             placement for placement in occurrence_placements(
                 resolved, calendar,
@@ -331,7 +329,7 @@ class TestThePayPeriodNormalisation:
             build_calendar(),
         )
 
-        assert resolved.starts_on == date(2026, 5, 7) == payday(3)
+        assert resolved.newest.starts_on == date(2026, 5, 7) == payday(3)
 
     def test_a_mid_period_date_normalises_onto_its_paycheck(self):
         """A date inside a paycheck resolves to that paycheck's payday.
@@ -350,7 +348,7 @@ class TestThePayPeriodNormalisation:
             build_calendar(),
         )
 
-        assert resolved.starts_on == payday(3)
+        assert resolved.newest.starts_on == payday(3)
 
     def test_a_date_below_the_opening_names_the_first_paycheck(self):
         """There is no earlier paycheck for such a rule to bill in.
@@ -366,7 +364,7 @@ class TestThePayPeriodNormalisation:
             build_calendar(),
         )
 
-        assert resolved.starts_on == _FIRST_PAYDAY
+        assert resolved.newest.starts_on == _FIRST_PAYDAY
 
     @pytest.mark.parametrize("starts_on, first", [
         # Inside the paycheck of 2026-01-15 (2026-03-26 less five fortnights).
@@ -388,7 +386,7 @@ class TestThePayPeriodNormalisation:
             build_calendar(history_opens_on=date(2025, 1, 1)),
         )
 
-        assert resolved.starts_on == first
+        assert resolved.newest.starts_on == first
 
     def test_a_date_past_the_horizon_projects_the_payday(self):
         """The answer is TOTAL, which is what the NOT NULL column requires.
@@ -409,7 +407,7 @@ class TestThePayPeriodNormalisation:
             build_calendar(),
         )
 
-        assert resolved.starts_on == last_payday + timedelta(
+        assert resolved.newest.starts_on == last_payday + timedelta(
             days=_CADENCE_DAYS,
         )
 
@@ -434,7 +432,7 @@ class TestThePayPeriodNormalisation:
 
         placements = occurrence_placements(resolved, calendar)
 
-        assert placements[0].occurrence == resolved.starts_on
+        assert placements[0].occurrence == resolved.newest.starts_on
 
 
 @pytest.mark.usefixtures("app")
@@ -464,9 +462,9 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
         )
 
         assert payday(5) == date(2026, 6, 4)
-        assert resolved.interval_n == 3
+        assert resolved.newest.interval_n == 3
         assert walked_phase(resolved, build_calendar()) == 2
-        assert resolved.starts_on == date(2026, 6, 4)
+        assert resolved.newest.starts_on == date(2026, 6, 4)
 
     def test_a_mid_period_date_phases_on_the_paycheck_it_falls_in(self):
         """The date need not be a payday for the phase to be exact.
@@ -485,7 +483,7 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
         )
 
         assert walked_phase(resolved, build_calendar()) == 2
-        assert resolved.starts_on == payday(5)
+        assert resolved.newest.starts_on == payday(5)
 
     def test_a_loans_first_installment_phases_the_rule_on_its_own_paycheck(self):
         """The shape that CHANGED at plan step R7b-4, stated with its numbers.
@@ -515,7 +513,7 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
         )
 
         assert walked_phase(resolved, build_calendar()) == 2
-        assert resolved.starts_on == payday(12) == date(2026, 9, 10)
+        assert resolved.newest.starts_on == payday(12) == date(2026, 9, 10)
 
     @pytest.mark.parametrize(
         ("interval_n", "offset"), _LEGAL_PHASES, ids=str,
@@ -543,7 +541,7 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
 
         resolved = resolve(spec, calendar)
 
-        assert resolved.starts_on == payday(offset)
+        assert resolved.newest.starts_on == payday(offset)
         assert walked_phase(resolved, calendar) == offset % interval_n
 
 
@@ -556,7 +554,7 @@ class TestTheNominalDayPair:
     occurring there carries ``2026-04-30`` and ``31`` (ruling R-R3).  Presence
     is the discriminator, and plan step R7c-b is what made presence IMPLY that
     the clamp happened: the invariant is refused at CONSTRUCTION and mirrored
-    by ``ck_recurrence_rules_nominal_day``, so
+    by ``ck_recurrence_stretches_nominal_day``, so
     ``_occurrence._require_generable``'s clamp branch was deleted rather than
     kept passing.
     """
@@ -602,9 +600,9 @@ class TestTheNominalDayPair:
             build_calendar(),
         )
 
-        assert resolved.starts_on == date(2026, 4, 30)
-        assert resolved.nominal_day == 31
-        assert resolved.day_of_month == 31
+        assert resolved.newest.starts_on == date(2026, 4, 30)
+        assert resolved.newest.nominal_day == 31
+        assert resolved.newest.day_of_month == 31
 
     def test_the_pair_is_what_keeps_a_month_end_rule_on_month_ends(self):
         """The whole point of the second field, in dates.
@@ -658,7 +656,7 @@ class TestTheNominalDayPair:
     ):
         """The spec refuses it, so no caller can pass one on.
 
-        ``(2026-04-15, 30)`` is the case ``ck_recurrence_rules_nominal_day``
+        ``(2026-04-15, 30)`` is the case ``ck_recurrence_stretches_nominal_day``
         ADMITTED before plan step R7c-b completed it: 30 is in the domain and
         exceeds 15, and only a walk-time guard caught that April has a 30th.
         ``(2026-01-31, 31)`` is a redundant statement of a day the date holds.
@@ -708,14 +706,13 @@ class TestTheMonthCeilingPair:
     def test_the_resolved_value_refuses_the_pair_too(self):
         """A hand-built resolved value cannot carry the contradiction either."""
         with pytest.raises(RecurrenceResolutionError, match="max_per_month 1"):
-            ResolvedRecurrence(
+            ResolvedStretch(
                 interval_n=1,
                 unit=RecurrenceUnitEnum.MONTH,
                 starts_on=date(2026, 4, 15),
-                starts_at_place=FIRST_PLACE_IN_LINE,
+                from_place=FIRST_PLACE_IN_LINE,
                 placement=PeriodPlacementEnum.CONTAINING_DATE,
                 shift=BusinessDayShiftEnum.NONE,
-                closing=Closing(authored=NEVER_ENDS),
                 nominal_day=None,
                 max_per_month=1,
             )
@@ -733,8 +730,8 @@ class TestTheMonthCeilingPair:
             build_calendar(),
         )
 
-        assert resolved.max_per_month == 2
-        assert resolved.unit is RecurrenceUnitEnum.PERIOD
+        assert resolved.newest.max_per_month == 2
+        assert resolved.newest.unit is RecurrenceUnitEnum.PERIOD
 
     def test_no_ceiling_resolves_to_none(self):
         """The default is what every rule authored before this step means."""
@@ -742,13 +739,13 @@ class TestTheMonthCeilingPair:
             spec_for(EVERY_PERIOD, date(2026, 3, 26)), build_calendar(),
         )
 
-        assert resolved.max_per_month is None
+        assert resolved.newest.max_per_month is None
 
     @pytest.mark.parametrize("ceiling", [0, -1])
     def test_a_ceiling_below_one_is_refused_as_a_domain(self, ceiling):
         """The column's floor, mirrored at the door like the due day's domain.
 
-        ``ck_recurrence_rules_positive_max_per_month`` bounds it; a zero would
+        ``ck_recurrence_stretches_positive_max_per_month`` bounds it; a zero would
         be a rule that never fires spelled as a cadence.
         """
         with pytest.raises(RecurrenceResolutionError, match="max_per_month"):
@@ -769,8 +766,8 @@ class TestTheDayOfMonthAccessor:
             build_calendar(),
         )
 
-        assert resolved.nominal_day is None
-        assert resolved.day_of_month == 31
+        assert resolved.newest.nominal_day is None
+        assert resolved.newest.day_of_month == 31
 
     def test_it_answers_the_nominal_day_when_the_month_clamped(self):
         """The day the rule MEANS, not the day the date could hold."""
@@ -782,7 +779,7 @@ class TestTheDayOfMonthAccessor:
             build_calendar(),
         )
 
-        assert resolved.day_of_month == 30
+        assert resolved.newest.day_of_month == 30
 
     @pytest.mark.parametrize(
         "cadence",
@@ -803,7 +800,7 @@ class TestTheDayOfMonthAccessor:
         """
         assert resolve(
             spec_for(cadence, payday(2)), build_calendar(),
-        ).day_of_month is None
+        ).newest.day_of_month is None
 
 
 @pytest.mark.usefixtures("app")
@@ -845,16 +842,16 @@ class TestTotality:
         # including one that silently re-anchored the rule on the schedule's
         # opening, which is the exact defect the ruling behind this class
         # removed.
-        assert resolved.starts_on == payday(2)
+        assert resolved.newest.starts_on == payday(2)
         # The interval ROUND-TRIPS: 3 for Quarterly, 6 for Semi-Annual, 1
         # elsewhere.  ``>= 1`` held for every one of those and for a resolver
         # that answered 1 for all seven -- which is the live money defect
         # ``stored_interval`` exists to prevent (12 occurrences a year where 4
         # are owed).
-        assert resolved.interval_n == spec.interval_n
-        assert resolved.unit is spec.unit
-        assert resolved.placement is spec.placement
-        assert resolved.shift is BusinessDayShiftEnum.NONE
+        assert resolved.newest.interval_n == spec.interval_n
+        assert resolved.newest.unit is spec.unit
+        assert resolved.newest.placement is spec.placement
+        assert resolved.newest.shift is BusinessDayShiftEnum.NONE
 
     def test_a_first_occurrence_past_the_horizon_still_resolves(self):
         """A loan originating past the materialised schedule has a date.
@@ -888,7 +885,7 @@ class TestTotality:
         ):
             assert resolve(
                 spec_for(cadence, beyond), build_calendar(),
-            ).starts_on == expected, cadence
+            ).newest.starts_on == expected, cadence
 
 
 @pytest.mark.usefixtures("app")
@@ -918,7 +915,7 @@ class TestRefusals:
     def test_a_non_positive_interval_is_refused_for_every_cadence(
         self, cadence, interval_n,
     ):
-        """Mirrors ``ck_recurrence_rules_positive_interval``, at the door.
+        """Mirrors ``ck_recurrence_stretches_positive_interval``, at the door.
 
         **Swept over the whole enum, and the calendar cadences are the ones
         that matter** -- so the sweep is the test rather than a decoration.
@@ -982,4 +979,4 @@ class TestRefusals:
             spec_for(MONTHLY, date(2026, 7, 15)), empty,
         )
 
-        assert resolved.starts_on == date(2026, 7, 15)
+        assert resolved.newest.starts_on == date(2026, 7, 15)

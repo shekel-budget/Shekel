@@ -123,12 +123,16 @@ class ResolvedLoan:
             (:func:`app.services.balance_at._plan.loan_plan`), which is what
             sums :attr:`definitions`.
         definitions: EVERY active recurring transfer paying into the loan
-            (:func:`~app.services.recurring_transfer_query.active_recurring_transfer_templates`),
+            (:func:`~app.services.recurring_transfer_query.transfers_into`),
             oldest first, loaded ONCE here (plan step R16-b-2).  The forward
             plan walks each on its own cadence; :attr:`standing` is the first
             of them, so "which definitions pay in" and "which one is the
             standing payment" are one query and cannot disagree.  ``[]`` for a
             loan with no definition, whose plan is then the contract's.
+        left: The active recurring transfers that paid the loan up to a day and pay
+            another account since (step#5218), off the same query.  Their occurrences
+            before that day are the loan's, and nothing else about them is: a loan with
+            these alone is planned as its contract after them.
         recorded_start: (A property, not a field.)  The day the app's record
             of the loan STARTS: its ``tracking_start`` assertion's date for a
             loan imported mid-life, else its origination (rulings **R-R111**,
@@ -152,6 +156,7 @@ class ResolvedLoan:
     anchor_facts: list[LoanAnchorFact]
     state: loan_resolver.LoanState
     definitions: list[TransferTemplate]
+    left: list[TransferTemplate]
 
     @property
     def standing(self) -> TransferTemplate | None:
@@ -376,14 +381,13 @@ def resolve_loan_bundle(
     # Reached through the module rather than an imported name, so the query
     # is resolved at CALL time where it is defined -- which is where the
     # "one lookup per pass" control counts it.
-    definitions = recurring_transfer_query.active_recurring_transfer_templates(
-        account.id, account.user_id,
-    )
+    paying = recurring_transfer_query.transfers_into(account.id, account.user_id)
     return ResolvedLoan(
         params=contract.params,
         anchor_facts=contract.anchor_facts,
         state=loan_resolver.resolve_loan(contract.calendar.periods, ctx.as_of),
-        definitions=definitions,
+        definitions=paying.now,
+        left=paying.left,
     )
 
 

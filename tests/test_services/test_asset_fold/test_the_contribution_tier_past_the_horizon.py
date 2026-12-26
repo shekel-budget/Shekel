@@ -367,8 +367,8 @@ class TestTheBaseCountsTheEstimatedTransfers:
         _salaried_deduction(seed_user, account, "100.00")
         transfer = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=account.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=account.id,
             name="To the 401(k)",
         )
         db.session.add(transfer)

@@ -499,7 +499,7 @@ def _settle_line_cadence(
     if cadence is None:
         return submission
     ceiling = cadence.ceiling_over(
-        stored.max_per_month if stored is not None else None,
+        stored.newest.max_per_month if stored is not None else None,
     )
     bound = submission.end_bound_over(
         end_bound_from_columns(stored.end_date, stored.max_occurrences)

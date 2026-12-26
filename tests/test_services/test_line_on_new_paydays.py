@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- where a line starts and ends once the paydays move
 
-``pay_period_lines.restated`` over calendars built from plain paydays, for the shapes the
+``line_on_new_paydays.restated`` over calendars built from plain paydays, for the shapes the
 page cannot reach cheaply (step#5216, its task#5692): a rhythm counted by the month, a line
 already over, a schedule wiped whole, and the payroll line of a paycheck, which has no rows.
 What a rebuild does to the bills themselves is
@@ -13,13 +13,23 @@ from datetime import date
 
 import pytest
 
-from app.enums import BusinessDayShiftEnum, PaycheckLineKindEnum
+from app.enums import BusinessDayShiftEnum, PaycheckLineKindEnum, RecurrenceUnitEnum
 from app.services import pay_period_admin
+from app.services.line_on_new_paydays import EnvelopesMoved, restated
 from app.services.pay_calendar import PayCalendar
-from app.services.pay_period_lines import EnvelopesMoved, restated
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
 from app.services.payday_move import PaydayMove
-from app.services.recurrence import NEVER_ENDS, DueOn, EndsOnDate, recurrence_spec
+from app.services.recurrence import (
+    NEVER_ENDS,
+    AuthoredLine,
+    DueOn,
+    EarlierTerms,
+    EndsOnDate,
+    RecurrenceSpec,
+    occurrences,
+    recurrence_spec,
+    resolve_line,
+)
 from app.utils.leftover import EnvelopePaychecks, EnvelopeTurn
 from tests._test_helpers import (
     freeze_today,
@@ -66,6 +76,13 @@ def _every_paycheck(app, db, seed_user, seed_periods):  # pylint: disable=unused
         )
 
 
+def _restated(spec, move, envelopes=EnvelopesMoved()):
+    """*spec*, the whole of its line, once *move* is made."""
+    new = restated(AuthoredLine(spec), move, envelopes)
+    assert not new.earlier
+    return new.newest
+
+
 def _starting(spec, starts_on, place, end=None):
     """*spec* first due *starts_on* at *place*, through *end* when one is given."""
     return replace(
@@ -83,7 +100,7 @@ class TestARhythmCountedByTheMonth:
             before=_calendar(spec, [_JUN_15, _JUL_15], (_JUN_15, Monthly(15), _NONE)),
             after=after, kept=frozenset({_JUN_15}),
         )
-        new = restated(_starting(spec, starts_on, 3), move)
+        new = _restated(_starting(spec, starts_on, 3), move)
         return new.stated_day, new.starts_at_place
 
     def test_a_saturday_payday_paid_before_the_weekend(self, every_paycheck):
@@ -125,7 +142,7 @@ class TestARhythmCountedByTheMonth:
             ),
             kept=frozenset({jul_1}),
         )
-        new = restated(_starting(every_paycheck, aug_1, 3), move)
+        new = _restated(_starting(every_paycheck, aug_1, 3), move)
         assert (new.stated_day, new.starts_at_place) == (_AUG_15, 3)
 
 
@@ -146,7 +163,7 @@ class TestALineWithNothingToMove:
             (date(2026, 2, 2), FixedDays(14), _NONE),
         )
         spec = _starting(every_paycheck, date(2026, 1, 2), 1, end=date(2026, 1, 20))
-        assert restated(spec, PaydayMove(
+        assert _restated(spec, PaydayMove(
             before=before, after=after,
             kept=frozenset({date(2026, 1, 2), date(2026, 1, 16)}),
         )) == spec
@@ -162,7 +179,7 @@ class TestALineItsEndHasStopped:
         """``(start, place, end)`` once *rebuilt* are the paydays after Jan 16."""
         kept = [date(2026, 1, 2), date(2026, 1, 16)]
         first = (date(2026, 1, 2), FixedDays(14), _NONE)
-        new = restated(_starting(spec, date(2026, 2, 13), 5, end=end), PaydayMove(
+        new = _restated(_starting(spec, date(2026, 2, 13), 5, end=end), PaydayMove(
             before=_calendar(
                 spec, [*kept, date(2026, 1, 30), date(2026, 2, 13)], first,
             ),
@@ -199,7 +216,7 @@ class TestAScheduleWipedWhole:
     def test_a_start_moved_past_its_end(self, every_paycheck, place, start):
         """From Feb 13 through Feb 14, the paydays wiped and recorded from Feb 2."""
         end = date(2026, 2, 14)
-        new = restated(_starting(every_paycheck, date(2026, 2, 13), place, end=end), PaydayMove(
+        new = _restated(_starting(every_paycheck, date(2026, 2, 13), place, end=end), PaydayMove(
             before=None, kept=frozenset(),
             after=_calendar(
                 every_paycheck, [date(2026, 2, 2), date(2026, 2, 16)],
@@ -228,7 +245,7 @@ class TestAScheduleWipedWhole:
                 (date(2026, 2, 2), FixedDays(14), _NONE),
             ),
         )
-        new = restated(_starting(every_paycheck, stated, 2), move)
+        new = _restated(_starting(every_paycheck, stated, 2), move)
         assert (new.stated_day, new.starts_at_place) == (stored, 2)
 
 
@@ -253,7 +270,7 @@ class TestADayItsOwnerTyped:
         """
         paydays = [date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 30), date(2026, 2, 13)]
         first = (paydays[0], FixedDays(14), _NONE)
-        new = restated(spec, PaydayMove(
+        new = _restated(spec, PaydayMove(
             before=_calendar(spec, paydays, first),
             after=_calendar(
                 spec, [*paydays[:kept], *rebuilt], first, (rebuilt[0], FixedDays(14), _NONE),
@@ -339,7 +356,7 @@ class TestADayItsOwnerTyped:
 
     def test_a_reset_reads_no_old_paycheck(self, every_paycheck):
         """Paydays recorded from Feb 2 with none kept: the first on or after Feb 4, Feb 16."""
-        new = restated(_starting(every_paycheck, date(2026, 2, 4), 1), PaydayMove(
+        new = _restated(_starting(every_paycheck, date(2026, 2, 4), 1), PaydayMove(
             before=None, kept=frozenset(),
             after=_calendar(
                 every_paycheck, [date(2026, 2, 2), date(2026, 2, 16)],
@@ -354,7 +371,7 @@ class TestAMonthlyLimit:
 
     def _moved(self, spec, limit, move):
         """``(start, place)`` of *spec*, at most *limit* a month, after *move*."""
-        new = restated(replace(spec, max_per_month=limit), move)
+        new = _restated(replace(spec, max_per_month=limit), move)
         return new.stated_day, new.starts_at_place
 
     def test_a_third_payday_goes_on_in_the_next_month(self, every_paycheck):
@@ -456,6 +473,199 @@ class TestAMonthlyLimit:
         ) == (date(2026, 2, 6), 1)
 
 
+class TestOlderTerms:
+    """Every paycheck from Jan 2 for four, then from Mar 13 at place 5 (step#5218).
+
+    Paydays every 14 days from Jan 2: Jan 16, 30, Feb 13 is the fourth, Feb 27 has no bill.
+    """
+
+    _JAN_2 = date(2026, 1, 2)
+    _BIWEEKLY = (_JAN_2, FixedDays(14), _NONE)
+    _PAYDAYS = [
+        date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 30), date(2026, 2, 13),
+        date(2026, 2, 27), date(2026, 3, 13), date(2026, 3, 27),
+    ]
+
+    @pytest.fixture(name="line")
+    def _line(self, every_paycheck):
+        """The line, with no end unless given one."""
+        def made(end=None, older_from=self._JAN_2, last=4, newest_from=date(2026, 3, 13)):
+            return AuthoredLine(
+                newest=_starting(every_paycheck, newest_from, last + 1, end=end),
+                earlier=(EarlierTerms(
+                    _starting(every_paycheck, older_from, 1), through_place=last,
+                ),),
+            )
+        return made
+
+    def _starts(self, line):
+        """``((start, first place, last place) of each older set, (start, place))``."""
+        return (
+            [
+                (one.spec.stated_day, one.spec.starts_at_place, one.through_place)
+                for one in line.earlier
+            ],
+            (line.newest.stated_day, line.newest.starts_at_place),
+        )
+
+    def _rebuilt(self, line, first, *rebuilt):
+        """*line* with the paydays after the first *first* of them now *rebuilt*."""
+        user, kept = line.newest, self._PAYDAYS[:first]
+        return restated(line, PaydayMove(
+            before=_calendar(user, self._PAYDAYS, self._BIWEEKLY),
+            after=_calendar(
+                user, [*kept, *rebuilt], self._BIWEEKLY, (rebuilt[0], FixedDays(14), _NONE),
+            ),
+            kept=frozenset(kept),
+        ))
+
+    @pytest.mark.parametrize("removed, older, newest", [
+        (2, [(date(2026, 1, 30), 3, 4)], (date(2026, 3, 13), 5)),
+        # All four of its paychecks are gone, and Feb 27's never had a bill.
+        (4, [], (date(2026, 3, 13), 5)),
+        (6, [], (date(2026, 3, 27), 6)),
+    ])
+    def test_the_first_paychecks_are_removed(self, line, removed, older, newest):
+        """Each set starts at the first place it has left, and one with none left goes.
+
+        Left at place 1, the older set would name four places from Jan 30: two bills more.
+        """
+        kept = self._PAYDAYS[removed:]
+        new = restated(line(), PaydayMove(
+            before=_calendar(line().newest, self._PAYDAYS, self._BIWEEKLY),
+            after=_calendar(line().newest, kept, (kept[0], FixedDays(14), _NONE)),
+            kept=frozenset(kept),
+        ))
+
+        assert self._starts(new) == (older, newest)
+
+    def test_a_rebuilt_payday_moves_an_older_set_too(self, line):
+        """From Feb 13 for two, then Mar 27: Feb 13 is Feb 16 now, and Mar 27 is Mar 30."""
+        two = line(older_from=date(2026, 2, 13), last=2, newest_from=date(2026, 3, 27))
+
+        assert self._starts(self._rebuilt(two, 3, date(2026, 2, 16), date(2026, 3, 2))) == (
+            [(date(2026, 2, 16), 1, 2)], (date(2026, 3, 30), 3),
+        )
+
+    @pytest.mark.parametrize("opens, older, newest", [
+        # Jan 2's paycheck is Jan 5's, and each after it goes to the next.
+        (date(2026, 1, 5), [(date(2026, 1, 5), 1, 4)], (date(2026, 3, 16), 5)),
+        # Feb 2 is in Jan 30's paycheck, the third: the two before it are gone.
+        (date(2026, 2, 2), [(date(2026, 2, 2), 3, 4)], (date(2026, 3, 16), 5)),
+        # The later of the first paydays, Mar 16, is in Mar 13's, the fifth bill's.  Mar 13
+        # stands as its owner's date: the first payday from it is Mar 16 either way.
+        (date(2026, 3, 16), [], (date(2026, 3, 13), 5)),
+    ])
+    def test_every_payday_is_replaced(self, line, opens, older, newest):
+        """Counted from a paycheck both schedules have; none before it comes back."""
+        new = restated(line(), PaydayMove(
+            before=_calendar(line().newest, self._PAYDAYS, self._BIWEEKLY),
+            after=_calendar(line().newest, [opens], (opens, FixedDays(14), _NONE)),
+            kept=frozenset(),
+        ))
+
+        assert self._starts(new) == (older, newest)
+
+    def test_a_schedule_the_app_could_not_read(self, line):
+        """With no old paydays to say which paycheck they were in, the older four go."""
+        opens = date(2026, 1, 5)
+        new = restated(line(), PaydayMove(
+            before=None, kept=frozenset(),
+            after=_calendar(line().newest, [opens], (opens, FixedDays(14), _NONE)),
+        ))
+
+        assert self._starts(new) == ([], (date(2026, 3, 16), 5))
+
+    def test_one_that_repeats_another_way_now(self, line, every_paycheck):
+        """Monthly on the 1st from its fifth: that stays, and the older ones lose two."""
+        monthly = RecurrenceSpec(
+            user_id=every_paycheck.user_id, unit=RecurrenceUnitEnum.MONTH,
+            starts_on=date(2026, 4, 1), starts_at_place=5,
+        )
+        kept = self._PAYDAYS[2:]
+
+        new = restated(replace(line(), newest=monthly), PaydayMove(
+            before=_calendar(every_paycheck, self._PAYDAYS, self._BIWEEKLY),
+            after=_calendar(every_paycheck, kept, (kept[0], FixedDays(14), _NONE)),
+            kept=frozenset(kept),
+        ))
+
+        assert new.newest == monthly
+        assert self._starts(new)[0] == [(date(2026, 1, 30), 3, 4)]
+
+    def test_an_end_follows_an_older_bill(self, line):
+        """Ends Feb 13 with the fourth: Feb 13 is Feb 16 now, so it ends Feb 16.
+
+        The first place it may stop is the fifth, which it had stopped.
+        """
+        new = self._rebuilt(line(end=date(2026, 2, 13)), 3, date(2026, 2, 16)).newest
+
+        assert (new.end_bound.end_date, new.end_from_place) == (date(2026, 2, 16), 5)
+
+
+class TestAnEndWhereTheRhythmChanges:
+    """Places past the kept paydays are counted afresh, so the date alone says what it stops."""
+
+    def _through(self, line, calendar):
+        """The last place of *line* within its end, and its day."""
+        *_, last = occurrences(
+            resolve_line(line, calendar), calendar, through=date(2027, 12, 31),
+        )
+        return last.place_in_line, last.day
+
+    def test_the_place_it_may_stop_from_is_counted_afresh(self, every_paycheck):
+        """From Jan 2, ends Jun 29, which may stop places from the 14th, Jun 30's.
+
+        Paid on the 1st of each month from May: May 1 is the 10th, Jun 1 the 11th, and Jul 1
+        and Aug 1, the 12th and 13th, are past the end (the Decision's own case).
+        """
+        jan_2, may_1 = date(2026, 1, 2), date(2026, 5, 1)
+        kept = [
+            date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 30), date(2026, 2, 13),
+            date(2026, 2, 27), date(2026, 3, 13), date(2026, 3, 27), date(2026, 4, 10),
+            date(2026, 4, 24),
+        ]
+        later = [date(2026, 5, 8), date(2026, 5, 22), date(2026, 6, 5), date(2026, 6, 19)]
+        biweekly = (jan_2, FixedDays(14), _NONE)
+        after = _calendar(
+            every_paycheck, [*kept, may_1], biweekly, (may_1, Monthly(1), _NONE),
+        )
+        ended = AuthoredLine(replace(
+            _starting(every_paycheck, jan_2, 1, end=date(2026, 6, 29)), end_from_place=14,
+        ))
+
+        new = restated(ended, PaydayMove(
+            before=_calendar(
+                every_paycheck, [*kept, *later, date(2026, 6, 30)], biweekly,
+                (date(2026, 6, 30), FixedDays(14), _NONE),
+            ),
+            after=after, kept=frozenset(kept),
+        ))
+
+        assert new.newest.end_bound == EndsOnDate(on=date(2026, 6, 29))
+        assert new.newest.end_from_place == 10
+        assert self._through(new, after) == (11, date(2026, 6, 1))
+
+    def test_a_reset_leaves_it_where_its_owner_put_it(self, every_paycheck):
+        """From Jan 2 to Mar 31, the paydays reset to start Feb 2: five bills, to Mar 30.
+
+        Its first is Feb 2's now.  Counting its old seventh, Mar 27, would end it Apr 27.
+        """
+        jan_2, feb_2 = date(2026, 1, 2), date(2026, 2, 2)
+        after = _calendar(every_paycheck, [feb_2], (feb_2, FixedDays(14), _NONE))
+
+        new = restated(
+            AuthoredLine(_starting(every_paycheck, jan_2, 1, end=date(2026, 3, 31))),
+            PaydayMove(
+                before=_calendar(every_paycheck, [jan_2], (jan_2, FixedDays(14), _NONE)),
+                after=after, kept=frozenset(),
+            ),
+        )
+
+        assert new.newest.end_bound == EndsOnDate(on=date(2026, 3, 31))
+        assert self._through(new, after) == (5, date(2026, 3, 30))
+
+
 @pytest.mark.usefixtures("seed_periods")
 def test_a_payroll_line_starts_on_the_payday_that_replaced_its_own(
     app, db, seed_user, monkeypatch,
@@ -483,4 +693,4 @@ def test_a_payroll_line_starts_on_the_payday_that_replaced_its_own(
         db.session.commit()
 
         rule = line.recurrence_rule
-        assert (rule.starts_on, rule.starts_at_place) == (date(2026, 2, 2), 1)
+        assert (rule.newest.starts_on, rule.newest.from_place) == (date(2026, 2, 2), 1)

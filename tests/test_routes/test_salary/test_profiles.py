@@ -545,8 +545,8 @@ class TestProfileCreate:
             profile = db.session.query(SalaryProfile).filter_by(
                 user_id=seed_user["user"].id, name="Day Job",
             ).one()
-            assert profile.template.account_id == deposit_account.id
-            assert profile.template.account_id != loan.id
+            assert profile.template.newest_account_id == deposit_account.id
+            assert profile.template.newest_account_id != loan.id
             assert (
                 db.session.query(Transaction)
                 .filter_by(account_id=loan.id).count() == 0
@@ -644,8 +644,8 @@ class TestProfileCreate:
             profile = db.session.query(SalaryProfile).filter_by(
                 user_id=seed_user["user"].id, name="Day Job",
             ).one()
-            assert profile.template.account_id == deposit_account.id
-            assert profile.template.account_id != card.id
+            assert profile.template.newest_account_id == deposit_account.id
+            assert profile.template.newest_account_id != card.id
             assert (
                 db.session.query(Transaction)
                 .filter_by(account_id=card.id).count() == 0

@@ -53,10 +53,10 @@
             list's first). The
             label names it by the Type above, server-rendered here and kept in
             step as the Type changes by `bill_account_label.js`. An edit says
-            what a change moves: the unpaid rows the update rebuilds, which are
-            those in paychecks ending on or after the "Amount effective from"
-            day (today's when blank or when the amount is worked out and has
-            no box; `_recurrence_maintain.rows_this_pass_may_maintain`). Settled
+            what a change moves (ruling#5375): the unpaid rows due from the
+            "Amount effective from" day on, or every unpaid one when it is blank
+            or when the amount is worked out and has no box
+            (`definition_accounts.left_by`). Settled
             and cancelled rows are immutable; a row whose amount or paycheck was
             changed by hand (`is_override`, which a typed note does not set) is
             listed on the conflict chooser before anything saves, to move or
@@ -71,7 +71,7 @@
           <select id="account_id" name="account_id" class="form-select" required
                   {%- if template %} aria-describedby="account-help"{% endif %}>
             {% for acct in accounts|sort(attribute='name') %}
-            <option value="{{ acct.id }}" {{ 'selected' if (template and template.account_id == acct.id) or (not template and acct.id == default_account_id) else '' }}>
+            <option value="{{ acct.id }}" {{ 'selected' if (template and template.newest_account_id == acct.id) or (not template and acct.id == default_account_id) else '' }}>
               {{ acct.name }}{% if not acct.is_active %} (archived){% endif %}
             </option>
             {% endfor %}
@@ -81,11 +81,11 @@
         <div class="col-12">
           <div id="account-help" class="form-text">
             {%- if dated_by_its_box %}
-            Changing this moves the unpaid entries from the paycheck holding the
-            "Amount effective from" date onward, or from today's paycheck if that
+            Changing this moves the unpaid entries due from the "Amount effective
+            from" date on, or every unpaid entry, overdue ones included, if that
             date is blank.
             {%- else %}
-            Changing this moves the unpaid entries from today's paycheck onward.
+            Changing this moves every unpaid entry, overdue ones included.
             {%- endif %}
             Entries already paid, received or cancelled stay where they are. If
             you changed an entry's amount or paycheck by hand, the Confirm

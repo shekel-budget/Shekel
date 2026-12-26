@@ -502,7 +502,7 @@ def takes_a_monthly_limit(unit: RecurrenceUnitEnum) -> bool:
       day cuts a short cycle, where a ceiling would skip a statement's payment.
 
     A stored row in months or years is refused by
-    ``ck_recurrence_rules_max_per_month_unit`` too (step#2302).  That CHECK
+    ``ck_recurrence_stretches_max_per_month_unit`` too (step#2302).  That CHECK
     reads the unit's day-of-month flag, so it admits a ceiling on weeks and on
     due dates; this predicate and the doors above it do not.
 
@@ -518,7 +518,7 @@ def takes_a_monthly_limit(unit: RecurrenceUnitEnum) -> bool:
 def unit_member(unit_id: int) -> RecurrenceUnitEnum:
     """Return the cadence unit a STORED ``unit_id`` names, or RAISE.
 
-    The read door takes a rule's unit off ``budget.recurrence_rules.unit_id``
+    The read door takes a rule's unit off ``budget.recurrence_stretches.unit_id``
     from plan step R7c-b, and the column is ``NOT NULL`` with an
     ``ondelete="RESTRICT"`` FK to ``ref.recurrence_units`` -- so an id no enum
     member names is a ``ref`` row this application does not model, which is a
@@ -547,7 +547,7 @@ def unit_member(unit_id: int) -> RecurrenceUnitEnum:
         return member
     raise RecurrenceResolutionError(
         f"recurrence unit id {unit_id} matches no RecurrenceUnitEnum member.  "
-        f"budget.recurrence_rules.unit_id is NOT NULL with a RESTRICT foreign "
+        f"budget.recurrence_stretches.unit_id is NOT NULL with a RESTRICT foreign "
         f"key, so a stored id this application does not model means the ref "
         f"seed and the enum have diverged; deriving a cadence from it would "
         f"generate rows on a rhythm the rule never named."
@@ -574,7 +574,7 @@ def placement_member(placement_id: int) -> PeriodPlacementEnum:
         return member
     raise RecurrenceResolutionError(
         f"recurrence placement id {placement_id} matches no "
-        f"PeriodPlacementEnum member.  budget.recurrence_rules.placement_id is "
+        f"PeriodPlacementEnum member.  budget.recurrence_stretches.placement_id is "
         f"NOT NULL with a RESTRICT foreign key, so a stored id this "
         f"application does not model means the ref seed and the enum have "
         f"diverged; it decides WHICH PAYCHECK PAYS a bill, so defaulting it "
@@ -608,7 +608,7 @@ def require_positive_interval(interval_n: int, where: str) -> None:
 
     Raises:
         RecurrenceResolutionError: When *interval_n* is not positive.  Mirrors
-            ``ck_recurrence_rules_positive_interval``, refused here so the
+            ``ck_recurrence_stretches_positive_interval``, refused here so the
             caller sees the offending value rather than an ``IntegrityError``
             at flush, and so no walk is asked to step by nothing.
     """

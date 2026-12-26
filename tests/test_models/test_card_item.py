@@ -49,7 +49,7 @@ def _spending_on(account, name="Cash back"):
     """A flushed rule-less spending envelope on *account*, no category (ruling#5812)."""
     template = TransactionTemplate(
         user_id=account.user_id,
-        account_id=account.id,
+        newest_account_id=account.id,
         category_id=None,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,

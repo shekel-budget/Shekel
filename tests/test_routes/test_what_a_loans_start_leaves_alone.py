@@ -91,7 +91,7 @@ def _set_payment_day(client, loan, day):
 def _stored(definition):
     """The rule's start, and the place in the line it is for."""
     rule = definition.recurrence_rule
-    return rule.starts_on, rule.starts_at_place
+    return rule.newest.starts_on, rule.newest.from_place
 
 
 @pytest.mark.usefixtures("on_mar_20", "seed_periods")
@@ -306,7 +306,7 @@ class TestTheTransfersOwnWords:
         )
 
         starts_on, place = _stored(own)
-        assert own.recurrence_rule.unit_id == ref_cache.recurrence_unit_id(
+        assert own.recurrence_rule.newest.unit_id == ref_cache.recurrence_unit_id(
             RecurrenceUnitEnum.PERIOD,
         )
         assert (place, starts_on >= _MAR_20) == (4, True)
@@ -325,7 +325,7 @@ class TestTheTransfersOwnWords:
         _press(auth_client, own, "archive")
 
         assert _stored(extra) == (date(2026, 4, 30), 3)
-        assert extra.recurrence_rule.nominal_day == 31
+        assert extra.recurrence_rule.newest.nominal_day == 31
         assert _live_dates(extra) == [_FEB_15, _MAR_15, date(2026, 4, 30)]
 
 

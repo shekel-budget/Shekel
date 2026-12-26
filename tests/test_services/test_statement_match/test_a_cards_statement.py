@@ -275,7 +275,7 @@ class TestANewEnvelopeGoesOnChecking:
         envelope = db.session.get(Transaction, created.transaction_id)
         assert created.envelope_created is True
         assert envelope.account_id == seed_user["account"].id
-        assert envelope.template.account_id == seed_user["account"].id
+        assert envelope.template.newest_account_id == seed_user["account"].id
         assert [one.side.account_id for one in purchases_of(envelope)] == [card.id]
         assert _balance(seed_user, card) == Decimal("-540.00")
         template_id = envelope.template_id

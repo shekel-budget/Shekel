@@ -33,6 +33,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import account_opening_fact, books_start
 from app.services.recurring_definition import resolved_rule_of
+from app.utils.by_day import ByDay
 from tests._test_helpers import (
     create_loan_account,
     create_loan_with_a_late_opening_record,
@@ -103,7 +104,7 @@ class TestTheFloorIsTheLoansStart:
             resolved = resolved_rule_of(
                 template, BalanceContext.build(seed_user["user"].id),
             )
-            assert resolved.books_opened_on == _ORIGINATED
+            assert resolved.books_opened == ByDay(_ORIGINATED)
             assert _due_days(_transfers(template.id, deleted=False)) == [
                 period.start_date for period in seed_periods
             ]
@@ -159,9 +160,9 @@ class TestALoanStartingAfterEveryRecord:
     and the earlier restatements the fixtures append; the loan's origination
     becomes the first payday after every opening row the owner holds,
     2026-03-27.  Its recurring transfer was archived before the terms named
-    that day and has since moved to Savings, so its hidden rows stayed on
-    the loan (ruling R-PC99), and the seven due Jan 2 to Mar 27 sit inside
-    the loan's books.
+    that day and has since moved to Savings.  Its owner had changed each of its rows by
+    hand, so they stay on the loan (ruling R-PC99, **ruling#3230**), and the seven due
+    Jan 2 to Mar 27 sit inside the loan's books.
     """
 
     def test_the_rows_left_inside_its_books_stay_deleted_and_are_named(
@@ -201,10 +202,12 @@ class TestALoanStartingAfterEveryRecord:
             # origination, and the setup door's other writes are not what this
             # grades, so the day is moved on the stored terms.
             loan_params_for(db.session, loan.id).origination_date = later
-            # The definition moves; its hidden rows stay where they sit, as an
-            # account move leaves the rows no maintain pass reached.
+            # The definition moves; its hidden rows stay where they sit, each changed by
+            # hand, which no unarchive moves unasked.
+            for row in _transfers(template.id):
+                row.is_override = True
             template = db.session.get(TransferTemplate, template.id)
-            template.to_account_id = savings.id
+            template.newest_to_account_id = savings.id
             db.session.commit()
             # The control: the loan starts after every opening row, superseded
             # ones included, so only a bound reading its start can reach it.

@@ -240,7 +240,7 @@ def statements_due_context(account: Account, ctx: BalanceContext) -> dict:
     ]
     settings = card_payoff.card_payment_on(account.id) if warnings else None
     plan_from = (
-        settings.template.from_account.name
+        settings.template.newest_from_account.name
         if settings is not None and account.is_active else None
     )
     return {"card_statements_due": warnings, "card_plan_from": plan_from}
@@ -262,7 +262,7 @@ def _payment_on_page(account: Account) -> PaymentOnPage | None:
     template = settings.template
     return PaymentOnPage(
         name=template.name,
-        payer=template.from_account.name,
+        payer=template.newest_from_account.name,
         choice=card_payoff.current_choice(settings),
     )
 

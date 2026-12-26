@@ -27,7 +27,9 @@ from app.services import (
 from app.services.account_projection import pays_a_card
 from app.services.balance_at import BalanceContext, expenses_paid_from
 from app.services.cash_ledger import is_card_payment_definition
+from app.services.definition_accounts import accounts_of, moves_money_in
 from app.services.pay_calendar import DerivedPeriod, PayCadence, PayCalendar
+from app.services.recurring_transfer_query import account_paid_into
 from app.services.paycheck_calculator import PayLevel
 from app.services.salary_paydays import current_paycheck
 from app.services.savings_dashboard_service._types import (
@@ -361,37 +363,38 @@ def _committed_expense_floor(
     # ``selectinload`` of it would re-select ``budget.transfer_templates``,
     # since the relationship is keyed on the definition's
     # ``(id, to_account_id)`` superkey).
-    active_transfer_templates = (
-        db.session.query(TransferTemplate)
-        .options(joinedload(TransferTemplate.card_payment_settings))
-        .filter(
-            TransferTemplate.user_id == ctx.user_id,
-            TransferTemplate.from_account_id.in_(checking_ids),
-            TransferTemplate.is_active.is_(True),
+    leaving_checking = {
+        template: accounts for template, accounts in (
+            (template, accounts_of(template).on(ctx.as_of))
+            for template in db.session.query(TransferTemplate)
+            .options(joinedload(TransferTemplate.card_payment_settings))
+            .filter(
+                TransferTemplate.user_id == ctx.user_id,
+                moves_money_in(TransferTemplate, *checking_ids),
+                TransferTemplate.is_active.is_(True),
+            )
         )
-        .all()
-    )
+        if accounts.from_account_id in checking_ids
+    }
     cards_checking_pays = sorted({
-        template.to_account_id for template in active_transfer_templates
+        accounts.to_account_id for template, accounts in leaving_checking.items()
         if is_card_payment_definition(template)
     })
+    counted_on = [*checking_ids, *cards_checking_pays]
     expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-    active_expense_templates = (
-        db.session.query(TransactionTemplate)
-        .filter(
+    expenses = [
+        template for template in db.session.query(TransactionTemplate).filter(
             TransactionTemplate.user_id == ctx.user_id,
-            TransactionTemplate.account_id.in_(
-                [*checking_ids, *cards_checking_pays],
-            ),
+            moves_money_in(TransactionTemplate, *counted_on),
             TransactionTemplate.transaction_type_id == expense_type_id,
             TransactionTemplate.is_active.is_(True),
         )
-        .all()
-    )
+        if accounts_of(template).on(ctx.as_of).account_id in counted_on
+    ]
     return obligations_aggregator.committed_monthly(
-        list(active_expense_templates) + [
-            template for template in active_transfer_templates
-            if not pays_a_card(template)
+        expenses + [
+            template for template, accounts in leaving_checking.items()
+            if not pays_a_card(account_paid_into(accounts))
         ],
         ctx,
     )

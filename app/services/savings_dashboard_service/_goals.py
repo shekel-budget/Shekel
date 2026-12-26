@@ -30,6 +30,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import balance_at, obligations_aggregator, savings_goal_service
 from app.services.account_category import is_liability_account
 from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import accounts_of, moves_money_in
 from app.services.liability_sign import owed, shown_figure
 from app.services.pay_calendar import PeriodWindow
 from app.services.paycheck_calculator import PayLevel
@@ -272,7 +273,9 @@ def _load_active_goals(user_id):
     )
 
 
-def _load_goal_templates(user_id, goals):
+def _load_goal_templates(
+    goals: list[SavingsGoal], ctx: BalanceContext,
+) -> dict[int, list[TransferTemplate]]:
     """Batch-load active recurring transfer templates targeting goal accounts.
 
     Avoids an N+1 query in the per-goal loop.  The aggregator that
@@ -286,20 +289,20 @@ def _load_goal_templates(user_id, goals):
     priced apart.
 
     Args:
-        user_id: Integer ID of the current user.
         goals: List of active SavingsGoal instances.
+        ctx: The build's read pass: whose transfers, and the day their accounts are read on.
 
     Returns:
         Dict mapping account_id to a list of TransferTemplate targeting
-        that account.
+        that account today.
     """
     goal_account_ids = [goal.account_id for goal in goals]
     if goal_account_ids:
         to_account_templates = (
             db.session.query(TransferTemplate)
             .filter(
-                TransferTemplate.user_id == user_id,
-                TransferTemplate.to_account_id.in_(goal_account_ids),
+                TransferTemplate.user_id == ctx.user_id,
+                moves_money_in(TransferTemplate, *goal_account_ids),
                 TransferTemplate.is_active.is_(True),
             )
             .all()
@@ -309,7 +312,9 @@ def _load_goal_templates(user_id, goals):
 
     templates_by_account = {}
     for tmpl in to_account_templates:
-        templates_by_account.setdefault(tmpl.to_account_id, []).append(tmpl)
+        templates_by_account.setdefault(
+            accounts_of(tmpl).on(ctx.as_of).to_account_id, [],
+        ).append(tmpl)
     return templates_by_account
 
 
@@ -536,7 +541,7 @@ def _build_debt_goal_datum(
 
 
 def _compute_goal_progress(
-    user_id, account_data, inputs: _GoalInputs, goals,
+    account_data, inputs: _GoalInputs, goals,
 ) -> list[GoalProgress]:
     """Compute savings goal progress, contributions, and trajectory.
 
@@ -550,7 +555,6 @@ def _compute_goal_progress(
     reads its debt's own plan instead (:func:`_build_debt_goal_datum`).
 
     Args:
-        user_id: Integer ID of the current user.
         account_data: The per-account projections from
             _compute_account_projections.
         inputs: The build's shared per-owner facts (:class:`_GoalInputs`) --
@@ -567,7 +571,7 @@ def _compute_goal_progress(
     savings_goals = [
         goal for goal in goals if not is_liability_account(goal.account)
     ]
-    templates_by_account = _load_goal_templates(user_id, savings_goals)
+    templates_by_account = _load_goal_templates(savings_goals, inputs.balance_ctx)
     # Monthly contribution from recurring transfers into each savings goal's
     # account, every goal's definitions priced in ONE ask (task#4236), where
     # each goal priced its own until then.  Routed through the one canonical

@@ -53,48 +53,53 @@ an estimate is priced through those arms now
 (:func:`app.services.cash_ledger.definition_cash_by_row`).
 """
 
+from datetime import timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from itertools import zip_longest
+from typing import TYPE_CHECKING, NamedTuple
 
-from sqlalchemy import ColumnElement
+from sqlalchemy import ColumnElement, or_
 from sqlalchemy.orm import joinedload
 
 from app import ref_cache
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.account import Account
+from app.models.ended_accounts import TransferEndedAccounts
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
+from app.services.definition_accounts import MoneyAccounts, accounts_of
 from app.services.recurrence import definition_recurs
 
 if TYPE_CHECKING:
     # Type-only, both: a ``TransactionTemplate`` names only
-    # ``destination_account``'s parameter here (it carries no
-    # ``to_account_id`` at all, which is what the ``getattr`` there is for),
+    # ``destination_account``'s parameter here (it pays into no account),
     # and ``recurring_definition`` reaches this module at runtime through
     # ``loan_recurrence_sync``, so the edge back is a forward reference and
     # nothing more.
     from app.models.transaction_template import TransactionTemplate
     from app.services.recurring_definition import UnsavedDefinition
 
+_ONE_DAY = timedelta(days=1)
+
 
 def destination_account(
     template: "TransferTemplate | TransactionTemplate | UnsavedDefinition",
 ) -> Account | None:
-    """Return the account *template* pays into, or ``None`` when it pays into none.
+    """Return the account *template* pays into now, or ``None`` when it pays into none.
 
-    **The COLUMN, then a lookup -- never ``template.to_account``**, and an
+    **The COLUMN, then a lookup -- never ``template.newest_to_account``**, and an
     adversarial review of plan step R7d-b measured why.  That relationship is
     ``lazy="joined"``, which loads it with the template and then does NOT
     refresh it when the FK column is written: measured on SQLAlchemy 2.0.49,
-    a ``setattr(template, "to_account_id", other)`` leaves ``to_account``
+    a write of the column leaves the relationship
     pointing at the OLD account through the following ``flush()`` and only
     re-loads at ``commit()``.  ``routes/transfers/templates.py`` writes
-    exactly that -- ``to_account_id`` is in ``_TEMPLATE_UPDATE_FIELDS`` and
+    exactly that -- the destination is in ``_TEMPLATE_UPDATE_FIELDS`` and
     is assigned by ``setattr`` -- and then REGENERATES before committing, so
     a resolver reading the relationship would bound the new destination's
     rows by the OLD loan's payoff.  A pending template is the second state:
-    its ``to_account_id`` is set and its ``to_account`` is still ``None``.
+    its column is set and its relationship is still ``None``.
     ``db.session.get`` costs nothing when the row is already in the identity
     map, which is the case the joined load creates anyway.
 
@@ -111,20 +116,49 @@ def destination_account(
 
     Args:
         template: A ``TransferTemplate``, or a ``TransactionTemplate``, which
-            carries no ``to_account_id`` at all -- ``getattr`` on the FK
-            column is what keeps both readers kind-agnostic.
+            pays into no account.
 
     Returns:
         The destination :class:`~app.models.account.Account`, or ``None`` when
         the template pays into no account or names one not yet flushed.  The
-        second is unreachable for a persisted definition -- ``to_account_id``
+        second is unreachable for a persisted definition -- the column
         is NOT NULL under an ``ON DELETE RESTRICT`` foreign key -- and a
         pending one generates nothing either way.
     """
-    account_id = getattr(template, "to_account_id", None)
-    if account_id is None:
+    return account_paid_into(accounts_of(template).newest)
+
+
+def endpoints(accounts: MoneyAccounts) -> tuple[Account, Account]:
+    """Return the two accounts a transfer on *accounts* moves money between, source first."""
+    return (
+        db.session.get(Account, accounts.from_account_id),
+        db.session.get(Account, accounts.to_account_id),
+    )
+
+
+def account_paid_into(accounts: MoneyAccounts) -> Account | None:
+    """Return the account *accounts* pay into, or ``None`` for a bill's.
+
+    Args:
+        accounts: The ones a definition is on now, or up to a day
+            (:func:`~app.services.definition_accounts.accounts_of`).
+    """
+    if accounts.to_account_id is None:
         return None
-    return db.session.get(Account, account_id)
+    return db.session.get(Account, accounts.to_account_id)
+
+
+class TransfersInto(NamedTuple):
+    """The active recurring transfers with an occurrence into one account.
+
+    Attributes:
+        now: Those that pay into it from here on, oldest first.
+        left: Those that did up to a day and pay another account since (step#5218), oldest
+            first.  Each is asked occurrence by occurrence which account it pays.
+    """
+
+    now: list[TransferTemplate]
+    left: list[TransferTemplate]
 
 
 def _recurring_transfers(
@@ -215,8 +249,35 @@ def active_recurring_transfer_templates(
         The active recurring :class:`TransferTemplate` rows, ascending by id;
         ``[]`` when the account has no recurring funding transfer.
     """
-    return _recurring_transfers(
-        user_id, TransferTemplate.to_account_id == account_id,
+    return transfers_into(account_id, user_id).now
+
+
+def transfers_into(account_id: int, user_id: int) -> TransfersInto:
+    """Return the active recurring transfers paying INTO *account_id*, now or up to a day.
+
+    :func:`active_recurring_transfer_templates`' load, with those that have left the
+    account since beside it: what a loan's forward plan walks, since $300.00 due Feb 1 of a
+    payment moved from Mar 1 is still the loan's.  One statement for the two.
+
+    Args:
+        account_id: The destination account.
+        user_id: The owning user (scopes the query -- ownership is established
+            by the caller's chokepoint).
+    """
+    ever = _recurring_transfers(user_id, _pays_or_paid_into(account_id))
+    return TransfersInto(
+        now=[one for one in ever if one.newest_to_account_id == account_id],
+        left=[one for one in ever if one.newest_to_account_id != account_id],
+    )
+
+
+def _pays_or_paid_into(account_id: int) -> ColumnElement[bool]:
+    """Return the criterion for a transfer that pays into *account_id*, now or up to a day."""
+    return or_(
+        TransferTemplate.newest_to_account_id == account_id,
+        TransferTemplate.ended_accounts.any(
+            TransferEndedAccounts.to_account_id == account_id,
+        ),
     )
 
 
@@ -243,7 +304,10 @@ def owners_active_recurring_transfer_templates(
 
 
 def due_date_repeats_into(account_id: int) -> list[TransferTemplate]:
-    """Return every transfer repeating on *account_id*'s statement due dates.
+    """Return every transfer some of whose terms repeat on *account_id*'s statement due dates.
+
+    One that repeated on them once and repeats another way now, or pays another account since,
+    is among them (step#5218): a payment left from then is still for its statement.
 
     **An ARCHIVED definition counts**, because its rule outlives the archive
     and the read pass walks it for the rows its unarchive would restore: the
@@ -257,19 +321,41 @@ def due_date_repeats_into(account_id: int) -> list[TransferTemplate]:
     Returns:
         The definitions, oldest first; ``[]`` when none repeats on its dates.
     """
-    return (
-        db.session.query(TransferTemplate)
+    return [
+        template for template in db.session.query(TransferTemplate)
         .join(
             RecurrenceRule,
             RecurrenceRule.transfer_template_id == TransferTemplate.id,
         )
-        .filter(
-            TransferTemplate.to_account_id == account_id,
-            RecurrenceRule.unit_id
-            == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.DUE_DATE),
-        )
+        .filter(_pays_or_paid_into(account_id))
         .order_by(TransferTemplate.id)
-        .all()
+        if _takes_dates_from(template, account_id)
+    ]
+
+
+def _takes_dates_from(template: TransferTemplate, account_id: int) -> bool:
+    """Whether some terms of *template* repeat on the statement due dates of *account_id*.
+
+    Args:
+        template: A recurring transfer that pays into the account, now or up to a day.
+        account_id: The account.
+
+    Returns:
+        ``True`` where a set of its terms repeats on due dates and the transfer is on the
+        account on a day they cover: from the first, until the next set's.
+    """
+    due_dates = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.DUE_DATE)
+    accounts = accounts_of(template)
+    in_order = sorted(
+        template.recurrence_rule.stretches, key=lambda terms: terms.from_place,
+    )
+    return any(
+        account_id == held.to_account_id
+        for terms, following in zip_longest(in_order, in_order[1:])
+        if terms.unit_id == due_dates
+        for held in accounts.during(terms.starts_on, last=(
+            None if following is None else following.starts_on - _ONE_DAY
+        ))
     )
 
 

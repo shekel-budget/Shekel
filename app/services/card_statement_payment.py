@@ -257,12 +257,12 @@ def plan_statement_payment(
     return place_one_time_transfer(
         OneTimeTransferToPlace(
             user_id=payment.user_id,
-            from_account_id=payment.from_account_id,
-            to_account_id=payment.to_account_id,
+            from_account_id=payment.newest_from_account_id,
+            to_account_id=payment.newest_to_account_id,
             name=free_name(
                 payment.user_id,
                 STATEMENT_PAYMENT_NAME.format(
-                    card=payment.to_account.name, due=due_on.strftime(DAY_IN_WORDS),
+                    card=payment.newest_to_account.name, due=due_on.strftime(DAY_IN_WORDS),
                 ),
             ),
             amount=amount,

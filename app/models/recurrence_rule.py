@@ -1,77 +1,28 @@
 """
 Shekel Budget App -- Recurrence Rule Model (budget schema)
 
-Defines the pattern by which transactions are auto-generated into
-future pay periods (every_period, monthly, annual, etc.).
+One repeating definition's LINE: its occurrences in order, 1st, 2nd, 3rd...
+(**ruling#5682**).  A row says whose line it is and when it ends.  What the occurrences are
+planned under -- how often, which day, which paycheck pays them -- is in its
+:class:`~app.models.recurrence_stretch.RecurrenceStretch` rows, one for each set of terms
+the line has had, from the first occurrence each governs (step#5218).  Until that table
+this one held the terms, one set a rule, and every edit wrote over the last, so an older
+unpaid bill's day was on its own saved row or nowhere.  Which account each is on is no word of
+the line: the item says it (:mod:`app.models.ended_accounts`).
 
-**This table states its recurrence in EIGHT columns and carries no second
-statement of any of them.**  ``interval_n`` / ``unit_id`` / ``placement_id`` /
-``shift_id`` / ``starts_on`` / ``nominal_day`` / ``weekday_reading`` /
-``max_per_month`` are what a caller AUTHORS and what every reader takes;
-beside them sit only the closing bound's exclusive arc, one carried flag
-(below), and two places in the schedule's line (step#5216): ``starts_at_place``,
-where its current dates start, and ``rhythm_starts_at_place``, where the way it
-repeats now began.  They record its re-datings and its changes of rhythm, never
-a second statement of when it fires.  ``due_day_of_month`` -- a servicer's date
-for a bill the cadence scheduled elsewhere -- was dropped at plan step
-recurrence:R5-a (ruling **R-R96**, migration ``1c569c51b449``): a rule's own day
-IS the day its rows are due, and a recurring due day that differs from the day
-money moves is a term of the LOAN (``loan_params.payment_day``), not of the
-rule.  None carried one on the production clone measured 2026-09-23, and
-the migration refuses to run over one that does.  The seventh, the per-month
-ceiling, arrived at plan step **salary:R15-a** (ruling **R-SAL29**) as the
-cadence's third value: "every paycheck, at most 2 a month" is how a payroll
-benefit taken on a month's first two paychecks is stated, and neither axis
-could say it (ledger row **D59**).  The eighth, how the first occurrence is
-READ, arrived at plan step **recurrence:R8-c** (**ruling#2668**,
-**ruling#2670**, amending **R-R25**): "the third Tuesday" and "the last Friday"
-are dates read by their weekday, and the week number and weekday come from
-``starts_on`` itself, so the reading is the one fact the date cannot carry.
-
-**One column is CARRIED rather than authored, and a key holds it**
-(step#2302, ruling#2748).  ``unit_has_day_of_month`` is the unit's own
-``ref.recurrence_units.has_day_of_month`` on this row, because a PostgreSQL
-CHECK reads only the row it checks and three of the pairings here turn on which
-kind of unit the rule names: a per-month ceiling has nothing to limit on a unit
-measured in months, a nominal day needs a unit with a day to clamp, and a
-weekday reading needs a unit with a month to read the weekday in.
-``fk_recurrence_rules_unit_day_of_month`` holds the copy to the unit, so a row
-whose flag disagrees with its unit is refused rather than reconciled.
-
-**Seven columns were DROPPED at plan step R7c-c** (migration
-``d9f5c1a48b73``), each a derived encoding the write door maintained:
-``pattern_id`` (a closed set of eight names for cadences the two axes state
-directly), ``day_of_month`` and ``month_of_year`` (the cycle's day and its
-residue class, both carried by the first occurrence), ``start_date`` (the
-opening bound, which the first occurrence IS), ``start_period_id`` (the
-paycheck a rule started in), ``offset_periods`` (the cycle phase, which the
-first occurrence IS), and ``interval_n``'s ENCODED value -- the
-column held ``1`` for every pattern whose interval was baked into its name, so
-a Quarterly rule read as monthly at face value until that migration re-pointed
-it.
-
-Plan step R2d (developer ruling, 2026-08-07) refused to store the two-axis
-values while they were a DERIVATION over the closed-set columns plus the
-owner's schedule, because a stored derivation is a cache and a cache drifts the
-moment one writer moves one side alone.  That is not what they are: the form
-collects ``starts_on`` and the loan sync writes it from a contract, so there is
-no input left for it to lag.  A stored derivation is a cache; a stored authored
-value is a fact.  (A day-less LOAN payment is the one shape still measured
-against the schedule -- see ``recurrence._authoring._author`` and plan ledger
-row **D39**, which plan step R5 owns.)
-
-Ruling **R-R16** is what collapsed the four anchor columns: the first
-occurrence is the earliest thing a cadence produces, its day is the cycle's day
-and its month is the cycle's month.  Plan ledger row **D28** measured what
-keeping them apart would have cost, at 18 of 24 live multi-month rules firing
-in the wrong months forever.
-
-``end_date`` and ``max_occurrences`` are ONE authored value above this table
+**The END is one fact of the line and not of any one stretch**, so taking it away brings
+back whatever it stopped, a bill of the older dates included.  ``end_from_place`` is the
+first occurrence it may stop, which its date cannot say (the card's Decision): one already
+overdue when its owner typed the end stays owed, and so does one an end moved with new
+paydays only passes over.  ``end_date`` and
+``max_occurrences`` are ONE authored value above this table
 (``app.services.recurrence.EndBound``, plan step R7b-3): the occurrence walk
 has read both since plan step R3, and the write door splits the single bound
 into this pair on the way in and rejoins it on the way out.  That is what makes
 the exclusive arc below structural rather than maintained -- no value in the
-application can state two closing bounds, so nothing has to check.
+application can state two closing bounds, so nothing has to check.  Every stored
+end is its owner's word: a loan's payoff is worked out on read
+(``recurrence.DerivedStop``) and never written here.
 
 **Every write goes through one door** (:mod:`app.services.recurrence`).  A
 caller states what it AUTHORS -- a ``RecurrenceSpec``, never a column -- and
@@ -108,16 +59,15 @@ noun over: a cadence nothing repeats is not a cadence.
 
 from app.extensions import db
 from app.models.mixins import CreatedAtMixin
+from app.models.recurrence_stretch import RecurrenceStretch
 
 
 class RecurrenceRule(CreatedAtMixin, db.Model):
-    """A recurrence pattern owned by exactly one recurring definition.
+    """One recurring definition's line of occurrences: whose it is, and when it ends.
 
     **Written only through :mod:`app.services.recurrence`**, which takes a
     complete authored spec rather than a column at a time.  See the module
-    docstring for why the two-axis values the redesign adds are computed
-    rather than stored, and for why the owning FK points from this table
-    rather than at it.
+    docstring for why the owning FK points from this table rather than at it.
     """
 
     __tablename__ = "recurrence_rules"
@@ -179,30 +129,6 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             unique=True,
             postgresql_where=db.text("paycheck_line_id IS NOT NULL"),
         ),
-        db.CheckConstraint("interval_n > 0", name="ck_recurrence_rules_positive_interval"),
-        # The per-month ceiling's floor (plan step salary:R15-a).  NULL is the
-        # one spelling of "no ceiling"; a zero would be a rule that never fires
-        # spelled as a cadence, the ``Once`` shape plan step R2e-3 deleted.
-        # There is deliberately no upper CHECK, for the reason ``interval_n``
-        # has none: a ceiling above what a month can hold is vacuous rather
-        # than wrong, and the ``smallint`` type is the top.
-        db.CheckConstraint(
-            "max_per_month IS NULL OR max_per_month > 0",
-            name="ck_recurrence_rules_positive_max_per_month",
-        ),
-        # Which UNITS may carry one (step#2302): a cadence measured
-        # in whole months fires at most once a month, so a ceiling beside one
-        # could never bind.  It reads the carried flag rather than ``unit_id``
-        # because a CHECK comparing that to a literal id would tie the table
-        # to a seed.  ``recurrence._spec._require_month_ceiling_pair``
-        # answers first, with the sentence a person can act on, and for weeks
-        # and a card's due dates too (ruling#6631), which this flag cannot tell
-        # from paychecks; this guards a writer that never sees it -- a restore,
-        # a hand edit, a raw-SQL migration.
-        db.CheckConstraint(
-            "max_per_month IS NULL OR NOT unit_has_day_of_month",
-            name="ck_recurrence_rules_max_per_month_unit",
-        ),
         # At most ONE closing bound -- the EXCLUSIVE ARC this pair of nullable
         # columns is.  A rule that both ends on a date and after N occurrences
         # has two answers to "when does this stop", and the engine would have
@@ -222,179 +148,14 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             "max_occurrences IS NULL OR max_occurrences > 0",
             name="ck_recurrence_rules_positive_max_occurrences",
         ),
-        # ``nominal_day`` records a day the FIRST OCCURRENCE'S MONTH clamped,
-        # and nothing else (ruling R-R3).  Three conjuncts and none is implied
-        # by the others: the range keeps it a real month-end day; the
-        # comparison keeps it from restating a day ``starts_on`` already
-        # carries -- a ``nominal_day`` of 15 beside a 15th would be the second
-        # representation the D28 ruling removes; and the CLAMP EQUALITY keeps
-        # it from sitting beside a date that was never clamped at all.
-        #
-        # **The third conjunct landed at plan step R7c-b and it retired a
-        # FENCE.**  Without it ``(starts_on = 2026-04-15, nominal_day = 30)``
-        # passes -- 30 is in range and exceeds 15 -- and April HAS a 30th, so
-        # the rule would fire on a day the date does not name.  Only a runtime
-        # guard in ``recurrence._occurrence._require_generable`` caught that,
-        # and a guard whose entire reachability condition is "the schema cannot
-        # say it" is what this project removes rather than tests.  Presence now
-        # IMPLIES the clamp happened, so the absence has ONE meaning.
-        #
-        # ``EXTRACT(day FROM <date>)`` is IMMUTABLE for a ``date`` argument
-        # (it lowers to ``date_part(text, date)``; the STABLE spellings are the
-        # ``timestamptz`` ones), and ``date_trunc`` is cast to ``::timestamp``
-        # for the same reason -- which is what lets both appear in a CHECK at
-        # all.  Verified against the live server rather than assumed.
+        # An end says where it may stop, and only an end does.
         db.CheckConstraint(
-            "nominal_day IS NULL OR ("
-            "nominal_day BETWEEN 29 AND 31 "
-            "AND nominal_day > EXTRACT(day FROM starts_on) "
-            "AND EXTRACT(day FROM starts_on) = LEAST(nominal_day, "
-            "EXTRACT(day FROM (date_trunc('month', starts_on::timestamp) "
-            "+ INTERVAL '1 month - 1 day'))))",
-            name="ck_recurrence_rules_nominal_day",
+            "(end_from_place IS NULL) = (end_date IS NULL AND max_occurrences IS NULL)",
+            name="ck_recurrence_rules_end_from_place_with_an_end",
         ),
-        # Only a unit with a day of the month has a day to clamp
-        # (step#2302), which the CHECK above cannot say: it holds the clamp, and
-        # a paycheck rule starting 2026-04-30 with a nominal day of 31 passes
-        # it.  ``recurrence._nominal_day._require_nominal_day_pair`` answers
-        # first; this guards the writer that never sees it, as the ceiling's
-        # twin above does.
         db.CheckConstraint(
-            "nominal_day IS NULL OR unit_has_day_of_month",
-            name="ck_recurrence_rules_nominal_day_unit",
-        ),
-        # ``weekday_reading`` holds one of two literals, and the position each
-        # needs of ``starts_on`` (plan step recurrence:R8-c, ruling#2668
-        # and ruling#2670).  The week number and the weekday come from the date,
-        # so this is all a row states about them:
-        #
-        # * ``'from_start'`` -- the weekday counted from the month's start,
-        #   "the third Tuesday".  Only the 28th or earlier: four whole weeks
-        #   fit in the shortest month, so every month holds a 1st-4th of every
-        #   weekday and only some hold a 5th, and there is no fifth.
-        # * ``'from_end'`` -- the month's last such weekday, so the date sits
-        #   within a week of its month's end.
-        #
-        # **Two literals rather than a ``ref`` id, because of this CHECK**: it
-        # must name which value it is checking, and a CHECK comparing a ref id
-        # to a literal would tie the table to a seed (the reason the
-        # ``max_per_month`` paragraph above gives).  The two arms are also the
-        # whole domain, so a third value fails both.  IMMUTABLE expressions
-        # only, for the reason the ``nominal_day`` CHECK above gives.
-        db.CheckConstraint(
-            "weekday_reading IS NULL "
-            "OR (weekday_reading = 'from_start' "
-            "AND EXTRACT(day FROM starts_on) <= 28) "
-            "OR (weekday_reading = 'from_end' "
-            "AND EXTRACT(day FROM starts_on) + 7 > "
-            "EXTRACT(day FROM (date_trunc('month', starts_on::timestamp) "
-            "+ INTERVAL '1 month - 1 day')))",
-            name="ck_recurrence_rules_weekday_reading",
-        ),
-        # Only a unit with a day of the month has a month to read a weekday in
-        # (ruling#2704), which the CHECK above cannot say: it holds the
-        # position, and Thu 2026-01-15 fits ``'from_start'`` on a weekly rule as
-        # well as on a monthly one.
-        # ``recurrence._month_coordinate._require_weekday_reading_pair`` answers
-        # first; this guards the writer that never sees it, as the nominal
-        # day's twin above does.
-        db.CheckConstraint(
-            "weekday_reading IS NULL OR unit_has_day_of_month",
-            name="ck_recurrence_rules_weekday_reading_unit",
-        ),
-        # The EXCLUSIVE ARC ruling R-R25 put on this table: a nominal day reads
-        # the first occurrence by its clamped day of the month and a weekday
-        # reading by its weekday, and one date is read one way.  Stateable
-        # only because both sit on this row -- the satellite table the arc
-        # replaced could not have carried it, a CHECK reading one row.
-        db.CheckConstraint(
-            "weekday_reading IS NULL OR nominal_day IS NULL",
-            name="ck_recurrence_rules_one_month_reading",
-        ),
-        # A closing DATE never precedes the first occurrence.  **HELD BACK from
-        # plan step R7c-b to plan step R7d-g on a developer ruling
-        # (2026-08-15), and the absence was a ruling rather than an
-        # omission**: until R7d-g these two columns held two different KINDS
-        # of fact -- what a user AUTHORS about a repeating definition, where a
-        # stop before the start is a mistake to report, and what the app
-        # DERIVED for a recurring loan payment, where an EMPTY window is a
-        # legitimate answer (a loan paid off before its first contractual
-        # installment owes nothing, and ``loan_recurrence_sync`` stated that
-        # by writing a payoff below the installment date).  A CHECK cannot
-        # tell the two apart, so it would have turned a correct derived state
-        # into an unhandled ``CheckViolation`` out of a balance true-up.
-        # R7d-g deleted the writers of the derived half, NULLed what they had
-        # written (migration ``bf50951a3599``, ruling **R-R80**), and the derived
-        # stop lives only as a VALUE the composed door builds on read
-        # (``recurrence.DerivedStop``) -- so every stored pair is an owner's
-        # word, and the ONE writer of these columns
-        # (``recurrence._authoring._author``) grades the pair it is about to
-        # store -- the NORMALISED start beside the stated stop -- and refuses
-        # an inverted one before touching the row (``EmptyAuthoredWindowError``;
-        # the two authoring doors grade the AUTHORED pair for the user's
-        # sentence, and the loan-params door translates the writer's refusal
-        # into one naming the transfer).  True by construction at the
-        # writer; this is the backstop for one that never sees it.  A COUNT
-        # bound cannot invert against a date, so ``max_occurrences`` is not
-        # named here.
-        #
-        # **Only where the current dates begin at the line's first place**
-        # (step#5216's task#6411, ruling#6587).  A re-dating or a change of how
-        # often it repeats starts them at a later place, and an end before that
-        # day stops all of them and keeps the bills before: rent made $600.00
-        # every paycheck from Mar 6, then ended Feb 25, owes nothing more.
-        db.CheckConstraint(
-            "end_date IS NULL OR end_date >= starts_on OR starts_at_place > 1",
-            name="ck_recurrence_rules_valid_window",
-        ),
-        # How far the application's calendar reaches, mirrored on the column
-        # for a writer that never sees a schema -- the same job
-        # ``ck_template_amount_versions_effective_date_range`` does for the
-        # other user-authored date, and the same two dates
-        # (``app.utils.dates.CALENDAR_DATE_MIN`` / ``_MAX``).
-        #
-        # **It backs a measured 500 rather than a hypothetical one.**  Past the
-        # saved horizon the pay calendar PROJECTS the covering paycheck by
-        # adding ``cadence_days`` to a start; a ``starts_on`` near
-        # ``date.max`` overflows that addition with an ``OverflowError`` from
-        # outside the recurrence package's error hierarchy, so the recurrence
-        # preview -- which reads the value from ``request.args``, where no
-        # schema stands -- answered a stack trace to any signed-in user.
-        # ``_resolution._require_authored_start_window`` is the door-side
-        # mirror this backs.
-        db.CheckConstraint(
-            "starts_on BETWEEN DATE '2000-01-01' AND DATE '2100-12-31'",
-            name="ck_recurrence_rules_starts_on_range",
-        ),
-        # A line is counted from its first place (ruling#5682,
-        # ``recurrence.FIRST_PLACE_IN_LINE``), so a schedule's current dates
-        # start there or later; a starting place below it would number
-        # occurrences no line holds and admit a count bound's occurrences past
-        # its count.  ``recurrence.ResolvedRecurrence`` refuses the value
-        # first; this backs a writer that never builds one.
-        db.CheckConstraint(
-            "starts_at_place >= 1",
-            name="ck_recurrence_rules_positive_starts_at_place",
-        ),
-        # The current repeat gives every date from ``starts_at_place`` on, so it
-        # began there or earlier.  ``recurrence._authoring._author``, its one
-        # writer, never states a later one; this backs a writer that is not it.
-        db.CheckConstraint(
-            "rhythm_starts_at_place BETWEEN 1 AND starts_at_place",
-            name="ck_recurrence_rules_rhythm_starts_at_place_range",
-        ),
-        # The carried flag IS its unit's (step#2302), onto
-        # ``uq_recurrence_units_id_has_day_of_month``.  ``ON DELETE RESTRICT``
-        # matches ``fk_recurrence_rules_unit_id``, which stays beside it as
-        # ``fk_transactions_owner_account``'s single-column twin does: that key
-        # is about the unit's EXISTENCE and this one about AGREEMENT.  It also
-        # holds the unit's side: a span changed so the generated flag flips is
-        # refused while any rule names the unit.
-        db.ForeignKeyConstraint(
-            ["unit_id", "unit_has_day_of_month"],
-            ["ref.recurrence_units.id", "ref.recurrence_units.has_day_of_month"],
-            name="fk_recurrence_rules_unit_day_of_month",
-            ondelete="RESTRICT",
+            "end_from_place IS NULL OR end_from_place >= 1",
+            name="ck_recurrence_rules_positive_end_from_place",
         ),
         {"schema": "budget"},
     )
@@ -458,172 +219,6 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
         ),
         nullable=True,
     )
-    # ---- The cadence: the two axes, their interval and their anchor ------
-    #
-    # **The WHOLE of what a rule says about when it fires, since plan step
-    # R7c-c.**  They landed NULLABLE at R7c-a beside the closed-set columns
-    # they replace, were backfilled and dual-written there, became
-    # authoritative and ``NOT NULL`` at R7c-b, and the encoding beside them was
-    # dropped at R7c-c -- the expand / migrate / contract ruling R-R18 laid
-    # out, with the destructive DDL last and no translation shim in any leaf.
-    unit_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "ref.recurrence_units.id", ondelete="RESTRICT",
-            name="fk_recurrence_rules_unit_id",
-        ),
-        nullable=False,
-    )
-    # The unit's ``has_day_of_month``, carried so this row's CHECKs can read it
-    # (see the module docstring).  NOT NULL because the composite key is
-    # ``MATCH SIMPLE``: a NULL member is not checked at all, so a nullable copy
-    # would hold nothing.  Written beside ``unit_id`` by the one writer,
-    # ``recurrence._authoring._author``.
-    unit_has_day_of_month = db.Column(db.Boolean, nullable=False)
-    placement_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "ref.period_placements.id", ondelete="RESTRICT",
-            name="fk_recurrence_rules_placement_id",
-        ),
-        nullable=False,
-    )
-    shift_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "ref.business_day_shifts.id", ondelete="RESTRICT",
-            name="fk_recurrence_rules_shift_id",
-        ),
-        nullable=False,
-    )
-    # The rule's FIRST OCCURRENCE, and since the developer ruling of
-    # 2026-08-14 (plan ledger row D28) that is its ONE meaning for every unit:
-    # for a calendar cadence the first date the cadence fires on, for a
-    # pay-period cadence the payday of the first paycheck it bills in, or the
-    # later day of that paycheck its owner typed as the day the first is due
-    # (ruling#6630).  Nothing is generated before it, and its position in the cycle IS the rule's
-    # phase -- which is why ``day_of_month`` and ``month_of_year`` have nothing
-    # left to say once R7c-b's readers move here.
-    #
-    # The ruling REPLACED this arc's earlier specification, which made the
-    # column the opening validity BOUND.  A bound is not in the cycle's residue
-    # class, so it cannot carry the phase: measured on a 2026-08-14 production
-    # clone, 18 of the 24 live multi-month rules would have fired in the wrong
-    # months forever under that reading.
-    #
-    # Produced by ``recurrence._resolution.resolve``, which normalises a
-    # pay-period cadence's authored date onto the payday hosting it, where it is
-    # not said to be the very day (``recurrence.DueOn``), and returns
-    # every other unit's verbatim -- and that answer is also what the R7c-a
-    # migration's SQL backfill is proven against.  ``NOT NULL`` from R7c-b,
-    # which is the leaf that made every reader take it.
-    starts_on = db.Column(db.Date, nullable=False)
-    # WHERE THE SCHEDULE'S CURRENT DATES START IN ITS LINE (step#5216,
-    # ruling#5685): the place ``starts_on``'s occurrence holds.  A schedule's
-    # line is its occurrences in order, 1st, 2nd, 3rd... (ruling#5682), and an
-    # occurrence is known by its place rather than its date, so what the owner
-    # did to one (paid it, deleted it, gave it its own price) stays with it
-    # when its date changes.  A re-dating keeps every earlier place where it
-    # was and starts the new dates at a later place; this column is that
-    # record, and the walk numbers its occurrences from it
-    # (``recurrence._occurrence._numbered``), so a count bound stops at a
-    # place rather than at the Nth date the current dates name.
-    #
-    # ``server_default`` 1 because a new schedule's dates start at its line's
-    # first place, which is every rule's state until a re-dating moves it
-    # (migration ``6b51949c2c1b`` gave every existing rule 1: see its
-    # docstring).  The one write door states it on every write all the same
-    # (``recurrence._authoring._author``), from the value it read back.
-    starts_at_place = db.Column(
-        db.Integer, nullable=False, server_default=db.text("1"),
-    )
-    # WHERE THE WAY IT REPEATS NOW BEGAN IN ITS LINE (step#5216's task#6405).  A
-    # change of how often it repeats leaves the old repeat's unpaid bills due,
-    # each on its own day (ruling#5684), at places before this one.  No date of
-    # the current repeat is theirs, so an edit's re-dating passes over them.  A
-    # re-dating moves ``starts_at_place`` and leaves this alone, which is why it
-    # is a fact of its own: $200.00 a month whose May bill is re-dated still
-    # began at April's.
-    #
-    # ``server_default`` 1 as above: a new rule's repeat begins its line
-    # (migration ``a4c81f0e6d25``).  No caller states it; ``_author`` works it
-    # out from the rule it is about to overwrite.
-    rhythm_starts_at_place = db.Column(
-        db.Integer, nullable=False, server_default=db.text("1"),
-    )
-    # The day the rule MEANS when ``starts_on``'s own month was too short to
-    # hold it -- April has no 31st, so a day-31 rule first occurring there
-    # carries ``starts_on = 2026-04-30`` and ``nominal_day = 31``.  NULL when
-    # the date holds the day itself, which is every rule whose day is 1-28,
-    # every rule that does not fire on a day of the month at all, and all 46
-    # live rules as of 2026-08-14.  Presence is the discriminator (ruling
-    # R-R3), and it is what stops a month-end rule decaying to the 30th
-    # forever.
-    #
-    # **The domain is 29-31, not 1-31**, and the difference is the ruling: a
-    # value at or below ``starts_on``'s own day would be a SECOND statement of
-    # a day the date already holds, which is the two-representations defect
-    # this step removes.  The CHECK says both halves -- the range, and that it
-    # exceeds the day the date carries -- so the only rows it admits are the
-    # ones where the date genuinely lost the intent.
-    nominal_day = db.Column(db.SmallInteger, nullable=True)
-    # How ``starts_on`` is read when it is read by its WEEKDAY:
-    # ``'from_start'`` ("the third Tuesday") or ``'from_end'`` ("the last
-    # Friday"), the values of ``recurrence.WeekdayReading``.  NULL reads it by
-    # its day of the month, which is every rule stored before plan step
-    # recurrence:R8-c and every rule whose unit has no month coordinate:
-    # absence is the discriminator and ``ck_recurrence_rules_weekday_reading``
-    # and ``ck_recurrence_rules_weekday_reading_unit`` constrain presence, the
-    # discipline ``nominal_day`` keeps one column up.
-    # A string because the CHECK above names the values; the write door
-    # stores the member's value and the read door reads the member back.
-    weekday_reading = db.Column(db.String(10), nullable=True)
-    # How many ``unit_id``\\ s pass between occurrences.
-    #
-    # **It says what the cadence says from plan step R7c-c, and it did not
-    # before.**  ``encode_cadence`` wrote ``1`` for every pattern whose interval
-    # was baked into its NAME, so a Quarterly rule stored
-    # ``(interval_n = 1, unit_id = month)`` -- MONTHLY at face value, 12
-    # occurrences a year where 4 were owed -- and every reader had to recover
-    # the ``3`` through ``pattern_id``.  That step's migration re-points the
-    # four live rules the encoding touched (2 quarterly to 3, 2 semi-annual to
-    # 6) and drops the pattern the value had to be read through.
-    #
-    # ``CHECK (interval_n > 0)`` is the BOTTOM of the domain, and the ``integer``
-    # type is the top.  There is no upper CHECK because there is nothing for one
-    # to say that the type does not: an interval whose stride carries the second
-    # occurrence past the calendar this application reaches is honest -- such a
-    # rule fires once, and ``_months.walk_months`` stops there rather than
-    # walking off the end of ``date``.
-    #
-    # **The top half is stated at the SUBMISSION and it was not, until plan step
-    # R7c-c** (``app.utils.digit_strings.MAX_INTEGER_COLUMN``, stated there
-    # since balance:X-dj).  A value above ``int4`` reaches the flush as an
-    # unhandled ``NumericValueOutOfRange`` -- a 500 on a
-    # door a crafted POST reaches -- and until that step the accident of the
-    # closed pattern set covered three of the four units, because
-    # ``is_authorable`` refused any MONTH or YEAR interval above 6.
-    interval_n = db.Column(
-        db.Integer, nullable=False, default=1, server_default=db.text("1"),
-    )
-    # The most occurrences any one calendar month admits (plan step
-    # salary:R15-a, ruling R-SAL29, amended 2026-09-13): ``2`` on an
-    # every-paycheck rule is a month's first two paychecks ON THE OWNER'S
-    # CALENDAR whatever paycheck the rule started on -- the cadence eleven of
-    # the developer's twelve payroll deductions carry and his Health
-    # Insurance Allowance is paid on.  Applied by the paycheck walk
-    # (``recurrence._occurrence._period_walk``)
-    # and read by every count of "how often" (``recurrence.Cadence``), so a
-    # ceilinged rule prices at 24 a year and not 26 everywhere it is asked.
-    #
-    # NULLABLE because ``NULL`` IS the ordinary rule: no ceiling, which is
-    # every rule authored before this step and every cadence but a paycheck's
-    # (ruling#6631), on which a value here is refused at construction, and on a
-    # monthly or yearly one by
-    # ``ck_recurrence_rules_max_per_month_unit``.  Presence means the ceiling
-    # can bind, so the absence has one meaning -- the same discipline
-    # ``nominal_day`` keeps one column up.
-    max_per_month = db.Column(db.SmallInteger, nullable=True)
     # Optional end date -- recurrence stops generating after this date.
     # NULL means indefinite (no end).
     end_date = db.Column(db.Date, nullable=True)
@@ -636,38 +231,27 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # R7b-3's "Ends" form control, which took the count-bounded end over from
     # plan step R8's four add-ons.
     max_occurrences = db.Column(db.Integer, nullable=True)
+    # The first place in the line that end may stop: none before it is, whatever its day or
+    # its number.  NULL is a line with no end.  $50.00 a week, Feb 28's unpaid, then $200.00
+    # every paycheck from Mar 1, ended Feb 28: new paydays move Mar 1 to Feb 27 and the end to
+    # Feb 26, and Feb 28's $50.00 is still owed; its owner typing Feb 26 drops it.
+    end_from_place = db.Column(db.Integer, nullable=True)
 
     # Relationships
     #
-    # **FOUR have been deleted from this model and none replaced.**
-    # ``pattern`` went at plan step R7a (ledger row **D17**): ``lazy="joined"``,
-    # so every rule load eager-joined ``ref.recurrence_patterns`` for a single
-    # reader, the ``recurrence_cell`` macro's fallback branch, which titled the
-    # row's ``name`` for a pattern the application does not model.  The
-    # Recurring surface words a recurrence from what it MEANS
-    # (:func:`app.services.recurrence.describe`), so the branch, the join and
-    # the last ``.name``-for-display coupling on this table left together --
-    # and plan step R7c-c dropped the column behind it.
-    # ``start_period`` went at plan step R7b-4 (row **D30**), the same defect
-    # one line down: eager-joined ``budget.pay_periods`` for ZERO readers.
-    # ``month_anchor`` went at plan step R7c-c with the table it pointed at
-    # (ruling **R-R16**): ``budget.recurrence_month_anchors`` was to hold the
-    # clamped day once the anchor became a column, and that day is
-    # ``nominal_day`` above instead, under a CHECK tying its presence to
-    # meaning.  The counter-argument it settled is worth keeping: a nullable
-    # column is a wide sparse table one column at a time UNLESS its absence is
-    # the discriminator and its presence is constrained, which
-    # ``ck_recurrence_rules_nominal_day`` is what makes true here.
-    #
-    # ``weekday_anchor`` went at plan step **R8-c** with its table, unwritten
-    # (ruling **R-R25**, amended by **ruling#2668**; migration
-    # ``897a6663d221``).  ``budget.recurrence_weekday_anchors`` was to hold
-    # "the third Friday" as ``(nth_week, weekday)``, and a rule fires on a
-    # day-of-month OR an nth-weekday, never both: an invariant that is a CHECK
-    # only while both facts sit on one row.  On this row the two fields
-    # became one, ``weekday_reading``, because the week number and the weekday
-    # are ``starts_on``'s own, and only WHICH reading -- from the month's start
-    # or as its last such weekday -- is a fact the date cannot carry.
+    # The line's sets of terms, by the first occurrence each governs.
+    # ``lazy="joined"`` because a rule is read for them and for nothing else a definition
+    # does not say: a load of definitions brings them in its own statement, where
+    # ``select`` would send one a definition.
+    # :mod:`app.services.recurrence._authoring` is the only writer.
+    stretches = db.relationship(
+        "RecurrenceStretch",
+        back_populates="rule",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="joined",
+        order_by="RecurrenceStretch.from_place",
+    )
     # The owning definition, one arm of the exclusive arc each.  MANY-TO-ONE
     # onto a primary key, so SQLAlchemy resolves each from the identity map
     # when the owner is already loaded (the ``use_get`` path) -- which is every
@@ -685,6 +269,28 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     paycheck_line = db.relationship(
         "PaycheckLine", back_populates="recurrence_rule",
     )
+
+    @property
+    def newest(self) -> RecurrenceStretch:
+        """The terms the line's next occurrences are planned under, the last to start.
+
+        What an edit form shows and changes, and what the Recurring page words.  An
+        occurrence already planned may be under earlier ones.
+
+        Returns:
+            The stretch with the greatest ``from_place``, found rather than taken from the
+            end of the list, whose order is the load's and not a write's.
+
+        Raises:
+            ValueError: The line has no terms.  The write door makes a rule and its first
+                stretch together, so this names a rule built outside it.
+        """
+        if not self.stretches:
+            raise ValueError(
+                f"recurrence rule {self.id} has no terms: a rule is written with its first "
+                f"RecurrenceStretch, by app.services.recurrence and nothing else."
+            )
+        return max(self.stretches, key=lambda stretch: stretch.from_place)
 
     @property
     def user_id(self) -> int:
@@ -734,27 +340,8 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             )
         return owner.user_id
 
-    def is_its_own_place(self, place_in_line: int | None) -> bool:
-        """Whether the way it repeats now gives *place_in_line*, or an older way did.
-
-        A change of how often a definition repeats leaves the old repeat's bills at
-        places before :attr:`rhythm_starts_at_place`, or takes them out of the line
-        (**ruling#5684**), so either is a row this repeat did not write.
-
-        Args:
-            place_in_line: A row's place, or ``None`` for one in no line.
-
-        Returns:
-            ``True`` for a place at or past the one this repeat began at.
-        """
-        return (
-            place_in_line is not None
-            and place_in_line >= self.rhythm_starts_at_place
-        )
-
     def __repr__(self):
         return (
             f"<RecurrenceRule id={self.id} "
-            f"every {self.interval_n} unit={self.unit_id} "
-            f"from {self.starts_on}>"
+            f"terms from places {[stretch.from_place for stretch in self.stretches]}>"
         )

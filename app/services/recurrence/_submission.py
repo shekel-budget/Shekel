@@ -31,14 +31,14 @@ from typing import TypeVar
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.recurrence_rule import RecurrenceRule
-from app.services.recurrence._bounds import (
-    NEVER_ENDS,
-    EndBound,
-    end_bound_from_columns,
-)
+from app.services.recurrence._bounds import NEVER_ENDS, EndBound
 from app.services.recurrence._picker import MonthReading
-from app.services.recurrence._reading import recurrence_spec_with_cadence
-from app.services.recurrence._spec import DueOn, RecurrenceSpec
+from app.services.recurrence._stored import recurrence_spec_with_cadence
+from app.services.recurrence._spec import (
+    FIRST_PLACE_IN_LINE,
+    DueOn,
+    RecurrenceSpec,
+)
 
 
 class Unset(Enum):
@@ -118,6 +118,28 @@ class SubmittedCadence:
 
 
 @dataclass(frozen=True)
+class SettledPlaces:
+    """Where a settled submission stands in its definition's line of bills.
+
+    **No form states any of them**: an edit's dates are read against the bills there are
+    before anything reads these (:mod:`app.services.next_due`), and each is :data:`UNSET`
+    until then.
+
+    Attributes:
+        starts_at: The place that takes the submission's ``starts_on`` (**ruling#5860**), from
+            which its terms govern.
+        kept_through: The last place the older terms go on naming once *starts_at* starts new
+            ones (:attr:`~app.services.recurrence.RecurrenceSpec.kept_through`).
+        end_from: The first place the submission's ``end_bound`` may stop
+            (:attr:`~app.services.recurrence.RecurrenceSpec.end_from_place`).
+    """
+
+    starts_at: int | Unset = UNSET
+    kept_through: int | None | Unset = UNSET
+    end_from: int | Unset = UNSET
+
+
+@dataclass(frozen=True)
 class RecurrenceSubmission:
     """What one recurrence form submission states, each field in one of its states.
 
@@ -146,11 +168,8 @@ class RecurrenceSubmission:
         end_bound: When the recurrence stops, as the ONE value the "Ends"
             controls composed, or :data:`UNSET`.  ``NEVER_ENDS`` is a stated
             bound, not the absence of one.
-        starts_at_place: The place in the schedule's line that takes *starts_on*
-            (**ruling#5860**), or :data:`UNSET`.  **No form states it**: an edit's
-            "Next due" date is turned into the pair before anything reads this value
-            (:func:`~app.services.next_due.settle_next_due`), so it too is applied
-            only with a stated start.
+        places: Where it stands in the schedule's line, once settled
+            (:class:`SettledPlaces`).  The first two are applied only with a stated start.
         opened_on: The place an edit form's "Next due" box opened on, or :data:`UNSET`.
             What tells a date left alone from one typed, read by that function and by
             nothing after it.
@@ -165,9 +184,14 @@ class RecurrenceSubmission:
     starts_on: date | Unset = UNSET
     reading: MonthReading | Unset = UNSET
     end_bound: EndBound | Unset = UNSET
-    starts_at_place: int | Unset = UNSET
+    places: SettledPlaces = SettledPlaces()
     opened_on: int | Unset = UNSET
     taken_by: int | Unset = UNSET
+
+    @property
+    def starts_at_place(self) -> int | Unset:
+        """The place that takes :attr:`starts_on` once settled, or :data:`UNSET`."""
+        return self.places.starts_at
 
     @property
     def typed_place(self) -> int | None:
@@ -235,7 +259,8 @@ class RecurrenceSubmission:
 
         **A past date typed for a definition that repeats already is not one**: its
         box asks when it is next due, and a date gone by states the day alone
-        (**ruling#5860**), so the rows come on *today*.  One that has no repeat yet is
+        (**ruling#5860**), so the rows come on *today*, whatever date the save works out
+        for the schedule to start on (step#5218).  One that has no repeat yet is
         asked when it starts, and a past start is kept (**ruling#4837**).
 
         Args:
@@ -244,31 +269,17 @@ class RecurrenceSubmission:
             today: The owner's day.
 
         Returns:
-            The stated start where it differs from *rule*'s, else *today*; never a day
-            before today where *rule* is stored.
+            The stated start where it differs from *rule*'s and its owner typed it, else
+            *today*; never a day before today where *rule* is stored.
         """
         if rule is None:
             stated = self.starts_on_over(None)
             return today if stated is None else stated
-        stated = self.starts_on_over(rule.starts_on)
-        return today if stated == rule.starts_on else max(stated, today)
-
-    def changes_the_end(self, rule: RecurrenceRule | None) -> bool:
-        """Whether this EDIT states another end than *rule* stores.
-
-        The form posts its "Ends" controls on every save, so an end equal to the stored one
-        was not typed.  Read before the save writes the rule, as :meth:`rows_come_on` is.
-
-        Args:
-            rule: The stored rule, or ``None`` where the definition has none.
-
-        Returns:
-            ``False`` too for a submission that applies no end: one that names no cadence.
-        """
-        if rule is None or self.named_cadence is None:
-            return False
-        stored = end_bound_from_columns(rule.end_date, rule.max_occurrences)
-        return self.end_bound_over(stored) != stored
+        if self.starts_at_place is not UNSET and self.taken_by is UNSET:
+            return today
+        stored = rule.newest.starts_on
+        stated = self.starts_on_over(stored)
+        return today if stated == stored else max(stated, today)
 
     def end_bound_over(self, stored: EndBound | None) -> EndBound | None:
         """Return the closing bound the definition has once this is applied.
@@ -329,7 +340,7 @@ class RecurrenceSubmission:
             interval_n=cadence.interval_n,
             unit=cadence.unit,
             placement=cadence.placement,
-            max_per_month=cadence.ceiling_over(rule.max_per_month),
+            max_per_month=cadence.ceiling_over(rule.newest.max_per_month),
         )
         if isinstance(self.starts_on, date):
             # The date and its reading are replaced TOGETHER, so a stored
@@ -340,14 +351,24 @@ class RecurrenceSubmission:
             current = replace(
                 current,
                 starts_on=(
-                    self.starts_on if self.starts_at_place is UNSET
+                    self.starts_on if self.places.starts_at is UNSET
                     else DueOn(self.starts_on)
                 ),
                 nominal_day=reading.nominal_day,
                 weekday_reading=reading.weekday_reading,
-                starts_at_place=_over(self.starts_at_place, current.starts_at_place),
+                starts_at_place=_over(self.places.starts_at, current.starts_at_place),
+                kept_through=_over(self.places.kept_through, None),
             )
-        return replace(current, end_bound=self.end_bound_over(current.end_bound))
+        end = self.end_bound_over(current.end_bound)
+        # An end stated for a definition with no bills to settle it by, a payroll line's,
+        # reaches its whole line.
+        unsettled = (
+            current.end_from_place if end == current.end_bound else FIRST_PLACE_IN_LINE
+        )
+        return replace(
+            current, end_bound=end,
+            end_from_place=_over(self.places.end_from, unsettled),
+        )
 
     def authored(self, user_id: int) -> RecurrenceSpec | None:
         """Return the spec a CREATE authors from this submission.
@@ -400,6 +421,7 @@ class RecurrenceSubmission:
 __all__ = [
     "UNSET",
     "RecurrenceSubmission",
+    "SettledPlaces",
     "SubmittedCadence",
     "Unset",
 ]

@@ -25,6 +25,7 @@ from app.services.pay_calendar import payday_covering
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
+    AuthoredLine,
     DueOn,
     RecurrenceSpec,
     occurrences,
@@ -53,10 +54,10 @@ def day_first_due(
     """
     calendar, typed = line.ctx.calendar(), spec.stated_day
     repeat = line.ctx.resolved_for(
-        replace(
+        AuthoredLine(replace(
             spec, starts_on=DueOn(typed), interval_n=1,
             starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS,
-        ),
+        )),
         definition,
     )
     for occurrence in occurrences(repeat, calendar, through=CALENDAR_DATE_MAX):
@@ -81,7 +82,7 @@ def _of_the_paycheck(line: DefinitionLine, payday: date) -> list[LinePlace]:
         Those a row holds, but for one its owner deleted.  **None for a line that repeats
         another way**: rent paid Jan 25 is January's, and no paycheck's own.
     """
-    if line.resolved.unit is not RecurrenceUnitEnum.PERIOD:
+    if line.resolved.newest.unit is not RecurrenceUnitEnum.PERIOD:
         return []
     return [
         place for place in line.of_this_rhythm(line.rows.values())

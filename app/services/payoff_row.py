@@ -15,8 +15,8 @@ So "is this a payoff row" decides two things, and this is its one home:
   later paycheck has a payoff row of its own
   (``transfer_service._payoff_move``), where every other row is re-dated
   (:mod:`app.services.card_today`);
-* **which money it counts and which statement it pays**, off its definition
-  alone (``balance_at._card_payment_rule``).
+* **which money it counts and which statement it pays**, off how its definition repeated at
+  its place in the line (``balance_at._card_payment_rule``).
 
 **The first is asked of the row and not of its definition alone** (step#4601,
 finding#4927).  A payment switched from due dates to paydays can still hold a row
@@ -24,9 +24,7 @@ its old repeat wrote: one paid or cancelled, or one whose owner typed its amount
 None of those is its paycheck's payment, which the new repeat wrote, so none is a
 payoff row: the one kept is money of its own, dated by its own day.  Which repeat
 wrote a row is its place in the line
-(:meth:`~app.models.recurrence_rule.RecurrenceRule.is_its_own_place`).  The second
-needs no such question, since no figure is worked out for one still to be paid: a typed
-one has its own (:mod:`app.services.old_card_payment`).
+(:func:`~app.services.recurrence.is_its_own_place`).
 
 **Which day its card keeps it on** when it is marked after a true-up (**ruling#4906**) is
 asked of every payment into the card the owner sends himself, a payoff row one of them
@@ -40,7 +38,6 @@ from datetime import date
 
 from sqlalchemy.orm import contains_eager
 
-from app import ref_cache
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
@@ -51,25 +48,30 @@ from app.services.cash_ledger import (
     is_card_payment_definition,
     transfer_amount_rule,
 )
+from app.services.recurrence import cadence_at, is_its_own_place
 from app.utils.balance_predicates import is_projected
 
 
-def repeats_on_paydays(definition: TransferTemplate) -> bool:
-    """Return whether *definition* repeats on paydays, each or every few.
+def repeats_on_paydays(definition: TransferTemplate, place_in_line: int | None) -> bool:
+    """Return whether *definition* repeated on paydays, each or every few, at *place_in_line*.
 
     Such a payment's date is only its paycheck's, where any other's is a
-    deadline (``balance_at._card_payment``'s docstring).
+    deadline (``balance_at._card_payment``'s docstring).  **Asked of the payment and not of
+    its definition alone** (step#5218): one left from before the card's payment was switched
+    is still what it was planned as.
 
     Args:
         definition: The payment's definition, which names its repeat.
+        place_in_line: The payment's place in its line, or ``None`` for one no line has
+            taken in, read by how the definition repeats now.
 
     Returns:
         ``True`` for a repeat counted in paydays.
     """
-    repeat = definition.recurrence_rule
+    rule = definition.recurrence_rule
     return (
-        repeat is not None
-        and repeat.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
+        rule is not None
+        and cadence_at(rule, place_in_line).unit is RecurrenceUnitEnum.PERIOD
     )
 
 
@@ -83,7 +85,9 @@ def is_paid_each_payday(definition: TransferTemplate | None) -> bool:
         ``True`` for a payment whose rows, those its present repeat wrote, are
         payoff rows.
     """
-    return is_card_payment_definition(definition) and repeats_on_paydays(definition)
+    return is_card_payment_definition(definition) and repeats_on_paydays(
+        definition, place_in_line=None,
+    )
 
 
 def is_payoff_row(transfer: Transfer) -> bool:
@@ -97,8 +101,8 @@ def is_payoff_row(transfer: Transfer) -> bool:
         or took in, its figure worked out or typed over.
     """
     template = transfer.template
-    return is_paid_each_payday(template) and (
-        template.recurrence_rule.is_its_own_place(transfer.place_in_line)
+    return is_paid_each_payday(template) and is_its_own_place(
+        template.recurrence_rule, transfer.place_in_line,
     )
 
 
@@ -116,8 +120,8 @@ def payments_beside(
         The rows in *transfer*'s scenario, whatever their status, each with its
         paycheck loaded: the payoff rows, for a payment on paydays.  One left from an
         earlier schedule is not among them
-        (:meth:`~app.models.recurrence_rule.RecurrenceRule.is_its_own_place`): a put-off
-        neither cancels it nor asks it.
+        (:func:`~app.services.recurrence.is_its_own_place`): a put-off neither cancels
+        it nor asks it.
     """
     rows = (
         db.session.query(Transfer)
@@ -133,8 +137,8 @@ def payments_beside(
     )
     if starts_on is not None:
         rows = rows.filter(PayPeriod.start_date >= starts_on)
-    repeat = transfer.template.recurrence_rule
-    return [row for row in rows if repeat.is_its_own_place(row.place_in_line)]
+    rule = transfer.template.recurrence_rule
+    return [row for row in rows if is_its_own_place(rule, row.place_in_line)]
 
 
 def sits_on_its_payday(transfer: Transfer) -> bool:

@@ -115,7 +115,7 @@ def _bill(seed_user, account, starts_on, price="100.00"):
     """A monthly bill on *account* from *starts_on*, its rows generated and committed."""
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=account.id,
+        newest_account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),
@@ -137,8 +137,8 @@ def _standing(seed_user, card, starts_on, price="200.00"):
     """A monthly fixed transfer into *card* from *starts_on*, generated and committed."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=card.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=card.id,
         name="Extra to the card",
     )
     db.session.add(template)
@@ -921,7 +921,7 @@ class TestAMovedRowIsKnownByItsHold:
             if from_placement is PeriodPlacementEnum.CONTAINING_DATE
             else PeriodPlacementEnum.CONTAINING_DATE
         )
-        rule.placement_id = ref_cache.period_placement_id(from_placement)
+        rule.newest.placement_id = ref_cache.period_placement_id(from_placement)
         db.session.flush()
         db.session.query(Transaction).filter_by(template_id=bill.id).delete()
         recurrence_engine.generate_for_template(
@@ -932,7 +932,7 @@ class TestAMovedRowIsKnownByItsHold:
         assert row.pay_period_id == seed_periods[period_index].id
         assert row.due_date == before
 
-        rule.placement_id = ref_cache.period_placement_id(other)
+        rule.newest.placement_id = ref_cache.period_placement_id(other)
         db.session.commit()
         assert _regenerate(bill, seed_user["scenario"].id) is None
 
@@ -963,7 +963,7 @@ class TestAMovedRowIsKnownByItsHold:
         Under a rule dating a row from its paycheck, so nothing can read a date off none.
         """
         bill = _bill(seed_user, _card(seed_user), _FEB_5)
-        bill.recurrence_rule.placement_id = ref_cache.period_placement_id(
+        bill.recurrence_rule.newest.placement_id = ref_cache.period_placement_id(
             PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
         )
         row = _row_of(bill, _FEB_5)

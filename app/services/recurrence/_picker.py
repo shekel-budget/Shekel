@@ -370,7 +370,7 @@ _SAME_DAY_LABEL = "the same day of the month"
 #:
 #: The days a month can fail to hold, and no others: every month holds its
 #: first 28, so 29-31 is the whole domain -- the same one
-#: ``ck_recurrence_rules_nominal_day`` bounds the column to and
+#: ``ck_recurrence_stretches_nominal_day`` bounds the column to and
 #: :func:`~app.services.recurrence.offerable_nominal_days` selects from.
 #:
 #: **31 is worded as the LAST DAY rather than as a number**, and that is what
@@ -597,7 +597,7 @@ class MonthReading:
 
     What one posted token means: at most one of the two fields is set,
     because the control posts one choice -- which is what keeps a nominal
-    day beside a weekday reading (``ck_recurrence_rules_one_month_reading``)
+    day beside a weekday reading (``ck_recurrence_stretches_one_month_reading``)
     a state no form can post.  Both ``None`` is the same day of the month.
 
     Attributes:
@@ -645,8 +645,8 @@ def stored_month_reading(
     """Return how a STORED rule reads its first date, from its two columns.
 
     What an edit form preselects, read off the columns the write door wrote
-    (``budget.recurrence_rules.nominal_day`` and ``weekday_reading``, under
-    ``ck_recurrence_rules_one_month_reading``).
+    (``budget.recurrence_stretches.nominal_day`` and ``weekday_reading``, under
+    ``ck_recurrence_stretches_one_month_reading``).
 
     Args:
         nominal_day: The rule's ``nominal_day``.

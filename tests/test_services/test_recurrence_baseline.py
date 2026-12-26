@@ -235,8 +235,10 @@ class TestBaselineFiringControls:
         before = recurrence_baseline.capture_baseline()
         real_compute = _row_date.compute_due_date
 
-        def shifted(rule, occurrence, period):
-            return real_compute(rule, occurrence, period) + timedelta(days=1)
+        def shifted(rule, occurrence, period, *, place_in_line):
+            return real_compute(
+                rule, occurrence, period, place_in_line=place_in_line,
+            ) + timedelta(days=1)
 
         monkeypatch.setattr(_row_date, "compute_due_date", shifted)
         after = recurrence_baseline.capture_baseline()

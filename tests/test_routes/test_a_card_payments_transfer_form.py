@@ -300,7 +300,7 @@ _REPEATS_STATED = {
 
 def _placement(template):
     """The stored repeat's placement id, which an echo posts."""
-    return template.recurrence_rule.placement_id
+    return template.recurrence_rule.newest.placement_id
 
 
 @pytest.mark.usefixtures("seed_periods")

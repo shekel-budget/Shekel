@@ -472,7 +472,7 @@ class TestTruncateHardLocks:
                 bare_expense_template(db.session, seed_user), EVERY_PERIOD,
                 starts_on=stated_start,
             )
-            assert rule.starts_on == stated_start, (
+            assert rule.newest.starts_on == stated_start, (
                 "the rule must start IN the period this truncates, or the "
                 "case is not about the lock it names"
             )
@@ -489,7 +489,7 @@ class TestTruncateHardLocks:
             assert db.session.query(PayPeriod).filter_by(
                 id=truncated_id,
             ).one_or_none() is None
-            assert rule.starts_on == stated_start
+            assert rule.newest.starts_on == stated_start
 
 
 class TestTruncateDiscardGate:

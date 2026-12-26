@@ -45,7 +45,7 @@ The shared filter applied here, in one place, by every consumer:
      rule 4 in either mode, its standing extra included; any other
      definition, rule 3, its price series as of that day.  (What a salary
      definition adds a month is a year of its paychecks, not that one:
-     :func:`years_pay`, step#3129.)  Until X-bp every
+     :func:`~app.services.job_pay.years_pay`, step#3129.)  Until X-bp every
      definition but a salary one read the stored ``default_amount`` here,
      which is the NEWEST stated price -- so a rise scheduled for December
      counted in both totals from the day it was entered, and a payment that
@@ -149,16 +149,19 @@ from app.services.cash_ledger import (
     stated_prices,
     transfer_definition_rule,
 )
-from app.services.own_day_bills import OwnDayBill, due_on_their_own_day
+from app.services.definition_accounts import accounts_of
+from app.services.job_pay import job_today, years_pay
+from app.services.own_day_bills import (
+    OwnDayBill,
+    due_on_their_own_day,
+    without_the_ones_done,
+)
 from app.services.recurrence import RuleReading, cadence_of, has_ended
 from app.services.recurring_definition import read_definition
-from app.services.salary_paydays import current_paycheck
 from app.utils.money import round_money
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from app.services.pay_calendar import DerivedPeriod
-    from app.services.paycheck_calculator import PaycheckBreakdown, PayLevel
-    from app.services.salary_row_pricing import SalaryPricing
+    from app.services.paycheck_calculator import PaycheckBreakdown
 
 # Either ORM template class exposes ``recurrence_rule`` and the attributes
 # its price is read through.  The two classes are the contract for any
@@ -207,7 +210,7 @@ class TodaysPrice:
     The value :func:`todays_price` answers (ruling#2693, plan step
     **X-bp**).  The Recurring page's Amount column and the Archived drawer
     read :attr:`amount`, and a monthly equivalent converts it, but for a
-    salary definition's (:func:`years_pay`).  A value rather than a bare
+    salary definition's (:func:`~app.services.job_pay.years_pay`).  A value rather than a bare
     ``Decimal`` because the Recurring page asks two questions of one price --
     the row's Amount and its monthly figure -- and pricing twice would run
     rule 4's derivation or walk the price series twice for one answer.
@@ -239,7 +242,7 @@ def todays_price(
 
     **The ONE producer of a definition's figure on the Recurring and savings
     pages** (ruling#2693, plan step **X-bp**): the Recurring page's Amount
-    and monthly columns (a salary row's monthly is :func:`years_pay`'s), the
+    and monthly columns (a salary row's monthly is :func:`~app.services.job_pay.years_pay`'s), the
     Archived drawer's Amount, the emergency-fund floor and each goal's
     monthly contribution all read it.
 
@@ -394,7 +397,9 @@ def _definition_prices(
         rule: [] for rule in _TODAYS_PRICE_BY_RULE
     }
     for template in templates:
-        by_rule[transfer_definition_rule(template)].append(template)
+        by_rule[transfer_definition_rule(
+            template, accounts_of(template).on(ctx.as_of).to_account_id,
+        )].append(template)
     prices: dict[RecurringTemplate, TodaysPrice] = {}
     for rule, arm in _TODAYS_PRICE_BY_RULE.items():
         prices.update(arm(by_rule[rule], ctx))
@@ -466,7 +471,7 @@ def _loan_payments_today(
             template=template,
             due_date=ctx.as_of,
             period_start=ctx.as_of,
-            to_account_id=template.to_account_id,
+            to_account_id=accounts_of(template).on(ctx.as_of).to_account_id,
             series_number=None,
         ): _price_subject(template, ctx)
         for template in templates
@@ -549,108 +554,13 @@ def _todays_paycheck(
 
     Returns:
         The :class:`~app.services.paycheck_calculator.PaycheckBreakdown`, or
-        ``None`` for a definition no job pays (:func:`_job_today`).
+        ``None`` for a definition no job pays (:func:`~app.services.job_pay.job_today`).
     """
-    job = _job_today(template, ctx)
+    job = job_today(template, ctx)
     if job is None:
         return None
     salary, today = job
     return salary.paycheck_on(template.id, today)
-
-
-def years_pay(
-    template: RecurringTemplate, ctx: BalanceContext,
-) -> "PayLevel | None":
-    """What the job behind a salary definition pays in a YEAR, else ``None``.
-
-    **What the definition's monthly figure is a share of** (step#3129,
-    ruling#7125): a year of paychecks at the terms of today's, which every
-    payday between two changes of pay, deductions or taxes answers alike.
-    :func:`monthly_or_none` turned :func:`_todays_paycheck` itself into a
-    month until then, so the salary row, the income total and the net all
-    jumped at a payday a deduction skips and jumped back at the next.  The
-    Recurring page asks this too, to say that a row's figure is an average.
-    The pricer remembers the year (:meth:`~app.services.income_service
-    .ProfilePaychecks.level`), and it is priced only when a monthly figure is
-    asked for: a reader of :func:`todays_price` alone prices one paycheck.
-
-    Args:
-        template: The recurring definition.
-        ctx: The read pass.
-
-    Returns:
-        The :class:`~app.services.paycheck_calculator.PayLevel`, or ``None``
-        for a definition no job pays (:func:`_job_today`).
-    """
-    job = _job_today(template, ctx)
-    if job is None:
-        return None
-    salary, today = job
-    return salary.level_on(template.id, today)
-
-
-def _job_today(
-    template: RecurringTemplate, ctx: BalanceContext,
-) -> "tuple[SalaryPricing, DerivedPeriod] | None":
-    """The pass's salary pricer and the paycheck it reads today, or ``None`` with neither.
-
-    What :func:`_todays_paycheck` and :func:`years_pay` both ask, so a row's
-    Amount and its monthly figure are read off one job at one paycheck's
-    terms.  Which paycheck is today's is
-    :func:`~app.services.salary_paydays.current_paycheck`'s to say, the
-    savings page's too since step#3129: past the horizon the projected
-    paycheck, and **before the first SAVED payday that first saved paycheck**
-    (ruling **R-SAL79**): there is no paycheck today to
-    price, and the copy was exactly the figure the ruling retired -- one a
-    salary EDIT made in that window left at GROSS pay when the ruling was
-    made, because the edit door wrote the gross and ``salary_regeneration``
-    re-stated the net only once a saved period contained the day (the gross
-    write went at plan step salary:X-av-3a, the re-statement at X-bp).
-
-    **``None`` from either reader** -- the definition is priced by its own
-    rule instead (:data:`_TODAYS_PRICE_BY_RULE`) -- for every definition no
-    active profile drives in the pass's scenario, which is every definition
-    but a salary one (the pricer's answer), and for a transfer.  Two further
-    branches answer ``None`` for a
-    salary definition, and neither is a state the application produces: a
-    pass with NO baseline scenario (``BaselineMissingError``'s docstring:
-    every owner is registered with one and nothing deletes it), where no
-    profile is in scope; and a calendar holding NO saved payday.  **Both
-    REFUSE one tier down since plan step X-bp**, where they showed the
-    stored copy until then: rule 3 refuses a definition whose amount is
-    derived (``cash_ledger.stated_prices``), which is the refusal its rows
-    would raise, and there is no copy left to show.  For every OTHER
-    transaction template the guards carry weight, because they are asked
-    before the pricer says the template is no salary one: they are what lets
-    :func:`committed_monthly` answer the ``/savings`` floor for such an
-    owner, as ``recurrence.has_ended`` intends, and lets a page of rule-less
-    rows render.  **The Archived drawer reads this too since plan step
-    X-bp** (:func:`todays_price`), so a salary template archived while its
-    profile stays active shows today's paycheck there rather than the stored
-    copy, which was the one place the page still showed it.  The state
-    itself is still a defect: two doors allow it -- the archive door, and
-    the hard-delete door's archive fallback for a template with settled
-    history or a standing merchant rule -- and ruling **R-SAL81** makes the
-    door the defect to fix rather than the drawer: finding **SAL-579**,
-    owned by plan step salary:S13, which refuses the archive or archives the
-    profile with it so the state cannot arise.
-
-    Args:
-        template: The recurring definition.
-        ctx: The read pass: its pricer, its scenario, its calendar and its day.
-
-    Returns:
-        ``(pricer, paycheck)``, or ``None`` where no job can be asked about.
-    """
-    if not isinstance(template, TransactionTemplate):
-        return None
-    basis = ctx.amounts_or_none()
-    if basis is None:
-        return None
-    today = current_paycheck(ctx.calendar(), ctx.as_of)
-    if today is None:
-        return None
-    return basis.salary, today
 
 
 def _repeats_one_figure(template: RecurringTemplate) -> bool:
@@ -727,7 +637,7 @@ def monthly_or_none(
         ctx: The read pass.  Its ``as_of`` is the day the expired filter asks
             about; its ``calendar()`` supplies the cadence the conversion
             needs -- except for a salary profile's definition, a share of its
-            job's year (:func:`years_pay`).  The horizon the filter needs
+            job's year (:func:`~app.services.job_pay.years_pay`).  The horizon the filter needs
             rides on *reading* itself since plan step R7d-f-2 (plan ledger
             row **N-514**), so the schedule a definition was walked against
             and the one its stop is judged against are one value rather than
@@ -847,7 +757,9 @@ def template_monthly_or_none(
         template: price for template, price in todays_price(repeating, ctx).items()
         if not price.commits_nothing
     }
-    readings = {template: read_definition(template, ctx) for template in prices}
+    readings = without_the_ones_done(
+        {template: read_definition(template, ctx) for template in prices}, ctx,
+    )
     own_days = due_on_their_own_day(readings, ctx)
     for template, price in prices.items():
         monthly[template] = monthly_or_none(

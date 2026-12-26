@@ -40,7 +40,6 @@ from app.services.recurrence import (
     DERIVED_STOP_KINDS,
     EMPTY,
     END_BOUND_KINDS,
-    FIRST_PLACE_IN_LINE,
     INDEFINITE,
     NEVER_ENDS,
     ClosesOn,
@@ -55,7 +54,6 @@ from app.services.recurrence import (
     RecurrenceDescription,
     RecurrenceDescriptionError,
     RecurrenceResolutionError,
-    ResolvedRecurrence,
     describe,
 )
 # Imported as a MODULE so a control can add a hypothetical enum member to
@@ -388,14 +386,12 @@ class TestItRefusesWhatItCannotWord:
         financial surface, which is worse than an error.  The value is
         hand-built with a non-member because every real member IS worded.
         """
-        not_a_unit = ResolvedRecurrence(
+        not_a_unit = resolved_value(
             interval_n=1,
             unit="every blue moon",
             starts_on=date(2026, 4, 22),
-            starts_at_place=FIRST_PLACE_IN_LINE,
             placement=_CONTAIN,
             shift=BusinessDayShiftEnum.NONE,
-            closing=Closing(authored=NEVER_ENDS),
             nominal_day=None,
             max_per_month=None,
         )
@@ -419,14 +415,12 @@ class TestItRefusesWhatItCannotWord:
         behind the other.
         """
         monkeypatch.setitem(_describe._UNIT_PLURALS, "fortnight", "fortnights")
-        half_worded = ResolvedRecurrence(
+        half_worded = resolved_value(
             interval_n=2,
             unit="fortnight",
             starts_on=date(2026, 4, 22),
-            starts_at_place=FIRST_PLACE_IN_LINE,
             placement=_CONTAIN,
             shift=BusinessDayShiftEnum.NONE,
-            closing=Closing(authored=NEVER_ENDS),
             nominal_day=None,
             max_per_month=None,
         )
@@ -447,14 +441,12 @@ class TestItRefusesWhatItCannotWord:
         ``CONTAINING_DATE`` already funds on or before every occurrence, and
         the LEAD is what survived it.)
         """
-        unworded = ResolvedRecurrence(
+        unworded = resolved_value(
             interval_n=1,
             unit=RecurrenceUnitEnum.MONTH,
             starts_on=date(2026, 4, 22),
-            starts_at_place=FIRST_PLACE_IN_LINE,
             placement="the paycheck before",
             shift=BusinessDayShiftEnum.NONE,
-            closing=Closing(authored=NEVER_ENDS),
             nominal_day=None,
             max_per_month=None,
         )
@@ -475,7 +467,7 @@ class TestTheDayOfMonthAccessor:
         """No ``nominal_day`` means the date holds the day itself."""
         resolved = resolved_value(unit=unit, starts_on=date(2026, 4, 22))
 
-        assert resolved.day_of_month == 22
+        assert resolved.newest.day_of_month == 22
 
     @pytest.mark.parametrize(
         "unit", [RecurrenceUnitEnum.MONTH, RecurrenceUnitEnum.YEAR],
@@ -486,7 +478,7 @@ class TestTheDayOfMonthAccessor:
             unit=unit, starts_on=date(2026, 4, 30), nominal_day=31,
         )
 
-        assert resolved.day_of_month == 31
+        assert resolved.newest.day_of_month == 31
 
     @pytest.mark.parametrize(
         "unit", [RecurrenceUnitEnum.PERIOD, RecurrenceUnitEnum.WEEK],
@@ -500,7 +492,7 @@ class TestTheDayOfMonthAccessor:
         """
         resolved = resolved_value(unit=unit, starts_on=date(2026, 4, 22))
 
-        assert resolved.day_of_month is None
+        assert resolved.newest.day_of_month is None
 
     def test_a_day_the_date_already_holds_is_refused_before_it_gets_here(self):
         """The accessor cannot be handed a pair that states one day twice.
@@ -514,7 +506,7 @@ class TestTheDayOfMonthAccessor:
         nominal day records a day the month CLAMPED (ruling R-R3), so a date
         that is not its own month's last day leaves no day open; both value
         types refuse the pair in ``__post_init__`` and
-        ``ck_recurrence_rules_nominal_day`` refuses the row.  Nothing falsy can
+        ``ck_recurrence_stretches_nominal_day`` refuses the row.  Nothing falsy can
         reach the accessor because nothing but 29, 30 or 31 beside a
         short-month date can reach it at all.
         """
@@ -672,14 +664,12 @@ class TestTheDeferredCollapseNamesItsPlacement:
         """
         # A stand-in for the placement R11 adds; wording it is all this needs.
         advance = "PERIOD_BEFORE_THE_CONTAINING_ONE"
-        resolved = ResolvedRecurrence(
+        resolved = resolved_value(
             interval_n=1,
             unit=RecurrenceUnitEnum.MONTH,
             starts_on=date(2026, 3, 1),
-            starts_at_place=FIRST_PLACE_IN_LINE,
             placement=advance,
             shift=BusinessDayShiftEnum.NONE,
-            closing=Closing(authored=NEVER_ENDS),
             nominal_day=None,
             max_per_month=None,
         )

@@ -57,7 +57,7 @@ class TestARowRecordsItsOccurrence:
         )
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
             leftover_answer_id=leftover_answer_for(),
@@ -227,7 +227,7 @@ class TestARowRecordsItsOccurrence:
                 rule,
                 replace(
                     recurrence_spec(rule),
-                    starts_on=rule.starts_on.replace(day=19),
+                    starts_on=rule.newest.starts_on.replace(day=19),
                 ),
                 calendar_for(template.user_id),
             )
@@ -442,7 +442,7 @@ class TestARowRecordsItsOccurrence:
                 rule,
                 replace(
                     recurrence_spec(rule),
-                    starts_on=rule.starts_on.replace(day=7),
+                    starts_on=rule.newest.starts_on.replace(day=7),
                 ),
                 calendar_for(template.user_id),
             )

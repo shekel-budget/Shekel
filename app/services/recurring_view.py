@@ -145,241 +145,58 @@ only display.
 """
 
 from collections.abc import Mapping
-
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.models.account import Account
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
-from app.services.account_projection import pays_a_card
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import is_card_payment_definition
+from app.services.definition_accounts import accounts_of
+from app.services.job_pay import years_pay
 from app.services.obligations_aggregator import (
     RecurringTemplate,
     TodaysPrice,
     monthly_or_none,
     template_rule,
     todays_price,
-    years_pay,
 )
-from app.services.own_day_bills import OwnDayBill, due_on_their_own_day
+from app.services.own_day_bills import (
+    OwnDayBill,
+    due_on_their_own_day,
+    without_the_ones_done,
+)
 from app.services.pay_calendar import DerivedPeriod, PayCadence
 from app.services.recurrence import (
     RecurrenceDescription,
     RecurrenceResolutionError,
     ResolvedRecurrence,
     RuleReading,
+    compute_due_date,
     describe,
     placed_occurrences,
+    where_its_repeat_began,
 )
-from app.services.recurrence import compute_due_date
 from app.services.recurring_definition import (
     read_definition,
     resolved_definition,
 )
+from app.services.recurring_rows import (
+    ArchivedRow,
+    RecurringRow,
+    RecurringSection,
+    RecurringView,
+    SummaryBand,
+    UnitPair,
+    goes_into_a_card,
+)
+from app.services.recurring_transfer_query import endpoints
 from app.utils.money import round_money
 
 _HUNDRED = Decimal("100")
 _PERCENT_QUANTUM = Decimal("0.1")
-
-
-@dataclass(frozen=True)
-class UnitPair:
-    """A monetary figure in both display units.
-
-    ``monthly`` and ``per_paycheck`` are the same underlying commitment
-    expressed two ways, each rounded to cents.  Both are ``None`` together
-    for a definition that is not a recurring commitment (rule-less, expired,
-    or missing/zero amount) -- the page renders a blank equivalent for such a
-    row rather than a misleading zero.
-    """
-
-    monthly: Decimal | None
-    per_paycheck: Decimal | None
-
-
-def _pays_a_card(template: RecurringTemplate) -> bool:
-    """Whether *template* moves money into a card, which no total here counts.
-
-    Only a transfer definition names an account its money goes to
-    (:func:`~app.services.account_projection.pays_a_card`); an income or
-    expense definition never pays a card.
-    """
-    return isinstance(template, TransferTemplate) and pays_a_card(template)
-
-
-@dataclass(frozen=True)
-class RecurringRow:
-    """One recurring-definition row in a section.
-
-    Attributes:
-        template: The ORM template (``TransactionTemplate`` or
-            ``TransferTemplate``) this row renders.  Carried whole so the
-            template layer can read its name, badges, category / accounts, and
-            the edit / archive / delete action links -- none of which the
-            producer recomputes.
-        equivalent: The monthly + per-paycheck commitment (:class:`UnitPair`),
-            both ``None`` for a non-recurring definition.
-        recurrence: How the definition repeats, in display terms
-            (:class:`~app.services.recurrence.RecurrenceDescription`), or
-            ``None`` when it does not repeat -- which is the absence of a
-            rule naming the definition, since plan step R2e-3.  Produced
-            here rather than in the template (plan step R7a): the phrase is a
-            function of what the recurrence MEANS against the owner's
-            schedule, and a template holds neither.
-        next_date: The engine-assigned due date of the next occurrence on
-            or after ``as_of``, or ``None`` when the definition has no
-            future recurring occurrence (no rule, or expired).  For a card's
-            worked-out payment, the day of the payment *amount* is, ``None``
-            with no payment to come (:func:`_next_date`, task#3894).
-        share_pct: This row's monthly equivalent as a percentage (0-100) of
-            its section's committed monthly total, for the share bar; ``None``
-            when the row does not contribute (non-recurring, or
-            ``pays_a_card``) or the section total is zero.
-        amount: What one occurrence commits on the read pass's day, for the
-            Amount column and its sort key
-            (:func:`~app.services.obligations_aggregator.todays_price`,
-            ruling#2693): a salary profile's definition shows TODAY's priced
-            paycheck -- before the first saved payday, that first paycheck
-            (**R-SAL79**) -- a loan payment amount rule 4's figure, its
-            standing extra included, and every other definition its price
-            series as of the day.  The template read ``default_amount``
-            itself until plan step salary:X-av-2 (rulings **R-SAL71** and
-            **R-SAL73**), and this field read it for every definition but a
-            salary one until plan step X-bp: the NEWEST stated price, so a
-            scheduled rise showed before it took effect.
-        is_a_years_average: True where *equivalent* is a year of a job's
-            paychecks averaged rather than *amount* converted
-            (:func:`~app.services.obligations_aggregator.years_pay`), so the
-            page says so beside it (ruling#7125): the two are different
-            figures wherever a paycheck of the year is not like today's.
-    """
-
-    template: RecurringTemplate
-    equivalent: UnitPair
-    recurrence: RecurrenceDescription | None
-    next_date: date | None
-    share_pct: Decimal | None
-    amount: Decimal
-    is_a_years_average: bool
-
-    @property
-    def pays_a_card(self) -> bool:
-        """Whether this row is a transfer whose money goes into a card.
-
-        Its Amount and monthly figure stand (a payment the card works out has
-        none, task#3700), and it is in no subtotal, share or band figure,
-        because the card's bills it pays are (ruling#3527).
-        """
-        return _pays_a_card(self.template)
-
-    @property
-    def goes_with_its_card(self) -> bool:
-        """Whether this row is a card's worked-out payment, archived only with its card.
-
-        :func:`~app.services.cash_ledger.is_card_payment_definition` asked of
-        the row's own definition: such a payment is archived and deleted only
-        with its card (task#3757), so the page offers it no Archive.  A
-        fixed payment into a card is a plain transfer, and ``False``.
-        """
-        return is_card_payment_definition(self.template)
-
-
-@dataclass(frozen=True)
-class ArchivedRow:
-    """One archived recurring definition, for the collapsed Archived drawer.
-
-    Archived definitions carry no monthly equivalent, no next date and no
-    share -- they are inactive and excluded from every total -- so they are a
-    different value from :class:`RecurringRow` rather than one with four fields
-    permanently ``None``.  What they DO carry is how they repeated, which the
-    drawer shows so an archived definition can be recognised before it is
-    unarchived or permanently deleted.
-
-    Attributes:
-        template: The ORM template, carried whole for its name, kind and
-            action links.
-        recurrence: How it repeats, or ``None`` for a non-repeating
-            definition.
-        amount: What one occurrence would commit on the read pass's day, by
-            the rule that prices its rows
-            (:func:`~app.services.obligations_aggregator.todays_price`,
-            ruling#2693) -- the same figure the active list's Amount
-            column shows, so a definition reads one price on either side of
-            an archive.  The drawer read the stored ``default_amount`` until
-            plan step X-bp.
-    """
-
-    template: RecurringTemplate
-    recurrence: RecurrenceDescription | None
-    amount: Decimal
-
-    @property
-    def goes_with_its_card(self) -> bool:
-        """Whether this row is a card's worked-out payment, deleted only with its card.
-
-        :attr:`RecurringRow.goes_with_its_card`'s question, asked of an
-        archived definition, so the drawer offers it no Delete
-        (task#3757).
-        """
-        return is_card_payment_definition(self.template)
-
-
-@dataclass(frozen=True)
-class RecurringSection:
-    """One kind-grouped section (income, expenses, or transfers).
-
-    ``rows`` are ordered by monthly-equivalent cost descending (the locked
-    default landing order), non-recurring rows last.  ``subtotal`` is the
-    section's committed total in both units: the same full-precision
-    filter+sum ``obligations_aggregator.committed_monthly`` makes, rounded
-    once, over the rows that do not pay a card.  So it equals that aggregator
-    for the income and expense sections by construction, and for the
-    transfers section over the rows that do not pay a card, which this leaves
-    out (ruling#3527), as the emergency-fund floor on ``/savings`` does
-    before it calls the aggregator, counting the card's bills instead (
-    task#3700).
-    """
-
-    rows: tuple[RecurringRow, ...]
-    subtotal: UnitPair
-
-
-@dataclass(frozen=True)
-class SummaryBand:
-    """The obligations kernel: committed income vs outflow, no projection.
-
-    Measured from the recurring definitions themselves (never a balance
-    projection), so it stands in for the retired /obligations monthly lens.
-
-    Attributes:
-        income: Committed recurring income, both units.
-        expenses: Committed recurring expenses, both units.
-        transfers_out: Committed recurring transfers, both units, less any
-            into a card (ruling#3527; :attr:`RecurringRow.pays_a_card`).
-        net: ``income - expenses - transfers_out`` per unit, computed from
-            the rounded section subtotals so the tile equals what the shown
-            figures subtract to.
-        expenses_pct_of_income: Expenses as a percentage (0-100) of income,
-            or ``None`` when income is zero (no ratio to show).
-    """
-
-    income: UnitPair
-    expenses: UnitPair
-    transfers_out: UnitPair
-    net: UnitPair
-    expenses_pct_of_income: Decimal | None
-
-
-@dataclass(frozen=True)
-class RecurringView:
-    """The full display model for the unified Recurring surface."""
-
-    income: RecurringSection
-    expenses: RecurringSection
-    transfers: RecurringSection
-    band: SummaryBand
 
 
 def _unit_pair(
@@ -458,8 +275,8 @@ def next_placement(
     that instance is reported, matching the grid cell it points at.
 
     **An unpaid bill still due on a day of its own comes first where it is the
-    earlier** (step#5216's task#6584): with Feb 25's $100.00 unpaid and the
-    schedule's own dates from Apr 20 on, Feb 25.  The walk cannot name it.
+    earlier** (step#5216's task#6584): Feb 25's, kept by its owner past an end of
+    Feb 20.  The walk cannot name it.
 
     **``as_of`` is this surface's own display boundary, not the rule's** -- the
     rule's opening bound is its anchor, and putting a caller's window inside the
@@ -478,7 +295,8 @@ def next_placement(
         own_day: The definition's bill due on its own day, or ``None``
             (:func:`~app.services.own_day_bills.due_on_their_own_day`, asked
             for every definition the caller shows at once).
-        as_of: The surface's display boundary -- the read pass's ``as_of``.
+        as_of: The surface's display boundary -- the read pass's ``as_of``, or for a
+            loan's page the first day from then that the payment is the loan's (step#5218).
 
     Returns:
         ``(period, due)`` for the next one on or after *as_of* -- the
@@ -486,7 +304,9 @@ def next_placement(
         ``None`` when nothing more is due.
     """
     scheduled = _next_scheduled(rule, reading, as_of)
-    if own_day is not None and (scheduled is None or own_day.due < scheduled[1]):
+    if own_day is not None and own_day.due >= as_of and (
+        scheduled is None or own_day.due < scheduled[1]
+    ):
         return own_day.paycheck, own_day.due
     return scheduled
 
@@ -494,11 +314,17 @@ def next_placement(
 def _next_scheduled(
     rule: RecurrenceRule, reading: RuleReading, as_of: date,
 ) -> tuple[DerivedPeriod, date] | None:
-    """Return the first ``(period, due)`` *reading* itself places on or after *as_of*."""
-    for placement in placed_occurrences(
-        reading.placements, ending_on_or_after=as_of,
-    ):
-        due = compute_due_date(rule, placement.occurrence, placement.period)
+    """Return the first ``(period, due)`` *reading* itself places on or after *as_of*.
+
+    **Of the way it repeats now**: the amount beside this date is the current one's, and a
+    bill of an older way of repeating is owed at the older (step#5218).
+    """
+    now = reading.from_place(where_its_repeat_began(rule))
+    for placement in placed_occurrences(now.placements, ending_on_or_after=as_of):
+        due = compute_due_date(
+            rule, placement.occurrence, placement.period,
+            place_in_line=placement.place_in_line,
+        )
         if due >= as_of:
             return placement.period, due
     return None
@@ -553,8 +379,7 @@ class _PreparedRow:
             pass, or ``None`` exactly when *rule* is -- the two are set and
             cleared together, so a row cannot be described from a reading of a
             rule it does not have.
-        pays_a_card: Whether it is a transfer definition into a card, which
-            no total counts (:attr:`RecurringRow.pays_a_card`).
+        between: See :attr:`RecurringRow.between`.
     """
 
     template: RecurringTemplate
@@ -563,7 +388,7 @@ class _PreparedRow:
     rule: RecurrenceRule | None
     reading: RuleReading | None
     own_day: OwnDayBill | None
-    pays_a_card: bool
+    between: tuple[Account, Account] | None
 
     @property
     def resolved(self) -> ResolvedRecurrence | None:
@@ -757,10 +582,10 @@ def _build_section(
     # insists the two are set together); the monthly figure is then derived
     # from THAT reading, never from a second resolution of the rule (plan step
     # R7d-e).
-    readings = {
+    readings = without_the_ones_done({
         template: read_definition(template, ctx) for template in templates
         if template_rule(template) is not None
-    }
+    }, ctx)
     own_days = due_on_their_own_day(readings, ctx)
     for template in templates:
         reading = readings.get(template)
@@ -775,34 +600,40 @@ def _build_section(
             None if reading is None
             else monthly_or_none(template, reading, price, own_day, ctx)
         )
-        pays = _pays_a_card(template)
-        prepared.append(_PreparedRow(
+        item = _PreparedRow(
             template=template,
             price=price,
             monthly_full=monthly_full,
             rule=template_rule(template),
             reading=reading,
             own_day=own_day,
-            pays_a_card=pays,
-        ))
-        if monthly_full is not None and not pays:
+            between=(
+                endpoints(accounts_of(template).on(ctx.as_of))
+                if isinstance(template, TransferTemplate) else None
+            ),
+        )
+        prepared.append(item)
+        if monthly_full is not None and not goes_into_a_card(item.between):
             section_total_full += monthly_full
 
     rows = [
         RecurringRow(
             template=item.template,
-            equivalent=_unit_pair(item.monthly_full, pay_cadence),
+            equivalent=replace(
+                _unit_pair(item.monthly_full, pay_cadence),
+                is_a_years_average=(
+                    item.monthly_full is not None
+                    and years_pay(item.template, ctx) is not None
+                ),
+            ),
             recurrence=described(item.rule, item.resolved),
             next_date=_next_date(item, ctx.as_of),
             share_pct=_share_pct(
-                None if item.pays_a_card else item.monthly_full,
+                None if goes_into_a_card(item.between) else item.monthly_full,
                 section_total_full,
             ),
             amount=item.price.amount,
-            is_a_years_average=(
-                item.monthly_full is not None
-                and years_pay(item.template, ctx) is not None
-            ),
+            between=item.between,
         )
         for item in prepared
     ]

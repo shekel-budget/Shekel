@@ -36,7 +36,7 @@ DISPLAY_TIMEZONE = ZoneInfo("America/New_York")
 # **Here rather than in the validation layer, since plan step R7c-b.**  They
 # were declared in ``app/schemas/validation/_helpers.py``, which is the right
 # home while only a SCHEMA enforces them -- and it stopped being the only one:
-# ``budget.recurrence_rules.starts_on`` is authored, ``NOT NULL`` and reachable
+# ``budget.recurrence_stretches.starts_on`` is authored, ``NOT NULL`` and reachable
 # through a door no schema stands in front of (the recurrence preview reads it
 # from ``request.args``), so ``services/recurrence/_resolution.py`` mirrors the
 # bound too.  A service may not import from the validation layer, and the
@@ -46,7 +46,7 @@ DISPLAY_TIMEZONE = ZoneInfo("America/New_York")
 #
 # FOUR tables mirror them for writers that never see a schema:
 # ``ck_template_amount_versions_effective_date_range``,
-# ``ck_recurrence_rules_starts_on_range``, since plan step balance:X-bh-2
+# ``ck_recurrence_stretches_starts_on_range``, since plan step balance:X-bh-2
 # ``ck_pay_schedule_history_opens_range``, and since step#2331
 # ``ck_credit_card_params_effective_date_range`` (a card's dated terms).  The count is restated
 # rather than left at "two", which is what it read until X-bh-2 added the

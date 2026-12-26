@@ -93,6 +93,7 @@ from app.services import template_amount_service
 from app.services.amount_ownership import derived_ownership
 from app.services.card_row_dates import RowDates
 from app.services.card_today import today_on_a_card
+from app.services.definition_accounts import accounts_taken
 from app.services.one_off import (
     PlacedDates,
     RowToMove,
@@ -101,6 +102,11 @@ from app.services.one_off import (
 )
 from app.services.pay_calendar import DerivedPeriod
 from app.services.repeating_row_move import repeating_date_after_move
+from app.services.transfer_service._endpoints import (
+    _apply_endpoint_move,
+    _resolve_endpoints,
+)
+from app.utils.due_days import day_before_its_card
 
 
 @dataclass(frozen=True)
@@ -109,7 +115,7 @@ class DayLeft:
 
     Attributes:
         shown: The day it is due once updated, given or worked out: the one its
-            price and its loan's installment are read on.  ``None`` only for a
+            loan's installment is read on.  ``None`` only for a
             transfer naming no definition, whose loan reads that as its own monthly
             day.
         re_keys: Whether the occurrence it answers becomes the day it states
@@ -392,6 +398,9 @@ def re_date(
 ) -> None:
     """Move unpaid *xfer* to the date its place in its schedule's line now has.
 
+    **And onto the two accounts its item is between that day** (step#5218): the transfer
+    twin of :func:`~app.services.card_row_dates.re_date_a_bill`, whose docstring says why.
+
     **The schedule speaking, never the owner** (step#5216, **ruling#5682**: a change of
     when a transfer falls due re-dates the same transfer).  The maintain pass's writer
     calls it (``transfer_recurrence._apply_maintain_work``), and the pass that fills a new
@@ -413,8 +422,18 @@ def re_date(
         occurs_on: The date it answers from now on.
         pay_period_id: The saved paycheck that funds that date.
         dates: Its :class:`~app.services.card_row_dates.RowDates` there.
+
+    Raises:
+        NotFoundError: An account is not its owner's.
+        ValidationError: See ``_endpoints._resolve_endpoints``.
     """
+    taken = accounts_taken(xfer, dates.off_a_card)
+    # Read first: the look-up can flush, and must not flush the transfer half written.
+    endpoints = _resolve_endpoints(xfer, xfer.user_id, {
+        "from_account_id": taken.from_account_id, "to_account_id": taken.to_account_id,
+    })
     dates.put_on(xfer, occurs_on, pay_period_id)
+    _apply_endpoint_move(xfer, endpoints)
 
 
 def follow_its_paycheck(xfer: Transfer, pay_period_id: int) -> None:
@@ -445,9 +464,10 @@ def restate_definition_price(
     the figure a human typed on the popover of a one-time transfer, and it is
     a statement about the DEFINITION -- the one placed transfer IS the
     definition, so there is no "one occurrence among many" for the figure to
-    be about.  The version the transfer's FINAL due date reads takes the
-    figure (``template_amount_service.restate_in_effect``), the pair is
-    declared priced by the definition (which
+    be about.  The version its FINAL dates price it by
+    (:attr:`~app.models._due_date.DueDatedMixin.priced_on`) takes the figure
+    (``template_amount_service.restate_in_effect``), the pair is declared priced
+    by the definition (which
     ``_amount.apply_amount_ownership`` lands on the transfer, whose legs read
     it, re-attaching a transfer the pre-X-ci flip left OWN), and the flag comes
     off -- idempotent on a transfer never detached.  The ordering that makes
@@ -497,7 +517,10 @@ def restate_definition_price(
         )
     template_amount_service.restate_in_effect(
         xfer.template, updates["definition_price"],
-        on=due,
+        on=day_before_its_card(
+            due, given=xfer.first_due_on,
+            on_card_from=updates.get("on_card_from", xfer.on_card_from),
+        ),
         series_number=xfer.series_number,
     )
     updates["amount_ownership"] = derived_ownership(AmountSourceEnum.TEMPLATE)

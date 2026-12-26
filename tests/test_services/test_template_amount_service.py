@@ -51,7 +51,7 @@ def _txn_template(seed_user, amount="165.30", name="Geico"):
     expense = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
         leftover_answer_id=leftover_answer_for(),
@@ -66,8 +66,8 @@ def _xfer_template(seed_user, savings_acct, amount="250.00"):
     """Create a bare transfer template with no amount series."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings_acct.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings_acct.id,
         name="Money Market Contribution",
     )
     db.session.add(template)

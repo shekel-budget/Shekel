@@ -133,7 +133,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert _authored_columns(authored.recurrence_rule) == (
                 _authored_columns(migrated.recurrence_rule)
             )
-            assert authored.recurrence_rule.starts_on == date(2026, 1, 2)
+            assert authored.recurrence_rule.newest.starts_on == date(2026, 1, 2)
             # The engine reads the form's rule as it reads the migrated one:
             # January 2026 holds three seeded paydays (2, 16, 30) and the
             # third is skipped; February's two are taken.
@@ -173,7 +173,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert _authored_columns(authored.recurrence_rule) == (
                 _authored_columns(migrated.recurrence_rule)
             )
-            assert authored.recurrence_rule.starts_on == date(2026, 1, 1)
+            assert authored.recurrence_rule.newest.starts_on == date(2026, 1, 1)
             basis = PayrollBasis(profile, calendar_for(seed_user["user"].id))
             for payday, taken in (
                 (date(2026, 1, 2), True), (date(2026, 1, 16), False),
@@ -207,10 +207,10 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
             rule = authored.recurrence_rule
             assert rule is not None
-            assert rule.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.YEAR)
-            assert rule.interval_n == 1
-            assert rule.starts_on == date(2026, 1, 1)
-            assert rule.max_per_month is None
+            assert rule.newest.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.YEAR)
+            assert rule.newest.interval_n == 1
+            assert rule.newest.starts_on == date(2026, 1, 1)
+            assert rule.newest.max_per_month is None
             basis = PayrollBasis(profile, calendar_for(seed_user["user"].id))
             assert basis.line_applies_on(authored, date(2026, 1, 2)) is True
             assert basis.line_applies_on(authored, date(2026, 1, 16)) is False
@@ -288,8 +288,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 .filter_by(salary_profile_id=profile.id, name="Alternate").one()
             )
             assert added.recurrence_rule is not None
-            assert added.recurrence_rule.interval_n == 2
-            assert added.recurrence_rule.max_per_month is None
+            assert added.recurrence_rule.newest.interval_n == 2
+            assert added.recurrence_rule.newest.max_per_month is None
             basis = PayrollBasis(profile, calendar_for(seed_user["user"].id))
             assert basis.line_applies_on(added, date(2026, 1, 2)) is True
             assert basis.line_applies_on(added, date(2026, 1, 16)) is False
@@ -332,7 +332,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
 
             db.session.expire_all()
             line = db.session.get(PaycheckLine, definition_id)
-            assert line.recurrence_rule.interval_n == 2
+            assert line.recurrence_rule.newest.interval_n == 2
             bill = db.session.get(Transaction, bill_id)
             assert (bill.occurs_on, bill.place_in_line, bill.first_due_on) == (
                 seed_periods[2].start_date, None, None,
@@ -466,7 +466,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             db.session.expire_all()
             rule = db.session.get(RecurrenceRule, rule_id)
             assert rule is not None, "the absent key was read as a cleared ceiling"
-            assert rule.max_per_month == 2
+            assert rule.newest.max_per_month == 2
 
     def test_edit_with_no_cadence_keys_leaves_the_rule_untouched(
         self, app, auth_client, seed_user, seed_periods,

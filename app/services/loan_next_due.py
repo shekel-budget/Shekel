@@ -21,7 +21,9 @@ in the one order they can go in.  Where the new one starts (:func:`_takes_over`)
   covers.  Monthly with Mar 1 paid, made every paycheck on Mar 20: April's days are the first
   not paid for, so it starts on Apr 10, the first payday from Apr 1;
 * **one that has not begun, and one the save moves onto the loan**, has paid the loan
-  nothing, so no day is covered and it starts on the loan's next installment.
+  nothing, so no day is covered and it starts on the loan's next installment;
+* **neither starts before the transfer pays the loan** (step#5218): what goes to another
+  account until then repeats as it did.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): a line, a submission and the
 accounts the save leaves in, plain values out; no Flask symbol, no write, and today is the
@@ -32,17 +34,19 @@ from dataclasses import replace
 from datetime import date
 
 from app.services import loan_loaders
+from app.services.definition_accounts import pays_its_account_from
 from app.services.line_places import DefinitionLine, reading_on
 from app.services.loan_payment_line import LoanInstallments, contract_start_in_line
 from app.services.loan_recurrence_sync import loan_cadence_spec
 from app.services.new_rhythm import NewRhythm, is_a_new_rhythm
-from app.services.next_due import SettledNextDue
+from app.services.next_due import SettledNextDue, with_its_places
 from app.services.recurrence import (
     UNSET,
     EndBound,
     MonthReading,
     RecurrenceSpec,
     RecurrenceSubmission,
+    SettledPlaces,
 )
 from app.services.recurring_definition import UnsavedDefinition
 
@@ -79,24 +83,25 @@ def settle_on_its_loan(
     """
     contract = loan_cadence_spec(
         submission.applied_to(line.template.recurrence_rule),
-        loan_loaders.load_loan_params(definition.to_account_id),
+        loan_loaders.load_loan_params(definition.newest_to_account_id),
     )
     if not is_a_new_rhythm(line, contract):
         re_dated = contract_start_in_line(line, contract, definition)
-        return SettledNextDue(submission if re_dated is None else replace(
+        return with_its_places(line, SettledNextDue(submission if re_dated is None else replace(
             submission,
-            starts_on=re_dated.stated_day, starts_at_place=re_dated.starts_at_place,
+            starts_on=re_dated.stated_day,
+            places=SettledPlaces(starts_at=re_dated.starts_at_place),
             reading=MonthReading(nominal_day=re_dated.nominal_day),
-        ))
+        )))
     day, reading, place = _takes_over(line, contract, definition)
-    return SettledNextDue(
+    return with_its_places(line, SettledNextDue(
         replace(
-            submission, starts_on=day, reading=reading, starts_at_place=place,
-            taken_by=UNSET,
+            submission, starts_on=day, reading=reading,
+            places=SettledPlaces(starts_at=place), taken_by=UNSET,
         ),
         refusal=_refusal_of(day, place, contract.end_bound),
         starts_a_new_rhythm=True,
-    )
+    ))
 
 
 def _takes_over(
@@ -124,15 +129,16 @@ def _takes_over(
     installments = LoanInstallments(
         contract=rhythm.resolved, calendar=line.ctx.calendar(),
     )
-    is_moved = line.template.to_account_id != definition.to_account_id
+    is_moved = line.template.newest_to_account_id != definition.newest_to_account_id
+    pays_from = pays_its_account_from(definition, line.today)
     if is_moved or not rhythm.has_begun():
-        day = installments[installments.first_payable(line.today)]
-        place = rhythm.first_open_from(line.today).number
+        day = installments[installments.first_payable(pays_from)]
+        place = rhythm.first_open_from(pays_from).number
     else:
-        opens = rhythm.opens_on()
+        opens = max(rhythm.opens_on(), pays_from)
         day = installments[installments.first_payable(opens)]
         place = max(rhythm.taking(day).number, rhythm.first_open_from(opens).number)
-    return day, reading_on(rhythm.resolved, day), place
+    return day, reading_on(rhythm.resolved.newest, day), place
 
 
 def _refusal_of(day: date, place: int, end: EndBound) -> str | None:

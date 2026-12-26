@@ -527,7 +527,7 @@ def restate_price(row: Transaction, amount: Decimal) -> None:
     not about one occurrence among many -- which is why a RECURRING row's
     typed figure detaches that row (OWN, ``is_override``) and this one never
     does.  ``template_amount_service.restate_in_effect`` corrects the version
-    the row's due date reads (asked AFTER whatever the same edit did to the
+    the row is priced by (``row.priced_on``, asked AFTER whatever the same edit did to the
     date), so the series stays one version.  **For a placed row that is its
     definition's ONLY row** (**R-BAL43**): the PATCH door asks
     :func:`~app.services.definition_delete.is_last_row_of_its_definition`
@@ -556,7 +556,7 @@ def restate_price(row: Transaction, amount: Decimal) -> None:
         amount: The figure the owner typed.
     """
     template_amount_service.restate_in_effect(
-        row.template, amount, on=row.due_date, series_number=row.series_number,
+        row.template, amount, on=row.priced_on, series_number=row.series_number,
     )
     declare_derived(row, AmountSourceEnum.TEMPLATE)
     row.is_override = False
@@ -605,7 +605,11 @@ def place_row_of(
     """
     row = Transaction(
         **unruled_row_fields(
-            definition, RowDates(due_date, on_card_from, None),
+            definition,
+            RowDates(
+                due_date, on_card_from, None,
+                off_a_card=period.start_date if due_date is None else due_date,
+            ),
         ).columns(),
         user_id=definition.user_id,
         template_id=definition.id,
@@ -662,7 +666,7 @@ def place_one_off(
     """
     definition = TransactionTemplate(
         user_id=spec.user_id,
-        account_id=spec.account_id,
+        newest_account_id=spec.account_id,
         category_id=spec.category_id,
         transaction_type_id=spec.transaction_type_id,
         name=spec.name,

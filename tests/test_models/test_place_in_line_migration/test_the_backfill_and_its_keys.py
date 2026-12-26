@@ -1,7 +1,8 @@
 """The migration's backfill and downgrade, run on rows the app wrote, and the keys it leaves.
 
-Each case clones a fresh database, so running the head revision's own ``downgrade`` and
-``upgrade`` against it (``run_migration_callable``) leaves nothing behind.  The rows are the
+Each case clones a fresh database, so running the revision's own ``downgrade`` and
+``upgrade`` against it, with the later ones that name a rule's place
+(``below_the_places``, ``back_to_head``), leaves nothing behind.  The rows are the
 engine's (``generate_row_of``), which writes each one's place; the downgrade a backfill case
 runs first drops them all, so a place it reads after the upgrade is the backfill's.  The owner
 is paid every 14 days from Friday Jan 2 2026 (``seed_periods``: Jan 2, 16, 30, Feb 13, 27,
@@ -37,11 +38,10 @@ from tests._test_helpers import (
     make_expense_template,
     make_transfer_template,
     one_off_row_of,
-    run_migration_callable,
 )
 from tests.test_services.test_due_date_repeat_read_pass import _card, _payment, _terms
 
-from ._helpers import PLACES
+from ._helpers import back_to_head, below_the_places
 
 
 def _places(table, ids):
@@ -129,16 +129,16 @@ class TestTheBackfill:
         )
         db.session.commit()
 
-        run_migration_callable(PLACES.downgrade, db.session)
+        below_the_places()
         assert not _has_place_column()
-        run_migration_callable(PLACES.upgrade, db.session)
+        back_to_head()
 
         assert _places("transactions", [*named, deleted.id, undated.id, unnamed.id, once.id]) == {
             **named, deleted.id: 7, undated.id: None, unnamed.id: None, once.id: None,
         }
         assert _places("transfers", transfers) == transfers
         assert set(db.session.execute(sqlalchemy.text(
-            "SELECT starts_at_place FROM budget.recurrence_rules"
+            "SELECT from_place FROM budget.recurrence_stretches"
         )).scalars()) == {1}
 
     @pytest.mark.usefixtures("seed_periods")
@@ -168,8 +168,8 @@ class TestTheBackfill:
             )
         }
 
-        run_migration_callable(PLACES.downgrade, db.session)
-        run_migration_callable(PLACES.upgrade, db.session)
+        below_the_places()
+        back_to_head()
 
         placed = _places("transfers", named)
         assert {day: placed[row_id] for row_id, day in named.items()} == {
@@ -209,11 +209,11 @@ class TestTheBackfill:
         unsaid = [row for row, day in expected.items() if day == due]
         db.session.commit()
 
-        run_migration_callable(PLACES.downgrade, db.session)
+        below_the_places()
         for table, row_id in unsaid:
             _set(table, row_id, due_date=due, first_due_on=None)
         db.session.commit()
-        run_migration_callable(PLACES.upgrade, db.session)
+        back_to_head()
 
         assert {
             (table, row_id): db.session.execute(
@@ -235,13 +235,13 @@ class TestTheBackfill:
         generate_row_of(expense, seed_periods[9])
         rule_id = expense.recurrence_rule.id
         db.session.execute(sqlalchemy.text(
-            "UPDATE budget.recurrence_rules SET starts_on = :day WHERE id = :rule"
+            "UPDATE budget.recurrence_stretches SET starts_on = :day WHERE rule_id = :rule"
         ), {"day": date(2026, 5, 11), "rule": rule_id})
         db.session.commit()
-        run_migration_callable(PLACES.downgrade, db.session)
+        below_the_places()
 
         with pytest.raises(RuntimeError, match=f"recurrence rule {rule_id} starts 2026-05-11"):
-            run_migration_callable(PLACES.upgrade, db.session)
+            back_to_head()
         db.session.rollback()
 
         assert not _has_place_column()
@@ -259,17 +259,17 @@ class TestTheBackfill:
         rule_id = expense.recurrence_rule.id
         week = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.WEEK)
         db.session.execute(sqlalchemy.text(
-            "UPDATE budget.recurrence_rules SET unit_id = :week, max_per_month = 2 "
-            "WHERE id = :rule"
+            "UPDATE budget.recurrence_stretches SET unit_id = :week, max_per_month = 2 "
+            "WHERE rule_id = :rule"
         ), {"week": week, "rule": rule_id})
         db.session.commit()
-        run_migration_callable(PLACES.downgrade, db.session)
+        below_the_places()
 
         with pytest.raises(RuntimeError, match=(
             rf"nothing was changed:\n'Groceries' \(recurrence rule {rule_id}\) repeats by "
             rf"the week, at most 2 a month\."
         )):
-            run_migration_callable(PLACES.upgrade, db.session)
+            back_to_head()
         db.session.rollback()
         assert not _has_place_column()
 
@@ -277,7 +277,7 @@ class TestTheBackfill:
             "UPDATE budget.recurrence_rules SET max_per_month = NULL WHERE id = :rule"
         ), {"rule": rule_id})
         db.session.commit()
-        run_migration_callable(PLACES.upgrade, db.session)
+        back_to_head()
 
         assert _places("transactions", rows) == {row: 1 for row in rows}
 
@@ -293,16 +293,16 @@ class TestTheBackfill:
         expense = make_expense_template(db.session, seed_user)
         first, third = (generate_row_of(expense, seed_periods[k]).id for k in (0, 3))
         rule_id = expense.recurrence_rule.id
-        expense.recurrence_rule.max_per_month = 1
+        expense.recurrence_rule.newest.max_per_month = 1
         schedule = db.session.query(PaySchedule).filter_by(user_id=user_id).one()
         schedule.history_opens_on = date(2025, 6, 1)
         db.session.commit()
-        run_migration_callable(PLACES.downgrade, db.session)
+        below_the_places()
 
         with pytest.raises(
             RuntimeError, match=f"recurrence rule {rule_id} .* begun 2025-06-01",
         ):
-            run_migration_callable(PLACES.upgrade, db.session)
+            back_to_head()
         db.session.rollback()
         assert not _has_place_column()
 
@@ -310,7 +310,7 @@ class TestTheBackfill:
             "UPDATE budget.pay_schedule SET history_opens_on = NULL WHERE user_id = :owner"
         ), {"owner": user_id})
         db.session.commit()
-        run_migration_callable(PLACES.upgrade, db.session)
+        back_to_head()
 
         assert _places("transactions", [first, third]) == {first: 1, third: 2}
 
@@ -327,16 +327,16 @@ class TestTheBackfill:
         expense = make_expense_template(db.session, seed_user)
         rows = [generate_row_of(expense, seed_periods[k]).id for k in (0, 1)]
         rule_id = expense.recurrence_rule.id
-        expense.recurrence_rule.starts_on = date(2025, 12, 19)
+        expense.recurrence_rule.newest.starts_on = date(2025, 12, 19)
         schedule = db.session.query(PaySchedule).filter_by(user_id=user_id).one()
         schedule.history_opens_on = date(2025, 6, 1)
         db.session.commit()
-        run_migration_callable(PLACES.downgrade, db.session)
+        below_the_places()
 
         with pytest.raises(
             RuntimeError, match=f"recurrence rule {rule_id} starts 2025-12-19",
         ):
-            run_migration_callable(PLACES.upgrade, db.session)
+            back_to_head()
         db.session.rollback()
         assert not _has_place_column()
 
@@ -344,14 +344,14 @@ class TestTheBackfill:
             "UPDATE budget.pay_schedule SET history_opens_on = NULL WHERE user_id = :owner"
         ), {"owner": user_id})
         db.session.commit()
-        run_migration_callable(PLACES.upgrade, db.session)
+        back_to_head()
         assert _places("transactions", rows) == dict(zip(rows, (1, 2)))
 
         db.session.expire_all()
         set_history_opening(user_id, date(2025, 6, 1))
         db.session.commit()
         rule = db.session.get(RecurrenceRule, rule_id)
-        assert (rule.starts_on, rule.starts_at_place) == (date(2026, 1, 2), 1)
+        assert (rule.newest.starts_on, rule.newest.from_place) == (date(2026, 1, 2), 1)
 
 
 @pytest.mark.usefixtures("app")
@@ -380,7 +380,7 @@ class TestTheDowngrade:
             RuntimeError,
             match="1 date\\(s\\) hold more than one live row.*restore the backup",
         ):
-            run_migration_callable(PLACES.downgrade, db.session)
+            below_the_places()
         db.session.rollback()
 
         assert _has_place_column()
@@ -410,7 +410,7 @@ class TestTheDowngrade:
         with pytest.raises(
             RuntimeError, match="budget.transfers: 1 date\\(s\\) hold more than one live row",
         ):
-            run_migration_callable(PLACES.downgrade, db.session)
+            below_the_places()
         db.session.rollback()
 
         assert _has_place_column()
@@ -432,9 +432,9 @@ class TestTheKeysAndChecks:
             )).all())
 
         assert _date_keys() == {"transactions": True}
-        run_migration_callable(PLACES.downgrade, db.session)
+        below_the_places()
         assert _date_keys() == {"transactions": False, "transfers": False}
-        run_migration_callable(PLACES.upgrade, db.session)
+        back_to_head()
         assert _date_keys() == {"transactions": True}
 
     def test_two_live_one_off_rows_cannot_share_a_date(self, seed_user, seed_periods):

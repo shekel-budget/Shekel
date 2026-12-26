@@ -412,7 +412,7 @@ def _template_with_starts_on(seed_user, txn_type, starts_on):
     """
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=txn_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -567,7 +567,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
             template = _template_with_starts_on(
                 seed_user, txn_type, date(2026, 5, 7),
             )
-            before = template.recurrence_rule.starts_on
+            before = template.recurrence_rule.newest.starts_on
 
             auth_client.post(
                 f"/templates/{template.id}",
@@ -577,7 +577,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
                     "category_id": template.category_id,
                     "transaction_type_id": txn_type.id,
                     "leftover_answer_id": leftover_answer_for(),
-                    "account_id": template.account_id,
+                    "account_id": template.newest_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(states_a_start=False),
                 },
@@ -586,7 +586,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
 
             db.session.expire_all()
             stored = db.session.get(TransactionTemplate, template.id)
-            assert stored.recurrence_rule.starts_on == before
+            assert stored.recurrence_rule.newest.starts_on == before
 
     def test_a_cleared_box_keeps_the_stored_date_rather_than_nulling_it(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -614,7 +614,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
             template = _template_with_starts_on(
                 seed_user, txn_type, date(2026, 5, 7),
             )
-            before = template.recurrence_rule.starts_on
+            before = template.recurrence_rule.newest.starts_on
 
             resp = auth_client.post(
                 f"/templates/{template.id}",
@@ -624,7 +624,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
                     "category_id": template.category_id,
                     "transaction_type_id": txn_type.id,
                     "leftover_answer_id": leftover_answer_for(),
-                    "account_id": template.account_id,
+                    "account_id": template.newest_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(),
                     "starts_on": "",
@@ -635,7 +635,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
             assert resp.status_code == 200
             db.session.expire_all()
             stored = db.session.get(TransactionTemplate, template.id)
-            assert stored.recurrence_rule.starts_on == before
+            assert stored.recurrence_rule.newest.starts_on == before
             assert newest_price(stored) == Decimal("42.00"), (
                 "the rest of the edit must still have landed"
             )

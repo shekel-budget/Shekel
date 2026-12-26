@@ -89,18 +89,18 @@ class TestTheColumnSaysWhatTheCadenceSays:
             stored_interval=4,
         )
 
-        assert rule.interval_n == 3, (
+        assert rule.newest.interval_n == 3, (
             "the stored 4 survived an edit that stated 3 -- that bill would "
             "generate on a rhythm the user never chose"
         )
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
-        assert resolved.interval_n == 3, (
+        assert resolved.newest.interval_n == 3, (
             "the authored interval did not survive the round trip; that bill "
             "would generate every month -- 3x the spend"
         )
-        assert resolved.unit is RecurrenceUnitEnum.MONTH
+        assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
 
     def test_an_authored_six_months_stores_six(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -113,12 +113,12 @@ class TestTheColumnSaysWhatTheCadenceSays:
             stored_interval=4,
         )
 
-        assert rule.interval_n == 6
+        assert rule.newest.interval_n == 6
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
-        assert resolved.interval_n == 6, "6x the spend if this regresses"
-        assert resolved.unit is RecurrenceUnitEnum.MONTH
+        assert resolved.newest.interval_n == 6, "6x the spend if this regresses"
+        assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
 
     def test_an_interval_the_closed_set_could_never_name_round_trips(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -138,12 +138,12 @@ class TestTheColumnSaysWhatTheCadenceSays:
             stored_interval=4,
         )
 
-        assert rule.interval_n == 2
+        assert rule.newest.interval_n == 2
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
-        assert resolved.interval_n == 2
-        assert resolved.unit is RecurrenceUnitEnum.MONTH
+        assert resolved.newest.interval_n == 2
+        assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
 
     def test_a_first_paycheck_placement_at_three_months_round_trips(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -167,8 +167,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
-        assert resolved.interval_n == 3
-        assert resolved.placement is (
+        assert resolved.newest.interval_n == 3
+        assert resolved.newest.placement is (
             PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER
         )
 
@@ -193,7 +193,7 @@ class TestTheColumnSaysWhatTheCadenceSays:
             rule = transient_cadence_rule(
                 seed_user["user"].id, QUARTERLY, fires_on_day=21,
             )
-            before = rule.unit_id
+            before = rule.newest.unit_id
             data = {
                 **validated_cadence(
                     unit=RecurrenceUnitEnum.PERIOD,
@@ -207,7 +207,7 @@ class TestTheColumnSaysWhatTheCadenceSays:
                     calendar_for(seed_user["user"].id),
                 )
             assert "not one this application can author" in str(excinfo.value)
-            assert rule.unit_id == before, (
+            assert rule.newest.unit_id == before, (
                 "the row was re-pointed before the refusal"
             )
 
@@ -226,7 +226,7 @@ class TestTheColumnSaysWhatTheCadenceSays:
             stored_cadence=EVERY_N_PERIODS,
             stored_interval=2,
         )
-        assert rule.interval_n == 5, (
+        assert rule.newest.interval_n == 5, (
             "the encoding swallowed the user's own choice for the one pattern "
             "whose interval lives in a column"
         )
@@ -274,7 +274,7 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
                 ).authored(seed_user["user"].id),
                 calendar_for(seed_user["user"].id),
             )
-            assert rule.nominal_day == 31
+            assert rule.newest.nominal_day == 31
 
             assert _update(
                 rule,
@@ -286,8 +286,8 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
                 seed_user["user"].id,
             ) is None
 
-            assert rule.nominal_day is None
-            assert rule.unit_id == ref_cache.recurrence_unit_id(
+            assert rule.newest.nominal_day is None
+            assert rule.newest.unit_id == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.PERIOD,
             )
 
@@ -363,4 +363,4 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
                 seed_user["user"].id,
             ) is None
 
-            assert rule.nominal_day == 31
+            assert rule.newest.nominal_day == 31

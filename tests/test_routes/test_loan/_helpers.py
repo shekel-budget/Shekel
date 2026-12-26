@@ -144,7 +144,7 @@ def _payment_template(db_session, seed_user, acct):
 
     tpl = (
         db_session.query(TransferTemplate)
-        .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+        .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
         .first()
     )
     assert tpl is not None

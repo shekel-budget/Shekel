@@ -54,6 +54,12 @@ MARK = "ZZVERIFY-RECURRENCE"
 #: looking for a stored transfer whose form it can re-link excludes them.
 CARD_PAYMENTS = "(SELECT transfer_template_id FROM budget.card_payment_settings)"
 
+#: Each rule's newest set of terms, as a SQL subquery: what its edit form shows (step#5218).
+NEWEST_TERMS = (
+    "(SELECT DISTINCT ON (rule_id) * FROM budget.recurrence_stretches "
+    "ORDER BY rule_id, from_place DESC)"
+)
+
 #: How long to wait after a field change that fires a preview fetch.
 #:
 #: **The limiter being REAL is the point**, so the run is paced to it rather

@@ -145,45 +145,23 @@ class BoundReading:
 
     Attributes:
         occurrences: Every occurrence the rule names through *horizon*,
-            ascending, already limited by the bound itself.  A count-bounded
-            rule therefore holds at most its own count, and ``len`` is how that
-            shape tells "spent" from "the schedule has not got there".  The
+            ascending, already limited by the bound itself.  The
             ones its definition's books drop are IN it (ruling **R-PC94**,
             ``RuleReading.bound_reading``): the books decide which occurrences
             become rows, never when the rule ends.
         horizon: The last day the owner's schedule reaches, or ``None`` when
             they have no pay periods.  ``None`` means nothing can be said about
             what the rule still owes, which every shape reads as "still owes".
-        starts_at_place: The place in the schedule's line the first of
-            *occurrences* holds, the resolved value's own
-            (:attr:`~._resolution.ResolvedRecurrence.starts_at_place`,
-            step#5216): the walk names one place per occurrence from it on,
-            and every place before it belongs to the line's earlier dates.
-            Held beside the dates rather than on each of them because it is
-            the one fact :attr:`last_place` needs that an empty walk still
-            has.
+        last_place: The last place in the schedule's line the walk reached, which a count
+            bound is held to (step#5216): "after 12 times" is spent once the 12th is
+            named, however many dates that took.  A line none of whose newest dates have
+            come has reached the place before they begin, since the places before are
+            spent; ``0`` for one that has named nothing at all.
     """
 
     occurrences: tuple[date, ...]
     horizon: date | None
-    starts_at_place: int
-
-    @property
-    def last_place(self) -> int:
-        """Return the last place in the line this reading reaches.
-
-        The places before :attr:`starts_at_place` and one per occurrence
-        from it on, so a count bound asks this whether the line has named
-        its last place (step#5216).  The count bound asked how MANY
-        occurrences the walk named until then, the same answer only while the walk
-        starts at the line's first place: "after 12 times" re-dated from
-        the 6th place walks seven, and seven is not twelve.
-
-        Returns:
-            ``starts_at_place - 1 + len(occurrences)``: ``0`` for an empty
-            walk of a line starting at its first place.
-        """
-        return self.starts_at_place - 1 + len(self.occurrences)
+    last_place: int
 
     def owes_from(self, day: date) -> bool:
         """Return whether any occurrence falls on or after *day*.
@@ -690,8 +668,8 @@ class EndsAfterOccurrences(EndBound):
 
         **The count is a place in the line, as in** :meth:`admits`
         (step#5216): the walk reaches it when
-        :attr:`BoundReading.last_place` does, the places before a re-dating
-        started the current dates included.
+        :attr:`BoundReading.last_place` does, the places before the newest
+        dates began included.
 
         Args:
             on: The day being asked about.

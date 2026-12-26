@@ -94,7 +94,11 @@ class TransactionTemplate(
     # them wrongly (coding-standards rule 13).  One-sided disable.
     # pylint: disable=duplicate-code
     id = db.Column(db.Integer, primary_key=True)
-    account_id = db.Column(
+    # The account the item is on NOW, named so that no reader takes it for the account of
+    # one bill: an earlier one can be on the account the item was moved from
+    # (:mod:`app.services.definition_accounts`, step#5218).
+    newest_account_id = db.Column(
+        "account_id",
         db.Integer, db.ForeignKey("budget.accounts.id", ondelete="RESTRICT"),
         nullable=False,
     )
@@ -144,7 +148,7 @@ class TransactionTemplate(
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships
-    account = db.relationship("Account", lazy="joined")
+    newest_account = db.relationship("Account", lazy="joined")
     category = db.relationship("Category", lazy="joined")
     # 0-or-1 cadence, and the FK is on the RULE (plan step R-F6): a template
     # that does not repeat simply has no rule row, where it used to hold a NULL
@@ -161,6 +165,19 @@ class TransactionTemplate(
         "RecurrenceRule", uselist=False, lazy="joined",
         cascade="all, delete-orphan",
         back_populates="transaction_template",
+    )
+    # The account its bills due up to a day are on, where its owner moved it from a day
+    # typed (:mod:`app.models.ended_accounts`, step#5218).  ``lazy="joined"``, as
+    # :attr:`leftover_changes` is and for its reason: which account a bill is on is asked
+    # of nearly every row loaded.
+    # :func:`app.services.definition_accounts.write_accounts` is the only writer.
+    ended_accounts = db.relationship(
+        "BillEndedAccount",
+        back_populates="template",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="joined",
+        order_by="BillEndedAccount.until_day",
     )
     transaction_type = db.relationship("TransactionType", lazy="joined")
     transactions = db.relationship(

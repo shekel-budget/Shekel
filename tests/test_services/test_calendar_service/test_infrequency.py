@@ -2,10 +2,12 @@
 the badge read from the owner's stored cadence.
 """
 
+from dataclasses import replace
 from datetime import date
 
 from unittest.mock import patch
 
+from app.enums import RecurrenceUnitEnum
 from app.services import calendar_infrequency, calendar_service
 from tests._test_helpers import (
     add_txn,
@@ -23,7 +25,8 @@ from tests.oracles.recurrence_baseline import (
 )
 from app.services.calendar_infrequency import is_infrequent as _is_infrequent
 from app.services.pay_rhythm import FixedDays
-from app.services.pay_calendar import PayCadence
+from app.services.pay_calendar import PayCadence, calendar_for
+from app.services.recurrence import reauthor_rule, recurrence_spec
 
 from ._helpers import _BIWEEKLY, _MONTHLY_PAID, _make_template_with_cadence
 
@@ -69,6 +72,27 @@ class TestIsInfrequent:
             )
             txn = generate_row_of(template, seed_periods[0])
             db.session.commit()
+            assert _is_infrequent(txn, _BIWEEKLY) is True
+
+    def test_a_yearly_bill_left_from_before_it_was_monthly(
+        self, app, seed_user, seed_periods, db,
+    ):
+        """Made monthly from its second bill: the first is still a yearly one (step#5218)."""
+        with app.app_context():
+            template = _make_template_with_cadence(
+                db.session, seed_user, ANNUAL, name="Annual",
+            )
+            txn = generate_row_of(template, seed_periods[0])
+            monthly = replace(
+                recurrence_spec(template.recurrence_rule),
+                unit=RecurrenceUnitEnum.MONTH, starts_at_place=2,
+            )
+            reauthor_rule(
+                template.recurrence_rule, monthly, calendar_for(template.user_id),
+            )
+            db.session.commit()
+
+            assert txn.place_in_line == 1
             assert _is_infrequent(txn, _BIWEEKLY) is True
 
     def test_non_repeating_not_infrequent(self, app, seed_user, seed_periods, db):

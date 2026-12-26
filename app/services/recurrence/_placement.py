@@ -38,6 +38,7 @@ from app.services.pay_calendar import (
     span_starting_on_or_after,
 )
 from app.services.recurrence._occurrence import (
+    Occurrence,
     RecurrenceGenerationError,
     _require_generable,
     occurrences,
@@ -178,6 +179,37 @@ def _searches(calendar: PayCalendar, placement: PeriodPlacementEnum) -> _Searche
     )
 
 
+def _seated_by_terms[Found](
+    resolved: ResolvedRecurrence, calendar: PayCalendar,
+    kind: Callable[[_Searches], Callable[[date], Found | None]],
+) -> Callable[[int, date], Found | None]:
+    """Return the search for an occurrence of *resolved*, by the terms of its place.
+
+    **An occurrence is placed as its own terms say** (step#5218): one planned under the
+    paycheck its date falls in stays there after the line's newest terms are made the
+    payday on or after it.
+
+    Args:
+        resolved: The line.
+        calendar: The owner's pay-period schedule.
+        kind: Which of a placement's :class:`_Searches` to ask.
+
+    Returns:
+        A function of an occurrence's place and its date, answering what *kind*'s search
+        does.
+
+    Raises:
+        RecurrenceGenerationError: See :func:`_searches`, before anything is searched for.
+    """
+    by_first_place = {
+        terms.from_place: kind(_searches(calendar, terms.placement))
+        for terms in resolved.stretches
+    }
+    return lambda place_in_line, day: by_first_place[
+        resolved.terms_at(place_in_line).from_place
+    ](day)
+
+
 def _funded_from_the_record(
     calendar: PayCalendar, search: "Callable[[date], DerivedPeriod | None]",
 ) -> "Callable[[date], DerivedPeriod | None]":
@@ -308,13 +340,32 @@ def occurrence_placements(
             ``()`` over a value they would reject.
     """
     return _placements(
-        resolved, calendar, _searches(calendar, resolved.placement).saved,
+        resolved, calendar,
+        _seated_by_terms(resolved, calendar, lambda searches: searches.saved),
         through=through,
     )
 
 
+def placed(
+    resolved: ResolvedRecurrence, calendar: PayCalendar, occurrence: Occurrence,
+) -> OccurrencePlacement:
+    """Return *occurrence* in the paycheck that funds it, saved or projected.
+
+    Args:
+        resolved: The recurrence.
+        calendar: The owner's pay-period schedule.
+        occurrence: One of the dates *resolved* names, with its place.
+    """
+    terms = resolved.terms_at(occurrence.place_in_line)
+    return OccurrencePlacement(
+        occurrence=occurrence.day,
+        place_in_line=occurrence.place_in_line,
+        period=_searches(calendar, terms.placement).projecting(occurrence.day),
+    )
+
+
 def books_admit(
-    resolved: ResolvedRecurrence, calendar: PayCalendar, occurrence: date,
+    resolved: ResolvedRecurrence, calendar: PayCalendar, occurrence: Occurrence,
 ) -> bool:
     """Return whether *occurrence*'s row would land where the app keeps books.
 
@@ -324,31 +375,26 @@ def books_admit(
     Args:
         resolved: The recurrence, carrying its books floor.
         calendar: The owner's pay-period schedule.
-        occurrence: One of the dates *resolved* names.
+        occurrence: One of the dates *resolved* names, with its place.
 
     Returns:
         ``True`` when both walks keep it: its row falls after the books open, or no
         paycheck holds it (:func:`_lands_inside_the_books`).
     """
-    return _lands_inside_the_books(resolved, OccurrencePlacement(
-        occurrence=occurrence,
-        # Which place the date holds decides nothing about the books.
-        place_in_line=resolved.starts_at_place,
-        period=_searches(calendar, resolved.placement).projecting(occurrence),
-    ))
+    return _lands_inside_the_books(resolved, placed(resolved, calendar, occurrence))
 
 
 def _placements(
     resolved: ResolvedRecurrence,
     calendar: PayCalendar,
-    search: "Callable[[date], DerivedPeriod | None]",
+    seat: "Callable[[int, date], DerivedPeriod | None]",
     *,
     through: date | None,
 ) -> tuple[OccurrencePlacement, ...]:
     """Walk *resolved* through *through*, place each occurrence, keep the books' half.
 
     The one composition behind :func:`occurrence_placements` and
-    :func:`projected_occurrence_placements`, which differ only in the search
+    :func:`projected_occurrence_placements`, which differ only in the seating
     they hand in: :func:`_by_the_books`' ``kept`` half of :func:`_walk`, so
     the two walks -- the saved one generation and the screens read, the
     projected one the loan estimate prices -- cannot disagree about which
@@ -357,7 +403,8 @@ def _placements(
     Args:
         resolved: The recurrence's two-axis meaning.
         calendar: The owner's pay-period schedule.
-        search: The placement search, saved or projecting.
+        seat: The paycheck an occurrence is in, by its place and date, saved or
+            projecting (:func:`_seated_by_terms`).
         through: The last day to generate through; ``None`` means the saved
             schedule's horizon.
 
@@ -366,48 +413,59 @@ def _placements(
         ascending by date.
     """
     return _by_the_books(
-        resolved, _walk(resolved, calendar, search, through=through),
+        resolved, _walk(resolved, calendar, seat, through=through),
     ).kept
 
 
 def _walk(
     resolved: ResolvedRecurrence,
     calendar: PayCalendar,
-    search: "Callable[[date], DerivedPeriod | None]",
+    seat: "Callable[[int, date], DerivedPeriod | None]",
     *,
     through: date | None,
 ) -> tuple[OccurrencePlacement, ...]:
-    """Return every occurrence *resolved* NAMES through *through*, placed with *search*.
+    """Return every occurrence *resolved* NAMES through *through*, placed by *seat*.
 
     Before the books: the closing and a count bound are applied by
-    :func:`occurrences`, the books by :func:`_by_the_books` over this.
+    :func:`occurrences`, the books by :func:`_by_the_books` over this.  One past the
+    stop of an account the definition has left is not named, as one past the closing is
+    not (:meth:`~._resolution.ResolvedRecurrence.is_owed_there`).
     Refuses before the empty-schedule short-circuit, so every caller refuses
     exactly what :func:`occurrences` and :func:`place` refuse.
 
     Args:
         resolved: The recurrence's two-axis meaning.
         calendar: The owner's pay-period schedule.
-        search: The placement search, saved or projecting.
+        seat: The paycheck an occurrence is in, by its place and date, saved or
+            projecting (:func:`_seated_by_terms`).
         through: The last day to generate through; ``None`` means the saved
             schedule's horizon.
 
     Returns:
         One :class:`OccurrencePlacement` per named occurrence, ascending by
-        date and by place; empty for a schedule with no periods.
+        date, then by place where two fall on one day; empty for a schedule with no
+        periods.  **By date, though the walk names them by place**: every reader here
+        asks which comes next, and a bill still unpaid from before a change of day can
+        be due after the one that follows it in the line (step#5218).
     """
     _require_generable(resolved)
     horizon = calendar.horizon()
     if horizon is None:
         return ()
     window_end = horizon if through is None else through
-    return tuple(
+    named = sorted(
+        occurrences(resolved, calendar, through=window_end),
+        key=lambda occurrence: (occurrence.day, occurrence.place_in_line),
+    )
+    placements = (
         OccurrencePlacement(
             occurrence=occurrence.day,
             place_in_line=occurrence.place_in_line,
-            period=search(occurrence.day),
+            period=seat(occurrence.place_in_line, occurrence.day),
         )
-        for occurrence in occurrences(resolved, calendar, through=window_end)
+        for occurrence in named
     )
+    return tuple(one for one in placements if resolved.is_owed_there(one))
 
 
 def _by_the_books(
@@ -446,7 +504,7 @@ def _lands_inside_the_books(
     when it fires; the ACCOUNT says where the app keeps books, and money on
     or before an account's opening day is already inside its opening equity
     (ruling **R-HG**).  So an occurrence whose row would land on or before
-    :attr:`~._resolution.ResolvedRecurrence.books_opened_on` -- the latest
+    :meth:`~._resolution.ResolvedRecurrence.books_floor` -- the latest
     opening across every account the definition moves money in -- is not a
     ROW the app models, and neither walk keeps it: generation cannot write
     it, the loan estimate cannot price it, and a screen cannot list it.  The
@@ -471,7 +529,7 @@ def _lands_inside_the_books(
     strand a still-projected row below the books
     (``app.services.planned_rows_books``) read the other half of the same
     split, :func:`occurrence_walk`'s ``below_the_books``
-    (``definition_unarchive.books_reading``) -- so each refuses exactly the
+    (``definition_unarchive.dropped_by_the_books``) -- so each refuses exactly the
     occurrences this stops keeping.
 
     **An UNPLACED occurrence is kept**, because it has no row day to compare
@@ -491,8 +549,10 @@ def _lands_inside_the_books(
     Returns:
         ``True`` when the placement stays in the walk.
     """
-    floor = resolved.books_opened_on
-    if floor is None or placement.period is None:
+    if placement.period is None:
+        return True
+    floor = resolved.books_floor(placement)
+    if floor is None:
         return True
     return books_hold(
         floor, resolved.books_day(placement).day,
@@ -514,7 +574,7 @@ def placements_below_the_books(
     (``occurs_on``), so a live row answering one of these is a row the next
     pass to reach it retires.  The doors that refuse to strand an unpaid row
     read the same half off :func:`occurrence_walk` itself
-    (``definition_unarchive.books_reading``, one walk per check since plan
+    (``definition_unarchive.dropped_by_the_books``, one walk per check since plan
     step ``pay_calendar:C18-a``'s ruling **R-PC98**) rather than the row's
     stored due day, which the save's regeneration re-dates by the NEW rule
     (funding a bill from the paycheck containing its date moves its cash day
@@ -526,7 +586,7 @@ def placements_below_the_books(
 
     Args:
         resolved: The recurrence, carrying its books floor
-            (:attr:`~._resolution.ResolvedRecurrence.books_opened_on`) --
+            (:attr:`~._resolution.ResolvedRecurrence.books_opened`) --
             the floor the save being graded would leave.
         calendar: The owner's pay-period schedule.
 
@@ -538,7 +598,7 @@ def placements_below_the_books(
     Raises:
         RecurrenceGenerationError: See :func:`occurrence_placements`.
     """
-    if resolved.books_opened_on is None:
+    if not resolved.has_a_books_floor:
         return ()
     return occurrence_walk(resolved, calendar).below_the_books
 
@@ -569,7 +629,8 @@ def occurrence_walk(
     return _by_the_books(
         resolved,
         _walk(
-            resolved, calendar, _searches(calendar, resolved.placement).saved,
+            resolved, calendar,
+            _seated_by_terms(resolved, calendar, lambda searches: searches.saved),
             through=None,
         ),
     )
@@ -627,7 +688,8 @@ def projected_occurrence_placements(
         RecurrenceGenerationError: See :func:`occurrence_placements`.
     """
     return _placements(
-        resolved, calendar, _searches(calendar, resolved.placement).projecting,
+        resolved, calendar,
+        _seated_by_terms(resolved, calendar, lambda searches: searches.projecting),
         through=through,
     )
 
@@ -636,6 +698,9 @@ def paydays_taken(
     resolved: ResolvedRecurrence, calendar: PayCalendar,
 ) -> Iterator[date]:
     """Yield the paydays a rule that writes no row is taken on, ascending.
+
+    A payroll line holds one set of terms (the card's Decision on step#5218: a change of
+    when it is taken replaces them), so its dates rise with their places.
 
     A payroll line's question (step#1084, finding#1491): a line takes money
     from a PAYCHECK, so what its rule answers is a yes or no per payday, asked
@@ -663,9 +728,9 @@ def paydays_taken(
         RecurrenceGenerationError: See :func:`occurrence_placements`.  Raised
             here rather than on the first payday read.
     """
-    search = _searches(calendar, resolved.placement).payday
+    taken_on = _seated_by_terms(resolved, calendar, lambda searches: searches.payday)
     taken = (
-        search(occurrence.day)
+        taken_on(occurrence.place_in_line, occurrence.day)
         for occurrence in occurrences(resolved, calendar, through=CALENDAR_DATE_MAX)
     )
     return (payday for payday in taken if payday is not None)
@@ -679,6 +744,7 @@ __all__ = [
     "occurrence_walk",
     "paydays_taken",
     "place",
+    "placed",
     "placements_below_the_books",
     "projected_occurrence_placements",
 ]

@@ -372,7 +372,7 @@ class TestEnvelopeIncomeRejection:
 
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=income_type.id,
                 name="Phase2 Income Template",
@@ -563,7 +563,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
                 auth_client, seed_user, "Benefit Premium", max_per_month=2,
             )
 
-            assert rule.max_per_month == 2
+            assert rule.newest.max_per_month == 2
             assert recurrence_spec(rule).max_per_month == 2
 
             listing = auth_client.get("/templates").data.decode()
@@ -594,7 +594,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             rule = db.session.query(TransactionTemplate).filter_by(
                 name="No Ceiling",
             ).one().recurrence_rule
-            assert rule.max_per_month is None
+            assert rule.newest.max_per_month is None
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_ceiling_beside_a_monthly_cadence_is_refused_at_the_door(
@@ -653,7 +653,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             db.session.expire_all()
             assert db.session.get(
                 TransactionTemplate, template_id,
-            ).recurrence_rule.max_per_month == 1
+            ).recurrence_rule.newest.max_per_month == 1
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_update_that_omits_the_key_leaves_the_ceiling_alone(
@@ -679,7 +679,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             db.session.expire_all()
             assert db.session.get(
                 TransactionTemplate, template_id,
-            ).recurrence_rule.max_per_month == 2
+            ).recurrence_rule.newest.max_per_month == 2
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_update_with_the_box_cleared_removes_the_ceiling(
@@ -701,7 +701,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             db.session.expire_all()
             assert db.session.get(
                 TransactionTemplate, template_id,
-            ).recurrence_rule.max_per_month is None
+            ).recurrence_rule.newest.max_per_month is None
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_re_cadencing_to_monthly_drops_a_stored_ceiling(
@@ -732,10 +732,10 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             stored = db.session.get(
                 TransactionTemplate, template_id,
             ).recurrence_rule
-            assert stored.unit_id == ref_cache.recurrence_unit_id(
+            assert stored.newest.unit_id == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.MONTH,
             )
-            assert stored.max_per_month is None
+            assert stored.newest.max_per_month is None
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_the_edit_form_prefills_the_stored_ceiling_enabled(

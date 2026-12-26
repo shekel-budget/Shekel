@@ -63,7 +63,7 @@ def _category_less_definition(seed_user, name="POS DEBIT 4417"):
     """Return an UNFLUSHED rule-less definition carrying no category."""
     return TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=None,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),

@@ -199,8 +199,8 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             account = _account_opened_early(seed_user)
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=account.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=account.id,
                 name="Monthly save",
             )
             _db.session.add(template)
@@ -465,7 +465,7 @@ class TestAScheduleThatCannotBeWalkedRefusesTheRestatement:
 
     @pytest.mark.parametrize(("seam", "error"), [
         ("resolved_with_books", RecurrenceResolutionError),
-        ("books_reading", RecurrenceGenerationError),
+        ("dropped_by_the_books", RecurrenceGenerationError),
     ])
     def test_it_is_refused_logged_and_nothing_is_written(
         self, app, db, seed_user, seed_periods, monkeypatch, caplog, seam, error,
@@ -532,7 +532,7 @@ def _moved_to_a_new_account(seed_user, template):
     rows still sit on the old one.
     """
     account = _account_opened_early(seed_user, name="Moved-to account")
-    template.account_id = account.id
+    template.newest_account_id = account.id
     _db.session.flush()
     return account
 
@@ -555,7 +555,7 @@ def _account_with_projected_rows(seed_user, seed_periods, *, is_envelope=False):
     account = _account_opened_early(seed_user)
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=account.id,
+        newest_account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name="Groceries" if is_envelope else "Recurring rent",

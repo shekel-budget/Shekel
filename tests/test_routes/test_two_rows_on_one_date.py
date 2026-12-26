@@ -31,6 +31,7 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.scenario import Scenario
+from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
@@ -246,7 +247,7 @@ class TestThePair:
         ]
         april = _row_of(bill, _APR_3)
         assert (april.id, april.pay_period_id) == (moved.id, paydays[_APR_17].id)
-        assert april.place_in_line == bill.recurrence_rule.starts_at_place
+        assert april.place_in_line == bill.recurrence_rule.newest.from_place
         _renamed_changes_nothing(auth_client, bill)
 
     def test_an_archive_and_an_unarchive(self, auth_client, bill, paydays, order):
@@ -309,7 +310,7 @@ class TestThePair:
         assert [entry for entry in _owed(bill) if entry[0] == _APR_3] == sorted(
             (_APR_3, Decimal(costs[row.id])) for row in left
         )
-        first_place = bill.recurrence_rule.starts_at_place
+        first_place = bill.recurrence_rule.newest.from_place
         assert [
             (row.id, row.place_in_line) for row in _live(bill) if row.occurs_on == _APR_3
         ] == [(older.id, first_place), (newer.id, None)][:len(left)]
@@ -498,14 +499,14 @@ def test_each_scenario_settles_its_own(auth_client, seed_user, bill):
     db.session.add(what_if)
     db.session.flush()
     engine = (
-        transfer_recurrence if hasattr(bill, "to_account_id") else recurrence_engine
+        transfer_recurrence if isinstance(bill, TransferTemplate) else recurrence_engine
     )
     engine.generate_for_template(bill, _schedule(bill.user_id), what_if.id)
     db.session.commit()
 
     _saved(auth_client, bill, **_the_3rd())
 
-    place = bill.recurrence_rule.starts_at_place
+    place = bill.recurrence_rule.newest.from_place
     assert {
         (row.scenario_id, row.place_in_line) for row in _rows(bill).values()
         if row.occurs_on == _APR_3

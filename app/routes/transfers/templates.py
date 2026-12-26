@@ -25,6 +25,13 @@ from flask_login import current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
+from app.services.card_line_left import write_the_days_they_had
+from app.services.definition_accounts import (
+    accounts_of,
+    as_the_item_holds_them,
+    left_by,
+    write_accounts,
+)
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
@@ -60,7 +67,7 @@ from app.routes._edit_form_amount import (
     say_which_later_entry_went,
     state_the_typed_amount,
 )
-from app.services.balance_at import BalanceContext, definition_money_accounts
+from app.services.balance_at import BalanceContext
 from app.routes._coming_dates import coming_dates_fragment
 from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._recurrence_form_helpers import (
@@ -134,10 +141,7 @@ logger = logging.getLogger(__name__)
 # **R-R85**).  No update schema declares it (``BaseSchema`` drops unknown
 # keys), so the entry was dead -- and allowlisting it invited a future
 # schema field to archive a template through this door with neither.
-_TEMPLATE_UPDATE_FIELDS = {
-    "name", "from_account_id", "to_account_id",
-    "category_id", "sort_order",
-}
+_TEMPLATE_UPDATE_FIELDS = {"name", "category_id", "sort_order"}
 
 
 @transfers_bp.route("/transfers")
@@ -444,7 +448,7 @@ def _create_repeating_transfer(
     """
     template = TransferTemplate(
         user_id=current_user.id,
-        **data,
+        **as_the_item_holds_them(data),
     )
     db.session.add(template)
 
@@ -700,7 +704,7 @@ def update_transfer_template(template_id):
         # The two accounts it moves money between before the save: the chooser asks
         # whether its rows changed by hand move when the save changes either
         # (ruling#3230, task#6540).
-        accounts=definition_money_accounts(template),
+        accounts=accounts_of(template),
         category_id=template.category_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).
@@ -740,13 +744,13 @@ def update_transfer_template(template_id):
                 template,
                 ctx=RecurrenceFormContext(submission=settled, redirect=edit_form),
                 pass_ctx=pass_ctx,
-                pays_into=data.get("to_account_id", template.to_account_id),
+                accounts=left_by(template, data),
             )
         )
     if refusal is not None:
         return refusal
 
-    _apply_update_fields(template, data)
+    _apply_update_fields(template, data, pass_ctx.calendar())
 
     # State the amount as a change to the dated series (plan step X-au-a), a new
     # schedule's own where this save changes how often it repeats (task#6205).  Which
@@ -769,20 +773,27 @@ def update_transfer_template(template_id):
     return _regenerate_and_commit_template(template, before, takes_effect, stranding)
 
 
-def _apply_update_fields(template, data):
+def _apply_update_fields(template, data, calendar):
     """Write the allowlisted fields of *data* onto *template*.
 
     The update route's field loop, over :data:`_TEMPLATE_UPDATE_FIELDS` --
     the columns a submission may set directly; the amount, the rule and
-    ``is_active`` each have their own door.  Its own function since plan
-    step ``pay_calendar:C18-a`` gave the route one more value to hold
+    ``is_active`` each have their own door.  The accounts have theirs too, since they are
+    dated (step#5218, :func:`~app.services.definition_accounts.write_accounts`), once each
+    payment on the due dates of a card it leaves has its day written
+    (:func:`~app.services.card_line_left.write_the_days_they_had`).  Its own
+    function since plan step ``pay_calendar:C18-a`` gave the route one more value to hold
     (its :class:`~app.routes._recurrence_form_refusals.StrandingCheck`),
     past pylint's local-variable threshold.
 
     Args:
         template: The owner-checked :class:`TransferTemplate` being edited.
         data: The validated payload, the recurrence keys already popped.
+        calendar: The owner's pay calendar.
     """
+    accounts = left_by(template, data)
+    write_the_days_they_had(template, accounts, calendar)
+    write_accounts(template, accounts)
     for field, value in data.items():
         if field in _TEMPLATE_UPDATE_FIELDS:
             setattr(template, field, value)
@@ -861,7 +872,7 @@ def _regenerate_and_commit_template(template, before, takes_effect, stranding):
     # brings this definition's rows along, and the standing payment is the only
     # definition the sync can move from this door (see the helper).
     refused = sync_loan_payment_start_or_refuse(
-        template.to_account_id, redirect=edit_form, rows_follow=False,
+        template.newest_to_account_id, redirect=edit_form, rows_follow=False,
     )
     if refused is not None:
         return refused

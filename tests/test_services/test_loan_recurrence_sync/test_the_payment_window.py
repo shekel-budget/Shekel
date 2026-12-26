@@ -293,8 +293,8 @@ class TestLoanPaymentWindowResolver:
             # ``uq_transfer_templates_user_name`` refuses a second.
             sweep = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=loan.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=loan.id,
                 name="Sweep Into One Loan",
             )
             db.session.add(sweep)
@@ -407,11 +407,11 @@ class TestLoanPaymentWindowResolver:
             figures = balance_at.loan_figures(loan, ctx)
             assert figures.is_retired is True, "precondition: it owes nothing"
             rule = tpl.recurrence_rule
-            assert rule.starts_on == date(2026, 6, 1), (
+            assert rule.newest.starts_on == date(2026, 6, 1), (
                 "precondition: the first contractual installment is one month "
-                f"after origination, got {rule.starts_on}"
+                f"after origination, got {rule.newest.starts_on}"
             )
-            assert rule.starts_on <= date(2026, 6, 15), (
+            assert rule.newest.starts_on <= date(2026, 6, 15), (
                 "precondition: this loan's payment had already fired when it "
                 "was cleared, which is the ONLY thing separating it from the "
                 "EMPTY case below"
@@ -478,9 +478,9 @@ class TestLoanPaymentWindowResolver:
             )
             assert figures.is_retired is True, "precondition: it owes nothing"
             rule = tpl.recurrence_rule
-            assert rule.starts_on == date(2026, 7, 15), (
+            assert rule.newest.starts_on == date(2026, 7, 15), (
                 "precondition: the first contractual installment is one month "
-                f"after origination, got {rule.starts_on}"
+                f"after origination, got {rule.newest.starts_on}"
             )
             assert figures.closing_date == date(2026, 6, 21), (
                 "precondition: the loan closed BEFORE its first installment, "
@@ -535,15 +535,15 @@ class TestLoanPaymentWindowResolver:
 
             ctx = self._ctx(seed_user)
             rule = tpl.recurrence_rule
-            assert rule.starts_on == date(2026, 7, 1), (
+            assert rule.newest.starts_on == date(2026, 7, 1), (
                 "precondition: the loan must CLOSE on its own first occurrence "
-                f"for this boundary to exist, got {rule.starts_on}"
+                f"for this boundary to exist, got {rule.newest.starts_on}"
             )
             figures = balance_at.loan_figures(loan, ctx)
             assert figures.is_retired is True
-            assert figures.closing_date == rule.starts_on, (
+            assert figures.closing_date == rule.newest.starts_on, (
                 "precondition: the closing date and the first occurrence must "
-                f"COINCIDE, got {figures.closing_date} vs {rule.starts_on}. "
+                f"COINCIDE, got {figures.closing_date} vs {rule.newest.starts_on}. "
                 "Without this the test passes on the frozen clock rather than "
                 "on the boundary it names -- the as-of also falls on this day"
             )
@@ -577,13 +577,13 @@ class TestLoanPaymentWindowResolver:
         payment = make_loan_payment_template(
             db.session, seed_user, loan, cadence=EVERY_PERIOD,
         )
-        payment.recurrence_rule.starts_on = date(2025, 12, 30)
+        payment.recurrence_rule.newest.starts_on = date(2025, 12, 30)
         db.session.flush()
         ctx = BalanceContext.build(seed_user["user"].id, date(2026, 1, 5))
         assert balance_at.loan_figures(loan, ctx).closing_date == date(2025, 12, 31)
         assert resolved_recurrence(
             payment.recurrence_rule, ctx.calendar(),
-        ).starts_on == date(2026, 1, 2)
+        ).newest.starts_on == date(2026, 1, 2)
 
         assert _window(payment, ctx) == EMPTY
 
@@ -652,7 +652,7 @@ class TestLoanPaymentWindowResolver:
         Generation walks every recurring definition an owner has, so the
         resolver is about to be asked once per definition.  Two things make
         that free after the first loan it touches, and neither is an accident:
-        ``TransferTemplate.to_account`` is ``lazy="joined"``, so the
+        ``TransferTemplate.newest_to_account`` is ``lazy="joined"``, so the
         destination arrives with the template rather than costing a lookup per
         definition; and the loan's resolution and its payoff are both memoized
         on the :class:`~app.services.balance_at.BalanceContext`, so a second
@@ -683,8 +683,8 @@ class TestLoanPaymentWindowResolver:
             for index in (2, 3):
                 extra = TransferTemplate(
                     user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=loan.id,
+                    newest_from_account_id=seed_user["account"].id,
+                    newest_to_account_id=loan.id,
                     name=f"Into One Loan {index}",
                 )
                 db.session.add(extra)
@@ -699,7 +699,7 @@ class TestLoanPaymentWindowResolver:
             # its own cost rather than the resolver's.
             templates = (
                 db.session.query(TransferTemplate)
-                .filter_by(to_account_id=loan.id)
+                .filter_by(newest_to_account_id=loan.id)
                 .order_by(TransferTemplate.id)
                 .all()
             )

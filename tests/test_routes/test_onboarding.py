@@ -50,7 +50,7 @@ def _add_template(owner):
     ).one()
     db.session.add(TransactionTemplate(
         user_id=owner["user"].id,
-        account_id=owner["account"].id,
+        newest_account_id=owner["account"].id,
         category_id=owner["categories"]["Salary"].id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),

@@ -62,6 +62,7 @@ from app.services.balance_at import (
     BalanceContext,
     is_standing_loan_payment,
 )
+from app.services.definition_accounts import accounts_of
 from app.services.generation_schedule import TakesEffect
 from app.services.recurrence import (
     RecurrenceSpec,
@@ -71,7 +72,6 @@ from app.services.recurrence import (
     ends_before_its_first,
     stored_cadence,
 )
-from app.services.card_row_dates import destination_id
 from app.services.definition_unarchive import UnarchiveScope
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_templates,
@@ -247,17 +247,10 @@ def refuse_inverted_window(
     :func:`~app.services.next_due.settle_next_due`): a date past the end is refused in
     that box's words.  This grades what it leaves, a loan's own payment included.
 
-    **``ck_recurrence_rules_valid_window`` stands behind both doors since plan
-    step R7d-g**, and it is neither door's way of saying no: it refuses an
-    inverted STORED pair at the flush as an ``IntegrityError``, which is a 500
-    and not a sentence.  This door grades the authored pair before any write;
-    the write door grades the pair it would store before its first assignment
+    **This door grades the authored pair before any write; the write door grades the
+    pair it would store before its first assignment**
     (:class:`~app.services.recurrence.EmptyAuthoredWindowError`).  They are
-    different pairs, as the paragraphs below show.  The CHECK was held back
-    until R7d-g on a developer ruling (2026-08-15): the columns carried
-    DERIVED loan-payment windows beside authored ones, and an empty derived
-    window was a correct answer a constraint could not tell from a user's
-    mistake.  Nothing derived is stored there now.  See
+    different pairs, as the paragraphs below show.  See
     :func:`~app.services.recurrence.end_bound_before_start_message`, which every
     door words the refusal with.
 
@@ -484,8 +477,7 @@ def bounds_are_the_loans(template: Any, pass_ctx: BalanceContext) -> bool:
     Args:
         template: The ``TransactionTemplate`` or ``TransferTemplate``.  A
             transaction template pays into no account and answers ``False``
-            on both readings (``getattr`` on the FK column keeps the archived
-            arm kind-agnostic, as the seam's own reader is).
+            on both readings.
         pass_ctx: The read pass the route built, whose loan-resolution memo
             answers the standing identity.
 
@@ -494,7 +486,7 @@ def bounds_are_the_loans(template: Any, pass_ctx: BalanceContext) -> bool:
     """
     if is_standing_loan_payment(template, pass_ctx):
         return True
-    account_id = getattr(template, "to_account_id", None)
+    account_id = accounts_of(template).newest.to_account_id
     if account_id is None or not template.recurs or template.is_active:
         return False
     return _would_be_its_loans_payment(template, account_id)
@@ -516,7 +508,7 @@ def a_move_gives_its_dates_to_a_loan(template: Any, to_account_id: int | None) -
     """
     return (
         to_account_id is not None
-        and to_account_id != template.to_account_id
+        and to_account_id != template.newest_to_account_id
         and _would_be_its_loans_payment(template, to_account_id)
     )
 
@@ -770,7 +762,7 @@ class StrandingCheck:
             value the regeneration is handed too
             (``PreEditTemplateState.comes_on``).
         destination_id: The account the definition's money went to
-            (:func:`~app.services.card_row_dates.destination_id`).
+            (:attr:`~app.services.definition_accounts.MoneyAccounts.destination_id`).
         recurred: Whether the definition named a recurrence rule.
     """
 
@@ -799,7 +791,7 @@ class StrandingCheck:
                 template, pass_ctx,
             ),
             comes_on=comes_on,
-            destination_id=destination_id(template),
+            destination_id=accounts_of(template).newest.destination_id,
             recurred=template.recurs,
         )
 
@@ -863,7 +855,7 @@ def refuse_stranding_save(
         template, BalanceContext.build(current_user.id), check.restorable,
         planned_rows_books.SaveRegeneration(
             kind.preview_fn, takes_effect, comes_on=check.comes_on,
-            moves=destination_id(template) != check.destination_id,
+            moves=accounts_of(template).newest.destination_id != check.destination_id,
             clears_repeat=check.recurred and not template.recurs,
         ),
     )

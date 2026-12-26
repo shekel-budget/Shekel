@@ -46,7 +46,6 @@ from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _type_over,
 )
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
-    _edit,
     _live_dates,
     _saved,
     _url,
@@ -98,13 +97,14 @@ def _made(seed_user, kind, cadence, starts_on, price, **rule):
     if kind == "transfer":
         definition = TransferTemplate(
             user_id=seed_user["user"].id, name="Rent",
-            from_account_id=seed_user["account"].id, to_account_id=_savings(seed_user).id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=_savings(seed_user).id,
         )
         engine = transfer_recurrence
     else:
         definition = TransactionTemplate(
             user_id=seed_user["user"].id, name="Rent",
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Rent"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             leftover_answer_id=leftover_answer_for(),
@@ -133,7 +133,7 @@ def _repeats(unit, interval_n=1):
 def _taken_over(definition, place, day):
     """End *definition*'s line where a rule written to start at *place*, on *day*, does."""
     rule = definition.recurrence_rule
-    rule.starts_at_place, rule.starts_on = place, day
+    rule.newest.from_place, rule.newest.starts_on = place, day
     end_the_old_line(definition)
 
 
@@ -172,7 +172,7 @@ def _starts(definition):
     """``(first date, its place)`` of *definition*'s schedule as stored, read fresh."""
     db.session.expire_all()
     rule = definition.recurrence_rule
-    return rule.starts_on, rule.starts_at_place
+    return rule.newest.starts_on, rule.newest.from_place
 
 
 def _places(definition):
@@ -329,21 +329,18 @@ class TestABillThePaychecksDoNotReachYet:
             ]
             assert _starts(yearly) == (_JUN_15, 1)
 
-    def test_a_date_typed_past_it_is_refused(self, auth_client, seed_user, kind):
-        """Monthly from Aug 1 typed: Jun 15's would never be planned, so the save says so."""
+    def test_a_date_typed_past_it_leaves_it_due(self, auth_client, seed_user, kind):
+        """Monthly from Aug 1 typed: Jun 15's is still to come, as one in the plan would be."""
         yearly = _made(seed_user, kind, ANNUAL, _JUN_15, "1200.00")
         with _later(auth_client, date(2026, 5, 31)):
-            listed = listed_by(
+            listed = _listed_and_saved(
                 auth_client, yearly, starts_on="2026-08-01", **_repeats(_EVERY_MONTH),
             )
 
-            assert listed.refusal is not None
-            assert "Aug 1, 2026 is too far ahead: Jun 15, 2026" in listed.refusal
-            page = _edit(
-                auth_client, yearly, starts_on="2026-08-01", **_repeats(_EVERY_MONTH),
-            )
-            assert "too far ahead" in page.data.decode()
-            assert _starts(yearly) == (_JUN_15, 1)
+            assert [one.due_after for one in listed.dates[:3]] == [
+                _JUN_15, date(2026, 8, 1), date(2026, 9, 1),
+            ]
+            assert _starts(yearly) == (date(2026, 8, 1), 2)
 
 
 class TestStartingWithABillStillDue:

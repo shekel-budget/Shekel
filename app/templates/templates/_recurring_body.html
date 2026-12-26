@@ -202,9 +202,9 @@ data-sort-next="{{ row.next_date.isoformat() if row.next_date else '' }}"
         <tr {{ row_sort_attrs(row) }}>
           <td>{{ t.name }}</td>
           <td>
-            {{ t.from_account.name if t.from_account else '--' }}
+            {{ row.between[0].name }}
             <i class="bi bi-arrow-right mx-1"></i>
-            {{ t.to_account.name if t.to_account else '--' }}
+            {{ row.between[1].name }}
           </td>
           <td class="text-end font-mono">{{ money(row.amount) }}</td>
           <td>{{ recurrence_cell(row.recurrence) }}</td>

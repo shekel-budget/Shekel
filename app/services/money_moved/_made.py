@@ -68,5 +68,5 @@ def _a_card_line_shows(leg: TransferLeg) -> bool:
     return (
         leg.is_income
         and recorded_settle_day(leg.record).basis is SettledDayBasisEnum.OBSERVED
-        and pays_a_card(leg.transfer)
+        and pays_a_card(leg.transfer.to_account)
     )

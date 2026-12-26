@@ -34,7 +34,7 @@ from app.services.recurrence._frequency import (
     has_day_of_month_coordinate,
 )
 
-#: The domain ``ck_recurrence_rules_nominal_day`` bounds its column to, and the
+#: The domain ``ck_recurrence_stretches_nominal_day`` bounds its column to, and the
 #: reason it is 29-31 rather than 1-31: a nominal day at or below the day
 #: ``starts_on`` already carries would be a SECOND statement of that day, which
 #: is the two-representations defect ruling R-R16 removes.
@@ -62,7 +62,7 @@ def offerable_nominal_days(
     **What the form's "Repeats on" control offers**, and the ONE producer of
     it: the set is exactly the values :func:`_require_nominal_day_pair` admits
     beside this date, so a control built from it cannot offer a pair the write
-    door, the spec or ``ck_recurrence_rules_nominal_day`` would refuse.  That is
+    door, the spec or ``ck_recurrence_stretches_nominal_day`` would refuse.  That is
     the property plan step R7b-2 gave the cadence controls by serving them from
     the encoder's own table, applied to the day.
 
@@ -141,7 +141,7 @@ def _require_nominal_day_pair(
 
     Until this step that something was a GUARD run at generation time
     (``_occurrence._require_generable``), backed by a CHECK that could not
-    express the whole rule: ``ck_recurrence_rules_nominal_day`` bounded the
+    express the whole rule: ``ck_recurrence_stretches_nominal_day`` bounded the
     domain and required the nominal day to exceed the date's, which admits
     ``(2026-04-15, 30)`` -- a nominal day beside a date that was never clamped.
     R7c-b completes the CHECK with the clamp equality below and moves the
@@ -149,7 +149,7 @@ def _require_nominal_day_pair(
     (:class:`RecurrenceSpec` and :class:`ResolvedRecurrence`) refuse it before
     they exist.  There is no state left for a generation-time fence to catch.
     The unit half of the rule reached the table at step#2302
-    (``ck_recurrence_rules_nominal_day_unit``); this answers in front of it.
+    (``ck_recurrence_stretches_nominal_day_unit``); this answers in front of it.
 
     **Membership in :func:`offerable_nominal_days`, and not a second list of
     conditions.**  That function IS the rule -- the cadence must fire on a day
@@ -184,7 +184,7 @@ def _require_nominal_day_pair(
         f"{admissible}.  A nominal day records a day the first occurrence's "
         f"month CLAMPED (ruling R-R3), so any other value would be a second "
         f"statement of the day starts_on already carries, or a day the rule "
-        f"does not fire on.  Mirrors ck_recurrence_rules_nominal_day."
+        f"does not fire on.  Mirrors ck_recurrence_stretches_nominal_day."
     )
 
 

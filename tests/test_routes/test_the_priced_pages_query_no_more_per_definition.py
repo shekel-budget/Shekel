@@ -140,7 +140,7 @@ def _add_goals(seed_user, funding, first, count):
         # Renamed before the next is flushed, for the reason _add_definitions
         # gives; paid from *funding* rather than the builder's checking.
         transfer.name = f"To Goal {number}"
-        transfer.from_account_id = funding.id
+        transfer.newest_from_account_id = funding.id
         db.session.flush()
     db.session.commit()
 

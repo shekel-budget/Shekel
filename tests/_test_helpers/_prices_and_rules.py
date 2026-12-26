@@ -253,7 +253,7 @@ def bare_expense_template(
 
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=(seed_user["account"] if account is None else account).id,
+        newest_account_id=(seed_user["account"] if account is None else account).id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,
@@ -571,6 +571,30 @@ def transient_cadence_rule(user_id, cadence, **kwargs):
     )
 
 
+def state_end(rule, *, end_date=None, max_occurrences=None):
+    """Write *rule*'s end around the write door, as one that may stop any bill of its line.
+
+    For a test of an end no form would take: beside a loan's own stop, or before a start the
+    test is about to move.  It writes what the door writes beside an end, the first place it
+    may stop (step#5218), which the table holds the two to.  Not flushed.
+
+    Args:
+        rule: The :class:`~app.models.recurrence_rule.RecurrenceRule`.
+        end_date: The last day it may name, or ``None``.
+        max_occurrences: The last place it may name, or ``None``.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from app.services.recurrence import FIRST_PLACE_IN_LINE
+
+    rule.end_date = end_date
+    rule.max_occurrences = max_occurrences
+    rule.end_from_place = (
+        None if end_date is None and max_occurrences is None else FIRST_PLACE_IN_LINE
+    )
+
+
 def _cadence_spec(
     user_id,
     cadence,
@@ -662,6 +686,44 @@ def _cadence_spec(
             NEVER_ENDS if end_date is None else EndsOnDate(end_date)
         ),
         max_per_month=max_per_month,
+    )
+
+
+#: The columns of a rule that are its line's own; every other one is its terms'
+#: (``app.models.recurrence_stretch``).
+_LINE_COLUMNS = frozenset({
+    "transaction_template_id", "transfer_template_id", "paycheck_line_id",
+    "end_date", "max_occurrences",
+})
+
+
+def bare_rule(**columns):
+    """Build an unsaved rule and its one set of terms, column by column.
+
+    For a test whose rule must bypass the write door (``recurrence.author_rule``): one whose
+    subject is what the door or the database REFUSES, or a pure one with no database to write
+    through.  Every other test authors one (:func:`make_cadence_rule`).
+
+    Args:
+        **columns: The columns to state, of the line and of its terms alike.  A set of terms
+            that says nothing of where it starts or of its prices starts at the line's first
+            place, in the first series, as a new schedule's does.
+
+    Returns:
+        The unsaved :class:`~app.models.recurrence_rule.RecurrenceRule`, whose ``newest`` is
+        its one :class:`~app.models.recurrence_stretch.RecurrenceStretch`.
+    """
+    # Pylint: ``import-outside-toplevel`` -- see the module's first import of an app model.
+    # pylint: disable=import-outside-toplevel
+    from app.models.recurrence_rule import RecurrenceRule
+    from app.models.recurrence_stretch import RecurrenceStretch
+    terms = {
+        "from_place": 1, "series_number": 1,
+        **{name: said for name, said in columns.items() if name not in _LINE_COLUMNS},
+    }
+    return RecurrenceRule(
+        stretches=[RecurrenceStretch(**terms)],
+        **{name: said for name, said in columns.items() if name in _LINE_COLUMNS},
     )
 
 
@@ -772,8 +834,9 @@ def walked_phase(resolved, calendar):
         )
     ]
     first = fired[0]
-    assert fired == [first, first + resolved.interval_n, first + 2 * resolved.interval_n]
-    return first % resolved.interval_n
+    every = resolved.newest.interval_n
+    assert fired == [first, first + every, first + 2 * every]
+    return first % resolved.newest.interval_n
 
 
 def rows_by_paycheck(rows, periods):

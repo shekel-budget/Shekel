@@ -107,7 +107,7 @@ def _paid_off_on_the_card(auth_client, seed_user, periods, *, lives_there=False)
     else:
         transaction_service.mark_as_credit(row)
     db.session.commit()
-    template = db.session.query(TransferTemplate).filter_by(to_account_id=card.id).one()
+    template = db.session.query(TransferTemplate).filter_by(newest_to_account_id=card.id).one()
     payoff = db.session.query(Transfer).filter_by(
         transfer_template_id=template.id, pay_period_id=periods[_TODAY_PERIOD].id,
     ).one()

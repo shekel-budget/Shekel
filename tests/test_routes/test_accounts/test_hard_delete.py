@@ -120,7 +120,7 @@ class TestHardDeleteAndTheAccountsDefinitions:
             clear_the_schedule(template)
             # The definition moves to the fresh account; its row stays on the
             # seed account, as a retained row does.
-            template.account_id = account.id
+            template.newest_account_id = account.id
             db.session.commit()
             assert row.account_id != account.id
 
@@ -174,7 +174,7 @@ class TestHardDeleteAndTheAccountsDefinitions:
             assert row.is_deleted is True and row.status.is_settled
             # The definition moves to the fresh account and loses its cadence.
             template = db.session.get(TransactionTemplate, template_id)
-            template.account_id = account.id
+            template.newest_account_id = account.id
             clear_the_schedule(template)
             db.session.commit()
 
@@ -221,7 +221,7 @@ class TestHardDeleteAndTheAccountsDefinitions:
             db.session.expire_all()
             assert db.session.get(Transaction, row_id).is_deleted is True
             template = db.session.get(TransactionTemplate, template_id)
-            template.account_id = account.id
+            template.newest_account_id = account.id
             clear_the_schedule(template)
             db.session.commit()
 
@@ -413,13 +413,13 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
             db.session.commit()
             template = row.template
             clear_the_schedule(template)
-            template.account_id = card.id
+            template.newest_account_id = card.id
             db.session.commit()
             db.session.expire_all()
             live = db.session.get(Transaction, row.id)
             assert live.is_deleted is False
             assert live.account_id == seed_user["account"].id
-            assert live.template.account_id == card.id
+            assert live.template.newest_account_id == card.id
             card_id, swipe_id, row_id = card.id, swipe.ref, row.id
             assert archive_helpers.account_holds_other_rows_movements(card_id) is False
 

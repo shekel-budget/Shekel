@@ -236,7 +236,7 @@ class TestADerivedStopLeavesTheObligationsTotal:
             loan, tpl = _live_loan_payment(seed_user)
             owner = seed_user["user"].id
             authored = date(2026, 8, 15)
-            assert tpl.recurrence_rule.starts_on <= authored, (
+            assert tpl.recurrence_rule.newest.starts_on <= authored, (
                 "precondition: the stored pair must be the ordered one the "
                 "window CHECK admits"
             )

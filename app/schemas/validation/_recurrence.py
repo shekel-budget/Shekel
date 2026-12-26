@@ -552,7 +552,7 @@ class RecurrenceCadenceFieldsMixin:
     # phase.  ``resolve`` derives the phase from the rule's opening bound.
     #
     # ``interval_n`` is the cadence's THIRD axis and it is bounded at BOTH ends
-    # here.  ``min=1`` mirrors ``ck_recurrence_rules_positive_interval``;
+    # here.  ``min=1`` mirrors ``ck_recurrence_stretches_positive_interval``;
     # ``max`` is the column's own type, which nothing stated until plan step
     # R7c-c freed the interval for every unit -- see
     # :data:`~app.utils.digit_strings.MAX_INTEGER_COLUMN`.  It is NOT
@@ -577,7 +577,7 @@ class RecurrenceCadenceFieldsMixin:
     # :meth:`validate_ceiling_fits_the_unit` refuses the pair a page opened
     # before that, or a hand-assembled POST, could state.
     #
-    # ``min=1`` mirrors ``ck_recurrence_rules_positive_max_per_month`` -- a
+    # ``min=1`` mirrors ``ck_recurrence_stretches_positive_max_per_month`` -- a
     # zero would be a rule that never fires spelled as a cadence -- and ``max``
     # is the column's own type; see :data:`_MAX_SMALLINT_COLUMN`.
     # ``allow_none`` so a cleared box reaches the update door as a stated
@@ -716,7 +716,7 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
     # How ``starts_on`` is READ (plan step recurrence:R8-c, ruling#2668
     # and ruling#2670): by its day of the month, as the day it MEANS when its
     # own month was too short to hold it (ruling R-R3; 29-31, the domain
-    # ``ck_recurrence_rules_nominal_day`` bounds), or by its weekday -- "the
+    # ``ck_recurrence_stretches_nominal_day`` bounds), or by its weekday -- "the
     # third Tuesday", "the last Friday".  ONE field for what was
     # ``nominal_day`` alone, because the form renders one control and a
     # rule's first date is read one way.  ABSENT is the same day of the
@@ -783,7 +783,7 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
         write door turns into a 500.
 
         * **A nominal day** -- the two-field half of
-          ``ck_recurrence_rules_nominal_day``: the day must EXCEED the date's
+          ``ck_recurrence_stretches_nominal_day``: the day must EXCEED the date's
           own, and the date's own day must be what clamping it into that
           month produces.  ``starts_on=2026-04-15&repeats_on=30`` is the
           shape: 30 is in the domain, April 15 was never clamped.
@@ -823,7 +823,7 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
     def validate_recurrence_states_a_start(self, data, **kwargs):
         """Reject a chosen cadence with no first occurrence beside it.
 
-        ``budget.recurrence_rules.starts_on`` is ``NOT NULL`` from plan step
+        ``budget.recurrence_stretches.starts_on`` is ``NOT NULL`` from plan step
         R7c-b, so a rule cannot be authored without one -- and the value is not
         merely a required field, it is the whole of what the rule says about
         when it begins.  Without this the omission would reach the write door

@@ -106,8 +106,9 @@ from app.services.cash_ledger import (
     transaction_definition_cash_by_row,
     transfer_definition_rule,
 )
+from app.services.definition_accounts import accounts_of
 from app.services.recurrence import stop_on_closing_date
-from app.services.recurring_transfer_query import destination_account
+from app.services.recurring_transfer_query import account_paid_into
 from app.utils.plan_landing import landing_day
 
 from ._definition_walk import UnwrittenOccurrence
@@ -315,13 +316,14 @@ def _door_row(template: _Definition, unwritten: UnwrittenOccurrence) -> _DoorRow
             template=template,
             due_date=unwritten.due_date,
             period=unwritten.period,
+            series_number=unwritten.series_number,
         )
     return DefinitionRow(
         template=template,
         due_date=unwritten.due_date,
         period_start=unwritten.period.start_date,
-        to_account_id=template.to_account_id,
-        series_number=None,
+        to_account_id=unwritten.accounts.to_account_id,
+        series_number=unwritten.series_number,
     )
 
 
@@ -611,13 +613,16 @@ class EstimatedCashTier:
         _transactions, transfers = self._estimated_definitions()
         into = [
             template for template in transfers
-            if template.to_account_id == self.account.id
+            if any(
+                accounts.to_account_id == self.account.id
+                for accounts in accounts_of(template).answers
+            )
         ]
         totals: "dict[date, Decimal]" = {}
         for occurrences in self._occurrences(into, through).values():
             for priced in occurrences:
                 payday = priced.unwritten.period.start_date
-                if payday <= last_day:
+                if payday <= last_day and self._is_paid_by(priced):
                     totals[payday] = totals.get(payday, _ZERO_MONEY) + priced.cash
         return totals
 
@@ -643,17 +648,26 @@ class EstimatedCashTier:
                 for occurrence in priced[definition_key(template)]
             )
         for template in transfers:
-            is_income = template.to_account_id == self.account.id
             flows.extend(
-                EstimatedFlow(self.account.id, template, occurrence, is_income)
+                EstimatedFlow(
+                    self.account.id, template, occurrence, self._is_paid_by(occurrence),
+                )
                 for occurrence in priced[definition_key(template)]
             )
         return flows
 
+    def _is_paid_by(self, priced: PricedOccurrence) -> bool:
+        """Whether *priced*, a transfer's, moves its money INTO this account."""
+        return priced.unwritten.accounts.to_account_id == self.account.id
+
     def _occurrences(
         self, templates: Sequence[_Definition], through: date,
     ) -> dict[DefinitionKey, list[PricedOccurrence]]:
-        """Return each of *templates*' priced occurrences, off the balance that prices them.
+        """Return each of *templates*' priced occurrences on this account.
+
+        **Off the balance that prices them, and only those on the account**: a
+        definition moved from a day on has the ones before it on the account it left
+        (:attr:`~._definition_walk.UnwrittenOccurrence.accounts`, step#5218).
 
         A card's worked-out payment is priced off the card's own balance
         (ruling#4547), so its occurrences are read off the card's fold
@@ -671,43 +685,59 @@ class EstimatedCashTier:
             ``{(class, id): occurrences}`` for every template, each list
             ascending by occurrence.
         """
-        read_off: dict[DefinitionKey, list[PricedOccurrence]] = {}
-        walked: list[_Definition] = []
+        found: dict[DefinitionKey, list[PricedOccurrence]] = {}
+        walked: dict[DefinitionKey, frozenset[int]] = {}
         for template in templates:
+            key = definition_key(template)
             if _is_card_payment(template):
-                read_off[definition_key(template)] = self.card_payments(
-                    template, through,
-                )
+                found[key] = self.card_payments(template, through)
                 continue
-            loan = self._loan_paid_by(template)
-            if loan is None:
-                walked.append(template)
-            else:
-                read_off[definition_key(template)] = _loan_payments(
-                    template, loan, self.ctx, through=through,
-                )
+            loans, others = self._loans_paid_by(template)
+            found[key] = [
+                priced for loan in loans
+                for priced in _loan_payments(template, loan, self.ctx, through=through)
+            ]
+            if others:
+                walked[key] = frozenset(loan.id for loan in loans)
+        for key, occurrences in priced_occurrences(
+            [one for one in templates if definition_key(one) in walked],
+            self.ctx, through=through,
+        ).items():
+            found[key].extend(
+                priced for priced in occurrences
+                if priced.unwritten.accounts.to_account_id not in walked[key]
+            )
         return {
-            **priced_occurrences(walked, self.ctx, through=through),
-            **read_off,
+            key: sorted(
+                (
+                    priced for priced in occurrences
+                    if self.account.id in priced.unwritten.accounts.ids
+                ),
+                key=lambda priced: priced.unwritten.occurrence,
+            )
+            for key, occurrences in found.items()
         }
 
-    def _loan_paid_by(self, template: _Definition) -> Account | None:
-        """Return the configured loan *template* pays into, or ``None``.
+    def _loans_paid_by(self, template: _Definition) -> tuple[list[Account], bool]:
+        """Return the configured loans *template* pays, now or up to a day.
 
         Args:
             template: A recurring transaction or transfer template.
 
         Returns:
-            The destination of a transfer template whose destination resolves
-            as a loan in this read pass; ``None`` for a transaction template
-            and for any other transfer template.
+            Each destination of a transfer template that resolves as a loan in this
+            read pass, once; and whether any of its occurrences pays anything else,
+            which every one of a transaction template's does.
         """
-        if not isinstance(template, TransferTemplate):
-            return None
-        destination = destination_account(template)
-        if destination is not None and resolved_loan(destination, self.ctx) is not None:
-            return destination
-        return None
+        paid = {
+            accounts.to_account_id: account_paid_into(accounts)
+            for accounts in accounts_of(template).answers
+        }
+        loans = [
+            account for account in paid.values()
+            if account is not None and resolved_loan(account, self.ctx) is not None
+        ]
+        return loans, len(loans) < len(paid)
 
     def card_payment_definitions(self) -> list[TransferTemplate]:
         """Return the worked-out card payments into this account, which the tier leaves out.
@@ -757,7 +787,7 @@ class EstimatedCashTier:
             every other transfer, a card payment out of this account among
             them.
         """
-        return template.to_account_id == self.account.id and _is_card_payment(
+        return template.newest_to_account_id == self.account.id and _is_card_payment(
             template,
         )
 
@@ -775,7 +805,9 @@ def _is_card_payment(template: _Definition) -> bool:
     """
     return (
         isinstance(template, TransferTemplate)
-        and transfer_definition_rule(template) is AmountRule.CARD_PAYMENT
+        and transfer_definition_rule(
+            template, template.newest_to_account_id,
+        ) is AmountRule.CARD_PAYMENT
     )
 
 

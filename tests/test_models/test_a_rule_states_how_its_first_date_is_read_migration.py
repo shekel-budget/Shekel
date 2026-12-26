@@ -11,7 +11,8 @@ is read by its weekday, then restores the empty table with its audit trigger.
 Driven two ways.  :class:`TestTheRefusals` pins each refusal's decision and
 message through a stub bind, with no database.  :class:`TestTheDDL` runs the
 revision's own ``downgrade()`` and ``upgrade()`` against the test database --
-built at head, and a clone of its own per test -- and proves both refusals,
+built at head, a clone of its own per test, and stepped below step#5218, which moved a
+rule's terms off it -- and proves both refusals,
 the drop, the restore and the restored trigger FIRING on real DDL.  What the
 CHECKs refuse is graded in
 ``test_recurrence_rule_constraints.TestTheWeekdayReadingIsHeldToItsDate`` and,
@@ -30,6 +31,7 @@ from app.services.recurrence import RecurrenceSpec, WeekdayReading, author_rule
 from tests._test_helpers import (
     bare_expense_template,
     load_migration_module,
+    put_the_terms_back_on_the_rule,
     run_migration_callable,
 )
 
@@ -180,8 +182,8 @@ def _schema_objects(session) -> dict[str, bool]:
     }
 
 
-#: Head: the column and its CHECKs, no table.
-_AT_HEAD = {
+#: At the revision: the column and its CHECKs on the rule, no table.
+_AT_THE_REVISION = {
     "column": True, "reading check": True, "unit check": True, "arc check": True,
     "table": False, "trigger": False,
 }
@@ -191,6 +193,11 @@ _BELOW = {
     "column": False, "reading check": False, "unit check": False, "arc check": False,
     "table": True, "trigger": True,
 }
+
+
+#: The audited tables with a rule's terms on the rule: head's but
+#: ``budget.recurrence_stretches``, which step#5218 added for them.
+_TRIGGERS = EXPECTED_TRIGGER_COUNT - 1
 
 
 def _audit_trigger_count(session) -> int:
@@ -209,11 +216,13 @@ def _audit_trigger_count(session) -> int:
 class TestTheDDL:
     """The revision's own DDL, run: refuse, restore, refuse, drop."""
 
-    def test_head_carries_the_column_and_its_checks_and_no_table(self, app, db):
+    def test_the_rule_carries_the_column_and_its_checks_and_no_table(self, app, db):
         """The upgrade is what the test database was built through."""
         with app.app_context():
-            assert _schema_objects(db.session) == _AT_HEAD
             assert _audit_trigger_count(db.session) == EXPECTED_TRIGGER_COUNT
+            put_the_terms_back_on_the_rule(db.session)
+            assert _schema_objects(db.session) == _AT_THE_REVISION
+            assert _audit_trigger_count(db.session) == _TRIGGERS
 
     def test_each_direction_refuses_what_it_would_lose_then_runs(
         self, app, db, seed_user,
@@ -232,6 +241,7 @@ class TestTheDDL:
             )
             rule_id = rule.id
             db.session.commit()
+            put_the_terms_back_on_the_rule(db.session)
 
             # DOWN refuses the third Tuesday before any DDL.
             with pytest.raises(
@@ -239,7 +249,7 @@ class TestTheDDL:
             ):
                 run_migration_callable(_MIGRATION.downgrade, db.session)
             db.session.rollback()
-            assert _schema_objects(db.session) == _AT_HEAD
+            assert _schema_objects(db.session) == _AT_THE_REVISION
 
             db.session.execute(text(
                 "UPDATE budget.recurrence_rules SET weekday_reading = NULL "
@@ -248,7 +258,7 @@ class TestTheDDL:
             db.session.commit()
             run_migration_callable(_MIGRATION.downgrade, db.session)
             assert _schema_objects(db.session) == _BELOW
-            assert _audit_trigger_count(db.session) == EXPECTED_TRIGGER_COUNT + 1
+            assert _audit_trigger_count(db.session) == _TRIGGERS + 1
 
             # The restored trigger FIRES, with the row's own id: the reason the
             # table carries a surrogate key (``audit_trigger_func`` reads NEW.id).
@@ -283,5 +293,5 @@ class TestTheDDL:
             ), {"id": anchor_id})
             db.session.commit()
             run_migration_callable(_MIGRATION.upgrade, db.session)
-            assert _schema_objects(db.session) == _AT_HEAD
-            assert _audit_trigger_count(db.session) == EXPECTED_TRIGGER_COUNT
+            assert _schema_objects(db.session) == _AT_THE_REVISION
+            assert _audit_trigger_count(db.session) == _TRIGGERS

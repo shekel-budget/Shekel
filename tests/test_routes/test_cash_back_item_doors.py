@@ -207,7 +207,7 @@ class TestTheDefinitionsDoors:
             })
             self._refused(auth_client, response, item)
             stored = db.session.get(TransactionTemplate, item.id)
-            assert stored.account_id == card.id
+            assert stored.newest_account_id == card.id
             assert stored.transaction_type_id == ref_cache.txn_type_id(
                 TxnTypeEnum.EXPENSE,
             )

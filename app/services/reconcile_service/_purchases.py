@@ -294,8 +294,7 @@ def record_settled_days(
     }
     if not days:
         return 0
-    # The day first: a new one ends what an earlier balance said, and this one says it had
-    # the money.
+    # The day first: a record names no balance while it has no day.
     money_writer.state_bank_day(days)
     recorded = len(money_writer.in_balance(days, statement.anchor.anchor_id))
     log_event(

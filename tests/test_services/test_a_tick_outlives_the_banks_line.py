@@ -72,7 +72,7 @@ from tests.test_services.test_card_rewards import _bought as _bought_earning
 from tests.test_services.test_card_rewards import _visa
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line, undoes a
-# match and records a redemption as the app's own doors do (``tests.test_services.test_card_rewards``'s).
+# match and records a redemption as the app's own doors do.
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,

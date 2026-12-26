@@ -147,17 +147,17 @@ def owner_denies(balance_id: int | None, day: date | None) -> bool:
 
     **The one rule for what ends a tick, whatever kind of money it is on** (step#6891, the
     Decision of 2026-12-26): he takes the day back, or gives one after the balance's own.
-    The caller asks it of his word alone.  A bank line is never asked: a bank posts money
-    days after the figure it showed already had it.  $55.00 bought on a card Jan 18, ticked
-    in the $305.00 typed for Jan 20, its line posted Jan 22: ended by the line, the tick
-    left the card owing $360.00 from Jan 22.  A day on or before the balance's says nothing
-    against it either.
+    The day a line posted is never asked about: a bank posts money days after the figure it
+    showed already had it.  $55.00 bought on a card Jan 18, ticked in the $305.00 typed for
+    Jan 20, its line posted Jan 22: ended by the line, the tick left the card owing $360.00
+    from Jan 22.  A day on or before the balance's says nothing against it either.
 
     Args:
         balance_id: The ``budget.account_anchor_history`` row said to have the money, or
             ``None`` for none.
-        day: The day he gives: when the bank took it, or when a purchase was made.  ``None``
-            where he takes the bank's day back.
+        day: The day he gives: when the bank took it, or when a purchase was made, which a
+            line that says it was made earlier may put right too.  ``None`` where he takes
+            the bank's day back.
 
     Returns:
         Whether what is said of that balance ends.

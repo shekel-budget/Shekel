@@ -5,7 +5,7 @@ Shekel Budget App -- Grid route package: the full-page render.
 pay periods and whose rows are income / expense line items -- plus the
 ``POST /create-baseline`` repair door the no-baseline card posts to.
 
-The three HTMX fragments this page then re-renders on its own events live in
+The two reads this page sends after a change live in
 :mod:`~app.routes.grid.partials`; the producers both halves read are in
 :mod:`~app.routes.grid._shared` and :mod:`~app.routes.grid._figures`.
 """

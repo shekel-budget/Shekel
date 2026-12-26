@@ -124,7 +124,7 @@ class TestPaydayWorkflowRegression:
 
         The regular (non-transfer) desktop mark_done path now fires
         ``balanceChanged`` -- a targeted swap of the settled cell plus
-        the self-refreshing balance row and summary subtotal rows --
+        one read of the table's totals and balances --
         instead of the old full-page ``gridRefresh`` reload (grid
         rebuild Phase 6, audit item C3).
         """
@@ -255,7 +255,7 @@ class TestPaydayWorkflowRegression:
 
         The regular (non-transfer) desktop mark_done path now fires
         ``balanceChanged`` -- a targeted swap of the settled cell plus
-        the self-refreshing balance row and summary subtotal rows --
+        one read of the table's totals and balances --
         instead of the old full-page ``gridRefresh`` reload (grid
         rebuild Phase 6, audit item C3).
         """

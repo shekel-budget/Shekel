@@ -823,9 +823,8 @@ class TestTheAccrualRowLabelIsPerKind:
     ):
         """The table's read supplies its own label, not an empty one.
 
-        Each of the three render entries resolves the label independently, so a
-        ``balanceChanged`` refresh that dropped it would swap a headless row
-        into the footer.
+        The page and the read each resolve the label, so a read that dropped it
+        would swap a headless row into the footer.
         """
         hysa = create_hysa_account(
             seed_user, db.session, seed_periods_today[0], Decimal("100000.00"),

@@ -802,7 +802,7 @@ class TestOnThePage:
             f"rows-{line.id}", f"q-{line.id}", answer,
         }
         for part in pane.split("hx-trigger=\"")[1].split("\"")[0].split(", "):
-            assert part.endswith("target:[data-reprices]")
+            assert part.split("target:")[1].endswith("[data-reprices]")
         # The redraw starts the list at its top, so it brings the row he ticked back.  It listens
         # as it is drawn, and a newer tick stops the read before it (step#7148, its decision of
         # 2026-12-26): held on the card, which no redraw replaces.

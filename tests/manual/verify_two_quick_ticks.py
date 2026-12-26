@@ -37,6 +37,8 @@ _BOXES = ".rec-match input[type=checkbox][data-reprices]"
 _PAY, _ALLOWANCE = "Data Manager", "Health Insurance Allowance"
 #: Longer than the search waits after a letter before it asks.
 _PAUSED_MS = 600
+#: Where Chromium draws the x that clears a search, from the box's right edge.
+_X_FROM_THE_RIGHT = 14
 
 
 class MatchPane(AppWindow):
@@ -137,8 +139,8 @@ def test_a_tick_made_as_the_answer_is_drawn(pane):
     assert pane.sums() == ["$2,573.42", "$2,573.38", "$0.04"]
 
 
-class TestLettersTypedDuringARead:
-    """The search goes on from what was typed, whatever read was on its way."""
+class TestASearchChangedDuringARead:
+    """The search goes on from what the box holds, whatever read was on its way."""
 
     def test_the_searchs_own(self, pane):
         """"Data" is asked for, and " Man" is typed before its answer: one row is of both."""
@@ -165,3 +167,33 @@ class TestLettersTypedDuringARead:
         assert sorted(pane.names()) == [_PAY, _ALLOWANCE]
         assert pane.ticked() == {_ALLOWANCE}
         assert pane.sums() == ["$2,573.42", "$100.00", "$2,473.42"]
+
+    def test_with_no_key_pressed(self, pane):
+        """"Data" is put in the box whole, as a paste by the mouse does: the same is asked for."""
+        pane.holding = ("/match",)
+        pane.tick(_ALLOWANCE)
+        pane.page.locator(_SEARCH).focus()
+        pane.page.keyboard.insert_text("Data")
+        assert pane.deliver_the_held() == 1
+
+        assert pane.searched() == "Data"
+        assert sorted(pane.names()) == [_PAY, _ALLOWANCE]
+        assert pane.sums() == ["$2,573.42", "$100.00", "$2,473.42"]
+
+    def test_cleared_by_the_boxs_own_x(self, pane):
+        """"Data" is searched, its row ticked and the x pressed: both rows, and it is priced."""
+        pane.page.locator(_SEARCH).click()
+        pane.type("Data")
+        pane.settle()
+        assert pane.names() == [_PAY]
+        pane.holding = ("/match",)
+        pane.tick(_PAY)
+        box = pane.page.locator(_SEARCH)
+        size = box.bounding_box()
+        box.click(position={"x": size["width"] - _X_FROM_THE_RIGHT, "y": size["height"] / 2})
+        assert pane.searched() == ""
+        assert pane.deliver_the_held() == 1
+
+        assert sorted(pane.names()) == [_PAY, _ALLOWANCE]
+        assert pane.ticked() == {_PAY}
+        assert pane.sums() == ["$2,573.42", "$2,473.38", "$100.04"]

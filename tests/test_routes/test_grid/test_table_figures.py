@@ -18,12 +18,12 @@ from decimal import Decimal
 
 import pytest
 
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from tests._cards import add_savings
-from tests._seed_owner_fixtures import log_in_seed_user
 from tests._grid_reads import (
     by_id,
     grid_page,
@@ -32,6 +32,7 @@ from tests._grid_reads import (
     table_read,
     whole,
 )
+from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     add_txn,
     create_settled_cash_transaction,
@@ -79,21 +80,27 @@ class TestTheReadSaysWhatThePageSays:
         assert _row_figures(read, "Net Cash Flow")[0] == "$600"
         assert _row_figures(read, "Projected End Balance")[0] == "$1,600"
 
-    @pytest.mark.parametrize(("seen", "columns"), [
-        pytest.param("", 6, id="as it opens"),
-        pytest.param("?periods=3&offset=2", 3, id="further on"),
+    @pytest.mark.parametrize(("seen", "columns", "timed"), [
+        pytest.param("", 6, True, id="as it opens"),
+        pytest.param("?periods=3&offset=2", 3, False, id="further on"),
         # Today is in the fifth of ten paychecks: six columns from two before the first are four.
-        pytest.param("?periods=6&offset=-6", 4, id="starting before the first payday"),
-        pytest.param("?account_id={savings}", 6, id="another account's grid"),
+        pytest.param("?periods=6&offset=-6", 4, True, id="starting before the first payday"),
+        pytest.param("?account_id={savings}", 6, False, id="another account's grid"),
     ])
     def test_wherever_the_page_is(  # pylint: disable=too-many-arguments
-        self, app, auth_client, seed_user, paycheck, *, seen, columns,
+        self, app, auth_client, seed_user, seed_periods_today, paycheck, *,
+        seen, columns, timed,
     ):
-        """The read is of the paychecks and the account this page shows.
+        """The read is of the paychecks and the account this page shows, and of no others.
 
-        Pylint: ``too-many-arguments`` (7/5) -- pytest's fixtures, and the case's two values.
+        A bill of the second paycheck is paid in this one, so a Period timing row explains both,
+        and only a page showing one of them has the row.
+
+        Pylint: ``too-many-arguments`` (9/5) -- pytest's fixtures, and the case's three values.
         """
         with app.app_context():
+            add_txn(db.session, seed_user, seed_periods_today[1], "Late Bill", "20.00",
+                    status_enum=StatusEnum.DONE, settled_on=paycheck.start_date)
             savings = add_savings(seed_user)
             add_txn(db.session, seed_user, paycheck, "Interest", "7.00", is_income=True,
                     account=savings)
@@ -102,6 +109,7 @@ class TestTheReadSaysWhatThePageSays:
             read = read_again(auth_client, read_address(page)).get_data(as_text=True)
         assert _drawn(read) == _drawn(page)
         assert len(_row_figures(read, "Projected End Balance")) == columns
+        assert ("Period timing" in read) == timed
 
     def test_a_page_left_open_over_a_payday(
         self, app, auth_client, seed_user, seed_periods, monkeypatch,

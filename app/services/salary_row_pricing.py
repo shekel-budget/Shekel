@@ -141,6 +141,37 @@ class SalaryPricing:
             return None
         return self._paychecks.for_profile(profile).at(period)
 
+    def level_on(
+        self, template_id: int, period,
+    ) -> paycheck_calculator.PayLevel | None:
+        """Return what the profile driving *template_id* pays at *period*'s terms, by the year.
+
+        Beside :meth:`paycheck_on`, off the same profile and pricer: that one
+        is what a paycheck pays, and this is what the job pays, a year of
+        paychecks added up
+        (:meth:`~app.services.income_service.ProfilePaychecks.level`,
+        step#3129).  Two methods because a reader wanting the first pays
+        for one paycheck and the second prices a year of them.
+
+        Args:
+            template_id: The recurring definition.
+            period: The :class:`~app.services.pay_calendar.DerivedPeriod`
+                whose terms are read, saved or projected.
+
+        Returns:
+            The :class:`~app.services.paycheck_calculator.PayLevel`, or
+            ``None`` when no ACTIVE profile in this scenario names that
+            template.
+
+        Raises:
+            UnsupportedStateError: The profile is in a state the tax law does
+                not list (:meth:`paycheck_on`; plan step salary:X-at-3).
+        """
+        profile = self._profile_by_template().get(template_id)
+        if profile is None:
+            return None
+        return self._paychecks.for_profile(profile).level(period)
+
     def net_for(
         self, template_id: int, pay_period_id: int,
     ) -> Decimal | None:

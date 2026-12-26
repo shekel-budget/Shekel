@@ -13,42 +13,19 @@ Friday), 01-15, 01-29, 02-12 and 02-26.  A third paycheck of a month falls on 20
 from datetime import date, timedelta
 from decimal import Decimal
 
-from app.enums import BusinessDayShiftEnum
-from app.services.pay_calendar import PayCalendar, rhythm_held_at
-from app.services.pay_rhythm import Era, FixedDays, Rhythm
+from app.services.pay_calendar import rhythm_held_at
 from app.services.paycheck_calculator import calculate_paycheck, line_per_paycheck
-from app.services.payroll_basis import PayrollBasis
 from tests._tax_configs import hand_built_law, payroll_on
 
-from ._helpers import FakeDeduction, FakePayEntry, FakeProfile, FakeRaise, twenty_four_rule
-
-#: The job's first payday.
-_OPENS = date(2026, 1, 2)
-
-
-def _era(day, cadence_days):
-    """A fixed-days era from *day*, its paydays never moved off a closed day."""
-    return Era(
-        effective_from=day,
-        rhythm=Rhythm(FixedDays(cadence_days), BusinessDayShiftEnum.NONE),
-    )
-
-
-def _calendar(paydays=(_OPENS,), eras=(_era(_OPENS, 14),)):
-    """A calendar recording *paydays*, projected past them on *eras*."""
-    return PayCalendar.from_paydays(
-        [(index + 1, payday) for index, payday in enumerate(paydays)],
-        eras, user_id=1, history_opens_on=None,
-    )
-
-
-def _basis(*, lines=(), raises=(), entries=(), calendar=None):
-    """The job's contract, with *entries* ``(payday, amount)`` recorded after its first."""
-    profile = FakeProfile(
-        pay="2000.00", raises=list(raises), lines=list(lines), created_at=date(2026, 1, 1),
-    )
-    profile.pay_entries += [FakePayEntry(day, Decimal(amount)) for day, amount in entries]
-    return PayrollBasis(profile, calendar or _calendar())
+from ._helpers import (
+    JOB_OPENS,
+    FakeDeduction,
+    FakeRaise,
+    fixed_days_era,
+    job_basis,
+    job_calendar,
+    twenty_four_rule,
+)
 
 
 def _base(basis, payday):
@@ -75,7 +52,7 @@ class TestThePayIsHeld:
 
         Unheld, 01-29 pays 2,000.00 x 1.05 = $2,100.00: it pays 01-10..01-23.
         """
-        basis = _basis(raises=[FakeRaise("0.05", effective_date=date(2027, 1, 11))])
+        basis = job_basis(raises=[FakeRaise("0.05", effective_date=date(2027, 1, 11))])
         held = basis.hold_terms_on(date(2027, 1, 15))
         assert _base(basis, date(2027, 1, 29)) == Decimal("2100.00")
         assert _base(held, date(2027, 1, 29)) == Decimal("2000.00")
@@ -88,7 +65,7 @@ class TestThePayIsHeld:
         1,400.00 + 630.00 = $2,030.00, held or not.  Every later one pays the
         rate, $2,100.00, and never the blend.
         """
-        basis = _basis(raises=[FakeRaise("0.05", effective_date=date(2027, 1, 20))])
+        basis = job_basis(raises=[FakeRaise("0.05", effective_date=date(2027, 1, 20))])
         held = basis.hold_terms_on(date(2027, 1, 29))
         assert _base(held, date(2027, 1, 29)) == Decimal("2030.00")
         assert _base(held, date(2027, 2, 12)) == Decimal("2100.00")
@@ -100,7 +77,7 @@ class TestThePayIsHeld:
         Unheld, a March 2027 raise makes 2027-06-04 pay
         2,060.00 x 1.03 = $2,121.80.
         """
-        basis = _basis(raises=[
+        basis = job_basis(raises=[
             FakeRaise("0.03", effective_date=date(2026, 3, 1), is_recurring=True),
         ])
         held = basis.hold_terms_on(date(2026, 12, 18))
@@ -109,7 +86,7 @@ class TestThePayIsHeld:
 
     def test_pay_recorded_from_a_later_payday_is_left_out_until_it_is_paid(self):
         """$2,300.00 recorded from 2027-01-29: out when held at 01-15, in when held at 01-29."""
-        basis = _basis(entries=[(date(2027, 1, 29), "2300.00")])
+        basis = job_basis(entries=[(date(2027, 1, 29), "2300.00")])
         assert _base(
             basis.hold_terms_on(date(2027, 1, 15)), date(2027, 6, 4),
         ) == Decimal("2000.00")
@@ -123,7 +100,7 @@ class TestThePayIsHeld:
         5% from Monday 2026-07-06.  Held at 2026-12-18 ($2,100.00), the
         paycheck of 2026-06-19 still pays $2,000.00.
         """
-        basis = _basis(raises=[FakeRaise("0.05", effective_date=date(2026, 7, 6))])
+        basis = job_basis(raises=[FakeRaise("0.05", effective_date=date(2026, 7, 6))])
         held = basis.hold_terms_on(date(2026, 12, 18))
         assert _base(held, date(2026, 6, 19)) == Decimal("2000.00")
         assert _base(held, date(2027, 6, 4)) == Decimal("2100.00")
@@ -134,11 +111,11 @@ class TestTheRhythmIsHeld:
 
     #: Every 14 days, then every 7 from Friday 2026-09-11, itself one of the
     #: 14-day grid's days (2026-01-02 + 18 x 14).
-    _TWO = (_era(_OPENS, 14), _era(date(2026, 9, 11), 7))
+    _TWO = (fixed_days_era(JOB_OPENS, 14), fixed_days_era(date(2026, 9, 11), 7))
 
     def test_the_later_rhythm_counts_from_its_first_paycheck(self):
         """Held at 2026-08-28 it pays 26 a year; at 09-11, the weekly rhythm's first, 52."""
-        calendar = _calendar(eras=self._TWO)
+        calendar = job_calendar(eras=self._TWO)
         assert calendar.cadence.periods_per_year == Decimal("52")
         before = rhythm_held_at(calendar, date(2026, 8, 28))
         assert before.cadence.periods_per_year == Decimal("26")
@@ -153,7 +130,7 @@ class TestTheRhythmIsHeld:
 
         Unheld, a weekly paycheck pays the yearly 52,000.00 / 52.
         """
-        basis = _basis(calendar=_calendar(eras=self._TWO))
+        basis = job_basis(calendar=job_calendar(eras=self._TWO))
         held = basis.hold_terms_on(date(2026, 8, 28))
         assert _base(basis, date(2026, 9, 18)) == Decimal("1000.00")
         assert _base(held, date(2026, 9, 25)) == Decimal("2000.00")
@@ -165,9 +142,9 @@ class TestTheRhythmIsHeld:
         there the calendar is weekly, though 02-01 is before the day that
         rhythm starts.
         """
-        calendar = _calendar(
-            paydays=(_OPENS, date(2026, 1, 16), date(2026, 2, 1)),
-            eras=(_era(_OPENS, 14), _era(date(2026, 2, 2), 7)),
+        calendar = job_calendar(
+            paydays=(JOB_OPENS, date(2026, 1, 16), date(2026, 2, 1)),
+            eras=(fixed_days_era(JOB_OPENS, 14), fixed_days_era(date(2026, 2, 2), 7)),
         )
         held = rhythm_held_at(calendar, date(2026, 2, 1))
         assert held.cadence.periods_per_year == Decimal("52")
@@ -178,9 +155,9 @@ class TestTheRhythmIsHeld:
         Paydays 2026-01-02, 01-16 and 01-31 (01-30 paid a day late).  Held at
         01-16, the next paycheck is 01-30's.
         """
-        calendar = _calendar(paydays=(_OPENS, date(2026, 1, 16), date(2026, 1, 31)))
+        calendar = job_calendar(paydays=(JOB_OPENS, date(2026, 1, 16), date(2026, 1, 31)))
         held = rhythm_held_at(calendar, date(2026, 1, 16))
-        assert [period.start_date for period in held.periods] == [_OPENS, date(2026, 1, 16)]
+        assert [period.start_date for period in held.periods] == [JOB_OPENS, date(2026, 1, 16)]
         assert held.span_containing(date(2026, 1, 30)).start_date == date(2026, 1, 30)
 
 
@@ -190,7 +167,7 @@ class TestTheLinesInForceAreHeld:
     def test_a_line_no_paycheck_has_taken_yet_is_left_out(self):
         """$200.00 from 2027-02-12: out when held at 01-29, in when held at 02-12."""
         line = FakeDeduction(amount="200.00", recurrence_rule=twenty_four_rule(date(2027, 2, 12)))
-        basis = _basis(lines=[line])
+        basis = job_basis(lines=[line])
         assert _taken(basis, date(2027, 2, 26)) == [Decimal("200.00")]
         assert _taken(basis.hold_terms_on(date(2027, 1, 29)), date(2027, 2, 26)) == []
         assert _taken(
@@ -203,7 +180,7 @@ class TestTheLinesInForceAreHeld:
         So held at 02-12 it is in force, though its start is five days later.
         """
         line = FakeDeduction(amount="200.00", recurrence_rule=twenty_four_rule(date(2027, 2, 17)))
-        basis = _basis(lines=[line])
+        basis = job_basis(lines=[line])
         assert basis.line_applies_on(line, date(2027, 2, 12))
         assert _taken(
             basis.hold_terms_on(date(2027, 2, 12)), date(2028, 2, 11),
@@ -211,10 +188,10 @@ class TestTheLinesInForceAreHeld:
 
     def test_a_line_due_to_end_keeps_on_until_it_has(self):
         """$120.00 ending 2026-12-31: in when held at 12-18, its last; out at 2027-01-01."""
-        rule = twenty_four_rule(_OPENS)
+        rule = twenty_four_rule(JOB_OPENS)
         rule.end_date = date(2026, 12, 31)
         line = FakeDeduction(amount="120.00", recurrence_rule=rule)
-        basis = _basis(lines=[line])
+        basis = job_basis(lines=[line])
         assert _taken(basis, date(2027, 6, 4)) == []
         assert _taken(
             basis.hold_terms_on(date(2026, 12, 18)), date(2027, 6, 4),
@@ -227,11 +204,11 @@ class TestTheLinesInForceAreHeld:
         One saved payday, so every paycheck counted is past the record.  In
         when held at 11-20 and out at 12-04.
         """
-        rule = twenty_four_rule(_OPENS)
+        rule = twenty_four_rule(JOB_OPENS)
         rule.max_per_month = None
         rule.max_occurrences = 24
         line = FakeDeduction(amount="100.00", recurrence_rule=rule)
-        basis = _basis(lines=[line])
+        basis = job_basis(lines=[line])
         assert basis.line_applies_on(line, date(2026, 11, 20))
         assert not basis.line_applies_on(line, date(2026, 12, 4))
         assert _taken(
@@ -254,7 +231,7 @@ class TestTheLinesInForceAreHeld:
             line = FakeDeduction(
                 amount="1000.00", recurrence_rule=rule, paycheck_line_kind="taxable_earning",
             )
-            held = _basis(lines=[line]).hold_terms_on(date(2026, 12, 18))
+            held = job_basis(lines=[line]).hold_terms_on(date(2026, 12, 18))
             assert _taken(held, date(2026, 12, 18)) == [Decimal("1000.00")]
             assert [
                 payday for step in range(26)
@@ -265,7 +242,7 @@ class TestTheLinesInForceAreHeld:
         """Two times, 2026-12-04 and 12-18: in when held at either, out at 2027-01-01."""
         rule = twenty_four_rule(date(2026, 12, 4))
         rule.max_occurrences = 2
-        basis = _basis(lines=[FakeDeduction(amount="75.00", recurrence_rule=rule)])
+        basis = job_basis(lines=[FakeDeduction(amount="75.00", recurrence_rule=rule)])
         for held_on, taken in (
             (date(2026, 12, 4), [Decimal("75.00")]),
             (date(2026, 12, 18), [Decimal("75.00")]),
@@ -275,15 +252,15 @@ class TestTheLinesInForceAreHeld:
 
     def test_held_on_a_paycheck_a_line_skips_it_is_still_in_force(self):
         """At most two a month: 2026-07-31, July's third, skips it and holds it all the same."""
-        line = FakeDeduction(amount="120.00", recurrence_rule=twenty_four_rule(_OPENS))
-        held = _basis(lines=[line]).hold_terms_on(date(2026, 7, 31))
+        line = FakeDeduction(amount="120.00", recurrence_rule=twenty_four_rule(JOB_OPENS))
+        held = job_basis(lines=[line]).hold_terms_on(date(2026, 7, 31))
         assert _taken(held, date(2026, 7, 31)) == []
         assert _taken(held, date(2027, 1, 15)) == [Decimal("120.00")]
         assert _taken(held, date(2027, 1, 29)) == []
 
     def test_a_line_with_no_rule_is_on_every_paycheck(self):
         """Nothing starts it later or ends it."""
-        held = _basis(lines=[FakeDeduction(amount="50.00")]).hold_terms_on(date(2026, 7, 31))
+        held = job_basis(lines=[FakeDeduction(amount="50.00")]).hold_terms_on(date(2026, 7, 31))
         assert _taken(held, date(2027, 1, 29)) == [Decimal("50.00")]
 
 
@@ -301,7 +278,7 @@ class TestInflationIsHeld:
             amount="100.00", inflation_enabled=True, inflation_rate="0.10",
             inflation_effective_month=1,
         )
-        basis = _basis(lines=[line])
+        basis = job_basis(lines=[line])
         assert _taken(basis, date(2027, 6, 4)) == [Decimal("110.00")]
         assert _taken(basis, date(2029, 6, 1)) == [Decimal("133.10")]
         assert _taken(
@@ -324,7 +301,7 @@ class TestInflationIsHeld:
             amount="100.00", inflation_enabled=True, inflation_rate="0.10",
             inflation_effective_month=1, annual_cap="1250.00",
         )
-        held = _basis(lines=[line]).hold_terms_on(date(2026, 12, 18))
+        held = job_basis(lines=[line]).hold_terms_on(date(2026, 12, 18))
         assert [
             date(2027, 1, 1) + timedelta(days=14 * step) for step in (0, 11)
         ] == [date(2027, 1, 1), date(2027, 6, 4)]
@@ -336,7 +313,7 @@ class TestInflationIsHeld:
             amount="100.00", inflation_enabled=True, inflation_rate="0.10",
             inflation_effective_month=1,
         )
-        basis = _basis(lines=[line])
+        basis = job_basis(lines=[line])
         assert line_per_paycheck(basis, line, date(2027, 6, 4)) == Decimal("110.00")
         assert line_per_paycheck(
             basis.hold_terms_on(date(2026, 12, 18)), line, date(2027, 6, 4),
@@ -345,7 +322,7 @@ class TestInflationIsHeld:
 
 def test_a_contract_not_held_answers_each_paycheck_by_its_own_day():
     """``terms_day`` is the payday itself until terms are held, then the earlier of the two."""
-    basis = _basis()
+    basis = job_basis()
     assert basis.terms_day(date(2027, 6, 4)) == date(2027, 6, 4)
     held = basis.hold_terms_on(date(2026, 12, 18))
     assert held.terms_day(date(2027, 6, 4)) == date(2026, 12, 18)

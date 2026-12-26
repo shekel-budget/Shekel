@@ -181,9 +181,9 @@ class SalaryRaise(SalaryProfileScopedMixin, OptimisticLockMixin, CreatedAtMixin,
     #:
     #: **It is THE horizon, for every engine.**
     #: :func:`app.services.salary_raises.applications_between` reads it on
-    #: the pay list's walk, which both the paycheck pipeline and the pension's
-    #: months of service (:func:`app.services.pension_calculator
-    #: .calculate_benefit`) read since plan step salary:X-av-3a
+    #: the pay list's walk, which both the paycheck pipeline and the pension
+    #: (:func:`app.services.pension_calculator.calculate_benefit`) read since
+    #: plan step salary:X-av-3a
     #: (through :meth:`app.services.payroll_basis.PayrollBasis.pay_rate_on`
     #: since task#3100), and
     #: since salary:S3-c neither invents a cutoff of its own -- so the two

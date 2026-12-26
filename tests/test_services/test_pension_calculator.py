@@ -20,7 +20,6 @@ from app.services.pension_calculator import (
     ZERO,
 )
 from app.utils.dates import add_months
-from app.utils.money import round_money
 from tests._test_helpers import biweekly_window, payroll_basis
 
 
@@ -100,10 +99,11 @@ class FakeProfile:
         self.period_end_days_before_payday = 6
 
 
-def _job(pay, raises=(), *, later=()):
-    """The pay walk of a job paid every two weeks, *pay* from :data:`_ENTRY_PAYDAY`."""
+def _job(pay, raises=(), *, later=(), every=14):
+    """The pay walk of a job paid *pay* from :data:`_ENTRY_PAYDAY`, *every* so many days."""
     return payroll_basis(
         FakeProfile(pay, list(raises), later=later), biweekly_window(_ENTRY_PAYDAY, 1),
+        cadence_days=every,
     )
 
 
@@ -160,6 +160,26 @@ class TestCalculateBenefit:
         assert result.annual_benefit == Decimal("38480.00")
         assert result.monthly_benefit == Decimal("3206.67")
 
+    def test_a_job_paid_weekly_is_averaged_at_52_paychecks_a_year(self):
+        """$1,000.00 a week and 10% from Thursday 2027-04-15, one high year to May 1.
+
+        1,000.00 x 52 = 52,000.00 for eleven months, and April's 22 weekdays
+        are 10 at that and 12 at 1,100.00 x 52 = 57,200.00:
+        1,206,400.00 / 22 = 54,836.3636...  626,836.3636... / 12 =
+        52,236.363... -> 52,236.36.
+        """
+        result = calculate_benefit(
+            benefit_multiplier=Decimal("0.0185"),
+            consecutive_high_years=1,
+            hire_date=date(2016, 6, 1),
+            planned_retirement_date=date(2027, 5, 1),
+            basis=_job("1000.00", [
+                FakeRaise(percentage="0.10", effective_date=date(2027, 4, 15)),
+            ], every=7),
+        )
+        assert result.high_months[0].yearly_pay == Decimal("52000.00")
+        assert result.high_salary_average == Decimal("52236.36")
+
     def test_only_pay_earned_before_the_retirement_date_is_averaged(self):
         """The last 48 months before a June retirement, and no raise after it.
 
@@ -209,16 +229,16 @@ class TestCalculateBenefit:
         """5% from Thursday 2027-04-15, retiring 2027-05-01, one high year.
 
         April's 22 weekdays are 10 before the 15th at 52,000.00 a year and 12
-        from it at 54,600.00: 1,175,200.00 / 22 = 53,418.1818...  The twelve
-        months are eleven at 52,000.00 and April:
+        from it at 54,600.00: 1,175,200.00 / 22 = 53,418.1818..., which no
+        month rounds.  The twelve months are eleven at 52,000.00 and April:
         625,418.1818... / 12 = 52,118.181... -> 52,118.18.
         """
         basis = _job("2000.00", [
             FakeRaise(percentage="0.05", effective_date=date(2027, 4, 15)),
         ])
-        assert round_money(
-            basis.yearly_pay_over(date(2027, 4, 1), date(2027, 4, 30))
-        ) == Decimal("53418.18")
+        assert basis.yearly_pay_over(
+            date(2027, 4, 1), date(2027, 4, 30),
+        ) == Decimal("1175200.00") / 22
 
         result = calculate_benefit(
             benefit_multiplier=Decimal("0.0185"),

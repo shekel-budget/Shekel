@@ -539,8 +539,10 @@ class PayrollBasis:
         so April pays 1,175,200.00 / 22 = $53,418.18 a year.
 
         A span whose first and last weekday read one :class:`_InForce` is
-        answered from it: a later day keeps every entry and raise an earlier
-        one took on, so nothing changed the pay between the two.
+        answered from it.  An entry is never in force again once a later one
+        has opened, and under one entry the raises applied only grow, so
+        neither changed the pay between the two; a change of rhythm carries
+        the YEARLY pay, to the cent of a paycheck (:func:`_carry`).
 
         Args:
             first: The span's first day.

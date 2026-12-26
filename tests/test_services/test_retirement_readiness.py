@@ -744,7 +744,11 @@ class TestBuildPensionLines:
 
     @staticmethod
     def _entry(name, monthly, first, last):
-        """One per_pension entry with a hand-built benefit, averaged *first* to *last*."""
+        """One per_pension entry with a hand-built benefit, averaged over months.
+
+        *first* and *last* are the first days of the first and the last month:
+        each is a whole month, so a line reading the wrong end of either shows.
+        """
         return {
             "name": name,
             "benefit_multiplier": Decimal("0.01850"),
@@ -755,7 +759,10 @@ class TestBuildPensionLines:
                 annual_benefit=monthly * 12,
                 monthly_benefit=monthly,
                 high_months=[
-                    ServiceMonth(day, day, Decimal("100000.00"))
+                    ServiceMonth(
+                        day, add_months(day, 1) - timedelta(days=1),
+                        Decimal("100000.00"),
+                    )
                     for day in (first, last)
                 ],
             ),
@@ -771,7 +778,7 @@ class TestBuildPensionLines:
         """
         lines = _build_pension_lines(
             [self._entry(
-                "State", Decimal("4625.00"), date(2042, 6, 1), date(2046, 5, 31),
+                "State", Decimal("4625.00"), date(2042, 6, 1), date(2046, 5, 1),
             )],
             Decimal("0.2000"),
         )
@@ -794,10 +801,10 @@ class TestBuildPensionLines:
         lines = _build_pension_lines(
             [
                 self._entry(
-                    "State", Decimal("4625.00"), date(2042, 6, 1), date(2046, 5, 31),
+                    "State", Decimal("4625.00"), date(2042, 6, 1), date(2046, 5, 1),
                 ),
                 self._entry(
-                    "County", Decimal("1000.00"), date(2045, 6, 1), date(2046, 5, 31),
+                    "County", Decimal("1000.00"), date(2045, 6, 1), date(2046, 5, 1),
                 ),
             ],
             Decimal("0"),

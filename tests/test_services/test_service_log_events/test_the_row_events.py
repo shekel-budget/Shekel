@@ -134,7 +134,7 @@ class TestEntryServiceLogging:
         assert record.user_id == seed_user["user"].id
         assert record.owner_id == seed_user["user"].id
         assert record.transaction_id == _envelope_transaction.id
-        assert record.entry_id == entry.id
+        assert record.entry_id == entry.side.id
         assert record.amount == "12.50"
         # Which account the money moved through, the CC tick's card when ticked
         # (task#2930, which took the CC flag out of the receipt: the
@@ -156,14 +156,14 @@ class TestEntryServiceLogging:
             db.session.commit()
             with _LogCapture("app.services.entry_service") as cap:
                 entry_service.update_entry(
-                    entry.id, seed_user["user"].id,
+                    entry.side.id, seed_user["user"].id,
                     figure=typed(Decimal("15.00")),
                     description="Coffee + tip",
                 )
 
         record = cap.find(EVT_ENTRY_UPDATED)
         assert record is not None
-        assert record.entry_id == entry.id
+        assert record.entry_id == entry.side.id
         # The door's own keys, as ``settle_day`` already logs for the day:
         # ``figure`` is the amount and who wrote it (plan step X-bi-3e-1).
         assert record.fields_changed == ["description", "figure"]
@@ -181,7 +181,7 @@ class TestEntryServiceLogging:
                 ),
             )
             db.session.commit()
-            entry_id = entry.id
+            entry_id = entry.side.id
             with _LogCapture("app.services.entry_service") as cap:
                 entry_service.delete_entry(entry_id, seed_user["user"].id)
 
@@ -237,7 +237,7 @@ class TestReconcileServiceLogging:
                         seed_user["account"].id, statement,
                         seed_user["scenario"].id,
                     ),
-                    {entry.id},
+                    {entry.side.id},
                 )
 
         assert count == 1
@@ -279,12 +279,12 @@ class TestReconcileServiceLogging:
                         seed_user["account"].id, statement,
                         seed_user["scenario"].id,
                     ),
-                    {entry.id},
+                    {entry.side.id},
                 )
 
         assert count == 0
         assert cap.find(EVT_ENTRIES_SETTLED_DAY_RECORDED) is None
-        assert event(entry.id).side.bank_day is None
+        assert event(entry.side.id).side.bank_day is None
 
 
 # ── Entry credit workflow ──────────────────────────────────────────

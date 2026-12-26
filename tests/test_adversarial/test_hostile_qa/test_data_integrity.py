@@ -26,10 +26,10 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services import (
     carry_forward_service,
-    status_seam,
     transaction_service,
 )
 from tests._cards import add_card
+from tests._events import payment_of
 
 from ._helpers import _make_transaction, _make_savings_account
 
@@ -224,8 +224,8 @@ class TestCreditWorkflowEdgeCases:
             transaction_service.mark_as_credit(txn)
             db.session.commit()
 
-            movement = status_seam.covering_movement_of(txn)
-            assert (movement.account_id, movement.amount) == (
+            movement = payment_of(txn)
+            assert (movement.side.account_id, movement.amount) == (
                 card.id, Decimal("100.00"),
             )
 

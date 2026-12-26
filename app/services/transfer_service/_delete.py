@@ -32,8 +32,7 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
-    match_withdrawal,
-    movement_removal,
+    money_writer,
     transfer_legs,
 )
 from app.services.transfer_service._status import return_to_plan
@@ -124,12 +123,13 @@ def delete_transfer(transfer_id, user_id, soft=False, *, press=None):
         .order_by(TransactionEntry.id)
         .all()
     )
-    movement_removal.remove_movements(
-        held, user_id, because=match_withdrawal.LEFT_THE_BOOKS, press=press,
+    money_writer.remove(
+        [record.id for record in held], user_id,
+        because=money_writer.LEFT_THE_BOOKS, press=press,
         # The transfer goes on either arm, a tombstone counting as gone
         # (ruling **R-CC84**'s rule for a row), so an act's record that it
         # made this transfer (task#5267) is not reported as kept.
-        rows_leaving=[xfer],
+        plans_leaving=[xfer],
     )
     db.session.flush()
 

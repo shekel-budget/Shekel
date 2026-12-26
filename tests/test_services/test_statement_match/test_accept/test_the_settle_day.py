@@ -63,7 +63,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
     **BOTH CASES BELOW CATCH the defect ruling R-FA exists to prevent**: a
     matcher that stamps the row's ``settled_on`` itself instead of going
     through the status door, so the row's covering movement keeps the old day
-    (``status_seam._covering._mirror_assertion`` is what moves it).  The
+    (``money_writer.state_bank_day`` is what moves it).  The
     balance walk and the ledger read both read that MOVEMENT's day
     (:attr:`app.services.money_moved.Side.bank_day`), never the row's.
     Planted 2026-11-10, it failed each: the old day's balance read

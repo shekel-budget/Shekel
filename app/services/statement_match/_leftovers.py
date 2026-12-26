@@ -345,9 +345,7 @@ class _SplitLines:
     what forces: ``parked`` and ``add_shut`` are both
     ``tuple[BarredLine, ...]``, so a caller that transposed them would type-check,
     run, and put the owner's own answered lines under a chip that renders a
-    money MAGNITUDE -- the exact harm ruling **bank_import:R-JH** names.  Two
-    adjacent same-typed positions are a pairing hazard this package already
-    refuses by name (:func:`~._accept._record`'s two account ids).
+    money MAGNITUDE -- the exact harm ruling **bank_import:R-JH** names.
 
     **It held a fourth member until plan step ``bank_import:X-gm``** --
     ``impossible_day_count``, the lines this function declined for being dated

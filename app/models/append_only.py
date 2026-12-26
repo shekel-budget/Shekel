@@ -25,8 +25,8 @@ half that makes the rule true.**  That is
 actor and every spelling -- the app, a bulk ``query.update()``, a psql session,
 a migration.  A SQLAlchemy event listener sees only writes the ORM mediates, so
 on its own it would leave open exactly the surface the finding it closes
-(**N-287**) names: ``reconcile_service.record_settled_days`` already stamps a
-day onto rows with a bulk ``query.update()``, which fires no listener.
+(**N-287**) names: this app writes rows by a bulk ``query.update()`` too, which
+fires no listener.
 
 **Why keep this half at all, given the trigger refuses the same writes.**  The
 trigger raises a ``RaiseException`` (SQLSTATE ``P0001``) naming a trigger, at

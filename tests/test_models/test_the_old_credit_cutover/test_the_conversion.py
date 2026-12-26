@@ -279,7 +279,7 @@ class TestAFlaggedPurchase:
             twin_envelope.id, owner_id, purchase_details("60.00"),
         )
         db.session.commit()
-        entry_service.update_entry(twin.id, owner_id, on_card=True)
+        entry_service.update_entry(twin.side.id, owner_id, on_card=True)
         db.session.commit()
         assert movement(kroger.id)["settled_on"] == JAN_5
         assert settled_figure(old_envelope) == Decimal("100.00")
@@ -287,7 +287,7 @@ class TestAFlaggedPurchase:
         upgrade()
 
         moved = movement(kroger.id)
-        assert moved == movement(twin.id)
+        assert moved == movement(twin.side.id)
         assert (
             moved["account_id"], moved["is_credit"], moved["credit_payback_id"],
             moved["settled_on"], moved["settled_day_basis_id"],
@@ -442,7 +442,7 @@ class TestTheDowngrade:
             "UPDATE budget.transaction_entries SET credit_payback_id = "
             "(SELECT id FROM budget.transactions WHERE credit_payback_for_id = :envelope) "
             "WHERE id = :id"
-        ), {"envelope": weekly.id, "id": publix.id})
+        ), {"envelope": weekly.id, "id": publix.side.id})
         db.session.commit()
         before = _every_row()
 

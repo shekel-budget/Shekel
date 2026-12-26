@@ -233,7 +233,7 @@ class TestASettledRowMayStillGAINAPurchase:
             )
             db.session.flush()
 
-            assert [one.ref for one in purchases_of(txn)] == [entry.id]
+            assert [one.ref for one in purchases_of(txn)] == [entry.side.id]
             assert settled_figure(txn) == Decimal("12.00")
             assert sum(
                 (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
@@ -398,7 +398,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
             )
             db.session.flush()
 
-            made = event(entry.id)
+            made = event(entry.side.id)
             assert made.side.bank_day.day == posted
             assert made.happened_on == posted - timedelta(days=2)
 
@@ -421,7 +421,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
             )
             db.session.flush()
 
-            assert event(entry.id).side.bank_day is None
+            assert event(entry.side.id).side.bank_day is None
 
     def test_a_posting_day_BEFORE_the_purchase_day_is_refused(
         self, app, db, seed_user, seed_entry_template,

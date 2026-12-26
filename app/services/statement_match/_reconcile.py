@@ -619,7 +619,7 @@ def reconcile_page(
         ValueError: When *scope* and *agreement* name different accounts.
             **Two arguments a caller pairs by hand are two chances to pair one
             act's account with another's**, which is the rule
-            :func:`~._accept._record` already states -- and here the
+            :func:`~._accept.record_match` already states -- and here the
             consequence is one account's hero over another's lines, with no
             figure on the page wrong enough to look wrong.
     """

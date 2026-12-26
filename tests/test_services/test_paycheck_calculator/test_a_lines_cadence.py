@@ -248,7 +248,7 @@ class TestTheBasisReadsEachLinesCadence:
         """Twenty asks, one resolution, one walk: the memo is per basis, not per ask."""
         # Each name is patched in the leaf that looks it up (task#3576).
         # pylint: disable=import-outside-toplevel
-        from app.services.payroll_basis import _basis
+        from app.services.payroll_basis import _basis, _line_cadence
 
         line = FakeDeduction(
             name="Health", amount="100", recurrence_rule=twenty_four_rule(date(2026, 1, 2)),
@@ -259,7 +259,7 @@ class TestTheBasisReadsEachLinesCadence:
         ), self._january())
         resolves, walks = [], []
         real_resolve = _basis.resolve
-        real_walk = _basis.paydays_taken
+        real_walk = _line_cadence.paydays_taken
 
         def counted_resolve(*args, **kwargs):
             resolves.append(args)
@@ -270,7 +270,7 @@ class TestTheBasisReadsEachLinesCadence:
             return real_walk(*args, **kwargs)
 
         monkeypatch.setattr(_basis, "resolve", counted_resolve)
-        monkeypatch.setattr(_basis, "paydays_taken", counted_walk)
+        monkeypatch.setattr(_line_cadence, "paydays_taken", counted_walk)
         answers = [
             basis.line_applies_on(line, p.start_date)
             for p in self._january() * 5
@@ -310,7 +310,7 @@ class TestTheBasisReadsEachLinesCadence:
         pricing from 800 ms to 9 ms beside the base tree's 5 ms).
         """
         # pylint: disable=import-outside-toplevel
-        from app.services.payroll_basis import _basis as module
+        from app.services.payroll_basis import _line_cadence as module
 
         lines = [
             FakeDeduction(
@@ -345,7 +345,7 @@ class TestTheBasisReadsEachLinesCadence:
         further; asked 06-16, nothing.
         """
         # pylint: disable=import-outside-toplevel
-        from app.services.payroll_basis import _basis as module
+        from app.services.payroll_basis import _line_cadence as module
 
         line = FakeDeduction(
             name="Health", amount="100", recurrence_rule=twenty_four_rule(date(2026, 1, 2)),

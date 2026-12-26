@@ -433,7 +433,7 @@ def re_date(
         "from_account_id": taken.from_account_id, "to_account_id": taken.to_account_id,
     })
     dates.put_on(xfer, occurs_on, pay_period_id)
-    _apply_endpoint_move(xfer, endpoints, None)
+    _apply_endpoint_move(xfer, endpoints)
 
 
 def follow_its_paycheck(xfer: Transfer, pay_period_id: int) -> None:

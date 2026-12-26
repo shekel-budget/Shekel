@@ -383,7 +383,10 @@ class TestACardMovesItsDateAndNotTheAnswer:
     def test_a_leftover_onto_a_card_re_dated_renamed_and_off_it(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Feb 5's bill goes onto the card Feb 14 and is due that day there, at $120.00.
+        """Feb 5's bill goes onto the card Feb 14 and is due that day there, at $100.00.
+
+        The $120.00 is from Feb 14, and a bill keeps the price of the day its repeat made it
+        due, Feb 5 (step#5218's Decision 36): the card owes 100.00 from the day it came on.
 
         Today's paycheck holds that date, so by its due date it was one the edit could write
         again, and the re-date or the rename after it deleted a charge the card is owed.
@@ -395,13 +398,13 @@ class TestACardMovesItsDateAndNotTheAnswer:
 
         _saved(auth_client, bill, account_id=str(card.id))
         assert _row_of(bill, _FEB_5).due_date == _FEB_14
-        assert _on_the_card(seed_user, card) == Decimal("-120.00")
+        assert _on_the_card(seed_user, card) == Decimal("-100.00")
 
         _saved(auth_client, bill, **_on_the_20th(_ON_OR_AFTER, _MAR_20))
         _saved(auth_client, bill, name="Renamed")
         kept = _row_of(bill, _FEB_5)
         assert (kept.id, kept.due_date, kept.on_card_from) == (row_id, _FEB_14, _FEB_14)
-        assert _on_the_card(seed_user, card) == Decimal("-120.00")
+        assert _on_the_card(seed_user, card) == Decimal("-100.00")
 
         _saved(auth_client, bill, account_id=str(seed_user["account"].id))
         kept = _row_of(bill, _FEB_5)
@@ -413,7 +416,10 @@ class TestACardMovesItsDateAndNotTheAnswer:
     def test_a_leftover_re_dated_and_moved_onto_a_card_in_one_save(
         self, auth_client, seed_user, seed_periods,
     ):
-        """The repeat names Feb 5 no more and the card counts the row from today."""
+        """The repeat names Feb 5 no more and the card counts its $100.00 from today.
+
+        $100.00 is Feb 5's price, and the $120.00 is from Feb 14 (step#5218's Decision 36).
+        """
         card = _card(seed_user)
         bill = _paying(seed_user, "bill")
         row_id = _left_over(auth_client, seed_periods, bill)
@@ -427,7 +433,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
         assert (kept.id, kept.due_date, kept.on_card_from, kept.first_due_on) == (
             row_id, _FEB_14, _FEB_14, _FEB_5,
         )
-        assert _on_the_card(seed_user, card) == Decimal("-120.00")
+        assert _on_the_card(seed_user, card) == Decimal("-100.00")
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_bill_of_the_open_paycheck_onto_a_card_and_re_dated(

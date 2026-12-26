@@ -80,12 +80,11 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.account_projection import is_revolving
 from app.services.bank_line_days import day_made
 from app.services.cash_ledger import movement_figure_for
-from app.services.money_moved import share_of
+from app.services.money_moved import Share
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.utils.log_events import (
@@ -252,7 +251,7 @@ def _born_purchase(
     made_on: date,
     observed: SettleDay,
     scope: ReviewScope,
-) -> "TransactionEntry":
+) -> Share:
     """Create the purchase this bank line IS, carrying BOTH of its days.
 
     Ruling **R-FW**.  Recording them in one ``create_entry`` call rather than
@@ -287,7 +286,7 @@ def _born_purchase(
             accounts that hold cash, never a card (ruling#3227).
 
     Returns:
-        The staged :class:`~app.models.transaction_entry.TransactionEntry`.
+        The purchase as recorded.
     """
     on_a_card = (
         scope.account_id != envelope.account_id
@@ -342,7 +341,7 @@ def _born_purchase(
 
 
 def _match_content(
-    entry: "TransactionEntry",
+    entry: Share,
     line: BankStatementLine,
     envelope: Transaction,
     created: bool,
@@ -361,12 +360,8 @@ def _match_content(
     and there is no difference for ruling **R-FN**'s row to record (plan step
     ``bank_import:X-f6d-4``).
 
-    **It reads the candidate AFTER the caller has flushed**, which is that
-    step's own rule: a container this door creates is written twice, and the
-    revision an undo compares against has to be the one this act LEFT.
-
     Args:
-        entry: The purchase this act created, already flushed.
+        entry: The purchase this act created.
         line: The bank line it explains.
         envelope: The budget line it went into.
         created: Whether THIS act made that budget line.
@@ -378,7 +373,7 @@ def _match_content(
     Returns:
         The :class:`~._accept.MatchContent`.
     """
-    candidate = recorded_row(share_of(entry), calendar)
+    candidate = recorded_row(entry, calendar)
     return MatchContent(
         lines=[line], rows=[candidate],
         created=created_with_its_row(candidate, envelope, created),
@@ -549,7 +544,7 @@ def create_purchase_from_line(
     )
 
     recorded = CreatedPurchase(
-        entry_id=entry.id,
+        entry_id=entry.side.id,
         transaction_id=envelope.id,
         match_id=accepted.match_id,
         # One of the card's items is called what the owner calls the ITEM: a
@@ -577,7 +572,7 @@ def create_purchase_from_line(
         # ``create_entry`` stored it, so reading it back is the one place it is
         # stated -- and a receipt that recomputed it could report a figure the
         # database does not hold.
-        amount=entry.amount,
+        amount=movement_figure_for(envelope, entry.amount),
         posts_on=line.posted_on,
         made_on=made_on,
         pay_period_id=period.period_id,

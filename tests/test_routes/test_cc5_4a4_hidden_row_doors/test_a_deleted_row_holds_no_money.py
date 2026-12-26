@@ -29,6 +29,7 @@ from tests._events import (
 from tests._test_helpers import make_every_period_rule, typed
 from tests.test_services.test_statement_match._builders import a_purchase_in_a_minted_envelope
 from tests._cards import add_card
+from tests._events import payment_of
 
 from ._helpers import _occurrence, _settle, _popover_form, _holds_nothing_and_locks_nothing
 

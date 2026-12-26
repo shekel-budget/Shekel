@@ -8,7 +8,7 @@ by Checking's, once by the worked-out ledger, and once by a true-up that follows
 
 The payment is put on the other account as a settled row's "Paid from"
 correction puts it there, because the gate refused those accounts as a tender
-when this was measured, before 53830e455 admitted them: ``movement_account.re_point_movement``,
+when this was measured, before 53830e455 admitted them: ``money_writer.move_account``,
 the one write of a movement's account.  The correction door re-synced the
 stored ledger after the seam too until task#3097; the worked-out
 ledger reads the movement where it now is.  Every balance is read through
@@ -25,11 +25,11 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.services import balance_at, status_seam
+from app.services import balance_at
 from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import linked_key
-from app.services.movement_account import re_point_movement
+from app.services.money_writer import move_account
 from app.services.row_valuation import settled_figure
 from app.services.transaction_service import settle_transaction
 from tests._ledger_reads import ledger_net
@@ -98,8 +98,8 @@ class TestABillPaidFromAnotherCashAccount:
         """Mark *txn* Paid, then move its payment onto *account*: Paid from that account."""
         settle_transaction(txn)
         db.session.commit()
-        assert re_point_movement(
-            status_seam.covering_movement_of(txn), account.id,
+        assert move_account(
+            _payment(txn).ref, account.id,
             day=_payment(txn).happened_on, press=None,
         )
         db.session.commit()

@@ -103,9 +103,9 @@ def side_movements(
     (``uq_transaction_entries_one_expense_side_record`` /
     ``..._one_income_side_record``), exactly as a plan row holds its payment
     in ``Transaction.entries``.  Its readers: :attr:`TransferLeg.record`, the
-    one removal act's list (``_records.parent_entries``) and the status
-    seam's write of a new record (``status_seam._side._cover_side``), so the
-    list a record is appended to, taken out of and read from is one list.
+    one removal act's list (``_records.parent_entries``) and the write of a new
+    record (``money_writer.record``), so the list a record is appended to, taken
+    out of and read from is one list.
 
     Reading it LOADS the collection when nothing has (``lazy="select"``,
     which may autoflush), as reading a row's ``entries`` does; a loader that
@@ -200,7 +200,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
             ValueError: When the side's list holds more than one record --
                 unstorable under ``uq_transaction_entries_one_*_side_record``,
                 so reaching it means a second was written around the status
-                seam (``status_seam.covering_movement_of`` refuses a row's
+                seam (``status_seam.recorded_settlement`` refuses a row's
                 second the same way).
         """
         movements = side_movements(self.transfer, is_income=self.is_income)
@@ -588,10 +588,9 @@ def transfer_side_leg(transfer: Transfer, *, is_income: bool) -> TransferLeg:
     :func:`movement_parent` from a MOVEMENT whose link names its side
     (:func:`_leg_is_income`), and the transfer service from the side ITSELF
     (``_settle.record_leg_clearing`` since leaf ``X-bi-6-4d-1``, and the
-    status applier and the endpoint move through :func:`side_legs`, the
-    pair -- through :func:`~._records.transfer_sides`, which loads both
-    sides' records first, wherever the act reads them, since
-    **ruling#2136**).  Either way
+    status applier through :func:`side_legs`, the pair -- through
+    :func:`~._records.transfer_sides`, which loads both sides' records
+    first, wherever the act reads them, since **ruling#2136**).  Either way
     the account is the endpoint on that side, so
     ``ck_transfers_different_accounts`` keeps the pair ``(transfer,
     account)`` a leg's identity (:attr:`TransferLeg.cell_key`).

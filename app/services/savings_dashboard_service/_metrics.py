@@ -3,8 +3,8 @@ Shekel Budget App -- Savings Dashboard: emergency-fund and debt metrics.
 
 Average monthly expenses (the higher of what recently left checking and the
 committed-template floor), the DTI band the aggregate debt summary carries
-(the summary itself is :mod:`._debt_summary`'s), the canonical current-pay
-producer (the owner's active profiles' net and gross for the current period,
+(the summary itself is :mod:`._debt_summary`'s), the canonical salary
+producer (what the owner's active profiles pay in a year of paychecks,
 summed), and the liquid balance sum that feeds the emergency fund.  No Flask
 imports.
 """
@@ -30,6 +30,8 @@ from app.services.cash_ledger import is_card_payment_definition
 from app.services.definition_accounts import accounts_of, moves_money_in
 from app.services.pay_calendar import DerivedPeriod, PayCadence, PayCalendar
 from app.services.recurring_transfer_query import account_paid_into
+from app.services.paycheck_calculator import PayLevel
+from app.services.salary_paydays import current_paycheck
 from app.services.savings_dashboard_service._types import (
     AccountProjection,
     _DashboardCoreData,
@@ -40,49 +42,6 @@ _DTI_HIGH_THRESHOLD = Decimal("43")
 
 #: How many paychecks, the current one the last, the recent average covers.
 _RECENT_PAYCHECKS = 6
-
-
-@dataclass(frozen=True)
-class CurrentPay:
-    """What the owner's ACTIVE salary profiles pay this period, summed.
-
-    The two figures this page reads off a paycheck and nothing else (plan step
-    **salary:C12-b**): the net an income-relative goal is stated in multiples
-    of, and the gross the debt-to-income denominator is a month of.  A
-    :class:`~app.services.paycheck_calculator.PaycheckBreakdown` was carried
-    here until C12-b, one profile's, chosen by an unordered ``.first()``; a
-    two-job owner's "current paycheck" is the SUM over their profiles
-    (ruling **R-SAL26**), and two breakdowns do not add, so the value is the
-    two totals the page consumes.  Absent as a whole (``None`` from
-    :func:`_current_pay`) when there is no current period or no active
-    profile -- absence of an income source is not a ``$0.00`` income (E-12).
-
-    **It carries the rhythm the paycheck was priced at** (ruling
-    **R-SAL70**, plan step salary:X-av-2), because both readers leave paycheck
-    space -- the debt-to-income denominator is a MONTH of gross, a goal stated
-    in months of income a month of net -- and the conversion must use the
-    count the figures were divided by.  They converted at ``cadence_for``,
-    the LATEST era's rhythm, which agreed with the engine only while the
-    engine divided every paycheck by that same count: once X-av-2 priced a
-    payday at its own era's count, an owner paid monthly today with a
-    biweekly rhythm recorded to start later would have read a ``$5,000.00``
-    paycheck as ``$10,833.33`` a month (made-up figures).
-
-    Attributes:
-        net_biweekly: The summed net pay for one paycheck, off the pass's
-            pricer, each profile's taxes priced from its own pay stubs (plan
-            step salary:S11-c-2c; its calibration until then).
-        gross_biweekly: The summed gross for the same paycheck.
-        cadence: The rhythm that paycheck was priced at, off the priced
-            paychecks' own :attr:`~app.services.paycheck_calculator.PeriodInfo
-            .cadence` -- one value for every profile summed, because each is
-            priced by the pass's one pricer on the pass's one calendar for
-            the one payday.
-    """
-
-    net_biweekly: Decimal
-    gross_biweekly: Decimal
-    cadence: PayCadence
 
 
 @dataclass(frozen=True)
@@ -110,7 +69,7 @@ class DtiMetrics:
     computing :attr:`ratio`, which is byte-for-byte the reason plan step X-s1
     refused to carry a milestone's ``date`` into the chart payload.  Applying
     this step's own thesis to this step's own new code deleted it (developer
-    ruling, 2026-07-28).  The biweekly -> monthly conversion it used to pin
+    ruling, 2026-07-28).  The month of gross it used to pin
     directly stays pinned through the ratio: :attr:`ratio` is
     ``total_monthly_payments / gross_monthly``, and the numerator is asserted
     on its own, so a wrong gross still shows.
@@ -158,75 +117,57 @@ def _sum_liquid_balances(account_data: list[AccountProjection]) -> Decimal:
     return total_savings
 
 
-def _current_pay(balance_ctx, current_period):
-    """Return what the owner's active profiles pay for the current period.
+def _salary_level(balance_ctx: BalanceContext) -> PayLevel | None:
+    """Return what the owner's active profiles pay, as a year of paychecks at today's terms.
 
-    The single income producer this module uses for any engine-derived
-    income figure (MED-06 / F-032): both consumers -- the savings-goal
-    trajectory's net biweekly pay and the DTI denominator's gross monthly
-    income -- route through here so the page cannot silently disagree with
-    the paycheck engine on the same period.  Pre-Commit-26 the DTI
-    denominator read an off-engine ``annual_salary / pay_periods`` recompute
-    that dropped applicable ``SalaryRaise`` rows.
+    **The single income producer of this page** (MED-06 / F-032): a goal
+    stated in months or paychecks of salary reads its net, and the
+    debt-to-income denominator its gross, so the two cannot disagree with the
+    paycheck engine or with each other.
 
-    **Priced through the PASS's pricer, CALIBRATED, since plan step
-    salary:C12-b** (ruling **R-SAL25**; ledger row **P62**'s last site).
-    It was a direct ``calculate_paycheck`` that loaded the tax configs itself
-    and passed NO ``calibration=`` -- the door **R-SAL21** measured on
-    ``/retirement`` -- while every other surface priced the same payday with
-    the profile's calibration: on the developer's 2026-09-10 paycheck net
-    ``$2,541.49`` by this door against ``$2,572.78`` by the pricer, and a
-    3-months-of-salary goal target of ``$16,519.69`` against ``$16,723.07``.
-    The DTI denominator is gross-based and did not move.  Ledger row P62 had
-    recorded the implementations as agreeing; that was never measured across
-    the calibration.  (The pricer prices from the profile's pay stubs since
-    plan step salary:S11-c-2c, which deleted the calibration.)
+    **A year, not today's paycheck** (step#3129, ruling#7125).  Both read
+    the current paycheck times the paychecks in a month until then, so both
+    jumped at every payday a deduction or an allowance skips and jumped back
+    two weeks later: made-up, $2,000.00 every two weeks with $120.00 taken
+    twice a month read $4,073.33 a month, and $4,333.33 at a month's third
+    paycheck, where the year pays $4,093.33.
+    :meth:`~app.services.income_service.ProfilePaychecks.level` says which
+    year and at what terms, off the pass's own pricer, each profile's taxes
+    priced from its own pay stubs.
 
-    **SUMMED over the owner's active profiles** (ruling **R-SAL26**), where
-    it priced ONE profile chosen by an unordered ``.first()`` -- the shape
-    ``recurrence:R-F16``'s adversarial review measured at a 39% swing between
-    renders on a two-job owner, and which C12-b's own control caught picking
-    the SECOND of two.  A goal stated in months of salary and a debt-to-income
-    ratio are about total income, as the grid counts both templates' rows for
-    two profiles on two templates.  One edge, inherited and ruled here: a
-    profile whose template is gone (``SET NULL`` on delete) has no grid rows
-    and is summed.  A second edge, two active profiles on ONE template in one
-    scenario (ledger row **N-294**), summed here while the amount model priced
-    the template by one of them, is unstorable since plan step salary:X-av-1
-    (``uq_salary_profiles_scenario_template``, rulings **R-SAL63** and
-    **R-SAL69**); across scenarios it is this query's scenario-blindness,
-    below.  Ordered by id so the walk is deterministic; the sum makes the
-    order immaterial.  ``$0.00`` on the developer's data.
+    **SUMMED over the owner's active profiles** (ruling **R-SAL26**): a goal
+    stated in months of salary and a debt-to-income ratio are about total
+    income, as the grid counts both templates' rows for two profiles on two
+    templates.  One edge, ruled there: a profile whose template is gone (``SET
+    NULL`` on delete) has no grid rows and is summed.  Every profile is
+    priced at one paycheck of the pass's one calendar, so they share one
+    rhythm.
 
-    **The query is scenario-blind, as the old door's was** (and as
+    **Which paycheck's terms** is
+    :func:`~app.services.salary_paydays.current_paycheck`'s to say, the
+    Recurring page's own: before the first payday the first paycheck's, and
+    past the saved schedule the projected one's.
+
+    **The query is scenario-blind** (as
     ``retirement_dashboard_service.load_retirement_rows`` is).  Reported rather
     than changed: ``projection_inputs.load_active_salary_profiles`` is the
     scenario-scoped home, and moving onto it decides what a non-baseline
     profile means to this page, a state no scenario writer today produces.
 
-    **It takes the read PASS rather than an owner id** (plan step R-F16, on
-    the ruling ``pay_calendar:C2-f2d-1`` set): the pricer is the pass's, so
-    the paydays a paycheck is counted over and the paydays the rest of the
-    render measures against are one derivation.  A profile the pricer has
-    already priced for this payday -- the payroll feed's funding profile --
-    costs no second engine run.
-
     Args:
-        balance_ctx: The read pass.  Its ``user_id`` scopes the profile query
-            and its pricer prices the period.
-        current_period: The current
-            :class:`~app.services.pay_calendar.DerivedPeriod`, or ``None``.
+        balance_ctx: The read pass.  Its ``user_id`` scopes the profile query,
+            and its calendar, day and pricer say what is priced.
 
     Returns:
-        The :class:`CurrentPay` for the current period under the owner's
-        active salary profiles, or ``None`` if ``current_period`` is ``None``
-        or no active profile exists.  Callers treat ``None`` as "no income
-        data on the page" rather than as a zero amount, since absence of an
-        income source is structurally different from a real zero (E-12).
+        The summed :class:`~app.services.paycheck_calculator.PayLevel`, or
+        ``None`` when the owner has no active profile, or no payday.  Callers
+        treat ``None`` as "no income data on the page" rather than as a zero
+        amount, since absence of an income source is structurally different
+        from a real zero (E-12).
     """
-    if current_period is None:
+    current = current_paycheck(balance_ctx.calendar(), balance_ctx.as_of)
+    if current is None:
         return None
-
     profiles = (
         db.session.query(SalaryProfile)
         .filter_by(user_id=balance_ctx.user_id, is_active=True)
@@ -235,22 +176,12 @@ def _current_pay(balance_ctx, current_period):
     )
     if not profiles:
         return None
-
     paychecks = balance_ctx.paychecks()
-    priced = [
-        paychecks.for_profile(profile).at(current_period)
-        for profile in profiles
-    ]
-    return CurrentPay(
-        net_biweekly=sum((p.earnings.net_pay for p in priced), Decimal("0.00")),
-        gross_biweekly=sum(
-            (p.earnings.gross_biweekly for p in priced), Decimal("0.00"),
-        ),
-        # The paycheck's own rhythm, read off what was priced rather than
-        # asked of the calendar again (ruling R-SAL70).  Every profile here is
-        # priced for the one payday on the pass's one calendar, so any
-        # element's cadence is every element's.
-        cadence=priced[0].period.cadence,
+    levels = [paychecks.for_profile(profile).level(current) for profile in profiles]
+    return PayLevel(
+        annual_net=sum((level.annual_net for level in levels), Decimal("0.00")),
+        annual_gross=sum((level.annual_gross for level in levels), Decimal("0.00")),
+        cadence=levels[0].cadence,
     )
 
 
@@ -545,7 +476,7 @@ def _get_dti_label(dti_pct: Decimal) -> str:
 def _dti_metrics(
     total_monthly_payments: Decimal, gross_monthly: Decimal,
 ) -> DtiMetrics | None:
-    """Derive the DTI block from monthly debt payments and gross biweekly pay.
+    """Derive the DTI block from monthly debt payments and a month of gross pay.
 
     A PURE function returning the whole block or ``None`` (plan step X-s3,
     ruling R-BD).  It used to MUTATE a debt-summary dict, writing three keys in
@@ -571,9 +502,9 @@ def _dti_metrics(
 
     Args:
         total_monthly_payments: The debt summary's PITI total.
-        gross_monthly: Engine-derived gross MONTHLY income, already converted
-            from the owner's paycheck at their own cadence and rounded to
-            cents by the caller.  ``0.00`` when no salary is configured.
+        gross_monthly: Engine-derived gross MONTHLY income, a twelfth of a
+            year of the owner's paychecks (step#3129), rounded to cents by
+            the caller.  ``0.00`` when no salary is configured.
 
     Returns:
         The :class:`DtiMetrics`, or ``None`` when ``gross_monthly`` is zero --

@@ -140,10 +140,11 @@ def put_a_deleted_one_on(xfer: Transfer, where: Mapping[str, object]) -> None:
     Raises:
         NotFoundError: An account is not its owner's.
         ValidationError: See ``_endpoints._resolve_endpoints``.
+        ValueError: *xfer* is paid, as one closed at ``$0.00`` and then deleted is.  No page
+            offers one back: a paid row is in none of the lists an edit asks about
+            (``_recurrence_maintain.owner_hold_on``).
     """
-    _apply_endpoint_move(
-        xfer, _resolve_endpoints(xfer, xfer.user_id, dict(where)), None,
-    )
+    _apply_endpoint_move(xfer, _resolve_endpoints(xfer, xfer.user_id, dict(where)))
     if "due_date" in where:
         xfer.stated_due_date = where["due_date"]
     if "on_card_from" in where:

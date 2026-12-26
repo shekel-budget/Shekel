@@ -121,7 +121,7 @@ def settle_day_on_a_card(txn: Transaction, tender: int | None) -> SettleDay | No
     (``status_seam.booked_tender_id``: the tender the door named, already
     gated, else the row's own).  The day is
     bounded as Credit's is: not in the future (:func:`credit_day`), and not
-    on or before the card's books open (``settle_day_writer.record_settle_day``,
+    on or before the card's books open (``money_writer.record``,
     which refuses it in words: such a bill is inside the card's opening
     balance already).
 
@@ -182,7 +182,7 @@ def kept_out_of_the_opening(txn: Transaction) -> Iterator[None]:
     **Whatever the save makes of the row** (step#4601's Decision): cancelled or paid
     beside the date, it is one press from unpaid on that day, and an undo can't be the
     one refused, since a paid row's date is locked until then.  A payment's own day is
-    graded apart (``settle_day_writer.record_settle_day``).
+    graded apart (:mod:`app.services.money_writer`).
 
     Args:
         txn: The row, before the save's first write to it.

@@ -35,7 +35,7 @@ tests/
 │   ├── test_pay_period_service.py       # generate, get_current, get_next, etc.
 │   ├── test_paycheck_calculator.py      # Full pipeline (existing + new)
 │   ├── test_recurrence_engine.py        # All patterns, regen, conflicts (existing + new)
-│   ├── test_savings_goal_service.py     # contribution, metrics, count_periods
+│   ├── test_savings_goal_service/       # contribution, metrics, count_periods
 │   ├── test_tax_calculator.py           # (existing, complete)
 │   └── test_transfer_recurrence.py      # generate, regenerate, conflicts
 │

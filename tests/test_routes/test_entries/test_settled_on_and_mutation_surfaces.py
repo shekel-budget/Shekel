@@ -45,7 +45,7 @@ class TestTheSettledOnEditPath:
         production clone against entry 87).  Since task#3142 the
         tick MOVES the purchase onto the card instead of flagging it, and the
         link is a checking statement's, which never showed money on the card,
-        so the move releases it (``movement_account.re_point_movement``,
+        so the move releases it (``money_writer.move_account``,
         ``fk_transaction_entries_reconciled_by`` its storage half).  The
         posting day was checking's, so it goes with the old account
         (``entry_service._details.settle_day_after_move``).  Asserted on the

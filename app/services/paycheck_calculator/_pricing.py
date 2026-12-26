@@ -11,9 +11,9 @@ alone: :mod:`._stubs`), the net -- and
 loop over the first on one :class:`~._stubs.Payroll` (ruling#5356).
 
 Split out of the one-module engine at plan step **salary:C12** (ledger row
-**P64**).  This is the leaf that imports every other one; nothing else in
-the package imports it.  The public names are re-exported by the package,
-which is the door every caller uses.
+**P64**).  This is the leaf that imports every one that prices a part of a
+paycheck; nothing else in the package imports it.  The public names are
+re-exported by the package, which is the door every caller uses.
 """
 
 from collections.abc import Sequence

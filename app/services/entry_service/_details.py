@@ -24,18 +24,18 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import card_books_open_on, purchase_day_on_a_card
 from app.services.card_item import item_kind_of_row
 from app.services.entry_service._refusals import (
     _reject_tick_beside_another_account,
 )
+from app.services.money_moved import Share
 from app.services.movement_account import (
     admitted_purchase_account_id,
     purchase_card,
     the_card,
 )
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day import SettleDay, settle_day_of
 from app.services.stated_figure import StatedFigure
 
 #: The card's items whose entries are money its company moves on its own, on the day its
@@ -47,7 +47,7 @@ _CHARGED_BY_THE_CARD = frozenset({CardItemKindEnum.INTEREST, CardItemKindEnum.FE
 class EntryDetails:
     """The content of a purchase entry -- the add-purchase form's inputs.
 
-    The user-supplied fields of a :class:`TransactionEntry` (what was
+    The user-supplied fields of a purchase (what was
     bought, how much, when, and which account paid it), bundled so
     ``create_entry`` takes them as one cohesive argument distinct from the
     routing/ownership context (the parent transaction and the acting user).
@@ -238,7 +238,7 @@ def _reject_pick_without_tick(
 
 
 def tick_edit(
-    entry: TransactionEntry, on_card: bool | None, card_account_id: int | None,
+    entry: Share, on_card: bool | None, card_account_id: int | None,
 ) -> int | None:
     """Return the account the edit form's CC tick and its pick MOVE *entry* to.
 
@@ -268,38 +268,36 @@ def tick_edit(
     partial update such as the statement matcher's -- asks nothing.
 
     Args:
-        entry: The purchase as stored, its row and account loadable.
+        entry: The purchase as recorded.
         on_card: The tick as posted, or ``None`` when not submitted.
         card_account_id: The card picked, or ``None``.
 
     Returns:
         The account the tick moves the purchase to, through
-        ``movement_account.re_point_movement`` -- onto the card, back to its
+        ``money_writer.move_account`` -- onto the card, back to its
         row's account, or to another card -- or ``None`` where it stays.
 
     Raises:
         NotFoundError: The picked card is not an account of the row's owner.
         ValidationError: On the refusals above.
     """
-    card = purchase_card(entry.transaction, db.session.get(Account, entry.account_id))
+    row, held_on = entry.plan, entry.side.account_id
+    card = purchase_card(row, db.session.get(Account, held_on))
     # The pick is drawn with the purchase's own card selected, so a Save that
     # changed only the tick posts that card back: the box untouched, not a
     # pick (``settle_day.submitted_settle_day``'s echo rule, one control over).
     echoed = card is not None and card_account_id == card.id
     _reject_pick_without_tick(
-        entry.description, bool(on_card), None if echoed else card_account_id,
+        entry.name, bool(on_card), None if echoed else card_account_id,
     )
     if on_card is None:
         return None
     if not on_card:
-        return None if card is None else entry.transaction.account_id
+        return None if card is None else row.account_id
     if card is not None and (card_account_id is None or echoed):
         return None
-    target = the_card(
-        entry.transaction, card_account_id,
-        what=entry.description, again="tick CC",
-    )
-    return None if target.id == entry.account_id else target.id
+    target = the_card(row, card_account_id, what=entry.name, again="tick CC")
+    return None if target.id == held_on else target.id
 
 
 def charged_on(txn: Transaction, details: EntryDetails) -> SettleDay | None:
@@ -328,7 +326,7 @@ def charged_on(txn: Transaction, details: EntryDetails) -> SettleDay | None:
     return SettleDay(day=details.purchased_on, basis=SettledDayBasisEnum.ENTERED)
 
 
-def _day_its_date_gives(entry: TransactionEntry, made_on: date) -> date | None:
+def _day_its_date_gives(entry: Share, made_on: date) -> date | None:
     """Return the posting day *entry*'s own date gives it, were that date *made_on*.
 
     Two entries on a card are posted on the owner's word for the day the money was
@@ -344,16 +342,16 @@ def _day_its_date_gives(entry: TransactionEntry, made_on: date) -> date | None:
         The day; ``None`` for any other entry, whose date says nothing of when the bank
         took it.
     """
-    if item_kind_of_row(entry.transaction) in _CHARGED_BY_THE_CARD:
+    if item_kind_of_row(entry.plan) in _CHARGED_BY_THE_CARD:
         return made_on
-    if entry.reconciled_by_id is None:
+    if entry.side.balance_id is None:
         return None
-    opened_on = card_books_open_on(db.session.get(Account, entry.account_id))
+    opened_on = card_books_open_on(db.session.get(Account, entry.side.account_id))
     return None if opened_on is None else purchase_day_on_a_card(made_on, opened_on)
 
 
 def day_with_a_new_date(
-    entry: TransactionEntry, valid_updates: dict,
+    entry: Share, valid_updates: dict,
 ) -> SettleDay | None:
     """Return the posting day a corrected date moves *entry* to.
 
@@ -380,26 +378,27 @@ def day_with_a_new_date(
     Returns:
         The day the save moves it to; ``None`` where it moves none.
     """
-    made_on = valid_updates.get("purchased_on", entry.purchased_on)
-    recorded = recorded_settle_day(entry)
-    given = _day_its_date_gives(entry, entry.purchased_on)
+    was_made_on = entry.happened.day
+    made_on = valid_updates.get("purchased_on", was_made_on)
+    recorded = settle_day_of(entry.side.bank_day)
+    given = _day_its_date_gives(entry, was_made_on)
     if (
-        made_on == entry.purchased_on
+        made_on == was_made_on
         or given is None
         or recorded != SettleDay(day=given, basis=SettledDayBasisEnum.ENTERED)
         or valid_updates.get("settle_day", recorded) != recorded
     ):
         return None
     day = _day_its_date_gives(entry, made_on)
-    if entry.reconciled_by_id is not None and day > db.session.get(
-        AccountAnchorHistory, entry.reconciled_by_id,
+    if entry.side.balance_id is not None and day > db.session.get(
+        AccountAnchorHistory, entry.side.balance_id,
     ).observed_on:
         return None
     return SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
 
 
 def posting_day_update(
-    entry: TransactionEntry, valid_updates: dict, *, moves: bool,
+    entry: Share, valid_updates: dict, *, moves: bool,
 ) -> "dict[str, SettleDay | None]":
     """Return what a save's other changes make of *entry*'s posting day, as an update.
 
@@ -423,7 +422,7 @@ def posting_day_update(
 
 
 def settle_day_after_move(
-    entry: TransactionEntry, valid_updates: dict,
+    entry: Share, valid_updates: dict,
 ) -> SettleDay | None:
     """Return the posting day a purchase the CC tick MOVES ends the save with.
 
@@ -441,7 +440,7 @@ def settle_day_after_move(
     put there is, until that account's statement shows it.  A day the save
     DID move is the owner's word for the new account, typed in the same Save,
     and is kept: the books boundary grades it there
-    (``movement_account.re_point_movement``).  Read by the edit door
+    (``money_writer.move_account``).  Read by the edit door
     (``_doors.update_entry``, through :func:`posting_day_update`) before its two day
     rules, so they are checked on the day the save leaves.
 
@@ -458,7 +457,7 @@ def settle_day_after_move(
     """
     if "settle_day" not in valid_updates:
         return None
-    typed = valid_updates["settle_day"]
-    if typed is None or typed.day == entry.settled_on:
+    typed, recorded = valid_updates["settle_day"], entry.side.bank_day
+    if typed is None or (recorded is not None and typed.day == recorded.civil):
         return None
     return typed

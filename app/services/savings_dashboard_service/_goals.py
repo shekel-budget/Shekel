@@ -32,13 +32,13 @@ from app.services.account_category import is_liability_account
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import accounts_of, moves_money_in
 from app.services.liability_sign import owed, shown_figure
-from app.services.pay_calendar import PayCalendar, PeriodWindow
+from app.services.pay_calendar import PeriodWindow
+from app.services.paycheck_calculator import PayLevel
 from app.services.savings_dashboard_service._tile import (
     first_tile_day_owing_at_most,
     is_configured_loan,
     tile_balance_on,
 )
-from app.services.savings_dashboard_service._metrics import CurrentPay
 from app.services.savings_dashboard_service._types import AccountProjection
 from app.services.savings_goal_service import GoalTargetSpec, GoalTrajectory
 from app.utils.dates import to_display_date
@@ -74,21 +74,20 @@ class _GoalInputs:
     own bound AND its destination's derived stop -- and the door needs the
     pass to fold a loan.  Keeping the scalars beside the pass would have made
     ``inputs.as_of`` and ``inputs.balance_ctx.as_of`` two spellings of one day
-    (``CLAUDE.md`` rule 14), and the same for the calendar and the reported
-    window, so all three are DERIVED from the pass below instead -- each off a
-    memo the pass already holds, so a property costs nothing -- and every
-    reader keeps the name it had.
+    (``CLAUDE.md`` rule 14), and the same for the reported window, so both
+    are DERIVED from the pass below instead -- each off a memo the pass
+    already holds, so a property costs nothing -- and every reader keeps the
+    name it had.  (The calendar was the third until step#3129, whose target
+    reads no rhythm of its own.)
 
     Attributes:
-        current_pay: What the owner's active profiles pay this period and the
-            rhythm it was priced at (:class:`~._metrics.CurrentPay`), or
-            ``None`` when they have no salary configured -- which
-            :attr:`net_biweekly_pay` reads as ``$0.00`` and
-            :attr:`GoalProgress.has_salary_data` reports.  **The whole value
-            since plan step salary:X-av-2** (ruling **R-SAL70**), where it
-            carried the net alone and the calendar's LATEST rhythm turned it
-            into a month: a "months of salary" goal converts at the rhythm the
-            net was priced at, and only this value holds that.
+        salary: What the owner's active profiles pay in a year at today's
+            terms (:func:`~._metrics._salary_level`), or ``None`` when they
+            have no salary configured, which an income-relative target reads
+            as ``$0.00`` and :attr:`GoalProgress.has_salary_data` reports.
+            **The whole value** (ruling **R-SAL70**): a goal stated in
+            paychecks of salary divides by the paychecks in the year that was
+            priced, and only this value holds that count.
         balance_ctx: The render's read pass.  Its calendar is the WHOLE
             schedule ``obligations_aggregator`` needs to tell whether a
             contribution template bounded "after N occurrences" has spent its
@@ -102,25 +101,13 @@ class _GoalInputs:
             card answer from two.
     """
 
-    current_pay: CurrentPay | None
+    salary: PayLevel | None
     balance_ctx: BalanceContext
-
-    @property
-    def net_biweekly_pay(self) -> Decimal:
-        """The net pay for one paycheck, ``$0.00`` when there is no salary data."""
-        if self.current_pay is None:
-            return Decimal("0.00")
-        return self.current_pay.net_biweekly
 
     @property
     def all_periods(self) -> PeriodWindow:
         """The owner's saved schedule, off the pass's reported window."""
         return self.balance_ctx.reported_periods()
-
-    @property
-    def calendar(self) -> PayCalendar:
-        """The owner's whole pay-period schedule, off the pass's memo."""
-        return self.balance_ctx.calendar()
 
     @property
     def as_of(self) -> date:
@@ -194,8 +181,8 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
         income_descriptor: The income-relative caption ("3 months of salary"),
             or ``None`` for a fixed goal.  Presentation microcopy composed in
             the service because templates display and never compute.
-        has_salary_data: Whether the engine produced a positive net biweekly
-            pay.  STORED rather than derived: the pay figure itself is not
+        has_salary_data: Whether the owner's salary comes to a positive net.
+            STORED rather than derived: the pay figure itself is not
             carried here, and an income-relative goal with no salary profile is
             exactly the state the card warns about.
         trajectory: The goal's
@@ -346,7 +333,7 @@ class _GoalBasics:
         income_descriptor: The income-relative caption, ``None`` for Fixed.
         remaining_periods: Paydays from the pass's day to the target date, or
             ``None`` without a target date.
-        has_salary_data: Whether the engine produced a positive net pay.
+        has_salary_data: Whether the owner's salary comes to a positive net.
     """
 
     resolved_target: Decimal
@@ -358,9 +345,9 @@ class _GoalBasics:
 def _goal_basics(goal, inputs: _GoalInputs) -> _GoalBasics:
     """Resolve the figures every goal's record carries (:class:`_GoalBasics`).
 
-    For income-relative goals the resolved target is calculated from the
-    user's net pay, their pay cadence and the goal's multiplier/unit; for fixed
-    goals the stored target_amount is used directly.
+    For income-relative goals the resolved target is calculated from a year of
+    the user's net pay and the goal's multiplier/unit; for fixed goals the
+    stored target_amount is used directly.
 
     Args:
         goal: The SavingsGoal instance.
@@ -376,14 +363,7 @@ def _goal_basics(goal, inputs: _GoalInputs) -> _GoalBasics:
             income_unit_id=goal.income_unit_id,
             income_multiplier=goal.income_multiplier,
         ),
-        inputs.net_biweekly_pay,
-        # The rhythm the net was priced at (ruling R-SAL70).  With no current
-        # pay the net is $0.00, which is $0.00 a month at any count, so the
-        # calendar's own cadence only fills the argument there.
-        (
-            inputs.current_pay.cadence if inputs.current_pay is not None
-            else inputs.calendar.cadence
-        ),
+        inputs.salary,
     )
     if goal.goal_mode_id == ref_cache.goal_mode_id(GoalModeEnum.FIXED):
         income_descriptor = None
@@ -399,7 +379,9 @@ def _goal_basics(goal, inputs: _GoalInputs) -> _GoalBasics:
         remaining_periods=savings_goal_service.count_periods_until(
             goal.target_date, inputs.all_periods, inputs.as_of,
         ),
-        has_salary_data=inputs.net_biweekly_pay > Decimal("0.00"),
+        has_salary_data=(
+            inputs.salary is not None and inputs.salary.annual_net > Decimal("0.00")
+        ),
     )
 
 
@@ -419,8 +401,7 @@ def _build_goal_datum(
         monthly_contribution: Committed monthly contribution into the
             account, from the canonical obligations aggregator.
         inputs: The build's shared per-owner facts (:class:`_GoalInputs`) --
-            the pay periods, the net pay for one paycheck, and the pay
-            cadence.
+            the pay periods and what the owner's salary pays.
 
     Returns:
         The goal's :class:`GoalProgress` (an eleven-key dict until plan step

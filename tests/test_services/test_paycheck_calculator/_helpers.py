@@ -7,8 +7,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import PaycheckLineKindEnum, TaxTypeEnum
-from app.services.pay_calendar import DerivedPeriod
+from app.enums import BusinessDayShiftEnum, PaycheckLineKindEnum, TaxTypeEnum
+from app.services.pay_calendar import DerivedPeriod, PayCalendar
+from app.services.pay_rhythm import Era, FixedDays, Rhythm
+from app.services.payroll_basis import PayrollBasis
 from app.services.recurrence import FIRST_PLACE_IN_LINE
 from app.services.tax_config_service import StateWithholdingRules
 from tests._tax_configs import hand_built_law, payroll_on
@@ -361,3 +363,44 @@ def _walked_pay(profile, payday):
     """
     basis = payroll_basis(profile, [_period(start_date=_WALK_OPENS)])
     return basis.base_pay_on(payday).per_paycheck
+
+
+#: The first payday of the made-up job the pay-level cases price (step#3129): a
+#: Friday, two weeks after which every later payday of it falls.
+JOB_OPENS = date(2026, 1, 2)
+
+
+def fixed_days_era(day, cadence_days):
+    """A fixed-days era from *day*, its paydays never moved off a closed day."""
+    return Era(
+        effective_from=day,
+        rhythm=Rhythm(FixedDays(cadence_days), BusinessDayShiftEnum.NONE),
+    )
+
+
+def job_calendar(paydays=(JOB_OPENS,), eras=(fixed_days_era(JOB_OPENS, 14),)):
+    """A calendar recording *paydays* and projected past them on *eras*.
+
+    One recorded payday by default, so every later paycheck a case prices is
+    projected, as most of a year of them is on the owner's own calendar.
+    """
+    return PayCalendar.from_paydays(
+        [(index + 1, payday) for index, payday in enumerate(paydays)],
+        eras, user_id=_STAND_IN_OWNER, history_opens_on=None,
+    )
+
+
+def job_basis(*, lines=(), raises=(), entries=(), pay="2000.00", calendar=None):
+    """The made-up job's contract: *pay* a paycheck from *calendar*'s first payday.
+
+    *entries* are ``(payday, amount)`` pairs recorded after that first one, and
+    *calendar* defaults to :func:`job_calendar`'s own.  The job was added on
+    2026-01-01, which is where a line's inflation counts from.
+    """
+    calendar = calendar or job_calendar()
+    profile = FakeProfile(
+        pay=pay, pay_from=calendar.opening_bound(), raises=list(raises), lines=list(lines),
+        created_at=date(2026, 1, 1),
+    )
+    profile.pay_entries += [FakePayEntry(day, Decimal(amount)) for day, amount in entries]
+    return PayrollBasis(profile, calendar)

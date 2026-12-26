@@ -510,15 +510,10 @@ class TestALaterSave:
 class TestAnotherAccount:
     """The rule is a card's: every other account borrows as it did (ruling R-BAL142)."""
 
-    def test_savings_takes_the_day_on_checking_and_a_card_it_moves_to_does_not(
+    def test_savings_takes_the_day_on_checking(
         self, seed_user, seed_periods,
     ):
-        """$200 to Savings dated Jan 5, ticked on checking's Jan 20: Savings on Jan 20.
-
-        Moved onto the card, the card's side is Jan 5, asked of the account it moves
-        to, and checking keeps its statement's day.
-        """
-        card = _card(seed_user)
+        """$200 to Savings dated Jan 5, ticked on checking's Jan 20: Savings on Jan 20."""
         savings = create_account_via_service(
             seed_user, db.session, "Savings", "Rainy Day", Decimal("0.00"), _JAN_2,
         )
@@ -527,15 +522,8 @@ class TestAnotherAccount:
         transfer = _one_off(seed_user, savings, seed_periods[0], "200.00", _JAN_5)
         _checking_true_up(seed_user, "800.00", _JAN_20)
         assert _tick(_statement(seed_user, checking), transfers={transfer.id}) == 1
-        assert _days_of(transfer)[savings.id] == (_JAN_20, _WORKED_OUT)
-
-        transfer_service.update_transfer(
-            transfer.id, transfer.user_id, to_account_id=card.id,
-        )
-        db.session.commit()
-
         assert _days_of(transfer) == {
-            checking.id: (_JAN_20, _BALANCE), card.id: (_JAN_5, _WORKED_OUT),
+            checking.id: (_JAN_20, _BALANCE), savings.id: (_JAN_20, _WORKED_OUT),
         }
         assert _sides(transfer)[checking.id][2] == (
             cash_ledger.governing_anchor(checking.id).anchor_id

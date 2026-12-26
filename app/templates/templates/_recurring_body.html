@@ -26,6 +26,10 @@
    (ruling#3527). A payment the card works out shows its next row's Amount and no
    monthly figure, as no one figure of it repeats (task#3700).
 
+   A salary row's Amount is today's paycheck and its monthly or per-paycheck
+   figure is a year of paychecks averaged, so the row says that under it
+   (is_a_years_average, ruling#7125).
+
    Self-contained imports so the standalone render has them too. #}
 {% from "_leftover_macros.html" import leftover_words %}
 {% from "_money_macros.html" import money %}
@@ -147,6 +151,9 @@ data-sort-next="{{ row.next_date.isoformat() if row.next_date else '' }}"
           <td>{{ recurrence_cell(row.recurrence) }}</td>
           <td class="text-end">
             <span class="font-mono">{{ equiv(row.equivalent, show_pp) }}</span>
+            {%- if row.is_a_years_average %}
+            <small class="text-muted d-block">average over a year</small>
+            {%- endif %}
             {{ share_bar(row.share_pct) }}
           </td>
           <td class="text-nowrap">{{ next_date_cell(row.next_date) }}</td>

@@ -62,9 +62,8 @@ from app.services.savings_dashboard_service._debt_summary import (
     _compute_debt_summary,
 )
 from app.services.savings_dashboard_service._metrics import (
-    CurrentPay,
     _compute_avg_monthly_expenses,
-    _current_pay,
+    _salary_level,
     _sum_liquid_balances,
 )
 from app.services.savings_dashboard_service._projections import (
@@ -74,11 +73,12 @@ from app.services.savings_dashboard_service._types import (
     AccountProjection,
     _ProjectionContext,
 )
-from app.utils.money import round_money
+from app.utils.money import MONTHS_PER_YEAR, round_money
 from app.utils.period_projections import horizon_offsets
 
 if TYPE_CHECKING:
     from app.services.pay_calendar import PayCalendar
+    from app.services.paycheck_calculator import PayLevel
     from app.services.savings_dashboard_service._types import (
         _AccountParams,
         _DashboardCoreData,
@@ -150,18 +150,18 @@ def _build_projection_context(
 def _debt_summary_with_dti(
     account_data: list[AccountProjection],
     escrow_map: dict[int, list],
-    current_pay: CurrentPay | None,
+    salary: PayLevel | None,
     balance_ctx: BalanceContext,
 ) -> DebtSummary | None:
-    """Resolve the engine gross and build the debt summary from it.
+    """Resolve a month of the engine's gross and build the debt summary from it.
 
     The single home for the debt-card rule, shared by the full
     dashboard build and the narrow :func:`compute_debt_summary`
     producer so the /savings page and the budget dashboard's debt card
     cannot drift onto different figures.
 
-    Its remaining job is the CURRENT-PAY -> gross unwrapping (plan step X-s3):
-    the DTI block is no longer applied to a finished summary but built with it
+    Its remaining job is the SALARY -> month of gross unwrapping (plan step
+    X-s3): the DTI block is no longer applied to a finished summary but built with it
     inside :func:`~.._debt_summary._compute_debt_summary`, which is what makes the
     summary a value constructed in one place rather than a dict mutated across
     two.
@@ -171,46 +171,25 @@ def _debt_summary_with_dti(
             ``_compute_account_projections`` (any mix -- the debt
             summary reads only the entries carrying a ``loan`` detail).
         escrow_map: account_id -> list of EscrowLine with versions (PITI).
-        current_pay: The :class:`~.._metrics.CurrentPay` for the current
-            period -- the owner's active profiles summed, off the pass's
-            pricer -- or ``None`` with no salary configured.
-        balance_ctx: The render's read pass.  Its ``user_id`` resolves the
-            owner's pay cadence, and only when there is a gross to convert;
-            see the comment below for why this takes the pass rather than a
-            resolved cadence.  Its ``as_of`` is the day each loan's escrow
-            version is resolved at (plan step C2-f2d-3, ledger row **P55**).
-            It is the PASS rather than a bare id (plan step C2-f2d-1) so this
-            conversion and the calendar the rest of the render measures against
-            name one owner.
+        salary: What the owner's active profiles pay in a year at today's
+            terms (:func:`~.._metrics._salary_level`), or ``None`` with no
+            salary configured.
+        balance_ctx: The render's read pass.  Its ``as_of`` is the day each
+            loan's escrow version is resolved at (plan step C2-f2d-3, ledger
+            row **P55**).
 
     Returns:
         The :class:`~.._debt_summary.DebtSummary`, or ``None`` when no loan
         accounts with params exist.
     """
-    # MED-06 / F-032: ``gross_biweekly`` is the raise-aware engine output for
-    # the current period (the pass's pricer ->
-    # ``PaycheckBreakdown.earnings.gross_biweekly``, summed over the owner's
-    # profiles since plan step salary:C12-b), NOT the off-engine
+    # MED-06 / F-032: the raise-aware engine's gross, NOT the off-engine
     # ``annual_salary / pay_periods`` recompute the DTI block read
-    # pre-Commit-26.
-    gross_biweekly = (
-        current_pay.gross_biweekly if current_pay is not None
-        else Decimal("0.00")
-    )
-    # The paycheck -> monthly conversion happens HERE, at the rhythm the
-    # paycheck was PRICED at (ruling R-SAL70, plan step salary:X-av-2), which
-    # rides on ``current_pay``.  It read ``cadence_for`` -- the LATEST era's
-    # rhythm -- which agreed with the engine only while the engine divided
-    # every payday by that count too (see ``CurrentPay``).  It stays read only
-    # when there is something to convert, for plan step R7a-2a's reason: a
-    # resolved cadence taken eagerly put a 500 in front of an owner with a
-    # mortgage and no salary profile, for a figure ``_dti_metrics`` never
-    # publishes at a zero gross -- and ``current_pay`` is ``None`` for exactly
-    # that owner, so the conversion is not reached.
+    # pre-Commit-26; and a twelfth of a YEAR of it (ruling#7125, plan step
+    # step#3129), not today's paycheck times the paychecks in a month, which
+    # an allowance on one of them moved every payday.
     gross_monthly = (
-        round_money(current_pay.cadence.per_paycheck_to_monthly(gross_biweekly))
-        if current_pay is not None and gross_biweekly > Decimal("0.00")
-        else Decimal("0.00")
+        round_money(salary.annual_gross / MONTHS_PER_YEAR)
+        if salary is not None else Decimal("0.00")
     )
     return _compute_debt_summary(
         account_data, escrow_map, gross_monthly, balance_ctx.as_of,
@@ -267,7 +246,7 @@ def compute_debt_summary(balance_ctx: BalanceContext) -> DebtSummary | None:
         when the user has no loan accounts with params (the early
         return mirrors ``_compute_debt_summary``'s no-loan ``None``
         inside the full build, and additionally skips the per-account
-        projections and the current pay's pricer read -- the debt
+        projections and the salary's pricer read -- the debt
         summary needs neither).
 
     Raises:
@@ -300,9 +279,9 @@ def compute_debt_summary(balance_ctx: BalanceContext) -> DebtSummary | None:
     ctx = _build_projection_context(core, params)
     account_data = _compute_account_projections(debt_accounts, ctx)
 
-    current_pay = _current_pay(core.balance_ctx, core.current_period)
     return _debt_summary_with_dti(
-        account_data, params.escrow_map, current_pay, core.balance_ctx,
+        account_data, params.escrow_map, _salary_level(core.balance_ctx),
+        core.balance_ctx,
     )
 
 
@@ -316,7 +295,7 @@ def compute_goal_progress(balance_ctx: BalanceContext) -> list[GoalProgress]:
     it runs the same loaders, the same per-account projection dispatch
     (restricted to the accounts that back an active goal -- per-account
     projections are independent, so the restriction cannot change any
-    projected figure), and the same canonical net-biweekly-pay producer,
+    projected figure), and the same canonical salary producer,
     then routes through the shared :func:`_compute_goal_progress`.  What
     it skips is the dashboard-only work: every non-goal account's
     projection, the emergency-fund metrics, the debt summary, account
@@ -367,10 +346,7 @@ def compute_goal_progress(balance_ctx: BalanceContext) -> list[GoalProgress]:
     return _compute_goal_progress(
         account_data,
         _GoalInputs(
-            # The whole current pay, net AND the rhythm it was priced at
-            # (ruling R-SAL70): a goal stated in months of income converts at
-            # that rhythm.
-            current_pay=_current_pay(core.balance_ctx, core.current_period),
+            salary=_salary_level(core.balance_ctx),
             # The PASS itself (plan step R7d-e), where the inputs carried its
             # reported window, its calendar and its day as three scalars: the
             # contribution filter reads the composed door now, which folds a
@@ -777,24 +753,23 @@ def compute_dashboard_data(balance_ctx: BalanceContext):
     ctx = _build_projection_context(core, params)
     account_data = _compute_account_projections(core.accounts, ctx)
 
-    # ── Canonical current pay (MED-06 / F-032) ─────────────────
+    # ── Canonical salary (MED-06 / F-032) ──────────────────────
     # One income producer feeds every income-derived figure on the
-    # page: the income-relative-goal trajectory's net biweekly pay AND
-    # the DTI denominator's gross monthly income.  Both route through
-    # the pass's pricer for the current period so the engine is the
+    # page: an income-relative goal's net AND the DTI denominator's
+    # gross.  Both are a year of paychecks off the pass's pricer at the
+    # current paycheck's terms (ruling#7125), so the engine is the
     # single source of truth.  Pre-Commit-26 the DTI path used an
     # off-engine raw ``annual_salary / pay_periods`` recompute that
     # silently dropped any applicable ``SalaryRaise`` rows, so a user with
     # a 3% recurring raise saw a DTI denominator ~$260/mo too low (audit
     # worked example: $8,666.67 vs $8,926.67, 27.7% vs 26.9%).
-    current_pay = _current_pay(core.balance_ctx, core.current_period)
+    salary = _salary_level(core.balance_ctx)
 
     # ── Savings goals ───────────────────────────────────────────
     goal_data = _compute_goal_progress(
         account_data,
         _GoalInputs(
-            # Net AND the rhythm it was priced at (ruling R-SAL70).
-            current_pay=current_pay,
+            salary=salary,
             # The pass, whole (plan step R7d-e): its calendar is the one
             # ``calendar`` above was read off, its reported window is the goal
             # count's domain, and its day is the build's ONE day (plan step
@@ -814,7 +789,7 @@ def compute_dashboard_data(balance_ctx: BalanceContext):
 
     # ── Debt summary and DTI ───────────────────────────────────
     debt_summary = _debt_summary_with_dti(
-        account_data, params.escrow_map, current_pay, core.balance_ctx,
+        account_data, params.escrow_map, salary, core.balance_ctx,
     )
 
     # ── Net-worth cockpit region + per-account sparklines ──────

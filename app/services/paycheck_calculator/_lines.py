@@ -161,7 +161,7 @@ def _priced_lines(ctx, kind_id):
             continue
 
         before_cap = amount = _raw_line_amount(
-            line, ctx.base_biweekly, ctx.payday, profile, pct_id
+            line, ctx.base_biweekly, ctx.payday, ctx.basis, pct_id
         )
 
         # Clamp to the user-set calendar-year cap (deep-hunt #2).  Only a
@@ -211,13 +211,13 @@ def line_per_paycheck(basis: PayrollBasis, line, payday: date) -> Decimal:
         the caller rounds.
     """
     amount = _raw_line_amount(
-        line, basis.base_pay_on(payday).per_paycheck, payday, basis.profile,
+        line, basis.base_pay_on(payday).per_paycheck, payday, basis,
         ref_cache.calc_method_id(CalcMethodEnum.PERCENTAGE),
     )
     return basis.line_per_paycheck(line, amount, payday)
 
 
-def _raw_line_amount(line, base_biweekly, payday, profile, pct_id):
+def _raw_line_amount(line, base_biweekly, payday, basis, pct_id):
     """Per-paycheck line amount before any annual-cap clamp.
 
     Applies the flat-vs-percentage calc method and the optional inflation
@@ -246,8 +246,11 @@ def _raw_line_amount(line, base_biweekly, payday, profile, pct_id):
             since plan step **balance:X-bh-1**: the inflation escalation reads
             its year and month and nothing else, and the cumulative below
             replays PAYDAYS the calendar counted rather than period values.
-        profile: The salary profile, read for ``created_at`` by the inflation
-            escalation.
+        basis: The profile's :class:`~app.services.payroll_basis.PayrollBasis`,
+            read by the inflation escalation for the profile's ``created_at``
+            and for the day it steps to: the payday, or the paycheck whose
+            terms are held (:meth:`~app.services.payroll_basis.PayrollBasis
+            .terms_day`, step#3129).
         pct_id: The ref id of the PERCENTAGE calculation method.
 
     Returns:
@@ -259,7 +262,7 @@ def _raw_line_amount(line, base_biweekly, payday, profile, pct_id):
     if line.inflation_enabled and line.inflation_rate:
         inflation_rate = Decimal(str(line.inflation_rate))
         eff_month = line.inflation_effective_month or 1
-        years = _inflation_years(payday, profile, eff_month)
+        years = _inflation_years(basis.terms_day(payday), basis.profile, eff_month)
         if years > 0:
             amount = amount * (1 + inflation_rate) ** years
     return round_money(amount)
@@ -312,14 +315,13 @@ def _cumulative_line_before(line, ctx, pct_id):
         ``ZERO`` when there are none.
     """
     basis = ctx.basis
-    profile = basis.profile
     cumulative = ZERO
     for payday in paydays_in_year_before(basis.calendar, ctx.payday):
         if not basis.line_applies_on(line, payday):
             continue
         base = basis.base_pay_on(payday).per_paycheck
         cumulative += _raw_line_amount(
-            line, base, payday, profile, pct_id,
+            line, base, payday, basis, pct_id,
         )
     return cumulative
 

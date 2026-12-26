@@ -231,8 +231,8 @@ def _correction_for_status(
     picker's, since plan step ``credit_card:CC-5-3``**: which account the
     money moved through is the record's third fact, observed the same way
     and corrected in place on the same argument -- a tender naming an account
-    other than the recorded one re-points the covering movement (the seam's
-    ``_re_point``), and rides the same record the figure does, so the two are
+    other than the recorded one moves the payment
+    (``money_writer.move_account``), and rides the same record the figure does, so the two are
     written in ONE seam pass exactly as the status and the figure are.
 
     **It resolves rather than writes**, and that is what lets the caller hand

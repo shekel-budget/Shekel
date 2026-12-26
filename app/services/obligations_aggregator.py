@@ -43,7 +43,9 @@ The shared filter applied here, in one place, by every consumer:
      **X-bp**): a salary profile's definition, its priced paycheck's net
      (ruling **R-SAL71**, plan step salary:X-av-2); a loan payment, amount
      rule 4 in either mode, its standing extra included; any other
-     definition, rule 3, its price series as of that day.  Until X-bp every
+     definition, rule 3, its price series as of that day.  (What a salary
+     definition adds a month is a year of its paychecks, not that one:
+     :func:`~app.services.job_pay.years_pay`, step#3129.)  Until X-bp every
      definition but a salary one read the stored ``default_amount`` here,
      which is the NEWEST stated price -- so a rise scheduled for December
      counted in both totals from the day it was entered, and a payment that
@@ -148,6 +150,7 @@ from app.services.cash_ledger import (
     transfer_definition_rule,
 )
 from app.services.definition_accounts import accounts_of
+from app.services.job_pay import job_today, years_pay
 from app.services.own_day_bills import (
     OwnDayBill,
     due_on_their_own_day,
@@ -158,7 +161,6 @@ from app.services.recurring_definition import read_definition
 from app.utils.money import round_money
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from app.services.pay_calendar import PayCadence
     from app.services.paycheck_calculator import PaycheckBreakdown
 
 # Either ORM template class exposes ``recurrence_rule`` and the attributes
@@ -207,20 +209,15 @@ class TodaysPrice:
 
     The value :func:`todays_price` answers (ruling#2693, plan step
     **X-bp**).  The Recurring page's Amount column and the Archived drawer
-    read :attr:`amount`; a monthly equivalent converts it at
-    :meth:`pay_cadence`.  A value rather than a bare ``Decimal`` because the
-    Recurring page asks two questions of one price -- the row's Amount and
-    its monthly figure -- and pricing twice would run rule 4's derivation or
-    walk the price series twice for one answer.
+    read :attr:`amount`, and a monthly equivalent converts it, but for a
+    salary definition's (:func:`~app.services.job_pay.years_pay`).  A value rather than a bare
+    ``Decimal`` because the Recurring page asks two questions of one price --
+    the row's Amount and its monthly figure -- and pricing twice would run
+    rule 4's derivation or walk the price series twice for one answer.
 
     Attributes:
         amount: The price.  Always a ``Decimal``: a definition states one or
             the rule that prices its rows refuses (:func:`todays_price`).
-        paycheck_cadence: The rhythm the paycheck engine priced *amount* at,
-            for a salary profile's definition
-            (:attr:`~app.services.paycheck_calculator.PeriodInfo.cadence`,
-            ruling **R-SAL71**); ``None`` for every other definition, which
-            converts at the owner's latest rhythm (:meth:`pay_cadence`).
         next_row_on: For a card's worked-out payment, the day of the payment
             *amount* is (:func:`~app.services.balance_at.next_card_payment`),
             which the Recurring page's Next column shows so the two name one
@@ -230,34 +227,12 @@ class TodaysPrice:
     """
 
     amount: Decimal
-    paycheck_cadence: "PayCadence | None"
     next_row_on: date | None = None
 
     @property
     def commits_nothing(self) -> bool:
         """Filter step 3: a zero price contributes nothing to a monthly total."""
         return self.amount == 0
-
-    def pay_cadence(self, ctx: BalanceContext) -> "PayCadence":
-        """The rhythm a monthly equivalent of this price converts at.
-
-        A salary definition's paycheck converts at the rhythm the engine
-        priced it at (ruling **R-SAL71**); every other definition at the
-        owner's latest, the forward-looking count a recurring bill is paid at.
-        Read here, over the pass, rather than filled in when the price is
-        read, because only a MONTHLY figure needs it: the Archived drawer
-        reads the price and converts nothing, and must not read a cadence
-        (``test_recurring_view.test_what_the_surface_refuses.TestAnAbsentCadenceIsRefused``).
-
-        Args:
-            ctx: The read pass the price was read in.
-
-        Returns:
-            The :class:`~app.services.pay_calendar.PayCadence`.
-        """
-        if self.paycheck_cadence is not None:
-            return self.paycheck_cadence
-        return ctx.calendar().cadence
 
 
 def todays_price(
@@ -266,9 +241,10 @@ def todays_price(
     """Return what one occurrence of each of *templates* commits on the read pass's day.
 
     **The ONE producer of a definition's figure on the Recurring and savings
-    pages** (ruling#2693, plan step **X-bp**): the Recurring page's
-    Amount and monthly columns, the Archived drawer's Amount, the
-    emergency-fund floor and each goal's monthly contribution all read it.
+    pages** (ruling#2693, plan step **X-bp**): the Recurring page's Amount
+    and monthly columns (a salary row's monthly is :func:`~app.services.job_pay.years_pay`'s), the
+    Archived drawer's Amount, the emergency-fund floor and each goal's
+    monthly contribution all read it.
 
     **It prices a SET** (task#4236, ruling#4162): the definitions no
     paycheck prices are handed to the amount model's definition doors in one
@@ -366,10 +342,7 @@ def todays_price(
         if paycheck is None:
             by_their_rules.append(template)
         else:
-            prices[template] = TodaysPrice(
-                amount=paycheck.earnings.net_pay,
-                paycheck_cadence=paycheck.period.cadence,
-            )
+            prices[template] = TodaysPrice(amount=paycheck.earnings.net_pay)
     prices.update(_definition_prices(by_their_rules, ctx))
     return {template: prices[template] for template in templates}
 
@@ -463,12 +436,9 @@ def _card_payments_today(
     for template in templates:
         payment = next_card_payment(template, ctx)
         prices[template] = (
-            TodaysPrice(amount=_NO_PAYMENT, paycheck_cadence=None)
+            TodaysPrice(amount=_NO_PAYMENT)
             if payment is None else
-            TodaysPrice(
-                amount=payment.amount, paycheck_cadence=None,
-                next_row_on=payment.dated_on,
-            )
+            TodaysPrice(amount=payment.amount, next_row_on=payment.dated_on)
         )
     return prices
 
@@ -507,7 +477,7 @@ def _loan_payments_today(
         for template in templates
     }
     return {
-        row.template: TodaysPrice(amount=cash, paycheck_cadence=None)
+        row.template: TodaysPrice(amount=cash)
         for row, cash in definition_cash_by_row(rows, ctx.amounts).items()
     }
 
@@ -536,7 +506,7 @@ def _stated_today(
         for template in templates
     }
     return {
-        ask.template: TodaysPrice(amount=price, paycheck_cadence=None)
+        ask.template: TodaysPrice(amount=price)
         for ask, price in stated_prices(asks).items()
     }
 
@@ -572,81 +542,25 @@ def _todays_paycheck(
 
     Ruling **R-SAL71** (plan step salary:X-av-2): a salary definition's
     ``default_amount`` was a STORED copy of a paycheck the engine priced when
-    the salary was last saved (until plan step X-bp dropped it), which
-    recorded neither which payday it was nor the rhythm that payday was paid
-    at -- so a reader converting it to a
-    month has to guess the count, and guessed the LATEST era's.  That was
-    right only while the engine divided every payday by that count too.  The
-    definition's figure is read from the pricer instead: the pass's
+    the salary was last saved (until plan step X-bp dropped it), which did
+    not record which payday it was.  The definition's figure is read from the
+    pricer instead: the pass's
     :class:`~app.services.salary_row_pricing.SalaryPricing`, which knows which
-    profile drives the template in this scenario, prices the paycheck of the
-    span containing the pass's day.
-
-    ``span_containing`` rather than the saved ``period_containing``: it IS
-    the savings page's current period wherever the saved schedule covers the
-    day, and past the horizon it keeps answering with the projected paycheck,
-    so the row there is priced at that day's paycheck.  **Before the first
-    SAVED payday** (the calendar's ``opening_bound``) **it prices that first
-    saved paycheck** (ruling **R-SAL79**): there is no paycheck today to
-    price, and the copy was exactly the figure the ruling retired -- one a
-    salary EDIT made in that window left at GROSS pay when the ruling was
-    made, because the edit door wrote the gross and ``salary_regeneration``
-    re-stated the net only once a saved period contained the day (the gross
-    write went at plan step salary:X-av-3a, the re-statement at X-bp).  For
-    an owner who has stated
-    ``history_opens_on`` the backward rhythm may hold earlier paydays, but
-    those are counts and never periods, so the first saved paycheck is the
-    next one priceable.  The savings page shows no current pay in that
-    window; this row shows that paycheck.
-
-    ``None`` -- the definition is priced by its own rule instead
-    (:data:`_TODAYS_PRICE_BY_RULE`) -- for every definition no active profile
-    drives in the pass's scenario, which is every definition but a salary
-    one, and for a transfer.  Two further branches answer ``None`` for a
-    salary definition, and neither is a state the application produces: a
-    pass with NO baseline scenario (``BaselineMissingError``'s docstring:
-    every owner is registered with one and nothing deletes it), where no
-    profile is in scope; and a calendar holding NO saved payday.  **Both
-    REFUSE one tier down since plan step X-bp**, where they showed the
-    stored copy until then: rule 3 refuses a definition whose amount is
-    derived (``cash_ledger.stated_prices``), which is the refusal its rows
-    would raise, and there is no copy left to show.  For every OTHER
-    transaction template the guards carry weight, because they are asked
-    before the pricer says the template is no salary one: they are what lets
-    :func:`committed_monthly` answer the ``/savings`` floor for such an
-    owner, as ``recurrence.has_ended`` intends, and lets a page of rule-less
-    rows render.  **The Archived drawer reads this too since plan step
-    X-bp** (:func:`todays_price`), so a salary template archived while its
-    profile stays active shows today's paycheck there rather than the stored
-    copy, which was the one place the page still showed it.  The state
-    itself is still a defect: two doors allow it -- the archive door, and
-    the hard-delete door's archive fallback for a template with settled
-    history or a standing merchant rule -- and ruling **R-SAL81** makes the
-    door the defect to fix rather than the drawer: finding **SAL-579**,
-    owned by plan step salary:S13, which refuses the archive or archives the
-    profile with it so the state cannot arise.
+    profile drives the template in this scenario, prices today's paycheck.
 
     Args:
         template: The recurring definition.
-        ctx: The read pass: its pricer, its scenario, its calendar and its day.
+        ctx: The read pass.
 
     Returns:
         The :class:`~app.services.paycheck_calculator.PaycheckBreakdown`, or
-        ``None``.
+        ``None`` for a definition no job pays (:func:`~app.services.job_pay.job_today`).
     """
-    if not isinstance(template, TransactionTemplate):
+    job = job_today(template, ctx)
+    if job is None:
         return None
-    basis = ctx.amounts_or_none()
-    if basis is None:
-        return None
-    calendar = ctx.calendar()
-    today = calendar.span_containing(ctx.as_of)
-    if today is None:
-        # Before the first payday (R-SAL79), or a calendar with no payday.
-        if not calendar.periods:
-            return None
-        today = calendar.periods[0]
-    return basis.salary.paycheck_on(template.id, today)
+    salary, today = job
+    return salary.paycheck_on(template.id, today)
 
 
 def _repeats_one_figure(template: RecurringTemplate) -> bool:
@@ -722,9 +636,8 @@ def monthly_or_none(
             one it has not ended, whatever its schedule says.
         ctx: The read pass.  Its ``as_of`` is the day the expired filter asks
             about; its ``calendar()`` supplies the cadence the conversion
-            needs -- except for a salary profile's definition, converted at
-            the rhythm its paycheck was priced at (ruling **R-SAL71**,
-            :meth:`TodaysPrice.pay_cadence`).  The horizon the filter needs
+            needs -- except for a salary profile's definition, a share of its
+            job's year (:func:`~app.services.job_pay.years_pay`).  The horizon the filter needs
             rides on *reading* itself since plan step R7d-f-2 (plan ledger
             row **N-514**), so the schedule a definition was walked against
             and the one its stop is judged against are one value rather than
@@ -756,11 +669,18 @@ def monthly_or_none(
     # per-month ceiling binds, the amount times the ceiling exactly.  The
     # division was spelled inline here until that step gave it a second arm;
     # ``Cadence.monthly_equivalent`` carries both and the 31,072-cent
-    # measurement of why neither may round twice.  The pay cadence is the one
-    # the amount is paid at (ruling R-SAL71): today's paycheck's own rhythm for
-    # a salary definition, the owner's latest for every other.
-    return cadence_of(rule).monthly_equivalent(
-        price.amount, price.pay_cadence(ctx),
+    # measurement of why neither may round twice.  A bill converts at the
+    # owner's latest rhythm, the forward-looking count it is paid at.
+    cadence = cadence_of(rule)
+    pay = years_pay(template, ctx)
+    if pay is None:
+        return cadence.monthly_equivalent(price.amount, ctx.calendar().cadence)
+    # A salary definition repeats its AVERAGE paycheck, the year over the
+    # paychecks in it (step#3129).  The year goes in whole and is divided
+    # after, so every-paycheck pay is exactly a twelfth of it.
+    return (
+        cadence.monthly_equivalent(pay.annual_net, pay.cadence)
+        / pay.cadence.periods_per_year
     )
 
 

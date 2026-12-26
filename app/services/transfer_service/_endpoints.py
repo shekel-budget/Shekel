@@ -27,15 +27,20 @@ ledger afterwards (until task#3075 deleted the reconcile); which two
 accounts the pair sits on, and what a move between them is refused for, is one
 question and it is this module's.
 
+**A PAID transfer does not move** (step#6235's Decision, departing from
+ruling#927, ruling#1730, ruling#577 and ruling#831 until a page offers the
+move): :func:`_resolve_endpoints` refuses it.  Its two payment records are held
+to its accounts by a key that carries an account change to them by itself, so
+unrefused its money would change accounts with nothing said.  No page asks for
+it: the popup states no account, and a definition's edit reaches unpaid
+transfers alone.
+
 Flask-isolated like the rest of the package: plain data and ORM rows in,
 mutations applied in place, no ``request`` / ``session`` imports, no flush or
-commit of its own but the record move's (``status_seam.free_moving_side_record``
-flushes a freed record before the transfer's accounts move) -- the caller owns
-the session boundary.  (Reading a side's record is a query, which may
-autoflush pending writes.)  Every GATE in the update runs before this module
-writes; the record move's own refusals can fire after its first write, and the
-settle's and the status writer's after the move, so a refused update leaves a
-partial write for the caller's rollback to discard.
+commit of its own -- the caller owns the session boundary.  Every GATE in the
+update runs before this module writes; the settle's and the status writer's
+refusals can fire after it, so a refused update leaves a partial write for the
+caller's rollback to discard.
 """
 
 from typing import NamedTuple
@@ -43,23 +48,9 @@ from typing import NamedTuple
 from app.exceptions import ValidationError
 from app.models.account import Account
 from app.models.transfer import Transfer
-from app.services import status_seam
-from app.services.match_press import Press
-from app.services.settle_day import recorded_settle_day
-from app.services.transfer_legs import TransferLeg, transfer_sides
-from app.services.transfer_service._card_dates import (
-    named_balance,
-    pair_card_dates,
-)
-from app.services.transfer_service._side_days import (
-    NO_DAYS,
-    PairDays,
-    pair_fallback_day,
-    resolve_pair_days,
-)
 from app.services.transfer_service._ownership import _get_owned_account
 from app.services.transfer_service._validation import reject_unmodeled_source
-from app.utils.dates import display_today
+from app.utils.balance_predicates import settled_status_ids
 
 
 class _Endpoints(NamedTuple):
@@ -151,6 +142,9 @@ def _resolve_endpoints(
         The :class:`_Endpoints` this update leaves the transfer with.
 
     Raises:
+        ValueError: If the transfer is PAID and the update moves it.  No page
+            asks for that, so a caller that does is a programming error; the
+            module docstring says why it is refused rather than carried.
         NotFoundError: If a submitted account is not *user_id*'s.  The security
             response rule collapses "not found" and "not yours" to one answer.
         ValidationError: If the move would leave the two endpoints equal, or
@@ -174,6 +168,14 @@ def _resolve_endpoints(
     )
     if vacated_source is None and vacated_destination is None:
         return _Endpoints(transfer.from_account, transfer.to_account, False)
+    if transfer.status_id in settled_status_ids():
+        raise ValueError(
+            f"Transfer {transfer.id} is paid, so its accounts cannot be changed "
+            f"({transfer.from_account_id} -> {transfer.to_account_id} to "
+            f"{from_id} -> {to_id}).  No page offers this yet: the one that does "
+            "must move each payment with its account, and free its bank line only "
+            "where the page named it (ruling#927, ruling#1730)."
+        )
     if from_id == to_id:
         raise ValidationError(
             "Source and destination accounts must be different."
@@ -197,18 +199,12 @@ def _resolve_endpoints(
     return _Endpoints(from_account, to_account, True)
 
 
-def _apply_endpoint_move(
-    transfer: Transfer, endpoints: _Endpoints, press: Press | None,
-) -> None:
-    """Move a transfer and both legs onto *endpoints*, carrying each side's record.
+def _apply_endpoint_move(transfer: Transfer, endpoints: _Endpoints) -> None:
+    """Move an unpaid transfer onto *endpoints*.
 
-    The parent names the pair of accounts and each side's record LIVES on one
-    of them (the side key), so the transfer and its records move in one act.
-    The twin rows followed by their own TYPE (an expense twin the source, an
-    income twin the destination), re-named from both accounts, until plan
-    step ``balance:X-bi-6-4d-2`` deleted them; its leaf 3b deleted that loop.
-    Each leg is derived from the transfer's endpoints now
-    (:mod:`app.services.transfer_legs`), so it moves with them.
+    Both legs move with it: each is derived from the transfer's endpoints
+    (:mod:`app.services.transfer_legs`), and an unpaid transfer holds no
+    payment record.
 
     **Applied with the caller-stated facts, ahead of the settle dispatch**, for
     the reason the ``is_override`` arm states: everything between those two
@@ -244,121 +240,16 @@ def _apply_endpoint_move(
     while a move OFF one reconciled the old one by accident.)  Assigning the
     relationship writes both halves at once and leaves nothing to remember.
 
-    **A side's payment record moves with its side** (ruling **R-BAL168**, plan
-    step ``balance:X-bi-6-4d-2``, design D5; the carry is rulings **R-BAL46** /
-    **R-BAL72**'s).
-    The record hangs off the TRANSFER, keyed with its account onto the side's
-    endpoint, and the side key is ``ON UPDATE CASCADE``: the transfer's own
-    ``UPDATE`` carries the record's account in the database.  In order:
-
-    1. **Each moving side's record is freed** (``status_seam.
-       free_moving_side_record``): out of every match naming it -- a line is
-       freed only where the save's press NAMED it, else nothing saves (ruling
-       **R-BAL229**: no screen reaches this act today, so every caller is
-       refused for a matched record and an unmatched one moves freely) -- its
-       statement link released, and both FLUSHED, because the cascade fires
-       inside the transfer's ``UPDATE`` and the keys holding a member and a
-       link to the old account would refuse it.
-    2. **The transfer's accounts are assigned.**
-    3. **Each record lands on its new endpoint** (``status_seam.
-       land_moved_side_record``): assigned in the session too, because the ORM
-       never learns what a cascade writes; and the record's day becomes
-       ``borrowed`` (its evidence was about the old account), derived by the
-       one rule (``_side_days.resolve_pair_days``, the moved side's evidence
-       dropped) and graded against the NEW account's books by name before any
-       flush (``record_settle_day``).
-
     Args:
-        transfer: The transfer.
+        transfer: The transfer, unpaid where *endpoints* moves it
+            (:func:`_resolve_endpoints` refuses a paid one).
         endpoints: The resolved :class:`_Endpoints`; a no-op when it
             ``moves`` nothing, which is every update that names no account.
-        press: The save's :class:`~app.services.match_press.Press`, or ``None``
-            when its door named nothing (ruling **R-BAL229**).
-
-    Raises:
-        ValidationError: When a moving record's match would free a line the
-            press did not name, or its day is one the new account's books do
-            not reach.
     """
     if not endpoints.moves:
         return
-    # Both sides' records in ONE statement (ruling#2136).
-    moving = tuple(
-        zip(
-            transfer_sides(transfer),
-            (endpoints.from_account, endpoints.to_account),
-        )
-    )
-    days = _moved_days(moving)
-    # Each side's record as the act FOUND it, read once before the first
-    # flush: a leg reads its record live off the transfer's list
-    # (ruling#1984), and a read after the accounts are assigned that had to load
-    # the list would autoflush the move before step 3 lands the records.
-    records = tuple(leg.record for leg, _account in moving)
-    for (leg, account), record in zip(moving, records):
-        if record is not None and leg.account_id != account.id:
-            status_seam.free_moving_side_record(
-                record, transfer.user_id, press,
-            )
     transfer.from_account = endpoints.from_account
     if transfer.to_account_id != endpoints.to_account.id:
         # The balance the payment came after was the old account's.
         transfer.after_balance_id = None
     transfer.to_account = endpoints.to_account
-    for (leg, account), record, day in zip(moving, records, days):
-        if record is not None and leg.account_id != account.id:
-            status_seam.land_moved_side_record(record, account, day)
-
-
-def _moved_days(
-    moving: "tuple[tuple[TransferLeg, Account], ...]",
-) -> PairDays:
-    """Return each side's day after the move: a moved side's day, ``borrowed``.
-
-    The one derivation (``_side_days.resolve_pair_days``) over each side's
-    record day, with a MOVING side's evidence dropped (ruling **R-BAL168**:
-    the moved payment's date becomes a guess, since the old account's
-    statement says nothing about the new one): a moved side borrows a staying
-    side's evidence, and a card's side keeps the payment's own date
-    (**ruling#4906**), asked of the account the side moves TO.  **When neither
-    side holds evidence after the move -- both sides moved, or the staying
-    side's day was itself borrowed -- both take ONE day, off a card: the
-    first recorded day in expense-then-income order** (``pair_fallback_day``:
-    the EXPENSE side's when it records one, else the income side's), so a
-    to-side that recorded 01-08 beside a from-side's 01-06 lands on 01-06, two
-    days earlier.  That is ruling **R-BAL142**'s rule that two borrowed sides
-    share one day, and it is the only stable answer: two borrowed sides kept
-    on different days would be pulled onto one by the next save that
-    re-derives them.  (A card's side is as stable: the next save re-derives it
-    from the same date.)  Decided under ruling **R-BAL207** (the cp2a
-    review's p1): no door moves a settled transfer's accounts (the definition
-    edit skips a transfer holding a record, R-BAL168's own premise).
-
-    Args:
-        moving: Each side's ``(leg with its record, account after the move)``,
-            ``(expense, income)``.
-
-    Returns:
-        Both sides' days after the move; no day on either for a pair holding
-        no record (one not settled, or a ``$0.00`` close).
-    """
-    held = tuple(
-        None if leg.record is None else recorded_settle_day(leg.record)
-        for leg, _account in moving
-    )
-    kept = tuple(
-        None if leg.account_id != account.id else day
-        for (leg, account), day in zip(moving, held)
-    )
-    if held == (None, None):
-        return NO_DAYS
-    return resolve_pair_days(
-        PairDays(expense=kept[0], income=kept[1]), NO_DAYS,
-        pair_fallback_day(held, display_today()),
-        pair_card_dates(
-            tuple(leg for leg, _account in moving),
-            tuple(account for _leg, account in moving),
-            named_balance(moving[0][0].transfer)
-            if moving[1][0].account_id == moving[1][1].id else None,
-        ),
-    )

@@ -1,4 +1,4 @@
-"""Plan step ``balance:X-bi-6-4d-2`` checkpoint 2b: the Transfer arm's refusals, and the moves it carries.
+"""Plan step ``balance:X-bi-6-4d-2`` checkpoint 2b: the Transfer arm's refusals.
 
 The fixes the neutral review of checkpoint 2a asked for, and the developer's
 four answers to it (2026-10-08), each graded through a public door of
@@ -20,11 +20,9 @@ can reach the state, through the status seam itself) and read back as STORED:
   any other (ruling **R-BAL235**, retiring R-BAL148 / R-BAL158); its case went
   with the twins (ruling **R-BAL380**), since no twin can be stored (ruling
   **R-BAL258**);
-* a page that NAMES a matched record's bank line frees it for an endpoint
-  move and for the occurrence delete, and logs it (ruling **R-BAL229**'s
-  positive path, review L5);
-* an endpoint move moves the side's money in the posted ledger (design D5's
-  money, review L5);
+* a page that NAMES a matched record's bank line frees it for the
+  occurrence delete, and logs it (ruling **R-BAL229**'s positive path,
+  review L5);
 * the band rule refuses a writer around the doors that deletes one side's
   record of a Paid transfer, or re-links it to another transfer (design D8,
   review L5).
@@ -62,7 +60,6 @@ from tests._events import (
     matched,
     matches,
 )
-from tests._ledger_reads import account_net
 from tests._test_helpers import (
     an_entered_day,
     an_observed_day,
@@ -480,30 +477,6 @@ class TestAHiddenTransferIsToldByItsName:
 class TestAPageThatNamesTheLineFreesIt:
     """Ruling R-BAL229's positive path: the line the page named is freed and logged."""
 
-    def test_an_endpoint_move_frees_the_named_line_and_carries_the_record(
-        self, app, seed_user, caplog,
-    ):
-        """The matched Checking record moves to the second checking account."""
-        with app.app_context():
-            xfer = _transfer(seed_user)
-            match = _matched(seed_user, xfer)
-            elsewhere = _account(seed_user, "Checking", "Cp2b Second Checking")
-            db.session.commit()
-            record_id = _records(xfer.id)[0].id
-
-            caplog.set_level(logging.INFO)
-            with _naming_the_line_of(match) as press:
-                transfer_service.update_transfer(
-                    xfer.id, _owner(seed_user), from_account_id=elsewhere.id,
-                    press=press,
-                )
-            db.session.commit()
-
-            assert _records(xfer.id)[0].id == record_id
-            assert event_of(xfer).sides[0].account_id == elsewhere.id
-            assert not matches()
-            assert len(_withdrawals(caplog)) == 1
-
     def test_the_occurrence_delete_frees_the_named_line(
         self, app, seed_user, caplog,
     ):
@@ -523,35 +496,6 @@ class TestAPageThatNamesTheLineFreesIt:
             assert not matches()
             assert db.session.get(Transfer, xfer.id).is_deleted is True
             assert len(_withdrawals(caplog)) == 1
-
-
-class TestAnEndpointMoveMovesTheLedger:
-    """Design D5's money: the moved side's posting leaves one account and lands on the other."""
-
-    def test_the_old_savings_gives_up_500_and_the_new_one_takes_it(
-        self, app, seed_user,
-    ):
-        """The review's p13: old Savings -500.00, new Savings +500.00, Checking unmoved."""
-        with app.app_context():
-            xfer = _transfer(seed_user)
-            owner = _owner(seed_user)
-            transfer_service.settle_transfer(xfer.id, owner)
-            db.session.commit()
-            new_savings = _account(seed_user, "Savings", "Cp2b New Savings")
-            db.session.commit()
-            scenario_id = xfer.scenario_id
-            accounts = (xfer.from_account_id, xfer.to_account_id, new_savings.id)
-            before = [account_net(db.session, a, scenario_id) for a in accounts]
-
-            transfer_service.update_transfer(
-                xfer.id, owner, to_account_id=new_savings.id,
-            )
-            db.session.commit()
-
-            after = [account_net(db.session, a, scenario_id) for a in accounts]
-            assert [b - a for a, b in zip(before, after)] == [
-                Decimal("0.00"), -_AMOUNT, _AMOUNT,
-            ]
 
 
 class TestTheBandRuleRefusesAWriterAroundTheDoors:

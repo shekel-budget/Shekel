@@ -15,6 +15,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import (
+    money_writer,
     pay_calendar,
     reconcile_service,
     statement_match,
@@ -264,10 +265,9 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             txn = _hotel_bill(seed_user, seed_periods[0], account=add_savings(seed_user))
             settle_transaction(txn, tender_account_id=checking.id)
             db.session.commit()
-            movement = status_seam.covering_movement_of(txn)
-            # Written here because no list ticks it: a paid bill is offered on a card's
+            # Said here because no list ticks it: a paid bill is offered on a card's
             # list alone.  The new tables hold it, a payment in a balance (step#6237).
-            movement.reconciled_by_id = _latest_anchor(checking.id).id
+            money_writer.in_balance([_payment(txn).ref], _latest_anchor(checking.id).id)
             db.session.commit()
             assert _payment(txn).side.in_balance_id is not None
 

@@ -46,6 +46,7 @@ from itertools import takewhile
 from app.enums import SettledDayBasisEnum
 from app.models.account import Account
 from app.models.transfer import Transfer
+from app.services import money_writer
 from app.services.balance_at import card_books_open_on, tick_day_on_a_card
 from app.services.card_today import date_left_by_a_move
 from app.services.cash_ledger import (
@@ -55,7 +56,7 @@ from app.services.cash_ledger import (
     statement_coverage,
     transfer_amount_rule,
 )
-from app.services.money_moved import share_of
+from app.services.money_moved import payment_of
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import cadence_at, follows_card_due_dates
 from app.services.status_seam import Settlement
@@ -66,19 +67,16 @@ from app.services.transfer_service._side_days import (
     PairCardDates,
     PairDays,
 )
+from app.utils.balance_predicates import settled_status_ids
 
 
 def pair_card_dates(
-    legs: "tuple[TransferLeg, TransferLeg]",
-    accounts: "tuple[Account, Account]",
-    after: CashAnchorFact | None,
+    legs: "tuple[TransferLeg, TransferLeg]", after: CashAnchorFact | None,
 ) -> PairCardDates:
     """Return the date each side's card keeps this payment on, where the side is a card.
 
     Args:
         legs: The transfer's ``(expense, income)`` legs.
-        accounts: The account each side is on once the act lands.  Passed beside
-            the legs because an endpoint move asks before it assigns them.
         after: The last balance of the to-side's card the payment is not in, or
             ``None``.  A card takes payments and sends none, so the from-side has
             no such balance.
@@ -88,9 +86,12 @@ def pair_card_dates(
         other account.
     """
     expense, income = legs
+    # Off the RELATIONSHIPS: an endpoint move earlier in this act has assigned
+    # them, and the columns read the old accounts until a flush.
+    transfer = expense.transfer
     return PairCardDates(
-        expense=_card_date(expense, accounts[0], None),
-        income=_card_date(income, accounts[1], after),
+        expense=_card_date(expense, transfer.from_account, None),
+        income=_card_date(income, transfer.to_account, after),
     )
 
 
@@ -187,22 +188,25 @@ def named_balance(transfer: Transfer) -> CashAnchorFact | None:
     )
 
 
-def balances_without_it(transfer: Transfer) -> frozenset[int]:
-    """Return each balance of the card *transfer* says its payment is not in.
+def say_it_is_not_in(transfer: Transfer, balance_id: int | None) -> None:
+    """Write the last balance of its card *transfer*'s payment was not in.
 
-    The one its ``after_balance_id`` names and every one before it: money sent after Jan
-    17's figure was read is not in Jan 10's either.
+    Of a payment not made yet it is said of a plan, and written here.  Of one made it is
+    said of the money, and the writer writes it, forgetting that one of those balances was
+    ever found to have it (step#6235's Decision).
 
     Args:
-        transfer: The transfer.
-
-    Returns:
-        The balances' ids, none where it names none.
+        transfer: The payment, in the status it is in before this act.
+        balance_id: The balance, or ``None`` where its days alone place it.
     """
-    if transfer.after_balance_id is None:
-        return frozenset()
-    ids = [fact.anchor_id for fact in cash_anchor_facts(transfer.to_account_id)]
-    return frozenset(ids[:ids.index(transfer.after_balance_id) + 1])
+    made = None
+    if transfer.status_id in settled_status_ids():
+        # A close at ``$0.00`` made none either.
+        made = transfer_sides(transfer)[1].record
+    if made is None:
+        transfer.after_balance_id = balance_id
+    else:
+        money_writer.not_in_balance(made.id, balance_id)
 
 
 @dataclass(frozen=True)
@@ -326,7 +330,7 @@ def _last_without_it(transfer: Transfer) -> CashAnchorFact | None:
     """
     facts = cash_anchor_facts(transfer.to_account.id)
     holder = statement_coverage(facts).anchor_holding(
-        share_of(transfer_sides(transfer)[1].record).side,
+        payment_of(transfer_sides(transfer)[1]).side,
     )
     without = list(takewhile(lambda fact: fact.anchor_id != holder, facts))
     return without[-1] if without else None

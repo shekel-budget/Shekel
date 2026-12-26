@@ -18,7 +18,12 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 
-from ._helpers import _CALENDAR_DOOR, _seed_projecting_account
+from ._helpers import (
+    _CALENDAR_DOOR,
+    _HELD_CALENDAR_DOOR,
+    _owners_derivations,
+    _seed_projecting_account,
+)
 
 
 #: The PAYCHECK-PRICER door, as ``(module path, attribute)``.  One
@@ -250,7 +255,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
             self._seed_a_salary_row(db, seed_user, seed_periods_today)
 
         with counting_calls(_PROJECTION_DOOR) as counts, \
-                counting_calls(_CALENDAR_DOOR) as calendars, \
+                counting_calls(_CALENDAR_DOOR, _HELD_CALENDAR_DOOR) as calendars, \
                 counting_calls(_SALARY_ROW_DOOR) as rows:
             resp = auth_client.get("/savings")
 
@@ -265,10 +270,15 @@ class TestOnePaycheckProjectionPerProfilePerRender:
             "AND a payroll feed; the amount model must read the pass's pricer "
             "(plan step salary:C12), not derive a second one"
         )
-        assert calendars["derive_periods"] == 1, (
-            f"/savings derived the pay calendar {calendars['derive_periods']} "
+        assert _owners_derivations(calendars) == 1, (
+            f"/savings derived the pay calendar {_owners_derivations(calendars)} "
             "times; the amount model's pricer is the pass's, over the pass's "
             "one calendar"
+        )
+        assert calendars["rhythm_held_at"] == 1, (
+            f"/savings priced its one job's year of pay "
+            f"{calendars['rhythm_held_at']} times; goals and debt-to-income "
+            "read one level, off the pass's pricer"
         )
 
     def test_savings_prices_its_current_paycheck_through_the_pricer(
@@ -279,12 +289,12 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         The ``/savings`` twin of the ``/retirement`` case below, for plan step
         salary:C12-b: with nothing funded the feed loader wires no profile and
         builds nothing, so the ONE pricer this render builds is the one the
-        page's current pay is priced through.  On the tree before C12-b --
+        page's salary is priced through.  On the tree before C12-b --
         a direct ``calculate_paycheck`` in ``_metrics`` -- this count read 0.
-        The page prices the current pay on every full render, goal or not
+        The page prices the salary on every full render, goal or not
         (the build has no early return ahead of it), so the goal below does
         not gate the count; it is what makes the page PUBLISH a figure off
-        that paycheck, so a wrong one is visible on the surface and not only
+        that salary, so a wrong one is visible on the surface and not only
         in this counter.
         """
         with app.app_context():
@@ -311,7 +321,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         assert counts["ProfilePaychecks"] == 1, (
             f"/savings built the owner's paycheck pricer "
             f"{counts['ProfilePaychecks']} times for a profile that funds no "
-            "account; the page's current pay must be priced through the "
+            "account; the page's salary must be priced through the "
             "pass's pricer (plan step salary:C12-b), which is the one "
             "construction this render has left"
         )

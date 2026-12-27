@@ -144,7 +144,7 @@ def a_bank_line(
             parse would shift the fixture and the assertion together and
             grade nothing; the parse is graded where it belongs, against
             real CSV bytes, in
-            ``tests/test_services/test_statement_import/test_secu_csv.py``.
+            ``tests/test_services/test_statement_import/test_secu_csv/test_what_a_line_says.py``.
             What these builders state is the recorded FACT.  ``None`` is the
             default because it is the state every guard here has to survive: a
             line with no merchant joins no destination rule, and the label

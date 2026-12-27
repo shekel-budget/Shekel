@@ -56,7 +56,7 @@ if [ -n "$UNTRACKED_PY" ]; then
     [ -n "$UNTRACKED_DISABLES" ] && NEW_DISABLES+=$'\n'"$UNTRACKED_DISABLES"
 fi
 if [ -n "$NEW_DISABLES" ]; then
-    WARNINGS+="NEW PYLINT SUPPRESSION (must be scoped + symbol-named + why-commented):"$'\n'"$NEW_DISABLES"$'\n\n'
+    WARNINGS+="NEW PYLINT SUPPRESSION (none is allowed; put the code right):"$'\n'"$NEW_DISABLES"$'\n\n'
 fi
 
 # --- Check 3: broad except blocks added this session ---

@@ -682,6 +682,10 @@ surviving disable is justified per `docs/coding-standards.md`.
 
 These were decided with the developer. Do not silently revisit them.
 
+**Josh changed three of them on 2026-12-27** (step#7270, "Remove every pylint disable"): `tests/` and
+`migrations/` are in scope (1), the two docstring rules come on, since they were hiding missing type
+hints (2), and no suppression stays, whatever its reason (3). The rest stands.
+
 1. **Scope:** `app/` to 10/10 first; `scripts/` (currently 9.27) as a follow-on pass. `tests/`
    and `migrations/` are out of scope.
 2. **Type docs:** signature type hints are the single source of truth. Phase 0 disables

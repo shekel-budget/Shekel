@@ -115,6 +115,15 @@ class TransferTemplate(
         lazy="joined",
         order_by="TransferEndedAccounts.until_day",
     )
+    # The months its owner deleted: see the transaction template's (step#5217).
+    deleted_occurrences = db.relationship(
+        "DeletedOccurrence",
+        back_populates="transfer_template",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="joined",
+        order_by="DeletedOccurrence.id",
+    )
     category = db.relationship("Category", lazy="joined")
     transfers = db.relationship(
         "Transfer", back_populates="template", lazy="select"

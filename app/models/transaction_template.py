@@ -179,6 +179,17 @@ class TransactionTemplate(
         lazy="joined",
         order_by="BillEndedAccount.until_day",
     )
+    # The months its owner deleted (:mod:`app.models.deleted_occurrence`, step#5217), read
+    # with it as :attr:`ended_accounts` is: a schedule is never read without them.
+    # :mod:`app.services.deleted_occurrences` is the only writer.
+    deleted_occurrences = db.relationship(
+        "DeletedOccurrence",
+        back_populates="transaction_template",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="joined",
+        order_by="DeletedOccurrence.id",
+    )
     transaction_type = db.relationship("TransactionType", lazy="joined")
     transactions = db.relationship(
         "Transaction", back_populates="template", lazy="select"

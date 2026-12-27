@@ -137,7 +137,7 @@ def could_come_back(row: Transaction, ctx: BalanceContext) -> bool:
     """Whether the month *row* is could be brought back, were it deleted now.
 
     What the delete's question may promise (**ruling#7231**): a bill a change of its schedule left
-    behind is one the schedule has no date for, and deleting it is for good.
+    behind is one the schedule has no date for, and deleting it is for good (**ruling#7240**).
 
     Args:
         row: A live row of a repeating item.

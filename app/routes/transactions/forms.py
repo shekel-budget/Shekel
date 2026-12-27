@@ -367,7 +367,8 @@ def render_full_edit(txn, *, page_refusal):
             txn, last_row_of_definition=last_row_of_definition,
         ),
         # Whether a repeating item's month, once deleted, is on its item's page to bring
-        # back: the question says how, or that it is for good (**ruling#7231**).
+        # back: the question says how (**ruling#7231**), or that it is for good
+        # (**ruling#7240**).
         deleted_comes_back=txn.recurs and could_come_back(txn, ctx),
         # Money on a card did not leave "your account": the dialog says it
         # was spent (task#5095).

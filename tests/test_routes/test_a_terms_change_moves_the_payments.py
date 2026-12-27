@@ -52,6 +52,7 @@ from app.services.recurrence import RecurrenceSpec, author_rule
 from tests._events import transferred
 from tests._test_helpers import (
     freeze_today,
+    months_deleted,
     priced_alone,
     restate_account_opening,
     state_template_price,
@@ -152,11 +153,12 @@ def _typed_over(seed_user, template, day, figure="300.00"):
 
 
 def _deleted(seed_user, template, day):
-    """Delete the payment on *day*, as the grid's delete does; its id."""
+    """Delete the payment on *day*, as its delete door does; its place in the line."""
     row = _row_on(template, day)
-    transfer_service.delete_transfer(row.id, seed_user["user"].id, soft=True)
+    place = row.place_in_line
+    transfer_service.delete_a_month(row.id, seed_user["user"].id)
     db.session.commit()
-    return row.id
+    return place
 
 
 def _corrected(auth_client, card, **typed):
@@ -399,9 +401,10 @@ class TestAPaymentItsEndHasStopped:
     ):
         """From Jan 21, ended Jan 31; then due the 20th, and "Never" (step#5216).
 
-        April's statement is place 4: the first is due Jan 20 now.  Read from Jan 21 under the new terms the first due
-        date is Feb 20, so a line left as it was called April's its third.  Feb 27's payment,
-        unpaid in a paycheck that has ended, stays due whatever the end is (ruling#4960).
+        April's statement is place 4: the first is due Jan 20 now.  Read from Jan 21 under the
+        new terms the first due date is Feb 20, so a line left as it was called April's its third.
+        Feb 27's payment, unpaid in a paycheck that has ended, stays due whatever the end is
+        (ruling#4960).
         """
         with app.app_context():
             card, template = _card_with_payment(seed_user, date(2026, 1, 21))
@@ -745,7 +748,7 @@ class TestADeletedPaymentStaysDeleted:
             assert _live_dates(template) == [
                 date(2026, 1, 20), date(2026, 3, 20), date(2026, 4, 20), date(2026, 5, 20),
             ]
-            assert db.session.get(Transfer, gone).is_deleted is True
+            assert months_deleted(template) == [(gone, None)]
 
     @pytest.mark.usefixtures("seed_periods")
     def test_typed_over_and_then_deleted_it_is_a_deleted_one(
@@ -754,14 +757,14 @@ class TestADeletedPaymentStaysDeleted:
         """Its $300.00 is not named as due: to the owner it is a deleted payment."""
         with app.app_context():
             card, template = _card_with_payment(seed_user)
-            typed = _typed_over(seed_user, template, date(2026, 2, 27))
-            _deleted(seed_user, template, date(2026, 2, 27))
+            _typed_over(seed_user, template, date(2026, 2, 27))
+            gone = _deleted(seed_user, template, date(2026, 2, 27))
 
             said = " ".join(_corrected(auth_client, card))
 
             assert "The Feb 27, 2026 payment you deleted stays deleted" in said
             assert "$300.00" not in said
-            assert db.session.get(Transfer, typed).is_deleted is True
+            assert months_deleted(template) == [(gone, None)]
             assert date(2026, 2, 20) not in _live_dates(template)
 
     @pytest.mark.usefixtures("seed_periods")
@@ -777,7 +780,7 @@ class TestADeletedPaymentStaysDeleted:
                 "Pay the Visa: The next payment is due Jan 27, 2026.",
             ]
 
-            assert db.session.get(Transfer, gone).is_deleted is True
+            assert months_deleted(template) == [(gone, None)]
             assert date(2026, 2, 27) not in _live_dates(template)
 
 

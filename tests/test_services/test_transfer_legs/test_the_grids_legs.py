@@ -41,10 +41,7 @@ from app.services.transfer_legs import (
     parent_of,
     preload_side_records,
 )
-from app.services.transfer_service import (
-    delete_transfer,
-    settle_transfer,
-)
+from app.services.transfer_service import settle_transfer
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.definition_accounts import accounts_on
 from tests._events import event_of, side_on
@@ -144,35 +141,6 @@ class TestALegsRecordIsItsCoveringMovement:
                 assert movement.settled_on == date(2026, 2, 3)
             # No transfer named, no statement issued.
             assert capture_sql_statements(lambda: preload_side_records([]))[1] == []
-
-    def test_a_soft_deleted_transfer_holds_no_legs_record(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
-        """A settled transfer's soft delete takes both sides' records with it.
-
-        The delete takes each side's payment off the books (ruling
-        **R-CC75**, finding **BAL-532**), and the database refuses a hidden
-        transfer still holding one (``app/deleted_row_infrastructure``'s
-        transfer arm), so the join finds no record of it.  Until plan step
-        ``balance:X-bi-6-4d-2`` the movements stayed under the hidden
-        shadows and the join's "the shadow is live" term was what left them
-        no leg's.  Renamed from
-        ``test_a_deleted_shadows_movement_is_not_a_legs_record``.
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            savings = _savings(seed_user)
-            settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
-                amount=_AMOUNT, settled_on=date(2026, 2, 3),
-            )
-            db.session.commit()
-            assert len(side_records_by_key(settled)) == 2
-
-            delete_transfer(settled.id, seed_user["user"].id, soft=True)
-            db.session.commit()
-
-            assert side_records_by_key(settled) == {}
 
     def test_leg_of_builds_one_leg_that_reads_its_record(
         self, app, db, seed_user, seed_periods,

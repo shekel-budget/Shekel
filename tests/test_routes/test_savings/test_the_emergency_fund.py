@@ -12,6 +12,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import obligations_aggregator
 from app.services.balance_at import BalanceContext
+from app.utils.dates import display_today
 
 from tests._events import paid
 from tests._test_helpers import (
@@ -56,7 +57,7 @@ def _create_expense_template(seed_user, cadence, amount, name="Test Expense",
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),
         name=name,
-        is_active=is_active,
+        archived_on=None if is_active else display_today(),
     )
     db.session.add(tmpl)
     db.session.flush()
@@ -91,7 +92,7 @@ def _create_test_transfer_template(seed_user, to_account, cadence, amount,
         newest_from_account_id=seed_user["account"].id,
         newest_to_account_id=to_account.id,
         name=name,
-        is_active=is_active,
+        archived_on=None if is_active else display_today(),
     )
     db.session.add(tmpl)
     db.session.flush()

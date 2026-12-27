@@ -38,12 +38,13 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     make_loan_payment_template,
+    month_brought_back,
     restate_account_opening,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _live_dates
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _live_dates, _saved
 from tests.test_routes.test_card_repeating_row_moved import (
     _bill,
     _card,
@@ -160,12 +161,14 @@ def _type_over(client, row, figure, **typed):
 
 
 def _delete(client, row):
-    """Delete *row* by its popover's button, leaving it soft-deleted."""
+    """Delete *row*, a month of a repeating item, by its popover's button: its item knows it."""
     door = "transfers/instance" if isinstance(row, Transfer) else "transactions"
+    template, place, day = row.template, row.place_in_line, row.occurs_on
     response = client.delete(f"/{door}/{row.id}")
     assert response.status_code == 200, response.data[:400]
-    db.session.refresh(row)
-    assert row.is_deleted is True
+    assert (place, None if place is not None else day) in {
+        (month.place_in_line, month.occurs_on) for month in template.deleted_occurrences
+    }
 
 
 def _url(template):
@@ -223,17 +226,16 @@ class TestTheDatesMoved:
         assert _live_dates(template) == _ON_THE_10TH
         assert _checking(seed_user, _MAR_31) == Decimal("500.00")
 
-    def test_a_deleted_row_followed_leaves_one_payment(
+    def test_a_deleted_month_brought_back_leaves_one_payment(
         self, auth_client, seed_user, kind,
     ):
-        """Mar 3 deleted, then followed: it came back beside Mar 10, and does not now."""
+        """Mar 3 deleted, then the 10th typed: March is not owed, and comes back as Mar 10's."""
         template = _paying(seed_user, kind)
-        row = _row_of(template, _MAR_3)
-        _delete(auth_client, row)
+        _delete(auth_client, _row_of(template, _MAR_3))
+        _saved(auth_client, template, amount="250.00", starts_on="2026-02-10")
+        assert _live_dates(template) == [day for day in _ON_THE_10TH if day.month != 3]
 
-        _answered(
-            auth_client, template, _follow(row), amount="250.00", starts_on="2026-02-10",
-        )
+        month_brought_back(template, date(2026, 3, 10))
 
         assert _live_dates(template) == _ON_THE_10TH
         assert _checking(seed_user, _MAR_31) == Decimal("500.00")
@@ -531,17 +533,13 @@ class TestARefusedSaveUndoesTheAnswers:
         """The bill is moving to savings when savings' opening is restated to Mar 5.
 
         The page was rendered before the restatement, so its Apply reaches the refusal, of
-        Feb 3's unpaid row, with two answers applied: Apr 3, typed to $300.00, followed and
-        moved to savings; and Mar 3, deleted and followed, which those books now hold, so it
-        stays deleted on the account its bill is moving to.  Both go back, and the sentence
-        naming the second is not said of a save that did not happen.
+        Feb 3's unpaid row, with its answer applied: Apr 3, typed to $300.00, followed and
+        moved to savings.  It goes back.
         """
         template = _paying(seed_user, "bill")
         savings = _savings(seed_user)
         typed = _row_of(template, _APR_3)
         _type_over(auth_client, typed, "300.00")
-        deleted = _row_of(template, _MAR_3)
-        _delete(auth_client, deleted)
         url = _url(template)
         asked = form_fields(_edit(
             auth_client, template, amount="250.00", account_id=str(savings.id),
@@ -550,7 +548,7 @@ class TestARefusedSaveUndoesTheAnswers:
         db.session.commit()
 
         answers = {
-            **_follow(typed), **_follow(deleted), f"conflict_account_{typed.id}": "use",
+            **_follow(typed), f"conflict_account_{typed.id}": "use",
         }
         assert set(answers) <= set(dict(asked)), "the page did not ask that question"
         payload = [pair for pair in asked if pair[0] not in answers]
@@ -560,11 +558,9 @@ class TestARefusedSaveUndoesTheAnswers:
         ).data.decode()
 
         assert "This change cannot be saved" in page
-        assert "stays deleted" not in page
         assert LEFT_IN_PLACE not in page
         db.session.expire_all()
         checking_id = seed_user["account"].id
         assert (typed.is_override, typed.account_id) == (True, checking_id)
         assert _reads(typed, _MAR_7) == Decimal("300.00")
-        assert (deleted.is_deleted, deleted.account_id) == (True, checking_id)
         assert template.newest_account_id == checking_id

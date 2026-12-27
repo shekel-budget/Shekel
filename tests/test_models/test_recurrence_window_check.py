@@ -42,6 +42,7 @@ from alembic.runtime.migration import MigrationContext
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext, is_standing_loan_payment
+from app.utils.dates import display_today
 from tests._test_helpers import (
     create_loan_account,
     load_migration_module,
@@ -49,6 +50,7 @@ from tests._test_helpers import (
     make_loan_payment_template,
     put_the_terms_back_on_the_rule,
     state_template_price,
+    with_the_archive_flag_back,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 
@@ -144,7 +146,7 @@ def _loan_with_three_definitions(seed_user):
         newest_from_account_id=seed_user["account"].id,
         newest_to_account_id=loan.id,
         name="Archived payment",
-        is_active=False,
+        archived_on=display_today(),
     )
     db.session.add_all([second, archived])
     db.session.flush()
@@ -198,7 +200,7 @@ class TestTheMigrationRoundTrips:
             _set_columns(archived_id, end_date=date(2027, 9, 1))
             _set_columns(counted_id, max_occurrences=6)
 
-            _run(_MIGRATION.upgrade)
+            _run(with_the_archive_flag_back(_MIGRATION.upgrade))
             db.session.commit()
 
             assert _constraint_is_bound()
@@ -221,7 +223,7 @@ class TestTheMigrationRoundTrips:
             )
             assert _end_of(second_id) == (date(2027, 6, 1), None)
 
-            _run(_MIGRATION.upgrade)
+            _run(with_the_archive_flag_back(_MIGRATION.upgrade))
             db.session.commit()
             assert _constraint_is_bound()
 
@@ -245,7 +247,7 @@ class TestTheMigrationRoundTrips:
             _set_columns(second_id, end_date=before_its_start)
 
             with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
-                _run(_MIGRATION.upgrade)
+                _run(with_the_archive_flag_back(_MIGRATION.upgrade))
             assert _CONSTRAINT in str(exc.value)
             db.session.rollback()
             assert not _constraint_is_bound(), (
@@ -258,6 +260,6 @@ class TestTheMigrationRoundTrips:
             # Repair the planted pair the way the owner would, and the
             # upgrade binds.
             _set_columns(second_id, end_date=None)
-            _run(_MIGRATION.upgrade)
+            _run(with_the_archive_flag_back(_MIGRATION.upgrade))
             db.session.commit()
             assert _constraint_is_bound()

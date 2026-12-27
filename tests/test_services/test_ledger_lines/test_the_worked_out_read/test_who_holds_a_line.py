@@ -190,9 +190,7 @@ class TestADeletedRecordLeavesNoLine:
                 seed_user["bootstrap_period"], amount=Decimal("60.00"),
             )
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is True
-            transfer_service.delete_transfer(
-                transfer.id, seed_user["user"].id, soft=False,
-            )
+            transfer_service.delete_transfer(transfer.id, seed_user["user"].id)
             _db.session.flush()
 
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is False

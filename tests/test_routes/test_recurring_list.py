@@ -24,7 +24,7 @@ from app.models.ref import AccountType
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import account_service
-from app.utils.dates import month_name
+from app.utils.dates import display_today, month_name
 from tests._test_helpers import (
     bind_rule_to_loan,
     create_loan_account,
@@ -187,7 +187,7 @@ class TestUnifiedRender:
              type_enum=TxnTypeEnum.EXPENSE, name="One Time Buy")
         parked = _txn(user, checking, category, None, "5.00",
                       type_enum=TxnTypeEnum.EXPENSE, name="Parked One Off")
-        parked.is_active = False
+        parked.archive(display_today())
         db.session.commit()
 
         html = auth_client.get("/templates").data.decode()
@@ -550,7 +550,7 @@ class TestTheRenderedRecurrenceCell:
             "25.00", type_enum=TxnTypeEnum.EXPENSE, name="Retired Streaming",
             day_of_month=9,
         )
-        tmpl.is_active = False
+        tmpl.archive(display_today())
         db.session.commit()
 
         html = auth_client.get("/templates").data.decode()
@@ -569,7 +569,7 @@ class TestTheRenderedRecurrenceCell:
             None, "25.00", type_enum=TxnTypeEnum.EXPENSE,
             name="Retired One Off",
         )
-        tmpl.is_active = False
+        tmpl.archive(display_today())
         db.session.commit()
 
         html = auth_client.get("/templates").data.decode()

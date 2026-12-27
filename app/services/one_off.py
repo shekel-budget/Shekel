@@ -123,7 +123,7 @@ class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
 
     Pylint: ``too-many-instance-attributes`` (8/7) -- the eight ARE one
     fact, and there is one per column of ``budget.transaction_templates`` an
-    owner STATES about a plan item (``is_active`` and ``sort_order`` take
+    owner STATES about a plan item (``archived_on`` and ``sort_order`` take
     their defaults; a one-off is born live and unordered): what the owner (or
     the bank) said this plan item IS.  What is NOT here is where its row goes -- the paycheck,
     the scenario, the due date -- which :func:`place_one_off` takes as the
@@ -493,7 +493,7 @@ def state_the_days_shown(rows: Iterable[Transaction | Transfer]) -> None:
     cost the item a row.  $50 paid in the paycheck starting Dec 18, no date, made to
     repeat from Dec 31: the paid row takes Dec 18, and Dec 31's $50 is planned.
 
-    **Every row, whatever its state**: a paid, cancelled, deleted or hand-edited row
+    **Every row, whatever its state**: a paid, cancelled, hidden or hand-edited row
     answers a date of the schedule as a planned one does.  What a row already states or
     answers stands.  **A live row never takes a day another live row of the item
     answers**, which the transactions' occurrence index holds one of: it states its day,

@@ -412,7 +412,7 @@ def _bills_in(period_ids: Collection[int]) -> list[Transaction | Transfer]:
         period_ids: The paychecks.
 
     Returns:
-        Every row holding a place in its schedule's line, deleted ones included, each
+        Every row holding a place in its schedule's line, hidden ones included, each
         transaction with what was chosen for its paycheck's money left over.
     """
     return [
@@ -473,7 +473,7 @@ def _kept_bill(
 
 
 def _is_owed(row: Transaction | Transfer) -> bool:
-    """Whether *row* is still to be paid: neither deleted nor paid nor cancelled."""
+    """Whether *row* is still to be paid: neither hidden nor paid nor cancelled."""
     return not row.is_deleted and not row.status.is_immutable
 
 

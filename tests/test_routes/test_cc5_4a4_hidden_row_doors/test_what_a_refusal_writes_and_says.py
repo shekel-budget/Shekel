@@ -1,4 +1,4 @@
-"""A settle verb refusing a deleted row writes no staged state (reviews 7 and 8), and a refused
+"""A settle verb refusing a hidden row writes no staged state (reviews 7 and 8), and a refused
 purchase removal is the list's banner and not a 500 (CC-376).
 
 The card payback's refusals of a purchase write, and the sentences naming the payback in dollars
@@ -64,11 +64,11 @@ class _FlushRecorder:
 
 
 class TestTheHiddenRowsWordsFlushNothing:
-    """Reviews 7 and 8: a settle verb refusing a deleted row writes no staged state.
+    """Reviews 7 and 8: a settle verb refusing a hidden row writes no staged state.
 
     The three settle verbs ask ``reject_unsettleable`` at their first check,
     before any lock, so a call refused there leaves a caller's staged state
-    unwritten.  Its deleted-row sentence reads whether the row's item is
+    unwritten.  Its hidden-row sentence reads whether the row's item is
     archived (``HiddenRow.of``, ruling R-CC107).  Review 7 measured all three
     verbs flushing a staged change to another row before raising, through
     that read's autoflush (checkpoint 11); review 8 measured the same for a
@@ -84,14 +84,14 @@ class TestTheHiddenRowsWordsFlushNothing:
     """
 
     @staticmethod
-    def _a_deleted_hotel_and_a_staged_note(auth_client, seed_user, period):
-        """The made-up $120.00 Hotel loaded deleted; a note staged on the $80.00 Phone.
+    def _a_hidden_hotel_and_a_staged_note(auth_client, seed_user, period):
+        """The made-up $120.00 Hotel, archived; a note staged on the $80.00 Phone.
 
         Returns ``(hotel, phone, basis)``: the settle door's basis is built
         before anything is staged, because building it reads the database
         and that read may flush.
         """
-        _template, hotel = _occurrence(
+        template, hotel = _occurrence(
             seed_user, period, name="Hotel", amount="120.00",
             is_envelope=False,
         )
@@ -100,7 +100,7 @@ class TestTheHiddenRowsWordsFlushNothing:
             is_envelope=False,
         )
         hotel_id, phone_id = hotel.id, phone.id
-        assert auth_client.delete(f"/transactions/{hotel_id}").status_code == 200
+        assert auth_client.post(f"/templates/{template.id}/archive").status_code == 302
         db.session.expire_all()
         hotel = db.session.get(Transaction, hotel_id)
         assert hotel.is_deleted is True
@@ -118,9 +118,9 @@ class TestTheHiddenRowsWordsFlushNothing:
         self, app, db, auth_client, seed_user, seed_periods_today, verb,
         expired,
     ):
-        """Each verb on the deleted Hotel, loaded or expired, beside the staged note."""
+        """Each verb on the hidden Hotel, loaded or expired, beside the staged note."""
         with app.app_context():
-            hotel, phone, basis = self._a_deleted_hotel_and_a_staged_note(
+            hotel, phone, basis = self._a_hidden_hotel_and_a_staged_note(
                 auth_client, seed_user, seed_periods_today[3],
             )
             if expired:
@@ -128,7 +128,7 @@ class TestTheHiddenRowsWordsFlushNothing:
 
             with _FlushRecorder() as recorder:
                 with pytest.raises(ValidationError, match=(
-                    "Hotel was deleted: a payment cannot be recorded under it"
+                    "Hotel was archived: a payment cannot be recorded under it"
                 )):
                     _settle_by(verb, hotel, basis)
 
@@ -146,7 +146,7 @@ class TestTheHiddenRowsWordsFlushNothing:
         time it asks.
         """
         with app.app_context():
-            hotel, phone, _basis = self._a_deleted_hotel_and_a_staged_note(
+            hotel, phone, _basis = self._a_hidden_hotel_and_a_staged_note(
                 auth_client, seed_user, seed_periods_today[3],
             )
             db.session.expire(hotel)
@@ -154,7 +154,7 @@ class TestTheHiddenRowsWordsFlushNothing:
             with _FlushRecorder() as recorder:
                 answer = HiddenRow.of(hotel)
 
-            assert answer == HiddenRow("Hotel")
+            assert answer == HiddenRow("Hotel", archived=True)
             assert recorder.flushed == []
             assert phone in db.session.dirty
             db.session.rollback()

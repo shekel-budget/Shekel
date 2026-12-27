@@ -53,6 +53,7 @@ from app.services.card_statement import (
 )
 from app.services.card_terms import due_dates_of_account
 from app.services.definition_accounts import MoneyAccounts, accounts_of
+from app.services.deleted_occurrences import places_deleted
 from app.services.line_places import rows_by_place
 from app.services.pay_calendar import PayCalendar
 from app.services.period_population import retained_by_the_unedited_pass
@@ -490,7 +491,7 @@ def _follow(
     rule, calendar = template.recurrence_rule, ctx.calendar()
     old = authored_line(rule)
     rows = {} if ctx.scenario is None else rows_by_place(template, ctx)
-    new = restated(old, moves, calendar, ctx.as_of, frozenset(
+    new = restated(old, moves, calendar, ctx.as_of, places_deleted(template).union(
         place for place, row in rows.items() if not _is_owed(row)
     ))
     if new != old:
@@ -498,11 +499,13 @@ def _follow(
         db.session.flush()
     if ctx.scenario is None or not definition_recurs(template):
         return None
-    changed = _rows_changing(template, moves, (old, new), ctx)
+    days = _days_changing(template, moves, (old, new), ctx)
+    changed = _rows_changing(template, days, ctx)
+    deleted = _deleted_changing(template, days, ctx.as_of)
     retained = retained_by_the_unedited_pass(
         template, transfer_recurrence.regenerate_for_template, ctx, ctx.as_of,
     )
-    if not changed and not retained:
+    if not changed and not deleted and not retained:
         return None
     # A row whose new date is past the saved paychecks and that holds nothing of its
     # owner's is written again when they reach it, so the pass deletes it.
@@ -515,14 +518,7 @@ def _follow(
             if _is_owed(one.row) and owns_its_amount(one.row)
             and one.row.occurs_on == one.new_day and one.row.due_date != one.was_due
         ),
-        deleted=tuple(
-            DeletedPayment(
-                was_due=one.was_due,
-                new_day=one.new_day if one.new_day >= ctx.as_of else None,
-            )
-            for one in left
-            if one.row.is_deleted and max(one.was_due, one.new_day) >= ctx.as_of
-        ),
+        deleted=deleted,
         kept=tuple(
             KeptPayment(
                 day=one.row.due_date, new_day=one.new_day,
@@ -536,45 +532,87 @@ def _follow(
     )
 
 
-def _rows_changing(
+def _days_changing(
     template: TransferTemplate, moves: ByDay[DueDateMove | None],
     lines: tuple[AuthoredLine, AuthoredLine], ctx: BalanceContext,
-) -> list[_RowBefore]:
-    """Return *template*'s rows at a place whose due date the change moves, by place.
+) -> dict[int, tuple[date | None, date]]:
+    """Return the places of *template*'s whose due date the change moves, with both dates.
 
     Args:
-        template: The payment, its line restated and its pass not yet run.
+        template: The payment, its line restated.
         moves: See :func:`restated`.
         lines: Its line either side.
         ctx: The read pass.
 
     Returns:
-        The rows still to be paid, and any other on a day still ahead, a place's live one
-        ahead of its deleted ones.  None at a place no terms name, which no change of the
-        card's dates moves, and none its owner keeps on another card, whose day it has
-        (:func:`~app.services._line_dates.keeps_its_cards_day`).
+        ``{place: (the date it had, the one it has)}``, as far as a row or a month its owner
+        deleted reaches; the first is ``None`` where the old line had no such place.  None at a
+        place no terms name, which no change of the card's dates moves.
     """
-    rows = rows_by_place(template, ctx)
-    if not rows:
-        return []
+    last = max((*rows_by_place(template, ctx), *places_deleted(template)), default=None)
+    if last is None:
+        return {}
     before, after = (
-        DatedLine(line, ctx.calendar(), due_dates=due_dates).days_through(max(rows))
+        DatedLine(line, ctx.calendar(), due_dates=due_dates).days_through(last)
         for line, due_dates in zip(lines, (_before(moves), _after(moves)), strict=True)
     )
+    return {
+        place: (before.get(place), day) for place, day in after.items()
+        if before.get(place) != day
+    }
+
+
+def _rows_changing(
+    template: TransferTemplate, days: dict[int, tuple[date | None, date]],
+    ctx: BalanceContext,
+) -> list[_RowBefore]:
+    """Return *template*'s rows at a place whose due date the change moves, by place.
+
+    Args:
+        template: The payment, its line restated and its pass not yet run.
+        days: The places it moves (:func:`_days_changing`).
+        ctx: The read pass.
+
+    Returns:
+        The rows still to be paid, and any other on a day still ahead; none its owner keeps
+        on another card, whose day it has
+        (:func:`~app.services._line_dates.keeps_its_cards_day`).
+    """
     return [
-        _RowBefore(row=row, was_due=row.due_date, new_day=after[place])
-        for place, row in sorted(rows.items())
-        if place in after and before.get(place) != after[place] and (
+        _RowBefore(row=row, was_due=row.due_date, new_day=days[place][1])
+        for place, row in sorted(rows_by_place(template, ctx).items())
+        if place in days and (
             not keeps_its_cards_day(
-                row, accounts_of(template), RecurrenceUnitEnum.DUE_DATE, after[place],
-            ) if _is_owed(row) else max(row.due_date, after[place]) >= ctx.as_of
+                row, accounts_of(template), RecurrenceUnitEnum.DUE_DATE, days[place][1],
+            ) if _is_owed(row) else max(row.due_date, days[place][1]) >= ctx.as_of
         )
     ]
 
 
+def _deleted_changing(
+    template: TransferTemplate, days: dict[int, tuple[date | None, date]], today: date,
+) -> tuple[DeletedPayment, ...]:
+    """Return the payments its owner deleted whose statement's due date the change moves.
+
+    Args:
+        template: The payment.
+        days: The places it moves (:func:`_days_changing`).
+        today: The owner's day.
+
+    Returns:
+        Each with a day of today or later on either side, in the line's order.
+    """
+    return tuple(
+        DeletedPayment(was_due=was_due, new_day=new_day if new_day >= today else None)
+        for place, (was_due, new_day) in sorted(days.items())
+        if place in places_deleted(template) and was_due is not None
+        and max(was_due, new_day) >= today
+    )
+
+
 def _is_owed(row: Transfer) -> bool:
-    """Whether *row* is a payment still to be made."""
-    return not row.is_deleted and not row.status.is_immutable
+    """Whether *row* is a payment still to be made, one its payment's archive hid among them."""
+    return not row.status.is_immutable
 
 
 def _why_it_stays(

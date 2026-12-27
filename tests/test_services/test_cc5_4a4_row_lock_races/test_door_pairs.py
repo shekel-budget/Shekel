@@ -7,7 +7,10 @@ from __future__ import annotations
 from sqlalchemy import text
 
 from app.extensions import db as _db
-from tests._events import Kind, Plan, events_of
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
+from tests._events import Kind, Plan, events_of, purchases_of
 from tests._request_race import race_two_requests, signed_in_clients
 
 from ._helpers import (
@@ -23,41 +26,21 @@ from ._helpers import (
     _mark_credit,
     _save_an_actual,
 )
-from tests._cards import add_card
+from tests._cards import add_card, add_savings
+from tests._test_helpers import generate_transfer_of, make_transfer_template
 
 
-#: The purchase door's refusal of a deleted row, naming it (ruling R-CC98),
-#: as the add-purchase route shows it (ruling R-CC103).
-_PURCHASE_REFUSED = (
-    "Groceries was deleted: a purchase cannot be recorded under it.  "
-    "Reload the page."
-)
-
-
-#: The same refusal for a row its recurring item's ARCHIVE hid (ruling R-CC107).
+#: The purchase door's refusal of a row its recurring item's ARCHIVE hid (ruling R-CC107).
 _PURCHASE_REFUSED_ARCHIVED = (
     "Groceries was archived: a purchase cannot be recorded under it.  "
     "Reload the page."
 )
 
 
-#: Mark Paid's refusal of a deleted Hotel, as the cell shows it (R-CC102).
-_PAYMENT_REFUSED = (
-    "Hotel was deleted: a payment cannot be recorded under it.  "
-    "Reload the page."
-)
-
-
-#: The same refusal for a row its recurring item's ARCHIVE hid (R-CC107).
+#: Mark Paid's refusal of the same (R-CC107).
 _PAYMENT_REFUSED_ARCHIVED = (
     "Hotel was archived: a payment cannot be recorded under it.  "
     "Reload the page."
-)
-
-
-#: The popover Save's refusal of a deleted Hotel (ruling R-CC105).
-_SAVE_REFUSED = (
-    "Hotel was deleted: this change cannot be saved.  Reload the page."
 )
 
 
@@ -98,8 +81,8 @@ class TestPurchaseAgainstDelete:
             assert delete.response.status_code == 200
             assert purchase.waited
             assert purchase.response.status_code == 404
-            assert _PURCHASE_REFUSED in _body(purchase)
-            assert _state(row_id) == (True, 0)
+            assert ROW_NO_LONGER_EXISTS_MSG in _body(purchase)
+            assert _state(row_id) == (None, 0)
 
     def test_purchase_first_the_delete_is_refused_naming_it(
         self, app, db, seed_user,
@@ -132,7 +115,7 @@ class TestMarkPaidAgainstDelete:
     """Mark Paid on a Hotel occurrence against its Delete."""
 
     def test_delete_first_mark_paid_is_refused_in_words(self, app, db, seed_user):
-        """Delete lands first: Mark Paid waits, then its cell says the row was deleted; no payment."""
+        """Delete lands first: Mark Paid waits, then its cell says the row is gone; no payment."""
         with app.app_context():
             _template, row_id = _hotel(seed_user)
             one, two = signed_in_clients(app)
@@ -143,8 +126,8 @@ class TestMarkPaidAgainstDelete:
             assert delete.response.status_code == 200
             assert paid.waited
             assert paid.response.status_code == 404
-            assert _PAYMENT_REFUSED in _body(paid)
-            assert _state(row_id) == (True, 0)
+            assert ROW_NO_LONGER_EXISTS_MSG in _body(paid)
+            assert _state(row_id) == (None, 0)
 
     def test_mark_paid_first_the_delete_removes_the_paid_row(
         self, app, db, seed_user,
@@ -166,10 +149,11 @@ class TestMarkPaidAgainstDelete:
                 app, seed_user["user"].id,
                 _mark_paid(one, row_id), _delete(two, row_id),
             )
-            assert paid.response.status_code == 200
+            # Drawn before the queued delete takes the row, or told there is none after it.
+            assert paid.response.status_code in (200, 404)
             assert delete.waited
             assert delete.response.status_code == 200
-            assert _state(row_id) == (True, 0)
+            assert _state(row_id) == (None, 0)
 
 
 class TestPurchaseAgainstArchive:
@@ -258,7 +242,7 @@ class TestNoDoorPairDeadlocks:
             assert first.response.status_code == 200
             assert second.waited
             assert second.response.status_code == 404
-            assert _state(row_id) == (True, 0)
+            assert _state(row_id) == (None, 0)
 
 
 class TestPurchaseAgainstMarkPaid:
@@ -334,8 +318,7 @@ class TestMarkCreditAgainstDelete:
             assert delete.response.status_code == 200
             assert credit.waited
             assert credit.response.status_code == 404
-            assert _state(row_id) == (True, 0)
-            assert _status_name(row_id) == "Projected"
+            assert _state(row_id) == (None, 0)
 
     def test_mark_credit_first_the_delete_takes_the_payment_too(
         self, app, db, seed_user, seed_periods,
@@ -361,10 +344,11 @@ class TestMarkCreditAgainstDelete:
                 app, seed_user["user"].id,
                 _mark_credit(one, row_id), _delete(two, row_id),
             )
-            assert credit.response.status_code == 200
+            # Drawn before the queued delete takes the row, or told there is none after it.
+            assert credit.response.status_code in (200, 404)
             assert delete.waited
             assert delete.response.status_code == 200
-            assert _state(row_id) == (True, 0)
+            assert _state(row_id) == (None, 0)
 
 
 class TestActualCorrectionAgainstDelete:
@@ -379,7 +363,7 @@ class TestActualCorrectionAgainstDelete:
     def test_delete_first_the_correction_is_refused_in_words(
         self, app, db, seed_user,
     ):
-        """Delete lands first: the $125.00 Save waits, then its cell says the change cannot be saved."""
+        """Delete lands first: the $125.00 Save waits, then its cell says the row is gone."""
         with app.app_context():
             row_id = _paid_hotel(seed_user)
             one, two = signed_in_clients(app)
@@ -390,5 +374,67 @@ class TestActualCorrectionAgainstDelete:
             assert delete.response.status_code == 200
             assert save.waited
             assert save.response.status_code == 404
-            assert _SAVE_REFUSED in _body(save)
-            assert _state(row_id) == (True, 0)
+            assert ROW_NO_LONGER_EXISTS_MSG in _body(save)
+            assert _state(row_id) == (None, 0)
+
+
+class TestASaveWhoseRowGoesBeforeItsAnswer:
+    """A save lands, then the Delete that waited for it, then the save's answer reads the row.
+
+    The save was recorded and the Delete took it off again, so its answer says the row is not
+    there.  A repeating item's month has no row once deleted (step#5217); until then the save
+    drew it as if it were live, and a one-time bill's save answered an error page.  The Delete
+    can also land after the answer is drawn, which is then the ordinary one.
+    """
+
+    def test_a_transfers_save(self, app, db, seed_user):
+        """A note saved on a $75.00 transfer, its Delete waiting: the month is gone, no error page."""
+        with app.app_context():
+            savings = add_savings(seed_user)
+            template = make_transfer_template(
+                _db.session, seed_user, savings, amount="75.00",
+            )
+            transfer = generate_transfer_of(template, seed_user["bootstrap_period"])
+            _db.session.commit()
+            transfer_id, version = transfer.id, transfer.version_id
+            one, two = signed_in_clients(app)
+
+            save, delete = race_two_requests(
+                app, seed_user["user"].id,
+                lambda: one.patch(
+                    f"/transfers/instance/{transfer_id}",
+                    data={"notes": "April", "version_id": version},
+                ),
+                lambda: two.delete(f"/transfers/instance/{transfer_id}"),
+            )
+
+            assert save.response.status_code in (200, 404)
+            assert delete.waited
+            assert delete.response.status_code == 200
+            _db.session.expire_all()
+            assert _db.session.get(Transfer, transfer_id) is None
+            assert len(template.deleted_occurrences) == 1
+
+    def test_a_purchases_change(self, app, db, seed_user):
+        """A Groceries purchase corrected to $15.00, the row's Delete waiting: gone, no error page."""
+        with app.app_context():
+            _template, row_id = _groceries(seed_user)
+            one, two = signed_in_clients(app)
+            assert _purchase(one, row_id)().status_code == 200
+            [purchase] = purchases_of(_db.session.get(Transaction, row_id))
+            entry_id = purchase.ref
+            delete_the_row = _delete(two, row_id)
+
+            change, delete = race_two_requests(
+                app, seed_user["user"].id,
+                lambda: one.patch(
+                    f"/transactions/{row_id}/entries/{entry_id}",
+                    data={"amount": "15.00", "direction": "charge"},
+                ),
+                delete_the_row,
+            )
+
+            assert change.response.status_code in (200, 404)
+            assert delete.waited
+            assert delete.response.status_code == 200
+            assert _state(row_id) == (None, 0)

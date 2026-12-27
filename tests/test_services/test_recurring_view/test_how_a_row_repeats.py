@@ -13,6 +13,7 @@ from app.services import recurring_view
 from app.services.recurrence import rule_occurrences
 from app.services.recurrence import _reading
 from app.services.recurrence import compute_due_date
+from app.utils.dates import display_today
 
 from ._helpers import (
     _calendar,
@@ -216,7 +217,7 @@ class TestTheArchivedDrawer:
     ):
         """The drawer shows how a definition repeated before it was archived."""
         tmpl = _create_expense(seed_user, ANNUAL, Decimal("400.00"), day_of_month=1, month_of_year=11)
-        tmpl.is_active = False
+        tmpl.archive(display_today())
         db.session.flush()
 
         rows = recurring_view.build_archived_rows(
@@ -232,7 +233,7 @@ class TestTheArchivedDrawer:
     ):
         """A non-repeating archived definition reads "One-time" in the cell."""
         tmpl = _create_expense(seed_user, None, Decimal("400.00"))
-        tmpl.is_active = False
+        tmpl.archive(display_today())
         db.session.flush()
 
         rows = recurring_view.build_archived_rows(
@@ -252,7 +253,7 @@ class TestTheArchivedDrawer:
         first = _create_expense(seed_user, None, Decimal("1.00"), name="Zed")
         second = _create_expense(seed_user, None, Decimal("900.00"), name="Abe")
         for tmpl in (first, second):
-            tmpl.is_active = False
+            tmpl.archive(display_today())
         db.session.flush()
 
         rows = recurring_view.build_archived_rows(
@@ -271,7 +272,7 @@ class TestTheArchivedDrawer:
         the defect ledger row D26 names, one surface over.
         """
         tmpl = _create_expense(seed_user, MONTHLY, Decimal("50.00"), day_of_month=9)
-        tmpl.is_active = False
+        tmpl.archive(display_today())
         db.session.flush()
 
         def fail_if_called(*_args, **_kwargs):

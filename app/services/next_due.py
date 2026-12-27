@@ -51,7 +51,7 @@ handed in.
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date
-from itertools import islice, takewhile
+from itertools import takewhile
 
 from app.enums import RecurrenceUnitEnum
 from app.models.recurrence_rule import RecurrenceRule
@@ -59,6 +59,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import has_passed
 from app.services.card_line_moved import on_the_new_card, without_a_needless_start
+from app.services.line_breaks import breaks_gone_over, places_from
 from app.services.line_places import (
     DefinitionLine,
     LinePlace,
@@ -371,22 +372,27 @@ def settle_next_due(
     return settle_on_line(line, submission, definition)
 
 
-def with_its_places(line: DefinitionLine, settled: SettledNextDue) -> SettledNextDue:
-    """Return *settled* with how far the older terms are kept, and where its end may stop.
+def with_its_places(
+    line: DefinitionLine, settled: SettledNextDue, definition: UnsavedDefinition,
+) -> SettledNextDue:
+    """Return *settled* with every other place a save stores beside its start.
 
-    The two places a save stores beside its start (step#5218), the same whichever way its
-    date was settled:
+    They are the same whichever way its date was settled (step#5218):
 
     * **the older terms stay but for what was given up**
       (:meth:`~app.services.line_places.DefinitionLine.kept_through`): what the end that is
       stored stopped before the new start, and what a new rhythm replaces there;
     * **an end left as it was may stop what it could, and another may stop nothing already
       overdue** (:meth:`~app.services.line_places.DefinitionLine.closing_left_by`).  It may
-      stop every one the new terms name either way.
+      stop every one the new terms name either way;
+    * **what was given up after the new start stays given up**
+      (:func:`~app.services.line_breaks.breaks_gone_over`, step#5217), but for a new rhythm,
+      whose bills are none of the old one's.
 
     Args:
         line: The line as it stands, before the save.
         settled: What the save's date came to.
+        definition: See :func:`settle_next_due`.
 
     Returns:
         *settled* itself where the save is refused.
@@ -408,9 +414,16 @@ def with_its_places(line: DefinitionLine, settled: SettledNextDue) -> SettledNex
             {"leaves": TakesOver(begins, submission.starts_on).replaces_place}
             if settled.starts_a_new_rhythm else {}
         ))
-    return replace(settled, submission=replace(
+    placed = replace(
         submission, places=SettledPlaces(begins, kept_through, min(stops_from, begins)),
-    ))
+    )
+    if settled.starts_a_new_rhythm:
+        return replace(settled, submission=placed)
+    return replace(settled, submission=replace(placed, places=replace(
+        placed.places, breaks=breaks_gone_over(
+            line, placed.applied_to(line.template.recurrence_rule), definition,
+        ),
+    )))
 
 
 def settle_on_line(
@@ -447,7 +460,7 @@ def settle_on_line(
         settled = replace(settled, submission=without_a_needless_start(
             line, settled.submission, definition,
         ))
-    return with_its_places(line, settled)
+    return with_its_places(line, settled, definition)
 
 
 def _in_a_new_rhythm(
@@ -698,13 +711,15 @@ def _first_on_another_day(
     **Where the current ones did**, or at the earliest unpaid bill from before them that runs on
     into them with no month missing: on "the 5th", $200.00 due Apr 25 and then May 20 is Apr 5
     and May 5.  One with a month missing after it stays as it is, since a schedule from it would
-    fill the gap.
+    fill the gap.  A bill given up is no month missing where the dates run on without it
+    (:func:`~app.services.line_breaks.places_from`).
 
     **Then at the first whose new date has not passed** (**ruling#5204**, step#5218): on "the
     10th", typed Feb 16, Feb 25's keeps its day under the terms it was planned by, whether or
     not its paycheck is saved, and the 10th begins on Mar 10.
 
-    **And past the last place due by today that no row holds.**  Its month was in the
+    **And past the last place due by today that no row holds, but for one its owner deleted,
+    which no day plans.**  Its month was in the
     account's books when they opened, or its paycheck ended with nothing planned, and on its
     new day it would be planned: $100.00 on the 5th, in books opened Feb 8, is due first on
     Mar 5, and on "the 10th" on Mar 10 (**ruling#5682**).  One whose paycheck is not saved yet
@@ -736,8 +751,8 @@ def _first_on_another_day(
         )
         if all(
             on_new_day.get(each.place_in_line) == each.day
-            for each in islice(
-                _from(typed, one, line), begins_now - one.place_in_line + 1,
+            for each in takewhile(
+                lambda each: each.place_in_line <= begins_now, _from(typed, one, line),
             )
         )
     )
@@ -745,7 +760,7 @@ def _first_on_another_day(
         (
             place.number for place in line.places_through(line.today)
             if place.day <= line.today and place.number not in line.rows
-            and not line.is_not_saved_yet(
+            and place.number not in line.resolved.deleted and not line.is_not_saved_yet(
                 place.day, line.resolved.terms_at(place.number),
             )
         ),
@@ -760,15 +775,19 @@ def _first_on_another_day(
 def _from(
     typed: ResolvedRecurrence, begins: Occurrence, line: DefinitionLine,
 ) -> Iterator[Occurrence]:
-    """Yield *typed*'s dates from *begins*, each with its place, as if it had no end."""
+    """Return *typed*'s dates from *begins*, each at the next place *line* has, with no end."""
     reading = reading_on(typed.newest, begins.day)
     from_there = replace(
         typed.newest, starts_on=begins.day, from_place=begins.place_in_line,
         nominal_day=reading.nominal_day, weekday_reading=reading.weekday_reading,
     )
-    return occurrences(
+    days = occurrences(
         replace(typed, stretches=(from_there,)),
         line.ctx.calendar(), through=CALENDAR_DATE_MAX,
+    )
+    return (
+        Occurrence(place_in_line=place, day=one.day)
+        for place, one in zip(places_from(line, begins.place_in_line), days)
     )
 
 

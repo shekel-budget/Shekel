@@ -92,7 +92,7 @@ def _write(which, xfer, seed_user):
             notes="a save",
         )
     elif which == "restore":
-        transfer_service.delete_transfer(xfer.id, user_id, soft=True)
+        transfer_service.hide_transfer(xfer.id, user_id)
         _db.session.commit()
         transfer_service.restore_transfer(xfer.id, user_id)
     elif which == "a_to_b_to_a":
@@ -294,9 +294,7 @@ class TestATransferWrittenSince:
             db.session.commit()
             _downgrade()
             _upgrade()
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
             _downgrade()
 

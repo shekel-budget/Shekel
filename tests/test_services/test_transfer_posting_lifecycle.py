@@ -320,86 +320,6 @@ class TestCancelPostsNothing:
 class TestDeleteAndRestore:
     """Deleting a settled transfer reverses it; restoring brings back a plan."""
 
-    def test_soft_delete_settled_reverses_then_restore_brings_back_a_plan(
-        self, app, db, seed_user, savings,
-    ):
-        """Soft-delete takes a settled transfer off; restore brings back a plan.
-
-        Arithmetic: settle +100; soft-delete takes it off (Savings back on its
-        100.00 opening); restore books NOTHING (Savings 100.00).
-
-        The restore re-posted +100 (Savings 200.00) until plan step
-        ``balance:X-bi-6-4d-2``.  That step's soft delete takes both payment
-        records off (ruling **credit_card:R-CC75**), and it sets the transfer
-        back to Projected (ruling **R-BAL246**, "Back as a plan, now",
-        developer 2026-10-09): what the restore brings back is a plan holding
-        no record, which books nothing.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            scenario_id = seed_user["scenario"].id
-            checking = seed_user["account"]
-            transfer = _create_projected_transfer(
-                seed_user, checking, savings, Decimal("100.00"),
-            )
-            _db.session.commit()
-            _settle(transfer, user_id)
-            _db.session.commit()
-
-            # Soft-delete takes the settled effect off.
-            transfer_service.delete_transfer(transfer.id, user_id, soft=True)
-            _db.session.commit()
-            assert account_net(
-                _db.session, savings.id, scenario_id,
-            ) == Decimal("100.00")
-            # The soft delete took both side records off, so the effect is 0 too.
-            _assert_reconciles(scenario_id, checking, savings)
-
-            # Restore brings back a plan, which posts nothing.
-            transfer_service.restore_transfer(transfer.id, user_id)
-            _db.session.commit()
-            assert transfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert not events_of(transfer)
-            assert account_net(
-                _db.session, savings.id, scenario_id,
-            ) == Decimal("100.00")
-            _assert_reconciles(scenario_id, checking, savings)
-
-    def test_hard_delete_after_soft_delete_moves_nothing_more(
-        self, app, db, seed_user, savings,
-    ):
-        """Soft-delete then hard-delete: the second delete moves nothing more.
-
-        The delete door is idempotent through ``allow_deleted=True``.
-        Arithmetic: settle +100, soft-delete takes it off, hard-delete: the
-        transfer row gone, Savings on its 100.00 opening, transit at 0.00.
-        The soft delete takes both payment records off (ruling
-        **credit_card:R-CC75**, plan step ``balance:X-bi-6-4d-2``), and the
-        transfer then waits as a plan (ruling **R-BAL246**).
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            scenario_id = seed_user["scenario"].id
-            transfer = _create_projected_transfer(
-                seed_user, seed_user["account"], savings, Decimal("100.00"),
-            )
-            _db.session.commit()
-            _settle(transfer, user_id)
-            _db.session.commit()
-            transfer_id = transfer.id
-
-            transfer_service.delete_transfer(transfer_id, user_id, soft=True)
-            _db.session.commit()
-
-            transfer_service.delete_transfer(transfer_id, user_id, soft=False)
-            _db.session.commit()
-
-            assert _db.session.get(Transfer, transfer_id) is None
-            assert account_net(
-                _db.session, savings.id, scenario_id,
-            ) == Decimal("100.00")
-            assert ledger_net(_db.session, transit_key(), scenario_id) == 0
-
     def test_hard_delete_settled_reverses_and_pairs_survive_null_links(
         self, app, db, seed_user, savings,
     ):
@@ -426,7 +346,7 @@ class TestDeleteAndRestore:
             _db.session.commit()
             transfer_id = transfer.id
 
-            transfer_service.delete_transfer(transfer_id, user_id, soft=False)
+            transfer_service.delete_transfer(transfer_id, user_id)
             _db.session.commit()
 
             # The transfer row is gone.

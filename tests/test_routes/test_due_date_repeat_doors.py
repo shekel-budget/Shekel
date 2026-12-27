@@ -51,6 +51,7 @@ from app.utils.account_validation import (
     DUE_DATE_PAYMENTS_KEEP_THEIR_CARD,
     DUE_DATE_REPEAT_KEEPS_ITS_CARD,
 )
+from app.utils.dates import display_today
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -544,7 +545,7 @@ class TestTheAccountTypeDoor:
         with app.app_context():
             card = _card(seed_user)
             template = _payment(seed_user, card)
-            template.is_active = False
+            template.archive(display_today())
             store_credit = _store_credit_type(seed_user)
 
             response = auth_client.post(

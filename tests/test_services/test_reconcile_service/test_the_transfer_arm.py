@@ -333,9 +333,7 @@ class TestTheTransferArm:
         """
         with app.app_context():
             transfer = self._transfer_out(seed_user, seed_periods)
-            transfer_service.delete_transfer(
-                transfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(transfer.id, seed_user["user"].id)
             db.session.commit()
 
             assert (transfer.id, seed_user["account"].id) not in self._offered(seed_user)

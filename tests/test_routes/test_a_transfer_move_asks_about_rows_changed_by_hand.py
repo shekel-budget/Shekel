@@ -24,7 +24,7 @@ from app.models.transfer import Transfer
 from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
 from tests import _events
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, month_brought_back
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _FEB_3,
@@ -279,19 +279,17 @@ class TestBesideANewAmount:
     def test_a_deleted_one_brought_back_goes_to_the_new_account(
         self, auth_client, seed_user,
     ):
-        """Mar 3's deleted, then followed: back at $250.00, to Holiday and not to savings."""
+        """Mar 3's deleted, then the move: back at $250.00, to Holiday and not to savings."""
         template = _paying(seed_user, "transfer")
         savings = template.newest_to_account
-        row = _row_of(template, _MAR_3)
-        _delete(auth_client, row)
+        _delete(auth_client, _row_of(template, _MAR_3))
         holiday = _savings(seed_user, "Holiday")
+        _saved(auth_client, template, to_account_id=str(holiday.id), amount="250.00")
 
-        _answered(
-            auth_client, template, _follow(row),
-            to_account_id=str(holiday.id), amount="250.00",
-        )
+        month_brought_back(template, _MAR_3)
 
-        assert (row.is_deleted, row.is_override) == (False, False)
+        row = _row_of(template, _MAR_3)
+        assert row.is_override is False
         assert _accounts(row) == (seed_user["account"].id, holiday.id)
         assert _held_on(seed_user, seed_user["account"], savings, holiday) == [
             Decimal("500.00"), _ZERO, Decimal("500.00"),

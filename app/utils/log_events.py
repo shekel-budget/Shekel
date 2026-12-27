@@ -355,8 +355,8 @@ EVT_TRANSFER_UPDATED = _register(
 )
 EVT_TRANSFER_SOFT_DELETED = _register(
     "transfer_soft_deleted", BUSINESS,
-    "Transfer service took a transfer's sides' records off the books and "
-    "flagged it is_deleted=True.",
+    "Transfer service hid an unpaid transfer with its archived item "
+    "(is_deleted=True).",
 )
 EVT_TRANSFER_HARD_DELETED = _register(
     "transfer_hard_deleted", BUSINESS,
@@ -365,7 +365,7 @@ EVT_TRANSFER_HARD_DELETED = _register(
 )
 EVT_TRANSFER_RESTORED = _register(
     "transfer_restored", BUSINESS,
-    "Transfer service restored a soft-deleted transfer.",
+    "Transfer service brought back a transfer hidden with its archived item.",
 )
 EVT_TRANSFER_RESTORE_REFUSED_ARCHIVED_ACCOUNT = _register(
     "transfer_restore_refused_archived_account", BUSINESS,

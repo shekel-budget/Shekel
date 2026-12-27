@@ -38,7 +38,7 @@ out, no Flask import.  It MUTATES and does not commit.
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum
@@ -51,6 +51,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services._occurrence_claims import plans_nothing
 from app.services.card_row_dates import RowDates, dates_once_turned
+from app.services.deleted_occurrences import dates_deleted, places_deleted
 from app.services.money_moved import purchases_of, holds_money
 from app.services.one_off import PlacedDates, day_answered, state_dates
 from app.services.pay_calendar import calendar_for
@@ -100,7 +101,7 @@ def setting_after(
     if ref_cache.transaction_type_is_income(save.type_id):
         return LeftoverSetting(first=save.answer_id)
     setting = definition.leftover_setting
-    if _has_a_row_before(definition, save.payday):
+    if _has_a_month_before(definition, save.payday):
         return setting.stating(save.answer_id, save.payday)
     return setting.correcting(save.answer_id, save.payday)
 
@@ -320,21 +321,28 @@ def _store_changes(
         ))
 
 
-def _has_a_row_before(definition: TransactionTemplate, payday: date) -> bool:
-    """Return whether *definition* has a row in a paycheck earlier than *payday*'s.
+def _has_a_month_before(definition: TransactionTemplate, payday: date) -> bool:
+    """Return whether *definition* has a month in a paycheck earlier than *payday*'s.
 
-    **A deleted row counts**, where other reads leave them out: bringing it back
-    reads the setting for its own paycheck, so a change must not have moved it.
+    **One hidden with its archived item counts, and one its owner deleted**, where other
+    reads leave them out: bringing it back reads the setting for its own paycheck, so a
+    change must not have moved it.  A deleted one has no row (step#5217), and counts as
+    earlier where its place in the line is before every row's.
     """
-    return db.session.query(
-        db.session.query(Transaction.id)
-        .join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
-        .filter(
-            Transaction.template_id == definition.id,
-            PayPeriod.start_date < payday,
-        )
+    rows = db.session.query(Transaction).filter(Transaction.template_id == definition.id)
+    if db.session.query(
+        rows.join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
+        .filter(PayPeriod.start_date < payday)
         .exists()
-    ).scalar()
+    ).scalar():
+        return True
+    if any(day < payday for day in dates_deleted(definition)):
+        return True
+    places = places_deleted(definition)
+    if not places:
+        return False
+    first = rows.with_entities(func.min(Transaction.place_in_line)).scalar()
+    return first is None or min(places) < first
 
 
 @dataclass(frozen=True)

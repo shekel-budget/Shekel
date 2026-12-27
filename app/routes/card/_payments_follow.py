@@ -23,8 +23,8 @@ an earlier switch had left cancelled it planned again (:func:`_flash_the_old_one
 typed one is money of its own, on its own day.
 
 **Asked of the rows this switch moved, and of no others**: those that left the line and the
-new repeat's did not take in (:func:`_rows_moved`).  The pass reports every row changed by hand or
-deleted in its window as a conflict, and which of them its repeat no longer names.  One
+new repeat's did not take in (:func:`_rows_moved`).  The pass reports every row changed by hand
+in its window as a conflict, and which of them its repeat no longer names.  One
 left over from an earlier paycheck stays in the line, and one an earlier switch's "keep"
 left is in no line, so neither is asked about.  One changed by hand holding the owner's records
 stays whatever they answer, so it is reported and not asked about (task#6204).
@@ -40,9 +40,7 @@ the one pass then treats it as any other row of the payment's.
 
 **"Keep" leaves the row where it is, and the new date still gets a row.**  The page says
 so, and the later worked-out amounts subtract a kept payment from the payment after it
-(ruling **R-CC22**).  A deleted row gets no decision at all: its date is not one of the
-payment's any more, so the new date gets a payment either way, and a choice with
-one outcome would decide nothing (``accounts/card_payments_chooser.html``).
+(ruling **R-CC22**).
 
 Route-layer module (leading underscore = route-internal) because it consumes
 ``flash``, ``render_template`` and ``request``.
@@ -59,7 +57,6 @@ from app.exceptions import (
     ValidationError as ShekelValidationError,
 )
 from app.extensions import db
-from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.routes._recurrence_conflict_chooser import (
     apply_conflict_decisions,
@@ -160,27 +157,18 @@ def _rows_moved(
     """Narrow what a pass holds back to the rows this switch's question is about.
 
     Args:
-        held: What the pass holds back, changed by hand or deleted.
+        held: What the pass holds back.
         left: The ids of the rows the switch took out of the old repeat's line and left
             out of the new one's (:attr:`~app.services.card_payoff.RepeatChange.left`).
 
     Returns:
         The rows of *left* the pass finds off the schedule, as the conflict the
-        chooser's helpers read, parted by whether each is deleted rather than
-        by the pass's lists: a row typed over and then deleted is held as
-        typed over, and it is a deleted payment to the owner.  Nothing
-        retained: a retained row is reported, never asked about.
+        chooser's helpers read.  Nothing retained: a retained row is reported,
+        never asked about.
     """
-    moved = [
-        db.session.get(Transfer, row_id)
-        for row_id in (*held.overridden, *held.deleted)
-        if row_id in left & held.goes_if_followed
-    ]
-    return RecurrenceConflict(
-        overridden=[row.id for row in moved if not row.is_deleted],
-        deleted=[row.id for row in moved if row.is_deleted],
-        off_schedule=[row.id for row in moved],
-    )
+    moved = left & held.goes_if_followed
+    asked = [row_id for row_id in held.overridden if row_id in moved]
+    return RecurrenceConflict(overridden=asked, off_schedule=asked)
 
 
 def _apply_the_answers(
@@ -192,10 +180,6 @@ def _apply_the_answers(
     Which rows those are is the pass's own decision, read and not written, then
     narrowed as the question was (:func:`_rows_moved`), so an answer
     reaches only a row the page could ask about.
-
-    Only the rows changed by hand are answerable: the allow-list handed down leaves
-    a deleted row out, so a crafted form cannot restore one, and no row can be
-    left deleted to report.
 
     Args:
         template: The card's payment, its pass not yet run.
@@ -283,7 +267,7 @@ def _maintain_or_ask(
         _flash_the_old_ones(change.old, framing)
         return None
     asked = _rows_moved(held, change.left)
-    if decisions is None and (asked.overridden or asked.deleted):
+    if decisions is None and asked.overridden:
         page = render_chooser_page(
             _PAYMENTS_CHOOSER_PAGE,
             request.form,

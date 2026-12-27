@@ -44,7 +44,6 @@ from app.services import (
 )
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.ledger_lines import loan_key
-from tests._events import events_of
 from tests._ledger_reads import (
     account_net,
     budgeted_lines,
@@ -244,9 +243,7 @@ class TestRevertAndDeleteTakeTheFullCashOff:
             db.session.commit()
             interest_key = _interest_key(loan)
 
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=False,
-            )
+            transfer_service.delete_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
 
             assert account_net(
@@ -259,31 +256,6 @@ class TestRevertAndDeleteTakeTheFullCashOff:
             assert ledger_net(
                 db.session, interest_key, scenario_id,
             ) == Decimal("0.00")
-
-    def test_soft_delete_takes_the_correction_and_full_cash_off(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Soft-deleting a corrected payment takes the correction and full cash off."""
-        with app.app_context():
-            scenario_id = seed_user["scenario"].id
-            checking = seed_user["account"]
-            loan = _make_loan(seed_user)
-            xfer = _settle(seed_user, loan, seed_periods[_P1])
-            db.session.commit()
-
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True,
-            )
-            db.session.commit()
-
-            assert account_net(
-                _db.session, checking.id, scenario_id,
-            ) == Decimal("1000.00")
-            # Payment correction gone; opening + true-up remain, so the loan
-            # returns to the trued-up baseline -(verified 100000).
-            assert account_net(
-                _db.session, loan.id, scenario_id,
-            ) == Decimal("-100000.00")
 
     def test_delete_resplits_downstream_payments(
         self, app, db, seed_user, seed_periods,
@@ -313,67 +285,12 @@ class TestRevertAndDeleteTakeTheFullCashOff:
                 db.session, interest_key, scenario_id,
             ) == Decimal("997.50")
 
-            transfer_service.delete_transfer(
-                x1.id, seed_user["user"].id, soft=False,
-            )
+            transfer_service.delete_transfer(x1.id, seed_user["user"].id)
             db.session.commit()
 
             assert ledger_net(
                 db.session, interest_key, scenario_id,
             ) == Decimal("1000.00")
-
-
-class TestRestore:
-    """Restoring a soft-deleted loan payment that was Paid brings back a plan."""
-
-    def test_restore_brings_back_a_plan_and_books_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Settle (-99500), soft-delete (baseline -100000), restore (-100000: a plan).
-
-        The loan-linked ledger carries the opening (-250000) + true-up (+150000)
-        throughout; the payment correction (+500 principal) goes on
-        delete, and the restore brings the payment back as a PLAN, so the
-        linked total moves -99500 -> -100000 -> -100000 (the -100000 baseline
-        is the trued-up balance with no payment).
-
-        It re-posted the correction (-99500 after the restore) until plan step
-        ``balance:X-bi-6-4d-2``.  That step's delete takes both payment
-        records off (ruling **credit_card:R-CC75**), so nothing was left to
-        re-post, and as first built the restore brought back a Paid payment
-        holding nothing: a ``$0.00`` close, which the loan walk read as a
-        missed installment, its ``$500.00`` interest charged (-100500,
-        measured).  The developer ruled the delete sets the payment back to
-        Projected (ruling **R-BAL246**, "Back as a plan, now", 2026-10-09:
-        "the loan reads $100,000.00 owed and no missed installment is
-        charged"), so the restore returns a planned payment and the figure
-        stays at the no-payment baseline.
-        """
-        with app.app_context():
-            scenario_id = seed_user["scenario"].id
-            loan = _make_loan(seed_user)
-            xfer = _settle(seed_user, loan, seed_periods[_P1])
-            db.session.commit()
-            assert account_net(
-                _db.session, loan.id, scenario_id,
-            ) == Decimal("-99500.00")
-
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True,
-            )
-            db.session.commit()
-            assert account_net(
-                _db.session, loan.id, scenario_id,
-            ) == Decimal("-100000.00")
-
-            transfer_service.restore_transfer(xfer.id, seed_user["user"].id)
-            db.session.commit()
-            assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert xfer.is_deleted is False
-            assert not events_of(xfer), "a restored plan has moved nothing"
-            assert account_net(
-                _db.session, loan.id, scenario_id,
-            ) == Decimal("-100000.00")
 
 
 class TestTrueUp:

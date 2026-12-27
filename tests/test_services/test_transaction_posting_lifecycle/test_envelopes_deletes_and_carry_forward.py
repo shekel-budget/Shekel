@@ -15,7 +15,7 @@ from app.services.balance_at import BalanceContext
 from app.services import carry_forward_service, entry_service
 from app.services.entry_service import EntryDetails
 from app.services.ledger_lines import linked_key
-from tests._events import event, events_of
+from tests._events import Plan, event, events_of
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_day,
@@ -370,16 +370,15 @@ class TestDeleteReversesPostings:
             ) == Decimal("1000.00")
             _assert_reconciles(scenario_id, checking)
 
-    def test_soft_delete_template_settled_reverses(
+    def test_delete_of_a_settled_month_reverses(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Soft-deleting a Paid template row takes its family's lines off.
+        """Deleting a Paid month of a repeating item takes its family's lines off.
 
         A template-linked envelope holds one $40 purchase the bank took
         (posted -40 / +40 by its own leg -- the close books nothing, ruling
-        **R-BAL77**) and settles.  The delete soft-deletes it (template_id
-        set): the row survives with ``is_deleted=True`` holding nothing, so it
-        books nothing and drops out of ``posted_purchase_effect`` too.
+        **R-BAL77**) and settles.  The delete removes the row and what it held,
+        so it books nothing and drops out of ``posted_purchase_effect`` too.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -404,12 +403,10 @@ class TestDeleteReversesPostings:
             )
             assert resp.status_code == 200
 
-            # Soft delete: the row survives holding nothing.  Its purchase goes
-            # with the delete since ruling R-CC75.
-            survivor = db.session.get(Transaction, txn_id)
-            assert survivor is not None
-            assert survivor.is_deleted is True
-            assert not events_of(survivor)
+            # Its purchase goes with the delete since ruling R-CC75.
+            db.session.expire_all()
+            assert db.session.get(Transaction, txn_id) is None
+            assert not events_of(Plan(txn_id))
             assert _ledger_total(seed_user, groceries_ledger) == Decimal("0.00")
             assert account_net(
                 db.session, checking.id, scenario_id,

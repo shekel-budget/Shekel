@@ -141,7 +141,7 @@ def archive_transfer_template(template_id):
 
     Optimistic locking (commit C-18 / F-010): the template's
     ``version_id`` is enforced by SQLAlchemy on the
-    ``is_active = False`` flush; a concurrent edit raises
+    ``archived_on`` flush; a concurrent edit raises
     ``StaleDataError`` which the handler converts into a flash +
     redirect so the user retries against fresh state.
     """
@@ -175,9 +175,8 @@ def unarchive_transfer_template(template_id):
     (task#3697): refused while either account is archived, then the transfers
     the archive hid restored, less any the books now drop (the flash names
     them), the loan's standing payment re-derived, and the rows maintained.
-    **An unarchive of a template that is not archived restores nothing**: its
-    soft-deleted transfers are its owner's own deletions, and a stale tab's
-    button is the only way to post here for one.
+    **An unarchive of a template that is not archived restores nothing**: it has no
+    hidden transfer, and a stale tab's button is the only way to post here for one.
 
     Optimistic locking: see :func:`archive_transfer_template`.
     """
@@ -196,11 +195,11 @@ def unarchive_transfer_template(template_id):
     unarchived = unarchive_transfer_definition(template, ctx)
     if not isinstance(unarchived, tuple):
         return unarchived
-    restored_count, stays_deleted = unarchived
+    restored_count, notice = unarchived
     flash(
         f"Recurring transfer '{template.name}' unarchived. "
         f"{restored_count} projected transfer(s) restored."
-        + (f" {stays_deleted}" if stays_deleted else ""),
+        + (f" {notice}" if notice else ""),
         "success",
     )
     return redirect(url_for("transfers.list_transfer_templates"))

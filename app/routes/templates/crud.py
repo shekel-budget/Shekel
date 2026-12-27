@@ -59,6 +59,7 @@ from app.routes._edit_form_amount import (
     say_which_later_entry_went,
 )
 from app.routes._coming_dates import coming_dates_fragment
+from app.routes import _deleted_months
 from app.routes._recurrence_preview import recurrence_preview_fragment
 from app.routes._recurrence_regenerate import regenerate_unedited
 from app.services.recurrence import RowsComeOn, cadences_without_a_card
@@ -293,6 +294,7 @@ def edit_template(template_id):
         # today's paycheck and no box (ruling#2694).
         form_amount=edit_form_amount(template, pass_ctx, today),
         leftover=edit_form_leftover(template, pass_ctx.calendar(), today),
+        deleted=_deleted_months.deleted_months(template, pass_ctx),
     )
 
 
@@ -364,8 +366,11 @@ def update_template(template_id):
 def archive_template(template_id):
     """Archive a template (stops future generation, keeps history).
 
+    The day is kept (:meth:`~app.models.mixins.ArchivedOnMixin.archive`): what comes due
+    from then until the template is brought back is not owed (**ruling#5206**).
+
     Optimistic locking (commit C-18 / F-010): the
-    ``is_active = False`` flush is version-pinned by SQLAlchemy.
+    ``archived_on`` flush is version-pinned by SQLAlchemy.
     A concurrent edit raises ``StaleDataError`` which the handler
     converts to a flash + redirect so the user retries against
     fresh state.
@@ -377,7 +382,7 @@ def archive_template(template_id):
     if refused is not None:
         return refused
 
-    template.is_active = False
+    template.archive(display_today())
     deleted_count, kept = _soft_delete_projected_rows(template)
 
     conflict = commit_or_handle_stale(StaleConflictContext(
@@ -461,13 +466,13 @@ def unarchive_template(template_id):
     """Unarchive a template, its rows brought back on the dates it has now.
 
     The act is :func:`~app.routes._unarchive_act.unarchive_definition`, the one a
-    transfer's unarchive is too (task#6143): the rows the archive hid restored, less
-    any the books now drop (the flash names them), then brought into line with the
+    transfer's unarchive is too (task#6143): what came due meanwhile given up (**ruling#5206**),
+    the other rows the archive hid restored, less any the books now drop (the flash names
+    both), then brought into line with the
     definition as it stands, an edit made while it was archived included
     (:func:`~app.routes._recurrence_regenerate.regenerate_unedited`).  **An unarchive of a
-    template that is not archived restores nothing**: its soft-deleted rows
-    are its owner's own deletions, and a stale tab's button is the only way
-    to post here for one.
+    template that is not archived restores nothing**, since no row of it is hidden: a stale
+    tab's button is the only way to post here for one.
 
     Optimistic locking: see :func:`archive_template`.
     """
@@ -493,32 +498,18 @@ def unarchive_template(template_id):
             ),
             redirect=RedirectTarget("templates.list_templates"),
         ),
-        UnarchiveActs(
-            recurrence_engine.put_hidden_rows_on_their_accounts,
-            _restore_rows,
-            lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND),
-        ),
+        UnarchiveActs.of_a_bill(lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND)),
     )
     if not isinstance(unarchived, tuple):
         return unarchived
-    restored_count, stays_deleted = unarchived
+    restored_count, notice = unarchived
     flash(
         f"Recurring transaction '{template.name}' unarchived. "
         f"{restored_count} projected transaction(s) restored."
-        + (f" {stays_deleted}" if stays_deleted else ""),
+        + (f" {notice}" if notice else ""),
         "success",
     )
     return redirect(url_for("templates.list_templates"))
-
-
-def _restore_rows(rows: list[Transaction]) -> None:
-    """Clear the deletion of the rows a bill's unarchive brings back.
-
-    Args:
-        rows: The hidden rows, each still Projected.
-    """
-    for row in rows:
-        row.is_deleted = False
 
 
 @templates_bp.route("/templates/<int:template_id>/hard-delete", methods=["POST"])
@@ -629,7 +620,7 @@ def hard_delete_template(template_id):
     if refusal is not None:
         flash(refusal, "warning")
         if template.is_active:
-            template.is_active = False
+            template.archive(display_today())
             # pylint: enable=duplicate-code
             # The archive's own write, so the fallback hides exactly the rows
             # the archive button would (:func:`_soft_delete_projected_rows`).
@@ -691,3 +682,16 @@ def coming_dates(template_id):
     if template is None:
         abort(404)
     return coming_dates_fragment(template, _update_schema)
+
+
+@templates_bp.route(
+    "/templates/<int:template_id>/deleted-months/<int:record_id>/bring-back",
+    methods=["POST"],
+)
+@require_owner
+def bring_back_a_month(template_id, record_id):
+    """Plan one deleted month of a bill or an income again (ruling#7230); answers its list."""
+    template = get_or_404(TransactionTemplate, template_id)
+    if template is None:
+        abort(404)
+    return _deleted_months.bring_back_a_month(template, record_id)

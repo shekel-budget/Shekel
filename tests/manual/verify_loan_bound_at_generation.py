@@ -271,7 +271,7 @@ def maintain(template, label):
     except RecurrenceConflict as exc:
         outcome = (
             f"RecurrenceConflict(overridden={len(exc.overridden)},"
-            f"deleted={len(exc.deleted)},retained={len(exc.retained)})"
+            f"retained={len(exc.retained)})"
         )
     db.session.flush()
     print(f"# {label} regenerate_for_template: {outcome}")
@@ -384,7 +384,6 @@ with app.app_context():
         name="Van extra principal (planted)",
         newest_from_account_id=van.from_account_id,
         newest_to_account_id=van.to_account_id,
-        is_active=True,
     )
     db.session.add(second)
     db.session.flush()

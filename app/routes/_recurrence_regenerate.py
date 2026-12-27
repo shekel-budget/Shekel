@@ -27,7 +27,7 @@ point and the chooser's helpers, so the dependency runs one way: the chooser
 names nothing here.
 
 Route-layer module (leading underscore = route-internal) rather than a service
-because it consumes Flask ``flash`` / ``request`` / ``url_for`` and
+because it consumes Flask ``request`` / ``url_for`` and
 ``current_user``; ``CLAUDE.md::Architecture`` keeps services isolated from
 Flask globals.
 """
@@ -38,7 +38,7 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
-from flask import Response, flash, request, url_for
+from flask import Response, request, url_for
 from flask_login import current_user
 
 from app.exceptions import RecurrenceConflict
@@ -165,7 +165,7 @@ class _RowsHeld(NamedTuple):
         """The rows changed by hand that :attr:`held` names, vanished ones left out."""
         rows = (
             db.session.get(self.model, row_id)
-            for row_id in (*self.held.overridden, *self.held.deleted)
+            for row_id in self.held.overridden
         )
         return tuple(row for row in rows if row is not None)
 
@@ -251,14 +251,14 @@ class _EditPass(NamedTuple):
         an older schedule keeps that schedule's price (step#5216's task#6205,
         **ruling#4960**), so "Follow the template" would offer it a figure it never costs.
 
-        **And, of the live ones, only one with an amount of its own**
+        **And only one with an amount of its own**
         (:func:`~app.services.amount_ownership.owns_its_amount`, step#5216's task#6440).
         ``is_override`` says a row is its owner's, which moving it to another paycheck
         makes it as surely as typing over its amount.  One only moved has no amount to
         keep: it costs what its definition does on its due date whichever way it is
         answered, and it stays in the paycheck its owner chose (**ruling#5682**).
 
-        **Nor is the line where money left over waits beside a bill**, live or deleted
+        **Nor is the line where money left over waits beside a bill**
         (:func:`~app.services.use_the_template.takes_its_definitions_price`, step#6530):
         the money on it is no price of its definition's.
 
@@ -267,8 +267,7 @@ class _EditPass(NamedTuple):
             asked: The rows the pass holds back.
 
         Returns:
-            Their ids, live and deleted ones alike and a vanished one left out; none when
-            the edit stated no price.
+            Their ids, a vanished one left out; none when the edit stated no price.
         """
         if self.schedule.takes_effect.amount_from is None:
             return frozenset()
@@ -286,7 +285,7 @@ class _EditPass(NamedTuple):
             row.id for row in asked.rows
             if row.series_number == current
             and not _before_the_edit(row)
-            and (row.is_deleted or owns_its_amount(row))
+            and owns_its_amount(row)
             and takes_its_definitions_price(row)
         )
 
@@ -301,8 +300,8 @@ class _EditPass(NamedTuple):
         save left off it (task#6204, **ruling#5684**), whichever way their owner changed
         them.
 
-        **A deleted row the schedule no longer names is not one** (task#6204): the pass
-        would remove it if it were brought back, so either answer leaves it gone.
+        **A month its owner deleted is none of them** (step#5217's Decision): it has no row
+        for a pass to hold back, and its item's page is where it comes back.
 
         **None is asked where the definition no longer repeats**
         (:func:`~app.services.recurrence.definition_recurs`): there is no schedule to hand
@@ -318,13 +317,9 @@ class _EditPass(NamedTuple):
         """
         if not definition_recurs(template):
             return frozenset()
-        questions = self.repriced(template, asked) | (
+        return self.repriced(template, asked) | (
             asked.held.goes_if_followed - before.by_hand_off_schedule
         )
-        return questions - {
-            row.id for row in asked.rows
-            if row.is_deleted and row.id in asked.held.off_schedule
-        }
 
 
 def _pass_of(
@@ -360,7 +355,7 @@ def _pass_of(
 def _apply_the_answers(
     template: Any, before: PreEditTemplateState, takes_effect: TakesEffect,
     kind: RecurrenceConflictKind, decisions: dict[int, str],
-) -> str | None:
+) -> None:
     """Apply a chooser's answers to the rows the edit's regeneration would hold back.
 
     Which rows those are is the regeneration's own decision, read and not
@@ -376,13 +371,10 @@ def _apply_the_answers(
         takes_effect: When the edit does.
         kind: The per-kind config.
         decisions: :func:`parse_conflict_decisions`' map.
-
-    Returns:
-        :func:`apply_conflict_decisions`' sentence, or ``None``.
     """
     edit = _pass_of(template, before, takes_effect)
     if edit is None:
-        return None
+        return
     ctx = edit.ctx
     preview = edit.decided(template, kind)
     held = preview.held
@@ -400,7 +392,7 @@ def _apply_the_answers(
         ),
         parse_account_decisions(request.form), ctx, ahead,
     )
-    return apply_conflict_decisions(
+    apply_conflict_decisions(
         kind=kind, allowed=asked_to_follow,
         decisions=decisions, ctx=ctx, ahead=ahead,
     )
@@ -537,11 +529,11 @@ def regenerate_or_conflict_chooser(
     rolls the answers back with the rest of the edit.
 
     When the edit collides with
-    hand-edited (override / soft-deleted) upcoming instances the regeneration
+    hand-edited upcoming instances the regeneration
     raises; the branch then depends on the submit and on what this edit changed.
     One page asks up to three things (:class:`~app.routes._recurrence_conflict_chooser
     .SaveQuestions`): a keep-vs-use AMOUNT question of each conflicted row that
-    has an amount of its own, or is deleted, when the PRICE changed
+    has an amount of its own when the PRICE changed
     (:meth:`_EditPass.repriced`); a keep-or-remove question of each row changed
     by hand the SCHEDULE saved has nothing for, one added, repeating at another rhythm or
     ending sooner (task#6204, task#6441, **ruling#5684**); and, when a bill's ACCOUNT or
@@ -557,7 +549,7 @@ def regenerate_or_conflict_chooser(
         and priced from the series on its own due date (ruling **R-JD**), and
         the pass then keeps, moves or removes it as any other of its rows; a
         row kept on other accounts keeps its hold while its date stands
-        (**ruling#3230**, ``use_the_template.UseRestore``).
+        (**ruling#3230**, ``use_the_template.HandedBack``).
       * First submit of an edit that changed the price (the template
         STILL recurs, and ``takes_effect.amount_from`` says from when), took a row
         changed by hand off the schedule, or moved
@@ -573,7 +565,7 @@ def regenerate_or_conflict_chooser(
         preserved them and returns ``None`` so the caller commits.  This
         keep-silently branch is deliberate: nothing the user can see changed
         for those instances, so no prompt and no flash (the service still
-        logs the override / delete counts for forensics).
+        logs the count of them for forensics).
 
     **No flag says whether the amount drives the rows, since plan step X-bp**
     (an edge case decided under ruling **R-BAL207**).  The transaction route
@@ -665,11 +657,8 @@ def regenerate_or_conflict_chooser(
         or an Apply).
     """
     decisions = parse_conflict_decisions(request.form)
-    stays_deleted = None
     if decisions is not None:
-        stays_deleted = _apply_the_answers(
-            template, before, takes_effect, kind, decisions,
-        )
+        _apply_the_answers(template, before, takes_effect, kind, decisions)
     refused = refuse()
     if refused is not None:
         return refused
@@ -691,10 +680,6 @@ def regenerate_or_conflict_chooser(
                 db.session.rollback()
                 return chooser
         flash_retained_notice(conflict.retained)
-    # Said only here, past the refusal and the pass: either would have rolled the
-    # answer it reports back.
-    if stays_deleted is not None:
-        flash(stays_deleted, "warning")
     return None
 
 

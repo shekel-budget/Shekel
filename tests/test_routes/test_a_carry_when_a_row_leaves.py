@@ -41,11 +41,12 @@ from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
     generate_row_of,
+    leftover_answer_for,
     make_expense_template,
+    month_brought_back,
     record_paydays_across_a_hole,
     resolved_amount,
     rhythm_of,
-    leftover_answer_for,
 )
 from tests._test_helpers import clear_the_schedule
 
@@ -136,26 +137,28 @@ class TestTheNextRowLeaves:
     def test_deleted_and_brought_back(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A recurring row is hidden with its link, so un-archiving brings `$160.00` back.
+        """Deleted, it lets go of the `$60.00`, so it comes back worth its own `$100.00`.
 
-        The delete leaves a tombstone, and the carry is a link ON THE SOURCE
-        naming it, so the restored row is worth what it was.
+        A month comes back at its item's own amount, as any the schedule plans (step#5217's
+        Decision).  Until then it was hidden with its link, and came back worth `$160.00`.
         """
         with app.app_context():
             source, target = _carried(seed_user, seed_periods)
-            template_id = target.template_id
+            template, day, target_id = target.template, target.occurs_on, target.id
 
             assert _delete(auth_client, target).status_code == 200
 
-            assert _row(target.id).is_deleted is True
+            assert _row(target_id) is None
+            assert _row(source.id).rolled_into_id is None
             _assert_the_source_stands_paid(source.id)
 
-            auth_client.post(f"/templates/{template_id}/archive")
-            auth_client.post(f"/templates/{template_id}/unarchive")
+            month_brought_back(template, day)
 
-            restored = _row(target.id)
-            assert restored.is_deleted is False
-            assert resolved_amount(restored) == Decimal("160.00")
+            restored = db.session.query(Transaction).filter_by(
+                template_id=template.id, occurs_on=day,
+            ).one()
+            assert resolved_amount(restored) == Decimal("100.00")
+            _assert_the_source_stands_paid(source.id)
 
     def test_removed_for_good(self, app, auth_client, seed_user, seed_periods):
         """A definition that stopped repeating deletes its rows outright, link and all.
@@ -190,9 +193,7 @@ class TestTheOldEnvelopeLeaves:
 
             assert _delete(auth_client, source).status_code == 200
 
-            gone = _row(source.id)
-            assert gone.is_deleted is True
-            assert gone.rolled_into_id is None
+            assert _row(source.id) is None
             assert resolved_amount(_row(target.id)) == Decimal("100.00")
 
     def test_a_middle_envelope_takes_both_carries_out(

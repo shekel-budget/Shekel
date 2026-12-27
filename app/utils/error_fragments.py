@@ -55,7 +55,8 @@ INVALID_REFERENCE_MSG = (
 )
 
 # What a stale page reads when the row it acted on is not one it may name:
-# a one-off row whose delete removed it from the table, a row that never
+# a row whose delete removed it from the table (a one-off's, and since
+# step#5217 a repeating item's month too, **ruling#7241**), a row that never
 # existed, and another user's row -- one sentence for all three, so the
 # uniform 404 still says nothing about which it was (plan step
 # ``credit_card:CC-5-4a-4``, ruling **R-CC104**, developer 2026-09-23: *"A

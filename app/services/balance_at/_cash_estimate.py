@@ -107,11 +107,11 @@ from app.services.cash_ledger import (
     transfer_definition_rule,
 )
 from app.services.definition_accounts import accounts_of
-from app.services.recurrence import stop_on_closing_date
+from app.services.recurrence import OccurrencePlacement, stop_on_closing_date
 from app.services.recurring_transfer_query import account_paid_into
 from app.utils.plan_landing import landing_day
 
-from ._definition_walk import UnwrittenOccurrence
+from ._definition_walk import UnwrittenOccurrence, as_its_row
 from ._loan_figures import loan_closing_date
 from ._owner_definitions import (
     DefinitionKey,
@@ -297,6 +297,40 @@ def priced_occurrences(
         ]
         for template in templates
     }
+
+
+def cash_if_planned(
+    template: _Definition, planned: Sequence[tuple[OccurrencePlacement, date]],
+    ctx: BalanceContext,
+) -> list[Decimal | None]:
+    """Return what each of *planned* would cost as a row of *template*, were it planned now.
+
+    For a month its owner deleted, which the item's edit page offers back with what it comes back
+    at (step#5217).  Priced as every occurrence no row answers is (:func:`_priced_walks`), on the
+    day its row would be due, which its caller works out: on a card that can be later than the
+    schedule's day.
+
+    Args:
+        template: The definition, of the pass's owner.
+        planned: Each occurrence, and the day its row would be due.
+        ctx: The read pass.
+
+    Returns:
+        The magnitudes, in the order given.  ``None`` for each of a card's worked-out payment: it
+        is priced inside the card's balance with every payment planned beside it
+        (ruling#4547), so one not planned has no figure.
+
+    Raises:
+        AmountUnresolvable: See :func:`_priced_walks`.
+    """
+    if _is_card_payment(template):
+        return [None for _ in planned]
+    recurrence = ctx.resolved_recurrence_of(template.recurrence_rule)
+    ((_template, priced),) = _priced_walks([(template, [
+        as_its_row(template, recurrence, placement)._replace(due_date=due)
+        for placement, due in planned
+    ])], ctx)
+    return [one.cash for one in priced]
 
 
 def _door_row(template: _Definition, unwritten: UnwrittenOccurrence) -> _DoorRow:
@@ -817,6 +851,7 @@ __all__ = [
     "EstimatedFlow",
     "PricedOccurrence",
     "PricedWalk",
+    "cash_if_planned",
     "past_the_last_saved_paycheck",
     "priced_occurrences",
 ]

@@ -40,6 +40,7 @@ from tests._test_helpers import (
     create_loan_account,
     loan_params_for,
     make_loan_payment_template,
+    months_deleted,
 )
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_line_re_dated import _pay, _re_date, _rows
@@ -96,13 +97,6 @@ def _press(client, definition, act):
         flashed = session.pop("_flashes", [])
     assert not [words for kind, words in flashed if kind == "danger"], flashed
     db.session.expire_all()
-
-
-def _deleted_dates(definition):
-    """The date of each deleted payment, in order."""
-    return sorted(
-        row.occurs_on for row in _rows(definition).values() if row.is_deleted
-    )
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -167,7 +161,7 @@ class TestTheLoansPaymentIsArchived:
         _press(auth_client, own, "archive")
 
         assert _live_dates(extra) == [_FEB_15, _MAR_15, _MAY_1]
-        assert _deleted_dates(extra) == [_APR_15]
+        assert months_deleted(extra) == [(3, None)]
 
     def test_a_number_of_times_still_counts_the_owners_payments(
         self, auth_client, seed_user,
@@ -355,7 +349,7 @@ class TestTheOtherDoorsThatWriteTheStart:
         assert response.status_code == 302, response.data.decode()[:3000]
 
         assert _live_dates(extra) == [_FEB_15, _APR_1, _MAY_1]
-        assert _deleted_dates(extra) == [_MAR_15]
+        assert months_deleted(extra) == [(2, None)]
 
     def test_a_payment_day_moved_past_a_paid_installment(self, auth_client, seed_user):
         """Mar 1 paid, then the loan's day moved to the 25th: March is paid once."""

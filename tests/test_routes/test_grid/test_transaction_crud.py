@@ -241,8 +241,8 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             db.session.refresh(txn)
             assert txn.status.name == "Received"
 
-    def test_soft_delete_template_transaction(self, app, auth_client, seed_user, seed_periods_today):
-        """DELETE /transactions/<id> soft-deletes template-linked items."""
+    def test_delete_template_transaction(self, app, auth_client, seed_user, seed_periods_today):
+        """DELETE /transactions/<id> removes a repeating item's row, and the item remembers it."""
         with app.app_context():
             # A definition's own row (the engine's, plan step balance:X-cf-4).
             template = make_expense_template(
@@ -255,16 +255,19 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             response = auth_client.delete(f"/transactions/{txn.id}")
             assert response.status_code == 200
 
-            db.session.refresh(txn)
-            assert txn.is_deleted is True
+            db.session.expire_all()
+            assert not db.session.query(Transaction).filter_by(template_id=template.id).all()
+            assert [
+                month.place_in_line for month in template.deleted_occurrences
+            ] == [1]
 
     def test_hard_delete_one_off_transaction(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """DELETE /transactions/<id> hard-deletes a one-off, and its definition with it.
 
-        The fork is ``recurs`` (``_delete._leaves_the_books``): a row that
-        does not recur leaves the table, and a rule-less definition with no
+        The fork is ``recurs``: a row that recurs leaves its deletion on its
+        definition, and a rule-less definition with no
         row defines nothing, so it goes in the same act (ruling R-BAL27).
         Re-aimed at plan step balance:X-bi-7c: the hand-built link-less row
         this graded took the same arm, and the disposal in full (the price

@@ -27,6 +27,7 @@ from app.services.recurrence import EndsOnDate
 from tests._test_helpers import (
     add_txn,
     leftover_answer_for,
+    months_deleted,
     record_paydays_across_a_hole,
     rhythm_of,
     shift_form_value,
@@ -111,12 +112,12 @@ def _paydays():
     return {period.id: period.start_date for period in db.session.query(PayPeriod)}
 
 
-def _line(definition, *, deleted=False):
+def _line(definition):
     """``[(place, date, its paycheck's payday)]`` of *definition*'s rows, in order."""
     payday = _paydays()
     return sorted(
         (row.place_in_line, row.occurs_on, payday[row.pay_period_id])
-        for row in _rows(definition).values() if row.is_deleted is deleted
+        for row in _rows(definition).values()
     )
 
 
@@ -178,7 +179,7 @@ class TestAPaydayMoves:
     def test_each_bill_keeps_what_its_owner_did_to_it(
         self, auth_client, seed_user, kind,
     ):
-        """Feb 13's note, Feb 27's $75.00 and Mar 13's deletion, each on its new payday."""
+        """Feb 13's note and Feb 27's $75.00 on their new paydays; Mar 13's stays deleted."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
         noted, typed, gone = (
             _row_of(bill, day) for day in (_FEB_13, _FEB_27, _MAR_13)
@@ -187,18 +188,18 @@ class TestAPaydayMoves:
         db.session.commit()
         _type_over(auth_client, typed, "75.00")
         _delete(auth_client, gone)
-        ids = noted.id, typed.id, gone.id
+        ids = noted.id, typed.id
 
         _rebuild(auth_client, _FEB_2)
 
         rows = _rows(bill)
-        noted, typed, gone = (rows[row_id] for row_id in ids)
+        noted, typed = (rows[row_id] for row_id in ids)
         assert (noted.occurs_on, noted.due_date, noted.notes) == (
             _FEB_16, _FEB_16, "Ask about the rate",
         )
         figure = typed.amount if kind == "transfer" else typed.estimated_amount
         assert (typed.occurs_on, typed.due_date, figure) == (_MAR_2, _MAR_2, Decimal("75.00"))
-        assert _line(bill, deleted=True) == [(5, _MAR_13, _MAR_16)]
+        assert months_deleted(bill) == [(5, None)]
         assert [place for place, _day, _payday in _line(bill)] == [1, 2, 3, 4, 6, 7]
 
     def test_a_bill_put_in_a_paycheck_by_hand_goes_with_it(
@@ -217,7 +218,10 @@ class TestAPaydayMoves:
     def test_the_same_rebuild_again_changes_nothing(
         self, auth_client, seed_user, kind, drop,
     ):
-        """Mar 13's, not wanted, is in Mar 16's paycheck after the first and after the second."""
+        """Mar 13's, not wanted: deleted it is still gone, cancelled it is in Mar 16's paycheck.
+
+        After the first rebuild and after the second.
+        """
         bill = _by_paycheck(seed_user, kind, _JAN_16)
         gone = _row_of(bill, _MAR_13)
         if drop == "delete":
@@ -227,11 +231,14 @@ class TestAPaydayMoves:
             assert auth_client.post(f"/{door}/{gone.id}/cancel").status_code == 200
 
         _rebuild(auth_client, _FEB_2)
-        once = _line(bill), _line(bill, deleted=True)
-        assert (5, _MAR_13, _MAR_16) in once[0] + once[1]
+        once = _line(bill), months_deleted(bill)
+        assert [one for one in once[0] if one[0] == 5] == (
+            [] if drop == "delete" else [(5, _MAR_13, _MAR_16)]
+        )
+        assert once[1] == ([(5, None)] if drop == "delete" else [])
         _rebuild(auth_client, _FEB_2)
 
-        assert (_line(bill), _line(bill, deleted=True)) == once
+        assert (_line(bill), months_deleted(bill)) == once
 
     def test_a_monthly_bill_goes_where_its_date_falls(
         self, auth_client, seed_user, kind,
@@ -323,13 +330,13 @@ class TestADayItsOwnerTyped:
         _answer(auth_client, envelope, is_envelope=False)
         assert _line(envelope)[1] == (2, max(start, date(2026, 2, 4)), start)
 
-    def test_an_envelope_deleted_goes_with_its_paycheck(self, auth_client, envelope):
-        """Jan 30's was not wanted: it stays deleted, in Feb 2's paycheck now."""
+    def test_an_envelope_deleted_stays_deleted(self, auth_client, envelope):
+        """Jan 30's was not wanted: Feb 2's paycheck, which replaces its own, has none."""
         _delete(auth_client, _row_of(envelope, _JAN_30))
 
         _rebuild(auth_client, _FEB_2)
 
-        assert _line(envelope, deleted=True) == [(2, _JAN_30, _FEB_2)]
+        assert months_deleted(envelope) == [(2, None)]
         assert _line(envelope)[:2] == _on_its_payday((1, _JAN_16), (3, _FEB_16))
 
     def test_an_envelope_is_written_back(self, auth_client, envelope, seed_periods):
@@ -528,7 +535,7 @@ class TestWhatIsLost:
 
         _rebuild(auth_client, _FEB_2, confirm_discard="true")
         assert db.session.get(Transaction, by_hand_id) is None
-        assert len(_line(bill)) == 6 and len(_line(bill, deleted=True)) == 1
+        assert len(_line(bill)) == 6 and months_deleted(bill) == [(5, None)]
 
     def test_a_payday_rebuilt_on_its_own_day_is_the_same_paycheck(
         self, auth_client, seed_user, seed_periods, kind,

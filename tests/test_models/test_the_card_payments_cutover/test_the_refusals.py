@@ -40,6 +40,7 @@ from tests._test_helpers import (
     create_account_via_service,
     create_transfer,
     run_migration_callable,
+    with_the_archive_flag_back,
 )
 from tests.test_services.test_statement_match._builders import (
     a_scope,
@@ -180,7 +181,7 @@ class TestWhatPasses:
         db.session.commit()
 
         with pytest.raises(RuntimeError, match=re.escape(_UNPAIRED)):
-            run_migration_callable(M.upgrade, db.session)
+            run_migration_callable(with_the_archive_flag_back(M.upgrade), db.session)
         db.session.rollback()
 
         assert transfers_into(card) == []
@@ -583,7 +584,7 @@ class TestATransferHeldAlready:
             seed_user, card, seed_periods[0], name="Pay the Visa, what-if", scenario=what_if,
         )
         db.session.commit()
-        transfer_service.delete_transfer(held.id, held.user_id, soft=True)
+        transfer_service.hide_transfer(held.id, held.user_id)
         Statements.of(seed_user, card).payment()
 
         admitted()

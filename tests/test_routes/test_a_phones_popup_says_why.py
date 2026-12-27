@@ -293,7 +293,7 @@ def _a_gone_transfer_cancelled(budget: _Budget) -> _Refused:
 def _an_archived_transfer_cancelled(budget: _Budget) -> _Refused:
     """Cancel on a transfer archived since its popup was drawn: its row is kept, deleted."""
     xfer = budget.transfer()
-    transfer_service.delete_transfer(xfer.id, budget.owner["user"].id, soft=True)
+    transfer_service.hide_transfer(xfer.id, budget.owner["user"].id)
     db.session.commit()
     return _Refused(
         lambda headers: budget.client.post(

@@ -36,7 +36,7 @@ and a purchase on a one-off row deleted while it waited was a 500.  Rulings
 red "Deleted"), **R-CC103** (the purchase list's banner alone), **R-CC104**
 (a stale tab is told too, and a row it may not name reads the same words
 whoever's it was) and **R-CC105** (one sentence for every Save) are pinned in
-:class:`TestAStaleTabIsToldTheRowWasDeleted`; the doors those rulings do not
+:class:`TestAStaleTabIsToldTheRowIsGone`; the doors those rulings do not
 name keep R-CC89's bare "not found" (:class:`TestTheOtherDoorsStillSayNotFound`).
 *Until plan step ``balance:X-bn`` a second class,
 ``TestADeleteThatWinsTheRaceIsNamed``, pinned the same words for a Delete
@@ -79,6 +79,10 @@ and two of review 6's corrected payback sentences graded by no test (L4,
 for an EXPIRED row, the third payback sentence's format and the salary case
 ungraded (L1, L5, L4).  The payback sentences' cases went with the payback
 sync at step#1034's task#5585.  Every figure is made up.
+
+**Since step#5217 a month its owner deletes has no row**: a hidden row is one its item's archive
+hid.  So the cases about a deletion find no row and are told it no longer exists, as a deleted
+one-time bill's are, and the cases about a hidden row hide it by the archive.
 
 The statement-match builders are the one way a test stages an act that MINTS
 an envelope as the app does.

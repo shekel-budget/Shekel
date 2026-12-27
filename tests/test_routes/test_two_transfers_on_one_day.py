@@ -10,13 +10,14 @@ index then refused the second: the save answered with a database error.
 **The pair, made through the pages** (:func:`_pair`), on paydays Jan 2, Jan 16, Jan 30,
 Feb 13, Feb 27 and every 14 days to May 8, today Feb 16, for $100.00 moved to savings every
 month on the 25th from Jan 25.  February's is deleted and March's is paid early.  The next due
-date is then typed as Feb 25, which the first unpaid transfer still to come takes, April's:
+date is then typed as Feb 25, which the first unpaid transfer still to come takes, April's.
+A deleted one has no row since step#5217: the transfer's item remembers its place.
 
 ======  ======  =========================
 place   date    state
 ======  ======  =========================
 1       Jan 25  unpaid, its paycheck over
-2       Feb 25  deleted
+2       none    deleted
 3       Mar 25  paid
 4       Feb 25  owed
 5       Mar 25  owed
@@ -36,6 +37,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import (
     cadence_payload,
+    months_deleted,
     transfer_amount,
     transfer_repriced_by_the_owner,
 )
@@ -63,7 +65,7 @@ def _on_feb_16():
 
 
 def _line(paying):
-    """``(date, place, state)`` of every transfer, a deleted one's state being ``None``."""
+    """``(date, place, state)`` of every transfer, one the archive hides being ``None``."""
     states = {ref_cache.status_id(member): member for member in (_OWED, _PAID)}
     return sorted(
         (
@@ -86,9 +88,10 @@ def _pair(auth_client, seed_user, seed_periods):  # pylint: disable=unused-argum
     _pay(auth_client, _row_of(paying, _MAR_25))
     _saved(auth_client, paying, starts_on=_FEB_25.isoformat())
     assert _line(paying) == [
-        (_JAN_25, 1, _OWED), (_FEB_25, 2, None), (_FEB_25, 4, _OWED),
+        (_JAN_25, 1, _OWED), (_FEB_25, 4, _OWED),
         (_MAR_25, 3, _PAID), (_MAR_25, 5, _OWED), (_APR_25, 6, _OWED),
     ]
+    assert months_deleted(paying) == [(2, None)]
     return paying
 
 
@@ -147,8 +150,9 @@ class TestTheClear:
         _cleared(auth_client, paying)
 
         assert _line(paying) == [
-            (_JAN_25, None, _OWED), (_FEB_25, None, None), (_MAR_25, None, _PAID),
+            (_JAN_25, None, _OWED), (_MAR_25, None, _PAID),
         ]
+        assert months_deleted(paying) == [(None, _FEB_25)]
 
     def test_both_paid(self, auth_client, paying):
         """$200.00 was moved on Mar 25 and both payments stand."""
@@ -157,7 +161,7 @@ class TestTheClear:
         _cleared(auth_client, paying)
 
         assert _line(paying) == [
-            (_JAN_25, None, _OWED), (_FEB_25, None, None),
+            (_JAN_25, None, _OWED),
             (_MAR_25, None, _PAID), (_MAR_25, None, _PAID),
         ]
         assert [transfer_amount(row) for row in _paid_on(paying, _MAR_25)] == [
@@ -171,7 +175,7 @@ class TestTheClear:
         _cleared(auth_client, paying)
 
         assert _line(paying) == [
-            (_JAN_25, None, _OWED), (_FEB_25, None, None),
+            (_JAN_25, None, _OWED),
             (_MAR_25, None, _PAID), (_MAR_25, None, _OWED),
         ]
         assert transfer_amount(_owed_on(paying, _MAR_25)) == Decimal("120.00")
@@ -191,7 +195,7 @@ class TestAScheduleAddedAgain:
         _added_again(auth_client, paying, _MAR_25)
 
         assert _line(paying) == [
-            (_JAN_25, None, _OWED), (_FEB_25, None, None),
+            (_JAN_25, None, _OWED),
             (_MAR_25, None, _PAID), (_MAR_25, 1, _OWED), (_APR_25, 2, _OWED),
         ]
         assert _owed_on(paying, _MAR_25).id == owed
@@ -224,7 +228,7 @@ class TestAScheduleAddedAgain:
         _added_again(auth_client, paying, _MAR_25)
 
         assert _line(paying) == [
-            (_JAN_25, None, _OWED), (_FEB_25, None, None),
+            (_JAN_25, None, _OWED),
             (_MAR_25, None, _PAID), (_MAR_25, 1, _PAID), (_APR_25, 2, _OWED),
         ]
         older, newer = _paid_on(paying, _MAR_25)
@@ -235,19 +239,19 @@ class TestAScheduleAddedAgain:
     ):
         """From Feb 25, one deleted and one at $130.00 that day: the live one is the first.
 
-        Archiving hides both and unarchiving brings back what the schedule has: $130.00 on
-        Feb 25, once.  The deleted one is off the schedule and nobody changed it, so it
-        goes.
+        So the deletion is of no month the schedule has, and archiving and unarchiving bring
+        back $130.00 on Feb 25, once.
         """
         kept = _repriced(paying, _FEB_25, "130.00")
         _cleared(auth_client, paying)
         _added_again(auth_client, paying, _FEB_25)
 
         assert _line(paying) == [
-            (_JAN_25, None, _OWED), (_FEB_25, None, None), (_FEB_25, 1, _OWED),
+            (_JAN_25, None, _OWED), (_FEB_25, 1, _OWED),
             (_MAR_25, 2, _PAID), (_APR_25, 3, _OWED),
         ]
         assert _owed_on(paying, _FEB_25).id == kept
+        assert months_deleted(paying) == [(None, _FEB_25)]
 
         _archived_and_back(auth_client, paying)
 

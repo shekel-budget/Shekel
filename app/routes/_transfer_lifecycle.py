@@ -25,7 +25,7 @@ module (leading underscore = route-internal) rather than a service, because
 both acts answer a refusal as a flash and a redirect, as
 :mod:`app.routes._standing_payment`, which they call, does; ``CLAUDE.md``
 (Architecture) keeps services isolated from Flask.  Nothing here writes a
-transfer row directly: every soft-delete and restore goes through
+transfer row directly: every hide, delete and restore goes through
 ``transfer_service``.
 
 **Each act takes the door's stale-race context and refuses through it**, its
@@ -95,16 +95,13 @@ def archive_transfer_definition(
     first made it one for the transfer doors' two arms; task#3697 for an
     account's archive too).  Three steps, in the one order they can run in:
 
-    1. ``is_active = False``, FLUSHED under the stale guard: the
+    1. The day it is archived, FLUSHED under the stale guard: the
        version-pinned ``UPDATE`` lands here, with any write the door made
        before calling (an account's own ``is_active``), before the service's
-       soft-deletes flush and before anything reads the active set.
-    2. Every projected, non-deleted transfer of the template is
-       soft-deleted THROUGH the transfer service, which every write of a
-       transfer goes through (``CLAUDE.md``, Architecture).  Its
-       two shadow transactions went with it (a three-level cascade: template
-       archival -> transfer soft-delete -> shadow soft-delete) until plan
-       step ``balance:X-bi-6-4d-2`` deleted the shadows.  None holds a
+       hides flush and before anything reads the active set.
+    2. Every projected transfer of the template that is showing is
+       hidden THROUGH the transfer service, which every write of a
+       transfer goes through (``CLAUDE.md``, Architecture).  None holds a
        payment to keep it: only a settled transfer does (step#6229).  Routed
        through the centralized ``is_projected_clause`` (D6-09 / MED-02)
        parameterised on ``Transfer`` so the rule "what does a Projected filter look like in
@@ -130,12 +127,12 @@ def archive_transfer_definition(
         :class:`Response` (the stale race, or the promotion's refusal) the
         caller returns verbatim, the session rolled back.
     """
-    template.is_active = False
+    template.archive(display_today())
     stale = flush_or_handle_stale(ctx)
     if stale is not None:
         return stale
 
-    transfers_to_delete = (
+    put_away = (
         db.session.query(Transfer)
         .filter(
             Transfer.transfer_template_id == template.id,
@@ -144,8 +141,8 @@ def archive_transfer_definition(
         )
         .all()
     )
-    for xfer in transfers_to_delete:
-        transfer_service.delete_transfer(xfer.id, current_user.id, soft=True)
+    for xfer in put_away:
+        transfer_service.hide_transfer(xfer.id, current_user.id)
 
     refused = sync_loan_payment_start_or_refuse(
         template.newest_to_account_id, redirect=ctx.redirect,
@@ -155,7 +152,7 @@ def archive_transfer_definition(
     conflict = commit_or_handle_stale(ctx)
     if conflict is not None:
         return conflict
-    return len(transfers_to_delete)
+    return len(put_away)
 
 
 def _archived_endpoint_refusal(
@@ -210,9 +207,9 @@ def unarchive_transfer_definition(
 
     **Refused first while either account is archived**
     (:func:`_archived_endpoint_refusal`), or an account it was on earlier is and money
-    would still move there (:func:`_restore_through_the_service`).  Then the transfers the
-    archive hid come back, less any the books now drop.  Then --
-    BEFORE anything generates from it -- it re-derives the standing payment
+    would still move there (:func:`_restore_through_the_service`).  First -- before what came
+    due meanwhile is given up (**ruling#5206**), since the loan says when each payment is
+    due -- it re-derives the standing payment
     of the loan it pays into (ruling **R-R85**): the restored definition is
     that payment once more, or newly if it is older than the live one, and
     its start is the contract's from this moment.  A stop its owner authored
@@ -235,14 +232,13 @@ def unarchive_transfer_definition(
 
     Args:
         template: The owner-checked :class:`TransferTemplate` to unarchive,
-            archived (the caller has asked; an active one's soft-deleted
-            transfers are its owner's own deletions).
+            archived (the caller has asked).
         ctx: The door's stale-race context; a refusal redirects to its
             ``redirect``.
 
     Returns:
         :func:`~app.routes._unarchive_act.unarchive_definition`'s answer: the number of
-        transfers brought back and the sentence naming those that stay deleted, or a
+        transfers brought back and what its owner is told of the others, or a
         refusal :class:`Response` the caller returns verbatim, the session rolled back.
     """
     refused = _archived_endpoint_refusal(template, ctx)
@@ -252,9 +248,17 @@ def unarchive_transfer_definition(
     return unarchive_definition(
         template, ctx,
         UnarchiveActs(
-            transfer_recurrence.put_hidden_rows_on_their_accounts,
-            lambda transfers: _restore_through_the_service(template, transfers, ctx),
-            lambda: _settle_the_loan_then_maintain(template, ctx),
+            # ``rows_follow=False``: the maintain pass below brings this definition's
+            # rows along whether or not the sync moved it.
+            settle_its_start=lambda: sync_loan_payment_start_or_refuse(
+                template.newest_to_account_id, redirect=ctx.redirect, rows_follow=False,
+            ),
+            remove=lambda xfer: transfer_service.delete_transfer(
+                xfer.id, current_user.id,
+            ),
+            put_on_its_accounts=transfer_recurrence.put_hidden_rows_on_their_accounts,
+            restore=lambda transfers: _restore_through_the_service(template, transfers, ctx),
+            bring_into_line=lambda: maintain_or_refuse(template, ctx.redirect),
         ),
     )
 
@@ -327,28 +331,6 @@ def _archived_where_it_still_pays(
     ]
 
 
-def _settle_the_loan_then_maintain(
-    template: TransferTemplate, ctx: StaleConflictContext,
-) -> Response | None:
-    """Settle the loan *template* pays into, if it is one, then bring its rows into line.
-
-    Args:
-        template: The definition just set active, its rows restored.
-        ctx: The door's stale-race context, for its redirect.
-
-    Returns:
-        ``None``, or either step's refusal :class:`Response`, the session rolled back.
-    """
-    # ``rows_follow=False``: the pass just below brings this definition's
-    # rows along whether or not the sync moved it.
-    refused = sync_loan_payment_start_or_refuse(
-        template.newest_to_account_id, redirect=ctx.redirect, rows_follow=False,
-    )
-    if refused is not None:
-        return refused
-    return maintain_or_refuse(template, ctx.redirect)
-
-
 def remove_transfer_definition(
     template: TransferTemplate, ctx: StaleConflictContext,
 ) -> Response | None:
@@ -408,7 +390,7 @@ def remove_transfer_definition(
         .all()
     )
     for xfer in deletable_transfers:
-        transfer_service.delete_transfer(xfer.id, current_user.id, soft=False)
+        transfer_service.delete_transfer(xfer.id, current_user.id)
 
     # The settled transfers kept above outlive the template, which their key
     # lets go of (``transfers.transfer_template_id`` is ``ON DELETE SET NULL``),

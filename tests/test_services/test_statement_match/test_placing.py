@@ -49,6 +49,7 @@ from app.services.statement_match import (
 from app.services.statement_match._placement import placements_for
 # pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._sentence import for_placement
+from app.utils.dates import display_today
 from tests._events import events_of
 from tests._test_helpers import (
     clear_the_schedule,
@@ -455,7 +456,7 @@ class TestThePlaceArmAtTheCreateDoor:
                 ).template_id
             elif shape == "archived":
                 archived = a_one_off_envelope(seed_user, name="Amazon")
-                archived.template.is_active = False
+                archived.template.archive(display_today())
                 template_id = archived.template_id
             else:
                 template_id = 999_999

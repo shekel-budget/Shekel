@@ -21,6 +21,7 @@ from app.services.statement_match import (
 from app.services.statement_match._section import merchant_summary
 from app.services.statement_match._offerable import named_templates
 from app.services.statement_match._rules import rules_for
+from app.utils.dates import display_today
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -505,7 +506,7 @@ class TestAStoredAnswerThatStoppedBeingOfferable:
         a_rule(seed_user, "Amazon", template_id=envelope.template_id)
         db.session.query(TransactionTemplate).filter(
             TransactionTemplate.id == envelope.template_id,
-        ).update({"is_active": False})
+        ).update({"archived_on": display_today()})
         db.session.flush()
 
         view = RuleView.build(the_accounts(seed_user))
@@ -531,7 +532,7 @@ class TestAStoredAnswerThatStoppedBeingOfferable:
         a_rule(seed_user, "Amazon", template_id=envelope.template_id)
         db.session.query(TransactionTemplate).filter(
             TransactionTemplate.id == envelope.template_id,
-        ).update({"is_active": False})
+        ).update({"archived_on": display_today()})
         db.session.flush()
 
         recorded = state_rules(

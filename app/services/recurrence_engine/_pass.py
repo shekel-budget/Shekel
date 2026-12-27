@@ -411,7 +411,7 @@ def fill_the_line(selector, plan, dating: RowDating, build, re_date) -> list:
     Returns:
         The rows *build* created, in occurrence order.
     """
-    claimants = rows_claiming(selector, plan.placements)
+    claimants = plan.answering(rows_claiming(selector, plan.placements))
     for row, new in rows_re_dated(claimants, plan.dates):
         re_date(
             row, new.occurrence, new.period.period_id,
@@ -598,8 +598,8 @@ def _held_back(work) -> RecurrenceConflict:
         The :class:`~app.exceptions.RecurrenceConflict`, empty when it holds none back.
     """
     return RecurrenceConflict(
-        overridden=work.overridden_ids, deleted=work.deleted_ids,
-        retained=work.retained_ids, off_schedule=work.off_schedule_ids,
+        overridden=work.overridden_ids, retained=work.retained_ids,
+        off_schedule=work.off_schedule_ids,
     )
 
 
@@ -660,8 +660,8 @@ def regenerate_definition(
          left exactly as found and RETAINED as a conflict (finding
          **REC-516**).
 
-    Overridden and soft-deleted rows are conflicts wherever they sit; immutable
-    rows are never touched
+    Overridden rows are conflicts wherever they sit; immutable rows are never touched,
+    and one hidden with its archived item is never read
     (:func:`~app.services._recurrence_maintain.classify_maintain_work`).
 
     **The ownership check and the plan resolution both pass a block message,
@@ -724,11 +724,10 @@ def regenerate_definition(
         deleted_count=len(outcome.removed),
         created_count=len(outcome.created),
         overridden_conflict_count=len(outcome.overridden_ids),
-        deleted_conflict_count=len(outcome.deleted_ids),
         retained_conflict_count=len(outcome.retained_ids),
     )
 
-    if outcome.overridden_ids or outcome.deleted_ids or outcome.retained_ids:
+    if outcome.overridden_ids or outcome.retained_ids:
         raise _held_back(decision.work)
 
     return outcome.created

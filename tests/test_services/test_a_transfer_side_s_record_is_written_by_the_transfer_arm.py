@@ -466,25 +466,6 @@ class TestTheRemovalActsListIsTheSidesCollection:
 class TestTheOccurrenceDeleteTakesTheRecordsOff:
     """Finding BAL-532, ruling R-CC75 ("Same as a one-off"), under the page check (R-BAL229)."""
 
-    def test_an_unmatched_pair_comes_off_and_restores_empty(self, app, seed_user):
-        """Soft delete: both records gone, the delete commits; restore brings it back with none."""
-        with app.app_context():
-            xfer = _transfer(seed_user)
-            owner = _owner(seed_user)
-            transfer_service.settle_transfer(xfer.id, owner)
-            db.session.commit()
-            assert events_of(xfer)
-
-            transfer_service.delete_transfer(xfer.id, owner, soft=True)
-            db.session.commit()
-            assert not events_of(xfer)
-            assert db.session.get(Transfer, xfer.id).is_deleted is True
-
-            transfer_service.restore_transfer(xfer.id, owner)
-            db.session.commit()
-            assert db.session.get(Transfer, xfer.id).is_deleted is False
-            assert not events_of(xfer)
-
     def test_a_matched_record_with_no_page_refuses_and_writes_nothing(
         self, app, seed_user,
     ):
@@ -495,9 +476,7 @@ class TestTheOccurrenceDeleteTakesTheRecordsOff:
             before = event_of(xfer)
 
             with pytest.raises(ValidationError, match="out of date"):
-                transfer_service.delete_transfer(
-                    xfer.id, _owner(seed_user), soft=True,
-                )
+                transfer_service.delete_transfer(xfer.id, _owner(seed_user))
             db.session.rollback()
 
             assert event_of(xfer) == before

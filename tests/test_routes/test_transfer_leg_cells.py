@@ -31,6 +31,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status
+from app.models.transfer import Transfer
 from app.services import account_service, transfer_service
 from app.services.grid_view_service import leg_dom_id
 from tests._form_controls import press
@@ -567,27 +568,20 @@ class TestTheTransfersPageCellShowsTheRecord:
         assert "$200.00 (Projected)" in cell
         assert "187.50" not in cell
 
-    def test_the_conflict_cell_of_a_deleted_transfer_still_renders(
+    def test_a_transfer_its_archive_hides_is_not_found(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A rival's delete won: the stale response draws the plan, not a 500.
-
-        The pair loader refuses a deleted parent, so the renderer publishes
-        the two maps empty for one rather than asking; this pins that the
-        designed conflict fragment survives the maps' arrival.
-        """
+        """A page left open saves a note on a transfer hidden since: 404, and nothing is saved."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
             xfer_id = xfer.id
-            transfer_service.delete_transfer(xfer_id, seed_user["user"].id, soft=True)
+            transfer_service.hide_transfer(xfer_id, seed_user["user"].id)
             db.session.commit()
-            # A form pinned to a version the delete has since bumped.
             resp = auth_client.patch(
                 f"/transfers/instance/{xfer_id}",
                 data={"notes": "late edit", "version_id": "1"},
             )
-        assert resp.status_code == 409, resp.get_data(as_text=True)[:300]
-        html = resp.get_data(as_text=True)
-        assert "changed by another action" in html
-        assert "$200.00" in html
+            assert resp.status_code == 404, resp.get_data(as_text=True)[:300]
+            db.session.expire_all()
+            assert db.session.get(Transfer, xfer_id).notes is None

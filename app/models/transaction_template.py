@@ -12,7 +12,7 @@ from app import ref_cache
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
 from app.models.mixins import (
-    IsActiveMixin,
+    ArchivedOnMixin,
     OptimisticLockMixin,
     SortOrderMixin,
     TimestampMixin,
@@ -22,7 +22,7 @@ from app.utils.leftover import LeftoverChange, LeftoverSetting
 
 
 class TransactionTemplate(
-    UserScopedMixin, IsActiveMixin, SortOrderMixin, OptimisticLockMixin,
+    UserScopedMixin, ArchivedOnMixin, SortOrderMixin, OptimisticLockMixin,
     TimestampMixin, db.Model,
 ):
     """Blueprint for a recurring income or expense line item.
@@ -144,7 +144,7 @@ class TransactionTemplate(
     companion_visible = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",
     )
-    # is_active + sort_order: from IsActiveMixin / SortOrderMixin.
+    # archived_on + sort_order: from ArchivedOnMixin / SortOrderMixin.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships
@@ -178,6 +178,16 @@ class TransactionTemplate(
         passive_deletes=True,
         lazy="joined",
         order_by="BillEndedAccount.until_day",
+    )
+    # The months its owner deleted (:mod:`app.models.deleted_occurrence`, step#5217), read
+    # with it as :attr:`ended_accounts` is: a schedule is never read without them.
+    # :mod:`app.services.deleted_occurrences` is the only writer.
+    deleted_occurrences = db.relationship(
+        "DeletedOccurrence",
+        back_populates="transaction_template",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="joined",
     )
     transaction_type = db.relationship("TransactionType", lazy="joined")
     transactions = db.relationship(

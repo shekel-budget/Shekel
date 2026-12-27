@@ -105,6 +105,10 @@ class RuleReading:
             occurrence inside the opening still HAPPENED and a count bound
             spends it (ruling **R-PC94**).  Empty by default: a reading with
             no books floor drops nothing.
+        deleted: The pairs its owner deleted
+            (:attr:`~app.services.recurrence.BooksWalk.deleted`, step#5217) -- never
+            rows, and read by :meth:`bound_reading` alone too, which counts their
+            places and owes nothing for them.
         horizon: The last day the schedule the walk ran against reaches
             (:meth:`~app.services.pay_calendar.PayCalendar.horizon`), or
             ``None`` when it holds no pay periods.  **The fact that tells a
@@ -126,6 +130,7 @@ class RuleReading:
     placements: tuple[OccurrencePlacement, ...]
     horizon: date | None
     below_the_books: tuple[OccurrencePlacement, ...] = ()
+    deleted: tuple[OccurrencePlacement, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuse a value whose halves disagree.
@@ -136,7 +141,7 @@ class RuleReading:
         placements with no horizon is one too
         (``_placement._walk`` answers ``()`` before it walks when the
         horizon is ``None``).  Both counts are over EVERY placement the
-        reading carries, the books' dropped half included.  Checks rather
+        reading carries, those the books drop and those deleted included.  Checks rather
         than docstring guarantees, for the reason
         :class:`~app.services.recurrence.OccurrencePlacement` records in its
         own: this project has been burned by an invariant the generated
@@ -146,7 +151,7 @@ class RuleReading:
             RecurrenceResolutionError: When there are placements but no
                 resolved meaning, or placements but no horizon.
         """
-        named = len(self.placements) + len(self.below_the_books)
+        named = len(self.placements) + len(self.below_the_books) + len(self.deleted)
         if self.resolved is None and named:
             raise RecurrenceResolutionError(
                 f"a rule reading carries {named} placement(s) "
@@ -185,6 +190,7 @@ class RuleReading:
             below_the_books=tuple(
                 one for one in self.below_the_books if one.place_in_line >= first
             ),
+            deleted=tuple(one for one in self.deleted if one.place_in_line >= first),
         )
 
     def bound_reading(self) -> BoundReading:
@@ -204,6 +210,10 @@ class RuleReading:
         the last place it reached (step#5216), so that Nth is a place
         in the line rather than the Nth date this walk names.
 
+        **One its owner deleted is a place it reached and a date it does not owe**
+        (step#5217): $50.00 "after 12 times" with the 12th deleted has ended once the
+        11th is behind it.
+
         Returns:
             The :class:`~app.services.recurrence.BoundReading` -- empty
             occurrences, a ``None`` horizon and no place reached for a
@@ -220,7 +230,8 @@ class RuleReading:
             occurrences=tuple(sorted(placement.occurrence for placement in named)),
             horizon=self.horizon,
             last_place=max((
-                newest_begin - 1, *(placement.place_in_line for placement in named),
+                newest_begin - 1,
+                *(placement.place_in_line for placement in (*named, *self.deleted)),
             )),
         )
 

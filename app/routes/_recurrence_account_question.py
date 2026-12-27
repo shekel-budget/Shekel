@@ -126,8 +126,7 @@ class AccountQuestion:
             whose day the edit gave other accounts, and that is not on them already --
             possibly none, when the edit
             moved the definition over no such row (the page still names the move
-            when it asks the price, and a deleted row it brings back returns
-            on its definition's accounts).
+            when it asks the price).
     """
 
     moved_to: str
@@ -173,15 +172,13 @@ def account_question(
     edit changed the account a bill moves money in, or either of a transfer's two
     (*accounts_before* is not what the edit leaves), of every row held back
     because it was changed by hand (*overridden*), whichever paycheck it is in
-    (**ruling#5375**), that is live, is due on a day the edit gave other accounts, and is
+    (**ruling#5375**), that is due on a day the edit gave other accounts, and is
     not already on them
     (:func:`~app.services.use_the_template.sits_off_its_definitions_accounts`).  So one
     due before the date typed is not asked about, and nor is one an earlier save's "Keep"
     left where it is.
     A paid row is never a conflict, so it is never asked about and never
-    moves; a soft-deleted row is on no balance, so it is not asked about
-    either -- "use" brings one back on the definition's accounts, a row re-priced
-    before it was deleted included (``recurrence_engine.apply_the_answers``).
+    moves.
 
     **Each row is asked the books question where the move would put it**
     (ruling **R-PC99**): on or before the new accounts' books the row would
@@ -220,7 +217,7 @@ def account_question(
     rows, moved = [], {}
     for row_id, left in overridden.items():
         row = db.session.get(model, row_id)
-        if row is None or row.is_deleted:
+        if row is None:
             continue
         due = (row if left is None else left).day_off_a_card
         if (

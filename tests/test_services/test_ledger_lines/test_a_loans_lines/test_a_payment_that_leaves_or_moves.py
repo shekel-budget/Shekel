@@ -112,9 +112,7 @@ class TestARevertedOrDeletedPayment:
                 "CONTROL: the settle split the payment at its key"
             )
 
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=False,
-            )
+            transfer_service.delete_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
 
             assert _split_lines_at(loan, scenario_id, period_id, day) == {}

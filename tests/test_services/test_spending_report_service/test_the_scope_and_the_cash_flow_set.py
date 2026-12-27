@@ -461,15 +461,13 @@ class TestATransferIsALegOfItsParent:
             assert report.hero.spent_total == Decimal("0")
             assert report.breakdown == [] and report.surprises.rows == []
 
-    @pytest.mark.parametrize("band", [PlanBand.HOLDS_MONEY, PlanBand.SETTLED])
-    def test_a_soft_deleted_settled_transfer_is_no_spend_on_either_arm(
-        self, app, seed_user, seed_periods, db, band,
+    def test_a_hidden_settled_transfer_is_no_spend_on_either_arm(
+        self, app, seed_user, seed_periods, db,
     ):
         """Both windows' ``Transfer.is_deleted`` term (the review of leaf
-        X-bi-6-1b): nothing here re-checks in Python, so a deleted settled
-        transfer's leg would otherwise publish with its name on the list (a
-        $0.00-versus-plan surprise while shadows were born: the record join
-        excluded its shadow's movement, so the leg read the $0.00 record)."""
+        X-bi-6-1b): nothing here re-checks in Python, so a hidden settled
+        transfer's leg would otherwise publish with its name on the list.  A $0.00
+        close, the one settled transfer the database lets be hidden."""
         with app.app_context():
             checking = seed_user["account"]
             savings = create_savings_account(
@@ -478,21 +476,21 @@ class TestATransferIsALegOfItsParent:
             period = seed_periods[0]
             deleted = create_settled_transfer(
                 seed_user, db.session, checking, savings, period,
-                amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
+                amount=Decimal("250.00"), settled_amount=Decimal("0.00"),
             )
             db.session.commit()
-            transfer_service.delete_transfer(
-                deleted.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(deleted.id, seed_user["user"].id)
             db.session.commit()
             cash_flow = CashFlowSet.single(checking)
 
             by_period = spending_analysis.query_expenses(
-                cash_flow, seed_user["scenario"].id, Paychecks((period.id,)), band,
+                cash_flow, seed_user["scenario"].id, Paychecks((period.id,)),
+                PlanBand.SETTLED,
             )
             by_span = spending_analysis.query_expenses(
                 cash_flow, seed_user["scenario"].id,
-                AttributionSpan(period.start_date, last_covered_day(period)), band,
+                AttributionSpan(period.start_date, last_covered_day(period)),
+                PlanBand.SETTLED,
             )
             # No row is seeded, so the one list is the legs (ruling#2218).
             assert by_period == [] and by_span == []

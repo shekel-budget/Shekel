@@ -108,7 +108,7 @@ from app.services.transfer_service._create import (
     TransferSpec,
     create_transfer,
 )
-from app.services.transfer_service._delete import delete_transfer
+from app.services.transfer_service._delete import delete_a_month, delete_transfer
 from app.services.transfer_service._matched_line import (
     LineAsks,
     line_asks,
@@ -136,7 +136,8 @@ from app.services.transfer_service._repeat import (
     undate_transfers_of_a_stopped_repeat,
 )
 from app.services.transfer_service._restore import (
-    put_a_deleted_one_on,
+    hide_transfer,
+    put_a_hidden_one_on,
     restore_transfer,
 )
 from app.services.transfer_service._side_days import SideDay
@@ -193,16 +194,18 @@ __all__ = [
     "dated_from",
     "day_after_its_balance",
     "days_a_statement_shows",
+    "delete_a_month",
     "delete_transfer",
     "file_every_transfer",
     "follow_its_paycheck",
+    "hide_transfer",
     "line_asks",
     "may_be_sent_from",
     "meets_an_undated_sibling",
     "paying_question",
     "payments_asked",
     "payoff_moves",
-    "put_a_deleted_one_on",
+    "put_a_hidden_one_on",
     "re_date",
     "record_answer",
     "record_answers_left",

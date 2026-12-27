@@ -144,9 +144,7 @@ class TestTransferMaintain:
             # Empty period 3: its row is deleted outright, so the rule names a
             # period holding nothing and the pass must CREATE there.
             gap_period_id = rows[3].pay_period_id
-            transfer_service.delete_transfer(
-                rows[3].id, seed_user["user"].id, soft=False,
-            )
+            transfer_service.delete_transfer(rows[3].id, seed_user["user"].id)
             db.session.flush()
             # Narrow to the first SEVEN periods, so periods 7-9 lose their rows
             # and retire, and move the amount so the survivors are updated.
@@ -246,7 +244,6 @@ class TestTransferMaintain:
             assert conflict is not None
             assert conflict.retained == [noted.id]
             assert conflict.overridden == []
-            assert conflict.deleted == []
             survivor = db.session.get(Transfer, noted.id)
             assert survivor is not None
             assert survivor.notes == "ask the credit union about this one"
@@ -714,7 +711,6 @@ class TestTransferMaintain:
             assert event.deleted_count == 4
             assert event.retained_conflict_count == 1
             assert event.overridden_conflict_count == 0
-            assert event.deleted_conflict_count == 0
             # The counts describe rows, not just each other.
             live = db.session.query(Transfer).filter_by(
                 transfer_template_id=template.id,

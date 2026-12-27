@@ -40,6 +40,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.planned_rows_books import first_row_an_opening_strands
 from app.services.recurring_definition import read_definition
 from app.utils.by_day import ByDay
+from app.utils.dates import display_today
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -520,8 +521,12 @@ class TestTheOpeningIsRestated:
         make(auth_client, seed_user, the_card, _EVERY_PAYCHECK)
         calendar = BalanceContext.build(seed_user["user"].id).calendar()
 
-        assert first_row_an_opening_strands(the_card.id, _JAN_21, calendar) is None
-        stranded = first_row_an_opening_strands(the_card.id, _JAN_22, calendar)
+        assert first_row_an_opening_strands(
+            the_card.id, _JAN_21, calendar, display_today(),
+        ) is None
+        stranded = first_row_an_opening_strands(
+            the_card.id, _JAN_22, calendar, display_today(),
+        )
         assert stranded is not None
         assert stranded.compared.day == _JAN_22
 

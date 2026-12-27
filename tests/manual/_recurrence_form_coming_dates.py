@@ -39,7 +39,7 @@ _MONTHLY = {
         "JOIN budget.recurrence_rules r ON r.transaction_template_id = t.id "
         f"JOIN {NEWEST_TERMS} s ON s.rule_id = r.id "
         "JOIN ref.recurrence_units u ON u.id = s.unit_id "
-        "WHERE t.is_active AND u.name = 'month' AND s.interval_n = 1 "
+        "WHERE t.archived_on IS NULL AND u.name = 'month' AND s.interval_n = 1 "
         "AND r.end_date IS NULL AND r.max_occurrences IS NULL ORDER BY t.id",
     ),
     "transfer": (
@@ -48,7 +48,7 @@ _MONTHLY = {
         "JOIN budget.recurrence_rules r ON r.transfer_template_id = t.id "
         f"JOIN {NEWEST_TERMS} s ON s.rule_id = r.id "
         "JOIN ref.recurrence_units u ON u.id = s.unit_id "
-        "WHERE t.is_active AND u.name = 'month' AND s.interval_n = 1 "
+        "WHERE t.archived_on IS NULL AND u.name = 'month' AND s.interval_n = 1 "
         "AND r.end_date IS NULL AND r.max_occurrences IS NULL "
         "AND t.to_account_id NOT IN (SELECT account_id FROM budget.loan_params) "
         f"AND t.id NOT IN {CARD_PAYMENTS} ORDER BY t.id",

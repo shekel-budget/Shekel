@@ -49,7 +49,7 @@ from app.services.pay_period_locks import (
     movements_held_in,
 )
 from app.utils.dates import display_today
-from tests._events import events_of
+from tests._events import Plan, events_of
 from tests._test_helpers import (
     add_txn,
     all_periods,
@@ -425,17 +425,15 @@ class TestTheNamedReaderIsTheLocksReading:
     def test_a_rows_movements_are_named_and_a_transfers_never(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
-        """An unpaid row's purchase and a paid row's payment; no transfer, paid or HIDDEN.
+        """An unpaid row's purchase and a paid row's payment; no transfer, paid or DELETED.
 
         The paid row and the paid transfer lock their paychecks
         ``SETTLED_TXN``, which outranks what a paycheck holds, so the refusal
         asks this for the purchase's paycheck alone.  Until step#6229 both
         were set back to Projected here, keeping their payments, and the
-        refusal named each.  The hidden one was finding ``balance:BAL-532``'s state: a settled transfer
-        soft-deleted, whose legs kept their payments.  Since plan step
-        ``balance:X-bi-6-4d-2`` the delete takes them off the books (ruling
-        **R-CC75**, "Same as a one-off"), so that paycheck holds nothing and
-        is named by neither, like the fifth future paycheck.
+        refusal named each.  The deleted one is a settled transfer, whose delete takes
+        its payments off the books (ruling **R-CC75**, "Same as a one-off"), so that
+        paycheck holds nothing and is named by neither, like the fifth future paycheck.
         """
         with app.app_context():
             periods = seed_periods_today
@@ -452,17 +450,16 @@ class TestTheNamedReaderIsTheLocksReading:
                 periods[7], amount=Decimal("60.00"),
                 settled_on=display_today(), name="Savings",
             )
-            hidden = create_settled_transfer(
+            deleted = create_settled_transfer(
                 seed_user, db.session, seed_user["account"], savings,
                 periods[8], amount=Decimal("70.00"),
                 settled_on=display_today(), name="Emergency",
             )
             db.session.commit()
-            transfer_service.delete_transfer(
-                hidden.id, seed_user["user"].id, soft=True,
-            )
+            deleted_id = deleted.id
+            transfer_service.delete_transfer(deleted_id, seed_user["user"].id)
             db.session.commit()
-            assert db.session.get(Transfer, hidden.id).is_deleted is True
+            assert db.session.get(Transfer, deleted_id) is None
             future = [period.id for period in periods[5:]]
 
             held = movements_held_in(future)
@@ -478,7 +475,9 @@ class TestTheNamedReaderIsTheLocksReading:
                 period_id for period_id in future
                 if locks[period_id] is PeriodLockReason.SETTLED_TXN
             } == {periods[6].id, periods[7].id}
-            assert not events_of(hidden), "the deleted transfer still holds a payment"
+            assert not events_of(Plan(deleted_id, is_transfer=True)), (
+                "the deleted transfer still holds a payment"
+            )
             assert [
                 (m.period_id, m.item, m.item_name, m.description, m.amount)
                 for m in held

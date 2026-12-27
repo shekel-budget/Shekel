@@ -718,7 +718,7 @@ class TestTemplateUpdate:
             xfer = _create_transfer(seed_user, seed_periods_today, savings, template)
 
             # Deactivate first.
-            template.is_active = False
+            template.archive(display_today())
             xfer.is_deleted = True
             db.session.commit()
 
@@ -816,8 +816,8 @@ class TestUnarchiveUsesService:
 
             # Hide the transfer through the service, then archive the
             # definition, the state the route's restore exists for.
-            transfer_service.delete_transfer(xfer_id, owner_id, soft=True)
-            template.is_active = False
+            transfer_service.hide_transfer(xfer_id, owner_id)
+            template.archive(display_today())
             db.session.commit()
 
             calls = []

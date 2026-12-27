@@ -44,11 +44,7 @@ class TestRestoreTransfer:
     route cases (two in the templates' route tests, two in
     ``test_archived_rows_bound_the_books.py``, one each in
     ``test_archived_definition_edit.py`` and
-    ``test_a_revert_below_the_books.py``; measured by that review).  A PAID transfer
-    hidden and restored comes back a plan, and a ``$0.00`` close comes back
-    Paid: :class:`TestDeleteTransfer`'s
-    ``test_a_paid_transfer_comes_off_as_a_hidden_plan_and_restores_as_one``
-    and ``test_a_zero_close_held_nothing_and_keeps_paid`` (ruling R-BAL246).
+    ``test_a_revert_below_the_books.py``; measured by that review).
 
     Eight cases were deleted at that checkpoint.  Seven planted a WRONG
     value on a hidden transfer's stored side row and checked that the
@@ -82,18 +78,7 @@ class TestRestoreTransfer:
     :meth:`test_restores_transfer_and_its_leg_in_both_plans`'s, and what a side shows of
     it ``test_transfer_legs/test_what_a_side_shows.py``'s ``TestBothSidesShowTheTransfer``.  Each
     state the side reads asked is asked elsewhere, failing under a mutant
-    gated on that state and side (measured at that checkpoint), with one
-    exception.  A restored ``$0.00`` close's side reads Paid: on the expense
-    side, ``test_transfer_legs/test_the_grids_legs.py``'s ``TestTheLegMapProducers`` and
-    ``TestALegIsValuedAsItsParent`` cases
-    ``test_a_settled_leg_with_no_movement_is_the_zero_record`` and
-    ``test_routes/test_a_zero_close_has_no_day.py``.  On the INCOME side no
-    case reads it: the mutant fails only ``test_loan_settled_legs/``'s
-    loan payments, each while building its data rather than at a read of
-    the side, and limited to a destination that is not a loan it fails
-    none (measured by the review of that checkpoint).  The close's own
-    Paid is :class:`TestDeleteTransfer`'s
-    ``test_a_zero_close_held_nothing_and_keeps_paid``.  A restored planned
+    gated on that state and side (measured at that checkpoint).  A restored planned
     transfer's sides read Projected:
     ``test_transfer_legs/test_what_a_side_shows.py``'s
     ``TestBothSidesShowTheTransfer``, each side.  They hold no settle day:
@@ -124,7 +109,7 @@ class TestRestoreTransfer:
             xfer = _create_basic_transfer(td)
             xfer_id = xfer.id
             endpoints = (xfer.from_account_id, xfer.to_account_id)
-            transfer_service.delete_transfer(xfer_id, td["user"].id, soft=True)
+            transfer_service.hide_transfer(xfer_id, td["user"].id)
             assert _reread(xfer_id).is_deleted is True, "precondition: hidden"
 
             restored = transfer_service.restore_transfer(xfer_id, td["user"].id)
@@ -172,9 +157,7 @@ class TestRestoreTransfer:
         with app.app_context():
             td = transfer_data
             xfer_id = _create_basic_transfer(td).id
-            transfer_service.delete_transfer(
-                xfer_id, td["user"].id, soft=True
-            )
+            transfer_service.hide_transfer(xfer_id, td["user"].id)
             db.session.commit()
 
             with pytest.raises(NotFoundError, match="not found"):
@@ -244,9 +227,7 @@ class TestRestoreTransfer:
             from_account_id = td["account"].id
             db.session.commit()
 
-            transfer_service.delete_transfer(
-                xfer_id, td["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer_id, td["user"].id)
             db.session.commit()
 
             # Archive the source account post-soft-delete.
@@ -278,9 +259,7 @@ class TestRestoreTransfer:
             to_account_id = td["savings_account"].id
             db.session.commit()
 
-            transfer_service.delete_transfer(
-                xfer_id, td["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer_id, td["user"].id)
             db.session.commit()
 
             # Archive the destination account post-soft-delete.
@@ -311,9 +290,7 @@ class TestRestoreTransfer:
             to_id = td["savings_account"].id
             db.session.commit()
 
-            transfer_service.delete_transfer(
-                xfer_id, td["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer_id, td["user"].id)
             db.session.commit()
 
             db.session.get(Account, from_id).is_active = False
@@ -343,9 +320,7 @@ class TestRestoreTransfer:
             xfer_id = xfer.id
             db.session.commit()
 
-            transfer_service.delete_transfer(
-                xfer_id, td["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer_id, td["user"].id)
             db.session.commit()
 
             restored = transfer_service.restore_transfer(

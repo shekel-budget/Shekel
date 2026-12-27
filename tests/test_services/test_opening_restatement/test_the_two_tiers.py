@@ -45,14 +45,13 @@ class TestTheTwoTiersAgree:
     ):  # pylint: disable=unused-argument
         """Its payment went with it, so there is no money for the opening to have inside.
 
-        The hidden row still says the day it was paid.  Both tiers counted that
-        day until step#6236, while the row had a settle day of its own, and
-        refused these books over a bill no page shows.  A row brought back
-        brings back no money: a hidden row holds none (ruling **R-CC92**).
+        Both tiers counted the day it was paid until step#6236, while its row stayed
+        with a settle day of its own, and refused these books over a bill no page shows.
+        Since step#5217 the row is gone, and the month brought back is unpaid.
         """
         with app.app_context():
             account = _cash_account(seed_user, "SoftDeleted")
-            paid_on = _paid_and_deleted(seed_user, seed_periods[1], account).closed_on
+            paid_on = _paid_and_deleted(seed_user, seed_periods[1], account)
             db.session.commit()
 
             assert earliest_recorded_movement_day(account.id) is None

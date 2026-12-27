@@ -21,6 +21,7 @@ from app.services import balance_at, recurring_view
 from app.services.balance_at import is_standing_loan_payment
 from app.services.recurrence import EndsOnDate, reauthor_rule, recurrence_spec
 from app.services.recurrence import _reading
+from app.utils.dates import display_today
 
 from ._helpers import _ctx
 
@@ -194,7 +195,7 @@ class TestTheDestinationsStopReachesTheRow:
             replace(recurrence_spec(tpl.recurrence_rule), end_bound=EndsOnDate(on=authored)),
             ctx.calendar(),
         )
-        tpl.is_active = False
+        tpl.archive(display_today())
         db.session.commit()
         assert not is_standing_loan_payment(tpl, ctx), (
             "precondition: an archived payment is not the account's active one"
@@ -313,7 +314,7 @@ class TestTheDestinationsStopReachesTheRow:
         it would be one surface disagreeing with itself about one definition.
         """
         _loan_account, tpl = _retired_loan_payment(seed_user)
-        tpl.is_active = False
+        tpl.archive(display_today())
         db.session.commit()
 
         rows = recurring_view.build_archived_rows(

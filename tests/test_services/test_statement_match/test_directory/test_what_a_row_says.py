@@ -19,6 +19,7 @@ from app.services.statement_match._directory import (
 from app.services.statement_match._bars import CreationBars
 from app.services.statement_match._rules import RuleView
 from app.services.statement_match._section import merchant_summary
+from app.utils.dates import display_today
 
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
@@ -193,7 +194,7 @@ class TestWhatARowSays:
                 is_envelope=True,
             )
             a_rule(seed_user, "Walmart", template_id=envelope.template_id)
-            envelope.template.is_active = False
+            envelope.template.archive(display_today())
             db.session.commit()
 
             assert _says(_directory(seed_user), "Walmart") == (

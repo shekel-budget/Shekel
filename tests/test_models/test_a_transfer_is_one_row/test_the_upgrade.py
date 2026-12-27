@@ -501,9 +501,7 @@ class TestTheUpgrade:
             )
             _db.session.commit()
             if deleted:
-                transfer_service.delete_transfer(
-                    xfer.id, seed_user["user"].id, soft=True,
-                )
+                transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
                 _db.session.commit()
             _downgrade()
             twin = _twin_of(xfer.id, income=income)
@@ -801,7 +799,7 @@ class TestTheUpgrade:
             transfer_service.update_transfer(xfer.id, owner, category_id=rent)
             _db.session.commit()
             if state == "soft_deleted":
-                transfer_service.delete_transfer(xfer.id, owner, soft=True)
+                transfer_service.hide_transfer(xfer.id, owner)
                 _db.session.commit()
             if state != "twinless":
                 _downgrade()

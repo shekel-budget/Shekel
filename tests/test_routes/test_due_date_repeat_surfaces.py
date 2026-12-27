@@ -36,6 +36,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import first_row_an_opening_strands
+from app.utils.dates import display_today
 from tests._events import transferred
 from tests._test_helpers import cadence_payload, create_account_of_type
 from tests.test_services.test_due_date_repeat_read_pass import (
@@ -181,13 +182,15 @@ class TestTheBooksRefusals:
             _generated(seed_user, card)
             calendar = calendar_for(seed_user["user"].id)
 
-            stranded = first_row_an_opening_strands(card.id, _DUE_ON_27[0], calendar)
+            stranded = first_row_an_opening_strands(
+                card.id, _DUE_ON_27[0], calendar, display_today(),
+            )
 
             assert (stranded.name, stranded.compared.day, stranded.is_hidden) == (
                 "Pay the Visa", _DUE_ON_27[0], False,
             )
             assert first_row_an_opening_strands(
-                card.id, _DUE_ON_27[0] - timedelta(days=1), calendar,
+                card.id, _DUE_ON_27[0] - timedelta(days=1), calendar, display_today(),
             ) is None
 
     def test_an_archived_payments_rows_are_read_off_its_walk(
@@ -211,7 +214,7 @@ class TestTheBooksRefusals:
             caplog.set_level(logging.WARNING)
 
             stranded = first_row_an_opening_strands(
-                card.id, _DUE_ON_27[0], calendar_for(seed_user["user"].id),
+                card.id, _DUE_ON_27[0], calendar_for(seed_user["user"].id), display_today(),
             )
 
             assert (stranded.name, stranded.compared.day, stranded.is_hidden) == (

@@ -102,7 +102,6 @@ def _create_txn_template(seed_user, cadence, amount, *, type_enum, name,
         transaction_type_id=ref_cache.txn_type_id(type_enum),
         leftover_answer_id=leftover_answer_for(),
         name=name,
-        is_active=True,
     )
     db.session.add(tmpl)
     db.session.flush()
@@ -156,7 +155,6 @@ def _create_transfer(seed_user, cadence, amount, to_account, *,
         newest_from_account_id=seed_user["account"].id,
         newest_to_account_id=to_account.id,
         name=name,
-        is_active=True,
     )
     db.session.add(tmpl)
     db.session.flush()

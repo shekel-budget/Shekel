@@ -1,4 +1,4 @@
-"""What NEITHER half of a loan's payments holds: a deleted payment, another scenario's, a plain row.
+"""What NEITHER half of a loan's payments holds: a hidden payment, another scenario's, a plain row.
 
 :func:`app.services.loan_loaders.settled_payments` and
 :func:`app.services.loan_loaders.projected_income_legs` are the SETTLED and
@@ -15,15 +15,12 @@ and the escrow forward-only guard -- reaches.
 
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import transfer_service
 from tests._test_helpers import (
-    create_settled_transfer,
     create_transfer,
     one_off_row_of,
 )
@@ -34,56 +31,34 @@ from ._helpers import _PERIOD, _halves, _loan
 class TestWhatNeitherHalfHolds:
     """A row that is not this scenario's live payment into the loan is in neither half."""
 
-    @pytest.mark.parametrize("status_enum", [
-        StatusEnum.PROJECTED, StatusEnum.DONE,
-    ])
-    def test_a_soft_deleted_payment_is_in_neither_half(
-        self, app, seed_user, seed_periods, status_enum,
-    ):
-        """A payment deleted through the door is in neither half, planned or paid.
+    def test_a_hidden_payment_is_in_neither_half(self, app, seed_user, seed_periods):
+        """An unpaid payment its item's archive hid is in neither half.
 
         The two halves read the one relation ``budget.transfers``, each
-        through its own ``Transfer.is_deleted`` filter, and **both cases
-        reach the PLAN half's** (``transfer_legs/_records.py``).  The door's
-        soft delete takes a Paid payment's records off and returns it as a
-        plan (ruling **R-BAL246**), so the paid case is a deleted plan when
-        the partition reads it: one filter, graded on two paths into it.
-        Measured 2026-10-15 through the payment list: with the plan half's
-        filter dropped both cases failed at the last assertion, and with the
-        settled half's dropped (``loan_loaders/_legs.py``) both passed.  The
-        one payment the delete leaves settled is a ``$0.00`` close, which held
-        nothing, and the settled half's filter is graded on it by
-        ``test_the_two_halves.py``'s
-        ``test_a_soft_deleted_zero_dollar_close_is_in_neither_half``.
+        through its own ``Transfer.is_deleted`` filter, and this grades the PLAN half's
+        (``transfer_legs/_records.py``).  The settled half's is graded on a ``$0.00``
+        close by ``test_the_two_halves.py``'s
+        ``test_a_soft_deleted_zero_dollar_close_is_in_neither_half``.  A paid payment its
+        owner deletes is gone from the relation.
 
         The payment is asserted in its own half FIRST, so an empty answer
-        after the delete is the filter and not a fixture that built nothing.
+        after the hide is the filter and not a fixture that built nothing.
         """
         with app.app_context():
             loan = _loan(seed_user)
             checking = seed_user["account"]
             scenario_id = seed_user["scenario"].id
             period = seed_periods[_PERIOD]
-            if status_enum is StatusEnum.DONE:
-                transfer = create_settled_transfer(
-                    seed_user, db.session, checking, loan, period,
-                    amount=Decimal("1500.00"), settled_on=period.start_date,
-                )
-                expected = ([transfer.id], [])
-            else:
-                transfer = create_transfer(
-                    seed_user, checking, loan, period,
-                    Decimal("1500.00"),
-                )
-                expected = ([], [transfer.id])
+            transfer = create_transfer(
+                seed_user, checking, loan, period,
+                Decimal("1500.00"),
+            )
             db.session.commit()
-            assert _halves(loan, scenario_id) == expected, (
-                "the payment must be in its half for its deletion to grade"
+            assert _halves(loan, scenario_id) == ([], [transfer.id]), (
+                "the payment must be in its half for its hide to grade"
             )
 
-            transfer_service.delete_transfer(
-                transfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(transfer.id, seed_user["user"].id)
             db.session.commit()
 
             assert _halves(loan, scenario_id) == ([], [])

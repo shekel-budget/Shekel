@@ -53,9 +53,7 @@ class TestTheHardDeleteTakesEveryEntryTheTransferHolds:
         with app.app_context():
             transfer_id = _a_paid_transfer(seed_user, seed_periods)
 
-            transfer_service.delete_transfer(
-                transfer_id, seed_user["user"].id, soft=False,
-            )
+            transfer_service.delete_transfer(transfer_id, seed_user["user"].id)
             db.session.commit()
 
             _gone(transfer_id)

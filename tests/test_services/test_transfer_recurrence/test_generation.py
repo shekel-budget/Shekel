@@ -758,9 +758,7 @@ class TestATransferRecordsItsOccurrence:
             gap = sorted(created, key=lambda xfer: xfer.occurs_on)[5]
             gap_period_id, gap_occurrence = gap.pay_period_id, gap.occurs_on
             assert gap.place_in_line == 6
-            transfer_service.delete_transfer(
-                gap.id, seed_user["user"].id, soft=False,
-            )
+            transfer_service.delete_transfer(gap.id, seed_user["user"].id)
             db.session.flush()
 
             transfer_recurrence.regenerate_for_template(
@@ -800,7 +798,7 @@ class TestATransferRecordsItsOccurrence:
         (``_recurrence_maintain.classify_maintain_work``, both engines since
         plan step R10-b) read *answers no occurrence* as *the rule dropped
         this occurrence* and routed an undated row to ``work.retire``.  Here
-        that arm is ``transfer_service.delete_transfer(..., soft=False)``,
+        that arm is ``transfer_service.delete_transfer``,
         which hard-deletes the transfer.
 
         **This engine is where the finding bites hardest.**  Production held
@@ -851,7 +849,7 @@ class TestATransferRecordsItsOccurrence:
                 id=victim_id,
             ).one_or_none() is not None, (
                 f"REC-516: the maintain pass HARD DELETED undated transfer "
-                f"{victim_id} through delete_transfer(soft=False)"
+                f"{victim_id} through delete_transfer"
             )
             # The retained transfer still HOLDS its paycheck, so nothing was
             # written into that period a second time.

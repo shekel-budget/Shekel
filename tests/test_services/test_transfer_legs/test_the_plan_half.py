@@ -28,7 +28,7 @@ from app.services.transfer_legs import (
     leg_of,
     planned_transfer_legs,
 )
-from app.services.transfer_service import delete_transfer
+from app.services.transfer_service import hide_transfer
 from tests._test_helpers import (
     basis_for,
     capture_sql_statements,
@@ -107,7 +107,7 @@ class TestTransferLegs:
             # transfer; it hid the parent and both shadows together until
             # plan step balance:X-bi-6-4d-2 made a transfer one row (ruling
             # R-BAL258).
-            delete_transfer(deleted.id, seed_user["user"].id, soft=True)
+            hide_transfer(deleted.id, seed_user["user"].id)
             db.session.commit()
 
             legs = planned_transfer_legs(

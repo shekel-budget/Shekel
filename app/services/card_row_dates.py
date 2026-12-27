@@ -31,6 +31,8 @@ a card counts from its date:
   that is still ahead: a paycheck the schedule gained, an unarchive, a card payment the
   card's new terms move to another day.  The bill was there already, so a paycheck
   recorded late is not dated late, and a payment due on the 20th stays due then.
+* **A deleted month brought back is on it from the day it was before**, or from today on a
+  card it was not on (:meth:`RowDating.of_one_brought_back`, step#5217).
 
 * **A row its item's answer for money left over turns into a bill is on it from today**
   (step#6530), and one turned into an envelope is on none.  The save of the answer dates
@@ -224,7 +226,7 @@ class OnItsAccount(NamedTuple):
         """The one a card would be: a transfer's destination."""
         return self.accounts.destination_id
 
-    def came_on(self, on_account: int, saved: date | None) -> date:
+    def came_on(self, on_account: int | None, saved: date | None) -> date:
         """Return the day a STORED row came onto this card.
 
         The day it saved, where it is on this card and saved one.  **Any other row comes
@@ -242,6 +244,19 @@ class OnItsAccount(NamedTuple):
         if saved is not None and on_account == self.account_id:
             return saved
         return self.today
+
+    def came_on_by(self, day: date, on_account: int | None, saved: date | None) -> date:
+        """Return :meth:`came_on`'s day for a row its schedule now gives *day*.
+
+        **One set up to come on its card on a later day comes on by its new one**: a date
+        typed is the day it is due (**ruling#5860**), never held back to the date it left.
+
+        Args:
+            day: The day its schedule gives it now.
+            on_account: See :meth:`came_on`.
+            saved: See :meth:`came_on`.
+        """
+        return min(self.came_on(on_account, saved), max(self.today, day))
 
 
 @dataclass(frozen=True)
@@ -414,17 +429,39 @@ class RowDating:
 
         Returns:
             Its :class:`RowDates`.  The day its repeat first gave it is the new one, which the
-            paycheck of the date it left has nothing more to do with (task#6412).  **One set
-            up to come on its card on a later day comes on by its new one**: a date typed is
-            the day it is due (**ruling#5860**), never held back to the date it left.
+            paycheck of the date it left has nothing more to do with (task#6412), and it is on
+            its card by then (:meth:`OnItsAccount.came_on_by`).
         """
         day = self.repeats_on(placement)
         on = self.accounts.on(day)
         today = self._today_for(row, on.today, placement.period)
         if today is None:
             return RowDates(day, None, day, day)
-        came_on = on.came_on(accounts_on(row).destination_id, row.on_card_from)
-        return _dates_since(min(came_on, max(today, day)), day, day, day)
+        return _dates_since(
+            on.came_on_by(day, accounts_on(row).destination_id, row.on_card_from),
+            day, day, day,
+        )
+
+    def of_one_brought_back(
+        self, placement: OccurrencePlacement, on_card: int | None, saved: date | None,
+    ) -> RowDates:
+        """Return the dates of a deleted month's row, were it brought back now (step#5217).
+
+        Args:
+            placement: The date it answers, its place in the line and its paycheck.
+            on_card: The card its row was on when it was deleted, ``None`` for one no card
+                dated.
+            saved: The day that row came onto it.
+
+        Returns:
+            Its :class:`RowDates`: on the same card since the day it was before, and on any
+            other from today, as a row an edit moves there is.
+        """
+        day = self.repeats_on(placement)
+        on = self.accounts.on(day)
+        if on.today is None or self.leftover.is_envelope_on(placement.period.start_date):
+            return RowDates(day, None, day, day)
+        return _dates_since(on.came_on_by(day, on_card, saved), day, day, day)
 
     @staticmethod
     def _its_own_day(row: Transaction | Transfer, today: date | None) -> date:

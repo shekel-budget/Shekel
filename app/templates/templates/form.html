@@ -159,6 +159,8 @@
           {{ recurrence_preview(url_for('templates.preview_recurrence'),
                                 url_for('templates.coming_dates', template_id=template.id) if recurrence.lists_coming_dates else none) }}
         </div>
+        {# The months deleted from it, under the dates it is due next (ruling#7230). #}
+        {% if template %}{% include "_deleted_months.html" %}{% endif %}
       </div>
 
       <div class="d-flex gap-2 mt-4">

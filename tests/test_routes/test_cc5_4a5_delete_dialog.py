@@ -24,7 +24,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
-from tests._events import events_of, purchases_of
+from tests._events import Plan, events_of, purchases_of
 from tests._test_helpers import generate_row_of, make_expense_template, typed
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
@@ -223,9 +223,8 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
 
             assert again.status_code == 200
             _committed()
-            row = db.session.get(Transaction, txn_id)
-            assert row.is_deleted, "a recurring row stays as a tombstone"
-            assert not events_of(row), "and its purchase went with it, named"
+            assert db.session.get(Transaction, txn_id) is None
+            assert not events_of(Plan(txn_id)), "and its purchase went with it, named"
 
     def test_a_purchase_named_and_since_removed_is_refused(
         self, app, auth_client, seed_user,

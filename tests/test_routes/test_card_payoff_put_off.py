@@ -295,7 +295,7 @@ class TestCarryForward:
                 status_id=ref_cache.status_id(StatusEnum.CANCELLED),
             )
         elif changed == "deleted":
-            transfer_service.delete_transfer(own.id, own.user_id, soft=True)
+            transfer_service.hide_transfer(own.id, own.user_id)
         db.session.commit()
         before = (own.status_id, own.is_deleted, own.version_id)
 

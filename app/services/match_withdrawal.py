@@ -14,8 +14,7 @@ were silently un-matched while keeping the days it had given them.  A partial lo
 :attr:`~app.services.statement_match.AcceptedGroup.agrees` is for: it fails the SUM, tints
 the match amber and offers the Undo.
 
-**Which acts free a line:** a purchase, a row or a transfer deleted, soft or hard (ruling
-**R-CC75**; a recurring occurrence's hidden tombstone counts as gone, ruling **R-CC84**); a
+**Which acts free a line:** a purchase, a row or a transfer deleted (ruling **R-CC75**); a
 payment undone, or corrected to ``$0.00`` (step#6229, finding **CC-358**); and a payment
 moved to another account (ruling **R-CC46**), since a match asserts that THIS account's bank
 line is the movement.  The refused alternative kept the owner's correction from happening
@@ -121,8 +120,8 @@ class MatchWithdrawal:
         matches: How many accepted acts are withdrawn.
         lines: The bank lines that become unexplained again.
         kept_rows: How many rows those acts had CREATED that the owner still
-            has after the press (a deleted occurrence's hidden tombstone is not
-            one, ruling **R-CC84**) -- reported rather than silent, because a row the owner
+            has after the press (the plans the press deletes are not
+            among them, ruling **R-CC84**) -- reported rather than silent, because a row the owner
             did not ask for and was not told about is exactly what a receipt is
             for.  **A creation whose subject is in the going set is NOT counted
             here**, and a first build counted it: both 2026-08-25 reviews
@@ -428,9 +427,8 @@ def pending_for_removal(
 
     Args:
         side_ids: The records leaving (``money_moved.Side.id``).
-        plans_leaving: The bills or transfers the same press deletes, soft or hard (a
-            recurring occurrence's tombstone counts as gone, ruling **R-CC84**), so a
-            creation naming one is not reported as staying.  Empty when only records go.
+        plans_leaving: The bills or transfers the same press deletes, so a creation naming
+            one is not reported as staying (ruling **R-CC84**).  Empty when only records go.
 
     Returns:
         Its :class:`MatchWithdrawal`.  All zeroes, for one query, when no match names one

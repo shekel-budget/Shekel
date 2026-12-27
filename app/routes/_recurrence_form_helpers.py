@@ -103,6 +103,8 @@ from app.services import transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import MoneyAccounts, accounts_of
 from app.services.definition_edit import date_rows_of_a_new_repeat
+from app.services.deleted_occurrences import leave_the_line, places_deleted
+from app.services.line_places import dates_of_the_deleted
 from app.services.line_start import begin_the_line
 from app.services.new_rhythm import end_the_old_line, rhythm_of
 from app.services.pay_calendar import PayCalendar, calendar_for
@@ -194,7 +196,7 @@ def author_recurrence_for_create(
         return redirect.to_response()
 
 
-def _clear_recurrence_rule(template: Any) -> None:
+def _clear_recurrence_rule(template: Any, pass_ctx: BalanceContext) -> None:
     """DELETE the template's recurrence rule.
 
     What "this no longer recurs" means on the write side: the row stating the
@@ -222,7 +224,9 @@ def _clear_recurrence_rule(template: Any) -> None:
     places: a transaction definition never reaches the clear, its update
     schema refusing "Does not repeat" (ruling **R-BAL23**,
     ``TemplateUpdateSchema.validate_a_cadence_is_chosen``), and a paycheck
-    line's rule writes no rows.
+    line's rule writes no rows.  A month deleted from the schedule is known by its date
+    from then on (:func:`app.services.deleted_occurrences.leave_the_line`), so a schedule
+    added again on that date does not owe it.
 
     Flushed before returning so the DELETE lands in statement order here rather
     than wherever the unit of work's dependency sort would put it -- the same
@@ -238,12 +242,17 @@ def _clear_recurrence_rule(template: Any) -> None:
             ``PaycheckLine`` whose recurrence is being cleared, never a
             ``TransactionTemplate`` (see above).  Mutated in place; a no-op
             when it names no rule.
+        pass_ctx: The route's pre-write pass, which says what dates the schedule gives.
     """
     if not template.recurs:
         return
-    template.recurrence_rule = None
     if isinstance(template, TransferTemplate):
+        deleted_on = dates_of_the_deleted(template, pass_ctx)
+        leave_the_line(template, {
+            place: deleted_on.get(place) for place in places_deleted(template)
+        })
         transfer_service.take_the_places_away(template)
+    template.recurrence_rule = None
     db.session.flush()
 
 
@@ -400,6 +409,7 @@ def resolve_recurrence_rule_for_update(
         ends_the_line = submission.starts_at_place is not UNSET and (
             rhythm_of(recurrence_spec(rule)) != rhythm_of(reauthored)
         )
+        deleted_on = dates_of_the_deleted(template, pass_ctx) if ends_the_line else {}
         try:
             reauthor_rule(rule, reauthored, pass_ctx.calendar())
         except EmptyAuthoredWindowError as refused:
@@ -408,7 +418,7 @@ def resolve_recurrence_rule_for_update(
             begin_the_line(
                 template, pass_ctx, accounts=accounts,
                 typed_place=submission.typed_place,
-                left=end_the_old_line(template),
+                left=end_the_old_line(template, deleted_on),
             )
         return None
 
@@ -487,7 +497,7 @@ def _author_a_first_cadence(
                 typed_place=submission.typed_place,
             )
     elif submission.clears_the_recurrence:
-        _clear_recurrence_rule(template)
+        _clear_recurrence_rule(template, pass_ctx)
     return None
 
 

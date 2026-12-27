@@ -31,10 +31,10 @@ from tests._events import payment_of
 class TestTransactionCRUD(_TestTransactionCRUDMembers):
     """Card refusals, paybacks, the full edit form; members on _TestTransactionCRUDMembers."""
 
-    def test_the_card_says_a_generated_row_will_not_come_back(
+    def test_the_card_says_how_a_generated_row_comes_back(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A template row soft-deletes, and *undoable* would be a lie.
+        """One month of a repeating item is deleted alone, and its item's page brings it back.
 
         The two arms of the route's own fork are two different promises to the
         owner, so the dialog states whichever one applies rather than one
@@ -52,7 +52,10 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 f"/transactions/{txn.id}/full-edit",
             ).data.decode()
 
-            assert "This occurrence stays deleted" in html
+            assert (
+                f"Only the one due {txn.due_date:%b %-d, %Y} is deleted. The others stay. "
+                "To bring it back, open Template from the Recurring page."
+            ) in html
             assert "This cannot be undone." not in html
 
     def test_mark_done_without_a_correction_records_the_derived_figure(

@@ -115,8 +115,8 @@ def unpaid_rows(
 ) -> list[Transaction | Transfer]:
     """Return *template*'s unpaid rows that have a date, in date order.
 
-    **An archived definition's are the ones its archive hid too**, by the flag that deletes
-    one: unarchiving brings them back.
+    **An archived definition's are the ones its archive hid too**: unarchiving brings them
+    back.
 
     Args:
         template: The definition, owner-checked by the caller.
@@ -135,7 +135,6 @@ def unpaid_rows(
             rows.model.occurs_on.isnot(None),
         ).order_by(rows.model.occurs_on, rows.model.id)
         if not row.status.is_immutable
-        and not (row.is_deleted and template.is_active)
     ]
 
 

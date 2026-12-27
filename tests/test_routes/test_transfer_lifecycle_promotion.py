@@ -57,6 +57,7 @@ from app.services.recurrence import (
     author_rule,
     reauthor_rule,
 )
+from app.utils.dates import display_today
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -386,7 +387,7 @@ class TestUnarchiveDerivesTheRestoredStart:
             archived = _second_transfer(
                 seed_user, loan, "Sweep", starts_on=_OWNERS_START, stop=_OWNERS_STOP,
             )
-            archived.is_active = False
+            archived.archive(display_today())
             db.session.commit()
             archived_id = archived.id
 
@@ -454,7 +455,7 @@ class TestUnarchiveDerivesTheRestoredStart:
         with app.app_context():
             loan = _mortgage(seed_user)
             older = _second_transfer(seed_user, loan, "Older", starts_on=_OWNERS_START)
-            older.is_active = False
+            older.archive(display_today())
             db.session.flush()
             live = _standing_payment(seed_user, loan)
             db.session.commit()
@@ -477,7 +478,7 @@ class TestUnarchiveDerivesTheRestoredStart:
                 seed_user, loan, "Sweep",
                 starts_on=_EARLY_START, stop=_STOP_BEFORE_FIRST_INSTALLMENT,
             )
-            archived.is_active = False
+            archived.archive(display_today())
             db.session.commit()
             archived_id = archived.id
             sentence = _refusal_sentence(

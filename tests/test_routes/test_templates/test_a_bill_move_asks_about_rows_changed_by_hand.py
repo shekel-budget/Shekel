@@ -30,6 +30,9 @@ from tests import _events
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
+    month_brought_back,
+    months_deleted,
+    months_offered,
     moved_by_the_owner,
     repriced_by_the_owner,
     resolved_amount,
@@ -120,8 +123,16 @@ def _row(row_id):
     return db.session.get(Transaction, row_id)
 
 
+def _row_on(template, day):
+    """*template*'s row answering *day*, freshly read."""
+    db.session.expire_all()
+    return db.session.query(Transaction).filter_by(
+        template_id=template.id, occurs_on=day,
+    ).one()
+
+
 def _page(resp):
-    """Return a response's HTML as a reader sees its text: entities decoded, whitespace collapsed."""
+    """Return a response's HTML as its text: entities decoded, whitespace collapsed."""
     return " ".join(html.unescape(resp.get_data(as_text=True)).split())
 
 
@@ -292,8 +303,7 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
     ):
         """A deleted row is on no balance: nothing to ask, so the save goes through.
 
-        It stays deleted where it was; "use" on a later page brings it back
-        on the bill's account (the price-and-account class below).
+        It stays deleted, and brought back it is on the bill's account.
         """
         with app.app_context():
             bill = _a_bill(seed_user, seed_periods_today)
@@ -306,9 +316,11 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
             resp = auth_client.post(f"/templates/{bill.tid}", data=_moved(bill))
 
             assert resp.status_code == 302, resp.get_data(as_text=True)
-            row = _row(gone)
-            assert row.is_deleted is True
-            assert row.account_id == bill.checking
+            assert _row(gone) is None
+            template = db.session.get(TransactionTemplate, bill.tid)
+            (back,) = months_offered(template)
+            month_brought_back(template, back)
+            assert _row_on(template, back).account_id == bill.savings
             assert _row(bill.rows[TODAY + 3]).account_id == bill.savings
 
 
@@ -393,43 +405,13 @@ class TestAPriceAndAnAccountAskBothOnOnePage:
             assert resolved_amount(row) == Decimal("1400.00")
             assert row.is_override is False
 
-    def test_a_deleted_row_brought_back_returns_on_the_new_account(
+    def test_a_deleted_row_is_asked_neither_and_comes_back_on_the_new_account(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """"Follow the template" on a deleted row restores it on Savings, at $1,400.00.
+        """Re-priced to $1,600.00 and then deleted: the save asks nothing of it (step#5217).
 
-        Before ruling#3230 it came back on Checking, where the next save
-        then moved it.
-        """
-        with app.app_context():
-            bill = _a_bill(seed_user, seed_periods_today)
-            gone = bill.rows[TODAY + 2]
-            transaction_service.delete_transaction(
-                db.session.get(Transaction, gone), seed_user["user"].id,
-            )
-            db.session.commit()
-
-            resp = auth_client.post(f"/templates/{bill.tid}", data=_apply(
-                bill, {f"conflict_decision_{gone}": "use"}, amount="1400.00",
-            ))
-
-            assert resp.status_code == 302, resp.get_data(as_text=True)
-            row = _row(gone)
-            assert row.is_deleted is False
-            assert row.account_id == bill.savings
-            assert row.is_override is False
-            assert resolved_amount(row) == Decimal("1400.00")
-
-
-    def test_a_row_repriced_then_deleted_comes_back_on_the_new_account(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Re-priced to $1,600.00, then deleted: "use" restores it on Savings, the bill's own.
-
-        A delete keeps the row's hold, so the save files it among the rows
-        changed by hand, and the account question asks nothing of a deleted
-        row.  It came back on Checking, held there for good (the review of
-        task#3237, H1).
+        Brought back, it is the bill's own again, on Savings at $1,400.00.  It once came back
+        on Checking, held there for good (the review of task#3237, H1).
         """
         with app.app_context():
             bill = _a_bill(seed_user, seed_periods_today)
@@ -439,56 +421,43 @@ class TestAPriceAndAnAccountAskBothOnOnePage:
                 db.session.get(Transaction, gone), seed_user["user"].id,
             )
             db.session.commit()
-            assert (_row(gone).is_deleted, _row(gone).is_override) == (True, True)
 
-            resp = auth_client.post(f"/templates/{bill.tid}", data=_apply(
-                bill, {f"conflict_decision_{gone}": "use"}, amount="1400.00",
-            ))
+            resp = auth_client.post(
+                f"/templates/{bill.tid}", data=_moved(bill, amount="1400.00"),
+            )
 
             assert resp.status_code == 302, resp.get_data(as_text=True)
-            row = _row(gone)
-            assert row.is_deleted is False
+            template = db.session.get(TransactionTemplate, bill.tid)
+            (back,) = months_offered(template)
+            month_brought_back(template, back)
+            row = _row_on(template, back)
             assert row.account_id == bill.savings
             assert row.is_override is False
             assert resolved_amount(row) == Decimal("1400.00")
 
-    def test_a_deleted_row_inside_the_new_accounts_books_stays_deleted_and_the_page_names_the_move(
+    def test_a_deleted_row_inside_the_new_accounts_books_cannot_come_back(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Only a deleted row to ask about: the page still says where the bill moved.
-
-        Savings' books open today and the deleted row is due on today's
-        payday, so "use" leaves it deleted (ruling R-BAL253), named inside
-        Savings' books -- the account it now sits on, deleted, where no
-        balance counts it.
-        """
+        """Savings' books open today and the deleted one was due on today's payday."""
         today = display_today()
         with app.app_context():
             bill = _a_bill(
                 seed_user, seed_periods_today, from_index=TODAY,
                 savings_opened_on=today,
             )
-            gone = bill.rows[TODAY]
             transaction_service.delete_transaction(
-                db.session.get(Transaction, gone), seed_user["user"].id,
+                db.session.get(Transaction, bill.rows[TODAY]), seed_user["user"].id,
             )
             db.session.commit()
 
-            asked = auth_client.post(
+            resp = auth_client.post(
                 f"/templates/{bill.tid}", data=_moved(bill, amount="1400.00"),
             )
-            assert asked.status_code == 200, asked.get_data(as_text=True)
-            text = _page(asked)
-            assert "and moved it to <strong>Savings</strong>" in text
-            assert "conflict_account_" not in text
 
-            resp = auth_client.post(f"/templates/{bill.tid}", data=_apply(
-                bill, {f"conflict_decision_{gone}": "use"}, amount="1400.00",
-            ), follow_redirects=True)
-            assert resp.status_code == 200
-            assert "inside Savings's books" in _page(resp)
-            row = _row(gone)
-            assert (row.is_deleted, row.account_id) == (True, bill.savings)
+            assert resp.status_code == 302, resp.get_data(as_text=True)
+            template = db.session.get(TransactionTemplate, bill.tid)
+            assert len(months_deleted(template)) == 1
+            assert not months_offered(template)
 
 
 class TestARowLeavingACard:
@@ -595,7 +564,7 @@ class TestTheNewAccountsBooks:
 class TestTheMoveActRefusesWhatItMayNotMove:
     """``recurrence_engine.resolve_conflicts(..., "move", ...)`` called directly."""
 
-    def test_a_paid_row_and_a_deleted_row_stay_and_a_held_row_moves(
+    def test_a_paid_row_and_a_hidden_row_stay_and_a_held_row_moves(
         self, app, seed_user, seed_periods_today,
     ):
         """The engine moves only a live, unpaid row changed by hand, whatever ids it is given."""
@@ -604,9 +573,7 @@ class TestTheMoveActRefusesWhatItMayNotMove:
             hand, paid, gone = (bill.rows[TODAY + i] for i in (1, 2, 3))
             repriced_by_the_owner(db.session.get(Transaction, hand), "1500.00")
             _events.paid(db.session.get(Transaction, paid))
-            transaction_service.delete_transaction(
-                db.session.get(Transaction, gone), seed_user["user"].id,
-            )
+            db.session.get(Transaction, gone).is_deleted = True
             db.session.get(TransactionTemplate, bill.tid).newest_account_id = bill.savings
             db.session.flush()
 

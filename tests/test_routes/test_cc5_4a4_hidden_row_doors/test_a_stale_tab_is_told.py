@@ -1,5 +1,8 @@
-"""A click on a row deleted minutes ago shows the sentence, not nothing (R-CC101 to R-CC105), and
-the doors those rulings do not name keep R-CC89's bare answer.
+"""A click on a row deleted minutes ago shows a sentence, not nothing (R-CC104), and the doors that
+ruling does not name keep R-CC89's bare answer.
+
+A deleted month has no row since step#5217, so the sentence is a deleted one-time bill's and names
+no bill (a Decision there).
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from ._helpers import (
     _occurrence,
     _settle,
     _popover_form,
-    _holds_nothing_and_locks_nothing,
+    _is_gone_and_locks_nothing,
     _is_the_deleted_cell,
     _is_the_banner_card,
     _is_the_banner_list,
@@ -34,32 +37,10 @@ from ._helpers import (
 )
 
 
-#: Mark Paid's refusal of a deleted Hotel (the status seam's sentence).
-_PAYMENT_REFUSED = (
-    "Hotel was deleted: a payment cannot be recorded under it.  "
-    "Reload the page."
-)
-
-
-#: The Save door's refusal of a deleted Hotel (ruling R-CC105).
-_SAVE_REFUSED = (
-    "Hotel was deleted: this change cannot be saved.  Reload the page."
-)
-
-
-#: The purchase door's refusal of a deleted Groceries envelope.
-_PURCHASE_REFUSED = (
-    "Groceries was deleted: a purchase cannot be recorded under it.  "
-    "Reload the page."
-)
-
-
 def _placed_one_off(seed_user, period, *, name, amount, is_envelope):
     """A one-off -- a rule-less definition and its placed row -- committed.
 
-    Its delete removes the row from the table (and the definition with its
-    last row, ruling R-BAL27), which is the HARD arm a recurring occurrence's
-    soft delete never reaches.
+    Its delete removes the definition with its last row (ruling R-BAL27).
     """
     row = place_one_off(
         OneOffToPlace(
@@ -79,7 +60,7 @@ def _placed_one_off(seed_user, period, *, name, amount, is_envelope):
     return row
 
 
-class TestAStaleTabIsToldTheRowWasDeleted:
+class TestAStaleTabIsToldTheRowIsGone:
     """R-CC104: a click on a row deleted minutes ago shows the sentence, not nothing."""
 
     def test_mark_paid_on_the_cell_shows_deleted(
@@ -101,8 +82,8 @@ class TestAStaleTabIsToldTheRowWasDeleted:
 
             response = auth_client.post(f"/transactions/{row_id}/mark-done")
 
-            _is_the_deleted_cell(response, _PAYMENT_REFUSED)
-            _holds_nothing_and_locks_nothing(row_id, period, user_id)
+            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
+            _is_gone_and_locks_nothing(row_id, period, user_id)
 
     def test_mark_paid_on_the_card_shows_the_banner(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -119,13 +100,13 @@ class TestAStaleTabIsToldTheRowWasDeleted:
 
             response = _card_mark_paid(auth_client, row_id)
 
-            _is_the_banner_card(response, row_id, _PAYMENT_REFUSED)
-            _holds_nothing_and_locks_nothing(row_id, period, user_id)
+            _is_the_banner_card(response, row_id, ROW_NO_LONGER_EXISTS_MSG)
+            _is_gone_and_locks_nothing(row_id, period, user_id)
 
     def test_a_save_with_an_actual_says_the_change_cannot_be_saved(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
-        """Review 3's P1 case, the popover's own form, now answered in words (R-CC105)."""
+        """Review 3's P1 case, the popover's own form, answered in words (R-CC105)."""
         with app.app_context():
             period = seed_periods_today[3]
             _template, row = _occurrence(
@@ -140,8 +121,8 @@ class TestAStaleTabIsToldTheRowWasDeleted:
 
             response = auth_client.patch(f"/transactions/{row_id}", data=payload)
 
-            _is_the_deleted_cell(response, _SAVE_REFUSED)
-            _holds_nothing_and_locks_nothing(row_id, period, user_id)
+            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
+            _is_gone_and_locks_nothing(row_id, period, user_id)
 
     def test_a_save_on_an_unpaid_row_says_the_same(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -156,17 +137,12 @@ class TestAStaleTabIsToldTheRowWasDeleted:
             row_id = row.id
             payload = _popover_form(auth_client, row_id)
             assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
-            db.session.expire_all()
-            version_after_delete = db.session.get(Transaction, row_id).version_id
             payload["estimated_amount"] = "130.00"
 
             response = auth_client.patch(f"/transactions/{row_id}", data=payload)
 
-            _is_the_deleted_cell(response, _SAVE_REFUSED)
-            db.session.expire_all()
-            assert db.session.get(Transaction, row_id).version_id == (
-                version_after_delete
-            )
+            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
+            _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
     @pytest.mark.parametrize("host", ["", "tp"])
     def test_a_purchase_shows_the_banner_alone(
@@ -188,13 +164,13 @@ class TestAStaleTabIsToldTheRowWasDeleted:
             )
 
             root = f"entry-list-{host}-{row_id}" if host else f"entry-list-{row_id}"
-            _is_the_banner_list(response, root, _PURCHASE_REFUSED)
-            _holds_nothing_and_locks_nothing(row_id, period, user_id)
+            _is_the_banner_list(response, root, ROW_NO_LONGER_EXISTS_MSG)
+            _is_gone_and_locks_nothing(row_id, period, user_id)
 
     def test_an_erased_one_off_is_not_named(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
-        """A one-off's delete takes its name with it: the nameless sentence, at both doors."""
+        """A one-off's delete takes its item with it: the same sentence, at both doors."""
         with app.app_context():
             period = seed_periods_today[3]
             bill = _placed_one_off(

@@ -15,7 +15,7 @@ from app.services.recurring_definition import resolved_definition
 from app.services.transfer_service import (
     TransferSpec,
     create_transfer,
-    delete_transfer,
+    hide_transfer,
     update_transfer,
 )
 
@@ -358,7 +358,7 @@ def _behind_by_unplanned_installments(seed_user, db_session, loan, periods, dues
         row = generate_transfer_of(template, period)
         db_session.commit()
         assert row.due_date == due, "precondition: the row is that installment's"
-        delete_transfer(row.id, seed_user["user"].id, soft=True)
+        hide_transfer(row.id, seed_user["user"].id)
         db_session.commit()
     return template
 

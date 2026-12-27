@@ -66,7 +66,7 @@ from app.services.recurrence_engine import (
     apply_the_answers,
     fill_the_line,
     preview_regeneration,
-    put_deleted_rows_on_their_accounts,
+    put_hidden_rows_on,
     regenerate_definition,
     resolve_generation_plan,
 )
@@ -317,7 +317,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
         template: The updated rule-less TransferTemplate, its new field values
             already applied and flushed.
         transfers: Its live, rule-owned transfers -- projected, not overridden
-            and not soft-deleted, which the caller selects.
+            and not hidden, which the caller selects.
 
     Returns:
         The ids this pass RETAINED: rows whose accounts the definition moved
@@ -345,7 +345,9 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     return work.retained_ids
 
 
-def generate_for_template(template, schedule, scenario_id, effective_from=None):
+def generate_for_template(
+    template, schedule, scenario_id, effective_from=None, *, only_place=None,
+):
     """Generate transfers for a template across a pay-period window.
 
     A transfer kept on an older day until one of those paychecks was added moves into it
@@ -360,6 +362,9 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         scenario_id:    The scenario to generate into.
         effective_from: Optional date -- only generate for periods ending on or
                         after this date.  ``None`` applies no lower bound.
+        only_place:     The one place in the line to write
+                        (:meth:`~app.services.recurrence_engine.GenerationPlan.at`);
+                        ``None`` for all.
 
     Returns:
         List of newly created Transfer objects.
@@ -376,6 +381,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     )
     if plan is None:
         return []
+    plan = plan.at(only_place)
 
     # WHICH occurrences still need a transfer is the shared decision
     # (``recurrence_engine._pass.fill_the_line``); what a row IS
@@ -469,8 +475,8 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
          already answers goes on answering none, as a recurring definition's
          pre-R17 legacy rows do, so the arm is live.
 
-    Overridden and soft-deleted rows are conflicts wherever they sit, as
-    before; immutable rows are never touched.
+    Overridden rows are conflicts wherever they sit; immutable rows are never touched,
+    and one hidden with its archived item is never read.
 
     **What the old sweep destroyed, and it was not only churn.**  It hard-deleted
     every non-overridden generated transfer in the window and re-created it.  A
@@ -718,7 +724,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # self-check went with the twins at plan step ``balance:X-bi-6-4d-2``.
     # See audit B6-03 / LOW-02.
     for xfer in work.retire:
-        transfer_service.delete_transfer(xfer.id, template.user_id, soft=False)
+        transfer_service.delete_transfer(xfer.id, template.user_id)
 
     db.session.flush()
     return created, updated
@@ -746,13 +752,13 @@ def _put_on_its_definitions_accounts(xfer: Transfer, due: date) -> None:
     """Put unpaid *xfer* on the two accounts its definition gives a transfer due *due*.
 
     Both at once, so the pair is always one the definition has (task#6540): the owner's
-    "Move" and a deleted transfer brought back both make it the transfer as saved.  Into a
+    "Move" and an unarchive both make it the transfer as saved.  Into a
     card it is dated as a bill's row put on one is
     (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`, ruling#2965).
 
     A live one goes through ``transfer_service.update_transfer``, which is told what
-    differs alone, as the maintain pass's writer tells it; a deleted one, which that door
-    does not see, through ``put_a_deleted_one_on``.
+    differs alone, as the maintain pass's writer tells it; one its item's archive hid, which
+    that door does not see, through ``put_a_hidden_one_on``.
 
     Args:
         xfer: The transfer, naming a definition.
@@ -769,16 +775,15 @@ def _put_on_its_definitions_accounts(xfer: Transfer, due: date) -> None:
         ) if getattr(xfer, name) != value
     }
     if xfer.is_deleted:
-        transfer_service.put_a_deleted_one_on(xfer, where)
+        transfer_service.put_a_hidden_one_on(xfer, where)
     else:
         transfer_service.update_transfer(xfer.id, xfer.user_id, **where)
 
 
 def _hand_a_transfer_back(xfer: Transfer, keeps_its_hold: bool) -> None:
-    """Hand *xfer* back to its definition, live and priced by it.
+    """Hand *xfer* back to its definition, priced by it.
 
-    A deleted one is restored first, since an update does not see it.  Then ONE statement
-    rather than a flag plus a figure plus a claim about who authored it (ruling
+    ONE statement rather than a flag plus a figure plus a claim about who authored it (ruling
     **R-BAL11**): the ownership names TEMPLATE, so the transfer stores nothing and reads
     its series, and both legs read the transfer.  ``is_override`` rides with it still,
     because the flag means *this row is the OWNER's, not the rule's* (plan step X-au-h).
@@ -786,10 +791,8 @@ def _hand_a_transfer_back(xfer: Transfer, keeps_its_hold: bool) -> None:
     Args:
         xfer: The transfer, naming a definition.
         keeps_its_hold: Whether it stays its owner's
-            (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
+            (:attr:`~app.services.use_the_template.HandedBack.keep_their_hold`).
     """
-    if xfer.is_deleted:
-        transfer_service.restore_transfer(xfer.id, xfer.user_id)
     transfer_service.update_transfer(
         xfer.id, xfer.user_id, is_override=keeps_its_hold,
         amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
@@ -811,15 +814,15 @@ def put_hidden_rows_on_their_accounts(rows: Sequence[Transfer]) -> None:
     """Put a transfer's hidden rows on its accounts, before an unarchive brings them back.
 
     Args:
-        rows: See :func:`~app.services.recurrence_engine.put_deleted_rows_on_their_accounts`.
+        rows: See :func:`~app.services.recurrence_engine.put_hidden_rows_on`.
     """
-    put_deleted_rows_on_their_accounts(_ANSWERS, rows)
+    put_hidden_rows_on(_ANSWERS, rows)
 
 
 def resolve_conflicts(
     transfer_ids: Sequence[int], action: str, ctx: BalanceContext,
     ahead: PassAhead = PassAhead(),
-) -> str | None:
+) -> None:
     """Resolve transfers a regeneration would hold back, by the owner's answers.
 
     Every write goes through the transfer service (``CLAUDE.md``, Architecture).
@@ -829,8 +832,5 @@ def resolve_conflicts(
         action: See :func:`~app.services.recurrence_engine.apply_the_answers`.
         ctx: See :func:`~app.services.recurrence_engine.apply_the_answers`.
         ahead: See :func:`~app.services.recurrence_engine.apply_the_answers`.
-
-    Returns:
-        That function's sentence, or ``None``.
     """
-    return apply_the_answers(_ANSWERS, transfer_ids, action, ctx, ahead)
+    apply_the_answers(_ANSWERS, transfer_ids, action, ctx, ahead)

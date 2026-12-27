@@ -143,9 +143,7 @@ class TestTheDowngrade:
                 seed_periods[1], amount=Decimal("40.00"),
             )
             db.session.commit()
-            transfer_service.delete_transfer(
-                hidden.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(hidden.id, seed_user["user"].id)
             db.session.commit()
             ids = [planned.id, paid.id, hidden.id]
 
@@ -735,7 +733,7 @@ def test_the_revision_below_takes_what_this_downgrade_writes(
     ``e616adf7fe22``'s downgrade, which runs next in a chain, requires every
     twin to say its transfer's status and its side's record's day, basis and
     link (cp1 review M-2).  Six shapes made after the upgrade: an endpoint
-    move with records, a soft delete of a Paid transfer, a revert, a hard
+    move with records, a Paid transfer undone and then hidden, a revert, a hard
     delete, a ``$0.00`` close and a transfer created and then marked Paid;
     every record is re-attached to its twin on the way down.  Deliberately
     NOT inside a nested application context: the fixture's idle session
@@ -776,7 +774,10 @@ def test_the_revision_below_takes_what_this_downgrade_writes(
         text(_MOVE_SQL), {"a": van.id, "t": ids["moved"]},
     )
     _db.session.commit()
-    transfer_service.delete_transfer(ids["hidden"], user_id, soft=True)
+    transfer_service.update_transfer(
+        ids["hidden"], user_id, status_id=_status_id("Projected"),
+    )
+    transfer_service.hide_transfer(ids["hidden"], user_id)
     _db.session.commit()
     transfer_service.update_transfer(
         ids["reverted"], user_id, status_id=_status_id("Projected"),

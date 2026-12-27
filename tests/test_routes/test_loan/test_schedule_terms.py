@@ -322,7 +322,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
             newest_from_account_id=seed_user["account"].id,
             newest_to_account_id=account.id,
             name="Premature Payment",
-            is_active=True,
         )
         db.session.add(tpl)
         db.session.commit()
@@ -360,7 +359,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
             newest_from_account_id=second_user["account"].id,
             newest_to_account_id=other_loan.id,
             name="Other User Payment",
-            is_active=True,
         )
         db.session.add(tpl)
         db.session.commit()

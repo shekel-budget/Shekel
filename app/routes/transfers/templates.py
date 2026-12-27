@@ -69,6 +69,7 @@ from app.routes._edit_form_amount import (
 )
 from app.services.balance_at import BalanceContext
 from app.routes._coming_dates import coming_dates_fragment
+from app.routes import _deleted_months
 from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._recurrence_form_helpers import (
     author_recurrence_for_create,
@@ -132,10 +133,10 @@ logger = logging.getLogger(__name__)
 # a definition's only price since X-bp dropped the column, and
 # ``template_amount_service.set_amount`` states a change to it.
 #
-# ``is_active`` is deliberately absent since plan step R7d-g-3 (plan ledger
+# ``archived_on`` is deliberately absent since plan step R7d-g-3 (plan ledger
 # row **REC-525**), for the reason the transaction twin
-# (``routes/templates/crud.py``) has always stated: the flag is owned by the
-# dedicated archive / unarchive routes, which pair the flip with the
+# (``routes/templates/crud.py``) has always stated: the day is owned by the
+# dedicated archive / unarchive routes, which pair it with the
 # projected-row cleanup this route does not perform and, since plan step
 # R7d-g-2, with the promotion of the loan's next standing payment (ruling
 # **R-R85**).  No update schema declares it (``BaseSchema`` drops unknown
@@ -551,6 +552,7 @@ def edit_transfer_template(template_id):
         ),
         # The Amount box or the worked-out line; see the transaction twin.
         form_amount=edit_form_amount(template, pass_ctx, today),
+        deleted=_deleted_months.deleted_months(template, pass_ctx),
     )
 
 
@@ -562,6 +564,19 @@ def coming_dates(template_id):
     if template is None:
         abort(404)
     return coming_dates_fragment(template, _update_schema)
+
+
+@transfers_bp.route(
+    "/transfers/<int:template_id>/deleted-months/<int:record_id>/bring-back",
+    methods=["POST"],
+)
+@require_owner
+def bring_back_a_month(template_id, record_id):
+    """Plan one deleted month of a transfer again (ruling#7230); answers its list."""
+    template = get_or_404(TransferTemplate, template_id)
+    if template is None:
+        abort(404)
+    return _deleted_months.bring_back_a_month(template, record_id)
 
 
 @transfers_bp.route("/transfers/<int:template_id>", methods=["POST"])
@@ -750,7 +765,9 @@ def update_transfer_template(template_id):
     if refusal is not None:
         return refusal
 
-    _apply_update_fields(template, data, pass_ctx.calendar())
+    _apply_update_fields(
+        template, data, pass_ctx.calendar(), begins=settled.begins_at,
+    )
 
     # State the amount as a change to the dated series (plan step X-au-a), a new
     # schedule's own where this save changes how often it repeats (task#6205).  Which
@@ -773,12 +790,12 @@ def update_transfer_template(template_id):
     return _regenerate_and_commit_template(template, before, takes_effect, stranding)
 
 
-def _apply_update_fields(template, data, calendar):
+def _apply_update_fields(template, data, calendar, *, begins):
     """Write the allowlisted fields of *data* onto *template*.
 
     The update route's field loop, over :data:`_TEMPLATE_UPDATE_FIELDS` --
     the columns a submission may set directly; the amount, the rule and
-    ``is_active`` each have their own door.  The accounts have theirs too, since they are
+    ``archived_on`` each have their own door.  The accounts have theirs too, since they are
     dated (step#5218, :func:`~app.services.definition_accounts.write_accounts`), once each
     payment on the due dates of a card it leaves has its day written
     (:func:`~app.services.card_line_left.write_the_days_they_had`).  Its own
@@ -790,9 +807,10 @@ def _apply_update_fields(template, data, calendar):
         template: The owner-checked :class:`TransferTemplate` being edited.
         data: The validated payload, the recurrence keys already popped.
         calendar: The owner's pay calendar.
+        begins: The place the save's own dates start at, or ``None`` where it states none.
     """
     accounts = left_by(template, data)
-    write_the_days_they_had(template, accounts, calendar)
+    write_the_days_they_had(template, accounts, calendar, begins=begins)
     write_accounts(template, accounts)
     for field, value in data.items():
         if field in _TEMPLATE_UPDATE_FIELDS:

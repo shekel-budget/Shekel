@@ -32,7 +32,7 @@ from werkzeug.datastructures import MultiDict
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
-from tests._test_helpers import rebuild_calendar
+from tests._test_helpers import month_brought_back, rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
@@ -251,24 +251,23 @@ class TestWhatIsStillAsked:
         assert _row_of(item, _APR_3).pay_period_id == paydays[_APR_17].id
         _renamed_changes_nothing(auth_client, item)
 
-    @pytest.mark.parametrize("answer", ["keep", "use"])
-    def test_one_moved_then_deleted(self, auth_client, item, paydays, answer):
-        """Its existence is what is asked: "Keep deleted", or back at $250.00."""
+    def test_one_moved_then_deleted(self, auth_client, item, paydays):
+        """Nothing is asked of a month its owner deleted (step#5217): it stays deleted.
+
+        Brought back, it is $250.00 in its own paycheck, Apr 3's.
+        """
         april = _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
         _delete(auth_client, april)
 
-        page = _page(auth_client, item, amount="250.00")
-        _answered(
-            auth_client, item, {f"conflict_decision_{april.id}": answer}, amount="250.00",
-        )
+        _saved(auth_client, item, amount="250.00")
 
-        assert _buttons(page) == ["Keep deleted", "Follow the template"]
-        assert "once saved" not in page
-        back = [_APR_3] if answer == "use" else []
-        assert _owed(item) == _at(
-            "250.00", *sorted([_MAR_3, *back, _MAY_3, _JUN_3, _JUL_3, _AUG_3]),
-        )
+        assert _owed(item) == _at("250.00", _MAR_3, _MAY_3, _JUN_3, _JUL_3, _AUG_3)
         _renamed_changes_nothing(auth_client, item)
+
+        month_brought_back(item, _APR_3)
+
+        assert _owed(item) == _at("250.00", _MAR_3, _APR_3, _MAY_3, _JUN_3, _JUL_3, _AUG_3)
+        assert _row_of(item, _APR_3).pay_period_id == paydays[_APR_3].id
 
     def test_a_deleted_one_past_the_end_is_not_asked_about(self, auth_client, item):
         """May's deleted, then $250.00 and an end on Apr 10: the save goes through.

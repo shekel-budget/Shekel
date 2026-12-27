@@ -89,14 +89,12 @@ class Follow(Enum):
     """What "follow the template" does to one conflicted row, so what the page calls it.
 
     * ``PRICE`` -- hands it back to its definition, which prices it on its own due date;
-    * ``RESTORE`` -- brings a deleted one back;
     * ``REMOVE`` -- removes it: the schedule has none that day any more, and nothing but
       its owner's change keeps it (task#6204,
       :attr:`~app.exceptions.RecurrenceConflict.goes_if_followed`).
     """
 
     PRICE = "price"
-    RESTORE = "restore"
     REMOVE = "remove"
 
 
@@ -140,8 +138,8 @@ class ConflictChoice:
         account: What the page asks about the row's ACCOUNTS when an
             edit moved its definition (**ruling#3230**, :class:`AskedAccount`), or
             ``None`` when it asks nothing about them -- every row of a page
-            that is not an account move, and on one that is, a deleted
-            row or a row already on the new accounts.
+            that is not an account move, and on one that is, a row already
+            on the new accounts.
     """
 
     row_id: int
@@ -156,11 +154,6 @@ class ConflictChoice:
     def asks_follow(self) -> bool:
         """Whether the page asks to keep it or follow the template."""
         return self.follow is not None
-
-    @property
-    def is_deleted_conflict(self) -> bool:
-        """Whether it is deleted: Keep leaves it so, and Use brings it back."""
-        return self.follow is Follow.RESTORE
 
     @property
     def is_off_schedule(self) -> bool:
@@ -260,9 +253,7 @@ def build_conflict_choices(
 ) -> list[ConflictChoice]:
     """Load the conflicted rows and shape them for the chooser.
 
-    ``conflict.overridden`` / ``conflict.deleted`` are ids of ``kind.model`` (a
-    Transaction or Transfer).  Which of the two a row is in is not asked: one typed
-    over and then deleted is in the first, and to its owner it is a deleted one.
+    ``conflict.overridden`` are ids of ``kind.model`` (a Transaction or Transfer).
     Rows are returned chronologically so the chooser reads
     top-to-bottom in time order.  A vanished id (deleted between the raise
     and this load) is skipped.
@@ -306,7 +297,7 @@ def build_conflict_choices(
     merely unused.
 
     **``require_period`` cannot refuse here, and it is the right twin anyway.**
-    ``overridden_ids`` and ``deleted_ids`` are appended in ONE place --
+    ``overridden_ids`` is appended in ONE place --
     ``_recurrence_maintain._hold_back``, called from
     ``classify_maintain_work``'s ``for row in existing`` loop -- and BOTH
     engines build ``existing`` through
@@ -344,7 +335,7 @@ def build_conflict_choices(
     rows = [
         row for row in (
             db.session.get(kind.model, row_id)
-            for row_id in (*conflict.overridden, *conflict.deleted)
+            for row_id in conflict.overridden
         )
         if row is not None
     ]
@@ -358,27 +349,12 @@ def build_conflict_choices(
             period_label=calendar.require_period(FiledRow.for_row(row)).label,
             name=row.name,
             amount=ShownAmount(budgets[cell_key(item_of(row))], owns_its_amount(row)),
-            follow=_follow_of(row, goes),
+            follow=Follow.REMOVE if row.id in goes else Follow.PRICE,
         )
         for row in rows
     ]
     choices.sort(key=lambda choice: choice.due_date)
     return choices
-
-
-def _follow_of(row: Any, goes: Collection[int]) -> Follow:
-    """Return what following the template does to *row*, a conflicted one.
-
-    Args:
-        row: The Transaction or Transfer.
-        goes: :attr:`~app.exceptions.RecurrenceConflict.goes_if_followed`.
-
-    Returns:
-        The :class:`Follow`.
-    """
-    if row.is_deleted:
-        return Follow.RESTORE
-    return Follow.REMOVE if row.id in goes else Follow.PRICE
 
 
 @dataclass(frozen=True)
@@ -417,8 +393,7 @@ class RecurrenceConflictKind:
             row as the save leaves it; stored beside *regenerate_fn* so the
             pair cannot come to name two engines.
         resolve_fn: The kind's ``resolve_conflicts(ids, action, ctx,
-            ahead)`` callable, returning the sentence naming the
-            picked rows it left deleted, or ``None``.  Both kinds have the same
+            ahead)`` callable.  Both kinds have the same
             shape since plan step X-au-f (ruling **R-JD**); the transfer side
             carried a ``new_amount=`` until then, and both took the owner's id
             rather than the read pass until ruling **R-BAL253**.
@@ -565,24 +540,18 @@ def apply_conflict_decisions(
     decisions: dict[int, str],
     ctx: BalanceContext,
     ahead: PassAhead,
-) -> str | None:
+) -> None:
     """Apply the chooser's per-instance keep/use decisions.
 
     Only *allowed* ids, the rows a pass genuinely holds back and the page asks about,
     are acted on; a submitted id outside them is ignored, so the chooser can never
     mutate an arbitrary owned row.
-    "use" ids have their override / soft-delete cleared through
+    "use" ids have their override cleared through
     ``kind.resolve_fn(..., "update", ...)``; "keep" ids are recorded through
     ``kind.resolve_fn(..., "keep", ...)`` for the audit trail (a
     regeneration leaves them untouched).  ``kind.resolve_fn``
     ownership-checks every id and, on the transaction side, refuses transfer
     shadows.
-
-    **"Use" brings back only what un-archiving would** (ruling **R-BAL253**,
-    developer 2026-10-09): a deleted row whose day sits inside its books
-    stays deleted, and the page names it in the unarchive's words, which
-    ``kind.resolve_fn`` returns and so does this.  The caller flashes them once
-    nothing left can undo the answer.
 
     **"Use" states NO figure, for EITHER kind, since plan step X-au-f**
     (ruling **R-JD**).  It was the kind's own answer while a generated transfer
@@ -600,14 +569,10 @@ def apply_conflict_decisions(
         decisions: The ``{row_id: "keep" | "use"}`` map from
             :func:`parse_conflict_decisions`.
         ctx: A read pass of the edit's, built after its staged write -- passed
-            through for the ownership checks and the books question inside
-            ``kind.resolve_fn``.
+            through for the ownership checks inside ``kind.resolve_fn``.
         ahead: The pass that follows, which says whether a
             row its owner put somewhere stays held there
-            (:func:`~app.services.use_the_template.restored_by_use`).
-
-    Returns:
-        The sentence naming the picked rows left deleted, or ``None``.
+            (:func:`~app.services.use_the_template.handed_back_by_use`).
     """
     use_ids = [
         rid for rid, choice in decisions.items()
@@ -617,9 +582,8 @@ def apply_conflict_decisions(
         rid for rid, choice in decisions.items()
         if choice == _DECISION_KEEP and rid in allowed
     ]
-    stays_deleted = kind.resolve_fn(use_ids, "update", ctx, ahead=ahead)
+    kind.resolve_fn(use_ids, "update", ctx, ahead=ahead)
     kind.resolve_fn(keep_ids, "keep", ctx)
-    return stays_deleted
 
 
 def choices_asked(
@@ -645,7 +609,6 @@ def choices_asked(
     # Only a row the page may ask about is priced.
     listed = RecurrenceConflict(
         overridden=[row_id for row_id in conflict.overridden if row_id in asked],
-        deleted=[row_id for row_id in conflict.deleted if row_id in asked],
         retained=conflict.retained, off_schedule=conflict.off_schedule,
     )
     return [
@@ -671,7 +634,7 @@ def move_the_rows_asked(
     definition.  Run BEFORE the price answers
     (:func:`apply_conflict_decisions`): a row moved and handed back for its
     price is then its definition's whole and drops its hold, while one kept
-    where it is keeps its hold (``use_the_template.UseRestore``).
+    where it is keeps its hold (``use_the_template.HandedBack``).
 
     Args:
         kind: The per-kind config.

@@ -239,13 +239,13 @@ class TestATransferIsMatchedThroughItsService:
         )
         assert side_on(moved, transfer.to_account_id).bank_day == typed_day
 
-    def test_a_soft_deleted_TRANSFER_is_not_matchable(
+    def test_a_hidden_TRANSFER_is_not_matchable(
         self, app, db, seed_user,
     ):
         """Not money this account owes, and pricing one asks about a gone row.
 
-        The delete flag is set on the transfer directly rather than through
-        ``delete_transfer(soft=True)``, so the flag is the only thing that
+        The flag is set on the transfer directly rather than through
+        ``hide_transfer``, so the flag is the only thing that
         differs from a live transfer.  It planted a live shadow under a
         hidden transfer, a state no door wrote, until plan step
         ``balance:X-bi-6-4d-2`` made a transfer one row (ruling **R-BAL258**).

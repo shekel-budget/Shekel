@@ -41,7 +41,8 @@ from tests._test_helpers import (
     make_its_typed_balance_set_it,
     settle_instant_on,
 )
-from tests.test_routes._undo_button import said, undo_button
+from tests.test_routes._statement_forms import with_the_banks_boxes_open
+from tests.test_routes._undo_button import undo_button
 from tests.test_routes.test_a_revert_below_the_books import _first_rent_row
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _TODAY_PERIOD,
@@ -50,6 +51,7 @@ from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _the_save,
 )
 from tests.test_routes.test_archived_rows_bound_the_books import _restate_directly
+from tests.test_routes.test_cc5_4a3_captions import _bank_lines_said
 
 _AGREES = (Decimal("960.00"), Decimal("0.00"))
 
@@ -91,8 +93,12 @@ def _on_the_page(seed_user):
 
 
 def _saved_at(auth_client, row_id, figure, **also):
-    """The page's own Save, with *figure* typed as what was paid, and *also* in other boxes."""
-    save = _the_save(_popover(auth_client, row_id))
+    """The page's own Save, with *figure* typed as what was paid, and *also* in other boxes.
+
+    Where it is matched its amount and day are the bank line's, and the page has those boxes
+    turned off (ruling#7314): turned on here, for what the save says to one that is sent.
+    """
+    save = _the_save(with_the_banks_boxes_open(_popover(auth_client, row_id)))
     assert {"settled_amount", *also} <= set(save), "precondition: the page draws each box"
     for box, typed in {"settled_amount": figure, **also}.items():
         save[box] = typed
@@ -181,16 +187,14 @@ def test_the_way_out_it_names_works(auth_client, seed_user, seed_periods_today):
 
 
 def test_the_line_under_the_boxes_does_not_offer_it(auth_client, seed_user, seed_periods_today):
-    """The bank's line is named, and $0.00 is not said to unmatch it."""
+    """The bank's line is named, and nothing of $0.00 is said: its amount box is turned off."""
     row_id = _ticked(seed_user, seed_periods_today)
     yesterday = display_today() - timedelta(days=1)
 
-    html = _popover(auth_client, row_id)
-
-    under = html[html.index(f'id="matched-to-{row_id}"'):]
-    assert said(under[under.index(">") + 1:under.index("</div>")]) == (
-        f"Matched to the bank's {yesterday.month}/{yesterday.day} $40.00 line."
-    )
+    assert _bank_lines_said(_popover(auth_client, row_id)) == [
+        f"From the bank's {yesterday.month}/{yesterday.day} $40.00 line. To change these, "
+        "undo the match first."
+    ]
 
 
 def test_a_later_day_he_gives_ends_the_tick_and_the_refusal(

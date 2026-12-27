@@ -41,7 +41,9 @@ from app.services.balance_at import BalanceContext, records_balance_at
 from app.services.statement_match import release_match
 from app.services.transfer_service import SideDay
 from tests._events import entered_at, event_of, matched, matches, unmatched
+from tests._form_controls import press
 from tests._test_helpers import an_observed_day, left_unexplained, restate_opening_equity
+from tests.test_routes._statement_forms import with_the_banks_boxes_open
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _window,
@@ -59,7 +61,7 @@ from tests.test_routes.test_a_yes_asks_about_the_paying_account import (
     _balance_typed,
     _paying,
 )
-from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _pressed
+from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _popup, _pressed
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_statement_reconcile._helpers import _card_markup
 from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
@@ -461,12 +463,16 @@ class TestTheCardsFileAgainstANo:
         """Jan 19 typed for the card answers the file: 800 - 200 = $600.00 from then.
 
         While the match stands the card's day is its line's (ruling#563), so nothing is
-        saved, his No among it.  It was saved until step#7250.
+        saved, his No among it.  It was saved until step#7250.  The page has that box
+        turned off since (ruling#7314), and the save keeps the rule for itself.
         """
-        refused = _pressed(
-            owner.client, owner.payment, "Save",
-            settled_on_to="2026-01-19", balance_answer=_said(said_no, False),
-        )
+        refused = press(
+            with_the_banks_boxes_open(
+                _popup(owner.client, owner.payment).get_data(as_text=True),
+            ),
+            "Save", settled_on_to="2026-01-19", balance_answer=_said(said_no, False),
+        ).send(owner.client)
+        db.session.expire_all()
         assert refused.status_code == 400
         assert "undo the match first" in refused.get_data(as_text=True)
         assert owner.owes(17, 18, 22) == _IN_IT

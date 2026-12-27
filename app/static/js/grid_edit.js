@@ -341,11 +341,16 @@ function renderPopoverContent(popover, html, options) {
     // individual-purchases list is lazy-loaded and grows the popover).
     attachPopoverResizeHandling();
 
-    // Focus the first relevant input.
-    const firstInput = popover.querySelector(
+    // Focus the first box a person can type in: one the bank fills is turned off
+    // (ruling#7314), and one under "More options" is not on the screen.  With none,
+    // the card's own first button, so the keyboard is in the card either way.
+    const boxes = popover.querySelectorAll(
         options.focusSelector || 'input[type="number"], input[type="text"], select'
     );
-    if (firstInput) firstInput.focus();
+    const firstOpen = Array.from(boxes).find(function(box) {
+        return !box.disabled && box.offsetParent !== null;
+    }) || popover.querySelector('button:not(:disabled)');
+    if (firstOpen) firstOpen.focus();
 
     // Add click-outside listener after a tick to avoid catching the trigger click.
     setTimeout(function() {

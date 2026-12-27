@@ -1,10 +1,10 @@
 {% from "_money_macros.html" import money %}
-{% from "_withdrawal_macros.html" import frees_lines, posted_ids, shown_line_ids %}
+{% from "_withdrawal_macros.html" import frees_lines, line_figures, other_items, posted_ids, shown_line_ids, undo_the_match %}
 {#- The full-edit card's delete control, which ``grid/_transaction_full_edit.html``
     includes last on the card and outside its form.  Moved here whole when that
     file reached the 1,000-line ceiling (task#3957).  It reads the
     card's render context: ``txn``, ``delete_refusal``, ``delete_preview``, ``deleted_comes_back``,
-    ``has_money_on_a_card``, ``cancelled``, ``settled`` and ``budgets``. -#}
+    ``has_money_on_a_card``, ``cancelled``, ``settled``, ``budgets`` and ``undo``. -#}
   {# ── Delete this row ─────────────────────────────────────────────────
      Plan step ``bank_import:X-gb``, finding **N-344**: the route
      ``DELETE /transactions/<id>`` shipped with full teardown logic and a
@@ -35,11 +35,25 @@
       over a recurring row.  A missing value now fails the render. -#}
   {% set preview = delete_preview %}
   {% set withdraws = preview.withdrawn %}
+  {#- **No delete takes one item out of a bank line it shares** (ruling#563), so the reason
+      stands in the button's place (ruling#7314).  A paid item whose own payment shares its
+      line has said so at the top, for the change, the undo and the delete at once
+      (``undo.is_shared``), so nothing is left to say here but a purchase's line. -#}
+  {% set said_above = undo and undo.is_shared %}
+  {% if refusal or not said_above %}
   <hr class="my-2">
+  {% endif %}
   {% if refusal %}
   <div class="txn-card-meta">
     <i class="bi bi-shield-lock"></i> {{ refusal }}
   </div>
+  {% elif said_above %}
+  {% elif withdraws.standing %}
+  {% for match in withdraws.standing %}
+  <div class="txn-card-meta">
+    <i class="bi bi-shield-lock" aria-hidden="true"></i> A purchase here shares the bank's {{ line_figures(match) }} with {{ other_items(match) }}. To delete this row, {{ undo_the_match(match) }} first.
+  </div>
+  {% endfor %}
   {% else %}
   {#- The dialog is built ONCE, here, so the sentence the owner reads and the
       sentence a test asserts are the same string.  Every figure in it comes

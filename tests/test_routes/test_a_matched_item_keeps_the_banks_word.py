@@ -7,7 +7,10 @@ of money that moved, so what is graded here is that each door reaches it, that n
 and that what the bank says nothing of stays open: the name, the notes, the other side's day of a
 transfer, and the day a purchase was made.
 
-Each press posts what its page drew, with what a person typed over it.
+Each press posts what its page drew, with what a person typed over it.  The page has turned the
+amount and day off since task#7262 (**ruling#7314**; what it draws is
+``test_a_matched_items_boxes_are_locked``'s), so a press that changes one is no browser's: it
+grades the rule the page keeps, which every door keeps for itself.
 
 **The examples**: a $120.00 Hotel bill paid on Checking and matched to its line; $500.00 from
 Checking to Savings, one side matched; a $12.34 Kroger purchase in Groceries matched to its line;
@@ -38,6 +41,7 @@ from tests._events import (
     unmatched,
 )
 from tests.test_routes._paid_items import save_page
+from tests.test_routes._statement_forms import with_the_banks_boxes_open
 from tests.test_routes.test_cc5_4a3_captions import (
     _day,
     _hotel,
@@ -121,7 +125,7 @@ class TestABillsPage:
             assert db.session.get(Transaction, hotel.id).notes is None
 
     def test_what_the_bank_says_nothing_of_is_saved(self, app, auth_client, seed_user):
-        """The same Save with its amount and day as drawn: the notes are kept."""
+        """The page's own Save, which sends no amount and no day: the notes are kept."""
         with app.app_context():
             hotel, _line = _hotel(seed_user)
             before = payment_of(hotel), matches()
@@ -192,8 +196,10 @@ class TestAPurchasesEditForm:
 
     @staticmethod
     def _save(client, envelope, purchase, **typed):
-        """Open the purchase's edit form, type *typed* over what it drew, and Save it."""
-        fields, url = _edit_form(_list(client, envelope.id, editing=purchase.ref))
+        """Save the edit form, its locked boxes turned on, with *typed* over what it drew."""
+        fields, url = _edit_form(
+            with_the_banks_boxes_open(_list(client, envelope.id, editing=purchase.ref)),
+        )
         assert typed.keys() <= {name for name, _value in fields}, "a box the form does not draw"
         return client.patch(url, data=MultiDict([
             *(pair for pair in fields if pair[0] not in typed), *typed.items(),
@@ -265,8 +271,8 @@ class TestOneOfTwoOnALine:
     """
 
     @staticmethod
-    def _two_bills(seed_user):
-        """Hotel, matched with Parking to the one line."""
+    def _two_bills(auth_client, seed_user):
+        """Hotel, and its page; then it is matched with Parking to the one line."""
         bills = [
             a_transaction(seed_user, name=name, amount=amount, template=False)
             for name, amount in (("Hotel", "70.00"), ("Parking", "50.00"))
@@ -279,26 +285,27 @@ class TestOneOfTwoOnALine:
             description="HOTEL AND PARKING",
         )
         db.session.commit()
+        page = _popover(auth_client, bills[0].id)
         matched(line, *bills)
         db.session.commit()
-        return bills[0]
+        return bills[0], page
 
     def test_a_bills_delete_does_not_take_it_out(self, app, auth_client, seed_user):
-        """The page's Delete, sending what its question named."""
+        """The Delete of a page drawn before the match, sending what its question named."""
         with app.app_context():
-            hotel = self._two_bills(seed_user)
+            hotel, page = self._two_bills(auth_client, seed_user)
             before = payment_of(hotel), matches()
 
             _refused(auth_client.delete(
                 f"/transactions/{hotel.id}",
-                query_string=_delete_vals(_popover(auth_client, hotel.id), hotel.id),
+                query_string=_delete_vals(page, hotel.id),
             ), _SHARED)
 
             assert (payment_of(db.session.get(Transaction, hotel.id)), matches()) == before
 
     @staticmethod
-    def _two_purchases(seed_user):
-        """Groceries, and the first of its two purchases that one -$20.00 line paid for."""
+    def _two_purchases(auth_client, seed_user):
+        """Groceries, its purchase list, and Kroger; then one -$20.00 line is both purchases."""
         envelope = _groceries(seed_user)
         purchases = [
             _purchase(seed_user, envelope, amount, name)
@@ -309,18 +316,17 @@ class TestOneOfTwoOnALine:
             description=_KROGER_LINE,
         )
         db.session.commit()
+        page = _list(auth_client, envelope.id)
         matched(line, *purchases)
         db.session.commit()
-        return envelope, purchases[0]
+        return envelope, page, purchases[0]
 
     def test_a_purchases_x_does_not_take_it_out(self, app, auth_client, seed_user):
-        """The X on the first of the two."""
+        """The X on the first of the two, in a list drawn before the match."""
         with app.app_context():
-            envelope, kroger = self._two_purchases(seed_user)
+            envelope, page, kroger = self._two_purchases(auth_client, seed_user)
             before = events_of(envelope), matches()
-            path, query, _vals = _x_press(
-                _list(auth_client, envelope.id), envelope.id, kroger.ref,
-            )
+            path, query, _vals = _x_press(page, envelope.id, kroger.ref)
 
             _refused(auth_client.delete(path, query_string=query), _SHARED)
 

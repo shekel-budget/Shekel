@@ -438,12 +438,8 @@
        card) }}
   {% endfor %}
   {% if section.withheld %}
-  {# The settled tabs' own tail.  Its second half has been about nothing since
-     step#7250: a match cannot stop agreeing with the bank.  It stays until
-     task#7262 asks the owner what this page should say. #}
   {% call show_the_other(account, page, section.withheld, "act(s)") %}
-    -- the newest are listed above, and any that no longer hold are always
-    listed whatever their age.
+    -- the newest are listed above.
   {% endcall %}
   {% endif %}
   {% else %}

@@ -7,7 +7,8 @@ from" picker is a ``<select>`` inside the page's Save form, so it discloses
 under the control, before the pick, in a caption the route derives through
 the withdrawal's own read twin (``match_withdrawal.pending_for_movements``,
 the same derivation ``money_writer.move_account`` frees them by).  The caption is
-one with the amount box's since ruling#6495.
+one with the amount box's since ruling#6495, and says since **ruling#7314** that the
+amount and the day are the bank line's.
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ class TestThePickerSaysWhatADifferentPickUnmatches:
     def test_a_matched_payment_names_its_line_under_the_picker(
         self, app, auth_client, seed_user,
     ):
-        """GROCERIES' -$120.00 line, and both ways a Save unmatches it."""
+        """GROCERIES' -$120.00 line, and the one box whose change unmatches it."""
         with app.app_context():
             _savings(seed_user)
             bank_day = seed_user["bootstrap_period"].start_date + timedelta(days=1)
@@ -82,10 +83,9 @@ class TestThePickerSaysWhatADifferentPickUnmatches:
             html = _popover(auth_client, txn.id)
 
             assert f'id="tender-{txn.id}"' in html, "the picker is drawn"
-            assert f'id="matched-to-{txn.id}"' in html
             assert (
-                f"Matched to the bank's {bank_day.month}/{bank_day.day} $120.00 line. "
-                "Another account, or $0.00, unmatches it."
+                f"From the bank's {bank_day.month}/{bank_day.day} $120.00 line. To change "
+                "these, undo the match first. Another account unmatches it."
             ) in said(html)
 
     def test_an_unmatched_payment_renders_no_caption(
@@ -102,7 +102,7 @@ class TestThePickerSaysWhatADifferentPickUnmatches:
             html = _popover(auth_client, txn.id)
 
             assert f'id="tender-{txn.id}"' in html, "the picker is drawn"
-            assert "matched-to-" not in html
+            assert "bank-line-" not in html
             assert "Another account" not in said(html)
 
     def test_a_projected_row_with_no_payment_renders_no_caption(
@@ -117,4 +117,4 @@ class TestThePickerSaysWhatADifferentPickUnmatches:
             html = _popover(auth_client, txn.id)
 
             assert f'id="tender-{txn.id}"' in html, "the picker is drawn"
-            assert "matched-to-" not in html
+            assert "bank-line-" not in html

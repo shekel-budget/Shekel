@@ -480,6 +480,14 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
    them. */
 .rec-act .rec-summary { cursor: default; }
 
+/* THE CARD A MATCHED ITEM'S PAGE LED TO (ruling#7314): one among up to a few
+   hundred alike, so the one the link named is outlined, clear of the top. */
+.rec-act:target {
+  outline: 2px solid var(--shekel-accent);
+  outline-offset: 2px;
+  scroll-margin-top: 5rem;
+}
+
 .rec-by-rule {
   color: var(--shekel-text-muted);
   font-size: 0.75rem;

@@ -26,6 +26,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import or_
 
 from app.enums import AccountOpeningSourceEnum
 from app.extensions import db as _db
@@ -221,14 +222,18 @@ class TestEachWalkIsItsAccountsOwn:
                 owner_id, seed_second_user["scenario"].id, [],
             )
 
-            dated = sorted(
+            held = sorted(
                 entry.id for entry in _db.session.query(TransactionEntry)
                 .filter(
                     TransactionEntry.owner_id == owner_id,
-                    TransactionEntry.settled_on.isnot(None),
+                    # A purchase the bank has not taken: a payment always moved.
+                    or_(
+                        TransactionEntry.covers_settlement,
+                        TransactionEntry.settled_on.isnot(None),
+                    ),
                 )
             )
-            assert [share.side.id for share in records.moved] == dated
+            assert [share.side.id for share in records.moved] == held
             assert loan.id in {
                 share.side.account_id for share in records.moved
             }

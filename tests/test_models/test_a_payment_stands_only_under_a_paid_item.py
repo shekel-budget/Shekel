@@ -1,10 +1,11 @@
-"""step#6229: a payment record stands only under a paid item, and always has a day.
+"""step#6229: a payment record stands only under a paid item, and a bill's always has a day.
 
 Migration ``a3e58c0d7b16``, the card's first Decision (ruling#2030) and
 ruling#6497.  Undoing a payment removes it, so nothing un-paid holds one, and the
 database refuses the state from any writer:
 
-* a CHECK refuses a payment with no day, and leaves a purchase with none alone;
+* a CHECK refuses a bill's payment with no day, and leaves a purchase with none alone,
+  and a transfer's side, whose day is worked out as it is read (step#7250);
 * the band rule's row arm (:mod:`app.side_band_infrastructure`) refuses a
   payment under a row that is not settled, whichever of the two is written.  It
   is one way: an envelope closed from its purchases and a ``$0.00`` close are
@@ -57,7 +58,7 @@ _MIGRATION = load_migration_module(
 )
 
 #: The CHECK's name.
-_DATED = "ck_transaction_entries_payment_record_is_dated"
+_DATED = "ck_transaction_entries_row_payment_is_dated"
 
 #: The row arm's refusal, as the database words it.
 _UNPAID = r"transaction \d+ is not settled but holds a payment record"
@@ -150,23 +151,19 @@ class TestAPaymentHasADay:
         assert constraint_name_from(excinfo.value) == _DATED
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
-    def test_a_transfer_sides_payment_with_no_day_is_refused(
-        self, app, seed_user, income,
-    ):
-        """Both sides of a paid $500.00 transfer, one of them losing its day."""
+    def test_a_transfer_sides_payment_with_no_day_stands(self, app, seed_user, income):
+        """CONTROL: a paid $500.00 transfer, one side of it given no day (step#7250)."""
         del app
         xfer = _paid_transfer(seed_user)
         link = "income_transfer_id" if income else "expense_transfer_id"
-        with pytest.raises(sa_exc.IntegrityError) as excinfo:
-            _db.session.execute(
-                text(
-                    "UPDATE budget.transaction_entries SET settled_on = NULL, "
-                    f"settled_day_basis_id = NULL WHERE {link} = :id"
-                ),
-                {"id": xfer.id},
-            )
-        _db.session.rollback()
-        assert constraint_name_from(excinfo.value) == _DATED
+        _db.session.execute(
+            text(
+                "UPDATE budget.transaction_entries SET settled_on = NULL, "
+                f"settled_day_basis_id = NULL WHERE {link} = :id"
+            ),
+            {"id": xfer.id},
+        )
+        _db.session.commit()
 
     def test_a_purchase_with_no_day_stands(self, app, seed_user):
         """CONTROL: a purchase the bank has not taken yet, on a waiting envelope."""

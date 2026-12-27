@@ -18,6 +18,9 @@ decide it again.
 * :func:`state_bank_day`: the day the bank took it;
 * :func:`in_balance` and :func:`not_in_balance`: which typed balance had it, or had not.
 
+:func:`which_payment` is no act: it is the sentence a refused day ends on, which
+``transfer_service`` refuses a worked-out day with too.
+
 **Who decides, and who writes.**  A door reads what is there, refuses what it refuses, and
 asks for an act by name; this package writes it.  An act told what is already true writes
 nothing.  It takes ids and values, and the plan itself where money is recorded for one, or
@@ -39,6 +42,7 @@ from ._bank_day import owner_denies, state_bank_day
 from ._bank_line import Joined, Made, attach, release
 from ._event import Figure, NewEvent, NewSide, close_at_nothing, edit, record
 from ._freeing import LEFT_THE_BOOKS, RE_RECORDED, UNDONE
+from ._records import which_payment
 from ._removal import remove
 
 __all__ = [
@@ -61,4 +65,5 @@ __all__ = [
     "release",
     "remove",
     "state_bank_day",
+    "which_payment",
 ]

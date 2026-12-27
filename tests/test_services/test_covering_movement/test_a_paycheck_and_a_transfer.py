@@ -19,6 +19,7 @@ from app.services import (
 from app.services.money_moved import moved_on
 from app.services.transfer_legs import parent_of
 from app.services.ledger_lines import transit_key
+from app.utils.dates import display_today
 from tests._events import (
     BankDay,
     HowKnown,
@@ -223,9 +224,10 @@ class TestATransferIsCoveredOnBothLegs:
                 assert leg.status.is_settled
                 movement = _only_movement(leg)
                 assert movement.description == leg.name
-                # Dated, its purchase day that day (ruling R-BAL167 class 1).
-                assert movement.settled_on is not None
-                assert movement.purchased_on == movement.settled_on
+                # Paid was pressed and no day given: none is stored but the day of the
+                # press, which each side's is worked out from (step#7250).
+                assert movement.settled_on is None
+                assert movement.purchased_on == display_today()
                 assert movement.account_id == leg.account_id
                 # The leg is worth what its movement moves (R-BAL81).
                 assert paid_on(leg, leg.account_id) == (
@@ -250,10 +252,17 @@ class TestATransferIsCoveredOnBothLegs:
 
         The control's state -- a settled transfer missing a side's record --
         is refused at COMMIT since plan step balance:X-bi-6-4d-2 (the band
-        rule), so it lives inside the flush alone, as it always did here.
+        rule), so it lives inside the flush alone, as it always did here.  Each side is given
+        its day first: one nobody gave is worked out from the other's record.
         """
         with app.app_context():
-            _, expense, income = _settled_pair(seed_user, seed_periods[0])
+            xfer, expense, income = _settled_pair(seed_user, seed_periods[0])
+            transfer_service.update_transfer(
+                xfer.id, seed_user["user"].id, side_days=on_both_sides(
+                    expense.account_id, income.account_id, an_entered_day(display_today()),
+                ),
+            )
+            db.session.flush()
             expected = {expense: Decimal("-500.00"), income: Decimal("500.00")}
             # Read before the first side's record goes: a transfer holding one is no event.
             paid = event_of(expense.transfer)

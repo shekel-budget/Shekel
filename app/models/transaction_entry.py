@@ -112,9 +112,10 @@ class TransactionEntry(
                            entry list's ordering all read it.
         settled_on      -- The day the bank TOOK the money, recorded only when
                            the user has seen it on a statement.  Always set on
-                           a payment record
-                           (``ck_transaction_entries_payment_record_is_dated``,
-                           step#6229).  NULLABLE for a purchase, and
+                           a bill's payment
+                           (``ck_transaction_entries_row_payment_is_dated``,
+                           step#6229), and NULL on a transfer's side nobody
+                           gave a day (step#7250).  NULLABLE for a purchase, and
                            NULL means "not observed to have posted" -- the
                            conservative answer, under which the envelope keeps
                            holding the whole budget back.  This is the CASH
@@ -185,10 +186,10 @@ class TransactionEntry(
     expense was then made a bill, with a figure typed over it, left a
     stored-figure row holding real purchases -- so which entry is the record
     is a stored fact of the movement, never a derivation over the row.
-    **It exists only while its parent is paid, and always has a day**
+    **It exists only while its parent is paid, and a bill's always has a day**
     (step#6229's first Decision, ruling#2030): an undo removes it, and the
     next settle writes a new one from the plan.  The database holds both
-    halves, the CHECK ``ck_transaction_entries_payment_record_is_dated`` and
+    halves, the CHECK ``ck_transaction_entries_row_payment_is_dated`` and
     :mod:`app.side_band_infrastructure`.  Until that step a revert KEPT it
     un-dated (ruling **R-BAL61**).  A reader that means the row's PURCHASES
     reads :attr:`~app.models.transaction.Transaction.purchases` (the entries
@@ -360,9 +361,11 @@ class TransactionEntry(
         ),
         # A statement cannot have shown money that never moved: a day cleared takes
         # the link with it (``money_writer.owner_denies``).  This refuses the pair
-        # another writer would leave behind.
+        # another writer would leave behind.  A transfer's side moved whether or not
+        # anybody gave it a day, so a balance can be known to have it with none.
         db.CheckConstraint(
-            "reconciled_by_id IS NULL OR settled_on IS NOT NULL",
+            "reconciled_by_id IS NULL OR settled_on IS NOT NULL "
+            "OR transaction_id IS NULL",
             name="ck_transaction_entries_cleared_needs_settle_day",
         ),
         # A SETTLE DAY SAYS HOW IT IS KNOWN (plan step **X-az**, finding
@@ -377,15 +380,18 @@ class TransactionEntry(
             "(settled_on IS NULL) = (settled_day_basis_id IS NULL)",
             name="ck_transaction_entries_settle_day_basis_pairing",
         ),
-        # A PAYMENT RECORD STATES THE DAY ITS MONEY MOVED (step#6229's first
-        # Decision, ruling#2030): it exists only while its parent is paid, so
+        # A BILL'S PAYMENT STATES THE DAY ITS MONEY MOVED (step#6229's first
+        # Decision, ruling#2030): it exists only while its row is paid, so
         # there is no day it could be waiting for.  A PURCHASE may have none,
         # which is an envelope holding money the bank has not taken yet, so
-        # this reads the mark.  That its parent IS paid is two tables' fact,
-        # and :mod:`app.side_band_infrastructure`'s.
+        # this reads the mark.  A TRANSFER'S SIDE nobody gave a day has none
+        # either: it is worked out as it is read (step#7250,
+        # ``money_moved._worked_out``).  That its parent IS paid is two tables'
+        # fact, and :mod:`app.side_band_infrastructure`'s.
         db.CheckConstraint(
-            "NOT covers_settlement OR settled_on IS NOT NULL",
-            name="ck_transaction_entries_payment_record_is_dated",
+            "NOT covers_settlement OR settled_on IS NOT NULL "
+            "OR transaction_id IS NULL",
+            name="ck_transaction_entries_row_payment_is_dated",
         ),
         # AT MOST ONE settlement record per row (plan step **X-bi-3a**): the
         # seam writes exactly one covering movement per manual-branch settle,
@@ -609,8 +615,10 @@ class TransactionEntry(
     # bill's row held of its payment's.
     #
     # ``settled_on`` is nullable BY DESIGN and the NULL is a fact rather than a
-    # gap -- it means the user has not seen this purchase on a statement yet, so
-    # the engine treats it as still outstanding.  Filling it with a default would
+    # gap.  On a purchase it means the user has not seen it on a statement yet, so
+    # the engine treats it as still outstanding; on a transfer's side, that nobody
+    # gave the day it moved, and the paying side's ``purchased_on`` is then the day
+    # it was paid.  Filling it with a default would
     # be storing a guess where a read-time rule can at least be seen.
     settled_on = db.Column(db.Date)
     # ``ck_transaction_entries_settle_day_basis_pairing`` holds the two NULL-nesses equal

@@ -154,29 +154,20 @@ class SettledDayBasisEnum(enum.Enum):
                      its own date so (task#2958), the day the card counts it
                      from ticked or not; a purchase ticked there does not
                      (``asserted``), so on one this means he typed it.
-        borrowed  -- NO evidence of its own: one side of a TRANSFER whose day
-                     is its other side's, or when neither side has one the
-                     writer's fallback day, the day Paid was pressed or a
-                     scheduled card payment's due date
-                     (``transfer_service._status._fallback_day``; plan step
-                     ``balance:X-bi-6-4c-3``, rulings **R-BAL142**,
-                     **R-BAL143** and **ruling#2889**), or on a credit card the
-                     payment's own date (**ruling#4906**,
-                     ``transfer_service._side_days.borrowed_day``).  A guess,
-                     which follows its lender when the lender's day is
-                     corrected, on a card only a day the owner typed.
 
-    **The partition is over EVIDENCE, which is what makes it exhaustive.**  A
-    settle day is backed by a bank line, by a balance assertion, by the owner's
-    own word, or by nothing of its own; there is no fifth kind, so every writer
-    lands in exactly one member.  The first three ARE evidence and ``borrowed``
-    is the one member that is not -- the question
-    ``settle_day.is_evidence`` answers, and the reason a
-    transfer's two sides can hold two different days.  What separates
+    **The partition is over WHO GAVE THE DAY, which is what makes it exhaustive**: a bank
+    line, a balance assertion or the owner's own word, so every writer lands in exactly one
+    member.  What separates
     ``entered`` from ``observed`` is not confidence but provenance -- both are
     points, and a reader that wants to rank them can, because the column now
-    says which is which.  Only a transfer side is ever ``borrowed``: a plain
-    row has no other side to borrow from.
+    says which is which.
+
+    **A day nobody gave is not stored, and has no member** (step#7250).  One side of a
+    TRANSFER often has none: it is worked out as the money is read, from the other side's
+    day and the day it was paid (``money_moved._worked_out``), and ``None`` stands where a
+    member would.  Until then the answer was stored on the side as a fourth kind,
+    ``borrowed`` (rulings **R-BAL142**, **R-BAL143**), and a balance typed after the save
+    was not heard (finding#6793).
 
     **Its whole reason for existing is that the difference decides a WINDOW.**
     ``statement_match._subjects.CandidateRow.expected_window`` bounds a purchase
@@ -212,7 +203,6 @@ class SettledDayBasisEnum(enum.Enum):
     OBSERVED = "observed"
     ASSERTED = "asserted"
     ENTERED = "entered"
-    BORROWED = "borrowed"
 
 
 class MovementFigureSourceEnum(enum.Enum):

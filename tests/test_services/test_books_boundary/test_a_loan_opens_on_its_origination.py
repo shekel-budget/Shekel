@@ -23,10 +23,13 @@ from sqlalchemy.exc import OperationalError
 
 from app import ref_cache
 from app.enums import AcctTypeEnum, InterestAccrualConventionEnum
+from app.extensions import db as _db
 from app.models.account_opening import AccountOpening
 from app.models.loan_params import LoanParams
 from app.services.cash_ledger import account_opening_fact
+from app.services.transfer_service import SideDay, update_transfer
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     create_loan_account,
     create_settled_transfer,
@@ -79,6 +82,27 @@ def _record_opening(db, account, opened_on):
     ))
 
 
+def _pay_into(seed_user, account, period):
+    """Pay $50.00 into *account*, the day typed for its side: 2026-03-13.
+
+    The day is typed because the database judges the days it stores.  A side nobody gave a
+    day stores none (step#7250), and the doors that set a loan up or open an account's books
+    ask the app for the day worked out for it (``cash_ledger.earliest_recorded_movement_day``).
+
+    Args:
+        seed_user: The seeded user bundle.
+        account: The account paid.
+        period: The paycheck the payment is in.
+    """
+    payment = create_settled_transfer(
+        seed_user, _db.session, seed_user["account"], account, period,
+        amount=Decimal("50.00"), settled_on=_PAID_ON,
+    )
+    update_transfer(
+        payment.id, payment.user_id, side_days=(SideDay(account.id, an_entered_day(_PAID_ON)),),
+    )
+
+
 def _paid_loan(db, seed_user, seed_periods, name):
     """Return a configured loan originated 2026-01-01 with one payment.
 
@@ -97,10 +121,7 @@ def _paid_loan(db, seed_user, seed_periods, name):
     loan = create_loan_account(
         seed_user, db.session, name=name, origination_date=_ORIGINATED,
     )
-    create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, seed_periods[5],
-        amount=Decimal("50.00"), settled_on=_PAID_ON,
-    )
+    _pay_into(seed_user, loan, seed_periods[5])
     db.session.commit()
     return loan
 
@@ -316,10 +337,7 @@ class TestTheWritesThatMakeALoanAreGraded:
         open_books_before_the_first_assertion(
             db.session, account, also_before=_ORIGINATED,
         )
-        create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
-            seed_periods[5], amount=Decimal("50.00"), settled_on=_PAID_ON,
-        )
+        _pay_into(seed_user, account, seed_periods[5])
         db.session.commit()
         return account
 

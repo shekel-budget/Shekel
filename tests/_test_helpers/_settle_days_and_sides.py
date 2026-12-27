@@ -213,9 +213,8 @@ def an_entered_day(day):
 
     ``entered`` is what a manual Mark Paid on an ordinary row, a full-edit date
     box and every fixture standing in for one records: the owner's own day,
-    with no bank document behind it.  (A Paid press on a TRANSFER records
-    ``borrowed`` on both sides since plan step ``balance:X-bi-6-4c-3``: it
-    states no day, see :func:`create_settled_transfer`.)
+    with no bank document behind it.  (A Paid press on a TRANSFER states no day, and
+    neither side stores one: :func:`create_settled_transfer`.)
 
     Args:
         day: The civil ``date``.
@@ -241,7 +240,7 @@ def on_both_sides(from_account_id, to_account_id, settle_day):
     through this, and so leaves every stored row exactly as the old door wrote
     it; a test whose subject is ONE side's day states a single
     :class:`~app.services.transfer_service.SideDay` instead, and the other side
-    borrows it.
+    is worked out from it.
 
     Args:
         from_account_id: The account the money leaves (the expense side).

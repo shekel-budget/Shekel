@@ -162,11 +162,6 @@ class TestTheLoanRevisionCensusesBothDirections:
         loan already closing in April until that task.
         """
         with app.app_context():
-            give_the_bill_row_its_day_back(db.session)
-            apply_opening_infrastructure(
-                self._executor(db), arms=_ARMS_BEFORE,
-            )
-            db.session.commit()
             loan = create_loan_account(
                 seed_user, db.session, name="Closing In April",
                 principal=Decimal("200000.00"), term=360,
@@ -179,6 +174,11 @@ class TestTheLoanRevisionCensusesBothDirections:
                 seed_periods[8], amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 10),
             )
+            give_the_bill_row_its_day_back(db.session)
+            apply_opening_infrastructure(
+                self._executor(db), arms=_ARMS_BEFORE,
+            )
+            db.session.commit()
             db.session.execute(sa.text(
                 "UPDATE budget.loan_params SET origination_date = :d "
                 "WHERE account_id = :a"

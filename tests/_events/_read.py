@@ -11,12 +11,14 @@ what it held and not with what is stored.
 
 from collections import defaultdict
 from collections.abc import Iterable
+from datetime import date
 
-from sqlalchemy import Row, inspect, or_, select
+from sqlalchemy import Row, inspect, or_, select, text
 
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
-from app.models.account import Account
+from app.models.account import Account, AccountAnchorHistory
+from app.models.account_opening import AccountOpening
 from app.models.ref import AccountType, MovementFigureSource, SettledDayBasis
 from app.models.statement_match import (
     StatementMatch,
@@ -47,7 +49,6 @@ _KNOWN = {
     SettledDayBasisEnum.OBSERVED.value: HowKnown.BANK,
     SettledDayBasisEnum.ASSERTED.value: HowKnown.BALANCE,
     SettledDayBasisEnum.ENTERED.value: HowKnown.OWNER,
-    SettledDayBasisEnum.BORROWED.value: HowKnown.WORKED_OUT,
 }
 _SAID = {
     MovementFigureSourceEnum.RESOLVED.value: WhoSaid.PLAN,
@@ -99,12 +100,13 @@ def _stored(*where) -> list[Row]:
 
 
 def _bank_day(row: Row) -> BankDay | None:
-    """The day *row* stores and how it is known, or ``None`` for a purchase that stores none.
+    """The day *row* stores and how it is known, or ``None`` where it stores none.
 
     A payment's one day is stored twice (ruling R-BAL39), and no reading says so, so a
     defect that moved one copy alone is caught here.
     """
     if row.settled_on is None:
+        assert row.basis is None, f"{row.id} says how a day it does not store is known"
         return None
     assert not row.covers_settlement or row.purchased_on == row.settled_on, (
         f"payment {row.id} stores two days, {row.purchased_on} and {row.settled_on}, "
@@ -143,6 +145,62 @@ def _of_one_plan(row: Row) -> Event:
     )
 
 
+def _kept_on_a_card(account_id: int, due: date | None, left_on: date, not_in: int | None) -> date:
+    """The day a card nobody asked counts a payment from (event_model.md 4.2, row 6).
+
+    Args:
+        account_id: The card.
+        due: The payment's own date, or ``None``.
+        left_on: The day the money left the other account.
+        not_in: The balance typed for the card that the payment was not in, or ``None``.
+    """
+    opened_on = db.session.execute(
+        select(AccountOpening.opened_on).where(AccountOpening.account_id == account_id)
+        .order_by(AccountOpening.id.desc()).limit(1)
+    ).scalar_one()
+    if due is not None and due <= opened_on:
+        due = None  # The card's books hold nothing that early.
+    if not_in is None:
+        return left_on if due is None else min(due, left_on)
+    typed = db.session.execute(
+        select(AccountAnchorHistory.id, AccountAnchorHistory.observed_on)
+        .where(AccountAnchorHistory.account_id == account_id)
+        .order_by(
+            AccountAnchorHistory.observed_on, AccountAnchorHistory.created_at,
+            AccountAnchorHistory.id,
+        )
+    ).all()
+    place = [row.id for row in typed].index(not_in)
+    after = typed[place].observed_on
+    if due is None:
+        return max(left_on, after)
+    if due > after:
+        return max(min(due, left_on), after)
+    # Its own date is inside the balance it was not in.  The next one typed has it, so it is
+    # never counted later than that one's day.
+    has_it = next((row.observed_on for row in typed[place + 1:]), None)
+    return after if has_it is not None and has_it < left_on else max(left_on, after)
+
+
+def _day_nobody_said(silent: Row, other: Row, paid_on: date, due: date | None, not_in: int | None):
+    """The day of a transfer's side that stores none, worked out from what does.
+
+    Written from the rule and never from the app's reader of it, which it grades.
+
+    Args:
+        silent: The side.
+        other: The transfer's other side.
+        paid_on: The day the transfer was paid.
+        due: The payment's own date, or ``None``.
+        not_in: The balance typed for this side's account that a payment into it was not in.
+    """
+    left_on = paid_on if other.settled_on is None else other.settled_on
+    typed = other.basis == SettledDayBasisEnum.ENTERED.value
+    if silent.on_a_card and not typed:
+        left_on = _kept_on_a_card(silent.account_id, due, left_on, not_in)
+    return BankDay(left_on, HowKnown.WORKED_OUT)
+
+
 def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
     """The transfer *rows* store, one row a side.
 
@@ -156,19 +214,33 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
     )
     stored = db.session.execute(
         select(
-            _TRANSFERS.settled_figure, _TRANSFERS.after_balance_id,
+            _TRANSFERS.settled_figure, _TRANSFERS.after_balance_id, Transfer.due_date,
             MovementFigureSource.name.label("source"),
         )
-        .select_from(Transfer.__table__)
+        .select_from(Transfer)
         .outerjoin(
             MovementFigureSource,
             MovementFigureSource.id == _TRANSFERS.settled_figure_source_id,
         )
         .where(_TRANSFERS.id == transfer_id)
     ).one()
-    sides = tuple(
-        Side(row.account_id, row.reconciled_by_id, _bank_day(row), after_balance_id=not_in)
-        for row, not_in in zip(rows, (rows[0].after_balance_id, stored.after_balance_id))
+    paying, arriving = rows
+    sides = (
+        Side(
+            paying.account_id, paying.reconciled_by_id,
+            _bank_day(paying) or _day_nobody_said(
+                paying, arriving, paying.purchased_on, stored.due_date, None,
+            ),
+            after_balance_id=paying.after_balance_id,
+        ),
+        Side(
+            arriving.account_id, arriving.reconciled_by_id,
+            _bank_day(arriving) or _day_nobody_said(
+                arriving, paying, paying.purchased_on, stored.due_date,
+                stored.after_balance_id,
+            ),
+            after_balance_id=stored.after_balance_id,
+        ),
     )
     if all(side.held_bank_day.known is HowKnown.WORKED_OUT for side in sides):
         # The day the money left, and not a day the two share: a card counts a payment
@@ -220,6 +292,29 @@ def _named(plan: Transaction | Transfer | Plan) -> Plan:
     return named
 
 
+def _differences(
+    loaded: dict[int, dict], stored: dict[int, Row], columns: Iterable[str],
+) -> list[str]:
+    """Each of *columns* a loaded movement holds another value of than is stored, in words."""
+    return [
+        f"movement {number}'s {column} is {held[column]} loaded and "
+        f"{getattr(stored[number], column)} stored"
+        for number, held in loaded.items() for column in columns
+        if column in held and held[column] != getattr(stored[number], column)
+    ]
+
+
+def _an_older_writer_dates_each_side() -> bool:
+    """Whether the database gives a side its day as it is written, behind every session.
+
+    Only on one a migration's case has stepped down below step#7250
+    (``_test_helpers._step_downs.store_a_day_on_each_side``).
+    """
+    return db.session.execute(text(
+        "SELECT 1 FROM pg_trigger WHERE tgname = 'store_an_older_writers_day'"
+    )).scalar() is not None
+
+
 def _reject_stale_lists(plan: Transaction | Transfer, stored: dict[int, Row]) -> None:
     """Fail where the session has *plan*'s movements loaded and *stored* says otherwise.
 
@@ -246,12 +341,12 @@ def _reject_stale_lists(plan: Transaction | Transfer, stored: dict[int, Row]) ->
             f"{plan} has movements {sorted(loaded)} loaded in the session and "
             f"{sorted(there)} stored: whatever wrote them left the plan's list stale"
         )
-        stale = [
-            f"movement {number}'s {column} is {held[column]} loaded and "
-            f"{getattr(stored[number], column)} stored"
-            for number, held in loaded.items() for column in _COLUMNS
-            if column in held and held[column] != getattr(stored[number], column)
-        ]
+        stale = _differences(loaded, stored, _COLUMNS)
+        if stale and _an_older_writer_dates_each_side():
+            stale = _differences(
+                loaded, stored,
+                set(_COLUMNS) - {"settled_on", "purchased_on", "settled_day_basis_id"},
+            )
         assert not stale, f"whatever wrote them left {plan}'s list stale: {'; '.join(stale)}"
 
 

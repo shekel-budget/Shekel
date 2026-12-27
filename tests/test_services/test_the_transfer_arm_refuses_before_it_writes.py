@@ -38,7 +38,7 @@ import pytest
 from sqlalchemy import or_
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
@@ -49,7 +49,6 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
-from app.services.settle_day import SettleDay
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import (
@@ -81,10 +80,9 @@ from tests.test_services.test_statement_match._builders import (
     an_import,
 )
 
-BORROWED = SettledDayBasisEnum.BORROWED
 _AMOUNT = Decimal("500.00")
 _ZERO_CLOSE = r"A \$0\.00 close moved no money, so it has no day\."
-_SETTLED_REFUSED = r"transfer \d+ is settled but its sides hold"
+_SETTLED_REFUSED = r"transfer \d+ is settled but holds 1 payment record"
 
 
 def _day(seed_user):
@@ -320,7 +318,7 @@ class TestTheArmRefusesEitherSideBeforeItWritesOne:
     def test_a_refused_settle_stages_no_record_and_stores_nothing(
         self, app, seed_user,
     ):
-        """The review's p9: the to-side's books open after the borrowed day.
+        """The review's p9: the to-side's books open after the day worked out for it.
 
         Graded inside the writer, the from-side's new record was staged when
         the to-side was refused; graded first, the session holds none.
@@ -378,7 +376,6 @@ class TestASettleStatesWhatMoved:
                 transfer_legs.transfer_side_leg(xfer, is_income=False),
                 transfer_legs.transfer_side_leg(xfer, is_income=True),
             )
-            day = SettleDay(day=display_today(), basis=BORROWED)
 
             with pytest.raises(
                 ValueError,
@@ -387,7 +384,7 @@ class TestASettleStatesWhatMoved:
             ):
                 status_seam.sync_side_records(
                     legs, ref_cache.status_id(StatusEnum.DONE),
-                    days=(day, day), settlement=None, press=None,
+                    days=status_seam.SideDays(paid_on=display_today()), settlement=None, press=None,
                 )
             staged = [
                 row for row in db.session.new if isinstance(row, TransactionEntry)
@@ -415,10 +412,9 @@ class TestAHiddenTransferIsToldByItsName:
             transfer_legs.transfer_side_leg(xfer, is_income=False),
             transfer_legs.transfer_side_leg(xfer, is_income=True),
         )
-        day = SettleDay(day=display_today(), basis=BORROWED)
         with pytest.raises(ValidationError) as refused:
             status_seam.sync_side_records(
-                legs, ref_cache.status_id(StatusEnum.DONE), days=(day, day),
+                legs, ref_cache.status_id(StatusEnum.DONE), days=status_seam.SideDays(paid_on=display_today()),
                 settlement=status_seam.Settlement(
                     amount=_AMOUNT, source=MovementFigureSourceEnum.TYPED,
                 ),

@@ -30,7 +30,10 @@ from ._helpers import (
 
 
 class TestTheTwoTiersAgree:
-    """The service refuses EXACTLY what the database constraint refuses.
+    """The service refuses EXACTLY what the database constraint refuses, of the days stored.
+
+    It refuses one more: a day worked out for a transfer's side nobody gave one, which no
+    column holds (step#7250, ``test_a_transfers_day_nobody_gave.py``).
 
     Graded rather than trusted, and the reason is the failure mode: a service
     predicate NARROWER than the trigger's lets a submission through the door

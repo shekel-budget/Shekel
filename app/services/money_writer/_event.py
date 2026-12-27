@@ -45,7 +45,9 @@ class NewSide:
 
     Attributes:
         account_id: The account.
-        bank_day: The day its bank took it, or ``None`` where it has not been seen to.
+        bank_day: The day its bank took it.  ``None`` for a purchase it has not been seen to
+            take, and for a transfer's side nobody gave a day, which is worked out as it is
+            read (``money_moved``).
     """
 
     account_id: int
@@ -62,8 +64,9 @@ class NewEvent:
             companion's name.
         name: What it is called.  A transfer's sides are each named for the other account,
             so none is given.
-        own_day: The day it happened where the owner says one, which is a purchase's.
-            ``None`` for a payment, known by its bank day alone.
+        own_day: The day it happened where that is kept: the day a purchase was made, or
+            the day a transfer was paid, which places a side nobody gave a day.  ``None``
+            for a bill's payment, known by its bank day alone.
         form_key: The add form's key, which a second press of it repeats.
     """
 
@@ -159,18 +162,23 @@ def _common(
 ) -> dict[str, object]:
     """Return the columns every new record states alike.
 
+    A payment given its bank's day is said to have happened on it, a transfer's side among
+    them: Paid is often pressed days after the bank took the money, and no record's bank day
+    is before the day it happened (``ck_transaction_entries_settled_not_before_purchase``).
+
     Args:
         plan: What it moved for, whose owner it is filed under.
         side: Its account and day.
         said: What is said of the event.
     """
     day = side.bank_day
+    is_purchase = isinstance(plan, Transaction) and said.own_day is not None
     return {
         "account_id": side.account_id,
         "owner_id": plan.user_id,
         "user_id": said.by_user_id,
-        "covers_settlement": said.own_day is None,
-        "purchased_on": day.day if said.own_day is None else said.own_day,
+        "covers_settlement": not is_purchase,
+        "purchased_on": said.own_day if is_purchase or day is None else day.day,
         "settled_on": None if day is None else day.day,
         "settled_day_basis_id": None if day is None else day.basis_id,
     }

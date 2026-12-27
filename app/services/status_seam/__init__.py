@@ -128,6 +128,7 @@ from app.services.status_seam._covering import (
     say_when_closed,
 )
 from app.services.status_seam._side import (
+    SideDays,
     sync_side_records,
 )
 from app.services.status_seam._way_back import (
@@ -153,6 +154,7 @@ __all__ = [
     "pending_payment_withdrawal",
     "record_clearing",
     "say_when_closed",
+    "SideDays",
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",

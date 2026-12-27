@@ -123,10 +123,8 @@ class HiddenRow:
         plan of record's wording, never the nullable ``Transfer.name``,
         which would print "None was deleted".  The from-side's and not the
         to-side's because the arm refuses the transfer once, before either
-        side is written, and the from-side comes first where
-        ``transfer_service._side_days.pair_fallback_day`` reads the two
-        sides, expense then income as its callers hand them, for one
-        answer.  The
+        side is written, and the from-side comes first in every pair of a
+        transfer's sides (``transfer_legs.side_legs``).  The
         archive writes ``TransferTemplate.archived_on`` and hides
         through ``transfer_service.hide_transfer``, which hands the status
         seam no record, so no caller of this sees an archive it staged

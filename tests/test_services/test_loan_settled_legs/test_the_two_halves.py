@@ -40,7 +40,7 @@ from ._helpers import (
 
 #: The status-band rule's two refusals (``app/side_band_infrastructure``), as
 #: the database words them.
-_UNSETTLED_DATED = r"is not settled but 1 of its payment records are dated"
+_UNSETTLED_DATED = r"is not settled but holds 1 payment record"
 
 
 def _stage_a_dated_side_record(transfer, account, day, amount):
@@ -193,7 +193,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 ref_cache.status_id(StatusEnum.CANCELLED)
             )
             with refused_by_database_rule(
-                r"is not settled but 2 of its payment records are dated",
+                r"is not settled but holds 2 payment record",
             ):
                 db.session.commit()
             db.session.rollback()

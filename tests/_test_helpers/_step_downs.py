@@ -38,6 +38,85 @@ _PAYMENT_RULE_REVISION_FILE = (
 _ROW_DAY_REVISION_FILE = "f0efafc440bd_a_bills_day_is_its_payments.py"
 
 
+#: step#7250's revision, whose ``downgrade()`` stores a day on each side of a transfer
+#: nobody gave one, and has a payment record always hold a day again.
+_NO_DAY_REVISION_FILE = "c5e08d3f6a41_a_side_nobody_gave_a_day_stores_none.py"
+
+
+#: The day an older revision's doors stored on a side nobody gave one, given as the app
+#: writes it: the other side's, or the day the transfer was paid.  Not the date a card keeps
+#: a payment on, which no case below that revision reads.  Known as TYPED once both sides
+#: are written, since head's app has no word for a guess and reads these rows.  A day taken
+#: OFF, by an ``UPDATE``, stays off: it is how a case plants a kept payment.
+_STORE_AN_OLDER_WRITERS_DAY = (
+    """
+    CREATE FUNCTION system.store_an_older_writers_day() RETURNS trigger LANGUAGE plpgsql AS $$
+    DECLARE
+        v_borrowed integer := (SELECT id FROM ref.settled_day_bases WHERE name = 'borrowed');
+        v_typed integer := (SELECT id FROM ref.settled_day_bases WHERE name = 'entered');
+        v_transfer integer := coalesce(
+            to_jsonb(NEW) ->> 'expense_transfer_id', to_jsonb(NEW) ->> 'income_transfer_id'
+        );
+        v_other date;
+    BEGIN
+        IF v_transfer IS NULL THEN
+            RETURN NEW;
+        END IF;
+        SELECT e.settled_on INTO v_other FROM budget.transaction_entries e
+         WHERE v_transfer IN (e.expense_transfer_id, e.income_transfer_id);
+        IF NEW.settled_on IS NULL THEN
+            NEW.settled_on := coalesce(v_other, NEW.purchased_on);
+            NEW.purchased_on := NEW.settled_on;
+            NEW.settled_day_basis_id := CASE WHEN v_other IS NULL THEN v_borrowed ELSE v_typed END;
+        END IF;
+        UPDATE budget.transaction_entries e
+           SET settled_on = NEW.settled_on, purchased_on = NEW.settled_on,
+               settled_day_basis_id = v_typed
+         WHERE v_transfer IN (e.expense_transfer_id, e.income_transfer_id)
+           AND e.settled_day_basis_id = v_borrowed;
+        RETURN NEW;
+    END $$
+    """,
+    """
+    CREATE TRIGGER store_an_older_writers_day BEFORE INSERT ON budget.transaction_entries
+    FOR EACH ROW WHEN (NEW.covers_settlement)
+    EXECUTE FUNCTION system.store_an_older_writers_day()
+    """,
+)
+
+
+def _each_side_stores_a_day(connection) -> bool:
+    """Whether every payment record must hold a day: *connection* is below ``c5e08d3f6a41``."""
+    return connection.execute(text(
+        "SELECT 1 FROM pg_constraint "
+        "WHERE conname = 'ck_transaction_entries_row_payment_is_dated'"
+    )).scalar() is None
+
+
+def store_a_day_on_each_side(db_session):
+    """Run ``c5e08d3f6a41``'s downgrade, for a case about any revision below it.
+
+    The suite's database is built at head, where a transfer's side nobody gave a day stores
+    none (step#7250).  Every revision below it reads one there.  It does not come back up,
+    for :func:`step_down_through_the_transfer_column_drop`'s reason.  Skipped where it has
+    run, so a case may come through two of these helpers.
+
+    **A side the app records after it is given a day as it is written**
+    (:data:`_STORE_AN_OLDER_WRITERS_DAY`), since the app here is head's.
+
+    Args:
+        db_session: The test ``db.session``.  Committed.
+    """
+    if _each_side_stores_a_day(db_session.connection()):
+        return
+    run_migration_callable(
+        load_migration_module(_NO_DAY_REVISION_FILE).downgrade, db_session,
+    )
+    for statement in _STORE_AN_OLDER_WRITERS_DAY:
+        db_session.execute(text(statement))
+    db_session.commit()
+
+
 def _the_bill_row_says_its_day(connection) -> bool:
     """Whether ``budget.transactions`` has a ``settled_on``: *connection* is below step#6236."""
     return connection.execute(text(
@@ -65,6 +144,7 @@ def give_the_bill_row_its_day_back(db_session):
     """
     if _the_bill_row_says_its_day(db_session.connection()):
         return
+    store_a_day_on_each_side(db_session)
     run_migration_callable(
         load_migration_module(_ROW_DAY_REVISION_FILE).downgrade, db_session,
     )
@@ -77,8 +157,9 @@ def give_the_bill_row_its_day_back(db_session):
 def with_the_bill_rows_day_back(step):
     """Return an older revision's *step*, to be run below ``f0efafc440bd``.
 
-    As :func:`with_the_envelope_flag_back`'s: down through step#6236's revision, *step*, and
-    back up, all in the one transaction, so the case goes on reading rows through the app.
+    As ``with_the_envelope_flag_back``'s: down through step#7250's revision and
+    step#6236's, *step*, and back up, all in the one transaction, so the case goes on
+    reading rows through the app.
     A row *step* writes gets its ``closed_on`` from the day it wrote.  *step* alone on a
     database already down there, as a helper that planted an older state leaves it.
 
@@ -89,15 +170,21 @@ def with_the_bill_rows_day_back(step):
         A callable of no arguments, for :func:`run_migration_callable`.
     """
     revision = load_migration_module(_ROW_DAY_REVISION_FILE)
+    newer = load_migration_module(_NO_DAY_REVISION_FILE)
 
     def run():
         """Down to the row's own day, *step*, and back up."""
         if _the_bill_row_says_its_day(revision.op.get_bind()):
             step()
             return
+        above = not _each_side_stores_a_day(revision.op.get_bind())
+        if above:
+            newer.downgrade()
         revision.downgrade()
         step()
         revision.upgrade()
+        if above:
+            newer.upgrade()
 
     return run
 
@@ -117,6 +204,7 @@ def step_down_through_the_payment_rule(db_session):
     Args:
         db_session: The test ``db.session``.  Committed.
     """
+    store_a_day_on_each_side(db_session)
     if db_session.execute(text(
         "SELECT 1 FROM pg_constraint "
         "WHERE conname = 'ck_transaction_entries_payment_record_is_dated'"

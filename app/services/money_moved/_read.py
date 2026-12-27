@@ -8,9 +8,8 @@ scenario (:func:`_in_scenario`).  :func:`shares_of` asks none of them: it reads
 again the movements a caller names.
 
 **A movement hangs off a plan row or off a transfer's side**, so each load has
-two arms and joins them into one list.  A side's record is always dated
-(``ck_transaction_entries_payment_record_is_dated``), so money on its way has the
-first arm alone.
+two arms and joins them into one list.  A side's money always has a day, given or
+worked out (:mod:`._worked_out`), so money on its way has the first arm alone.
 """
 
 from __future__ import annotations
@@ -32,13 +31,16 @@ from app.services.transfer_legs import (
     movement_parent,
     recorded_transfer_legs,
 )
+from app.services.settle_day import recorded_settle_day
 from app.utils.amount_relationships import transfer_period_load_option
 from app.utils.dates import utc_instant
+from app.utils.kinds_of_day import MovedOn
 
 from ._days import _bank_day, _happened
 from ._figure import movement_cash_leg
 from ._made import days_payments_were_made
 from ._share import Share, Side
+from ._worked_out import days_nobody_said
 
 
 def _on_account(account_id: int) -> ColumnElement[bool]:
@@ -62,15 +64,24 @@ def _of_owner(owner_id: int) -> ColumnElement[bool]:
     return TransactionEntry.owner_id == owner_id
 
 
-def _dated() -> ColumnElement[bool]:
-    """Return the clause of the movements the bank was seen to take (ruling **R-FM**).
+def _given_a_day() -> ColumnElement[bool]:
+    """Return the clause of the movements somebody gave a bank day.
 
-    By its line, where one is matched, or by a day put down: what
+    Its line, where one is matched, or a day put down: what
     :func:`app.services.settle_day.recorded_settle_day` answers with, in SQL.
     """
     return or_(
         TransactionEntry.settled_on.isnot(None), TransactionEntry.line_day.isnot(None),
     )
+
+
+def _dated() -> ColumnElement[bool]:
+    """Return the clause of the movements the bank was seen to take (ruling **R-FM**).
+
+    A payment always, since it is recorded because its money moved: a transfer's side
+    nobody gave a day has one worked out.  A purchase only once it is given one.
+    """
+    return or_(TransactionEntry.covers_settlement.is_(True), _given_a_day())
 
 
 def _undated() -> ColumnElement[bool]:
@@ -99,6 +110,7 @@ def _in_scenario(
 
 def _share(
     entry: TransactionEntry, plan: PlanItem, sent_on: date | None,
+    worked_out: MovedOn | None,
 ) -> Share:
     """Return *entry* as the share it is: the one place a stored movement becomes one.
 
@@ -108,11 +120,13 @@ def _share(
             is.
         sent_on: The day its bank line says it was sent, for a payment into a card
             (:mod:`._made`); ``None`` for every other movement.
+        worked_out: The day worked out for a transfer's side nobody gave one
+            (:mod:`._worked_out`); ``None`` for every other movement.
 
     Returns:
         The :class:`~._share.Share`.
     """
-    bank_day = _bank_day(entry)
+    bank_day = _bank_day(entry, worked_out)
     return Share(
         side=Side(
             id=entry.id,
@@ -140,9 +154,11 @@ def shares_for(recorded: Collection[tuple[TransactionEntry, PlanItem]]) -> list[
     """Return movements as the shares they are, each handed over with what it is for.
 
     **The one door to a share**, so none is built without asking the day a payment into
-    a card was sent (step#6768).  That is one query for them all, and none where no
-    movement here is such a payment (:func:`~._made.days_payments_were_made`): a caller
-    with many asks once, never one at a time.
+    a card was sent (step#6768, :func:`~._made.days_payments_were_made`), nor without
+    working out the day of a transfer's side nobody gave one (step#7250,
+    :func:`~._worked_out.days_nobody_said`).  Each asks the database once for them all,
+    and not at all where no movement here needs it: a caller with many asks once, never one
+    at a time.
 
     Args:
         recorded: Each movement with its plan row, or the transfer leg whose record it
@@ -154,7 +170,17 @@ def shares_for(recorded: Collection[tuple[TransactionEntry, PlanItem]]) -> list[
     sent = days_payments_were_made(
         plan for _, plan in recorded if isinstance(plan, TransferLeg)
     )
-    return [_share(entry, plan, sent.get(entry.id)) for entry, plan in recorded]
+    worked_out = days_nobody_said(
+        plan for entry, plan in recorded
+        if isinstance(plan, TransferLeg) and recorded_settle_day(entry) is None
+    )
+    return [
+        _share(
+            entry, plan, sent.get(entry.id),
+            None if isinstance(plan, Transaction) else worked_out.get(plan.cell_key),
+        )
+        for entry, plan in recorded
+    ]
 
 
 def shares_in_hand(entries: Iterable[TransactionEntry]) -> list[Share]:
@@ -412,6 +438,26 @@ def reached_by_transfer(
         TransactionEntry.income_transfer_id.isnot(None),
         _in_scenario(Transfer, scenario_id), _dated(),
         options=(transfer_period_load_option(),),
+    )
+
+
+def first_day_worked_out_on(account_id: int) -> date | None:
+    """Return the first day money is worked out to have moved on *account_id*, or ``None``.
+
+    Of the transfers' sides there that nobody gave a day, in every scenario.  No column holds
+    their day, so what the database refuses of an opening it cannot refuse of these: the
+    doors that date an account's opening ask here as well
+    (``cash_ledger.earliest_recorded_movement_day``).
+
+    Args:
+        account_id: The account.
+    """
+    return min(
+        (
+            share.side.bank_day.civil
+            for share in _side_shares(_on_account(account_id), not_(_given_a_day()))
+        ),
+        default=None,
     )
 
 

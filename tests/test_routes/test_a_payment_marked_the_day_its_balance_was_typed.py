@@ -40,7 +40,7 @@ from app.services.balance_at import (
 from app.services.transfer_service import SideDay
 from tests._events import events_of, shown
 from tests._test_helpers import an_entered_day, create_account_via_service, typed
-from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _not_yet_in
+from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _not_yet_in, _said
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -319,6 +319,27 @@ class TestALaterChangeKeepsIt:
         with _held_at(_JAN_27):
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == (
                 Decimal("200.00"), Decimal("300.00"), Decimal("300.00"),
+            )
+        assert _sides(row)[card.id][0] == _JAN_17
+
+    def test_a_balance_typed_since_for_an_earlier_day_holds_it_at_once(
+        self, client, seed_user, card, payoff,
+    ):
+        """finding#6793: $300.00 sent after the $800.00, Paid Jan 20, then $500.00 typed for Jan 19.
+
+        800 - 300 = $500.00, so the $500.00 has the payment and the card owes it: Jan 30 asks
+        $500.00, and checking ends 1,000 - 300 - 500 = $200.00.  The control stored the day
+        worked out at the press, Jan 20, so the $300.00 came off the $500.00 as well, and the
+        card owed $200.00 until the payment was saved again.
+        """
+        row, balance = _row_of(payoff, _JAN_16), _balance_typed(card, "800.00")
+        _saved(client, row, amount="300.00", balance_answer=_said(balance, False))
+        _paid_on(_JAN_20, row)
+        with _held_at(_JAN_20):
+            assert _sides(row)[card.id][0] == _JAN_20
+            _balance_typed(card, "500.00", on=_JAN_19)
+            assert _ends_at(seed_user, card, payoff, as_of=_JAN_20) == (
+                Decimal("200.00"), Decimal("500.00"), Decimal("500.00"),
             )
         assert _sides(row)[card.id][0] == _JAN_17
 

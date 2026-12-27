@@ -97,6 +97,7 @@ from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.services.account_projection import is_revolving
 from app.services.liability_sign import worded_balance
+from app.services.money_moved import first_day_worked_out_on
 from app.utils.balance_predicates import owner_declared_clause
 # The ONE comparison every refusal below asks, and re-exported through
 # ``cash_ledger`` under its old name; it lives in a pure leaf since plan step
@@ -403,14 +404,16 @@ def reject_line_before_books_open(
 def earliest_recorded_movement_day(account_id: int) -> date | None:
     """Return the first day *account_id* records cash moving, or ``None``.
 
-    ``MIN(settled_on)`` over every payment and purchase, and it is the SAME row set
-    the database constraint counts -- one SQL statement
+    The earlier of two.  **The first day stored** is ``MIN(settled_on)`` over every payment
+    and purchase, the SAME row set the database constraint counts -- one SQL statement
     (:data:`app.opening_infrastructure.RECORDED_DAYS_SQL`), interpolated
     here and into ``budget.assert_account_books_hold_its_movements`` rather
     than written twice.  That is what makes
-    :func:`reject_books_open_on_or_after_movements` refuse exactly what the
+    :func:`reject_books_open_on_or_after_movements` refuse all that the
     trigger refuses, instead of two authors agreeing to keep two queries in
-    step.
+    step.  **The first day worked out** is a transfer's side nobody gave a day
+    (``money_moved.first_day_worked_out_on``), which no column holds and so no constraint
+    can judge (step#7250).
 
     **It asks nothing of the parent's state, and neither does the balance
     fold** (step#6230, ``money_moved.moved_on``): a movement under a
@@ -419,10 +422,9 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
     since the books open once for them all.  The day a row was closed with no payment
     bounds nothing, since no money moved (step#6236).
 
-    **Raw SQL, deliberately, and not the one reader
-    of money that moved** (:mod:`app.services.money_moved`), whose answer is
-    narrower in that way.  The point of the
-    function is to ask the constraint's own question, and the constraint's
+    **Raw SQL for the stored days, deliberately, and not the one reader
+    of money that moved** (:mod:`app.services.money_moved`).  The point is to ask the
+    constraint's own question, and the constraint's
     question exists as a SQL string; rebuilding it out of
     :class:`~app.models.transaction_entry.TransactionEntry` would be a second
     spelling that no gate could grade against the first -- ``duplicate-code``
@@ -432,16 +434,17 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
         account_id: The account whose movements to bound.
 
     Returns:
-        The earliest ``settled_on`` recorded against the account, or ``None``
-        when it records none.
+        The earliest day money moved on the account, or ``None`` when it records none.
     """
-    return db.session.execute(
+    stored = db.session.execute(
         text(
             f"SELECT MIN(settled_on) FROM ({RECORDED_DAYS_SQL}) "
             "AS movements WHERE account_id = :account_id"
         ),
         {"account_id": account_id},
     ).scalar()
+    worked_out = first_day_worked_out_on(account_id)
+    return min((day for day in (stored, worked_out) if day is not None), default=None)
 
 
 def reject_books_open_on_or_after_movements(

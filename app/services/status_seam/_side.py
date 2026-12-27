@@ -25,9 +25,10 @@ for both sides, under ONE press.
   side's leg label as its name, and the band's figure arm
   (``app.side_band_infrastructure.FIGURE_ARM``) holds the figure to the
   records at commit;
-* the DAY and how it is known -- the side's resolved day
-  (``transfer_service._side_days``) through ``money_writer.state_bank_day``,
-  which decides what a changed day does to the balance the side was found in;
+* the DAY and how it is known, for a side its bank or its owner gave one, through
+  ``money_writer.state_bank_day``, which decides what a changed day does to the balance the
+  side was found in.  A side nobody gave a day stores none, and ``money_moved`` works one
+  out as it is read (step#7250);
 * NO RECORD on either side where nothing moved: a payment UNDONE, the transfer
   leaving the settled band (step#6229, ruling#2030; a revert un-dated both
   records and kept them until then, ruling **R-BAL61**), and a close at
@@ -53,6 +54,8 @@ a match named a movement, and the caller owns the session boundary.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING, Optional
 
 from app.extensions import db
@@ -78,11 +81,25 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.transfer_legs import TransferLeg
 
 
+@dataclass(frozen=True)
+class SideDays:
+    """What an act leaves a transfer saying of when its money moved.
+
+    Attributes:
+        given: The day given for each side, ``(expense, income)``, by its bank or its owner;
+            ``None`` for one nobody gave.
+        paid_on: The day it was paid, kept to place such a side; ``None`` out of the band.
+    """
+
+    given: "tuple[SettleDay | None, SettleDay | None]" = (None, None)
+    paid_on: date | None = None
+
+
 def sync_side_records(
     legs: "tuple[TransferLeg, TransferLeg]",
     new_status_id: int,
     *,
-    days: "tuple[Optional[SettleDay], Optional[SettleDay]]",
+    days: SideDays,
     settlement: Optional[Settlement],
     press: Press | None,
 ) -> None:
@@ -123,9 +140,8 @@ def sync_side_records(
             this act appends or takes out is what a later read sees.
         new_status_id: The ``ref.statuses.id`` the transfer is moving to --
             its current one for a correction.
-        days: Each side's day once the act lands, ``(expense, income)``, as
-            the writer resolved them (ruling **R-BAL142**); ``(None, None)``
-            out of the band.
+        days: What the act leaves each side saying of its day, and the day the
+            transfer was paid; no day out of the band.
         settlement: WHAT moved, when the act records a settle; ``None``
             states no figure, so a transfer staying in the band keeps the one
             it stores and one leaving it holds none.
@@ -144,7 +160,7 @@ def sync_side_records(
             *settlement* -- a programming error, as for a row.
     """
     transfer = legs[0].transfer
-    for day in days:
+    for day in days.given:
         reject_settle_day_without_settled_status(new_status_id, day)
         reject_future_settle_day(day)
     reject_settlement_without_settled_status(new_status_id, settlement)
@@ -163,11 +179,11 @@ def sync_side_records(
     held = _held_ids(legs)
     if settlement is None and new_status_id in settled_status_ids():
         # A ``$0.00`` close holds none to date.
-        _state_days(held, days)
+        _state_days(held, days.given)
     elif settlement is None or settlement.amount == 0:
         _withdraw_sides(transfer, held, settlement, press)
     elif held:
-        _state_days(held, days)
+        _state_days(held, days.given)
         money_writer.edit(held[0], figure=_figure_of(settlement))
     else:
         money_writer.record(
@@ -177,11 +193,13 @@ def sync_side_records(
                 # The RELATIONSHIPS, not their id columns: an account changed earlier in
                 # this save is on the relationship alone until a flush.
                 for account, day in zip(
-                    (transfer.from_account, transfer.to_account), days, strict=True,
+                    (transfer.from_account, transfer.to_account), days.given, strict=True,
                 )
             ],
             # By the owner: the seam records it on their behalf.
-            money_writer.NewEvent(_figure_of(settlement), by_user_id=transfer.user_id),
+            money_writer.NewEvent(
+                _figure_of(settlement), by_user_id=transfer.user_id, own_day=days.paid_on,
+            ),
         )
 
 
@@ -203,7 +221,7 @@ def _figure_of(settlement: Settlement) -> money_writer.Figure:
 
 
 def _state_days(
-    held: list[int], days: "tuple[SettleDay, SettleDay]",
+    held: list[int], days: "tuple[SettleDay | None, SettleDay | None]",
 ) -> None:
     """State the day each side's bank took the money, both in one call.
 

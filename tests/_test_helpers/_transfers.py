@@ -259,7 +259,7 @@ def press_paid_on_transfer(transfer, *, settled_amount=None, settled_on=None):
     chokepoint the route uses.
 
     **The press lands on *settled_on* by pinning the writer's ONE clock read**
-    -- the day a pair with no evidence borrows
+    -- the day a pair with no evidence is paid on
     (``transfer_service._status``'s ``display_today``) -- for the length of the
     settle, and nothing else.  Not ``time_machine``: a suite running under
     :func:`freeze_today` has replaced every module's ``datetime`` with a class
@@ -328,8 +328,8 @@ def create_settled_transfer(
     (ruling **R-BAL258**).
 
     **It PRESSES Paid, and a Paid press states no day** (ruling **R-BAL163**,
-    plan step ``balance:X-bi-6-4c-3``): both sides BORROW the day it was
-    pressed, so both read ``borrowed`` on *settled_on*.  It stated that day as
+    plan step ``balance:X-bi-6-4c-3``): neither side stores a day, and both are worked out
+    as *settled_on*, the day it was pressed (step#7250).  It stated that day as
     ``entered`` on the pair until that step, which is what the one-box popover
     recorded; a test whose subject is a day the owner TYPED states it per side
     through the verb (``side_days``) rather than through this builder.
@@ -356,7 +356,7 @@ def create_settled_transfer(
             (:func:`typed`).  Defaults to ``None``: the transfer settles at
             *amount*.
         settled_on: The civil DAY Paid is pressed on, which both sides then
-            borrow.  ``None`` (the default) presses it on the owner's today.
+            read.  ``None`` (the default) presses it on the owner's today.
             A loan test reading a PAST balance must pin this to the day it
             wants the payment visible from -- balance step C2 keys visibility
             on the SETTLED date -- typically the period's ``start_date``.  It

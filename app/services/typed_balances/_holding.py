@@ -306,8 +306,9 @@ class StatementCoverage:
         **The one expression a balance, the ledger and a card's plan order
         money's day against a balance's by** (finding#1338), on the plain dates of
         both: a bisect over the ascending ``observed_days``.  Saving a card payment
-        still compares the days itself (``transfer_service._card_dates``,
-        ``_side_days`` and ``_balance_question``), until step#6237 (finding#6793).
+        still compares a balance's day with the day a payment would move by its dates alone
+        (``transfer_service._card_dates`` and ``_balance_question``), to ask whether that
+        balance is one to name; which balance holds it is asked here.
 
         Args:
             day: The day the money moved, or is planned to.
@@ -356,10 +357,10 @@ class StatementCoverage:
     ) -> "int | None":
         """Return the assertion that holds money a card counts from *day* with no record.
 
-        A bill on a card not marked paid (ruling#2926), and a payment into one as it
-        is being marked, whose day follows from the answer
-        (``transfer_service._card_dates``).  No statement can have been recorded as
-        showing either, so the day answers, by the two rules a recorded side's day is
+        A bill on a card not marked paid (ruling#2926), and a payment into one that nobody
+        gave a day, whose day follows from the answer
+        (``money_moved._worked_out``).  No statement can have been recorded as
+        showing either's day, so the day answers, by the two rules a recorded side's day is
         asked: marking the bill paid on that day moves it into no balance and out of
         none.  Never asked of a payment nobody is marking: that is in no typed balance
         (ruling#6503).

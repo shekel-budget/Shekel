@@ -23,6 +23,7 @@ from app.services.cash_flow_set import (
     set_transfer_legs,
     touched_transfers_clause,
 )
+from app.services.money_moved import payment_of
 from app.services.cash_ledger import (
     amounts_by_key,
     contributions_by_key,
@@ -104,7 +105,10 @@ class TestALegsRecordIsItsCoveringMovement:
     def test_a_settled_transfers_legs_carry_their_movements(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """Each side's record is the covering movement on ITS account, dated.
+        """Each side's record is the covering movement on ITS account, with no day of its own.
+
+        Nobody gave either side one, so each reads the day Paid was pressed (step#7250), which
+        the paying side's record keeps.
 
         What the records moved is their transfer's settled figure, stored
         once on the transfer since plan step ``balance:X-bi-6-4d-2``'s 4d-4
@@ -138,14 +142,15 @@ class TestALegsRecordIsItsCoveringMovement:
                 assert (
                     movement.expense_transfer or movement.income_transfer
                 ).settled_figure == Decimal("240.00")
-                assert movement.settled_on == date(2026, 2, 3)
+                assert movement.settled_on is None
+                assert side_on(event_of(settled), account).bank_day.day == date(2026, 2, 3)
             # No transfer named, no statement issued.
             assert capture_sql_statements(lambda: preload_side_records([]))[1] == []
 
     def test_leg_of_builds_one_leg_that_reads_its_record(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """One leg built from its ACCOUNT reads the movement on that account, dated.
+        """One leg built from its ACCOUNT reads the movement on that account.
 
         Named ``test_grid_transfer_leg_loads_one_leg_with_its_record`` until
         **ruling#2136** deleted ``grid_transfer_leg``, which pre-loaded
@@ -168,7 +173,7 @@ class TestALegsRecordIsItsCoveringMovement:
                 transfer=settled, account_id=savings.id, is_income=True,
             )
             assert leg.record is not None and leg.record.account_id == savings.id
-            assert leg.record.settled_on == date(2026, 2, 3)
+            assert payment_of(leg).side.bank_day.civil == date(2026, 2, 3)
             assert leg.cell_key == (settled.id, savings.id)
 
 
@@ -471,14 +476,14 @@ class TestALegsSettleDay:
     def test_a_settled_leg_reads_its_movements_day(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The leg's day is the movement's.
+        """The leg's day is the one its money is read as moving on.
 
         Parity with the shadow row was a real check rather than one producer
         read twice: the row's ``settled_on`` was its own column and the leg's
         the covering movement's, two stored days the seam wrote together.
         Since plan step ``balance:X-bi-6-4d-2`` no writer keeps a twin's day
-        (ruling **R-BAL88**), so the parity is with the side's RECORD, read
-        by its own SQL (ruling **R-BAL167** class 1).
+        (ruling **R-BAL88**), so the parity is with the side's day as the tests'
+        own reader gives it (ruling **R-BAL167** class 1).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -492,7 +497,7 @@ class TestALegsSettleDay:
             leg = leg_of(settled, checking.id)
             side_day = side_on(event_of(settled), checking).bank_day.day
 
-            assert leg.record.settled_on == side_day == date(2026, 2, 3)
+            assert payment_of(leg).side.bank_day.civil == side_day == date(2026, 2, 3)
             assert leg.tracks_purchases is False
 
     def test_a_planned_leg_answers_none_and_one_with_no_due_date_its_day(
@@ -514,7 +519,7 @@ class TestALegsSettleDay:
             undated_leg = leg_of(undated, checking.id)
 
             assert planned_leg.record is None
-            assert undated_leg.record.settled_on == date(2026, 2, 17)
+            assert payment_of(undated_leg).side.bank_day.civil == date(2026, 2, 17)
 
 
 class TestTheSetsTransferHalf:

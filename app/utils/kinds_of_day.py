@@ -12,9 +12,7 @@ Two of one kind still compare, so a list of either sorts.  Code that puts a day 
 a page or a line takes the plain date by name (:attr:`_KindOfDay.civil`).
 
 **What this does not stop**: two dates each taken by name still compare, and a day read off the
-table's own row was never wrapped.  Saving a card payment does both, and answers for itself which
-balance holds it, until step#6237 stops storing the guess that lets the two answers part
-(finding#6793).
+table's own row was never wrapped.
 """
 
 from dataclasses import dataclass
@@ -64,9 +62,11 @@ class MovedOn(_KindOfDay):
 
     Attributes:
         basis: How the day is known, for one that the bank showed it or the owner typed it.
+            ``None`` for the side of a transfer nobody gave a day: it is worked out as it is
+            read (``money_moved._worked_out``), and a page calls it a guess.
     """
 
-    basis: SettledDayBasisEnum
+    basis: SettledDayBasisEnum | None
 
 
 class ObservedOn(_KindOfDay):

@@ -82,6 +82,7 @@ from ._migrations import (
     load_migration_module,
     load_init_database_module,
 )
+from ._sides_with_no_day import plant_sides_with_no_day
 from ._step_downs import (
     let_a_due_date_be_empty,
     give_the_bill_row_its_day_back,

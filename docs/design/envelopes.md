@@ -314,25 +314,47 @@ said.
   keeps its date: no balance takes it in, so waiting need not change it. A payoff typed over waits
   too, past the end of its paycheck, until the owner marks it paid or cancels it.
 
-**So typing a card's balance asks** (ruling#6503, ruling#6516, ruling#7165). The owner may send a
-payment early and type the card's new balance before he marks it paid, so the day it is planned for
-does not say that it was not sent. The same save asks whether a payment is already in that balance:
+**So a card's balance asks** (ruling#6503, ruling#6516, ruling#7165, ruling#7208). The owner may
+send a payment early and type the card's new balance before he marks it paid, so the day it is
+planned for does not say that it was not sent. He is asked whether a payment is already in that
+balance:
 
 - **One with an amount of its own**, planned by the end of the paycheck after the balance's, every
   time.
-- **The card's payoff**, planned that far ahead at most, only while what he types is less than the
-  records come to. They are asked about one at a time, oldest first, until the payments answered Yes
-  explain the difference. Each is named at what it asked before this balance: read after it, a
-  payoff sent in full asks for $0.00. One that asked for $0.00 is not asked about, and neither is a
-  payoff when a balance that already stands is typed again.
+- **The card's payoff**, planned that far ahead at most, only while the card's balance is lower than
+  the records come to. They are asked about one at a time, oldest first, until the payments answered
+  Yes explain the difference. Each is named at what it asked before the balances that are lower:
+  read after them, a payoff sent in full asks for $0.00. One that asked for $0.00 is not asked
+  about.
 
 "The records" here are what the form calls "Your records": a purchase entered and not yet ticked as
 posted is left out of them, since the card's site may not show it either (ruling#5060).
-**So one case is missed.** When what was bought since adds up to what he sent, or more, the balance
-typed is no lower than the records, and the save asks nothing about the payoff. Once those purchases
-are ticked, the card's page says that the balance went down with no payment recorded. Typing the
-amount he sent over the payoff then asks, and his Yes puts it right. Asking as he ticks is
-step#7183.
+**So a purchase not ticked can hide a payment sent**, and the question comes up wherever a tick or
+an import shows it:
+
+- **In one window after Enter.** It lists what was bought and not ticked, asks about the payments
+  below that list, and works the question out again at each tick. One save stores the balance, the
+  ticks and the answers, or none of them.
+- **On the card's page**, when a tick there or an import brings it up later. It stays until it is
+  answered, on whatever day he opens the page. With no payment to ask about, the page says that the
+  balance went down, until the next statement closes (ruling#5786).
+- **When he marks the payoff paid**, by Paid, its popup, checking's list or a bank line's match.
+  What is lower is asked about before anything is recorded, whatever that payoff now asks for. A
+  note or a new date saves from the popup with the question unanswered. The card's own list leaves
+  the payoff out while the page asks about it.
+- **On the grid**, a line under the balance of the account the payment leaves says how much may
+  already be sent, and goes to the card's page. Until he answers, that account reads too high by
+  what he sent.
+
+A payment already marked paid that those balances hold is named above the question, since he may
+have sent more than it says.
+
+**What is lower is read over the balances together.** A difference one balance left stands in the
+next one, until a payment marked paid explains it, a later balance is higher than the records by as
+much, or he says that no payment does.
+**Each payment is asked only about the balances it could have been in**: a refund never entered
+leaves January's balance
+$30.00 lower, and a payment planned past the reach of that balance is not asked about those $30.00.
 
 The answers:
 
@@ -343,11 +365,14 @@ The answers:
 - **No** records that it came after that balance (`transfers.after_balance_id`), and the next
   balance typed asks again. It says that of a payoff whose paycheck has ended too: "not in it" does
   not say "never sent", since the card's site may not show it yet. Only the owner cancels it.
+- **No to every payoff it could be** says that something else brought the card down, a refund for
+  one. That is kept with the balance (`budget.unexplained_drop_answers`), and nothing up to it is
+  asked about again, whatever becomes of those payoffs. A Yes about that balance takes it back.
 - A save with a question unanswered saves nothing, and says so.
 
-The questions stand in a window that opens after Enter, over the form (ruling#6697). "Your records"
-waits for the answers and then counts each Yes. The list that opens after the save, "Has your bank
-taken these yet?", leaves out a payment answered No and says so.
+The window opens over the form, which keeps what was typed (ruling#6697). The form says that "Your
+records" show once he answers, and the window makes no such comparison. The card's list, "Has your
+bank taken these yet?", leaves out a payment answered No and says so.
 
 Checking holds $2,000.00. The card is typed at $800.00 on Jan 10, and an unpaid $200.00 is dated Jan
 5:
@@ -365,14 +390,27 @@ the Jan 30 payoff asks for. He sends all of it on Jan 27 and types $0.00 for Jan
 | Yes: he sent $800.00 | $0.00 | $200.00 |
 | No: a refund brought it down | $0.00 | $1,000.00 |
 
-The balance's own save asks and records (`app/services/transfer_service/_typed_balance.py`), its
-window is drawn by `app/routes/accounts/_payment_questions.py`, and the payment's popup asks the
-same of the card's last balance (`_balance_question.py`).
-**Which payments a balance could hold is one test** (`_could_hold.py`), and every door that marks
-one paid asks by it where nobody has said yet: the popup, Paid, a bank line's match, and a tick on
-checking's list. The popup asks as soon as another amount is typed over a payment planned that far
-ahead (ruling#7164). The Reconcile page's Transfer, which makes a payment out of a bank line, asks
-nothing yet (step#6813).
+One that the purchases hide. Checking holds $1,000.00. $200.00 was owed on Jan 17, and
+$400.00 and $250.00 were bought since, entered and not ticked. He sends
+$600.00 on Jan 27 and types $250.00 for Jan 28. Without the ticks the records come to
+$200.00, so nothing is lower. With both ticked they come to $850.00, and $600.00 is asked about,
+whether he ticks them in the window, on the card's page, or an import dates them:
+
+| answer | the next payoff asks | checking after it |
+|---|---:|---:|
+| Yes: he sent $600.00 | $250.00 | $150.00 |
+| No: a refund brought it down | $250.00 | $750.00 |
+
+What a card's balances are lower by is one figure (`app/services/balance_at/_unexplained.py`), and
+what of it he has not answered is one more (`app/services/transfer_service/_open_drop.py`). The
+balance's save and the card's page ask by it and record (`_typed_balance.py`), their questions drawn
+by `app/routes/accounts/payment_questions.py`. Every way of marking a payment paid asks the same of
+the card's last balance (`_balance_question.py`) and records it (`_balance_answer.py`). The grid's
+line is `_waiting.py`. **Which payments a balance could hold is one test** (`_could_hold.py`), and
+every door that marks one paid asks by it where nobody has said yet: the popup, Paid, a bank line's
+match, and a tick on checking's list. The popup asks as soon as another amount is typed over a
+payment planned that far ahead (ruling#7164). The Reconcile page's Transfer, which makes a payment
+out of a bank line, asks nothing yet (step#6813).
 
 ## 9. What the screens show
 

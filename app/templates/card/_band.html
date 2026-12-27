@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money, worded %}
-{% from "card/_card_macros.html" import true_up_drop %}
+{% from "card/_card_macros.html" import already_counted, true_up_drop %}
 {# A card page's band (step#1035; rulings #5541, #5543, #5671 and #5673): what
    the card owes and the payment that pays it, the latest statement's figures
    as chips beside it, and what the card owes at the end of each day from the
@@ -25,9 +25,12 @@
    shows went (finding#6531).  Before the due date that
    is the plan's answer, and they say "as planned" (design principle 2).  The
    Due chip says what is left to pay now, a late payment counted.  Under the
-   chips, what true-ups since the statement lowered the card by with no
-   payment recorded, whenever they did (ruling#5786): an unmarked payment the
-   bank took reads $0.00 then, so checking reads high until it is marked.  A
+   chips, what the card's typed balances are lower by that its records do not
+   explain: an unmarked payment the bank took reads $0.00 then, so checking
+   reads high until it is marked.  Where a payment planned could be it, the
+   question about that payment (card/_band_question.html, ruling#7208); where
+   none could, that the balance went down, until the next statement closes or
+   he has said no payment brought it down (ruling#5786).  A
    dormant card (no terms) has no statement, so no chips and no path, and says
    where its terms are saved.
 
@@ -39,7 +42,10 @@
    arm says by how much.
 
    Context: account, figures, hero, owed_today, today (the pass's day),
-   statement (StatementOnBand or None), chart_json (or None). #}
+   asking (what the card's balances leave unexplained, and the payments asked
+   about for it; or None), counted_already (each payment the balances that went
+   down hold, and its paycheck's address), statement (StatementOnBand or None),
+   chart_json (or None). #}
 {% macro pays_line(payment, today) -%}
 <div class="cardp-pays">
   <i class="bi bi-arrow-right-circle" aria-hidden="true"></i>
@@ -120,10 +126,13 @@
     {% endif %}
   </div>
 
-  {% if statement is not none and statement.figures.latest.lowered_by_true_ups is not none %}
+  {% if asking is not none %}
+  {% include "card/_band_question.html" %}
+  {% elif figures.went_down is not none %}
   <div class="cardp-band-note" id="card-band-true-ups">
     <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
-    {{ true_up_drop(statement.figures.latest.lowered_by_true_ups) }}
+    {{ true_up_drop(figures.went_down.by, figures.went_down.on) }}
+    {{ already_counted(counted_already) }}
   </div>
   {% endif %}
 

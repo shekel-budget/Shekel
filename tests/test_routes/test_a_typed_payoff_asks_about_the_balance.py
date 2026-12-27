@@ -25,6 +25,7 @@ holds that rule's own cases.
 Every save posts what the page rendered, with what a person typed over it.
 """
 
+import re
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from html import unescape
@@ -117,20 +118,40 @@ def _typed(card, owed, on=_JAN_17):
     return cash_ledger.governing_anchor(card.id).anchor_id
 
 
-def _said(balance_id, already_in):
-    """The value the page posts for an answer about *balance_id*."""
-    return BalanceAnswer(balance_id, already_in).posted
+def _said(balance_id, already_in, filled_in=None):
+    """The value the page posts for an answer about *balance_id*.
+
+    *filled_in* is the amount the page's Yes is drawn with, where the card's balance is lower
+    than the records come to and this payment could be why (step#7183).
+    """
+    return BalanceAnswer(
+        balance_id, already_in, None if filled_in is None else Decimal(filled_in),
+    ).posted
 
 
-def _answer(balance_id, already_in):
-    """What an unpaid payment's popup posts for an answer: a Yes gives the day it was sent."""
-    answer = {"balance_answer": _said(balance_id, already_in)}
-    return {**answer, "balance_sent_on": _JAN_16.isoformat()} if already_in else answer
+def _answer(balance_id, already_in, filled_in=None):
+    """What an unpaid payment's popup posts for an answer.
+
+    A Yes gives the day it was sent and, where the page fills one in, how much.
+    """
+    answer = {"balance_answer": _said(balance_id, already_in, filled_in)}
+    if already_in:
+        answer["balance_sent_on"] = _JAN_16.isoformat()
+        if filled_in is not None:
+            answer["balance_sent_amount"] = filled_in
+    return answer
 
 
 def _words(response):
     """What *response* says, its spaces and entities read as a browser does."""
     return " ".join(unescape(response.get_data(as_text=True)).split())
+
+
+def _says(response):
+    """What *response* says with its tags gone, for a sentence that holds a figure in bold."""
+    return " ".join(
+        unescape(re.sub(r"<[^>]+>", "", response.get_data(as_text=True))).split()
+    )
 
 
 def _popup(client, row):
@@ -182,6 +203,9 @@ _ORDERS = pytest.mark.parametrize(
     "order", [("800.00", False), ("500.00", True)],
     ids=["balance-first", "payment-first"],
 )
+#: What the page's Yes is filled in with at each: $500.00 typed is $300.00 less than the
+#: $800.00 the records come to, and $800.00 typed is none.
+_FILLED_IN = {"800.00": None, "500.00": "300.00"}
 
 
 class TestThePopupAsks:
@@ -229,7 +253,7 @@ class TestThePopupAsks:
         owed, already_in = order
         balance = _typed(card, owed)
         row = _row_of(payoff, _JAN_16)
-        _saved(client, row, amount="300.00", **_answer(balance, already_in))
+        _saved(client, row, amount="300.00", **_answer(balance, already_in, _FILLED_IN[owed]))
 
         assert is_projected(row) is not already_in
         if already_in:
@@ -252,7 +276,7 @@ class TestThePopupAsks:
         row = _row_of(payoff, _JAN_16)
         _saved(
             client, row, amount="300.00", status_id=_status(StatusEnum.DONE),
-            **_answer(balance, already_in),
+            **_answer(balance, already_in, _FILLED_IN[owed]),
         )
 
         assert event_of(row).amount == Decimal("300.00")
@@ -270,7 +294,8 @@ class TestThePopupAsks:
         popup = _popup(client, row).get_data(as_text=True)
 
         assert press(
-            popup, "Paid", amount="300.00", balance_answer=_said(balance, already_in),
+            popup, "Paid", amount="300.00",
+            balance_answer=_said(balance, already_in, _FILLED_IN[owed]),
         ).send(client).status_code == 200
 
         db.session.refresh(row)
@@ -298,7 +323,10 @@ class TestThePopupAsks:
 
         assert response.status_code == 400
         assert "The balance it asked about is no longer the last one" in _words(response)
-        assert "already in the $500.00 you typed for Jan 17?" in _words(response)
+        assert (
+            "You typed $500.00 owed for Jan 17. That is $300.00 less than your records come "
+            "to, and no payment is recorded for it."
+        ) in _says(response)
         db.session.refresh(row)
         assert (row.amount, row.after_balance_id) == (None, None)
 
@@ -593,9 +621,12 @@ class TestThePayersListAsks:
         balance = _typed(card, owed)
         _checking_typed(seed_user, "700.00")
         row = _row_of(payoff, _JAN_16)
-        response = _List(client, seed_user["account"]).saved(row, **{
+        sent = {f"transfer_sent_amount__{row.id}": "300.00"} if already_in else {}
+        response = _List(client, seed_user["account"]).saved(row, **sent, **{
             f"transfer_amount__{row.id}": "300.00",
-            f"transfer_balance_answer__{row.id}": _said(balance, already_in),
+            f"transfer_balance_answer__{row.id}": _said(
+                balance, already_in, _FILLED_IN[owed],
+            ),
         })
 
         assert response.status_code == 200

@@ -2,9 +2,10 @@
 Shekel Budget App -- the card's list shows the payments its typed balance already holds, ticked
 
 **ruling#5128** (developer 2026-12-21), task#5130.  A balance typed for a card holds
-every payment dated on or before it.  The card's website can lag, so the "Has your bank taken
-these yet?" list that opens as the balance is saved shows those payments, each ticked, and
-unticking one says that balance did not have it.
+every payment dated on or before it.  The card's website can lag, so the window that opens
+before the balance is saved (**ruling#7208**) and the card's own "Has your bank taken these
+yet?" list show those payments, each ticked, and unticking one says that balance did not have
+it.
 
 **The one example.**  Checking opens at $1,000.00.  $800.00 is bought on the card Jan 3 and
 its payoff repeats each payday.  The Jan 16 payoff is marked paid on Jan 16, and on Jan 17 the
@@ -174,9 +175,15 @@ def _shown(response):
 
 def _save(client, account, drawn, *, untick=(), tick=()):
     """Save *drawn* with the payments *untick* unticked and the unpaid *tick* ticked."""
-    fields = form_fields(
-        drawn.get_data(as_text=True), _door(account), attribute="hx-post",
-    )
+    fields = _left_ticked(drawn, _door(account), "hx-post", untick)
+    return client.post(_door(account), data=MultiDict(
+        [*fields, *(("transfer_ids", str(row.id)) for row in tick)],
+    ))
+
+
+def _left_ticked(drawn, door, attribute, untick):
+    """What *drawn*'s form to *door* posts, with the payments *untick* unticked."""
+    fields = form_fields(drawn.get_data(as_text=True), door, attribute=attribute)
     for row in untick:
         boxes = [
             pair for pair in fields
@@ -184,9 +191,7 @@ def _save(client, account, drawn, *, untick=(), tick=()):
         ]
         assert len(boxes) == 1, "the list draws one box for it, ticked"
         fields.remove(boxes[0])
-    return client.post(_door(account), data=MultiDict(
-        [*fields, *(("transfer_ids", str(row.id)) for row in tick)],
-    ))
+    return fields
 
 
 def _unticked(client, card, row):
@@ -206,8 +211,9 @@ def _unticked_on(day, seed_user, card, row):
             for payment in reconcile_service.marked_payments(statement).held
         }
         reconcile_service.record_reconciliation(
-            reconcile_service.ReconcileSubmission(
-                statement=statement, entry_ids=set(), transaction_ids=set(),
+            statement,
+            reconcile_service.Ticks(
+                entry_ids=set(), transaction_ids=set(),
                 corrections={}, transfer_ids=set(), transfer_corrections={},
             ),
             balance_answers={
@@ -221,19 +227,35 @@ def _unticked_on(day, seed_user, card, row):
     db.session.refresh(row)
 
 
-def _true_up_on_screen(client, card, owed, on=_JAN_17):
-    """Type *owed* for *card* in the balance editor, as it renders, and save."""
+def _entered(client, card, owed, on=_JAN_17):
+    """Type *owed* for *card* in the balance editor, as it renders, and press Enter."""
     door = f"/accounts/{card.id}/true-up"
     page = client.get(f"/accounts/{card.id}/anchor-form").get_data(as_text=True)
-    response = client.patch(door, data={
+    return client.patch(door, data={
         **dict(form_fields(page, door, attribute="hx-patch")),
         "anchor_balance": owed, "observed_on": on.isoformat(),
     })
+
+
+def _window(client, card, owed):
+    """The window Enter opens over the editor (ruling#7208), nothing stored."""
+    response = _entered(client, card, owed)
+    assert response.status_code == 400, _words(response)
+    assert "What does this balance already include?" in _words(response)
+    return response
+
+
+def _saved_in(client, card, window, *, untick=()):
+    """Save *window* with the payments *untick* unticked."""
+    door = f"/accounts/{card.id}/true-up"
+    response = client.patch(
+        door, data=MultiDict(_left_ticked(window, door, "hx-patch", untick)),
+    )
     assert response.status_code == 200, _words(response)
     return response
 
 
-class TestTheListThatOpens:
+class TestTheWindowThatOpens:
     """The task's example, from the balance editor to the figures."""
 
     @pytest.mark.usefixtures("bill_ticked")
@@ -244,33 +266,41 @@ class TestTheListThatOpens:
 
         Nothing else on the list, so only this payment opens it.
         """
-        opened = _true_up_on_screen(client, card, "800.00")
+        before = _statement(seed_user, card).anchor.anchor_id
+        window = _window(client, card, "800.00")
+
+        assert _statement(seed_user, card).anchor.anchor_id == before, "nothing is saved yet"
+        assert _HEADING in _words(window)
+        assert "01/16" in _words(window) and "$800.00" in _words(window)
+        assert "First tick" not in _words(window)
+        assert {name for name, _ in _shown(window)} == {_field(paid)}
+
+        _saved_in(client, card, window, untick=(paid,))
+
         balance = _statement(seed_user, card).anchor.anchor_id
-
-        assert "Has your bank taken these yet?" in _words(opened)
-        assert _HEADING in _words(opened)
-        assert "01/16" in _words(opened) and "$800.00" in _words(opened)
-        assert "Tick everything" not in _words(opened)
-        assert _shown(opened) == {(_field(paid), _said(balance, True))}
-        assert _ends_at(seed_user, card, payoff) == _STILL_OWED
-
-        saved = _save(client, card, opened, untick=(paid,))
-
-        assert saved.status_code == 200
         db.session.refresh(paid)
+        assert balance != before
         assert _not_yet_in(paid, card) == balance
         assert _ends_at(seed_user, card, payoff) == _CLEARED
         # Checking is unmoved: the money left it on Jan 16.
         assert _sides(paid)[seed_user["account"].id][0] == _JAN_16
 
+    @pytest.mark.usefixtures("bill_ticked")
+    def test_left_ticked_it_is_inside_the_balance(
+        self, client, seed_user, card, payoff, paid,
+    ):
+        """The failing control's figures, which are right when he says the website had it."""
+        _saved_in(client, card, _window(client, card, "800.00"))
+
+        db.session.refresh(paid)
+        assert _not_yet_in(paid, card) is None
+        assert _ends_at(seed_user, card, payoff) == _STILL_OWED
+
     def test_left_ticked_at_nothing_owed(self, client, seed_user, card, payoff, paid):
         """$0.00 typed, the website having it: $200.00, $0.00, $0.00, and nothing written."""
-        opened = _true_up_on_screen(client, card, "0.00")
         version = paid.version_id
-        saved = _save(client, card, opened)
+        _saved_in(client, card, _window(client, card, "0.00"))
 
-        assert saved.status_code == 200
-        assert "alert" not in saved.get_data(as_text=True)
         db.session.refresh(paid)
         assert (_not_yet_in(paid, card), paid.version_id) == (None, version)
         assert _ends_at(seed_user, card, payoff) == _CLEARED
@@ -380,14 +410,15 @@ class TestTheNextBalance:
     def test_one_an_earlier_balance_held_is_not_asked_again(
         self, client, card, paid,
     ):
-        """Left ticked on Jan 17's: Jan 19's list is empty, and saving that balance opens none."""
+        """Left ticked on Jan 17's: Jan 19's list is empty, and a balance then opens no window."""
         _typed(card, "0.00")
         assert _shown(_list(client, card)) != set()
         with _held_at(_JAN_19):
             _typed(card, "50.00", _JAN_19)
         assert _shown(_list(client, card)) == set()
-        opened = _true_up_on_screen(client, card, "60.00")
-        assert _field(paid) not in opened.get_data(as_text=True)
+        saved = _entered(client, card, "60.00")
+        assert saved.status_code == 200, _words(saved)
+        assert _field(paid) not in saved.get_data(as_text=True)
 
     def test_still_not_shown_on_a_later_balance(
         self, client, seed_user, card, payoff, paid,
@@ -578,16 +609,17 @@ class TestAPageOutOfDate:
 def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
     """A payoff ticked as drawn beside a payment unticked is booked as worked out, not typed.
 
-    $200.00 paid Jan 16 that the website does not show, and $500.00 typed Jan 17, which it
-    does show the unmarked payoff in.  The payoff's box reads $500.00.  With the $200.00
-    taken out first it would ask 500 - 200 = $300.00 (measured 2026-12-21), and the $500.00
-    in its box would read as a figure he typed, which a later Paid never works out again.
+    $200.00 paid Jan 16 that the website does not show, and $600.00 typed Jan 17, which it
+    does show the unmarked payoff in.  The records come to 800 - 200 = $600.00, so nothing is
+    unexplained and the list offers the payoff (step#7183).  Its box reads $600.00.  With the
+    $200.00 taken out first it would ask 600 - 200 = $400.00, and the $600.00 in its box would
+    read as a figure he typed, which a later Paid never works out again.
 
-    By hand the card owes 500 - 200 = $300.00.
+    By hand the card owes 600 - 200 = $400.00.
     """
     extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_16)
     _pay(extra, _JAN_16)
-    balance = _typed(card, "500.00")
+    balance = _typed(card, "600.00")
     row = _row_of(payoff, _JAN_16)
     response = _save(client, card, _list(client, card), untick=(extra,), tick=(row,))
 
@@ -598,6 +630,6 @@ def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
     assert _not_yet_in(extra, card) == balance
     moved = event_of(row)
     assert (moved.amount, share_for(moved, row).said_by) == (
-        Decimal("500.00"), WhoSaid.PLAN,
+        Decimal("600.00"), WhoSaid.PLAN,
     )
-    assert _balances(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-300.00")
+    assert _balances(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-400.00")

@@ -159,8 +159,8 @@ class TestTheCashFigureBesideTheBookedOne:
 
             offered_cash = self._offered(seed_user)[txn.id].cash_amount
             assert reconcile_service.record_reconciliation(
-                reconcile_service.ReconcileSubmission(
-                    statement=_reconciled(seed_user),
+                _reconciled(seed_user),
+                reconcile_service.Ticks(
                     entry_ids=set(),
                     transaction_ids={txn.id},
                     corrections={},

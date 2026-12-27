@@ -467,8 +467,8 @@ class TestTheTransactionArm:
                 _reconciled(seed_user, owner_id=other_id),
             ).groups == ()
             assert reconcile_service.record_reconciliation(
-                reconcile_service.ReconcileSubmission(
-                    statement=_reconciled(seed_user, owner_id=other_id),
+                _reconciled(seed_user, owner_id=other_id),
+                reconcile_service.Ticks(
                     entry_ids=set(),
                     transaction_ids={txn.id},
                     corrections={},
@@ -503,16 +503,16 @@ class TestTheTransactionArm:
                 _reconciled(seed_user, account_id=other.id, observed_on=display_today()),
             ).groups == ()
             assert reconcile_service.record_reconciliation(
-                reconcile_service.ReconcileSubmission(
-                    # The other ACCOUNT, this owner's calendar and THIS
-                    # account's assertion -- the cross-account pairing the
-                    # case is named for, so it is spelled out rather than
-                    # taken from the helper.
-                    statement=reconcile_service.Statement(
-                        calendar_for(seed_user["user"].id), other.id,
-                        _statement(seed_user["account"].id),
-                        seed_user["scenario"].id,
-                    ),
+                # The other ACCOUNT, this owner's calendar and THIS
+                # account's assertion -- the cross-account pairing the
+                # case is named for, so it is spelled out rather than
+                # taken from the helper.
+                reconcile_service.Statement(
+                    calendar_for(seed_user["user"].id), other.id,
+                    _statement(seed_user["account"].id),
+                    seed_user["scenario"].id,
+                ),
+                reconcile_service.Ticks(
                     entry_ids=set(),
                     transaction_ids={txn.id},
                     corrections={},

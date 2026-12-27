@@ -80,8 +80,8 @@ def _settle(seed_user, *, transaction_ids=(), transfer_ids=(),
             corrections=None, transfer_corrections=None):
     """Run the write union with each arm's ticks in its own field."""
     return reconcile_service.record_reconciliation(
-        reconcile_service.ReconcileSubmission(
-            statement=_reconciled(seed_user),
+        _reconciled(seed_user),
+        reconcile_service.Ticks(
             entry_ids=set(),
             transaction_ids=set(transaction_ids),
             corrections=corrections or {},

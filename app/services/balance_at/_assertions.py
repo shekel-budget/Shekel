@@ -50,9 +50,10 @@ money is :class:`~decimal.Decimal`.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from itertools import dropwhile
 from typing import NamedTuple
 
 from app.enums import SettledDayBasisEnum
@@ -303,7 +304,7 @@ def _card_line_held_by(
 
 
 def day_held(walk: CashLedgerWalk, line: CardLine) -> "date | None":
-    """Return the day of the balance typed for a card that first holds *line*.
+    """Return the day of the balance typed for a card that first says a figure holding *line*.
 
     The clearing rule the replay asks (:func:`_card_line_held_by`), as a day: what a
     charge the walk of a card's closes works out needs to know, because from that day
@@ -321,7 +322,7 @@ def day_held(walk: CashLedgerWalk, line: CardLine) -> "date | None":
 
 
 def day_recorded_held(walk: CashLedgerWalk, share: Share) -> "date | None":
-    """Return the day of the balance typed for a card that first holds a recorded charge.
+    """Return the day of the balance typed that first says a figure holding a recorded charge.
 
     :func:`day_held` for a movement the walk records, by the rule the replay places it
     with (:func:`_true_up_holding`): what a card would owe without a charge its bank
@@ -341,8 +342,19 @@ def day_recorded_held(walk: CashLedgerWalk, share: Share) -> "date | None":
 
 
 def _day_of(walk: CashLedgerWalk, anchor_id: "int | None") -> "date | None":
-    """Return the day the assertion *anchor_id* was typed for; ``None`` for ``None``."""
-    return None if anchor_id is None else walk.coverage.day_of(anchor_id).civil
+    """Return the day from which a typed figure has what the assertion *anchor_id* holds.
+
+    That assertion's own day, or where its figure is not read
+    (:attr:`~app.services.cash_ledger.CashLedgerWalk.unread`) the next one's whose is;
+    ``None`` with none, and for ``None``.
+    """
+    if anchor_id is None:
+        return None
+    from_it = dropwhile(lambda anchor: anchor.anchor_id != anchor_id, walk.anchor_facts)
+    return next((
+        anchor.observed_on.civil for anchor in from_it
+        if anchor.anchor_id not in walk.unread
+    ), None)
 
 
 @dataclass(frozen=True)
@@ -616,10 +628,57 @@ def on_top_by(
     Returns:
         The :class:`OnTop`, each sum signed into the account.
     """
-    typed_by_then = _typed_by(walk, day)
+    return _on_top(walk, card_lines, day, _typed_by(walk, day))
+
+
+def purchases_waiting_when_typed(
+    walk: CashLedgerWalk,
+    card_lines: Iterable[CardLine] | None,
+    anchor: CashAnchorFact,
+) -> Decimal:
+    """Return the purchases on a card that *anchor*'s balance left out when it was typed.
+
+    :func:`on_top_by`'s purchases, asked of one balance and not of a day (step#7183): a
+    purchase ticked on a later balance of the same day was still waiting when the first
+    was typed.  $250.00 typed twice for Jan 28 with $650.00 bought by then and ticked on
+    the second: the first left out ``-$650.00``, and the second ``$0.00``.
+
+    Args:
+        walk: The account's walk, carrying *anchor*.
+        card_lines: As :func:`assertion_corrections`.
+        anchor: The balance.
+
+    Returns:
+        Their sum, signed into the account: negative, or positive where refunds
+        outweigh the purchases.
+    """
+    position = walk.anchor_facts.index(anchor)
+    return _on_top(
+        walk, card_lines, anchor.observed_on.civil,
+        frozenset(fact.anchor_id for fact in walk.anchor_facts[:position + 1]),
+    ).purchases
+
+
+def _on_top(
+    walk: CashLedgerWalk,
+    card_lines: Iterable[CardLine] | None,
+    day: date,
+    typed: frozenset[int],
+) -> OnTop:
+    """Return what the books count by *day* that none of the balances *typed* holds.
+
+    Args:
+        walk: The account's walk.
+        card_lines: As :func:`assertion_corrections`.
+        day: The last day a line counts from.
+        typed: The ids of the balances typed by then.
+
+    Returns:
+        The :class:`OnTop`, each sum signed into the account.
+    """
     on_top = [
         line for line in _lines(walk, card_lines)
-        if line.day <= day and line.held_by not in typed_by_then
+        if line.day <= day and line.held_by not in typed
     ]
     purchases = [line for line in on_top if not line.came_after]
     return OnTop(
@@ -834,6 +893,9 @@ def assertion_corrections(
     running = walk.opening.opening_equity
     for anchor in walk.anchor_facts:
         running += cleared.get(anchor.anchor_id, _ZERO_MONEY)
+        if anchor.anchor_id in walk.unread:
+            # It says what the records do, whatever they are, so it corrects nothing.
+            anchor = replace(anchor, anchor_balance=running)
         corrections.append(
             CashAnchorCorrection(anchor=anchor, balance_before=running)
         )

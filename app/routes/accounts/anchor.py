@@ -45,6 +45,7 @@ from decimal import Decimal
 from flask import render_template, request
 from flask.typing import ResponseReturnValue
 from flask_login import current_user
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.exceptions import ValidationError
 from app.extensions import db
@@ -60,11 +61,14 @@ from app.routes.accounts._door_meaning import (
     LOAN_ANCHOR_REFUSAL,
     door_meaning_refusal,
 )
-from app.routes.accounts._check_message import check_message
-from app.routes.accounts._payment_questions import (
-    payment_questions_response,
-    submitted_answers,
+from app.routes.accounts._card_window import (
+    CardTyped,
+    asked_again,
+    drawn_again,
+    opened_over_the_form,
+    told_in_the_window,
 )
+from app.routes.accounts._check_message import check_message
 from app.routes.accounts.reconcile import prompt_fragment
 from app.services import (
     cash_anchor_service,
@@ -75,13 +79,18 @@ from app.services import (
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
+    is_revolving,
     typed_balance_sets_it,
 )
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.balance_at import BalanceContext
 from app.services.bank_check import bank_check
-from app.services.cash_anchor_service import AnchorTrueUpReport
-from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
+from app.services.cash_anchor_service import (
+    AnchorTrueUpReport,
+    CardNotToldYet,
+    Told,
+)
+from app.services.transfer_service import PaymentsUnanswered
 from app.utils.account_validation import _anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
@@ -182,14 +191,13 @@ class _AnchorSubmission:
             NOT defaulted here: a route that invented the day would be a second
             answer to "when is an assertion dated", and both anchor write doors
             already share one.
-        answers: What the window that asks about a card's unpaid payments sent,
-            by transfer id, or ``None`` where the form itself sent this
-            (ruling#6697).
+        in_window: Whether the window over a card's balance form sent this, and not the
+            form itself (ruling#7208).
     """
 
     balance: Decimal
     observed_on: date | None
-    answers: dict[int, PaymentAnswer] | None
+    in_window: bool
 
 
 def _submitted_or_resolved_day(
@@ -282,6 +290,9 @@ def _true_up_success_response(
     acknowledged before still does, because a back-dated write cannot move the
     governing balance and so is a strict subset of the new condition.
 
+    **On a card it also fires where something ticked with the balance had already
+    been ticked elsewhere** (step#7183), which nothing else on the page would say.
+
     The comparison is on the BALANCE alone, deliberately, not on
     ``(balance, day)``.  Including the day would count the same-balance-later-day
     write as "something changed" because the ``as of`` caption moved -- and
@@ -328,7 +339,8 @@ def _true_up_success_response(
 
     Returns:
         The ``(body, status, headers)`` tuple Flask returns, carrying the
-        ``HX-Trigger: balanceChanged`` header.
+        ``HX-Trigger: balanceChanged`` header, and ``itemsChanged`` beside it where a
+        card's ticks or answers were recorded.
     """
     before, after = report.governing_before, report.governing_after
     # The screen's own draw, run AFTER the write: each builds its read pass as
@@ -342,9 +354,10 @@ def _true_up_success_response(
     # one-click habit is not taxed by a prompt with nothing in it.  The
     # boundary is the reported assertion's day: ``MAX(observed_on)`` over the
     # same owner-declared rows ``cash_ledger.reconciled_through`` would ask.
+    # Never on a card, whose window has asked it already (ruling#7208).
     feedback = (
         prompt_fragment(account, after)
-        if _submission_is_the_coverage_boundary(
+        if not is_revolving(account) and _submission_is_the_coverage_boundary(
             after.observed_on, submission.observed_on,
         )
         else ""
@@ -357,7 +370,9 @@ def _true_up_success_response(
             _submitted_or_resolved_day(submission, after), after,
             list_opened=bool(feedback),
         )
-    elif not feedback and before is not None and after.balance == before.balance:
+    elif report.not_waiting or (
+        not feedback and before is not None and after.balance == before.balance
+    ):
         feedback = render_template(
             "accounts/_anchor_recorded_toast.html",
             account=account,
@@ -374,6 +389,7 @@ def _true_up_success_response(
             # figure that did not move.
             observed_on=_submitted_or_resolved_day(submission, after),
             was_written=report.outcome is AnchorTrueUpOutcome.COMMITTED,
+            not_waiting=report.not_waiting,
         )
     # ``None`` is the grid, and only the grid: every named surface re-fetches
     # its own region on the ``balanceChanged`` fired below and redraws its own
@@ -387,7 +403,10 @@ def _true_up_success_response(
             "grid/_anchor_as_of_oob.html", observed_on=after.observed_on,
         )
     )
-    return html + as_of + feedback, 200, {"HX-Trigger": "balanceChanged"}
+    # As the list's own save says (step#7156): this answer draws none of the purchases and
+    # payments a card's window recorded, and the budget grid shows them.
+    changed = "balanceChanged, itemsChanged" if report.items_changed else "balanceChanged"
+    return html + as_of + feedback, 200, {"HX-Trigger": changed}
 
 
 def _anchor_day_bounds() -> dict[str, date]:
@@ -637,9 +656,7 @@ def _true_up_request_gates(
             account.account_type, Decimal(str(data["anchor_balance"])),
         ),
         observed_on=data.get("observed_on"),
-        answers=(
-            submitted_answers(request.form) if data["payments_shown"] else None
-        ),
+        in_window=data["payments_shown"],
     ), None
 
 
@@ -655,10 +672,10 @@ def true_up(account_id):
     finding B-15): a loan's balance is ledger-derived and is asserted
     through the loan page's own true-up, never as a cash anchor.
 
-    A card's balance that could already hold an unpaid payment stores nothing
-    until that is answered: the save answers with the window that asks, which
-    sends the balance here again with the answers
-    (:mod:`app.routes.accounts._payment_questions`, ruling#6697).
+    A card's balance with anything to tick or answer about it stores nothing
+    until he has: the save answers with the window that asks, which
+    sends the balance here again with the ticks and the answers
+    (:mod:`app.routes.accounts._card_window`, ruling#7208).
 
     **It carries no optimistic lock, and that is ruling R-EN** (plan step
     X-f1c3c).  The form used to submit ``version_id`` and a mismatch answered
@@ -725,15 +742,13 @@ def true_up(account_id):
             account=account,
             new_balance=submission.balance,
             observed_on=submission.observed_on,
-            answers=submission.answers or {},
+            told=(
+                told_in_the_window(request.form) if submission.in_window else Told()
+            ),
+            tell_first=not submission.in_window,
         )
-    except PaymentsUnanswered as refused:
-        return payment_questions_response(
-            account, revert_context, submission.balance, refused,
-            submission.answers,
-        )
-    except ValidationError as exc:
-        return _anchor_editor_error(account, revert_context, str(exc))
+    except (CardNotToldYet, ValidationError, StaleDataError) as refused:
+        return _not_saved(account, revert_context, submission, refused)
 
     # UNCHANGED and COMMITTED share the success response (the
     # updated cell + an OOB "as of" snippet + the HX-Trigger that
@@ -757,6 +772,39 @@ def true_up(account_id):
     return _true_up_success_response(
         account, revert_context, submission, report,
     )
+
+
+def _not_saved(
+    account: Account, revert_context: str | None, submission: _AnchorSubmission,
+    refused: CardNotToldYet | ValidationError | StaleDataError,
+) -> ResponseReturnValue:
+    """Answer a save the write door refused, which stored nothing.
+
+    What is said of a card is said in the window over its form, whether the form opens it or
+    the window sent the save.  Everything else is said in the form.
+
+    Args:
+        account: The owned, attached :class:`Account`.
+        revert_context: The normalized surface token, or ``None``.
+        submission: What was sent.
+        refused: The refusal.
+
+    Returns:
+        The designed 400.
+    """
+    typed = CardTyped(
+        account, revert_context, submission.balance, submission.observed_on,
+    )
+    if isinstance(refused, CardNotToldYet):
+        return opened_over_the_form(typed, refused.has_to_tell)
+    if isinstance(refused, PaymentsUnanswered):
+        return asked_again(refused, told_in_the_window(request.form))
+    if submission.in_window:
+        try:
+            return drawn_again(typed, refused)
+        except ValidationError as its_day:
+            return _anchor_editor_error(account, revert_context, str(its_day))
+    return _anchor_editor_error(account, revert_context, str(refused))
 
 
 def _fresh_editor(

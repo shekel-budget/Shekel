@@ -343,7 +343,7 @@ class MarkDoneSchema(BaseSchema):
     Used by ``transactions.mark_done`` (both transfer-shadow and
     regular branches) and, since plan step X-f2-c2, by the reconcile
     panel's amount boxes
-    (``routes.accounts.reconcile._submitted_corrections``) -- the same
+    (``routes.accounts.reconcile._submitted_amounts``) -- the same
     question feeding the same parameter of the same verb, so one field
     declaration answers it.  Marshmallow's Decimal field rejects
     malformed numeric input with a clean field-level 400 instead of

@@ -429,24 +429,6 @@ def resolve_observation_day(
     return ObservationDay(observed_on)
 
 
-def already_stands(
-    governing: "cash_ledger.AnchorPoint | None", balance: Decimal, day: date,
-) -> bool:
-    """Return whether a balance typed for *day* is the one already there (ruling **R-EQ**).
-
-    The save asks it to append nothing twice, and the balance form asks it before
-    the save, to know which payments that balance was already answered about.
-
-    Args:
-        governing: The assertion governing *day*, or ``None`` with none.
-        balance: The held balance typed.
-        day: The day it was typed for.
-    """
-    return governing is not None and (
-        (governing.observed_on, governing.balance) == (day, balance)
-    )
-
-
 def stage_anchor_true_up(
     *,
     account: Account,
@@ -462,8 +444,9 @@ def stage_anchor_true_up(
 
     **It is the ONE writer of :class:`AccountAnchorHistory`, and that is ruling
     R-ES** (plan step X-f1e2).  Its two callers are that
-    door (every later assertion, from every screen that shows a
-    balance) and :func:`app.services.account_service.create_account` (the
+    module (every later assertion, from every screen that shows a
+    balance, and one staged to ask what a card's save would ask, then taken
+    back) and :func:`app.services.account_service.create_account` (the
     origination).  The account factory used to construct the row itself, which
     made the origination the one assertion in the app written without the
     owner's write lock, without ruling R-EQ's did-this-change compare and
@@ -643,7 +626,9 @@ def stage_anchor_true_up(
         governing = latest
     else:
         governing = cash_ledger.governing_anchor_on(account.id, day)
-    if already_stands(governing, new_balance, day):
+    if governing is not None and (
+        (governing.observed_on, governing.balance) == (day, new_balance)
+    ):
         return AnchorStageReport(staged=False, latest=latest)
 
     db.session.add(AccountAnchorHistory(

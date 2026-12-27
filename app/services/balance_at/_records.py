@@ -38,6 +38,7 @@ from app.utils.money import ZERO, round_money
 
 from . import _cash_fold
 from ._assertions import assertion_corrections, on_top_by
+from ._cash_fold_what_if import fold_as_the_records_say
 from ._cash_flow import _require_civil_date
 from ._inputs import _require_scenario
 from ._outstanding import could_hold
@@ -95,10 +96,13 @@ def _typed_for(account: Account, walk: CashLedgerWalk, day: date) -> CashLedgerW
         The walk holding it.
     """
     unsaved = CashAnchorFact.unsaved(account.id, day)
-    return replace(walk, anchor_facts=sorted(
-        [*walk.anchor_facts, unsaved],
-        key=lambda anchor: anchor.observed_on,
-    ))
+    return replace(
+        walk,
+        anchor_facts=sorted(
+            [*walk.anchor_facts, unsaved], key=lambda anchor: anchor.observed_on,
+        ),
+        unread=walk.unread | {unsaved.anchor_id},
+    )
 
 
 def records_balance_at(
@@ -140,7 +144,10 @@ def records_balance_at(
     FIRST assertion dated *as_of*, whether it is stored or is the one the form is
     about to save (:func:`_typed_for`).  First, not last: a later assertion on the
     same day carries the earlier one's reset inside it, so only the first sees the
-    records alone.  **And what each later one of the day takes in besides**
+    records alone, and on a card the day's own balances are left out of what the
+    records are read with (:func:`~._cash_fold_what_if.fold_as_the_records_say`), so
+    interest a balance brings about is not in what it is compared with (step#7183).
+    **And what each later one of the day takes in besides**
     (task#5093), which the first cannot hold: a payment into a card that came after
     it, or a line ticked on the later one.  $800.00 typed Jan 17, the $800.00
     payment marked paid that day, and $0.00 typed: the records come to $0.00.  A
@@ -186,6 +193,11 @@ def records_balance_at(
         # (S6-03).
         return None
     folded = _cash_fold.assembled_fold(account, ctx)
+    if folded.card_lines is not None:
+        folded = fold_as_the_records_say(account, ctx, {
+            anchor.anchor_id for anchor in folded.walk.anchor_facts
+            if anchor.observed_on.civil == as_of
+        })
     walk = _typed_for(account, folded.walk, as_of)
     if not walk.typed_balance_sets_it:
         compared_with = could_hold(account, folded, walk, as_of)

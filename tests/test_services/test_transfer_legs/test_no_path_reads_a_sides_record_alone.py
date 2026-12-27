@@ -667,8 +667,8 @@ class TestNoActReadsASideAlone:
 
             with _sides_read_alone() as alone:
                 reconcile_service.record_reconciliation(
-                    reconcile_service.ReconcileSubmission(
-                        statement=_reconciled(seed_user, observed_on=display_today()),
+                    _reconciled(seed_user, observed_on=display_today()),
+                    reconcile_service.Ticks(
                         entry_ids=set(), transaction_ids=set(), corrections={},
                         transfer_ids=ticked, transfer_corrections={},
                     ),
@@ -827,8 +827,8 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
 
             with _sides_read_alone() as alone, _side_record_fetches() as fetches:
                 reconcile_service.record_reconciliation(
-                    reconcile_service.ReconcileSubmission(
-                        statement=_reconciled(seed_user, observed_on=display_today()),
+                    _reconciled(seed_user, observed_on=display_today()),
+                    reconcile_service.Ticks(
                         entry_ids=set(), transaction_ids=set(), corrections={},
                         transfer_ids=ticked, transfer_corrections={},
                     ),

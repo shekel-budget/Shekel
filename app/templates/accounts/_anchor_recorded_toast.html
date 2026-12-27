@@ -56,7 +56,9 @@
                     R-EQ rolled it back.  The copy has to say which: a toast
                     reading "Balance recorded" over a write that wrote nothing
                     is the same class of untruth this acknowledgement exists to
-                    remove. #}
+                    remove.
+     not_waiting -- how many of the ticks saved with a card's balance were on something
+                    already ticked elsewhere, which the save left as it was. #}
 <div hx-swap-oob="beforeend:#anchor-ack-mount">
   {# ``role="status"`` rather than the flash toasts' ``role="alert"``: this is a
      confirmation, not an interruption, and the enclosing container is already
@@ -82,6 +84,11 @@
           as of {{ observed_on.strftime('%b %-d, %Y') }}
           {%- if not was_written %} &middot; already what you had recorded{% endif -%}
         </div>
+        {% if not_waiting %}
+        <div>
+          {{ not_waiting }} of what you ticked had already been ticked elsewhere.
+        </div>
+        {% endif %}
       </div>
       <button type="button" class="btn-close btn-close-white me-2 m-auto"
               data-bs-dismiss="toast" aria-label="Close"></button>

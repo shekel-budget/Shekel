@@ -562,3 +562,7 @@ nothing to ask about.
 - A refusal is drawn in the window with his answers kept: under the payment it is about, or at the
   foot where it is about them all.
 - After the save the list leaves out each payment answered No and names it.
+
+**Since step#7183 a card has one window** (ruling#7208): it lists what to tick above the questions
+and draws them again at each tick, and one save stores all of it, so no list opens after a card's
+balance. `docs/design/envelopes.md` section 8 says when a payment is asked about.

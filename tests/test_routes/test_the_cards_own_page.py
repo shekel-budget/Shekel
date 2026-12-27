@@ -303,13 +303,13 @@ class TestTheHero:
         end of Jan 8, plus Jan 12's $100 purchase, is $850.00 owed at the end of
         Jan 15, the paycheck's last day; the Jan 16 payoff is the next
         paycheck's.  $50.00 under the records, so the window asks about that payoff
-        (ruling#7165), which he has not sent.
+        (ruling#7165), its box filled in with the $50.00, which he has not sent.
         """
         card, template = _paid_by_payoff(seed_user, seed_periods)
         editor = _open_editor(auth_client, card.id, "card")
         window = _save(auth_client, editor, "750.00").get_data(as_text=True)
 
-        response = _answered(auth_client, window, **_no(_row_on(template, _JAN_16)))
+        response = _answered(auth_client, window, **_no(_row_on(template, _JAN_16), of="50.00"))
 
         assert response.status_code == 200, response.data[:300]
         saved = _element(response.get_data(as_text=True), "card-balance-hero")
@@ -585,7 +585,7 @@ class TestTheChipsBesideATrueUp:
         """Sun Jan 18, in the Jan 16 paycheck."""
         return _JAN_18
 
-    def test_one_that_cleared_the_card_keeps_grace_and_is_named(
+    def test_one_that_cleared_the_card_keeps_grace_and_is_asked_about(
         self, auth_client, seed_user, seed_periods,
     ):
         """The common example trued up to $0.00 Jan 17, Jan 16's row unmarked.
@@ -593,9 +593,10 @@ class TestTheChipsBesideATrueUp:
         The review's measured case (finding H1).  The true-up prices Jan 16's
         unmarked payoff row at $0.00 (ruling#2887), so no payment is recorded,
         but the card owes nothing by Jan 27: $0.00 left, the minimum met and
-        grace kept, as planned (ruling#5785).  Under the chips, the $0 - $900
-        drop and the request to record the payment (ruling#5786); the
-        statement is paid in full, so no warning states it above.
+        grace kept, as planned (ruling#5785).  Under the chips, the question about
+        that payment, which the $900 - $0 = $900.00 drop could be (ruling#7208), in
+        place of ruling#5786's line; the statement is paid in full, so no warning
+        states it above.
         """
         card, _template = _paid_by_payoff(seed_user, seed_periods)
         _true_up(card, "0.00", _JAN_17)
@@ -611,10 +612,12 @@ class TestTheChipsBesideATrueUp:
         assert _chip(page, "card-chip-grace") == (
             ["pulse-chip"], "Grace period Kept as planned",
         )
-        assert _words(_element(page, "card-band-true-ups")) == (
-            "The balance went down $900.00 by Jan 17 with no payment recorded."
-            " If that was a payment, record it."
-        )
+        assert (
+            "You typed $0.00 owed for Jan 17. That is $900.00 less than your records come to, "
+            "and no payment is recorded for it."
+        ) in _words(page)
+        assert 'id="card-band-ask"' in page
+        assert 'id="card-band-true-ups"' not in page
         assert 'id="card-statement-2026-01-27"' not in page
 
     def test_none_draws_no_note(self, auth_client, seed_user, seed_periods):
@@ -627,6 +630,7 @@ class TestTheChipsBesideATrueUp:
             ["pulse-chip"], "Grace period Kept as planned",
         )
         assert 'id="card-band-true-ups"' not in page
+        assert 'id="card-band-ask"' not in page
 
 
 class TestTheCreditUsedChip:

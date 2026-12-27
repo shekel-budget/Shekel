@@ -20,7 +20,7 @@ edit -- the split is a pure move and the suite proves it.
 Module map:
 
 * :mod:`app.routes.grid._bp` -- ``grid_bp`` declaration (leaf; cycle-break).
-* :mod:`app.routes.grid._shared` -- the four producers the page and the
+* :mod:`app.routes.grid._shared` -- the producers the page and the
   partials BOTH read, which is what keeps a re-rendered fragment agreeing
   with the page it replaces (rulings R-K / R-AI / R-P).
 * :mod:`app.routes.grid._rows` -- what turns the loaded items into the rows a
@@ -29,8 +29,9 @@ Module map:
   draws and the phone's own read draws again (step#4866).
 * :mod:`app.routes.grid.page` -- ``GET /grid`` and its context builders, plus
   the ``POST /create-baseline`` repair door.
-* :mod:`app.routes.grid.partials` -- the two reads a change sets off: the
-  table's totals and balances, and what a phone shows.
+* :mod:`app.routes.grid.partials` -- the reads a change sets off: the
+  table's totals and balances, what a phone shows, and the note of a payment
+  that may already be sent.
 """
 
 # ``RowKey`` is re-exported from ``app.services.grid_view_service`` so

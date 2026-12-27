@@ -29,8 +29,8 @@ from app.services.cash_ledger import governing_anchor
 from app.services.entry_service import EntryDetails, create_entry
 from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import (
-    ReconcileSubmission,
     Statement,
+    Ticks,
     record_reconciliation,
 )
 from app.services.scenario_resolver import require_baseline_scenario
@@ -266,13 +266,13 @@ def in_balance(
     else:
         ticks["transaction_ids"].add(what.id)
     owner_id = db.session.get(Account, balance.account_id).user_id
-    landed = record_reconciliation(ReconcileSubmission(
-        statement=Statement(
+    landed = record_reconciliation(
+        Statement(
             calendar_for(owner_id), balance.account_id, latest,
             require_baseline_scenario(owner_id).id,
         ),
-        corrections={}, transfer_corrections={}, **ticks,
-    ))
+        Ticks(corrections={}, transfer_corrections={}, **ticks),
+    )
     assert landed == 1, f"the list for balance {balance.id} does not offer {what}"
     return event(what.ref) if isinstance(what, Event) else _what_closed(what)
 

@@ -34,7 +34,7 @@ from app.models.account import AccountAnchorHistory
 from app.models.transfer import Transfer
 from app.services import cash_ledger, reconcile_service, transfer_service
 from app.services.anchor_service import AnchorTrueUpOutcome
-from app.services.cash_anchor_service import apply_anchor_true_up
+from app.services.cash_anchor_service import Told, apply_anchor_true_up
 from app.services.transfer_service import (
     PaymentAnswer,
     PaymentAsked,
@@ -118,7 +118,8 @@ def _save(card, owes, on, answers=None):
     """Save *owes* as the card's balance for *on*, as its form does, and re-read everything."""
     try:
         return apply_anchor_true_up(
-            account=card, new_balance=-Decimal(owes), observed_on=on, answers=answers or {},
+            account=card, new_balance=-Decimal(owes), observed_on=on,
+            told=Told(answers=answers or {}),
         )
     finally:
         db.session.expire_all()
@@ -230,7 +231,7 @@ class TestWhatIsAsked:
                 account_name="Checking", typed=Decimal("1000.00"),
                 balance=cash_ledger.cash_anchor_facts(seed_user["account"].id)[-1],
                 already_out=None,
-            ), asks_amount=False),
+            ), sent=None),
         ),)
 
     @pytest.mark.usefixtures("on_jan_10")

@@ -224,8 +224,9 @@ def tick_the_purchases(card: Account) -> None:
     }
     assert offered, "precondition: the card's list offers no purchase"
     landed = reconcile_service.record_reconciliation(
-        reconcile_service.ReconcileSubmission(
-            statement=statement, entry_ids=offered, transaction_ids=set(),
+        statement,
+        reconcile_service.Ticks(
+            entry_ids=offered, transaction_ids=set(),
             corrections={}, transfer_ids=set(), transfer_corrections={},
         ),
     )

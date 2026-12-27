@@ -206,8 +206,9 @@ def _unticked_on(day, seed_user, card, row):
             for payment in reconcile_service.marked_payments(statement).held
         }
         reconcile_service.record_reconciliation(
-            reconcile_service.ReconcileSubmission(
-                statement=statement, entry_ids=set(), transaction_ids=set(),
+            statement,
+            reconcile_service.Ticks(
+                entry_ids=set(), transaction_ids=set(),
                 corrections={}, transfer_ids=set(), transfer_corrections={},
             ),
             balance_answers={

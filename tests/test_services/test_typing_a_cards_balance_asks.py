@@ -230,7 +230,7 @@ class TestWhatIsAsked:
                 account_name="Checking", typed=Decimal("1000.00"),
                 balance=cash_ledger.cash_anchor_facts(seed_user["account"].id)[-1],
                 already_out=None,
-            ), asks_amount=False),
+            ), sent=None),
         ),)
 
     @pytest.mark.usefixtures("on_jan_10")

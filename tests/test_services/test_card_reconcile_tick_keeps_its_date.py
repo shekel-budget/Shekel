@@ -114,8 +114,9 @@ def _tick(statement, *, rows=(), purchases=(), transfers=(), typed=None):
         How many of the ticks landed.
     """
     landed = reconcile_service.record_reconciliation(
-        reconcile_service.ReconcileSubmission(
-            statement=statement, entry_ids=set(purchases),
+        statement,
+        reconcile_service.Ticks(
+            entry_ids=set(purchases),
             transaction_ids=set(rows), corrections={},
             transfer_ids=set(transfers), transfer_corrections=dict(typed or {}),
         ),

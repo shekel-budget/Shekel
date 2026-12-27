@@ -45,7 +45,8 @@ class AmountBox:
     """How much was sent of a payment the card works out, as the window's box holds it.
 
     Attributes:
-        value: The amount given, else the one the payment asked.
+        value: The amount given, else the one it is filled in with
+            (:attr:`~app.services.transfer_service.YesAsks.sent`).
         is_wrong: Whether the one given was refused: blank, or no more than ``$0.00``.
     """
 
@@ -231,18 +232,16 @@ def _question(
         starts_here: Whether the cursor starts on it.
     """
     chosen = paying_chosen = None
-    sent_on, amount = payment.yes.sent_on, AmountBox(payment.amount, is_wrong=False)
+    sent_on, sent, is_wrong = payment.yes.sent_on, payment.yes.sent, False
     if answer is not None:
         chosen = answer.already_in
         sent_on = sent_on if answer.sent_on is None else answer.sent_on
-        amount = AmountBox(
-            amount.value if answer.amount is None else answer.amount,
-            is_wrong=answer.already_in and payment.sent(answer) is None,
-        )
+        sent = sent if answer.amount is None else answer.amount
+        is_wrong = answer.already_in and payment.sent(answer) is None
         if payment.yes.paying is not None:
             paying_chosen = payment.yes.paying.heard(answer.paying)
     return PaymentQuestion(
         payment=payment, chosen=chosen, sent_on=sent_on,
-        amount=amount if payment.yes.asks_amount else None,
+        amount=AmountBox(sent, is_wrong) if payment.yes.asks_amount else None,
         paying_chosen=paying_chosen, error=error, starts_here=starts_here,
     )

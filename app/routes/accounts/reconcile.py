@@ -52,6 +52,7 @@ from decimal import Decimal
 from flask import render_template, request
 from flask_login import current_user
 from sqlalchemy.orm.exc import StaleDataError
+from werkzeug.datastructures import MultiDict
 
 from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
@@ -160,6 +161,32 @@ def _submitted_corrections(
         if amount is not None:
             corrections[row_id] = amount
     return corrections
+
+
+def submitted_ticks(form: MultiDict) -> "reconcile_service.Ticks":
+    """Return what *form* says was ticked on an account's list.
+
+    A value that names no row is dropped (:func:`~app.utils.digit_strings.parse_row_ids`),
+    and every id that is left is scoped again by the arm that owns it.
+
+    Args:
+        form: The submitted form.
+
+    Returns:
+        The :class:`~app.services.reconcile_service.Ticks`.
+
+    Raises:
+        ValidationError: An amount box holds no amount (:func:`_submitted_corrections`).
+    """
+    rows = reconcile_service.TickForm.ROW
+    legs = reconcile_service.TickForm.LEG
+    return reconcile_service.Ticks(
+        entry_ids=parse_row_ids(form.getlist("entry_ids")),
+        transaction_ids=parse_row_ids(form.getlist(rows.ids_field)),
+        corrections=_submitted_corrections(form, rows),
+        transfer_ids=parse_row_ids(form.getlist(legs.ids_field)),
+        transfer_corrections=_submitted_corrections(form, legs),
+    )
 
 
 def _submitted_balance_answers(
@@ -669,23 +696,10 @@ def record_reconciliation(account_id):
             **_panel_after_the_save(account, None),
         )
 
-    rows = reconcile_service.TickForm.ROW
-    legs = reconcile_service.TickForm.LEG
-    entry_ids = parse_row_ids(request.form.getlist("entry_ids"))
-    transaction_ids = parse_row_ids(request.form.getlist(rows.ids_field))
-    transfer_ids = parse_row_ids(request.form.getlist(legs.ids_field))
     try:
+        ticks = submitted_ticks(request.form)
         recorded = reconcile_service.record_reconciliation(
-            reconcile_service.ReconcileSubmission(
-                statement=statement,
-                entry_ids=entry_ids,
-                transaction_ids=transaction_ids,
-                corrections=_submitted_corrections(request.form, rows),
-                transfer_ids=transfer_ids,
-                transfer_corrections=_submitted_corrections(
-                    request.form, legs,
-                ),
-            ),
+            statement, ticks,
             balance_answers=_submitted_balance_answers(request.form),
         )
         db.session.commit()
@@ -714,11 +728,10 @@ def record_reconciliation(account_id):
     # landed at all, or some of it did.  Answered as a 200 either way -- the
     # request itself succeeded and the refreshed list is the useful part; only
     # the silent reassurance would have been false.
-    asked = len(entry_ids) + len(transaction_ids) + len(transfer_ids)
     notice = None
-    if asked and not recorded:
+    if ticks.count and not recorded:
         notice = _STALE_MESSAGE
-    elif recorded < asked:
+    elif recorded < ticks.count:
         notice = _PARTIAL_MESSAGE
 
     # The SAME assertion, not a second resolution (finding N-222).  Neither

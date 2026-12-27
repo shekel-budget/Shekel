@@ -22,6 +22,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services import cash_ledger
 from app.services.balance_at import BalanceContext, unexplained_drop
@@ -33,11 +34,15 @@ from tests.test_services.test_card_bill_counts_from_its_date import (
     _envelope,
     _swipe,
 )
+from tests.test_services.test_card_interest_for_a_cycle import (
+    _bought as _bought_at_29_percent,
+)
 from tests.test_services.test_card_payment_follows_what_is_owed import (
+    _cancel,
     _payoff,
     _true_up,
 )
-from tests.test_services.test_card_payment_price import _card
+from tests.test_services.test_card_payment_price import _card, _row, _works_out
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_5 = date(2026, 1, 5)
@@ -52,6 +57,9 @@ _JAN_27 = date(2026, 1, 27)
 _JAN_28 = date(2026, 1, 28)
 _JAN_29 = date(2026, 1, 29)
 _JAN_30 = date(2026, 1, 30)
+_FEB_10 = date(2026, 2, 10)
+_FEB_27 = date(2026, 2, 27)
+_MAR_10 = date(2026, 3, 10)
 
 
 @pytest.fixture(name="card")
@@ -266,6 +274,75 @@ class TestOtherHistories:
 
         with pytest.raises(ValueError, match=f"balance {other} is not one typed for account"):
             _left(seed_user, card, answered=other)
+
+
+class TestInterestTheBalanceItselfBringsAbout:
+    """$800.00 bought Jan 3 at 29%, its Jan 27 payment never marked, and a balance typed.
+
+    Until one is, the payment reads as made and the records come to $800.00, which is what the
+    form shows him.  One that shows it was not made charges ``800 x 0.024925941 = $19.94`` on
+    Feb 5, so the records come to $819.94 once it stands.  What he typed is lower than the
+    $800.00 he was shown or it is not.
+    """
+
+    @pytest.fixture(name="on_jan_29", autouse=True)
+    def _on_mar_10(self):
+        """Today is Mar 10, in place of the example's day."""
+        with _held_at(_MAR_10):
+            yield
+
+    @pytest.fixture(name="card")
+    def _owing_800(self, seed_user, seed_periods):
+        """The card, and nothing paid."""
+        return _bought_at_29_percent(seed_user, seed_periods)
+
+    @pytest.fixture(name="template")
+    def _template(self, seed_user, card):
+        """Each statement's balance, paid on its due date."""
+        return _works_out(
+            seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
+        )
+
+    @pytest.mark.parametrize(("typed", "by"), [
+        ("800.00", None), ("790.00", "10.00"), ("300.00", "500.00"), ("0.00", "800.00"),
+    ])
+    def test_it_is_no_part_of_the_drop(self, seed_user, card, template, typed, by):
+        """800 - typed, and the payment asked $800.00; with the interest, $800.00 leaves $19.94."""
+        _true_up(card, typed, _FEB_10)
+
+        drop = _left(seed_user, card, as_of=_FEB_10)
+
+        if by is None:
+            assert drop is None
+        else:
+            assert drop.by == Decimal(by)
+            assert drop.asked_before[_row(template, _JAN_27).id] == Decimal("800.00")
+
+    def test_what_the_records_hold_without_it_counts(self, seed_user, card, template):
+        """Jan 27's payment cancelled: $819.94 shown, $800.00 typed, $19.94 unexplained."""
+        _cancel(_row(template, _JAN_27))
+        _true_up(card, "800.00", _FEB_10)
+
+        drop = _left(seed_user, card, as_of=_FEB_10)
+
+        assert drop.by == Decimal("19.94")
+        assert drop.asked_before[_row(template, _FEB_27).id] == Decimal("819.94")
+
+    def test_a_balance_explained_is_evidence_for_the_next(self, seed_user, card, template):
+        """$800.00 typed Feb 10 is explained, and says Jan 27's payment was not made by then.
+
+        Feb 27's is cancelled, so Mar 5 charges 28 days: ``800 x 0.022486908 = $17.99``, and the
+        records come to $817.99.  $800.00 is sent Mar 8 and $17.99 typed Mar 10: $800.00.  Read
+        as if Feb 10's had not been typed either, nothing is charged, and it is
+        800 - 17.99 = $782.01.
+        """
+        _cancel(_row(template, _FEB_27))
+        _true_up(card, "800.00", _FEB_10)
+        _true_up(card, "17.99", _MAR_10)
+
+        drop = _left(seed_user, card, as_of=_MAR_10)
+
+        assert (drop.on, drop.by) == (_MAR_10, Decimal("800.00"))
 
 
 @pytest.mark.usefixtures("payoff")

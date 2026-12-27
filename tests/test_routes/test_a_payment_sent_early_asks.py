@@ -357,9 +357,18 @@ class TestTheSaveAsksAboutThePayoff:
             assert "has changed since" in _refusal(card, "0.00", _in_it(asked, "799.00")).facts
 
     def test_a_balance_that_already_stands(self, card):
-        """Typed again, $0.00 asks nothing: the payoff's figure comes from it now."""
+        """$0.00 stored with nobody asked, typed again: it asks, and once answered no more.
+
+        The decision on step#7183 that a payment nobody was asked about is still asked about.
+        The records come to $800.00 and the $800.00 payoff was not in them: 800 - 0 = $800.00.
+        """
         _typed(card, "0.00", _JAN_28)
 
+        refused = _refusal(card, "0.00")
+
+        (asked,) = refused.payments
+        assert (asked.amount, asked.yes.sent) == (Decimal("800.00"), Decimal("800.00"))
+        assert _save(card, "0.00", _not_in(asked)).outcome is AnchorTrueUpOutcome.COMMITTED
         assert _save(card, "0.00").outcome is AnchorTrueUpOutcome.UNCHANGED
 
     @pytest.mark.parametrize("amount", [None, "0.00", "-5.00"])
@@ -454,18 +463,23 @@ class TestTheWindow:
         ends_right()
 
     def test_part_of_the_payoff(self, client, card, payoff, ends_right):
-        """$300.00 typed over the $800.00: the comparison counts it, and so does the save."""
+        """$500.00 typed: filled in with the 800 - 500 = $300.00 it is lower by.
+
+        The decision on step#7183 that it is never more than that; it was the $800.00 the
+        payment asked.  The comparison counts what the box holds, and so does the save.
+        """
         row = _row_of(payoff, _JAN_30)
+        box = f"payment_amount-{row.id}"
         window = _window(client, card, "500.00")
-        part = {f"payment_amount-{row.id}": "300.00"}
-        assert _compared(client, window, **_yes(row), **part).startswith(
+        assert press(window, "Save balance", **_yes(row)).posted[box] == ["300.00"]
+        assert _compared(client, window, **_yes(row)).startswith(
             "Your records $500.00 You entered $500.00 Difference $0.00",
         )
         assert _compared(
-            client, window, **_yes(row), **{f"payment_amount-{row.id}": ""},
+            client, window, **_yes(row), **{box: ""},
         ) == "Your records show here once you have answered."
 
-        self._saved_in(client, window, row, amount="300.00")
+        self._saved_in(client, window, row)
 
         assert event_of(db.session.get(Transfer, row.id)).amount == Decimal("300.00")
         ends_right()

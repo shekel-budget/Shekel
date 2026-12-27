@@ -30,13 +30,22 @@ drop he has answered for::
 The sum of every correction (ruling#4178) reads $400.00 there in each order, and the last
 balance alone $600.00, $0.00 or $650.00 by when he ticked.
 
+**What a balance is lower than is what the records come to without it**
+(:func:`~._cash_fold_what_if.fold_as_the_records_say`), the figure the form shows as he
+types.  A balance is also evidence of whether a payment nobody marked had gone, and so of
+interest: $800.00 due Jan 27 and unmarked, and $800.00 typed Feb 10, charges $19.94 for the
+payment it shows was missed.  He typed what the form showed him, so nothing is unexplained.
+Interest the records held without it still counts: typed under $819.94, it is asked about.
+
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
@@ -91,18 +100,53 @@ def unexplained_drop(
     folded = assembled_fold(account, ctx)
     if folded.card_lines is None:
         return None
-    began, by = _drop_since(folded, _first_after(folded, answered))
-    if began is None:
-        return None
-    before = fold_as_the_records_say(account, ctx, began)
-    return UnexplainedDrop(
-        on=folded.corrections[-1].observed_on.civil,
-        by=round_money(by),
-        asked_before={
-            row.credit.transfer_id: row.credit.amount
-            for row in before.card_payments.priced_rows
-        },
-    )
+    lower_by = [correction.delta for correction in folded.corrections]
+    began, _by = _drop_since(folded, lower_by, _first_after(folded, answered))
+    while began is not None:
+        before = fold_as_the_records_say(account, ctx, {
+            correction.anchor.anchor_id for correction in folded.corrections[began:]
+        })
+        lower_by[began:] = _lower_than(before, folded, began)
+        stands_from, by = _drop_since(folded, lower_by, began)
+        if stands_from == began:
+            return UnexplainedDrop(
+                on=folded.corrections[-1].observed_on.civil,
+                by=round_money(by),
+                asked_before={
+                    row.credit.transfer_id: row.credit.amount
+                    for row in before.card_payments.priced_rows
+                },
+            )
+        # What the balance it began at was lower by was only interest it brought about, so
+        # that one is explained, and any drop left began at a later one.
+        began = stands_from
+    return None
+
+
+def _lower_than(
+    before: AssembledCashFold, folded: AssembledCashFold, began: int,
+) -> "list[Decimal]":
+    """Return what each balance from *began* on lowered the card by that its records do not.
+
+    Each is measured against what the records come to with none of them typed, less what the
+    one before it was already lower by: $600.00 lower on Jan 28 and still $600.00 lower on
+    Jan 29 is $600.00, then $0.00.
+
+    Args:
+        before: The card's fold with the balances from *began* on left out.
+        folded: The card's fold.
+        began: The position of the first.
+
+    Returns:
+        One figure a balance, positive where it lowered what the card owes.
+    """
+    lower = [
+        typed.anchor.anchor_balance - records.balance_before
+        for typed, records in zip(
+            folded.corrections[began:], before.corrections[began:], strict=True,
+        )
+    ]
+    return [now - then for then, now in pairwise((ZERO, *lower))]
 
 
 def _first_after(folded: AssembledCashFold, answered: "int | None") -> int:
@@ -129,7 +173,9 @@ def _first_after(folded: AssembledCashFold, answered: "int | None") -> int:
     return ids.index(answered) + 1
 
 
-def _drop_since(folded: AssembledCashFold, start: int) -> "tuple[int | None, Decimal]":
+def _drop_since(
+    folded: AssembledCashFold, lower_by: "Sequence[Decimal]", start: int,
+) -> "tuple[int | None, Decimal]":
     """Return the balance the standing drop began at, and the drop (the module docstring).
 
     **It began at the first balance since nothing was carried**, a rise carried for the
@@ -140,6 +186,7 @@ def _drop_since(folded: AssembledCashFold, start: int) -> "tuple[int | None, Dec
 
     Args:
         folded: The card's fold.
+        lower_by: What each of its balances lowered the card by that its records do not.
         start: The position of the first balance that counts.
 
     Returns:
@@ -147,7 +194,7 @@ def _drop_since(folded: AssembledCashFold, start: int) -> "tuple[int | None, Dec
     """
     began, drop = None, ZERO
     for position, correction in enumerate(folded.corrections[start:], start):
-        drop += correction.delta
+        drop += lower_by[position]
         if drop < ZERO:
             drop = max(drop, min(ZERO, purchases_waiting_when_typed(
                 folded.walk, folded.card_lines, correction.anchor,

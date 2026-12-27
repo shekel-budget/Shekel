@@ -24,7 +24,6 @@ from datetime import date
 from decimal import Decimal
 
 from app.services.pay_calendar import DerivedPeriod
-from app.services.reconcile_service._rows import Statement
 from app.services.transfer_legs import is_leg_key
 from app.services.transfer_service import BalanceQuestion
 
@@ -797,39 +796,26 @@ class OutstandingSet:
 
 
 @dataclass(frozen=True)
-class ReconcileSubmission:
-    """One statement's worth of ticks, as the write union receives it.
+class Ticks:
+    """What was ticked on one account's list, as the write union receives it.
 
-    A parameter object rather than six arguments, for the reason
+    A parameter object rather than five arguments, for the reason
     ``docs/coding-standards.md`` gives and ``AccountSpec`` / ``TransferSpec``
-    already follow: every field is read by more than one arm, and a six-argument
-    signature is a signature whose call sites can transpose two ids of the same
-    type without anything noticing.
+    already follow: a signature of five is one whose call sites can transpose two
+    ids of the same type without anything noticing.
 
-    It is a VALUE and carries no behaviour: the route parses and owner-scopes
-    it, :func:`~app.services.reconcile_service.record_reconciliation` runs the
-    arms over it in the one order that works.
+    It is a VALUE: the route parses it, and
+    :func:`~app.services.reconcile_service.record_reconciliation` runs the arms
+    over it, on the :class:`~app.services.reconcile_service.Statement` it is handed
+    beside it, in the one order that works.
 
-    **It carries the READ's own value rather than that value's parts, since
-    pay-calendar plan step C4-a-2.**  It held an ``owner_id``, an
-    ``account_id`` and an ``anchor`` -- which is exactly a
-    :class:`~app.services.reconcile_service._rows.Statement`, and the write
-    union then rebuilt one out of them on its first line.  Three fields
-    reassembled into the value they came from is a second spelling of one
-    thing, and it had already grown a second copy of that value's ``owner_id``
-    derivation in this module.  Now the ROUTE builds one statement, the GET
-    reads against it and the POST writes against it, and nothing can
-    reconstruct a different one in between.
+    **It names no statement** (step#7183).  It held the
+    :class:`~app.services.reconcile_service.Statement` too, as ``ReconcileSubmission``,
+    until a card's ticks were saved with the balance they are of: they are posted before
+    that balance is stored, so only the save can say which statement they are on
+    (:mod:`app.services.cash_anchor_service`).
 
     Attributes:
-        statement: The :class:`~app.services.reconcile_service.Statement` being
-            reconciled -- the owner's pay calendar (whose rows these must be,
-            and the spans they are dated against), the account whose balance was
-            asserted, and the governing
-            :class:`~app.services.cash_ledger.AnchorPoint`.  That anchor's id is
-            what every ticked row records as having shown it (ruling **R-FL**)
-            and its ``observed_on`` is the day every settled row records its
-            money as having moved.
         entry_ids: The purchase entry ids the user ticked.
         transaction_ids: The source-row ids the user ticked
             (:attr:`TickForm.ROW`).
@@ -846,9 +832,13 @@ class ReconcileSubmission:
             a row id can be the same number.
     """
 
-    statement: Statement
     entry_ids: "set[int]"
     transaction_ids: "set[int]"
     corrections: "dict[int, Decimal]"
     transfer_ids: "set[int]"
     transfer_corrections: "dict[int, Decimal]"
+
+    @property
+    def count(self) -> int:
+        """Return how many were ticked, which the save compares with how many landed."""
+        return len(self.entry_ids) + len(self.transaction_ids) + len(self.transfer_ids)

@@ -83,9 +83,9 @@ the governing assertion.  It lives in :mod:`._rows` because the shared scope is
 what reads it, and it is exported because the ROUTE builds it: this package
 builds no read pass, so the calendar is resolved at the HTTP boundary and
 threaded, which is the layer rule ``pay_calendar:C11`` states.  Before that
-step the three facts travelled as loose arguments, each arm rebuilt the value,
-and the write half held a fourth copy inside
-:class:`._offers.ReconcileSubmission`.
+step the three facts travelled as loose arguments and each arm rebuilt the value.
+The ticks are a value of their own beside it (:class:`._offers.Ticks`): those of a
+card are posted before the balance they are of is stored (step#7183).
 
 Each arm owns its own SCOPE, and that per-arm
 reading is load-bearing: the scope shared between an arm's reader and its
@@ -126,11 +126,11 @@ from app.services.reconcile_service._offers import (
     OutstandingPurchase,
     OutstandingSet,
     OutstandingTransaction,
-    ReconcileSubmission,
     Section,
     SettleNoun,
     Tally,
     TickForm,
+    Ticks,
 )
 from app.services.reconcile_service._purchases import record_settled_days
 from app.services.reconcile_service._rows import Statement
@@ -146,12 +146,12 @@ __all__ = [
     "OutstandingPurchase",
     "OutstandingSet",
     "OutstandingTransaction",
-    "ReconcileSubmission",
     "Section",
     "SettleNoun",
     "Statement",
     "Tally",
     "TickForm",
+    "Ticks",
     "marked_payments",
     "outstanding_set",
     "record_reconciliation",

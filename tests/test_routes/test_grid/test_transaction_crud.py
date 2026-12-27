@@ -266,8 +266,8 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
     ):
         """DELETE /transactions/<id> hard-deletes a one-off, and its definition with it.
 
-        The fork is ``recurs`` (``_delete._leaves_the_books``): a row that
-        does not recur leaves the table, and a rule-less definition with no
+        The fork is ``recurs``: a row that recurs leaves its deletion on its
+        definition, and a rule-less definition with no
         row defines nothing, so it goes in the same act (ruling R-BAL27).
         Re-aimed at plan step balance:X-bi-7c: the hand-built link-less row
         this graded took the same arm, and the disposal in full (the price

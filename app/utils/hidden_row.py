@@ -127,8 +127,8 @@ class HiddenRow:
         ``transfer_service._side_days.pair_fallback_day`` reads the two
         sides, expense then income as its callers hand them, for one
         answer.  The
-        archive writes ``TransferTemplate.archived_on`` and soft-deletes
-        through ``transfer_service.delete_transfer``, which hands the status
+        archive writes ``TransferTemplate.archived_on`` and hides
+        through ``transfer_service.hide_transfer``, which hands the status
         seam no record, so no caller of this sees an archive it staged
         itself.
 

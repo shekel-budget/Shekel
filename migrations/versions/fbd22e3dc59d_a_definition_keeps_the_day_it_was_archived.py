@@ -18,8 +18,9 @@ be one fact in two columns.
 **What an item archived before this revision takes**: the last day one of its hidden unpaid rows
 changed, since the archive is what hid them, read in the owner's time zone; with no such row, the
 last day the definition itself changed.  A month deleted by hand while the item was active was
-hidden before the rows the archive hid, so it is not the last of them.  Measured 2026-12-26 on a copy of that day's dump,
-production holds one archived item, and all of its hidden rows were put away in one press.
+hidden before the rows the archive hid, so it is not the last of them; where the archive hid none,
+its day is taken, which is earlier than the archive's.  Measured 2026-12-26 on a copy of that
+day's dump, production holds one archived item, and all of its hidden rows were put away in one press.
 
 **No row, date, paycheck or amount moves.**
 

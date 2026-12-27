@@ -30,7 +30,7 @@ def _rule_naming(seed_user, template):
 
 
 class TestDelete:
-    """Whether the item remembers the deletion is ``recurs`` (``_delete._leaves_the_books``)."""
+    """Whether the item remembers the deletion is ``recurs`` (``RowDeletion.is_remembered``)."""
 
     def test_a_rule_less_definitions_last_row_takes_the_definition_with_it(
         self, app, auth_client, seed_user, seed_periods_today,

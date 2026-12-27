@@ -127,8 +127,9 @@ pass, and a delete and a write in one flush are refused.
 the ruling says so -- *"The check runs when the change is saved, so a door
 that takes the money off and hides the row in the same save still works."* --
 and because the ORDER of the two writes inside a save is not the rule's to
-grade.  ``transaction_service.delete_transaction`` stages the movements'
-``DELETE`` through the one removal act and then the row's ``is_deleted``;
+grade.  ``transaction_service.delete_transaction`` staged the movements'
+``DELETE`` through the one removal act and then the row's ``is_deleted``, until step#5217
+had it delete the row;
 **measured 2026-09-23 with this arm made immediate, that door still passed**,
 because a read between the two (``credit_workflow``'s payback lookup, which
 step#1034 deleted) autoflushed the ``DELETE`` first -- while the same two

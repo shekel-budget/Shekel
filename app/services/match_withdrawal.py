@@ -14,8 +14,7 @@ were silently un-matched while keeping the days it had given them.  A partial lo
 :attr:`~app.services.statement_match.AcceptedGroup.agrees` is for: it fails the SUM, tints
 the match amber and offers the Undo.
 
-**Which acts free a line:** a purchase, a row or a transfer deleted, soft or hard (ruling
-**R-CC75**; a recurring occurrence's hidden tombstone counts as gone, ruling **R-CC84**); a
+**Which acts free a line:** a purchase, a row or a transfer deleted (ruling **R-CC75**); a
 payment undone, or corrected to ``$0.00`` (step#6229, finding **CC-358**); and a payment
 moved to another account (ruling **R-CC46**), since a match asserts that THIS account's bank
 line is the movement.  The refused alternative kept the owner's correction from happening
@@ -428,9 +427,8 @@ def pending_for_removal(
 
     Args:
         side_ids: The records leaving (``money_moved.Side.id``).
-        plans_leaving: The bills or transfers the same press deletes, soft or hard (a
-            recurring occurrence's tombstone counts as gone, ruling **R-CC84**), so a
-            creation naming one is not reported as staying.  Empty when only records go.
+        plans_leaving: The bills or transfers the same press deletes, so a creation naming
+            one is not reported as staying (ruling **R-CC84**).  Empty when only records go.
 
     Returns:
         Its :class:`MatchWithdrawal`.  All zeroes, for one query, when no match names one

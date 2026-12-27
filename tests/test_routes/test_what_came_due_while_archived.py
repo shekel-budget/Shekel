@@ -304,6 +304,8 @@ class TestAnEnd:
             _saved(auth_client, gym, recurrence_end_mode="never")
 
         assert _to_pay(gym, date(2026, 7, 25)) == _THREE_HUNDRED
+        # June's and July's were given up too, though the end had stopped them then.
+        assert _sets(gym) == [(1, 3, _JAN_10), (8, None, date(2026, 8, 10))]
 
 
 class TestOneNeverPaid:

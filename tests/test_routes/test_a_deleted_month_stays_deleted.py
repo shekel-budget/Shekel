@@ -254,6 +254,19 @@ class TestAScheduleTakenOffAndGivenBack:
         assert date(2026, 6, 10) in _days(gym, _MAR_15)
         assert list(months_offered(gym)) == [_MAY_10]
 
+    @pytest.mark.parametrize("kind", ["transfer"])
+    def test_one_given_up_by_an_archive_is_forgotten(self, auth_client, gym):
+        """Away Mar 15 to Jul 20, May's is not owed either way, so it has no date to be known by."""
+        _press(auth_client, gym, "archive")
+        with _later(auth_client, date(2026, 7, 20)):
+            _press(auth_client, gym, "unarchive")
+            assert len(gym.deleted_occurrences) == 1
+
+            _saved(auth_client, gym, recurrence_unit="")
+
+        assert gym.recurrence_rule is None
+        assert gym.deleted_occurrences == []
+
 
 class TestWhatComesBack:
     """That one month, unpaid, at the item's amount, and nothing else."""

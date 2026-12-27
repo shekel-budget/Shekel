@@ -101,6 +101,17 @@ def test_a_cards_own_payment(auth_client, seed_user):
     assert _row_of(payoff, _JAN_30)
 
 
+def test_a_bill_that_was_on_a_card(auth_client, seed_user):
+    """Listed on the day it was due there: Jan 16's, on a card from Jan 22, was due Jan 22."""
+    card = _card(seed_user)
+    db.session.commit()
+    bill = _set_up(auth_client, seed_user, card, _EVERY_PAYCHECK)
+    assert _row_of(bill, _JAN_16).due_date == _JAN_22
+    _delete(auth_client, _row_of(bill, _JAN_16))
+
+    assert _listed(auth_client, bill).shown == [("Jan 22, 2026", "$100.00")]
+
+
 def test_a_bill_on_a_card_since(auth_client, seed_user):
     """Listed on the day it was due, and the press says the day it is due now.
 

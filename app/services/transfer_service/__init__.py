@@ -163,6 +163,7 @@ from app.services.transfer_service._validation import (
     reject_unmodeled_source,
     unmodeled_source_refusal,
 )
+from app.services.transfer_service._waiting import MayBeSent, may_be_sent_from
 
 __all__ = [
     "AnswerRefused",
@@ -170,6 +171,7 @@ __all__ = [
     "BalanceAnswer",
     "BalanceQuestion",
     "LineAsks",
+    "MayBeSent",
     "PaymentAnswer",
     "PaymentAsked",
     "PaymentCounted",
@@ -193,6 +195,7 @@ __all__ = [
     "file_every_transfer",
     "follow_its_paycheck",
     "line_asks",
+    "may_be_sent_from",
     "meets_an_undated_sibling",
     "paying_question",
     "payments_asked",

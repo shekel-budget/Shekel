@@ -50,7 +50,7 @@ from app.routes.grid._rows import (
     _build_grid_row_data,
     _drawn_items,
 )
-from app.routes.grid._shared import _resolve_visible_window
+from app.routes.grid._shared import _resolve_visible_window, _waiting_payments
 
 logger = logging.getLogger(__name__)
 
@@ -467,6 +467,7 @@ def index():
                 ctx.cash_flow.balance, ctx.balance_ctx, current_user.settings,
             )
         ),
+        waiting_payments=_waiting_payments(ctx.account, ctx.balance_ctx),
         anchor_balance=(
             figures.anchor.balance if figures.anchor is not None
             else Decimal("0.00")

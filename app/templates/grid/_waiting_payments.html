@@ -1,0 +1,20 @@
+{% from "_money_macros.html" import money %}
+{# What may already have left this account for a card, under its balance on the grid
+   (ruling#7208, 3B; step#7183).
+
+   A card's page asks whether a payment was sent early while the card's balance is lower than
+   the records come to.  Until it is answered this account's figures are too high by what was
+   sent, and an import can bring the question up with no window of its own.  Each line goes to
+   the page that asks.  The icon says it beside the colour.  One block, so a tap between its
+   two lines on a phone is a tap on it, and no space after the icon, which would be underlined.
+
+   Expected context: waiting_payments (services.transfer_service.MayBeSent, one a card). #}
+{% for payment in waiting_payments %}
+<div class="px-2">
+  <a class="check-line check-line--off d-inline-block"
+     href="{{ url_for('card.dashboard', account_id=payment.card_id) }}">
+    <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i
+    ><span class="font-mono">{{ money(payment.amount) }}</span> may already be sent to {{ payment.card_name }}
+  </a>
+</div>
+{% endfor %}

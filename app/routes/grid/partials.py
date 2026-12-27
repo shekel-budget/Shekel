@@ -2,22 +2,23 @@
 Shekel Budget App -- Grid route package: the grid's own reads after a change.
 
 The HTMX partials the grid page draws again in place rather than reloading,
-each on ``balanceChanged``: the table's totals and balances, and what a phone
-shows (its cards' figures, its totals and its Plan tab).
+each on ``balanceChanged``: the table's totals and balances, what a phone
+shows (its cards' figures, its totals and its Plan tab), and the note under the
+balance of a card's payment that may already be sent.
 
 **Each is asked for by an element of the page that no answer replaces**
-(``#table-read`` in ``grid/grid.html``, ``#phone-read`` in
-``grid/_mobile_grid.html``).  htmx sends nothing for an element that is gone,
+(``#table-read`` and ``#waiting-payments`` in ``grid/grid.html``, ``#phone-read``
+in ``grid/_mobile_grid.html``).  htmx sends nothing for an element that is gone,
 so while the table's sections asked for themselves and were replaced by the
 answer, a second bill paid during the read was never counted (step#7148).
 
-**Each answers for the paychecks the page is showing, named by id**, and every
-figure comes off the one
+**The first two answer for the paychecks the page is showing, named by id**, and every
+figure of theirs comes off the one
 :func:`~app.routes.grid._shared._build_grid_view` call the full render also
 reads (ruling R-K): a fragment computed by a second producer could disagree
 with the row above it and the user would see the contradiction, not the cause.
 
-Both answer ``204 No Content`` rather than ``404`` on a transient miss --
+They answer ``204 No Content`` rather than ``404`` on a transient miss --
 an idempotent GET refresh must leave a live DOM alone.
 """
 
@@ -42,14 +43,15 @@ from app.routes.grid._shared import (
     _build_grid_view,
     _resolve_low_balance_threshold,
     _resolve_visible_window,
+    _waiting_payments,
 )
 
 
 class _PartialBase(NamedTuple):
-    """Read pass, grid account and named paycheck, shared by both of the grid's reads.
+    """Read pass, grid account and named paycheck, shared by the grid's reads.
 
-    Produced by :func:`_resolve_partial_base`, the prefix that
-    :func:`table_figures` and :func:`phone_figures` share.
+    Produced by :func:`_resolve_partial_base`, the prefix that :func:`table_figures`,
+    :func:`phone_figures` and :func:`waiting_payments` share.
     The resolver's no-baseline ``None`` (and each route's 204 on it) moved to
     the application handler at plan step X-v2, ruling R-BW.
 
@@ -75,7 +77,7 @@ class _PartialBase(NamedTuple):
 
 
 def _resolve_partial_base(user_id: int) -> _PartialBase:
-    """Resolve what both of the grid's reads ask first.
+    """Resolve what each of the grid's reads asks first.
 
     Query parameters: ``account_id``, the balance line's account, as on the page; and
     ``period_id``, the first paycheck the page shows.  **By id and never by the page's
@@ -207,4 +209,27 @@ def phone_figures():
         income_row_keys=row_data.income_row_keys,
         expense_row_keys=row_data.expense_row_keys,
         matched_by_row_period=row_data.matched_by_row_period,
+    )
+
+
+@grid_bp.route("/grid/waiting-payments")
+@require_owner
+def waiting_payments():
+    """HTMX partial: what may already have left the account for a card, drawn again after a change.
+
+    A tick, an answer or a balance typed can bring a card's question up or settle it, so
+    ``#waiting-payments`` (``grid/grid.html``), under the balance, asks on every
+    ``balanceChanged`` (**ruling#7208**, 3B).  It is a read of its own: the table's answer can
+    hold only table sections (``grid/_table_figures.html``), and the balance's cell is drawn
+    two ways and gives its place to the editor, which this stays under.
+
+    Query parameter: ``account_id``, the balance line's account (:func:`_resolve_partial_base`).
+
+    Returns:
+        A line for each card whose page is asking, and nothing at all with none.
+    """
+    base = _resolve_partial_base(current_user.id)
+    return render_template(
+        "grid/_waiting_payments.html",
+        waiting_payments=_waiting_payments(base.account, base.balance_ctx),
     )

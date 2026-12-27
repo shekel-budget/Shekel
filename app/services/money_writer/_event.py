@@ -45,13 +45,10 @@ class NewSide:
     Attributes:
         account_id: The account.
         bank_day: The day its bank took it, or ``None`` where it has not been seen to.
-        balance_id: The typed balance already found to hold it: a bill ticked on Reconcile,
-            corrected to ``$0.00`` and given an amount again takes back the one it had.
     """
 
     account_id: int
     bank_day: SettleDay | None
-    balance_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -163,7 +160,7 @@ def _common(
 
     Args:
         plan: What it moved for, whose owner it is filed under.
-        side: Its account, day and balance.
+        side: Its account and day.
         said: What is said of the event.
     """
     day = side.bank_day
@@ -175,7 +172,6 @@ def _common(
         "purchased_on": day.day if said.own_day is None else said.own_day,
         "settled_on": None if day is None else day.day,
         "settled_day_basis_id": None if day is None else day.basis_id,
-        "reconciled_by_id": side.balance_id,
     }
 
 

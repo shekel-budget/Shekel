@@ -14,10 +14,12 @@ sends the owner to an act another door then refuses.
 Reads the row, its definition and the row its budget was carried into, and
 writes nothing.  The refusals themselves are asked again by the seam's writer
 (:func:`._seam.apply_status_change`; a transfer's by
-``transfer_service.apply_status_to_all_three``), which is what holds them.  Two
-of them are this module's to raise: a row of a card's own item
-(:func:`reject_reopening_a_card_item`), and an undo pressed on an item that is
-not paid (:func:`reject_an_undo_of_nothing`).
+``transfer_service.apply_status_to_all_three``), which is what holds them.  Three
+refusals are this module's to raise: a row of a card's own item
+(:func:`reject_reopening_a_card_item`), an undo pressed on an item that is
+not paid (:func:`reject_an_undo_of_nothing`), and a paid amount corrected to $0.00
+where undoing the payment is how to say that nothing moved
+(:func:`reject_nothing_moved`).
 """
 
 from collections.abc import Iterable
@@ -29,13 +31,20 @@ from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_item import CARD_ITEM_WORDS, item_kind_of_row
+from app.services.money_moved import payment_of
 from app.services.planned_rows_books import revert_refusal
 from app.services.state_machine import PlanFact, edit_is_locked
+from app.services.status_seam._record import (
+    Settlement,
+    card_paid_on,
+    is_put_on_a_card,
+)
 from app.services.status_seam._refusals import (
     StatusBearingRow,
     spent_carry_refusal,
 )
 from app.utils.balance_predicates import settled_status_ids
+from app.utils.money import ZERO
 
 
 class UndoAct(StrEnum):
@@ -183,6 +192,78 @@ def undo_refusal(row: StatusBearingRow) -> Optional[str]:
     return (
         card_item_refusal(row) or revert_refusal(row) or spent_carry_refusal(row)
     )
+
+
+def zero_is_refused(row: Transaction) -> bool:
+    """Return whether what moved on *row* cannot be corrected to $0.00.
+
+    Two facts are the payment's alone, and $0.00 books no payment, so they would go with it.
+
+    **The row is on a card from another account** (task#5095): with its payment gone the
+    row's money is its own account's again.  Worked, checking at $1,000.00: an $80.00 row
+    put on the Visa, corrected to $0.00 and then to $80.00, left checking $920.00 and the
+    Visa owing $0.00, where the money went on the Visa (checking $1,000.00, the Visa owing
+    $80.00).  A bill that lives on the card may still record $0.00: its next figure is the
+    card's as before.
+
+    **The payment is ticked in a balance he typed** (step#6236's Decision): money that
+    balance already had cannot have been nothing.  Worked, checking opened with $1,000.00
+    and $960.00 typed for Jan 5 with a $40.00 bill ticked in it, its bank line on Jan 7:
+    corrected to $0.00 and then to $40.00, the bill was ticked in nothing, and the page said
+    the bank had $40.00 less than the records.
+
+    The popover asks it, so that its caption offers no $0.00 the save would refuse.
+    step#1041 refuses $0.00 for every payment, and ends this.
+
+    Args:
+        row: The transaction, with ``entries`` loaded or loadable.
+
+    Returns:
+        Whether it is refused.  ``False`` for a row holding no payment, which has none to lose.
+
+    Raises:
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two payments.
+    """
+    if is_put_on_a_card(row):
+        return True
+    payment = payment_of(row)
+    return payment is not None and payment.side.balance_id is not None
+
+
+def reject_nothing_moved(row: Transaction, settlement: Optional[Settlement]) -> None:
+    """Refuse a record of $0.00 where :func:`zero_is_refused` says so, and say what to do.
+
+    A payment that did not happen is taken back by the act that says so, in the words its
+    button says (:func:`undo_act`).  Where that act would be refused (:func:`undo_refusal`)
+    the page draws no button for it, so the delete is named, with why.
+
+    Args:
+        row: The row being written, its status not yet changed, with
+            ``entries`` loaded or loadable.
+        settlement: The record this call writes, or ``None``.
+
+    Raises:
+        ValidationError: When *settlement* states $0.00 and it is refused.  A 400:
+            reachable from the popover's "Amount paid" box.
+        AmountUnresolvable: From :func:`undo_refusal`.
+        UnsupportedStateError: From :func:`undo_refusal`.
+    """
+    if settlement is None or settlement.amount != ZERO or not zero_is_refused(row):
+        return
+    if is_put_on_a_card(row):
+        where = f"on {card_paid_on(row).name}"
+        nothing, something = "nothing went on the card", "something did, type what it cost"
+    else:
+        where = "ticked in a balance you typed"
+        nothing, something = "no money moved", "it did, type what it was"
+    closed = undo_refusal(row)
+    way = undo_act(row) if closed is None else "delete the item"
+    said = (
+        f"{row.name} is {where}, so its amount cannot be $0.00. "
+        f"If {nothing}, {way}; if {something}."
+    )
+    raise ValidationError(said if closed is None else f"{said} It cannot be undone now. {closed}")
 
 
 def locked_edit_refusal(

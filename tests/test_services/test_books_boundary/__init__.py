@@ -10,10 +10,10 @@ CLOSE of ``budget.account_openings.opened_on`` -- the same rule
 * The PREDICATE (:func:`app.services.cash_ledger.reject_movement_before_books_open`),
   where the boundary itself is pinned from both sides so a ``<`` written where
   the code has ``<=`` fails.
-* The two writers of a day (:func:`app.services.settle_day_writer.record_settle_day` for a
-  plan row, :mod:`app.services.money_writer` for money that moved) and the doors above
-  them, which is what makes the refusal a sentence a date box can render rather than a
-  database exception at COMMIT.
+* The one writer of a day money moved (:mod:`app.services.money_writer`) and the doors above
+  it, which is what makes the refusal a sentence a date box can render rather than a
+  database exception at COMMIT.  The day a plan closed with no payment is not asked: no
+  money moved on it.
 * The DATABASE, which is the only tier that sees the writers the other two
   cannot: a bulk ``query.update()`` with no ORM instance, an opening restated
   FORWARD past a movement that already exists, and anything a future writer

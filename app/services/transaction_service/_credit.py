@@ -64,9 +64,9 @@ from app.services.account_projection import is_revolving
 from app.services.cash_ledger import movement_figure_for
 from app.services.money_moved import payment_of
 from app.services.movement_account import OwnerAccounts, credit_cards, the_card
-from app.services.settle_day import recorded_settle_day
 from app.services.status_seam import (
     card_paid_on,
+    day_on_record,
     settle_day_for_status,
 )
 from app.services.transaction_service._card_day import credit_settle_day
@@ -150,7 +150,7 @@ def mark_as_credit(
     settle_day = credit_settle_day(txn)
     if day is not None and day != settle_day.day:
         settle_day = settle_day_for_status(
-            txn.user_id, settled_status_id(txn), day, recorded_settle_day(txn),
+            txn.user_id, settled_status_id(txn), day, day_on_record(txn),
         )
     settle_onto_card(txn, card, settle_day=settle_day)
     payment = payment_of(txn)
@@ -165,7 +165,7 @@ def mark_as_credit(
         user_id=txn.user_id,
         transaction_id=txn.id,
         card_account_id=card.id,
-        settled_on=txn.settled_on.isoformat(),
+        settled_on=payment.side.bank_day.civil.isoformat(),
         amount=str(movement_figure_for(txn, payment.amount)),
     )
 

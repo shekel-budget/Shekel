@@ -328,8 +328,8 @@ class TestTheDatabaseLocksTheRowForItsPayment:
 
         def click():
             _db.session.execute(
-                text("UPDATE budget.transactions SET status_id = :s, settled_on = NULL, "
-                     "settled_day_basis_id = NULL WHERE id = :i"),
+                text("UPDATE budget.transactions SET status_id = :s, closed_on = NULL "
+                     "WHERE id = :i"),
                 {"s": projected, "i": row_id},
             )
         return click

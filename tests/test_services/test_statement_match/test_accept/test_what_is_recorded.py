@@ -243,7 +243,6 @@ class TestTheClearingLinkIsNotWritten:
         _submit(seed_user, lines=[line], transactions=[txn])
 
         assert payment_of(txn).side.in_balance_id is None
-        assert txn.reconciled_by_id is None, "the bill's own copy of the link"
 
     @pytest.mark.parametrize("typed_for", [2, -1], ids=["posted_before", "posted_after"])
     def test_moving_a_day_leaves_an_existing_link(self, app, db, seed_user, typed_for):
@@ -258,14 +257,12 @@ class TestTheClearingLinkIsNotWritten:
         txn = a_transaction(seed_user, amount="180.00")
         in_balance(balance, txn)
         assert payment_of(txn).side.in_balance_id == balance.id
-        assert txn.reconciled_by_id == balance.id, "the bill's own copy of the link"
         line = a_bank_line(seed_user, statement, posted_on=bank_day)
 
         _submit(seed_user, lines=[line], transactions=[txn])
 
         assert payment_of(txn).side.bank_day.day == bank_day
         assert payment_of(txn).side.in_balance_id == balance.id
-        assert txn.reconciled_by_id == balance.id
 
 
 class TestReleasingAMatch:
@@ -319,7 +316,6 @@ class TestReleasingAMatch:
         )
 
         assert payment_of(txn).side.bank_day.day == bank_day
-        assert txn.settled_on == bank_day, "the bill's own copy of the day"
 
     def test_the_row_is_matchable_again(self, app, db, seed_user):
         """What a release restores is the QUESTION."""

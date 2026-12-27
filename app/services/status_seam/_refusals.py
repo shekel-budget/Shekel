@@ -17,10 +17,8 @@ constraint, and each says so in its own docstring: the settled-status
 questions need ``ref.statuses.is_settled``, which a constraint on
 ``budget.transactions`` cannot see, and the ref convention keeps status ids out
 of a schema; the stated-figure-over-purchases question is a count over
-another table (:func:`reject_stated_figure_over_purchases`), the $0.00 close
-on a card's is which account the row's payment is on
-(:func:`reject_nothing_moved_on_the_card`), and the spent carry's is ANOTHER
-row's status (:func:`reject_revert_of_a_spent_carry`).
+another table (:func:`reject_stated_figure_over_purchases`), and the spent
+carry's is ANOTHER row's status (:func:`reject_revert_of_a_spent_carry`).
 **One stands for no invariant**: :func:`reject_cancelling_held_purchases` helps
 the owner, and the balance is right without it.
 One is the WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says what
@@ -34,11 +32,9 @@ No mutation and no Flask.  Some read the session as well: the two that ask
 for the row's purchases load its entries, where the caller has not; the
 deleted-row refusal's words ask whether the row's recurring item is archived
 (:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
-it is refusing; :func:`reject_revert_of_a_spent_carry` reads the row a
+it is refusing; and :func:`reject_revert_of_a_spent_carry` reads the row a
 carry landed in, only for a row that has a link, then prices the carried
-envelope and reads that row's paycheck, only where that row is paid; and
-:func:`reject_nothing_moved_on_the_card` reads the row's covering movement and
-its account, where the caller has not loaded them, only for a record of $0.00.
+envelope and reads that row's paycheck, only where that row is paid.
 """
 
 from datetime import date
@@ -56,16 +52,14 @@ from app.services.planned_and_spent import planned_and_spent
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
-    card_paid_on,
-    is_put_on_a_card,
 )
 from app.utils.balance_predicates import enters_cancelled, settled_status_ids
 from app.utils.dates import display_today
 from app.utils.hidden_row import HiddenRow
-from app.utils.money import ZERO, money_text
+from app.utils.money import money_text
 
 
-#: The rows this seam accepts.  ``Transfer`` carries no ``settled_on`` column --
+#: The rows this seam accepts.  A ``Transfer`` says no day of its own --
 #: each side's day lives on that side's payment record, the Transfer arm's
 #: (:mod:`._side`) -- so the dating half of the mechanics is skipped for one of
 #: the two.  The
@@ -221,47 +215,6 @@ def reject_tender_without_settled_status(
         f"{row.name} is not settling, so a 'Paid from' account has "
         "nothing to record: it states which account the money MOVED through. "
         "Mark it paid to record the payment, or leave the account as it was."
-    )
-
-
-def reject_nothing_moved_on_the_card(
-    row: Transaction, settlement: Optional[Settlement],
-) -> None:
-    """Refuse a record of $0.00 on a row put on the card from another account.
-
-    task#5095.  A $0.00 record books no payment (ruling **R-CC54**), and on a row
-    Credit put on the card that payment is the one record of the card: with it
-    gone the row's money is its own account's again.  Worked, checking at
-    $1,000.00: an $80.00 row put on the Visa, its Actual typed $0.00 and then
-    $80.00, left checking $920.00 and the Visa owing $0.00, where the money
-    went on the Visa (checking $1,000.00, the Visa owing $80.00).  If nothing
-    was spent, the payment is undone, which the sentence names; the Credit
-    press refuses a $0.00 row already.
-
-    A bill that lives on the card may still record $0.00: with its payment
-    gone, the next figure typed is the card's as before.
-
-    Args:
-        row: The row being written, its status not yet changed, with
-            ``entries`` loaded or loadable.
-        settlement: The record this call writes, or ``None``.
-
-    Raises:
-        ValidationError: When *settlement* states $0.00 and *row* is on a card
-            and not filed on it (:func:`~._record.is_put_on_a_card`).
-            A 400: reachable from the Actual box.
-    """
-    if (
-        settlement is None
-        or settlement.amount != ZERO
-        or not is_put_on_a_card(row)
-    ):
-        return
-    card = card_paid_on(row).name
-    raise ValidationError(
-        f"{row.name} is on {card}, so its amount cannot be $0.00. If nothing "
-        "went on the card, undo the payment; if something did, type what it "
-        "cost."
     )
 
 
@@ -621,7 +574,7 @@ def reject_future_settle_day(settle_day: Optional[SettleDay]) -> None:
 
     **What it costs to omit, MEASURED end to end through the live routes** (two
     independent derivations, one number -- the step's own trace and a neutral
-    adversarial review).  A settled source counts from its own ``settled_on``
+    adversarial review).  Money that moved counts from its own day
     (``cash_ledger.dated_deltas``), and
     :func:`app.services.balance_at._assertions.assertion_corrections` absorbs one into an
     assertion only when the assertion is dated ON OR AFTER it -- so a
@@ -634,11 +587,11 @@ def reject_future_settle_day(settle_day: Optional[SettleDay]) -> None:
     the user to correct the day against their statement, and a statement's most
     common disagreement is a PENDING item carrying a FUTURE posting date.
 
-    **The opposite rule on ``TransactionEntry.settled_on`` is not a
-    contradiction.**  A future ENTRY posting day is the CONSERVATIVE direction --
+    **The opposite rule on a PURCHASE's ``settled_on`` is not a
+    contradiction.**  A future purchase posting day is the CONSERVATIVE direction --
     no assertion closes over it, so the debit stays reserved and the balance
     stays low -- so that door bounds only from below and says so.  A future
-    ``Transaction.settled_on`` points the other way: it takes settled money OUT
+    PAYMENT day points the other way: it takes settled money OUT
     of the balance.  The two fields' rationales do not transfer.
 
     **The recorded clearing fact does not undo that** (plan step X-f3a-1, ruling

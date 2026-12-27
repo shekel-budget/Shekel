@@ -154,7 +154,7 @@ class TestASoftDeletedRowCannotBeSettled:
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn_id)
             assert reloaded.status.name == "Projected"
-            assert reloaded.settled_on is None
+            assert reloaded.closed_on is None
             assert not events_of(reloaded)
 
 

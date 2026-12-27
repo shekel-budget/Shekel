@@ -212,16 +212,10 @@ def rows_holding_owner_records(existing) -> set[int]:
 
     **A STATEMENT LINK counts too, and it needs no condition of its own** --
     which plan step R10-b measured, correcting what R10-a's own adversarial
-    review concluded here.  ``ck_transactions_cleared_needs_settle_day`` says
-    a link needs a settle day, and no row this pass can see carries one:
-    ``Projected`` is the only status the pass reaches (the module docstring),
-    and the seam releases the day and the link together on the way out of the
-    settled band (``status_seam.apply_status_change``).  A row that carries a
-    link is settled, and a settled row's money is its entries, held by the
-    query above.  (Until plan step ``balance:X-bi-4b-2`` the chain ran one
-    link further -- ``ck_transactions_settle_day_needs_a_record`` made a
-    settle day imply a ``settled_basis_id`` -- and rested on that column's
-    arm.)  R10-b's argument was about the ACCOUNT-MOVE half of the retention
+    review concluded here.  A link is on an entry
+    (``transaction_entries.reconciled_by_id``; the row's own copy of its
+    payment's went at step#6236), and the query above holds every row that has
+    one.  R10-b's argument was about the ACCOUNT-MOVE half of the retention
     rule -- a link is scoped by account, so a linked row must not be moved --
     and that half is retired for this engine at plan step
     ``credit_card:CC-5-2`` (ruling **R-CC36**): a moved row LEAVES its purchases where

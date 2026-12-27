@@ -58,6 +58,7 @@ from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
     leave_a_kept_payment,
+    give_the_bill_row_its_day_back,
     load_migration_module,
     make_expense_template,
     one_off_row_of,
@@ -100,6 +101,7 @@ def _downgrade(session):
     choice for money left over, and every act here only accepts rows that were
     already there, none a card's cash back and none asked what its paycheck does.
     """
+    give_the_bill_row_its_day_back(session)
     down_past_the_card_items(session)
     _run(_M_CHOICE.downgrade, session)
     _run(_M_ITEM.downgrade, session)

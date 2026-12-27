@@ -88,7 +88,7 @@ class TestTheDowngrade:
                 assert _versions(definition.id) == [(None, figure)]
                 assert resolved_amount(row) == figure
                 assert row.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
-                assert row.due_date == row.settled_on == _day(seed_user, 5)
+                assert row.due_date == entry.settled_on == _day(seed_user, 5)
                 assert (entry.amount, entry.covers_settlement) == (figure, True)
 
     def test_its_undo_takes_a_restored_one_off_back(

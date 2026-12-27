@@ -15,7 +15,6 @@ from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transfer import Transfer
 from app.services import pay_period_admin, transfer_service
-from app.services.settle_day_writer import record_settle_day
 from tests._events import bought, events_of, paid, shown, transferred
 from tests._test_helpers import (
     add_txn,
@@ -226,26 +225,6 @@ class TestMoneyDatedInsideTheHead:
 
             assert _held(user_id, seed_periods[0]) == self._refusal(
                 "Food is marked paid on",
-            )
-
-    def test_a_bills_payment_inside_is_refused_whatever_day_its_row_says(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The payment's own day is asked, not only its row's copy of it.
-
-        The two are one day on every row a door writes.  The copy is what step#6236
-        deletes, so here it alone is moved off :attr:`DAY`, which no door does.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            _added_head(user_id, 2)
-            water = add_txn(db.session, seed_user, seed_periods[0], "Water", "40.00")
-            paid(water, on=self.DAY)
-            record_settle_day(water, an_entered_day(seed_periods[0].start_date))
-            db.session.commit()
-
-            assert _held(user_id, seed_periods[0]) == self._refusal(
-                "Water is marked paid on",
             )
 
     def test_a_payment_is_named_before_a_purchase_of_the_same_day(

@@ -116,8 +116,9 @@ class TestACreditRow:
     def test_it_ends_as_a_credit_press_writes_one_today(self, seed_user, seed_periods):
         """Its payback Projected: Paid Jan 3 entered, one $800.00 ``resolved`` payment on the Visa.
 
-        The twin, the same $800.00 row pressed Credit through the door, ends
-        identical, and the converted row is drawn Credit as the pressed one is.
+        The twin, the same $800.00 row pressed Credit through the door, holds the
+        same payment, and the converted row is drawn Credit as the pressed one is.
+        The converted row says Jan 3 itself too, as every row did until step#6236.
         """
         card = add_card(seed_user)
         owner_id = seed_user["user"].id
@@ -130,7 +131,8 @@ class TestACreditRow:
 
         upgrade()
 
-        assert row_record(old.id) == ("Paid", JAN_3, "entered") == row_record(pressed.id)
+        assert row_record(old.id) == ("Paid", JAN_3, "entered")
+        assert row_record(pressed.id)[0] == "Paid"
         assert movements_of(old.id) == [
             _covering(card, owner_id, EIGHT_HUNDRED, JAN_3, "resolved"),
         ] == movements_of(pressed.id)
@@ -210,6 +212,8 @@ class TestACreditRowItsOwnerDeleted:
         The twin is pressed and deleted through today's doors: its press puts
         $80.00 on the Visa and its delete takes it off, so neither row holds a
         payment, both are Paid on the bill's own date, and both stay hidden.
+        The twin says that date in ``closed_on``, which step#6236 gives the old
+        row from its ``settled_on``.
         """
         add_card(seed_user)
         old = deleted_old_credit(seed_user, seed_periods[0])
@@ -224,9 +228,8 @@ class TestACreditRowItsOwnerDeleted:
 
         upgrade()
 
-        assert (
-            row_record(old.id) == ("Paid", old.due_date, "entered") == row_record(twin.id)
-        )
+        assert row_record(old.id) == ("Paid", old.due_date, "entered")
+        assert (row_record(twin.id)[0], twin.closed_on) == ("Paid", old.due_date)
         assert movements_of(old.id) == [] == movements_of(twin.id)
         assert is_hidden(old.id) is True is is_hidden(twin.id)
 

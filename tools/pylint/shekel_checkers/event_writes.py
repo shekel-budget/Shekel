@@ -5,8 +5,7 @@ recorded, changed and removed by ``app.services.money_writer`` alone (step#6235)
 what a bare write forgets: raise the version a page compares, free or keep the bank line, and
 move the balance the money was in.  So a write anywhere else is refused.
 
-**step#6236 takes three of the names out**, when the bill row's own copy of its settle day and
-balance goes, and **step#6237 this module with the tables it names**: the new ones are
+**step#6237 deletes this module with the tables it names**: the new ones are
 written by the writer from the first.
 """
 
@@ -42,6 +41,9 @@ _THEIR_COLUMNS = frozenset({
     "figure_source_id",
     "income_transfer_id",
     "purchased_on",
+    "reconciled_by_id",
+    "settled_day_basis_id",
+    "settled_on",
     "transaction_entry_id",
 })
 
@@ -49,16 +51,9 @@ _THEIR_COLUMNS = frozenset({
 #: the transfer and on no other model until step#6237.
 _A_TRANSFERS_AMOUNT = "settled_figure_pair"
 
-#: The columns a PLAN has too, each with the modules that write the plan's own.  The bill
-#: row's three go at step#6236.  The transfer's says which balance a payment still to be made
-#: comes after, and stays.
+#: The column a PLAN has too, with the modules that write the plan's own: a transfer's says
+#: which balance a payment still to be made comes after.
 _PLAN_COLUMN_WRITERS = {
-    "settled_on": frozenset({"app.services.settle_day_writer"}),
-    "settled_day_basis_id": frozenset({"app.services.settle_day_writer"}),
-    "reconciled_by_id": frozenset({
-        "app.services.status_seam._covering",
-        "app.services.status_seam._seam",
-    }),
     "after_balance_id": frozenset({
         "app.services.transfer_service._balance_question",
         "app.services.transfer_service._card_dates",
@@ -135,8 +130,7 @@ class ShekelMoneyMovedWriteChecker(BaseChecker):
     * a row deleted (``db.session.delete(row)``), or put on or taken off a plan's or a match's
       list (``plan.entries.remove(row)``);
     * a statement that names the table another way: the model under another name, one of its
-      columns (``query(TransactionEntry.id)``), a method of its table, a bulk mapping, SQL text;
-    * a call of ``settle_day_writer.record_settle_day`` on a payment, until step#6236.
+      columns (``query(TransactionEntry.id)``), a method of its table, a bulk mapping, SQL text.
 
     A plan still hands out its live rows (``leg.record``, a bill's ``entries``), so each of these
     can be written by mistake until step#6237 takes the table away.

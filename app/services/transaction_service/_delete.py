@@ -82,7 +82,9 @@ door's own precondition, asked before the sequence starts.
    arm, where it contributes nothing and an un-archive brings the money back,
    and lets them go on the hard one
    (:func:`~app.services.carry_link.release_carries_into`).  The envelopes
-   stay paid at what they spent either way.
+   stay paid at what they spent either way.  A paid row that stays in the table
+   keeps the day it was paid, which its payment said until step 2 took it
+   (:func:`app.services.status_seam.say_when_closed`, step#6236).
 5. **Dispose of the definition the row was the LAST of** (plan step
    ``balance:X-bi-7b``, rulings **R-BAL23** / **R-BAL27**): a one-off is a
    rule-less definition plus its placed row, and a rule-less definition with
@@ -127,6 +129,7 @@ from app.services import (
     definition_delete,
     match_withdrawal,
     money_writer,
+    status_seam,
 )
 from app.services.match_press import Press
 from app.services.match_withdrawal import MatchWithdrawal
@@ -420,6 +423,8 @@ def delete_transaction(
     # relationship may not be loaded yet, and a lazy load on an instance the
     # session has already deleted is not a read this door may rely on.
     definition = txn.template if last_row_of_definition else None
+    # And the day it was paid, off the payment the next line takes.
+    paid_on = status_seam.day_on_record(txn)
     # On both arms (rulings R-CC75, R-CC84): a tombstone keeps its place in
     # the table and nothing it held, and counts as gone.
     withdrawn = money_writer.remove(
@@ -429,6 +434,8 @@ def delete_transaction(
 
     txn.rolled_into = None
     if soft:
+        if paid_on is not None:
+            status_seam.say_when_closed(txn, paid_on)
         txn.is_deleted = True
     else:
         carry_link.release_carries_into(Transaction.id == txn.id)

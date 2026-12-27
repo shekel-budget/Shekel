@@ -58,7 +58,6 @@ from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction import Transaction
 from app.services.settle_day import SettleDay
-from app.services.settle_day_writer import record_settle_day
 from app.utils.dates import display_today
 from tests._test_helpers import (
     an_asserted_day,
@@ -328,10 +327,13 @@ class TestTheArms:
             # The legacy shape (finding N-181): settled, no day, behind the
             # seam's back -- each covering movement un-dated with its row.
             for row in _shadows(xfer):
-                record_settle_day(row, None)
-                for movement in row.entries:
-                    if movement.covers_settlement:
-                        record_settle_day(movement, None)
+                for table, key in (
+                    ("transactions", "id"), ("transaction_entries", "transaction_id"),
+                ):
+                    db.session.execute(text(
+                        f"UPDATE budget.{table} SET settled_on = NULL, "
+                        f"settled_day_basis_id = NULL WHERE {key} = :id"
+                    ), {"id": row.id})
             db.session.commit()
             _correct_before_the_step(
                 xfer, an_entered_day(display_today() - timedelta(days=4)),
@@ -492,7 +494,9 @@ class TestTheRefusal:
             )
             income = _shadows(xfer)[1]
             (movement,) = [m for m in income.entries if m.covers_settlement]
-            record_settle_day(movement, an_entered_day(day))
+            movement.settled_day_basis_id = ref_cache.settled_day_basis_id(
+                SettledDayBasisEnum.ENTERED,
+            )
             db.session.commit()
             assert _arms(xfer) == ("observed_relabel", "observed_relabel")
 

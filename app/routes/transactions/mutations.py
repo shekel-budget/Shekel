@@ -37,7 +37,6 @@ from app.services import (
     transaction_service,
 )
 from app.services.match_press import Press
-from app.services.settle_day import recorded_settle_day
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import starts_or_stops_a_cancel
@@ -421,7 +420,7 @@ def _apply_status(txn, data, new_status_id, press: Press):
     # is finding **N-332**'s own laundering arriving through the edit door.
     settle_day = status_seam.settle_day_for_status(
         current_user.id, new_status_id, data.get("settled_on"),
-        recorded_settle_day(txn),
+        status_seam.day_on_record(txn),
     )
     # **A submitted FIGURE is a third reason to enter the status arm**, and
     # without it the door never saw one (found by two independent
@@ -817,12 +816,12 @@ def cancel_transaction(txn_id):
     cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
 
     # Route the cancel through the ONE status verb (state-machine check +
-    # status_id + settled_on).  Cancelled is reachable
+    # status_id + the day it was closed).  Cancelled is reachable
     # only from Projected (or the Cancelled identity edge for idempotent
     # re-submits); a direct done -> cancelled or settled -> cancelled would
     # erase the paid/archived audit trail and raises ValidationError -> 400,
     # and so does the cancel of a row that holds a purchase (ruling#2033).
-    # Cancelled is non-settled, so the seam leaves settled_on clear.  Audit
+    # Cancelled is non-settled, so the seam leaves the row no such day.  Audit
     # reference: F-047 / F-161 follow-up to commit C-21.
     #
     # Every flush of the act, the commit's included, is inside the

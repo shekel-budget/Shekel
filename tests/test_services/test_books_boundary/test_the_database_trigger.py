@@ -6,17 +6,15 @@ from decimal import Decimal
 import pytest
 import sqlalchemy as sa
 
-from app.enums import TxnTypeEnum
 from sqlalchemy.exc import OperationalError
 
 from app.models.account_opening import AccountOpening
-from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app import ref_cache
 from app.services.cash_ledger import account_opening_fact
+from tests._events import bought
 from tests._test_helpers import (
+    add_txn,
     create_settled_cash_transaction,
-    one_off_row_of,
     refused_by_database_rule,
     restate_account_opening,
 )
@@ -36,10 +34,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
     def test_a_bulk_update_onto_the_opening_day_aborts_at_COMMIT(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """``query.update()`` bypasses every Python guard and is still refused.
-
-        The shape the ``settled_on`` ORM validator documents itself blind to.
-        """
+        """``query.update()`` bypasses every Python guard and is still refused."""
         with app.app_context():
             account = seed_user["account"]
             row = create_settled_cash_transaction(
@@ -48,8 +43,11 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
                 name="bulk-probe",
             )
             db.session.commit()
-            db.session.query(Transaction).filter_by(id=row.id).update(
-                {Transaction.settled_on: _books_open_on(account)},
+            db.session.query(TransactionEntry).filter_by(transaction_id=row.id).update(
+                {
+                    TransactionEntry.settled_on: _books_open_on(account),
+                    TransactionEntry.purchased_on: _books_open_on(account),
+                },
                 synchronize_session=False,
             )
             with refused_by_database_rule("books open"):
@@ -132,14 +130,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
                 source_id=account_opening_fact(account.id).source_id,
             ))
             db.session.flush()
-            # ... and only now does the movement leave the opening it is inside
-            # -- the row AND its covering movement, which the seam dated with
-            # it (plan step X-bi-3a) and which the same trigger guards on its
-            # own table.
-            db.session.query(Transaction).filter_by(id=row.id).update(
-                {Transaction.settled_on: later + _ONE_DAY},
-                synchronize_session=False,
-            )
+            # ... and only now does the movement leave the opening it is inside.
             db.session.query(TransactionEntry).filter_by(
                 transaction_id=row.id,
             ).update(
@@ -188,13 +179,13 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             assert _books_open_on(account) == opened_on
 
 
-class TestAnUnsettledRowDoesNotRESERVETheTable:
+class TestAMovementWithNoDayDoesNotRESERVETheTable:
     """The WHEN clause, graded by the DDL a pending event would forbid.
 
     **PostgreSQL refuses ``ALTER TABLE`` on a table carrying pending trigger
     events**, and a deferred constraint trigger queues its event at STATEMENT
-    time whatever the function would later decide.  So the guard "a row with no
-    settle day states nothing" has to live in the trigger's WHEN clause, not in
+    time whatever the function would later decide.  So the guard "a purchase no
+    bank line has shown states nothing" has to live in the trigger's WHEN clause, not in
     an early ``RETURN`` inside its body -- there it runs at COMMIT, one phase
     after the queueing it needed to prevent.
 
@@ -207,49 +198,54 @@ class TestAnUnsettledRowDoesNotRESERVETheTable:
 
     #: The DDL the audit-trigger benchmarks perform between samples, and the
     #: statement PostgreSQL refuses while an event is pending.
-    _DDL = "ALTER TABLE budget.transactions ENABLE TRIGGER audit_transactions"
+    _DDL = (
+        "ALTER TABLE budget.transaction_entries "
+        "ENABLE TRIGGER audit_transaction_entries"
+    )
 
-    def test_a_PROJECTED_write_leaves_DDL_on_the_table_legal(
+    @staticmethod
+    def _purchase(db_session, seed_user, period, bank_day):
+        """A $10.00 purchase of *period*'s first day, then one statement giving its *bank_day*.
+
+        All else is committed first, so that statement's event is the only one waiting.
+        """
+        envelope = add_txn(
+            db_session, seed_user, period, "envelope", "40.00", is_envelope=True,
+        )
+        bought(envelope, Decimal("10.00"), period.start_date)
+        db_session.commit()
+        db_session.execute(sa.text(
+            "UPDATE budget.transaction_entries SET settled_on = :d, "
+            "settled_day_basis_id = CASE WHEN CAST(:d AS date) IS NOT NULL THEN "
+            "(SELECT id FROM ref.settled_day_bases WHERE name = 'entered') END "
+            "WHERE transaction_id = :t"
+        ), {"d": bank_day, "t": envelope.id})
+
+    def test_a_write_naming_no_bank_day_leaves_DDL_on_the_table_legal(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """An unsettled row queues no event, so the table stays alterable."""
+        """A purchase the bank has not shown queues no event: the table stays alterable."""
         with app.app_context():
-            account = seed_user["account"]
-            one_off_row_of(
-                seed_periods[0],
-                name="projected-probe",
-                amount=Decimal("25.00"),
-                user_id=seed_periods[0].user_id,
-                account_id=account.id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=ref_cache.txn_type_id(
-                    TxnTypeEnum.EXPENSE,
-                ),
-            )
-            db.session.flush()
+            self._purchase(db.session, seed_user, seed_periods[0], None)
             # No exception: the WHEN clause kept the row out of the queue.
             db.session.execute(sa.text(self._DDL))
             db.session.rollback()
 
-    def test_a_SETTLED_write_still_reserves_it(
+    def test_a_write_naming_one_still_reserves_it(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The control: the case above passes because of WHEN, not because the
         DDL is always legal.
 
-        A row that DOES carry a settle day is a row the rule must check, so its
-        event is queued and the same statement is refused.  Without this arm the
-        case above would pass on a database where the trigger had been dropped
-        altogether.
+        A purchase that DOES carry its bank day is one the rule must check, so
+        its event is queued and the same statement is refused.  Without this arm
+        the case above would pass on a database where the trigger had been
+        dropped altogether.
         """
         with app.app_context():
-            account = seed_user["account"]
-            create_settled_cash_transaction(
-                seed_user, seed_periods[0], Decimal("25.00"),
-                settled_on=_books_open_on(account) + _ONE_DAY,
-                name="settled-probe",
+            self._purchase(
+                db.session, seed_user, seed_periods[0], seed_periods[0].start_date,
             )
-            db.session.flush()
             with pytest.raises(OperationalError, match="pending trigger events"):
                 db.session.execute(sa.text(self._DDL))
             db.session.rollback()

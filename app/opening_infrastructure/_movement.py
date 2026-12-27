@@ -1,41 +1,46 @@
-"""The MOVEMENT arm: a settled row may not predate its account's opening.
+"""The arm over recorded money: none of it may predate its account's opening.
 
-Installed by revision ``d3b6f1c8a274``, which censuses and repairs the
-movements already in the way before turning it on.  The package docstring
-(:mod:`app.opening_infrastructure`) carries the argument; this file is the DDL
-for one arm, and the openings-side predicate that grades it from the other
-direction lives in :mod:`._openings` beside its twin.
+Two arms, one of which a database installs: ``RECORDED_MONEY_ARM`` at head, over the payments
+and purchases, and ``MOVEMENT_ARM`` below revision ``f0efafc440bd``, over those and the day each
+bill's own row then carried.  They share the trigger's function, which names no table, and
+part in which tables it is attached to and which days :mod:`._openings`' predicate reads.
+The package docstring (:mod:`app.opening_infrastructure`) carries the argument.
 """
 
 from __future__ import annotations
 
-from ._base import _BOOKS_HOLD_FUNCTION, _OPENED_ON_FUNCTION
+from ._base import (
+    MOVEMENT_ARM,
+    RECORDED_MONEY_ARM,
+    _BOOKS_HOLD_FUNCTION,
+    _OPENED_ON_FUNCTION,
+)
 
 _MOVEMENT_FUNCTION = "budget.assert_movement_after_books_open"
 
 _MOVEMENT_TRIGGER = "ck_movement_after_books_open"
 
-#: The two tables carrying a dated cash movement.  Both are
-#: :class:`app.models.mixins.SettleDatedMixin` tables -- one row per settled
-#: transaction and one per posted purchase -- and both carry ``account_id``,
-#: which is what lets ONE trigger function serve both.
+#: Every table either arm's trigger is attached to, so a call takes it off each before it puts
+#: back what its arms name.
 _MOVEMENT_TABLES = ("budget.transactions", "budget.transaction_entries")
 
-#: Every dated cash movement, over BOTH movement tables, as ONE SQL expression.
+#: Every day money is recorded on, of every payment and purchase, as ONE SQL expression: what
+#: head's predicate reads and ``cash_ledger.earliest_recorded_movement_day`` asks, so the
+#: sentence and the constraint refuse the same day.  It asks nothing of the plan the money was
+#: for: the balance counts money recorded under a Cancelled one (step#6230), and a deleted one
+#: holds none (``transaction_service.delete_transaction`` takes it off).
+RECORDED_DAYS_SQL = """
+        SELECT account_id, settled_on
+          FROM budget.transaction_entries
+         WHERE settled_on IS NOT NULL
+"""
+
+#: The same with the day each bill's own row carried, for ``MOVEMENT_ARM`` alone.
 #:
-#: **PUBLIC because the Alembic revision interpolates it too.**  The rule "a
-#: settled transaction and a posted purchase are one kind of fact to the fold"
-#: (ruling **R-FM**) was hand-spelled four times across this module and
-#: ``d3b6f1c8a274``, held together by a comment saying the copies must agree --
-#: and nothing could grade that: ``duplicate-code`` does not see SQL inside a
-#: string literal, and the migration is outside ``app/`` besides.  A migration
-#: that moved an opening to a day the constraint installed four lines later
-#: refuses is exactly the failure this module's own docstring names as the
-#: arc's root cause, so the statement is named here and interpolated there.
-#:
-#: **Soft-deleted rows are INCLUDED** -- see
-#: :data:`_CREATE_OPENING_PREDICATE_SQL` for why the constraint's row set is
-#: deliberately wider than the fold's.
+#: **PUBLIC because the revisions that censused it interpolate it** (``d3b6f1c8a274`` and
+#: ``e5b2c8a41f73``): a revision moving an opening to a day the constraint it installs four
+#: lines later refuses is the failure the package docstring names, so census and constraint
+#: read one statement.
 SETTLED_MOVEMENTS_SQL = """
         SELECT account_id, settled_on
           FROM budget.transactions
@@ -83,14 +88,25 @@ END;
 $$ LANGUAGE plpgsql
 """
 
+def _tables_graded(arms: "tuple[str, ...]") -> "tuple[str, ...]":
+    """Return the tables the trigger is attached to under *arms*.
+
+    Args:
+        arms: The arms being installed -- see :data:`._base.ALL_ARMS`.
+    """
+    if MOVEMENT_ARM in arms:
+        return _MOVEMENT_TABLES
+    if RECORDED_MONEY_ARM in arms:
+        return ("budget.transaction_entries",)
+    return ()
+
+
 def _create_movement_trigger_sql(table: str) -> str:
     """Return the ``CREATE CONSTRAINT TRIGGER`` attaching the movement rule.
 
     ``AFTER INSERT OR UPDATE OF settled_on, account_id`` rather than a bare
     ``AFTER INSERT OR UPDATE``: those two columns are the whole of what the
-    predicate reads, and ``budget.transactions`` is updated on every status
-    change, amount correction and template regeneration, so a column list is
-    the difference between one indexed lookup per SETTLE and one per WRITE.
+    predicate reads, so a corrected amount or name asks nothing.
 
     **``WHEN (NEW.settled_on IS NOT NULL)`` is the guard that used to be this
     trigger function's first line, and moving it here is a bug fix rather than
@@ -98,7 +114,8 @@ def _create_movement_trigger_sql(table: str) -> str:
     time and runs the function at COMMIT, so an early ``RETURN`` inside the
     body cannot stop the event being queued -- and PostgreSQL refuses
     ``ALTER TABLE`` on any table carrying pending trigger events.  Every
-    Projected row this app writes therefore made DDL on ``budget.transactions``
+    Projected row this app wrote therefore made DDL on ``budget.transactions``
+    (graded too, until step#6236)
     illegal for the rest of the transaction, which broke two audit-trigger
     benchmarks in CI (``tests/test_performance``, a directory ``pytest.ini``
     excludes from the ordinary run) and, on the merge before that,

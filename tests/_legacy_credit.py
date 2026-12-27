@@ -59,7 +59,6 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.amount_ownership import state_own_amount
-from app.services.settle_day_writer import record_settle_day
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.utils.balance_predicates import is_projected
@@ -308,7 +307,9 @@ def plant_old_flagged_purchase(
         purchased_on=details.purchased_on,
         figure_source_id=ref_cache.movement_figure_source_id(details.figure.source),
     )
-    record_settle_day(entry, details.settle_day)
+    if details.settle_day is not None:
+        entry.settled_on = details.settle_day.day
+        entry.settled_day_basis_id = details.settle_day.basis_id
     db.session.add(entry)
     db.session.flush()
     _flag(entry)

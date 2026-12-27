@@ -147,8 +147,13 @@ _STARTS_ON_MAX = CALENDAR_DATE_MAX
 
 
 @dataclass(frozen=True)
-class ResolvedRecurrence:
+class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     """What a recurrence MEANS, on the two axes, against one schedule: the whole line.
+
+    Pylint: ``too-many-instance-attributes`` (8/7) -- each is one thing a walk of the line
+    asks, read from a home of its own: the rule, its accounts, its card, its rows and the
+    months deleted from it.  No two are asked together, so a value grouping some would be
+    opened wherever one is read.
 
     A computed value, never a row: it is what the forward occurrence
     engine consumes and what the display describer words.  Since plan step
@@ -264,6 +269,12 @@ class ResolvedRecurrence:
             **:func:`resolve` leaves it empty**: a payoff is a fold of the loan's balance,
             attached where the closing's derived half is
             (``recurring_definition.resolved_definition``).
+        deleted: The places of the months its owner deleted
+            (:class:`~app.models.deleted_occurrence.DeletedOccurrence`, step#5217), which every
+            walk that keeps rows leaves out.  **The line still counts one**: it takes a date when
+            those around it move, and "after 12 times" ends with the 12th whether or not that
+            one is deleted.  **:func:`resolve` leaves it empty**: they are the definition's,
+            attached by the same composition as the books.
     """
 
     stretches: tuple[ResolvedStretch, ...]
@@ -273,6 +284,7 @@ class ResolvedRecurrence:
     due_dates: ByDay[DueDateSchedule | None] = ByDay(None)
     card_days: ByDay[CardDays | None] = ByDay(None)
     earlier_stops: ByDay[DerivedStop | None] = ByDay(None)
+    deleted: frozenset[int] = frozenset()
 
     def __post_init__(self) -> None:
         """Refuse a line its walk could not follow.

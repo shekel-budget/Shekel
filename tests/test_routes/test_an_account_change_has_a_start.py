@@ -27,6 +27,8 @@ from app.models.pay_period import PayPeriod
 from app.services.balance_at import BalanceContext, balance_at
 from tests._test_helpers import (
     create_account_of_type,
+    month_brought_back,
+    months_deleted,
     rebuild_calendar,
     restate_account_opening,
     shift_form_value,
@@ -450,11 +452,14 @@ class TestMovedWhileArchived:
         assert _reads(_row_of(phone, _DEC_8), _DEC_14) == Decimal("95.00")
 
     def test_one_deleted_before_the_move(self, auth_client, phone, kind, holiday_fund):
-        """An unarchive brings back one its owner deleted too, and on the same account."""
+        """It stays deleted; brought back, it is on the account the phone moved to."""
         _delete(auth_client, _row_of(phone, _DEC_8))
         _saved(auth_client, phone, **_moved_to(kind, holiday_fund))
         _press(auth_client, phone, "archive")
         _press(auth_client, phone, "unarchive")
+        assert months_deleted(phone) == [(1, None)]
+
+        month_brought_back(phone, _DEC_8)
 
         assert _on(phone, _DEC_8, _JAN_8) == [holiday_fund.id] * 2
 
@@ -512,8 +517,8 @@ class TestMovedToACardAfterItsDay:
         self._reads_as_it_did(phone, card)
 
 
-def test_a_deleted_one_asked_back_onto_a_card(auth_client, seed_user, kind, card):
-    """$40.00 due Dec 13 was deleted; "Follow the template" as the item moves restores it.
+def test_a_deleted_one_brought_back_after_a_move_to_a_card(auth_client, seed_user, kind, card):
+    """$40.00 due Dec 13 was deleted; the item moves to a card Dec 14, and then it comes back.
 
     It is $42.00 from Dec 14, the day of the move, so Dec 13's is still $40.00.
     """
@@ -522,8 +527,9 @@ def test_a_deleted_one_asked_back_onto_a_card(auth_client, seed_user, kind, card
     with _later(auth_client, _DEC_14):
         late = _row_of(water, dec_13)
         _delete(auth_client, late)
+        _saved(auth_client, water, **_moved_to(kind, card), amount="42.00")
 
-        _answered(auth_client, water, _follow(late), **_moved_to(kind, card), amount="42.00")
+        month_brought_back(water, dec_13)
 
         late = _row_of(water, dec_13)
         assert (_account_of(late), late.due_date) == (card.id, _DEC_14)

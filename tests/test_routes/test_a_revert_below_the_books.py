@@ -26,10 +26,15 @@ from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transaction import Transaction
+from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.services import planned_rows_books, transfer_service
+from app.services.balance_at import BalanceContext
+from app.services.deleted_month_return import bring_back, months_to_bring_back
 from app.services.recurrence import RecurrenceResolutionError
 from tests._events import events_of, payment_of, side_on
+from tests._test_helpers import months_deleted
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_archived_rows_bound_the_books import (
     _forecast,
@@ -369,25 +374,22 @@ def _locked_change_says_why(client, door, change):
 
 
 class TestADeletedTransferIsNotAPlan:
-    """A soft delete sets a Paid transfer back to Projected even on its books (R-BAL248).
+    """A Paid transfer is deleted even on its books, and is brought back as a plan (R-BAL248).
 
-    Developer 2026-10-09, "Plan, kept deleted", narrowing R-PC97: the delete
-    that takes a Paid transfer's payments off returns it to a plan (ruling
-    R-BAL246), and the books' revert refusal does not reach it, because a
-    hidden row sits in no balance.  Measured before the ruling: the set-back
-    through the transfer's one status door was REFUSED with the sentence
+    Developer 2026-10-09, narrowing R-PC97: the books' revert refusal does not reach a delete
+    that takes a Paid transfer's payments off.  Measured before the ruling: the delete was
+    refused with the sentence
     :meth:`TestATransfersRevert.test_a_paid_transfer_on_its_books_stays_paid_with_both_sides_dated`
-    pins, which would have refused a delete that went through.  Where the
-    hidden plan could come back, the unarchive asks the books again and
-    leaves it deleted, naming it.
+    pins.  Since step#5217 the transfer's row goes with its payments and the item remembers the
+    month, so none is left to come back but by the act that brings it back.
     """
 
-    def test_a_paid_transfer_on_its_books_deletes_as_a_hidden_plan(
+    def test_a_paid_transfer_on_its_books_is_deleted(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The delete answers 200: hidden, Projected, both $50.00 records off."""
+        """The delete answers 200: its row and both $50.00 records off, its month remembered."""
         with app.app_context():
-            _savings, _template_id, first_id, _first_due = _paid_then_held(
+            _savings, template_id, first_id, _first_due = _paid_then_held(
                 auth_client, seed_user, seed_periods,
             )
             checking = _forecast(seed_user, seed_user["account"])
@@ -396,22 +398,24 @@ class TestADeletedTransferIsNotAPlan:
 
             assert resp.status_code == 200
             _db.session.expire_all()
-            assert _transfer_and_sides(first_id) == [
-                (_projected(), None), (_projected(), None), (_projected(), None),
+            assert _db.session.get(Transfer, first_id) is None
+            assert _db.session.query(TransactionEntry).count() == 0
+            assert months_deleted(_db.session.get(TransferTemplate, template_id)) == [
+                (1, None),
             ]
-            assert _db.session.get(Transfer, first_id).is_deleted is True
             assert _forecast(seed_user, seed_user["account"]) == (
                 checking + Decimal("50.00")
             )
 
-    def test_the_unarchive_leaves_it_deleted_and_names_it(
+    def test_the_unarchive_leaves_it_deleted(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Archived and unarchived, the hidden plan stays deleted and the flash says why."""
+        """Archived and unarchived, it stays deleted, and no page has news of it."""
         with app.app_context():
             _savings, template_id, first_id, first_due = _paid_then_held(
                 auth_client, seed_user, seed_periods,
             )
+            others = {row.id for row in _transfers(template_id)} - {first_id}
             assert auth_client.delete(
                 f"/transfers/instance/{first_id}",
             ).status_code == 200
@@ -424,47 +428,45 @@ class TestADeletedTransferIsNotAPlan:
             )
 
             assert resp.status_code == 200
-            assert _rendered(
-                f"1 item due {first_due.isoformat()} stays deleted: it falls "
-                "inside Revert savings's books, which open "
-                f"{first_due.isoformat()}."
-            ) in resp.data
+            assert b"stays deleted" not in resp.data
             _db.session.expire_all()
-            first = _db.session.get(Transfer, first_id)
-            assert first.is_deleted is True
-            assert first.status_id == _projected()
+            assert {row.id for row in _transfers(template_id)} == others
+            template = _db.session.get(TransferTemplate, template_id)
+            assert months_deleted(template) == [(1, None)]
+            ctx = BalanceContext.build(seed_user["user"].id)
+            assert not months_to_bring_back(template, ctx), (
+                f"{first_due}'s would be counted a second time inside the books"
+            )
 
-    def test_above_its_books_the_unarchive_brings_it_back_as_a_plan(
+    def test_above_its_books_it_comes_back_as_a_plan(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """No books hold it: archived and unarchived, it returns live and empty."""
+        """No books hold it: brought back, it is live and empty."""
         with app.app_context():
             savings = _account_opened_early(seed_user, name="Revert savings")
             template_id = _monthly_save_into(seed_user, seed_periods, savings).id
-            first_id = min(
-                _transfers(template_id), key=lambda row: row.due_date,
-            ).id
+            first = min(_transfers(template_id), key=lambda row: row.due_date)
+            first_id, first_due = first.id, first.due_date
             assert auth_client.post(
                 f"/transfers/instance/{first_id}/mark-done",
             ).status_code == 200
             assert auth_client.delete(
                 f"/transfers/instance/{first_id}",
             ).status_code == 200
-            assert auth_client.post(
-                f"/transfers/{template_id}/archive",
-            ).status_code == 302
+            template = _db.session.get(TransferTemplate, template_id)
+            ctx = BalanceContext.build(seed_user["user"].id)
+            (deleted,) = months_to_bring_back(template, ctx)
 
-            assert auth_client.post(
-                f"/transfers/{template_id}/unarchive",
-            ).status_code == 302
+            bring_back(template, deleted.id, ctx)
+            _db.session.commit()
 
             _db.session.expire_all()
-            assert _db.session.get(Transfer, first_id).is_deleted is False
-            assert _transfer_and_sides(first_id) == [
+            (back,) = (row for row in _transfers(template_id) if row.due_date == first_due)
+            assert _transfer_and_sides(back.id) == [
                 (_projected(), None), (_projected(), None), (_projected(), None),
             ]
 
-    def test_a_hard_delete_on_its_books_sets_no_status_and_is_not_refused(
+    def test_a_removal_that_records_nothing_takes_it_off_the_books_too(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The hard arm removes the row: no set-back is asked of a row still live."""

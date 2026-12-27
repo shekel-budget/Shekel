@@ -644,21 +644,23 @@ class TestTransferInstance:
             # Should be hard-deleted.
             assert db.session.get(Transfer, xfer_id) is None
 
-    def test_delete_template_transfer_soft_deletes(
+    def test_delete_template_transfer(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """DELETE /transfers/instance/<id> soft-deletes a template transfer."""
+        """DELETE /transfers/instance/<id> removes a repeating one, and its item remembers it."""
         with app.app_context():
             savings = _create_savings_account(seed_user)
             template = _create_template(seed_user, savings)
             xfer = _create_transfer(seed_user, seed_periods_today, savings, template)
 
-            response = auth_client.delete(f"/transfers/instance/{xfer.id}")
+            xfer_id = xfer.id
+            response = auth_client.delete(f"/transfers/instance/{xfer_id}")
 
             assert response.status_code == 200
 
-            db.session.refresh(xfer)
-            assert xfer.is_deleted is True
+            db.session.expire_all()
+            assert db.session.get(Transfer, xfer_id) is None
+            assert len(template.deleted_occurrences) == 1
 
     def test_template_transfer_override_on_amount_change(
         self, app, auth_client, seed_user, seed_periods_today

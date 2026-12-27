@@ -65,7 +65,7 @@ from app.services import (
     transfer_service,
 )
 
-from tests._events import all_made, event, events_of, match_on, matches, payment_of
+from tests._events import Plan, all_made, event, events_of, match_on, matches, payment_of
 from tests._explained import lines_explained_on
 from tests._test_helpers import open_books_before_the_first_assertion, typed
 from ._builders import (
@@ -317,7 +317,7 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
 
         outcome = _delete(seed_user, txn)
 
-        assert outcome.soft is False
+        assert outcome.is_remembered is False
         assert outcome.withdrawn.matches == 1
         assert line.id not in _matched_line_ids(seed_user)
 
@@ -447,18 +447,14 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         assert line.id not in _matched_line_ids(seed_user)
         assert not accepted_acts(seed_user)
 
-    def test_a_SOFT_delete_withdraws_the_act_it_empties(
+    def test_a_deleted_month_withdraws_the_act_it_empties(
         self, app, db, seed_user,
     ):
-        """A recurring row's tombstone keeps its place and nothing it held.
+        """A recurring row goes, with everything it held; its item remembers the month.
 
         Ruling **R-CC75** (developer 2026-09-23): "Deleting the occurrence
         takes its payments and purchases off the books through the one removal
-        act, exactly as deleting a one-off does".  Until then this asserted the
-        act STOOD over a hidden row whose payment the balance no longer
-        counted, the line reading explained; re-expressed under rule 5,
-        developer-confirmed 2026-09-23.  The TRANSFER's soft delete still
-        withdraws nothing (ledger row **BAL-532**).
+        act, exactly as deleting a one-off does".
         """
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, amount="-178.32")
@@ -468,16 +464,16 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
             "the accepted act names the row's payment"
         )
 
+        row_id = txn.id
         outcome = _delete(seed_user, txn)
 
-        assert outcome.soft is True
+        assert outcome.is_remembered is True
         assert outcome.withdrawn.matches == 1
         assert [freed.line_id for freed in outcome.withdrawn.lines] == [line.id]
         assert line.id not in _matched_line_ids(seed_user)
         assert not accepted_acts(seed_user)
-        tombstone = db.session.get(Transaction, txn.id)
-        assert tombstone.is_deleted is True
-        assert not events_of(tombstone), "the tombstone holds nothing"
+        assert db.session.get(Transaction, row_id) is None
+        assert not events_of(Plan(row_id)), "nothing it held is left"
 
 
 class TestKeptRowsCountsWhatSURVIVES:

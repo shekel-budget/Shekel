@@ -31,7 +31,9 @@ because what an owner did to one of them was done to an amount and a day the new
 does not have: a February rent typed as $1,250.00 is not the second paycheck's $600.00.
 The new line then takes in the one that answers each of its dates
 (:func:`~app.services.line_start.begin_the_line`).  The maintain pass retires one left out,
-and holds back one changed by hand, which stays where its owner left it.
+and holds back one changed by hand, which stays where its owner left it.  A month deleted from
+the old rhythm leaves its line as an unpaid one does, known by its date from then on
+(:func:`~app.services.deleted_occurrences.leave_the_line`).
 
 **The new rhythm has prices of its own from then on**, as every line that begins has
 (:func:`~app.services.line_start.begin_the_line`): $1,200.00 a month is not $1,200.00 a
@@ -41,7 +43,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): a line, a spec and th
 read pass in, plain values out; no Flask symbol.  :func:`end_the_old_line` alone writes.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from functools import cached_property
@@ -54,6 +56,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
 from app.services._line_dates import has_passed
+from app.services.deleted_occurrences import leave_the_line, places_deleted
 from app.services.line_places import (
     DefinitionLine,
     LinePlace,
@@ -300,7 +303,7 @@ class NewRhythm:
         Returns:
             Its first date from :meth:`opens_on`: with December's rent paid on Dec 1, the
             first payday from Jan 1.  **Never the day of one its owner deleted** (step#5216's
-            task#6408), which that row would answer: with Mar 10 deleted, every 2 months
+            task#6408), which stays deleted: with Mar 10 deleted, every 2 months
             starts Apr 10.  A deleted one covers no more than its day, so every paycheck
             still starts Mar 6.  **Nor one its accounts' opening balances count**
             (:func:`~app.services._line_dates.has_passed`).
@@ -559,7 +562,33 @@ def rows_replaced(
     ]
 
 
-def end_the_old_line(template: TransactionTemplate | TransferTemplate) -> frozenset[int]:
+def deleted_replaced(
+    template: TransactionTemplate | TransferTemplate, takes_over: TakesOver,
+    deleted_on: Mapping[int, date],
+) -> dict[int, date | None]:
+    """Return the deleted places of *template*'s a new rhythm that takes its line over replaces.
+
+    Args:
+        template: The definition, owner-checked by the caller.
+        takes_over: Where the new rhythm does.
+        deleted_on: The date the old line gave each
+            (:func:`~app.services.line_places.dates_of_the_deleted`).
+
+    Returns:
+        ``{place: its date}``, by :meth:`TakesOver.replaces`'s rule for an unpaid bill, and
+        ``None`` for the date of one the old line had given up: its number is the new line's.
+    """
+    return {
+        place: deleted_on.get(place) for place in places_deleted(template)
+        if place >= takes_over.from_place or place in deleted_on and takes_over.replaces(
+            place, deleted_on[place], is_paid=False,
+        )
+    }
+
+
+def end_the_old_line(
+    template: TransactionTemplate | TransferTemplate, deleted_on: Mapping[int, date],
+) -> frozenset[int]:
     """Take out of *template*'s line the rows the rhythm its rule now has replaces.
 
     The act of writing a new rhythm, called beside the rule's own write: the new dates hold
@@ -570,12 +599,15 @@ def end_the_old_line(template: TransactionTemplate | TransferTemplate) -> frozen
     Args:
         template: The definition, its rule written, which says where the new rhythm takes
             over.  Its rows are written through the ORM; nothing is flushed here.
+        deleted_on: See :func:`deleted_replaced`; read before the rule was written.
 
     Returns:
         The ids of the rows that left, in every scenario.
     """
     begins = template.recurrence_rule.newest
-    leaving = rows_replaced(template, TakesOver(begins.from_place, begins.starts_on))
+    takes_over = TakesOver(begins.from_place, begins.starts_on)
+    leave_the_line(template, deleted_replaced(template, takes_over, deleted_on))
+    leaving = rows_replaced(template, takes_over)
     if isinstance(template, TransferTemplate):
         transfer_service.take_out_of_the_line(leaving)
     else:
@@ -587,6 +619,7 @@ def end_the_old_line(template: TransactionTemplate | TransferTemplate) -> frozen
 __all__ = [
     "NewRhythm",
     "TakesOver",
+    "deleted_replaced",
     "end_the_old_line",
     "is_a_new_rhythm",
     "rhythm_of",

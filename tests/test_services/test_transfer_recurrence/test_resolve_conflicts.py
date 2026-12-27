@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+from sqlalchemy import text
+
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -24,11 +26,16 @@ from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from app.services.amount_ownership import state_own_amount
 from tests._test_helpers import state_template_price
 from tests._test_helpers import transfer_amount
-from tests.test_routes.test_the_chooser_restores_what_the_unarchive_would import (
-    _transfer_as_stored,
-)
 
 from ._helpers import make_template_with_rule, _LogCapture
+
+
+def _transfer_as_stored(db, transfer_id):
+    """The transfer's row, by SQL: every stored column, read after the session is expired."""
+    db.session.expire_all()
+    return dict(db.session.execute(
+        text("SELECT * FROM budget.transfers WHERE id = :id"), {"id": transfer_id},
+    ).mappings().one())
 
 
 class TestTransferResolveConflicts:
@@ -316,7 +323,7 @@ class TestTransferResolveConflicts:
                 db.session.get(Transfer, xfer_id).transfer_template_id is None
                 for xfer_id in ids
             )
-            before = [_transfer_as_stored(xfer_id) for xfer_id in ids]
+            before = [_transfer_as_stored(db, xfer_id) for xfer_id in ids]
 
             with _LogCapture("app.services.transfer_recurrence") as cap:
                 notice = transfer_recurrence.resolve_conflicts(
@@ -325,7 +332,7 @@ class TestTransferResolveConflicts:
             db.session.commit()
 
             assert notice is None
-            assert [_transfer_as_stored(xfer_id) for xfer_id in ids] == before
+            assert [_transfer_as_stored(db, xfer_id) for xfer_id in ids] == before
             (event,) = [
                 record for record in cap.records
                 if getattr(record, "event", None)

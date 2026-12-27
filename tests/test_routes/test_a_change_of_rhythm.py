@@ -134,7 +134,7 @@ def _taken_over(definition, place, day):
     """End *definition*'s line where a rule written to start at *place*, on *day*, does."""
     rule = definition.recurrence_rule
     rule.newest.from_place, rule.newest.starts_on = place, day
-    end_the_old_line(definition)
+    end_the_old_line(definition, {})
 
 
 def _still_to_pay(definition):

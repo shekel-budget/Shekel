@@ -60,7 +60,6 @@ from ._helpers import (
     old_credit,
     old_flagged_purchase,
     purchase_details,
-    recurring_bill,
     ref_id,
     row_exists,
     row_record,
@@ -202,33 +201,23 @@ class TestACreditRow:
 class TestACreditRowItsOwnerDeleted:
     """Paid on the press's day, hidden still, nothing on the card."""
 
-    def test_it_ends_as_deleting_a_row_pressed_credit_today_leaves_one(
+    def test_it_ends_paid_hidden_and_holding_nothing(
         self, seed_user, seed_periods,
     ):
-        """The $80.00 Internet bill's Jan 2 row, pressed Credit and deleted, old and new.
+        """The $80.00 Internet bill's Jan 2 row, pressed Credit and deleted before the cutover.
 
-        The twin is pressed and deleted through today's doors: its press puts
-        $80.00 on the Visa and its delete takes it off, so neither row holds a
-        payment, both are Paid on the bill's own date, and both stay hidden.
+        Its delete took the $80.00 off the card, so it holds no payment, is Paid on the bill's
+        own date, and stays hidden: how a delete left a repeating bill's row until step#5217,
+        whose migration makes it a record on the bill.
         """
         add_card(seed_user)
         old = deleted_old_credit(seed_user, seed_periods[0])
-        twin = recurring_bill(seed_user, seed_periods[0], name="Water")
-        db.session.commit()
-        transaction_service.mark_as_credit(twin)
-        db.session.commit()
-        assert [m["amount"] for m in movements_of(twin.id)] == [Decimal("80.00")]
-        transaction_service.delete_transaction(twin, seed_user["user"].id)
-        db.session.commit()
-        assert old.due_date == twin.due_date
 
         upgrade()
 
-        assert (
-            row_record(old.id) == ("Paid", old.due_date, "entered") == row_record(twin.id)
-        )
-        assert movements_of(old.id) == [] == movements_of(twin.id)
-        assert is_hidden(old.id) is True is is_hidden(twin.id)
+        assert row_record(old.id) == ("Paid", old.due_date, "entered")
+        assert movements_of(old.id) == []
+        assert is_hidden(old.id) is True
 
     def test_it_needs_no_card(self, seed_user, seed_periods, capsys):
         """Its owner holds no card and no other old row: converted, nothing refused.

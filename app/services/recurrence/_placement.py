@@ -87,7 +87,7 @@ class OccurrencePlacement:
 
 @dataclass(frozen=True)
 class BooksWalk:
-    """One saved walk of a recurrence, split by where its definition's books open.
+    """One saved walk of a recurrence, split by what becomes a row and why the rest does not.
 
     **The books decide which occurrences become rows, never when the rule
     ends** (plan step ``pay_calendar:C18-a``, ruling **R-PC94**).  The walk
@@ -109,12 +109,18 @@ class BooksWalk:
         kept: The occurrences whose rows land where the app keeps books,
             what :func:`occurrence_placements` answers.
         below_the_books: The ones the books drop, what
-            :func:`placements_below_the_books` answers.  Both halves are
-            ascending by date and disjoint.
+            :func:`placements_below_the_books` answers.
+        deleted: The ones its owner deleted
+            (:attr:`~._resolution.ResolvedRecurrence.deleted`, step#5217), wherever the books
+            open.  Nothing is owed for one, and the closing still counts its place: with
+            December's deleted, "after 12 times" has ended once November's is paid.
+
+    The three are disjoint, each ascending by date.
     """
 
     kept: tuple[OccurrencePlacement, ...]
     below_the_books: tuple[OccurrencePlacement, ...]
+    deleted: tuple[OccurrencePlacement, ...] = ()
 
 
 class _Searches(NamedTuple):
@@ -395,7 +401,7 @@ def _placements(
 
     The one composition behind :func:`occurrence_placements` and
     :func:`projected_occurrence_placements`, which differ only in the seating
-    they hand in: :func:`_by_the_books`' ``kept`` half of :func:`_walk`, so
+    they hand in: :func:`_sorted_out`'s ``kept`` half of :func:`_walk`, so
     the two walks -- the saved one generation and the screens read, the
     projected one the loan estimate prices -- cannot disagree about which
     occurrences precede the books.
@@ -409,10 +415,10 @@ def _placements(
             schedule's horizon.
 
     Returns:
-        One :class:`OccurrencePlacement` per occurrence the books admit,
-        ascending by date.
+        One :class:`OccurrencePlacement` per occurrence the books admit and its
+        owner has not deleted, ascending by date.
     """
-    return _by_the_books(
+    return _sorted_out(
         resolved, _walk(resolved, calendar, seat, through=through),
     ).kept
 
@@ -427,7 +433,7 @@ def _walk(
     """Return every occurrence *resolved* NAMES through *through*, placed by *seat*.
 
     Before the books: the closing and a count bound are applied by
-    :func:`occurrences`, the books by :func:`_by_the_books` over this.  One past the
+    :func:`occurrences`, the books by :func:`_sorted_out` over this.  One past the
     stop of an account the definition has left is not named, as one past the closing is
     not (:meth:`~._resolution.ResolvedRecurrence.is_owed_there`).
     Refuses before the empty-schedule short-circuit, so every caller refuses
@@ -468,30 +474,35 @@ def _walk(
     return tuple(one for one in placements if resolved.is_owed_there(one))
 
 
-def _by_the_books(
+def _sorted_out(
     resolved: ResolvedRecurrence, named: tuple[OccurrencePlacement, ...],
 ) -> BooksWalk:
-    """Split *named* by :func:`_lands_inside_the_books`.
+    """Split *named* by what its owner deleted, and the rest by :func:`_lands_inside_the_books`.
 
     **The books bound is applied HERE and only here** (plan step
-    ``pay_calendar:C18-a``, ruling **R-PC85**): every walk that keeps rows
-    and every question about what the books drop is one of these two halves.
+    ``pay_calendar:C18-a``, ruling **R-PC85**), and so is a deletion (step#5217): every walk
+    that keeps rows and every question about what is dropped is one of these parts.
 
     Args:
-        resolved: The recurrence, carrying its books floor.
+        resolved: The recurrence, carrying its books floor and what was deleted.
         named: Every occurrence it names, placed (:func:`_walk`).
 
     Returns:
-        The :class:`BooksWalk`, each half in *named*'s order.
+        The :class:`BooksWalk`, each part in *named*'s order.
     """
     kept = []
     below_the_books = []
+    deleted = []
     for placement in named:
-        if _lands_inside_the_books(resolved, placement):
+        if placement.place_in_line in resolved.deleted:
+            deleted.append(placement)
+        elif _lands_inside_the_books(resolved, placement):
             kept.append(placement)
         else:
             below_the_books.append(placement)
-    return BooksWalk(kept=tuple(kept), below_the_books=tuple(below_the_books))
+    return BooksWalk(
+        kept=tuple(kept), below_the_books=tuple(below_the_books), deleted=tuple(deleted),
+    )
 
 
 def _lands_inside_the_books(
@@ -499,7 +510,7 @@ def _lands_inside_the_books(
 ) -> bool:
     """Return whether *placement*'s row would land where the app keeps books.
 
-    **The books bound, applied by :func:`_by_the_books` alone** (plan step
+    **The books bound, applied by :func:`_sorted_out` alone** (plan step
     ``pay_calendar:C18-a``, rulings **R-PC85** and **R-PC86**).  A rule says
     when it fires; the ACCOUNT says where the app keeps books, and money on
     or before an account's opening day is already inside its opening equity
@@ -606,27 +617,27 @@ def placements_below_the_books(
 def occurrence_walk(
     resolved: ResolvedRecurrence, calendar: PayCalendar,
 ) -> BooksWalk:
-    """Return *resolved*'s SAVED walk through the horizon, split by its books.
+    """Return *resolved*'s SAVED walk through the horizon, split as :class:`BooksWalk` says.
 
-    One walk for a reader that needs both halves: the read pass's memo
+    One walk for a reader that needs every part: the read pass's memo
     (``BalanceContext.placements_of``), whose rule reading keeps the rows'
-    half and hands the closing both (ruling **R-PC94**, :class:`BooksWalk`).
+    half and hands the closing all of it (ruling **R-PC94**, :class:`BooksWalk`).
     Its ``kept`` half is :func:`occurrence_placements`' answer for the same
     inputs, and its ``below_the_books`` half
     :func:`placements_below_the_books`'.
 
     Args:
-        resolved: The recurrence, carrying its books floor.
+        resolved: The recurrence, carrying its books floor and what was deleted.
         calendar: The owner's pay-period schedule.
 
     Returns:
-        The :class:`BooksWalk`; both halves empty for a schedule with no
+        The :class:`BooksWalk`; every part empty for a schedule with no
         periods.
 
     Raises:
         RecurrenceGenerationError: See :func:`occurrence_placements`.
     """
-    return _by_the_books(
+    return _sorted_out(
         resolved,
         _walk(
             resolved, calendar,

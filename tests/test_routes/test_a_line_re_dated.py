@@ -24,8 +24,9 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import recurrence_engine, transfer_recurrence, transfer_service
+from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext
+from app.services.deleted_month_return import bring_back, months_to_bring_back
 from app.services.definition_unarchive import own_books_day
 from app.services.pay_calendar import calendar_for
 from app.services.period_population import populate_periods_from_active_templates
@@ -38,6 +39,7 @@ from app.services.recurrence import (
 from app.services.use_the_template import PassAhead, restored_by_use
 from app.utils.books_boundary import BooksDay
 from app.utils.leftover import EnvelopePaychecks
+from tests._test_helpers import months_deleted
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _delete,
     _savings,
@@ -205,23 +207,21 @@ def test_a_deleted_month_stays_deleted_and_comes_back_on_its_new_date(
     Brought back, it is the same bill, due the 25th.
     """
     definition = _monthly(seed_user, kind, _FEB_10)
-    deleted = _row_of(definition, _MAR_10)
-    _delete(auth_client, deleted)
+    _delete(auth_client, _row_of(definition, _MAR_10))
 
     _re_date(definition, _FEB_25, 1)
     held = _regenerate(definition, seed_user["scenario"].id)
 
-    assert held.deleted == [deleted.id]
+    assert held is None
     assert [entry[:2] for entry in _line(definition, seed_periods)] == [
         (1, _FEB_25), (3, _APR_25),
     ]
-    row = _rows(definition)[deleted.id]
-    assert (row.is_deleted, row.occurs_on) == (True, _MAR_10)
+    assert months_deleted(definition) == [(2, None)]
 
-    if kind == "transfer":
-        transfer_service.restore_transfer(deleted.id, definition.user_id)
-    else:
-        row.is_deleted = False
+    ctx = BalanceContext.build(definition.user_id)
+    (march,) = months_to_bring_back(definition, ctx)
+    assert march.placement.occurrence == _MAR_25
+    bring_back(definition, march.id, ctx)
     db.session.commit()
     assert _regenerate(definition, seed_user["scenario"].id) is None
     assert _line(definition, seed_periods)[1] == (

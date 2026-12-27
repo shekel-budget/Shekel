@@ -149,7 +149,7 @@ class TestADeletedBillWithdrawsTheActNamingItsPaymentOnAnotherAccount:
     def test_deleting_a_checking_bill_matched_on_the_card_withdraws_the_cards_act(
         self, app, seed_user,
     ):
-        """An AD-HOC bill (a hard delete; a soft one withdraws nothing by design)."""
+        """A bill that does not repeat, so nothing remembers it."""
         with app.app_context():
             card = _card(seed_user)
             bank_day = _first_day(seed_user)
@@ -178,7 +178,7 @@ class TestADeletedBillWithdrawsTheActNamingItsPaymentOnAnotherAccount:
                 )
             db.session.commit()
 
-            assert outcome.soft is False
+            assert outcome.is_remembered is False
             assert outcome.withdrawn.matches == 1
             assert not matches()
             assert lines_explained_on(card.id) == set()

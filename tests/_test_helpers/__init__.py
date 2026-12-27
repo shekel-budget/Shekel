@@ -152,7 +152,10 @@ from ._owner_edits import (
     repriced_by_the_owner,
     transfer_repriced_by_the_owner,
     moved_by_the_owner,
-    a_deleted_occurrence,
+    an_archived_occurrence,
+    months_deleted,
+    months_offered,
+    month_brought_back,
     clear_the_schedule,
     definition_firing_twice_in_a_paycheck,
 )

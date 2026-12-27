@@ -3,7 +3,8 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from app import ref_cache
+import pytest
+
 from app.extensions import db
 from app.models.account import Account
 from app.utils import archive_helpers
@@ -135,24 +136,17 @@ class TestHardDeleteAndTheAccountsDefinitions:
             db.session.expire_all()
             assert db.session.get(Transaction, row.id).template_id == template.id
 
-    def test_a_settled_ghost_under_a_rule_less_definition_archives_instead(
-        self, app, auth_client, seed_user, seed_periods_today,
+    @pytest.mark.parametrize("paid", (False, True), ids=("unpaid", "paid"))
+    def test_a_month_its_owner_deleted_keeps_nothing(
+        self, app, auth_client, seed_user, seed_periods_today, paid,
     ):
-        """The definition door's refusal (R-JE, N-440), made at this door too.
+        """A $55.00 bill's one month, deleted: its bill and the account it moved to both go.
 
-        **Found by the adversarial review of this step, reproduced before it
-        was fixed**: a settled row soft-deleted while its definition still
-        recurred is a tombstone the definition still names; guard 4 read
-        live rows only and guard 5 this account's ledger only, so the
-        disposal deleted the definition and ``transactions.template_id``'s
-        SET NULL left a settled, TEMPLATE-priced row with nothing to price
-        it -- unpriceable on any revert, unrestorable by the cutover's
-        downgrade.  ``template_has_paid_history`` counts that ghost, and the
-        account archives instead, exactly as the definition's own hard-delete
-        refuses.
+        A deleted month has no row, and a paid one's payment left with it, so there is no
+        history to keep.  Until step#5217 the month stayed as a hidden row naming its bill, and a
+        paid one made the account archive instead (R-JE, N-440).
         """
         with app.app_context():
-            from app.enums import AmountSourceEnum  # pylint: disable=import-outside-toplevel
             from app.models.transaction_template import (  # pylint: disable=import-outside-toplevel
                 TransactionTemplate,
             )
@@ -163,17 +157,16 @@ class TestHardDeleteAndTheAccountsDefinitions:
             row = generate_row_of(template, seed_periods_today[0])
             db.session.commit()
             row_id, template_id = row.id, template.id
-            # Settled on the SEED account, then deleted while the definition
-            # still recurs: the soft arm, a tombstone.
-            assert auth_client.post(
-                f"/transactions/{row_id}/mark-done",
-            ).status_code == 200
+            if paid:
+                assert auth_client.post(
+                    f"/transactions/{row_id}/mark-done",
+                ).status_code == 200
             assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
             db.session.expire_all()
-            row = db.session.get(Transaction, row_id)
-            assert row.is_deleted is True and row.status.is_settled
-            # The definition moves to the fresh account and loses its cadence.
+            assert db.session.get(Transaction, row_id) is None
             template = db.session.get(TransactionTemplate, template_id)
+            assert len(template.deleted_occurrences) == 1
+            # The definition moves to the fresh account and loses its cadence.
             template.newest_account_id = account.id
             clear_the_schedule(template)
             db.session.commit()
@@ -183,28 +176,20 @@ class TestHardDeleteAndTheAccountsDefinitions:
             )
 
             assert response.status_code == 200
-            assert b"has transaction history" in response.data
+            assert b"permanently deleted" in response.data
             db.session.expire_all()
-            archived = db.session.get(Account, account.id)
-            assert archived is not None and archived.is_active is False
-            assert db.session.get(TransactionTemplate, template_id) is not None
-            row = db.session.get(Transaction, row_id)
-            assert row.template_id == template_id
-            assert row.amount_source_id == ref_cache.amount_source_id(
-                AmountSourceEnum.TEMPLATE,
-            )
+            assert db.session.get(Account, account.id) is None
+            assert db.session.get(TransactionTemplate, template_id) is None
 
-    def test_a_projected_ghost_under_a_rule_less_definition_is_deleted_not_unlinked(
+    def test_a_hidden_row_under_a_rule_less_definition_is_deleted_not_unlinked(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A non-settled ghost on ANOTHER account goes with its definition.
+        """A row its item's archive hid, on ANOTHER account, goes with its definition.
 
-        The other half of the same review finding: a Projected row soft-deleted
-        while the definition recurred, on the seed account, under a definition
-        that then moved to the fresh account and lost its cadence.  Nothing
-        refuses (no live row, no settled row), and the disposal is the
-        definition door's own act -- the ghost is DELETED, not left as a
-        TEMPLATE-priced row with a NULL link.
+        Hidden on the seed account, under a definition that then moved to the fresh account and
+        lost its cadence.  Nothing refuses (no live row, no settled row), and the disposal is the
+        definition door's own act -- the hidden row is DELETED, not left as a TEMPLATE-priced
+        row with a NULL link.
         """
         with app.app_context():
             from app.models.transaction_template import (  # pylint: disable=import-outside-toplevel
@@ -217,7 +202,7 @@ class TestHardDeleteAndTheAccountsDefinitions:
             row = generate_row_of(template, seed_periods_today[0])
             db.session.commit()
             row_id, template_id = row.id, template.id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            assert auth_client.post(f"/templates/{template_id}/archive").status_code == 302
             db.session.expire_all()
             assert db.session.get(Transaction, row_id).is_deleted is True
             template = db.session.get(TransactionTemplate, template_id)

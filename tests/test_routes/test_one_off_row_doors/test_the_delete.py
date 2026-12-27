@@ -30,7 +30,7 @@ def _rule_naming(seed_user, template):
 
 
 class TestDelete:
-    """``_delete._leaves_the_books`` keys soft-versus-hard on ``recurs``."""
+    """Whether the item remembers the deletion is ``recurs`` (``_delete._leaves_the_books``)."""
 
     def test_a_rule_less_definitions_last_row_takes_the_definition_with_it(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -148,21 +148,23 @@ class TestDelete:
             assert db.session.get(Transaction, first_id) is None
             assert db.session.query(MerchantRule).count() == 1
 
-    def test_a_recurring_definitions_row_is_still_soft_deleted(
+    def test_a_recurring_definitions_row_is_remembered(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """THE CONTROL: the tombstone the engine reads is kept where a rule stands."""
+        """THE CONTROL: where a rule stands, the definition stays and knows its deleted month."""
         with app.app_context():
             recurring = _recurring(seed_user, seed_periods_today)
-            resp = auth_client.delete(f"/transactions/{recurring.id}")
+            template, row_id = recurring.template, recurring.id
+            resp = auth_client.delete(f"/transactions/{row_id}")
             assert resp.status_code == 200
-            db.session.refresh(recurring)
-            assert recurring.is_deleted is True
+            db.session.expire_all()
+            assert db.session.get(Transaction, row_id) is None
+            assert len(template.deleted_occurrences) == 1
 
     def test_the_dialog_promises_what_the_door_will_do(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """One sentence per arm, and it is the SERVICE's arm (``preview.soft``).
+        """One sentence per arm, and it is the SERVICE's arm (``preview.is_remembered``).
 
         The dialog read the row's link until this step; keyed there it would
         have told the owner of a one-off that *the recurring transaction
@@ -185,14 +187,8 @@ class TestDelete:
                 f"/transactions/{recurring.id}/full-edit",
             ).data.decode()
             assert "This occurrence stays deleted" in html
-            # Ruling R-CC83: the un-archive that brings it back, empty (R-CC75),
-            # in the words ruling R-CC112 gave it (developer 2026-09-24): the
-            # exception un-archive makes for a row the books have moved over.
-            assert (
-                "Archiving and then un-archiving that item would bring it "
-                "back, empty, unless the books have moved over it by then; "
-                "the un-archive names any row it keeps deleted." in html
-            )
+            # An un-archive brings back no deleted month (step#5217), so nothing promises it.
+            assert "un-archiving" not in html
             assert "This cannot be undone." not in html
             assert "the item itself goes with it" not in html
 

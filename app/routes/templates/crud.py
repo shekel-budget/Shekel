@@ -469,9 +469,8 @@ def unarchive_template(template_id):
     both), then brought into line with the
     definition as it stands, an edit made while it was archived included
     (:func:`~app.routes._recurrence_regenerate.regenerate_unedited`).  **An unarchive of a
-    template that is not archived restores nothing**: its soft-deleted rows
-    are its owner's own deletions, and a stale tab's button is the only way
-    to post here for one.
+    template that is not archived restores nothing**, since no row of it is hidden: a stale
+    tab's button is the only way to post here for one.
 
     Optimistic locking: see :func:`archive_template`.
     """

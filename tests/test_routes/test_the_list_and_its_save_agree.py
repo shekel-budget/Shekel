@@ -22,7 +22,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-from tests._test_helpers import rebuild_calendar
+from tests._test_helpers import months_deleted, months_offered, rebuild_calendar
 from tests.oracles.recurrence_baseline import ANNUAL, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
@@ -156,10 +156,7 @@ class TestADateTypedOnTheDayOfADeletedOne:
         ]
         assert _live_dates(paying) == [_JAN_10, _FEB_10, _MAR_10, _MAY_10]
         assert _reads(_row_of(paying, _MAR_10), _FEB_15) == Decimal("100.00")
-        assert [
-            (row.occurs_on, row.place_in_line) for row in _rows(paying).values()
-            if row.is_deleted
-        ] == [(_MAR_10, None)]
+        assert months_deleted(paying) == [(None, _MAR_10)]
 
     def test_after_a_repeat_changed_and_changed_back(self, auth_client, seed_user, kind):
         """Every 2 paychecks, then monthly again from Mar 10: due each 10th from March."""
@@ -219,6 +216,30 @@ class TestADateTypedOnTheDayOfADeletedOne:
         assert _live_dates(paying) == [
             _JAN_10, _FEB_10, _MAR_10, _APR_10, _MAY_10, _JUN_10,
         ]
+
+    def test_one_paid_on_its_date_since_is_not_offered_back(self, auth_client, seed_user):
+        """Mar 10 typed for every 2 months, and paid.  Stopped, then monthly from Jan 10.
+
+        March is the paid one's, so the one deleted before it is not there to bring back.
+        """
+        paying = _march_deleted(auth_client, seed_user, "transfer")
+        _agree(
+            auth_client, paying, starts_on="2026-03-10", repeats_on="", **_repeats(_MONTH, 2),
+        )
+        _pay(auth_client, _row_of(paying, _MAR_10))
+        _saved(auth_client, paying, recurrence_unit="")
+
+        _saved(
+            auth_client, paying, starts_on="2026-01-10", recurrence_end_mode="never",
+            recurrence_placement=str(
+                ref_cache.period_placement_id(PeriodPlacementEnum.CONTAINING_DATE),
+            ),
+            **_repeats(_MONTH),
+        )
+
+        assert _row_of(paying, _MAR_10).place_in_line == 3
+        assert months_deleted(paying) == [(None, _MAR_10)]
+        assert not months_offered(paying)
 
     def test_an_archived_ones_hidden_bill_is_not_deleted(self, auth_client, seed_user, kind):
         """Archived with March unpaid, made every 2 months from Mar 10: March is owed once."""

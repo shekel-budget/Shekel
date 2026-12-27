@@ -20,25 +20,18 @@ while the refusal counts EXACTLY the rows the unarchive restores, which is why
 both read :class:`UnarchiveScope`: two spellings of one scope are two homes
 that have to agree (``CLAUDE.md`` rule 14).
 
-**A row its definition's books already drop STAYS DELETED** (ruling
-**R-PC95**, the C18-a round-3 review's H-C).  The archive's hide and the
-owner's own delete of one occurrence write the same flag -- a hand delete of
-a recurring row is a SOFT delete, whose tombstone keeps the maintain pass from
-re-creating the occurrence -- and nothing on the row tells the two apart.  So
-an unarchive that restored every soft-deleted row also restored one its owner
-deleted while the definition was active, below the books when those had
-since moved past it (allowed: a deleted row is not planned), inside the
-opening balance: measured through the real routes, on dev and on this step
-alike, the row's $10.00 counted a second time.  Now the rows answering an
-occurrence the books drop, as they stand when the definition is unarchived,
-are left deleted, and the unarchive says so (:func:`stays_deleted_notice`),
-naming every one.  **The scope judges each hidden row as it stands and never
-asks how the row got there.**  A hand delete made before a books move is one
-way; the C18-a round-4 review measured another -- an unpaid copy revived by a
-status revert (refused since ruling **R-PC97**) and then hidden by the
-archive -- and it refuted the sentence this paragraph used to end on, that
-such a row "can only be one its owner deleted by hand".  So no argument about
-which writers can leave one is made here.
+**A month its definition's books already drop STAYS DELETED** (ruling
+**R-PC95**, the C18-a round-3 review's H-C): brought back, its money would be
+counted a second time, inside the opening balance.  The unarchive says so
+(:func:`stays_deleted_notice`), naming every one, and the item remembers it as
+a month its owner deleted (:mod:`app.services.deleted_occurrences`,
+step#5217's Decision), so its hidden row goes.  **The scope judges each hidden
+row as it stands and never asks how the row got there.**
+
+**Every hidden row is the archive's** (step#5217).  A month its owner deletes
+by hand is a record on the item and leaves no row, so none is here to bring
+back.  The two wrote one flag until then, and an unarchive restored the
+owner's own deletions with the rows the archive had hidden (finding#1567).
 
 **A row a walk names is judged by the WALK for what its schedule drops**
 (the round-1 review's finding H1): :func:`dropped_by_the_books` asks
@@ -102,14 +95,8 @@ and the chooser's Apply: a deleted ex-Paid transfer due on Savings' opening
 day, its definition re-priced to $60.00, came back as a live plan inside the
 books, Savings $600.00 where the books give $540.00.
 
-**The root is not fixed here.**  An unarchive still restores a row its owner
-deleted by hand ABOVE the books, and so does the conflict chooser, which never
-asks whether the rule still names the row's occurrence (ledger row
-**REC-535**): both follow from the shared flag, which ledger row
-**REC-536** holds.  step#5217 stores the two facts apart, so an unarchive
-leaves a hand delete alone; and under ruling#5205's model, which step#5221
-builds, an unpaid occurrence is worked out from its schedule and never stored,
-so no hidden copy exists for an unarchive to bring back.
+**No hidden copy exists at all under ruling#5205's model**, which step#5221
+builds: an unpaid occurrence is worked out from its schedule and never stored.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): ORM reads in, SQL
 criteria and a sentence out; no Flask symbol, no write, and today is handed in.
@@ -269,8 +256,7 @@ def _hidden_rows(definition) -> tuple:
         definition: A transaction or transfer template.
 
     Returns:
-        The criteria, for ``query.filter(*criteria)``: the rows its archive
-        hid, and any its owner deleted by hand (ruling **R-PC95**).
+        The criteria, for ``query.filter(*criteria)``: the rows its archive hid.
     """
     _table_order, model, template_fk = rows_of(definition)
     return (

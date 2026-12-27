@@ -19,6 +19,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.services import (
     carry_forward_service,
     entry_service,
@@ -306,12 +307,13 @@ class TestATargetThatLeftThePlanRefusesNothing:
         """Deleted while planned or after it was paid, the source still comes back."""
         with app.app_context():
             source, target = _carried(seed_user, seed_periods)
+            target_id = target.id
             if paid_first:
                 transaction_service.settle_transaction(target)
                 db.session.commit()
             transaction_service.delete_transaction(target, seed_user["user"].id)
             db.session.commit()
-            assert target.is_deleted is True
+            assert not db.session.query(Transaction).filter_by(id=target_id).all()
 
             _set_back(source)
             db.session.commit()

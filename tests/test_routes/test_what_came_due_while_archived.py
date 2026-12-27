@@ -35,6 +35,7 @@ from tests._test_helpers import (
     clear_the_schedule,
     leftover_answer_for,
     make_cadence_rule,
+    months_deleted,
     rebuild_calendar,
     state_template_price,
 )
@@ -143,12 +144,10 @@ class TestTheGym:
             (1, 3, _JAN_10), (6, 6, date(2026, 6, 10)), (8, None, date(2026, 8, 10)),
         ]
 
-    @pytest.mark.parametrize("kind", ["bill"])
     def test_june_paid_ahead_and_deleted(self, auth_client, gym):
-        """Paid, then deleted by hand: it stays deleted, and its place is still the line's.
+        """Paid, then deleted by hand: it came due while the gym was archived, as April did.
 
-        A transfer so deleted goes back to a plan (ruling R-BAL246), and its row is then hidden
-        exactly as the archive hides one: task#7222 is what tells the two apart.
+        No payment stands for it, so its place goes with the others, and it stays deleted.
         """
         june = _row_of(gym, date(2026, 6, 10))
         _pay(auth_client, june)
@@ -157,9 +156,8 @@ class TestTheGym:
         _away(auth_client, gym)
 
         assert _to_pay(gym, _JUL_20) == _THREE_HUNDRED
-        assert _sets(gym) == [
-            (1, 3, _JAN_10), (6, 6, date(2026, 6, 10)), (8, None, date(2026, 8, 10)),
-        ]
+        assert _sets(gym) == [(1, 3, _JAN_10), (8, None, date(2026, 8, 10))]
+        assert months_deleted(gym) == [(6, None)]
 
     def test_one_that_ends_after_12_times(self, auth_client, seed_user, kind):
         """The four not owed are four of the 12: the last is still Dec 10's, not next April's.

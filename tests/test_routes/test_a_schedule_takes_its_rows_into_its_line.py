@@ -28,6 +28,7 @@ from app.services import transaction_service, transfer_service
 from tests._test_helpers import (
     cadence_payload,
     clear_the_schedule,
+    months_deleted,
     one_off_row_of,
     rebuild_calendar,
     repriced_by_the_owner,
@@ -135,9 +136,9 @@ def _paid(row):
 
 
 def _deleted(row):
-    """Delete *row* the way its table's delete door deletes a repeating row: hidden."""
+    """Delete *row*, one month of a repeating item, the way its table's delete door does."""
     if isinstance(row, Transfer):
-        transfer_service.delete_transfer(row.id, row.user_id, soft=True)
+        transfer_service.delete_a_month(row.id, row.user_id)
     else:
         transaction_service.delete_transaction(row, row.user_id)
     db.session.commit()
@@ -239,8 +240,8 @@ class TestAClearedScheduleAddedAgain:
     ):
         """April deleted and May re-priced to $65.00 before the clear: each takes its place.
 
-        Whatever its state, a row the line names takes its place.  April stays deleted
-        and is not owed again; May keeps the owner's $65.00.
+        A row the line names takes its place, and so does a month the item remembers as
+        deleted: April is not owed again, and May keeps the owner's $65.00.
         """
         _deleted(_row_of(gym, _APR_1))
         _repriced(_row_of(gym, _MAY_1), "65.00")
@@ -248,9 +249,9 @@ class TestAClearedScheduleAddedAgain:
         _added_again(auth_client, gym, _MAR_1)
 
         assert _line(gym) == [
-            (_FEB_1, None, False), (_MAR_1, 1, False),
-            (_APR_1, 2, True), (_MAY_1, 3, False),
+            (_FEB_1, None, False), (_MAR_1, 1, False), (_MAY_1, 3, False),
         ]
+        assert months_deleted(gym) == [(2, None)]
         may = _row_of(gym, _MAY_1)
         assert may.is_override is True
         assert _reads(may, _FEB_26) == Decimal("65.00")

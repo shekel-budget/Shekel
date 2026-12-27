@@ -104,7 +104,7 @@ from app.services.transfer_service._create import (
     TransferSpec,
     create_transfer,
 )
-from app.services.transfer_service._delete import delete_transfer
+from app.services.transfer_service._delete import delete_a_month, delete_transfer
 from app.services.transfer_service._matched_line import (
     LineAsks,
     line_asks,
@@ -183,6 +183,7 @@ __all__ = [
     "dated_from",
     "day_after_its_balance",
     "days_a_statement_shows",
+    "delete_a_month",
     "delete_transfer",
     "file_every_transfer",
     "follow_its_paycheck",

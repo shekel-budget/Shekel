@@ -79,7 +79,7 @@ from app.services.card_terms import is_configured_card
 from app.services.cash_ledger import AmountRule, transfer_amount_rule
 from app.services.definition_accounts import accounts_of
 from app.services.generation_schedule import GenerationSchedule
-from app.services.line_places import DefinitionLine
+from app.services.line_places import DefinitionLine, dates_of_the_deleted
 from app.services.line_start import begin_the_line
 from app.services.new_rhythm import NewRhythm, TakesOver, end_the_old_line
 from app.services.old_card_payment import is_an_old_payment
@@ -527,12 +527,13 @@ def switch_payment(
                 leaves=TakesOver(begins, rhythm.resolved.newest.starts_on).replaces_place,
             ),
         )
+    deleted_on = dates_of_the_deleted(template, ctx)
     reauthor_rule(rule, spec, ctx.calendar())
     if line is None:
         return RepeatChange(
             after=recurrence_spec(rule), left=frozenset(), old=OldPayments(),
         )
-    left = end_the_old_line(template)
+    left = end_the_old_line(template, deleted_on)
     taken = begin_the_line(
         template, ctx, accounts=accounts_of(template), typed_place=None, left=left,
     )

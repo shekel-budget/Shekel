@@ -498,7 +498,7 @@ def _recurring_groceries_holding_kroger(seed_user):
     return template, row, created, line
 
 
-class TestTheRowDoorsSoftArm:
+class TestTheRowDoorsDeleteOfAMonth:
     """Ruling **R-CC75**: deleting a recurring occurrence empties it as a one-off's delete does.
 
     "Deleting the occurrence takes its payments and purchases off the books
@@ -514,11 +514,12 @@ class TestTheRowDoorsSoftArm:
     def test_the_occurrence_is_emptied_and_its_line_freed(
         self, app, db, seed_user,
     ):
-        """The press withdraws what the dialog said, and the tombstone holds nothing."""
+        """The press withdraws what the dialog said, and the row goes, remembered on its item."""
         with app.app_context():
-            _template, row, created, line = _recurring_groceries_holding_kroger(
+            template, row, created, line = _recurring_groceries_holding_kroger(
                 seed_user,
             )
+            row_id = row.id
             assert row.recurs
             cash_with_purchase = _settled_cash(seed_user)
             preview = transaction_service.preview_deletion(row)
@@ -534,12 +535,13 @@ class TestTheRowDoorsSoftArm:
             db.session.commit()
             db.session.expire_all()
 
-            assert outcome.soft is True
+            assert outcome.is_remembered is True
             assert outcome.withdrawn == preview.withdrawn, (
                 "the dialog and the press are one derivation"
             )
             assert [freed.line_id for freed in outcome.withdrawn.lines] == [line.id]
-            assert db.session.get(Transaction, row.id).is_deleted is True
+            assert db.session.get(Transaction, row_id) is None
+            assert len(template.deleted_occurrences) == 1
             assert event(created.entry_id) is None
             assert not matches()
             assert line.id not in lines_explained_on(seed_user["account"].id)

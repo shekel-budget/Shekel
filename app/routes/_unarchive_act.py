@@ -38,6 +38,7 @@ from app.routes._commit_helpers import (
 from app.services import definition_unarchive
 from app.services.balance_at import BalanceContext
 from app.services.definition_return import give_up_the_time_archived
+from app.services.deleted_occurrences import remember
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
 
@@ -83,11 +84,11 @@ def unarchive_definition(
 
     **The rows restored are those the archive hid, less any the books now drop** (rulings
     **R-PC93**, **R-PC95** and **R-PC96**,
-    :class:`~app.services.definition_unarchive.UnarchiveScope`): a row its owner deleted by
-    hand is soft-deleted exactly as the archive hides one, and a row the books have passed
-    would come back inside the opening balance, so it stays deleted and the returned notice
-    names it.  **An item that does not repeat, with nothing to come back but those, stays
-    archived** (:data:`NOTHING_TO_BRING_BACK`).
+    :class:`~app.services.definition_unarchive.UnarchiveScope`): a row the books have passed
+    would come back inside the opening balance, so its month stays deleted, remembered as one
+    its owner deleted is (step#5217's Decision), and the returned notice names it.  **An item
+    that does not repeat, with nothing to come back but those, stays archived**
+    (:data:`NOTHING_TO_BRING_BACK`).
 
     **They come back on the definition's accounts, and then follow it as it stands**: an
     edit made while it was archived reached none of them.  $1,200.00 of rent due Dec 5,
@@ -97,8 +98,7 @@ def unarchive_definition(
     (:func:`~app.routes._recurrence_regenerate.regenerate_unedited`), from today's paycheck.
 
     Args:
-        template: The owner-checked definition, archived (the caller has asked; an active
-            one's soft-deleted rows are its owner's own deletions).
+        template: The owner-checked definition, archived (the caller has asked).
         ctx: The door's stale-race context; a refusal redirects to its ``redirect``.
         acts: The kind's own :class:`UnarchiveActs`.
 
@@ -144,6 +144,9 @@ def _restore_and_bring_into_line(
 ) -> int | Response:
     """Restore the rows *scope* brings back, run the kind's pass, and count those still there.
 
+    **It hides no row of the item from then on**: one that stays deleted is recorded on the
+    item (:func:`~app.services.deleted_occurrences.remember`) and goes.
+
     Args:
         scope: The item's, its rows still hidden.
         acts: The kind's own :class:`UnarchiveActs`.
@@ -152,6 +155,9 @@ def _restore_and_bring_into_line(
         How many of them the pass left, or its refusal :class:`Response`.
     """
     _table_order, model, _template_fk = definition_unarchive.rows_of(scope.definition)
+    for row in db.session.query(model).filter(*scope.stays_deleted()).all():
+        remember(row)
+        acts.remove(row)
     rows = db.session.query(model).filter(*scope.restores()).all()
     # Taken now: the pass may delete a row, which then has no id to read.
     row_ids = [row.id for row in rows]

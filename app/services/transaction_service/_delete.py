@@ -51,38 +51,29 @@ door's own precondition, asked before the sequence starts.
    (developer ruling 2026-08-25): a match asserts that a bank line IS these
    rows, and when the last of them stops existing the line is unexplained
    again.  Over the WHOLE set in one call, so the dialog's figure and the
-   receipt's are one derivation.  **On BOTH arms** (ruling **R-CC75**,
-   developer 2026-09-23: "Deleting the occurrence takes its payments and
-   purchases off the books through the one removal act, exactly as deleting
-   a one-off does"): the soft arm's tombstone stays in the table, but what
-   it held does not.  Until then a soft-deleted row KEPT its movements and
-   its matches, and the balance skips a hidden row's movements -- so
-   deleting one occurrence of a recurring envelope holding a bank-matched
-   `$40.00` purchase left settled cash `$40.00` above the bank while the
-   line read explained (measured 2026-09-23; ledger **N-290**'s soft-delete
-   half), and plan step ``credit_card:CC-5-4a-4``'s doors then refused to
-   remove that hidden row's period or definition with a sentence naming a
-   row the grid does not show.  A row this door hides holds nothing now; one
-   hidden before this release refuses the release's migration
-   (``c4a4e7d1b9f2``, ruling **R-CC82**), and a TRANSFER's soft delete takes
-   its sides' payments off the same way since plan step
-   ``balance:X-bi-6-4d-2`` (finding **BAL-532**).
+   receipt's are one derivation.  A month of a repeating item gives up what it
+   held exactly as a one-off does (ruling **R-CC75**).
 3. **The row's live CC payback chain went down here until step#1034's
    task#5693**, with its movements in step 2's set and its names in the
    dialog.  The cutover's migration converted every payback and its source
    into the card's history (ruling#5552), and since task#5585 no door writes
    one, so no row carries a chain to take down.
-4. **Remove the row**, soft or hard by whether its definition RECURS, and its
-   CARRY with it (plan step ``balance:X-ax``, **ruling#3979**).  A
+4. **Remember the month, and remove the row** (step#5217).  A repeating item's
+   row is one of the months its schedule names, so the ITEM records that this
+   one is deleted (:func:`~app.services.deleted_occurrences.remember`) and no
+   walk of the schedule plans it again.  A row nothing regenerates -- one whose
+   definition has no rule, a one-off (ruling **R-BAL20**, asked as
+   ``Transaction.recurs``) -- answers to nobody, and leaves nothing to record.
+   The row leaves the table either way.  Until step#5217 a repeating item's
+   stayed as a hidden row, which its item's archive hides too: an un-archive
+   brought the deleted month back, and it was forgotten with its paycheck.
+
+   Its CARRY goes with it (plan step ``balance:X-ax``, **ruling#3979**).  A
    settled envelope's unspent budget may have rolled into the next paycheck's
-   row (``Transaction.rolled_into``); deleting the envelope clears that link on
-   either arm, so the next row drops to what is its own, and
-   ``ck_transactions_carry_not_from_a_deleted_row`` refuses a hidden row that
-   kept one.  A row other envelopes rolled INTO keeps their links on the soft
-   arm, where it contributes nothing and an un-archive brings the money back,
-   and lets them go on the hard one
-   (:func:`~app.services.carry_link.release_carries_into`).  The envelopes
-   stay paid at what they spent either way.
+   row (``Transaction.rolled_into``); deleting the envelope clears that link, so
+   the next row drops to what is its own.  What other envelopes rolled INTO this
+   row is let go of (:func:`~app.services.carry_link.release_carries_into`), and
+   they stay paid at what they spent.
 5. **Dispose of the definition the row was the LAST of** (plan step
    ``balance:X-bi-7b``, rulings **R-BAL23** / **R-BAL27**): a one-off is a
    rule-less definition plus its placed row, and a rule-less definition with
@@ -94,21 +85,6 @@ door's own precondition, asked before the sequence starts.
    soft-deleted one-off) stays.  Where a standing merchant rule names the
    definition the delete never gets here -- ``deletion_refusal`` refused it
    at step 0's neighbour, because the rule would cascade away with it.
-
-**Why the FORK at step 4 is about the cadence and not about the status.**  A
-row of a recurring definition is one instance of a rule that keeps generating:
-deleting it hard would let the next regeneration put it straight back, so the
-row stays as a tombstone the engine reads (``recurrence_engine`` skips the
-OCCURRENCE a ``is_deleted`` row answers -- ``_occurrence_claims.OccurrenceClaims``
-counts every state -- and both generation indexes exclude it so a replacement
-can be created only where the owner has not said no).  A row nothing
-regenerates -- one whose definition has no rule -- answers to nobody, so it
-goes.  **Keyed on ``Transaction.recurs`` since plan step
-``balance:X-bi-7a``**, not on the link: a rule-less definition's row is a
-one-off (ruling **R-BAL20**), and a soft arm there would keep a tombstone no
-pass will ever read, restorable from an archive drawer for a definition that
-generates nothing -- the twin's live defect on its own table (finding
-**N-386**).
 
 Boundary discipline (``CLAUDE.md`` Architecture): an ORM row in, a frozen
 dataclass out, no Flask import.  It MUTATES and does NOT commit -- the caller
@@ -128,11 +104,11 @@ from app.services import (
     match_withdrawal,
     money_writer,
 )
+from app.services.deleted_occurrences import remember
 from app.services.match_press import Press
 from app.services.match_withdrawal import MatchWithdrawal
 from app.services.money_moved import purchases_of, recorded_for
 from app.services.transaction_service._row_rules import deletion_refusal
-from app.utils.balance_predicates import is_projected
 
 
 @dataclass(frozen=True)
@@ -149,12 +125,9 @@ class RowDeletion:
     2026-08-25).
 
     Attributes:
-        soft: Whether the row stays as a tombstone (its definition recurs,
-            ``Transaction.recurs``) rather than leaving the table.  The two
-            are one act to the owner and two facts to the engine, so the door
-            reports which it was
-            instead of the caller re-deriving it from a column on a row it may
-            no longer hold.
+        is_remembered: Whether the row is a month of a repeating item
+            (``Transaction.recurs``), which its item remembers as deleted while the
+            schedule goes on with the others.  Asked of the row before it goes.
         withdrawn: The matches withdrawn across the row's movements
             (:class:`~app.services.match_withdrawal.MatchWithdrawal`), so a
             receipt can name the bank lines that are unexplained again without
@@ -169,67 +142,12 @@ class RowDeletion:
             ``balance:X-bi-7b``).  Carried so the dialog can say the ITEM
             goes and not only the row, off the same answer the press acts
             on (``definition_delete.is_last_row_of_its_definition``).
-        comes_back_on_unarchive: Whether this row is one archiving and then
-            un-archiving its item would bring back -- a soft delete of a row
-            still Projected, which is un-archive's CANDIDATE set (ruling
-            **R-CC86**, developer 2026-09-23: "Whether to show it is read from
-            the same 'not yet paid' rule un-archive uses";
-            ``balance_predicates.is_projected`` is the Python twin of the
-            ``is_projected_clause`` that set is built on,
-            ``definition_unarchive._hidden_rows``).  Un-archive restores a
-            candidate UNLESS the books have moved over it by then (rulings
-            **R-PC95**, **R-PC99**: its two checks, where the row sits and
-            where its item's schedule puts it), and the dialog states that
-            condition in words rather than computing it (ruling **R-CC112**,
-            developer 2026-09-24, "State the condition": "True whenever you
-            read it, before or after a later books move, and nothing new is
-            computed").  A check at the moment the card opens could not see a
-            books move made after the delete, which is the case the ruling
-            was asked about.
     """
 
-    soft: bool
+    is_remembered: bool
     withdrawn: MatchWithdrawal
     purchase_ids: "frozenset[int]"
     disposes_definition: bool
-    comes_back_on_unarchive: bool
-
-
-def _leaves_the_books(txn: Transaction) -> "tuple[bool, bool]":
-    """Return *txn*'s two delete facts: which arm it takes, and whether it comes back.
-
-    **The row is the whole set, on either arm** (rulings **R-CC75**,
-    **R-CC84**): its payments and purchases leave the books in this press,
-    which is what the ONE removal act runs over AND what it and the dialog
-    are told is going.  A recurring row stays in the table as a tombstone
-    holding nothing, and it is still GOING to the owner: they deleted it and
-    the grid no longer shows it, so a creation record naming it is not
-    reported as a row that stays (ruling **R-CC84**, developer 2026-09-23:
-    "The hidden row counts as leaving, like any deleted row").  Until R-CC75
-    the act ran over the rows leaving the TABLE alone, so a soft-deleted row
-    kept its movements and its matches (the module docstring's step 2 carries
-    the measurement); R-CC75 made that two sets, and R-CC84 made them one
-    again.  The set held the row's live CC-payback chain too until
-    task#5693 (the module docstring's step 3).
-
-    **Whether the row is one un-archiving would bring back is asked HERE,
-    once** (ruling **R-CC86**; CC-5-4a-4's third review, L2): the dialog's
-    read and the press both call this, so the value has one producer rather
-    than a copy in each.  Read before anything is written, while the row's
-    status is the one the owner saw.  It names un-archive's candidate set,
-    and the dialog's words carry the exception (ruling **R-CC112**).
-
-    Args:
-        txn: The row being deleted.
-
-    Returns:
-        ``(soft, comes_back_on_unarchive)`` -- whether the row stays as a
-        tombstone, and whether it is one archiving and then un-archiving its
-        item would bring back unless the books have moved over it (a soft
-        delete of a row still Projected).
-    """
-    soft = txn.recurs
-    return soft, soft and is_projected(txn)
 
 
 def preview_deletion(
@@ -248,19 +166,15 @@ def preview_deletion(
             :func:`~._row_rules.deletion_refusal`); ``None`` asks here.
 
     Returns:
-        Its :class:`RowDeletion`.  ``soft`` says which arm the press would
-        take, so a dialog can promise the right thing about permanence, and
-        ``disposes_definition`` whether the item goes with the row.
+        Its :class:`RowDeletion`.
     """
     if last_row_of_definition is None:
         last_row_of_definition = definition_delete.is_last_row_of_its_definition(txn)
-    soft, comes_back = _leaves_the_books(txn)
     return RowDeletion(
-        soft=soft,
+        is_remembered=txn.recurs,
         withdrawn=match_withdrawal.pending_for_rows([txn]),
         purchase_ids=_purchase_ids(txn),
         disposes_definition=last_row_of_definition,
-        comes_back_on_unarchive=comes_back,
     )
 
 
@@ -343,7 +257,7 @@ def delete_transaction(
     txn: Transaction, owner_id: int, *, press: Press | None = None,
     purchases_named: "frozenset[int]" = frozenset(),
 ) -> RowDeletion:
-    """Remove *txn* from the books, soft or hard, with everything it holds.
+    """Remove *txn* from the books, with everything it holds.
 
     The module docstring carries the order and why each step is where it is.
 
@@ -415,32 +329,28 @@ def delete_transaction(
         raise ValidationError(refusal)
     purchase_ids = _refuse_unnamed_purchases(txn, purchases_named)
 
-    soft, comes_back = _leaves_the_books(txn)
+    is_remembered = txn.recurs
     # The definition is read off the row BEFORE the row is deleted: the
     # relationship may not be loaded yet, and a lazy load on an instance the
     # session has already deleted is not a read this door may rely on.
     definition = txn.template if last_row_of_definition else None
-    # On both arms (rulings R-CC75, R-CC84): a tombstone keeps its place in
-    # the table and nothing it held, and counts as gone.
     withdrawn = money_writer.remove(
         [share.side.id for share in recorded_for(txn)], owner_id,
         because=money_writer.LEFT_THE_BOOKS, press=press, plans_leaving=[txn],
     )
 
+    if is_remembered:
+        remember(txn)
     txn.rolled_into = None
-    if soft:
-        txn.is_deleted = True
-    else:
-        carry_link.release_carries_into(Transaction.id == txn.id)
-        db.session.delete(txn)
+    carry_link.release_carries_into(Transaction.id == txn.id)
+    db.session.delete(txn)
     if definition is not None:
         # Step 5.  The act's own read autoflushes the row's DELETE first, so
         # its scan of the definition's non-settled rows finds none and what
         # is left to remove is the definition and its series.
         definition_delete.permanently_delete_definition(definition)
     return RowDeletion(
-        soft=soft, withdrawn=withdrawn,
+        is_remembered=is_remembered, withdrawn=withdrawn,
         purchase_ids=purchase_ids,
         disposes_definition=last_row_of_definition,
-        comes_back_on_unarchive=comes_back,
     )

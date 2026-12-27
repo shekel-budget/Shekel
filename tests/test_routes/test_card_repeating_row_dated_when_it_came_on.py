@@ -43,8 +43,10 @@ from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
-    restate_account_opening,
     leftover_answer_for,
+    month_brought_back,
+    months_offered,
+    restate_account_opening,
 )
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
@@ -529,23 +531,22 @@ class TestABillMovedOntoTheCard:
         assert row.account_id == seed_user["account"].id
         assert (row.due_date, row.on_card_from) == (_JAN_16, None)
 
-    def test_a_deleted_row_brought_back_with_it_takes_today(
+    def test_a_deleted_row_brought_back_after_it_takes_today(
         self, the_card, auth_client, seed_user,
     ):
-        """Deleted on checking, then used in a save that moves and re-prices the bill."""
+        """Deleted on checking, the bill moved to the card and re-priced, and then back."""
         card, _ = the_card
         bill = _set_up(auth_client, seed_user, seed_user["account"], _EVERY_PAYCHECK)
         row = _first_row(bill)
         transaction_service.delete_transaction(row, seed_user["user"].id)
         db.session.commit()
 
-        _apply(
-            auth_client, bill, {f"conflict_decision_{row.id}": "use"},
-            account_id=str(card.id), amount="120.00",
-        )
+        _edit(auth_client, bill, account_id=str(card.id), amount="120.00")
+        (back,) = months_offered(bill)
+        month_brought_back(bill, back)
 
         row = _first_row(bill)
-        assert row.is_deleted is False
+        assert row.occurs_on == back
         assert row.account_id == card.id
         assert (row.due_date, row.on_card_from) == (_JAN_22, _JAN_22)
 

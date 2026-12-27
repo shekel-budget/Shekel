@@ -18,7 +18,9 @@ the reading: which rows, and once.
 never due before its occurrence (``recurrence._row_day.date_row``) and a card only moves
 its day later, so the books hold no later row whatever day it came on.  Hidden and settled
 rows are read too: an unarchive asks whether the books hold a hidden row, and a revert
-whether they hold a paid one.
+whether they hold a paid one.  So is what a deleted month keeps of its row
+(:func:`~app.services.deleted_occurrences.cards_they_were_on`): the item's page asks whether the
+books would hold it, brought back.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain values
 out; no Flask symbol and no writes.  **It reads the owner's day**, through ``RowDating``:
@@ -38,6 +40,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.card_row_dates import OnItsAccount, RowDating
 from app.services.definition_accounts import accounts_of, moves_money_in
+from app.services.deleted_occurrences import cards_they_were_on
 from app.services.recurrence import CardDays, RowsComeOn
 from app.utils.by_day import ByDay
 
@@ -130,9 +133,10 @@ def _days_on(
         return None
     answered = tuple(
         (answers, on.came_on(on_account, saved))
-        for answers, (on_account, saved) in _rows_of(
-            definition, on.account_id, opened_on, memo,
-        ).items()
+        for answers, (on_account, saved) in {
+            **cards_they_were_on(definition),
+            **_rows_of(definition, on.account_id, opened_on, memo),
+        }.items()
     )
     if not answered and comes_on is None:
         return None

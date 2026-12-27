@@ -12,7 +12,7 @@ save would leave them, and offers the ones that could take the date typed in "Ne
   payment are :func:`~app.services.loan_next_due.settle_on_its_loan`'s;
 * the dates the schedule then gives, and where they stop, are
   :func:`~app.services.recurring_definition.resolved_submission`'s;
-* which row answers each date of a new rhythm is
+* which row answers each date of a new rhythm, and which of its months stay deleted, are
   :func:`~app.services.line_start.once_it_begins`'s;
 * whether an unpaid one moves to its new date or keeps its own is
   :func:`~app.services._line_dates.takes_its_new_day`, which the maintain pass asks of each
@@ -28,7 +28,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): the definition's line
 submission and the accounts the form names in, plain values out; no Flask symbol, no write.
 """
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from heapq import merge
@@ -277,7 +277,10 @@ def _lines(
 
     older, planned = _parted(
         _still_to_be_planned(
-            line, saved, held, is_a_new_rhythm=settled.starts_a_new_rhythm,
+            line, saved, frozenset(held).union(
+                line.resolved.deleted if begins is None else begins.deleted,
+            ),
+            is_a_new_rhythm=settled.starts_a_new_rhythm,
         ),
         is_older,
     )
@@ -668,7 +671,7 @@ def _planned_by_day(line: DefinitionLine) -> Iterator[LinePlace]:
 
 
 def _still_to_be_planned(
-    line: DefinitionLine, saved: EditOnceSaved, held: Mapping[int, LinePlace], *,
+    line: DefinitionLine, saved: EditOnceSaved, settled: Collection[int], *,
     is_a_new_rhythm: bool,
 ) -> Iterator[ComingDate]:
     """Yield *saved*'s dates that no row answers yet, by place.
@@ -676,7 +679,7 @@ def _still_to_be_planned(
     Args:
         line: The line as it stood.
         saved: What the save leaves.
-        held: The rows that answer its dates, by place.
+        settled: The places a row holds once saved, and those whose month its owner deleted.
         is_a_new_rhythm: Whether the save changes how often it repeats.
 
     Yields:
@@ -695,7 +698,7 @@ def _still_to_be_planned(
     )
     on_day = _in_step(_planned_by_day(line), attrgetter("day"))
     for one in occurrences(repeat, calendar, through=CALENDAR_DATE_MAX):
-        if one.place_in_line in held:
+        if one.place_in_line in settled:
             continue
         terms = repeat.terms_at(one.place_in_line)
         paycheck = paycheck_of(one.day, calendar, terms.placement)

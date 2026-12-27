@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Transfer Service: the DELETE verb
 
-Removing a transfer, soft or hard.  It removed both shadow
+Removing a transfer, or hiding it with its archived item.  It removed both shadow
 :class:`~app.models.transaction.Transaction` rows with it -- Transfer Invariant
 2, that a shadow is never orphaned, applied in the one direction that could
 orphan one -- until plan step ``balance:X-bi-6-4d-2`` deleted the shadows; its
@@ -35,6 +35,7 @@ from app.services import (
     money_writer,
     transfer_legs,
 )
+from app.services.deleted_occurrences import remember
 from app.services.transfer_service._status import return_to_plan
 from app.services.transfer_service._validation import _get_transfer_or_raise
 from app.utils.log_events import (
@@ -45,6 +46,29 @@ from app.utils.log_events import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def delete_a_month(transfer_id: int, user_id: int) -> None:
+    """Delete one month of a repeating transfer, which its item remembers (step#5217).
+
+    The owner's own delete, and the twin of a repeating bill's
+    (:func:`app.services.transaction_service.delete_transaction`): its sides' payments leave
+    the books, no later save or paycheck plans the month again
+    (:mod:`app.services.deleted_occurrences`), and the row goes.  Every other removal of a
+    transfer, the maintain pass's among them, is :func:`delete_transfer`'s and records
+    nothing.
+
+    Args:
+        transfer_id: The transfer, of an item that repeats and not hidden by its archive.
+        user_id: The expected owner (defense-in-depth).
+
+    Raises:
+        NotFoundError: The transfer does not exist, is hidden, or is another owner's.
+        ValidationError: See :func:`delete_transfer`; the caller's rollback takes the record
+            back with the rest.
+    """
+    remember(_get_transfer_or_raise(transfer_id, user_id))
+    delete_transfer(transfer_id, user_id)
 
 
 def delete_transfer(transfer_id, user_id, soft=False, *, press=None):

@@ -159,6 +159,20 @@ class GenerationPlan(NamedTuple):
     dates: LineDates | None
     projected_id: int
 
+    def at(self, only_place: int | None) -> "GenerationPlan":
+        """Return this plan, to write *only_place* alone, or every occurrence for ``None``.
+
+        For the owner's act on one month, a deleted one brought back
+        (:func:`~app.services.deleted_month_return.bring_back`): a paycheck can hold another
+        occurrence with no row, one before the item was set up, which that act is not about.
+        """
+        if only_place is None:
+            return self
+        return self._replace(placements=tuple(
+            placement for placement in self.placements
+            if placement.place_in_line == only_place
+        ))
+
 
 def _named_out_of_reach(
     reading: RuleReading, schedule: GenerationSchedule, effective_from: date | None,

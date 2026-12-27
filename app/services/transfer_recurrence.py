@@ -345,7 +345,9 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     return work.retained_ids
 
 
-def generate_for_template(template, schedule, scenario_id, effective_from=None):
+def generate_for_template(
+    template, schedule, scenario_id, effective_from=None, *, only_place=None,
+):
     """Generate transfers for a template across a pay-period window.
 
     A transfer kept on an older day until one of those paychecks was added moves into it
@@ -360,6 +362,9 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         scenario_id:    The scenario to generate into.
         effective_from: Optional date -- only generate for periods ending on or
                         after this date.  ``None`` applies no lower bound.
+        only_place:     The one place in the line to write
+                        (:meth:`~app.services.recurrence_engine.GenerationPlan.at`);
+                        ``None`` for all.
 
     Returns:
         List of newly created Transfer objects.
@@ -376,6 +381,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     )
     if plan is None:
         return []
+    plan = plan.at(only_place)
 
     # WHICH occurrences still need a transfer is the shared decision
     # (``recurrence_engine._pass.fill_the_line``); what a row IS

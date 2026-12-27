@@ -586,10 +586,10 @@ def update_transaction(txn, _target):
 @transactions_bp.route("/transactions/<int:txn_id>", methods=["DELETE"])
 @require_owner
 def delete_transaction(txn_id):
-    """Remove a transaction from the books, soft or hard.
+    """Remove a transaction from the books.
 
     **The HTTP shape only.**  What a delete MEANS -- which matches it
-    withdraws and whether the row leaves the table at all -- is
+    withdraws and whether its item remembers the month -- is
     :func:`transaction_service.delete_transaction`, the verb this route and
     ``statement_match``'s undo now share (plan step ``bank_import:X-gb``).
     The sequence was spelled here and again there, and each of its four steps
@@ -612,11 +612,11 @@ def delete_transaction(txn_id):
     **R-CC131**) than the row holds now -- redraws the popover instead (ruling
     **R-CC128**).
 
-    Optimistic locking (commit C-18 / F-010): the soft-delete UPDATE and the
-    hard-delete DELETE are both version-pinned by SQLAlchemy.  A concurrent
+    Optimistic locking (commit C-18 / F-010): the DELETE is version-pinned by
+    SQLAlchemy.  A concurrent
     commit that bumps the row's version raises ``StaleDataError``, which the
     handler converts to a 409 + conflict cell so the user can retry against
-    fresh state -- or to a 404 when that commit deleted the row, soft or hard
+    fresh state -- or to a 404 when that commit deleted the row
     (``_stale_transaction_response`` re-fetches through the ownership door,
     which answers a deleted row "not found").
     """
@@ -650,8 +650,10 @@ def delete_transaction(txn_id):
         )
         return _stale_transaction_response(txn_id)
     logger.info(
-        "user_id=%d deleted transaction %d (soft=%s, matches_withdrawn=%d)",
-        current_user.id, txn_id, outcome.soft, outcome.withdrawn.matches,
+        "user_id=%d deleted transaction %d (month_remembered=%s, "
+        "matches_withdrawn=%d)",
+        current_user.id, txn_id, outcome.is_remembered,
+        outcome.withdrawn.matches,
     )
     return "", 200, {"HX-Trigger": "gridRefresh"}
 

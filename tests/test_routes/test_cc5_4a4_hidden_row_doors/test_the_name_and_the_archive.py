@@ -4,8 +4,6 @@ item is archived is told it was archived (R-CC107, R-CC108).
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 import pytest
 
 from app import ref_cache
@@ -13,23 +11,21 @@ from app.enums import TxnTypeEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.services import transaction_service
 from app.services.transaction_service import settle_transaction
 from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from tests._test_helpers import (
-    a_deleted_occurrence,
+    an_archived_occurrence,
     generate_row_of,
     make_every_period_rule,
     make_salary_profile,
-    typed,
     leftover_answer_for,
 )
 from tests.test_routes.test_cc5_4a5_popover_presses import dialog_delete_values
 
 from ._helpers import (
     _occurrence,
-    _settle,
     _holds_nothing_and_locks_nothing,
+    _is_gone_and_locks_nothing,
     _is_the_deleted_cell,
     _a_purchase_form,
     _SURFACES,
@@ -65,8 +61,8 @@ class TestNothingLeaksThroughTheName:
     Review 6's M2: the uniform answer was graded for another user's LIVE row
     alone, so three reorderings of
     ``auth_helpers.get_accessible_transaction_or_deleted`` passed every test
-    -- naming a deleted row before the access check, naming a companion's
-    hidden deleted row, and calling a live transfer shadow "deleted".  Each
+    -- naming a hidden row before the access check, naming a companion's
+    hidden row, and calling a live transfer shadow "deleted".  Each
     case below is the one row a reordering would name, at every surface.
     The third's cases, and review 6's L2 beside them, were deleted at plan
     step ``balance:X-bi-6-4d-2`` (ruling **R-BAL300**): no shadow can be
@@ -74,12 +70,12 @@ class TestNothingLeaksThroughTheName:
     """
 
     @pytest.mark.parametrize("surface", _SURFACES)
-    def test_another_users_deleted_row_is_not_named(
+    def test_another_users_hidden_row_is_not_named(
         self, app, db, auth_client, seed_user, seed_second_user, surface,
     ):
-        """Another user's made-up $81.00 Gym, deleted by them: its name never reaches you."""
+        """Another user's made-up $81.00 Gym, archived by them: its name never reaches you."""
         with app.app_context():
-            theirs = a_deleted_occurrence(
+            theirs = an_archived_occurrence(
                 db.session, seed_second_user, seed_second_user["bootstrap_period"],
                 amount="81.00", name="Gym", category_key="Groceries",
             )
@@ -91,16 +87,16 @@ class TestNothingLeaksThroughTheName:
             _is_the_nameless_answer(response, surface, theirs_id, "Gym")
 
     @pytest.mark.parametrize("surface", ("card", "list", "list_tp"))
-    def test_a_companions_hidden_deleted_row_is_not_named(
+    def test_a_row_hidden_from_a_companion_is_not_named(
         self, app, db, companion_client, seed_user, seed_periods_today, surface,
     ):
-        """The owner's deleted Spa, never shown to the companion: the companion's controls.
+        """The owner's archived Spa, never shown to the companion: the companion's controls.
 
         The phone card and both purchase lists are what a companion's page
         posts; the desktop cell and the Save are the owner's alone.
         """
         with app.app_context():
-            row = a_deleted_occurrence(
+            row = an_archived_occurrence(
                 db.session, seed_user, seed_periods_today[3],
                 amount="60.00", name="Spa", category_key="Groceries",
                 companion_visible=False,
@@ -127,8 +123,8 @@ class TestNothingLeaksThroughTheName:
     # No request reached that order, and the fence went at that step.  The
     # reordering the class exists for -- naming a row before the access check
     # -- is still graded:
-    # :meth:`test_another_users_deleted_row_is_not_named` fails on it (the
-    # stranger is told "Gym was deleted", measured at that step).
+    # :meth:`test_another_users_hidden_row_is_not_named` fails on it (the
+    # stranger is told Gym's name, measured at that step).
 
 
 class TestAnArchivedItemsRowSaysArchived:
@@ -137,11 +133,9 @@ class TestAnArchivedItemsRowSaysArchived:
     Review 6's L1, measured: archiving the made-up $120.00 Gym and then
     pressing Mark Paid on its hidden occurrence said "Gym was deleted: a
     payment cannot be recorded under it." -- but the owner archived Gym, and
-    Unarchive can bring the row back (ruling R-CC86).  A row deleted while
-    its item stays active keeps "was deleted"
-    (:class:`TestAStaleTabIsToldTheRowWasDeleted`).  The answer reads the
-    item's state, not which act hid the row: a row deleted before or after
-    its item's archive says archived too.
+    Unarchive can bring the row back (ruling R-CC86).  A row its owner deleted, before the
+    archive or after it, no longer exists (step#5217,
+    :class:`TestAStaleTabIsToldTheRowIsGone`).
     """
 
     @staticmethod
@@ -174,14 +168,10 @@ class TestAnArchivedItemsRowSaysArchived:
             )
             _holds_nothing_and_locks_nothing(row_id, period, user_id)
 
-    def test_a_row_deleted_and_then_archived_says_archived(
+    def test_a_row_deleted_and_then_archived_no_longer_exists(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
-        """R-CC107's last sentence: one Gym row deleted, and later the whole item archived.
-
-        *"If you deleted one row and later archived the whole item, it says
-        'archived', which is also true."*
-        """
+        """One Gym row deleted, and later the whole item archived: there is no row to name."""
         with app.app_context():
             period = seed_periods_today[3]
             template, row = self._gym(seed_user, period)
@@ -193,23 +183,16 @@ class TestAnArchivedItemsRowSaysArchived:
 
             response = auth_client.post(f"/transactions/{row_id}/mark-done")
 
-            _is_the_deleted_cell(response, _GYM_ARCHIVED["cell"], "Archived")
-            _holds_nothing_and_locks_nothing(row_id, period, user_id)
+            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
+            _is_gone_and_locks_nothing(row_id, period, user_id)
 
-    def test_a_row_deleted_after_the_archive_says_archived(
+    def test_a_row_deleted_after_the_archive_no_longer_exists(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
         """Gym archived first, and its row deleted by the owner afterwards.
 
         The archive keeps a row holding a purchase (ruling R-CC63), so the
-        made-up $12.34 purchase keeps Gym's occurrence visible through it;
-        the owner's own delete is what hides the row.  Gym is archived, so
-        the sentence says archived (review 7, L2: the rule is the item's
-        state; :meth:`test_a_deactivated_salary_profiles_row_says_archived`
-        is the same rule reached through the salary door).  A PIN: the
-        delete empties the row, so the end state is the deleted-then-archived
-        test's, and only an implementation that read history would separate
-        the two.
+        made-up $12.34 purchase keeps Gym's occurrence visible through it.
         """
         with app.app_context():
             period = seed_periods_today[3]
@@ -232,19 +215,17 @@ class TestAnArchivedItemsRowSaysArchived:
 
             response = auth_client.post(f"/transactions/{row_id}/mark-done")
 
-            _is_the_deleted_cell(response, _GYM_ARCHIVED["cell"], "Archived")
-            _holds_nothing_and_locks_nothing(row_id, period, user_id)
+            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
+            _is_gone_and_locks_nothing(row_id, period, user_id)
 
-    def test_a_deactivated_salary_profiles_row_says_archived(
+    def test_a_deactivated_salary_profiles_row_no_longer_exists(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
         """A made-up salary profile deactivated, then its Day Job row deleted.
 
         Deactivating a profile archives its item
-        (``routes/salary/profiles.delete_profile``) and hides no row, so the
-        owner's delete is what hides this one; the item is archived, so the
-        sentence says archived (review 8, L4: measured by probe, now read by
-        a test).
+        (``routes/salary/profiles.delete_profile``) and hides no row, so the row is there to
+        delete.
         """
         with app.app_context():
             template = TransactionTemplate(
@@ -282,13 +263,8 @@ class TestAnArchivedItemsRowSaysArchived:
 
             response = auth_client.post(f"/transactions/{row_id}/mark-done")
 
-            _is_the_deleted_cell(
-                response,
-                "Day Job was archived: a payment cannot be recorded under "
-                "it.  Reload the page.",
-                "Archived",
-            )
-            _holds_nothing_and_locks_nothing(row_id, period, user_id)
+            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
+            _is_gone_and_locks_nothing(row_id, period, user_id)
 
     def test_the_settle_verb_says_archived(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -311,38 +287,5 @@ class TestAnArchivedItemsRowSaysArchived:
                 "Gym was archived: a payment cannot be recorded under it"
             )):
                 settle_transaction(db.session.get(Transaction, row_id))
-            db.session.rollback()
-            _holds_nothing_and_locks_nothing(row_id, period, user_id)
-
-    def test_the_seam_says_archived(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
-        """The correction arm on a Paid Hotel deleted, then its item archived.
-
-        :class:`TestTheSeamRefusesADeletedRow`'s case with the archive after
-        the delete: the status seam's own refusal says "was archived".
-        """
-        with app.app_context():
-            period = seed_periods_today[3]
-            template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
-            )
-            _settle(row, period.start_date)
-            row_id, user_id = row.id, seed_user["user"].id
-            paid = row.status_id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
-            assert auth_client.post(
-                f"/templates/{template.id}/archive",
-            ).status_code == 302
-            db.session.expire_all()
-
-            with pytest.raises(ValidationError, match=(
-                "Hotel was archived: a payment cannot be recorded under it"
-            )):
-                transaction_service.apply_requested_status(
-                    db.session.get(Transaction, row_id), paid,
-                    stated=transaction_service.StatedRecord(figure=typed(Decimal("125.00"))),
-                )
             db.session.rollback()
             _holds_nothing_and_locks_nothing(row_id, period, user_id)

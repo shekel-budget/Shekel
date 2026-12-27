@@ -241,8 +241,8 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             db.session.refresh(txn)
             assert txn.status.name == "Received"
 
-    def test_soft_delete_template_transaction(self, app, auth_client, seed_user, seed_periods_today):
-        """DELETE /transactions/<id> soft-deletes template-linked items."""
+    def test_delete_template_transaction(self, app, auth_client, seed_user, seed_periods_today):
+        """DELETE /transactions/<id> removes a repeating item's row, and the item remembers it."""
         with app.app_context():
             # A definition's own row (the engine's, plan step balance:X-cf-4).
             template = make_expense_template(
@@ -255,8 +255,11 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             response = auth_client.delete(f"/transactions/{txn.id}")
             assert response.status_code == 200
 
-            db.session.refresh(txn)
-            assert txn.is_deleted is True
+            db.session.expire_all()
+            assert not db.session.query(Transaction).filter_by(template_id=template.id).all()
+            assert [
+                month.place_in_line for month in template.deleted_occurrences
+            ] == [1]
 
     def test_hard_delete_one_off_transaction(
         self, app, auth_client, seed_user, seed_periods_today,

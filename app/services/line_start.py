@@ -17,17 +17,18 @@ beside it**, or the pass that follows writes a second bill on every date a row a
 **One row takes each date, though several can be on it** (:func:`_answering`), in every
 scenario, in this order:
 
-1. a live one ahead of a deleted one.  On an archived definition a hidden row counts as live,
-   since unarchiving brings it back;
-2. one still to be paid ahead of one paid, credited or cancelled: it is the one a later date
+1. one still to be paid ahead of one paid, credited or cancelled: it is the one a later date
    typed moves;
-3. one leaving the old line in this save ahead of one an earlier save left off the schedule.
+2. one leaving the old line in this save ahead of one an earlier save left off the schedule.
    A kept row takes a date only where no other row answers it, which is most often a change of
    repeat put back: rent of $1,200.00 with April typed as $1,250.00, made $600.00 a paycheck
    and then monthly again, has April at $1,250.00 once;
-4. one its owner changed by hand, or that holds their records, ahead of one nobody touched:
+3. one its owner changed by hand, or that holds their records, ahead of one nobody touched:
    the pass that follows removes an untouched row left over and never one of these;
-5. the oldest.
+4. the oldest.
+
+On an archived definition the rows its archive hid are asked as any other, since unarchiving
+brings them back.
 
 **A card's payment on paydays takes a row only where it still sits on the payday it answers**
 (step#4601): one its owner moved is not that paycheck's payment, which asks for what the card
@@ -35,10 +36,11 @@ owes when the paycheck starts (**ruling#4909**).  A cancelled one an earlier swi
 the line is taken in like any other, and the switch plans it again
 (:func:`app.services.card_payoff.switch_payment`).
 
-**A deleted one never takes the date typed** (step#5216's task#6408, ``typed_place``).  Mar 10
-deleted and "Mar 10" typed beside "every 2 months": a new one is due that day (**ruling#5860**),
-and the deleted one is off the schedule.  On any other date a deleted one keeps its place and
-is not owed again (**ruling#5204**).
+**A month its owner deleted takes a date no row answers, and is not owed again**
+(**ruling#5204**, :func:`_deleted_answering`): Mar 10 deleted from a monthly bill is deleted from
+one every 2 weeks that has a Mar 10.  **Never the date typed** (step#5216's task#6408,
+``typed_place``): with "Mar 10" typed, a new one is due that day (**ruling#5860**), and the deleted
+one is off the schedule.
 
 **The dates are walked as if the schedule had no end**, so an end set later finds the row that
 was there.
@@ -70,8 +72,13 @@ from app.services import recurrence_engine, transfer_recurrence, transfer_servic
 from app.services._line_dates import endless
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import MoneyAccounts
-from app.services.line_places import DefinitionLine, dated_rows
-from app.services.new_rhythm import TakesOver, rows_replaced
+from app.services.deleted_occurrences import (
+    dates_deleted,
+    places_deleted,
+    take_into_the_line,
+)
+from app.services.line_places import DefinitionLine, dated_rows, dates_of_the_deleted
+from app.services.new_rhythm import TakesOver, deleted_replaced, rows_replaced
 from app.services.payoff_row import is_paid_each_payday, sits_on_its_payday
 from app.services.recurrence import (
     AuthoredLine,
@@ -100,10 +107,12 @@ class BeginningLine:
     Attributes:
         takes_over: Where the new line does, which says which rows leave the old one.
         rows: ``{place: row}`` for each date of the new line a row there is now will answer.
+        deleted: The places of the whole line whose month its owner deleted.
     """
 
     takes_over: TakesOver
     rows: Mapping[int, Transaction | Transfer]
+    deleted: frozenset[int]
 
     def place_of(self, row: Transaction | Transfer) -> int | None:
         """Return the place *row* holds once the save is made, or ``None`` for none.
@@ -164,7 +173,7 @@ def _off_any_line(
 def _answering(
     template: TransactionTemplate | TransferTemplate,
     rows: Collection[Transaction | Transfer], place_on: Mapping[date, int], *,
-    leaving: Collection[int], typed_place: int | None,
+    leaving: Collection[int],
 ) -> tuple[_TakenRow, ...]:
     """Return the one row that answers each date of a line that begins, per scenario.
 
@@ -174,16 +183,10 @@ def _answering(
         place_on: The line's dates and their places, as far as *rows* reach
             (:func:`_places_by_date`).
         leaving: The ids of those of *rows* that leave the old line in this save.
-        typed_place: The place of the date the owner typed or picked for the line to start
-            on, or ``None`` where the application worked it out.
 
     Returns:
         Each row taken in, by the module docstring's order.
     """
-    def is_deleted(row: Transaction | Transfer) -> bool:
-        """Whether *row*'s owner deleted it, which an archived definition's is not."""
-        return row.is_deleted and template.is_active
-
     # A card's payoff row is its paycheck's and no other's, so one its owner moved off the
     # payday it answers is no answer to it: that paycheck gets a payment of its own, and the
     # one moved is not a second one in the paycheck it is in (step#4601, ruling#4909).
@@ -191,17 +194,15 @@ def _answering(
     on_a_date = [
         row for row in rows
         if row.occurs_on in place_on
-        and not (is_deleted(row) and place_on[row.occurs_on] == typed_place)
         and (not each_payday or sits_on_its_payday(row))
     ]
     if not on_a_date:
         return ()
     with_records = owner_records_among(template, on_a_date)
 
-    def takes_first(row: Transaction | Transfer) -> tuple[bool, bool, bool, bool, int]:
+    def takes_first(row: Transaction | Transfer) -> tuple[bool, bool, bool, int]:
         """Return *row*'s order among those on its date, the first taking it."""
         return (
-            is_deleted(row),
             row.status is not None and row.status.is_immutable,
             row.id not in leaving,
             not row.is_override and row.id not in with_records,
@@ -214,21 +215,43 @@ def _answering(
     return tuple(_TakenRow(row, place) for (_scenario, place), row in taken.items())
 
 
-def _places_by_date(
-    resolved: ResolvedRecurrence, ctx: BalanceContext,
-    rows: Collection[Transaction | Transfer],
+def _deleted_answering(
+    dates: Collection[date], place_on: Mapping[date, int], rows: Collection[_TakenRow],
+    typed_place: int | None,
 ) -> dict[date, int]:
-    """Return ``{date: place}`` of *resolved*'s newest terms, no end asked, as far as *rows* reach.
+    """Return the dates of a line that begins on which its owner deleted a month, and the places.
+
+    Args:
+        dates: The dates of the months deleted that the new line has no place for yet.
+        place_on: The line's dates and their places (:func:`_places_by_date`).
+        rows: The rows it takes in (:func:`_answering`), each ahead of a month deleted on its
+            date.
+        typed_place: The place of the date the owner typed or picked for the line to start
+            on, or ``None`` where the application worked it out.
+
+    Returns:
+        ``{date: place}``, by the module docstring's rule.
+    """
+    spoken_for = {typed_place, *(row.place_in_line for row in rows)}
+    return {
+        day: place_on[day] for day in dates
+        if day in place_on and place_on[day] not in spoken_for
+    }
+
+
+def _places_by_date(
+    resolved: ResolvedRecurrence, ctx: BalanceContext, days: Collection[date],
+) -> dict[date, int]:
+    """Return ``{date: place}`` of *resolved*'s newest terms, no end asked, as far as *days* reach.
 
     The line that begins is theirs alone: an older repeat's bills keep the rows they have.
     """
-    if not rows:
+    if not days:
         return {}
     return {
         occurrence.day: occurrence.place_in_line
         for occurrence in occurrences(
-            endless(resolved), ctx.calendar(),
-            through=max(row.occurs_on for row in rows),
+            endless(resolved), ctx.calendar(), through=max(days),
         )
         if occurrence.place_in_line >= resolved.newest.from_place
     }
@@ -244,7 +267,7 @@ def once_it_begins(
     Args:
         line: The definition's line as it stands.
         saved: What its schedule means once saved, its first place the new line's.
-        typed_place: See :func:`_answering`.
+        typed_place: See :func:`_deleted_answering`.
 
     Returns:
         The :class:`BeginningLine` of the read pass's scenario; one with no row for an owner
@@ -252,17 +275,24 @@ def once_it_begins(
     """
     template, ctx = line.template, line.ctx
     takes_over = TakesOver(saved.newest.from_place, saved.newest.starts_on)
-    if ctx.scenario is None:
-        return BeginningLine(takes_over, {})
+    ended = deleted_replaced(template, takes_over, dates_of_the_deleted(template, ctx))
+    deleted = dates_deleted(template) | {day for day in ended.values() if day is not None}
     leaving = rows_replaced(template, takes_over)
     rows = [*_off_any_line(template), *leaving]
+    place_on = _places_by_date(saved, ctx, {*deleted, *(row.occurs_on for row in rows)})
     taken = _answering(
-        template, rows, _places_by_date(saved, ctx, rows),
-        leaving={row.id for row in leaving}, typed_place=typed_place,
+        template, rows, place_on, leaving={row.id for row in leaving},
     )
-    return BeginningLine(takes_over, {
-        place: row for row, place in taken if row.scenario_id == ctx.scenario_id
-    })
+    return BeginningLine(
+        takes_over,
+        rows={
+            place: row for row, place in taken
+            if ctx.scenario is not None and row.scenario_id == ctx.scenario_id
+        },
+        deleted=places_deleted(template).difference(ended).union(
+            _deleted_answering(deleted, place_on, taken, typed_place).values(),
+        ),
+    )
 
 
 def begin_the_line(
@@ -273,7 +303,8 @@ def begin_the_line(
     """Open *template*'s next prices, and give each date of its new line the row that answers it.
 
     Called beside the write of the rule that begins the line, and on no other save.  The place
-    is what a later date typed carries with it, so a paid or a deleted row takes one too.
+    is what a later date typed carries with it, so a paid row takes one too, and so does a
+    month deleted (:func:`~app.services.deleted_occurrences.take_into_the_line`).
 
     **A row already due keeps the price it had** (task#6205, **ruling#4960**: an old
     bill costs what it did), and one due today or later reads the new schedule's: rent made
@@ -289,7 +320,7 @@ def begin_the_line(
             whose accounts an edit writes after its
             rule: a repeat on each statement's due date takes its dates from the terms of the
             card a transfer pays.  Owner-checked by the caller.
-        typed_place: See :func:`_answering`.
+        typed_place: See :func:`_deleted_answering`.
         left: The ids of the rows a change of rhythm just took out of the old line.
 
     Returns:
@@ -305,10 +336,11 @@ def begin_the_line(
     )
     if resolved is None:
         return frozenset()
-    rows = _off_any_line(template)
-    taken = _answering(
-        template, rows, _places_by_date(resolved, ctx, rows),
-        leaving=left, typed_place=typed_place,
+    rows, deleted = _off_any_line(template), dates_deleted(template)
+    place_on = _places_by_date(resolved, ctx, {*deleted, *(row.occurs_on for row in rows)})
+    taken = _answering(template, rows, place_on, leaving=left)
+    take_into_the_line(
+        template, _deleted_answering(deleted, place_on, taken, typed_place),
     )
     for row, place in taken:
         _take_in(

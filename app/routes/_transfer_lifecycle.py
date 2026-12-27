@@ -235,8 +235,7 @@ def unarchive_transfer_definition(
 
     Args:
         template: The owner-checked :class:`TransferTemplate` to unarchive,
-            archived (the caller has asked; an active one's soft-deleted
-            transfers are its owner's own deletions).
+            archived (the caller has asked).
         ctx: The door's stale-race context; a refusal redirects to its
             ``redirect``.
 

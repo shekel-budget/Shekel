@@ -718,7 +718,8 @@ def _first_on_another_day(
     10th", typed Feb 16, Feb 25's keeps its day under the terms it was planned by, whether or
     not its paycheck is saved, and the 10th begins on Mar 10.
 
-    **And past the last place due by today that no row holds.**  Its month was in the
+    **And past the last place due by today that no row holds, but for one its owner deleted,
+    which no day plans.**  Its month was in the
     account's books when they opened, or its paycheck ended with nothing planned, and on its
     new day it would be planned: $100.00 on the 5th, in books opened Feb 8, is due first on
     Mar 5, and on "the 10th" on Mar 10 (**ruling#5682**).  One whose paycheck is not saved yet
@@ -759,7 +760,7 @@ def _first_on_another_day(
         (
             place.number for place in line.places_through(line.today)
             if place.day <= line.today and place.number not in line.rows
-            and not line.is_not_saved_yet(
+            and place.number not in line.resolved.deleted and not line.is_not_saved_yet(
                 place.day, line.resolved.terms_at(place.number),
             )
         ),

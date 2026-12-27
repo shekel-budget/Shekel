@@ -83,7 +83,7 @@ class Joined:
     still_unedited: frozenset[int] = frozenset()
 
 
-def attach(joined: Joined) -> int:
+def attach(joined: Joined, *, rest_side_id: int) -> int:
     """Record that these records are these bank lines.
 
     It raises no record's version: which line shows a record lives in a table of its own
@@ -93,13 +93,25 @@ def attach(joined: Joined) -> int:
 
     Args:
         joined: What the match says.
+        rest_side_id: Which of its records takes what the others leave of the lines: the only
+            one, the one the caller landed the difference on, or, where the records already
+            come to what the lines do, any of them.
 
     Returns:
         The match's id.
+
+    Raises:
+        ValueError: *rest_side_id* is not a record the match names.  The key would refuse it
+            at the commit, where nothing says which match was being made.
     """
+    if rest_side_id not in joined.side_ids:
+        raise ValueError(
+            f"Record {rest_side_id} takes the rest of a match naming only {joined.side_ids}."
+        )
     match = StatementMatch(
         account_id=joined.account_id, user_id=joined.owner_id,
         filed_at_import=joined.filed_at_import,
+        rest_entry_id=rest_side_id,
     )
     db.session.add(match)
     # Every row below carries the match's id in a composite key.
@@ -176,7 +188,8 @@ def release(
     """Take these records out of whatever matches hold them; a match left with none goes.
 
     A match that keeps another record keeps its lines, which are then explained by less
-    than they were, and the match page says so.
+    than they were, and the match page says so.  Where the record leaving took the rest of
+    the lines, the newest one left takes it.
 
     What would come free is asked first, by the caller that must check it or say it
     (:mod:`app.services.match_withdrawal`, which splits the matches by the same rule).
@@ -204,6 +217,11 @@ def release(
             one for one in match.members if one.transaction_entry_id in going
         ]:
             match.members.remove(member)
+        if match.rest_entry_id in going:
+            match.rest_entry_id = max(
+                one.transaction_entry_id for one in match.members
+                if one.transaction_entry_id is not None
+            )
     if emptied or surviving:
         db.session.flush()
 

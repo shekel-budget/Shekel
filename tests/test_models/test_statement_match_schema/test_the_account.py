@@ -7,7 +7,9 @@ import sqlalchemy.exc
 
 from app.models.statement_match import StatementMatch
 
-from ._helpers import _another_account, _a_line, _a_match, _a_member
+from ._helpers import (
+    _another_account, _a_line, _a_match, _a_member, _a_transaction, _an_entry,
+)
 
 
 class TestAMatchCannotSpanTwoAccounts:
@@ -95,9 +97,10 @@ class TestAnActsOwnerIsItsAccountsOwner:
         db.session.add(stranger)
         db.session.flush()
 
+        purchase = _an_entry(db, seed_user, _a_transaction(db, seed_user))
         db.session.add(StatementMatch(
             account_id=seed_user["account"].id, user_id=stranger.id,
-            filed_at_import=False,
+            filed_at_import=False, rest_entry_id=purchase.id,
         ))
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             db.session.flush()

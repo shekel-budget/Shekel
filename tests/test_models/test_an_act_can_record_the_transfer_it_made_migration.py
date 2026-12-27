@@ -16,8 +16,9 @@ import pytest
 from sqlalchemy import text
 
 from app.extensions import db as _db
-from app.models.statement_match import StatementMatch, StatementMatchCreation
+from app.models.statement_match import StatementMatchCreation
 from tests._test_helpers import (
+    a_match_of_one_purchase,
     create_account_of_type,
     create_transfer,
     generate_row_of,
@@ -109,14 +110,8 @@ def _savings(bundle):
 
 
 def _an_act(bundle):
-    """One act on *bundle*'s Checking statement, holding no record yet."""
-    match = StatementMatch(
-        account_id=bundle["account"].id, user_id=bundle["user"].id,
-        filed_at_import=False,
-    )
-    _db.session.add(match)
-    _db.session.flush()
-    return match
+    """One act on *bundle*'s Checking statement, having made nothing yet."""
+    return a_match_of_one_purchase(bundle)
 
 
 def _a_record(match, **subject):

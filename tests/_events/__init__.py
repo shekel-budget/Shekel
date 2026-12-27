@@ -32,6 +32,7 @@ from ._read import (
     purchases_of,
     share_for,
     side_on,
+    takes_the_rest,
 )
 from ._values import (
     BankDay,
@@ -81,5 +82,6 @@ __all__ = [
     "share_for",
     "shown",
     "side_on",
+    "takes_the_rest",
     "transferred",
 ]

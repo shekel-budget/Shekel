@@ -285,6 +285,8 @@ from ._amount_bases_and_stubs import (
     amount_basis_for,
     count_amount_bases,
     _A_MATCHED_GROUP,
+    a_match_of,
+    a_match_of_one_purchase,
     match_two_lines,
     write_past_the_amount_seam,
     _figure_column_of,

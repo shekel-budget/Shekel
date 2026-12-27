@@ -241,7 +241,7 @@ class TestTheArmsJudgeALoanByItsOrigination:
             db.session.commit()
 
             match_two_lines(
-                db.session, loan, seed_user["user"].id,
+                seed_user, loan,
                 _ORIGINATED + _ONE_DAY, date(2026, 2, 1),
             )
 
@@ -260,7 +260,7 @@ class TestTheArmsJudgeALoanByItsOrigination:
                 r"bank statement line .* books open \(2026-01-01\)",
             ):
                 match_two_lines(
-                    db.session, loan, seed_user["user"].id,
+                    seed_user, loan,
                     _ORIGINATED, date(2026, 2, 1),
                 )
             db.session.rollback()

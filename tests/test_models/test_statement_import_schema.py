@@ -48,7 +48,7 @@ from app.models.statement_import import (
 from app.models.account import Account
 from app.models.ref import AccountType, StatementSource
 from app.services import account_service
-from tests._test_helpers import load_migration_module
+from tests._test_helpers import a_match_of_one_purchase, load_migration_module
 
 _MIGRATION = load_migration_module("3f408018a71c_the_bank_says_what_happened.py")
 
@@ -391,14 +391,13 @@ class TestALineGoesWithItsLastSighting:
         statement = _an_import(db, seed_user)
         line = _a_line(db, statement)
         db.session.execute(sqlalchemy.text(
-            "WITH act AS ("
-            "  INSERT INTO budget.statement_matches "
-            "  (account_id, user_id, filed_at_import) "
-            "  VALUES (:a, :u, false) RETURNING id) "
             "INSERT INTO budget.statement_match_members "
             "  (match_id, account_id, bank_statement_line_id) "
-            "SELECT id, :a, :l FROM act"
-        ), {"a": line.account_id, "u": seed_user["user"].id, "l": line.id})
+            "VALUES (:m, :a, :l)"
+        ), {
+            "m": a_match_of_one_purchase(seed_user).id, "a": line.account_id,
+            "l": line.id,
+        })
         db.session.flush()
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:

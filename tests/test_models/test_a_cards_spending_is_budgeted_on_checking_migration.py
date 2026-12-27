@@ -19,12 +19,13 @@ from sqlalchemy import text
 from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
-from app.models.statement_match import StatementMatch, StatementMatchCreation
+from app.models.statement_match import StatementMatchCreation
 from tests._card_items import (
     down_past_the_card_items,
     up_past_the_card_items,
 )
 from tests._test_helpers import (
+    a_match_of_one_purchase,
     create_account_of_type,
     generate_row_of,
     load_migration_module,
@@ -88,12 +89,7 @@ def _an_envelope(bundle, name="Groceries"):
 
 def _an_act_that_made(bundle, row, account):
     """One act on *account*'s statement, recorded as having made *row*."""
-    match = StatementMatch(
-        account_id=account.id, user_id=bundle["user"].id,
-        filed_at_import=False,
-    )
-    db.session.add(match)
-    db.session.flush()
+    match = a_match_of_one_purchase(bundle, account)
     creation = StatementMatchCreation(
         match_id=match.id, account_id=account.id,
         user_id=bundle["user"].id, transaction_id=row.id,

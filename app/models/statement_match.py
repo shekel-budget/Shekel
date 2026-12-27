@@ -135,6 +135,13 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     (:func:`~app.services.statement_match.file_new_swipes`): the column shipped
     one leaf ahead of it on purpose, so the step that MOVED MONEY carried no
     schema change.
+
+    **``rest_entry_id`` says which of its records takes what the others leave**
+    (step#7250).  A bank line says what its records come to together, so each
+    amount but one is the record's own and that one is the line less the
+    others.  A match of one record names that record.  The key is to one of
+    this match's OWN members, so it cannot name a record the match does not
+    hold; it is deferred because a match is stored before its members.
     """
 
     __tablename__ = "statement_matches"
@@ -155,15 +162,33 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
             name="fk_statement_matches_owner",
             ondelete="CASCADE",
         ),
+        # The record that takes the rest is one of this match's own.  Checked
+        # at COMMIT: the match is stored before its members, and deleting it
+        # takes them with it.
+        db.ForeignKeyConstraint(
+            ["id", "rest_entry_id"],
+            ["budget.statement_match_members.match_id",
+             "budget.statement_match_members.transaction_entry_id"],
+            name="fk_statement_matches_rest_member",
+            ondelete="NO ACTION", deferrable=True, initially="DEFERRED",
+            use_alter=True,
+        ),
         db.Index("idx_statement_matches_account", "account_id"),
         {"schema": "budget"},
     )
 
-    id = db.Column(db.Integer, primary_key=True)
+    # Said, because ``fk_statement_matches_rest_member`` holds this column too:
+    # SQLAlchemy numbers no key column that is part of a foreign key unless
+    # told to, and a database built from the models would have no sequence.
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     filed_at_import = db.Column(db.Boolean, nullable=False)
+    # NOT NULL, so a match that explains a line by no record cannot be stored.
+    rest_entry_id = db.Column(db.Integer, nullable=False)
 
+    # The two tables name each other, so which key this follows is said.
     members = db.relationship(
         "StatementMatchMember", back_populates="match",
+        foreign_keys="[StatementMatchMember.match_id, StatementMatchMember.account_id]",
         cascade="all, delete-orphan", passive_deletes=True,
     )
     creations = db.relationship(
@@ -323,6 +348,12 @@ class StatementMatchMember(db.Model):
             ["budget.transaction_entries.id",
              "budget.transaction_entries.account_id"],
             name="fk_statement_match_members_entry_account",
+        ),
+        # What ``fk_statement_matches_rest_member`` names, so the record that
+        # takes the rest of a match's line is a member of that match.
+        db.UniqueConstraint(
+            "match_id", "transaction_entry_id",
+            name="uq_statement_match_members_match_entry",
         ),
         # One subject, at most one match.  Partial, because one of the two
         # columns is NULL on every row and a NULL is not a claim.

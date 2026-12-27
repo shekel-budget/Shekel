@@ -38,7 +38,6 @@ way -- so the field names asserted below are read out of the RENDERED page.
 from datetime import timedelta
 from decimal import Decimal
 
-import sqlalchemy as sa
 
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum, TxnTypeEnum
@@ -738,7 +737,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             db.session.commit()
             early = opened + timedelta(days=10)
             match_two_lines(
-                db.session, account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
             assert cash_ledger.earliest_assertion_day(account.id) is None
@@ -787,7 +786,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             db.session.commit()
             early = opened + timedelta(days=10)
             match_two_lines(
-                db.session, account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
             # A settled movement well AFTER the matched line, so the movement

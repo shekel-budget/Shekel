@@ -77,6 +77,12 @@ _SIDE_RECORD_FIGURE = load_migration_module(
     "b7d2e4f19a63_a_side_record_holds_no_figure.py",
 )
 
+#: Step#7250's revision: a match names one of its members, so the cascade this
+#: revision ends could not have stranded one while that key stood.
+_THE_REST = load_migration_module(
+    "a7c41e9b5d20_a_match_names_the_record_that_takes_the_rest.py",
+)
+
 #: The three keys this step flips, as ``pg_get_constraintdef`` prints them at
 #: head -- no ``ON DELETE`` clause is NO ACTION.
 _AT_HEAD = {
@@ -349,12 +355,17 @@ class TestTheMigration:
         """
         with app.app_context():
             row, created = _home_improvement(seed_user)
+            _run(_THE_REST.downgrade, db.session)
             _run(_M.downgrade, db.session)
             db.session.query(Transaction).filter_by(id=row.id).delete(
                 synchronize_session=False,
             )
             db.session.commit()
-            assert db.session.get(StatementMatch, created.match_id) is not None
+            # By SQL: today's model names a column this schema does not hold.
+            assert db.session.execute(
+                text("SELECT count(*) FROM budget.statement_matches WHERE id = :id"),
+                {"id": created.match_id},
+            ).scalar_one() == 1
             with pytest.raises(RuntimeError) as caught:
                 _run(_M.upgrade, db.session)
             # Read in the SAME transaction, before the rollback: a refusal

@@ -53,7 +53,9 @@ class TestAMemberNamesExactlyOneSubject:
 
         _a_member(db, match, bank_statement_line_id=line.id)
 
-        assert db.session.query(StatementMatchMember).count() == 1
+        assert db.session.query(StatementMatchMember).filter_by(
+            bank_statement_line_id=line.id,
+        ).count() == 1
 
 
 class TestASubjectBelongsToAtMostOneMatch:
@@ -110,13 +112,12 @@ class TestASubjectBelongsToAtMostOneMatch:
         Developer confirmation 2026-09-22 (rule 5): "Confirm all four groups -- all four are
         rule-5 re-expressions under R-CC45."
         """
-        match = _a_match(db, seed_user)
         movement = _an_entry(
             db, seed_user, _a_transaction(db, seed_user), covers_settlement=True,
         )
         line = _a_line(db, seed_user)
 
-        _a_member(db, match, transaction_entry_id=movement.id)
+        match = _a_match(db, seed_user, holding=movement)
         _a_member(db, match, bank_statement_line_id=line.id)
 
         assert db.session.query(StatementMatchMember).count() == 2

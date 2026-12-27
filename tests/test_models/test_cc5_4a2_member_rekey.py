@@ -93,6 +93,13 @@ _M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py"
 _M_CHOICE = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
 
 
+#: The newest of them (step#7250): a match names one of its members, which this
+#: revision's cases rewrite and its own upgrade re-keys.
+_M_REST = load_migration_module(
+    "a7c41e9b5d20_a_match_names_the_record_that_takes_the_rest.py",
+)
+
+
 def _downgrade(session):
     """Run this revision's ``downgrade`` after its newer dependents'.
 
@@ -101,6 +108,7 @@ def _downgrade(session):
     choice for money left over, and every act here only accepts rows that were
     already there, none a card's cash back and none asked what its paycheck does.
     """
+    _run(_M_REST.downgrade, session)
     give_the_bill_row_its_day_back(session)
     down_past_the_card_items(session)
     _run(_M_CHOICE.downgrade, session)
@@ -248,6 +256,19 @@ def _as_the_past_recorded_it(match_id, row_id):
         " WHERE match_id = :match_id AND transaction_entry_id IS NOT NULL"
     ), {"row_id": row_id, "match_id": match_id})
     _db.session.commit()
+
+
+def _an_act_of_the_past(seed_user):
+    """Store one act on Checking holding no member yet, by SQL; return its id.
+
+    At the DOWNGRADED schema, whose acts lack a column today's model names.
+    """
+    return _db.session.execute(text(
+        "INSERT INTO budget.statement_matches (account_id, user_id, filed_at_import) "
+        "VALUES (:account, :owner, false) RETURNING id"
+    ), {
+        "account": seed_user["account"].id, "owner": seed_user["user"].id,
+    }).scalar_one()
 
 
 def _members(match_id):
@@ -456,18 +477,13 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
             sequence_in_group=1,
         )
         db.session.commit()
-        new_act = StatementMatch(
-            account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            filed_at_import=False,
-        )
-        db.session.add(new_act)
-        db.session.flush()
+        new_act = _an_act_of_the_past(seed_user)
         for subject in (
             {"bank_statement_line_id": second_line.id},
             {"transaction_entry_id": _payment(hotel).id},
         ):
             db.session.add(StatementMatchMember(
-                match_id=new_act.id, account_id=seed_user["account"].id,
+                match_id=new_act, account_id=seed_user["account"].id,
                 **subject,
             ))
         db.session.commit()
@@ -553,18 +569,13 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         )
         db.session.commit()
         _downgrade(db.session)
-        act = StatementMatch(
-            account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            filed_at_import=False,
-        )
-        db.session.add(act)
-        db.session.flush()
+        act = _an_act_of_the_past(seed_user)
         db.session.execute(text(
             "INSERT INTO budget.statement_match_members "
             "  (match_id, account_id, bank_statement_line_id, transaction_id) "
             "VALUES (:act, :account, :line, NULL), (:act, :account, NULL, :row)"
         ), {
-            "act": act.id, "account": seed_user["account"].id,
+            "act": act, "account": seed_user["account"].id,
             "line": line.id, "row": envelope.id,
         })
         db.session.commit()
@@ -629,7 +640,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         )
         other_act = StatementMatch(
             account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            filed_at_import=False,
+            filed_at_import=False, rest_entry_id=purchase.id,
         )
         db.session.add(other_act)
         db.session.flush()
@@ -642,13 +653,15 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
                 **subject,
             ))
         db.session.commit()
+        # Read while the model's columns are all there.
+        other_act_id = other_act.id
         _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
 
         _run(_M.upgrade, db.session)
 
         assert (None, payment.id, seed_user["account"].id) in _members(act)
-        assert (None, purchase.id, seed_user["account"].id) in _members(other_act.id)
+        assert (None, purchase.id, seed_user["account"].id) in _members(other_act_id)
 
 
 class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:

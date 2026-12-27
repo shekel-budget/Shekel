@@ -377,6 +377,32 @@ def match_on(line_id: int) -> Match | None:
     return next((match for match in matches() if line_id in match.line_ids), None)
 
 
+def takes_the_rest(line_id: int) -> Event | None:
+    """The one of a match's events that is the line *line_id* less the others.
+
+    Args:
+        line_id: A matched bank line.
+
+    Returns:
+        The event, or ``None`` where the match says none is.
+    """
+    stored = db.session.execute(
+        select(
+            TransactionEntry.id, TransactionEntry.expense_transfer_id,
+            TransactionEntry.income_transfer_id,
+        )
+        .join(StatementMatch, StatementMatch.rest_entry_id == TransactionEntry.id)
+        .join(StatementMatchMember, StatementMatchMember.match_id == StatementMatch.id)
+        .where(StatementMatchMember.bank_statement_line_id == line_id)
+    ).one_or_none()
+    if stored is None:
+        return None
+    transfer_id = stored.expense_transfer_id or stored.income_transfer_id
+    if transfer_id is None:
+        return event(stored.id)
+    return event_of(db.session.get(Transfer, transfer_id))
+
+
 def all_made() -> tuple[Made, ...]:
     """Every record of what a match created, whoever's it is, oldest first."""
     lines: dict[int, set[int]] = defaultdict(set)

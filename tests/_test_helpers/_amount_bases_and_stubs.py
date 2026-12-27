@@ -7,6 +7,8 @@ from decimal import Decimal
 from ._salary_and_entries import make_salary_profile
 from ._prices_and_rules import make_line_cadence_rule
 from ._read_passes import transfer_amount
+from ._settle_days_and_sides import figure_source_columns, settle_day_columns
+from ._templates import create_envelope_txn
 
 
 def rendered_transfer_amount(xfer) -> str:
@@ -178,34 +180,105 @@ _A_MATCHED_GROUP = """
                (account_id, line_id, import_id, description)
         SELECT :a, line_rows.id, import_row.id, 'PROBE'
           FROM import_row, line_rows
-    ), match_row AS (
-        INSERT INTO budget.statement_matches
-               (account_id, user_id, filed_at_import)
-        VALUES (:a, :u, false)
-        RETURNING id
     )
     INSERT INTO budget.statement_match_members
            (match_id, account_id, bank_statement_line_id)
-    SELECT match_row.id, :a, line_rows.id FROM match_row, line_rows
+    SELECT :match, :a, line_rows.id FROM line_rows
 """
 
+#: The plan every purchase of :func:`a_match_of_one_purchase` is for.
+_MATCHED_SPENDING = "Matched spending"
 
-def match_two_lines(db_session, account, owner_id, early, late):
+
+def a_match_of(record, *, filed_at_import=False):
+    """A match holding *record* alone, and no bank line yet (flushed).
+
+    Straight into the tables, for the tests of those tables: a match must name one of its own
+    records as the one that takes the rest of its line (step#7250), so none is stored empty.
+
+    Args:
+        record: The purchase or payment, as the table holds it, on the match's own account.
+        filed_at_import: Whether an import made the match with no press.
+
+    Returns:
+        The :class:`~app.models.statement_match.StatementMatch`.
+    """
+    # Pylint: ``import-outside-toplevel`` -- as :func:`match_two_lines`'.
+    # pylint: disable=import-outside-toplevel
+    from app.extensions import db
+    from app.models.statement_match import StatementMatch, StatementMatchMember
+
+    match = StatementMatch(
+        account_id=record.account_id, user_id=record.owner_id,
+        filed_at_import=filed_at_import, rest_entry_id=record.id,
+    )
+    db.session.add(match)
+    db.session.flush()
+    db.session.add(StatementMatchMember(
+        match_id=match.id, account_id=record.account_id, transaction_entry_id=record.id,
+    ))
+    db.session.flush()
+    return match
+
+
+def a_match_of_one_purchase(seed_user, account=None, *, filed_at_import=False):
+    """A match of a new $25.00 purchase (:func:`a_match_of`), for a test that needs no more of it.
+
+    **The purchase has no bank day**, which no door leaves on a matched one, so that no rule
+    about the day money moved has anything to say of it.
+
+    Args:
+        seed_user: The seeded user bundle.
+        account: The account the match and its purchase are on; the seeded checking one by
+            default.  The plan the purchase is for is on Checking whichever it is.
+        filed_at_import: As :func:`a_match_of` takes it.
+
+    Returns:
+        The :class:`~app.models.statement_match.StatementMatch`.
+    """
+    # Pylint: ``import-outside-toplevel`` -- as :func:`match_two_lines`'.
+    # pylint: disable=import-outside-toplevel
+    from app.extensions import db
+    from app.models.pay_period import PayPeriod
+    from app.models.transaction import Transaction
+    from app.models.transaction_entry import TransactionEntry
+
+    owner_id = seed_user["user"].id
+    # The owner's first paycheck as stored: ``seed_periods`` replaces the bundle's.
+    period = db.session.query(PayPeriod).filter_by(
+        user_id=owner_id,
+    ).order_by(PayPeriod.start_date).first()
+    plan = db.session.query(Transaction).filter_by(
+        user_id=owner_id, name=_MATCHED_SPENDING,
+    ).one_or_none() or create_envelope_txn(
+        seed_user, db.session, period, _MATCHED_SPENDING, Decimal("100.00"),
+    )
+    purchase = TransactionEntry(
+        transaction_id=plan.id, account_id=(account or seed_user["account"]).id,
+        owner_id=owner_id, user_id=owner_id,
+        amount=Decimal("25.00"), description="Kroger", purchased_on=period.start_date,
+        **settle_day_columns(None), **figure_source_columns(),
+    )
+    db.session.add(purchase)
+    db.session.flush()
+    return a_match_of(purchase, filed_at_import=filed_at_import)
+
+
+def match_two_lines(seed_user, account, early, late):
     """Match two bank lines on *account*, posted *early* and *late*.
 
     The state plan step **balance:X-f3c-2b-2b**'s matched-line bound is about:
     a group whose earliest line posts strictly before the row explaining it
     settles, which is every multi-day match.
 
-    **No door makes a match that names no money.**  With a payment in it, the
-    older bound, on the payment's own day, would refuse first, and each case
-    here would pass with the line's bound deleted.  Step#6237's tables cannot
-    hold it: a line is matched there by the money that names it.
+    **What it matches them to is a purchase with no bank day**
+    (:func:`a_match_of_one_purchase`), which no door leaves.  With a dated
+    payment in it, the older bound, on the payment's own day, would refuse
+    first, and each case here would pass with the line's bound deleted.
 
     Args:
-        db_session: The test ``db.session``.
+        seed_user: The seeded user bundle, whose account *account* is.
         account: The :class:`~app.models.account.Account` to match on.
-        owner_id: Its owner.
         early: The earlier line's posting day.
         late: The later one's.
     """
@@ -213,15 +286,17 @@ def match_two_lines(db_session, account, owner_id, early, late):
     # symbols at top level (its collection-time-safety convention).
     # pylint: disable=import-outside-toplevel
     import sqlalchemy as _sa
+    from app.extensions import db
 
-    db_session.execute(_sa.text(_A_MATCHED_GROUP), {
+    db.session.execute(_sa.text(_A_MATCHED_GROUP), {
         "a": account.id,
-        "u": owner_id,
+        "u": seed_user["user"].id,
+        "match": a_match_of_one_purchase(seed_user, account).id,
         "digest": f"probe-{account.id}-{early}",
         "early": early,
         "late": late,
     })
-    db_session.commit()
+    db.session.commit()
 
 
 def write_past_the_amount_seam(row, value):

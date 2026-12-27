@@ -196,13 +196,27 @@
      to no longer exists.
 
      `focus-scroll` brings the row just ticked back into view, with what it
-     asks: the list is drawn again from its top. #}
+     asks: the list is drawn again from its top.
+
+     A NEWER TICK STOPS THE OLDER READ (`hx-sync`, step#7148), whose answer was
+     asked before it and would draw the pane with that row unticked: two rows
+     ticked quickly came back as one, priced alone.  It is held on the CARD,
+     which no answer to it replaces; held here it would go with this element.
+
+     A CHANGE TO THE SEARCH STOPS IT TOO, by script, since the search's own
+     read waits for the typing to pause (`statement_reconcile.js`).  What stops
+     a read must ask again, so both listen for `input`, which every change to
+     the box raises: a key, its own x, a paste.  `keyup` missed the last two,
+     and `changed` would miss a word pasted over itself.
+     `settle:0ms` has the pane an answer brings listen as it is drawn, so a
+     tick made at once is heard. #}
   <div class="rec-match-picks"
        hx-post="{{ url_for('accounts.statement_reconcile_match', account_id=account.id, line_id=opened.line.line_id) }}"
-       hx-trigger="change target:[data-reprices], keyup changed delay:400ms target:[data-reprices]"
+       hx-trigger="change target:[data-reprices], input delay:400ms target:[type=search][data-reprices]"
        hx-include="closest .rec-card"
        hx-target="closest .rec-match"
-       hx-swap="outerHTML focus-scroll:true"
+       hx-sync="closest .rec-card:replace"
+       hx-swap="outerHTML settle:0ms focus-scroll:true"
        hx-disabled-elt="unset">
 
     {% if opened.is_cash_back %}

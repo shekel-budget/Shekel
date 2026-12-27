@@ -1,9 +1,10 @@
-"""The day the pension's salary path opens on, and the pass's own pricer behind the income target.
+"""The months a pension averages, and the pass's own pricer behind the income target.
 
 Which paychecks the target reads and what a month of them is:
 ``test_the_last_working_year.py``.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -14,164 +15,119 @@ from app.models.pension_profile import PensionProfile
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
-from app.services import retirement_dashboard_service
+from app.services.retirement_plan import picture_at
+from app.utils.dates import add_months
 from tests._test_helpers import (
     add_test_pay_stub,
+    make_recurring_raise,
     make_salary_profile,
     fica_only_law,
     start_test_pay_list,
 )
 
-from ._helpers import (
-    _picture,
-    _pay_calendar,
-    _paid,
-    _stored_terms,
-)
+from ._helpers import _picture
 
 
-class TestTheRenderDayOpensTheSalaryPath:
-    """Every salary path on ``/retirement`` starts at the READ PASS's year.
+class TestTheRetirementDateAloneMovesThePension:
+    """A pension is of the months before its date, whatever day the page is opened.
 
-    The producers that opened one -- :func:`compute_pension_summary`, which
-    still does, the income target until step#1090 (it reads the paychecks of
-    the year before the retirement date and no day), and
-    ``build_employer_salary_basis`` until plan step salary:S3-e-2 deleted it
-    (the payroll feed prices every period's gross through the paycheck engine
-    now, so that page has no salary path of its own for the employer base) --
-    each called ``date.today().year`` for themselves until pay-calendar plan
-    step **C2-f2e**, which is ledger row **P55**.  They run once per PLAN
-    POINT and the retire-later lever probes about ten, so one render read the
-    clock about thirteen times; because the reads are ``.year`` they diverge
-    only across a NEW YEAR, and then the verdict card projects its path from
-    year N while the lever card beside it projects from N+1.  The cases that
-    graded the other two went with them.
+    step#7110.  The pay the average was picked from began in January of the
+    read pass's year until then: ``compute_pension_summary`` took that day
+    from pay-calendar plan step **C2-f2e** (ledger row **P55**), and
+    ``date.today()`` before it.  Within four years of retiring, fewer years
+    than the plan averages were left, and one more went each New Year.  No day
+    reaches the producer now, so what is graded is the page's own figure
+    (:func:`_picture`, the route's two steps) at pinned days in different
+    years, one of them after the date.
 
-    Each case asserts the path MOVES with the supplied day rather than sitting
-    where the frozen fixture clock is.  Asserting "it starts this year" would
-    pass on both trees, every day but one.
+    The owner: $2,000.00 a paycheck, 10% each July 1 from 2027, hired
+    2010-01-01, retiring 2030-06-01, a 1.75% plan averaging four years.  Each
+    step to the cent, x 26::
 
-    **Measured on the merge base ``5ab457b7``**: the same pension, projected
-    through ``compute_pension_summary`` with the suite's own ``freeze_today``
-    set to 2026-12-31 and then to 2027-01-01, gave
-    ``[2026, 2027, 2028, 2029, 2030]`` and ``[2027, 2028, 2029, 2030]`` -- a
-    salary path one year shorter for no reason but the moment the process ran.
-    (The first attempt at that probe used ``time_machine.travel`` and PASSED:
-    these modules bind ``date`` at import, which is what
-    ``tests._test_helpers.freeze_today`` exists to reach and what a bare
-    traveller does not.)
+        to June 2027   2,000.00 -> 52,000.00
+        July 2027      2,200.00 -> 57,200.00
+        July 2028      2,420.00 -> 62,920.00
+        July 2029      2,662.00 -> 69,212.00
+        July 2030      2,928.20 -> 76,133.20, after the stored date
+
+    June 2026 through May 2030 is 13, 12, 12 and 11 months of the first four:
+    676,000.00 + 686,400.00 + 755,040.00 + 761,332.00 = 2,878,772.00, / 48 =
+    59,974.416... -> 59,974.42.  Service is 7,456 days / 365.25 = 20.41
+    years, so 0.0175 x 20.41 x 59,974.42 = 21,421.363... a year, / 12 =
+    1,785.113... -> 1,785.11 a month.
     """
 
-    def _profile(self):
-        """A raise-free profile paying $3,846.15 a paycheck ($100,000.00 / 26).
-
-        Raise-free, so the walk answers the same pay every year and the
-        projected series is flat and exact.
-        """
-        return _paid("3846.15")
-
-    def test_the_pension_path_opens_at_the_pass_year(self):
-        """``compute_pension_summary`` projects from the pass's year.
-
-        A pension retiring 2030-06-30, projected from a pass pinned to 2027
-        and again from one pinned to 2028: the series opens on the pass's year
-        both times and is one year shorter the second time.
-
-        **Read off the benefit's high-salary window** since plan step
-        salary:X-av-3a deleted the summary's copy of the series.  The series
-        is flat (3,846.15 x 26 = 99,999.90 every year), and the window is the
-        FIRST best run of ``consecutive_high_years`` = 3 years -- a later run
-        replaces it only on a strictly higher average -- so the window opens
-        on the series' first year: 2027-2029 from the 2027 pass (four years,
-        2027-2030) and 2028-2030 from the 2028 pass (three).  A series opened
-        at the wrong year shifts the window with it.
-        """
-        pension = PensionProfile(
-            planned_retirement_date=date(2030, 6, 30),
-            salary_profile=self._profile(),
-            benefit_multiplier=Decimal("0.02"),
-            consecutive_high_years=3,
+    @staticmethod
+    def _seed(db, seed_user):
+        """Commit the class's owner: a job, its raise and its pension."""
+        filing = db.session.query(FilingStatus).first()
+        profile = SalaryProfile(
+            period_end_days_before_payday=6,
+            user_id=seed_user["user"].id,
+            scenario_id=seed_user["scenario"].id,
+            filing_status_id=filing.id,
+            name="Main",
+            state_code="NC",
+            is_active=True,
+        )
+        db.session.add(profile)
+        start_test_pay_list(profile, Decimal("2000.00"))
+        db.session.flush()
+        make_recurring_raise(
+            profile.id, db.session,
+            effective_date=date(2027, 7, 1), percentage=Decimal("0.1000"),
+        )
+        db.session.add(PensionProfile(
+            user_id=seed_user["user"].id,
+            salary_profile_id=profile.id,
+            name="State Pension",
+            benefit_multiplier=Decimal("0.01750"),
+            consecutive_high_years=4,
             hire_date=date(2010, 1, 1),
-        )
+            planned_retirement_date=date(2030, 6, 1),
+            is_active=True,
+        ))
+        db.session.commit()
 
-        early = retirement_dashboard_service.compute_pension_summary(
-            [pension], date(2027, 3, 20), _stored_terms, _pay_calendar(),
-        )
-        late = retirement_dashboard_service.compute_pension_summary(
-            [pension], date(2028, 3, 20), _stored_terms, _pay_calendar(),
-        )
-
-        early_window = early.per_pension[0]["benefit"].high_salary_years
-        late_window = late.per_pension[0]["benefit"].high_salary_years
-        assert [year for year, _ in early_window] == [2027, 2028, 2029]
-        assert [year for year, _ in late_window] == [2028, 2029, 2030]
-
-    def test_the_RENDER_threads_its_own_day_into_the_salary_path(
-        self, app, db, seed_user, seed_periods,
+    @pytest.mark.parametrize(
+        "opened", [date(2027, 3, 20), date(2029, 3, 20), date(2031, 3, 20)],
+    )
+    def test_the_day_the_page_is_opened_moves_nothing(
+        self, app, db, seed_user, seed_periods, opened,
     ):
-        """A /retirement RENDER opens its salary path at the pass's year.
-
-        **The case above cannot see the line that step actually changed**
-        (found by C2-f2e's adversarial design review, 2026-08-18).  It calls
-        the producer directly with a literal day, so it grades what the
-        producer DOES with a day it is handed -- while the fix is the
-        ``inputs.balance_ctx.as_of`` handed to it in
-        ``retirement_plan._derive_picture``, the only place it is called from
-        in ``app/``.  A regression writing ``date.today()`` there would leave
-        it green, and ``TestOneReadPassPerRender`` counts passes rather than
-        clocks.
-
-        This case goes through the route's own two steps
-        (:func:`_picture`) at two pinned days in DIFFERENT years and requires
-        the pension's projected salary path to open on each. It is what makes
-        the "this render is single-clock" claim in ``app/routes/retirement.py``
-        and ``retirement_readiness`` a graded one.
-        """
+        """Three years before the date, one before it, and a year after it: one figure."""
         with app.app_context():
-            filing = db.session.query(FilingStatus).first()
-            profile = SalaryProfile(
-                period_end_days_before_payday=6,
-                user_id=seed_user["user"].id,
-                scenario_id=seed_user["scenario"].id,
-                filing_status_id=filing.id,
-                name="Main",
-                state_code="NC",
-                is_active=True,
+            self._seed(db, seed_user)
+            pension = _picture(seed_user["user"].id, as_of=opened).pension
+            benefit = pension.per_pension[0]["benefit"]
+            assert benefit.high_months[0].first == date(2026, 6, 1)
+            assert benefit.high_months[-1].last == date(2030, 5, 31)
+            assert benefit.high_salary_average == Decimal("59974.42")
+            assert benefit.years_of_service == Decimal("20.41")
+            assert pension.monthly_income == Decimal("1785.11")
+
+    @pytest.mark.parametrize("later,average", [
+        # July 1: June 2030 at 69,212.00 for June 2026 at 52,000.00.
+        # 2,895,984.00 / 48.
+        (1, "60333.00"),
+        # August 1: July 2030 as well, the first month at the 2030 raise.
+        # (2,895,984.00 - 52,000.00 + 76,133.20) / 48 = 60,835.775.
+        (2, "60835.78"),
+    ])
+    def test_retiring_later_moves_the_months_with_the_date(
+        self, app, db, seed_user, seed_periods, later, average,
+    ):
+        """The retire-later search averages the 48 months before ITS date."""
+        with app.app_context():
+            self._seed(db, seed_user)
+            stored = _picture(seed_user["user"].id, as_of=date(2027, 3, 20))
+            picture = picture_at(
+                stored.inputs, replace(stored.point, month_offset=later),
             )
-            db.session.add(profile)
-            start_test_pay_list(profile, Decimal("3076.92"))  # $80,000.00 a year / 26
-            db.session.flush()
-            db.session.add(PensionProfile(
-                user_id=seed_user["user"].id,
-                salary_profile_id=profile.id,
-                name="State Pension",
-                benefit_multiplier=Decimal("0.01750"),
-                consecutive_high_years=4,
-                hire_date=date(2010, 1, 1),
-                planned_retirement_date=date(2030, 6, 30),
-                is_active=True,
-            ))
-            db.session.commit()
-
-            early = _picture(seed_user["user"].id, as_of=date(2027, 3, 20))
-            late = _picture(seed_user["user"].id, as_of=date(2028, 3, 20))
-
-            # Read off the benefit's high-salary window since plan step
-            # salary:X-av-3a deleted the summary's copy of the series: with
-            # ``consecutive_high_years`` = 4 the window is the whole series
-            # whenever the series is four years or fewer, which both are.
-            early_window = early.pension.per_pension[0]["benefit"].high_salary_years
-            late_window = late.pension.per_pension[0]["benefit"].high_salary_years
-            # The premise, asserted rather than assumed: a path was projected
-            # at all, so the years below are the projection's and not an empty
-            # list's.
-            assert early_window
-            assert [year for year, _ in early_window] == [
-                2027, 2028, 2029, 2030,
-            ]
-            assert [year for year, _ in late_window] == [
-                2028, 2029, 2030,
-            ]
+            benefit = picture.pension.per_pension[0]["benefit"]
+            assert len(benefit.high_months) == 48
+            assert benefit.high_months[0].first == add_months(date(2026, 6, 1), later)
+            assert benefit.high_salary_average == Decimal(average)
 
 
 class TestTheTargetIsThePassPricers:

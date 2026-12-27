@@ -46,6 +46,7 @@ from app.services.balance_at import BalanceContext
 from app.services.grid_view_service import drawn_status
 
 from tests._events import events_of, paid, payment_of
+from tests._grid_reads import table_read
 from tests._test_helpers import (
     current_pay_period,
     derived_span,
@@ -123,7 +124,7 @@ class TestPaydayWorkflowRegression:
 
         The regular (non-transfer) desktop mark_done path now fires
         ``balanceChanged`` -- a targeted swap of the settled cell plus
-        the self-refreshing balance row and summary subtotal rows --
+        one read of the table's totals and balances --
         instead of the old full-page ``gridRefresh`` reload (grid
         rebuild Phase 6, audit item C3).
         """
@@ -254,7 +255,7 @@ class TestPaydayWorkflowRegression:
 
         The regular (non-transfer) desktop mark_done path now fires
         ``balanceChanged`` -- a targeted swap of the settled cell plus
-        the self-refreshing balance row and summary subtotal rows --
+        one read of the table's totals and balances --
         instead of the old full-page ``gridRefresh`` reload (grid
         rebuild Phase 6, audit item C3).
         """
@@ -338,11 +339,11 @@ class TestPaydayWorkflowRegression:
 
     def test_balance_row_refresh(self, app, auth_client, seed_user,
                                  seed_periods_today):
-        """Balance row endpoint returns a tfoot partial with correct HTMX
-        attributes, calculated balances, and a single <tr> element.
+        """The table's read after a change returns the tfoot with calculated
+        balances and a single <tr> element.
 
-        Verifies the HTMX refresh mechanism that keeps projected balances
-        current after any grid edit.
+        Verifies the read that keeps projected balances current after any
+        grid edit.
         """
         with app.app_context():
             income_type = (
@@ -381,30 +382,22 @@ class TestPaydayWorkflowRegression:
             )
             db.session.commit()
 
-            response = auth_client.get(
-                "/grid/balance-row?periods=6&offset=0"
-            )
-            assert response.status_code == 200
+            html = table_read(auth_client)
 
             # Structural assertions from _balance_row.html:
             # - tfoot id="grid-summary"
-            # - HTMX self-refresh trigger
             # - Projected End Balance label
-            assert b'id="grid-summary"' in response.data
-            assert (
-                b'hx-trigger="balanceChanged from:body"' in response.data
-            )
-            assert b"Projected End Balance" in response.data
+            assert 'id="grid-summary"' in html
+            assert "Projected End Balance" in html
 
             # Balance calculation:
             # Anchor = $1,000 at period 0 (set by seed_periods_today fixture).
             # Periods 1-5: no transactions, balance stays $1,000.
             # Period 6 (current): +$2,000 income -$800 expense = $2,200.
-            assert b"$2,200" in response.data
+            assert "$2,200" in html
 
             # The tfoot contains exactly 1 <tr> element.
             # Verified: _balance_row.html has one tr.balance-row-summary.
-            html = response.data.decode("utf-8")
             tfoot_start = html.find('id="grid-summary"')
             tfoot_end = html.find("</tfoot>")
             tfoot_section = html[tfoot_start:tfoot_end]
@@ -606,13 +599,9 @@ class TestPaydayWorkflowRegression:
                 BalanceContext.build(seed_user["user"].id).amounts(),
             ) == Decimal("300.00")
 
-            # -- Verify balance via balance-row endpoint --
-            resp = auth_client.get(
-                f"/grid/balance-row?periods=2&offset=0"
-                f"&account_id={account.id}"
-            )
-            assert resp.status_code == 200
+            # -- Verify balance via the table's read --
+            read = table_read(auth_client, f"?periods=2&account_id={account.id}")
 
             # See hand calculation in docstring above.
-            assert b"$2,350" in resp.data
-            assert b"$2,050" in resp.data
+            assert "$2,350" in read
+            assert "$2,050" in read

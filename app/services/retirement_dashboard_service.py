@@ -31,8 +31,6 @@ from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.models.user import UserSettings
 from app.services import pension_calculator
-from app.services.pay_calendar import PayCalendar
-from app.services.payroll_basis import PayrollBasis
 from app.services.salary_raises import RaiseTerms
 from app.utils.dates import MONTHS_PER_YEAR, add_months
 from app.utils.money import ZERO, round_money
@@ -196,10 +194,9 @@ def resolve_swr_fraction(settings):
 
 
 def compute_pension_summary(
+    balance_ctx,
     pensions: list[PensionProfile],
-    as_of: date,
     terms_for: TermsFor,
-    calendar: PayCalendar,
     month_offset: int = 0,
 ) -> PensionSummary:
     """Aggregate the pension benefit across the user's active pensions.
@@ -208,19 +205,18 @@ def compute_pension_summary(
     planned retirement date and a linked salary profile, and sums their
     monthly benefit, retaining each qualifying pension's derivation.
 
+    **No day the page is opened reaches a pension** (step#7110).  Its average
+    is over months of service, hire date to retirement date
+    (:func:`~app.services.pension_calculator.calculate_benefit`); the pay it
+    was picked from began in the read pass's year until then.
+
     Args:
+        balance_ctx: The render's read pass
+            (:class:`~app.services.balance_at.BalanceContext`), whose pricer
+            holds one pay walk for each job under each raise set.  The
+            retire-later lever's dates share it, so a month two of them hold
+            is walked once.
         pensions: The user's active :class:`PensionProfile` rows.
-        as_of: The read pass's pinned day, whose YEAR opens the salary path.
-            It was ``date.today()`` here until pay-calendar plan step C2-f2e
-            (ledger row **P55**): one of the last three producers on
-            ``/retirement`` to resolve the clock for itself, on a render that
-            already held a pass with a pinned day.  The three are asked once
-            per plan point and the retire-later lever probes about ten, so one
-            render read the clock about thirteen times -- and the reads are
-            ``.year``, so they diverge across a NEW YEAR: the verdict card
-            projecting its salary path from year N while the lever card beside
-            it projects from N+1, which is the two-cards-two-clocks shape plan
-            step C2-f2d-1 measured at ``$4.18`` for the read pass itself.
         terms_for: The raise set each pension's profile is believed under at
             this plan point (plan step salary:S3-f-2b) -- the point's own
             :meth:`~app.services.retirement_plan.PlanPoint.terms_for`.  The
@@ -231,12 +227,6 @@ def compute_pension_summary(
             pension linked to a profile the rail does not list (an archived
             one) is projected from that profile's stored rows, which is what
             the point's fallback answers for it.
-        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`
-            (the read pass's): the rhythms each profile's pay list is walked
-            at, since plan step salary:X-av-3a projects the salary path
-            through the engine's walk (ruling **R-SAL59**), its pay rate
-            (:meth:`~app.services.payroll_basis.PayrollBasis.pay_rate_on`)
-            since task#3100.
         month_offset: Whole months added to EACH qualifying pension's
             planned retirement date before projecting (the P2b retire-later
             probes: a later retirement extends the salary path, the years
@@ -258,17 +248,14 @@ def compute_pension_summary(
             planned = add_months(
                 pension.planned_retirement_date, month_offset,
             )
-            salary_by_year = pension_calculator.project_profile_salaries(
-                PayrollBasis(profile, calendar, terms_for(profile)),
-                as_of.year,
-                planned.year,
-            )
             benefit = pension_calculator.calculate_benefit(
                 benefit_multiplier=pension.benefit_multiplier,
                 consecutive_high_years=pension.consecutive_high_years,
                 hire_date=pension.hire_date,
                 planned_retirement_date=planned,
-                salary_by_year=salary_by_year,
+                basis=balance_ctx.paychecks().for_profile(
+                    profile, terms_for(profile),
+                ).basis,
             )
             monthly_income += benefit.monthly_benefit
             # Retain every pension's derivation inputs (D6): the loop

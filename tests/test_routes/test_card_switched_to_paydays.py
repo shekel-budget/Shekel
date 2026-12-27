@@ -34,6 +34,7 @@ from app.models.transfer import Transfer
 from app.services.old_card_payment import is_an_old_payment
 from app.services.payoff_row import is_payoff_row
 from tests._events import events_of
+from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
@@ -461,6 +462,7 @@ class TestAnOldOneFinishedBeforeTheSwitch:
         card, payment = owed
         row_id = _typed_over(seed_user, payment, _JAN_27)
         row = db.session.get(Transfer, row_id)
+        says_it_is_not_in(auth_client, row)
         _pay(auth_client, row)
         _switched(auth_client, card)
 

@@ -5,6 +5,9 @@ step#6885, its task#7007.  A transfer's save wrote its dates after it had asked 
 card's typed balance and recorded the payment, so both read the date being replaced.  One
 save now does what the same change saved first, and Paid pressed after it, does.
 
+**What the balance could hold** is a payment planned by the end of the paycheck after its own,
+Feb 12 (step#6682), so the changes here take one across that day.
+
 **The example.**  Checking opens at $1,000.00, $800.00 is bought on the card Jan 3, and
 $200.00 is sent once from checking.  Today is Jan 17 and $800.00 is typed for the card for
 that day.  By hand, on Jan 30: in that balance, the card owes $800.00; not in it, it owes
@@ -40,11 +43,12 @@ _JAN_3 = date(2026, 1, 3)
 _JAN_15 = date(2026, 1, 15)
 _JAN_16 = date(2026, 1, 16)
 _JAN_17 = date(2026, 1, 17)
-_JAN_18 = date(2026, 1, 18)
 _JAN_20 = date(2026, 1, 20)
 _JAN_25 = date(2026, 1, 25)
 _JAN_27 = date(2026, 1, 27)
 _JAN_30 = date(2026, 1, 30)
+_FEB_16 = date(2026, 2, 16)
+_FEB_20 = date(2026, 2, 20)
 
 #: ``(checking, what the card owes)`` on Jan 30, by hand above.
 _IN_IT = (Decimal("800.00"), Decimal("800.00"))
@@ -112,17 +116,18 @@ class TestAChangeTheBalanceCouldHold:
     """Only the new date asks, so the open popup has nowhere to answer."""
 
     @pytest.mark.parametrize("filed, due, change", [
-        (1, _JAN_20, {"due_date": _JAN_16.isoformat()}),
-        (2, None, {"pay_period_id": 1}),
-        (1, _JAN_20, {"due_date": ""}),
+        (3, _FEB_20, {"due_date": _JAN_16.isoformat()}),
+        (3, None, {"pay_period_id": 1}),
+        (2, _FEB_20, {"due_date": ""}),
     ], ids=["a new date", "another paycheck", "its date taken back"])
     def test_it_is_saved_first(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, client, seed_user, seed_periods, card, filed, due, change,
     ):
         """Refused whole beside Paid; saved alone the question stands, and No is $600.00.
 
-        With no date, the payment filed in Jan 30's paycheck is due Jan 17 in Jan 16's:
-        the day it came onto the card.  So is one whose Jan 20 is taken back (step#6885).
+        With no date, the payment filed in Feb 13's paycheck is due Jan 17 in Jan 16's:
+        the day it came onto the card.  One filed in Jan 30's whose Feb 20 is taken back is
+        due Jan 30 (step#6885).
 
         Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5) -- the
         scenario's fixtures, and the change with what it is made to.
@@ -152,24 +157,24 @@ class TestAChangeTheBalanceCouldHold:
 
 
 class TestAChangeTheBalanceCannotHold:
-    """The new date is after the typed balance, whatever the old one was."""
+    """The new date is past the paycheck after the balance's, whatever the old one was."""
 
     def test_nobody_is_asked(self, client, seed_user, seed_periods, card):
-        """THE CONTROL: Jan 20 made Jan 18 and Paid comes off the $800.00."""
-        row, _balance = _sent(client, seed_user, card, seed_periods[1], _JAN_20)
+        """THE CONTROL: Feb 20 made Feb 16 and Paid comes off the $800.00."""
+        row, _balance = _sent(client, seed_user, card, seed_periods[3], _FEB_20)
 
-        response = _save(client, row, due_date=_JAN_18.isoformat(), **_paid())
+        response = _save(client, row, due_date=_FEB_16.isoformat(), **_paid())
 
         assert response.status_code == 200, response.data[:400]
         db.session.expire_all()
         assert not is_projected(row)
-        assert (row.due_date, row.occurs_on) == (_JAN_18, _JAN_18)
+        assert (row.due_date, row.occurs_on) == (_FEB_16, _FEB_16)
         assert _ends_at(seed_user, card) == _NOT_IN_IT
 
     def test_a_transfer_with_no_definition_is_judged_by_its_new_paycheck(
         self, client, seed_user, seed_periods, card,
     ):
-        """No day of its own, so Jan 30's paycheck dates it: moved there and Paid.
+        """No day of its own, so Feb 13's paycheck dates it: moved there and Paid.
 
         No page adds one and production holds none (2026-12-25).
         """
@@ -179,7 +184,7 @@ class TestAChangeTheBalanceCannotHold:
         _typed(card, "800.00")
         assert row.due_date is None
 
-        response = _save(client, row, pay_period_id=str(seed_periods[2].id), **_paid())
+        response = _save(client, row, pay_period_id=str(seed_periods[3].id), **_paid())
 
         assert response.status_code == 200, response.data[:400]
         assert _ends_at(seed_user, card) == _NOT_IN_IT
@@ -190,10 +195,10 @@ class TestAChangeTheBalanceCannotHold:
     def test_the_popups_question_needs_no_answer(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, client, seed_user, seed_periods, card, amount, reads,
     ):
-        """Due Jan 16, so the popup asks; made Jan 18 and Paid with nothing chosen.
+        """Due Jan 16, so the popup asks; made Feb 16 and Paid with nothing chosen.
 
-        Sent after Jan 17's balance, so there is nothing to ask, as when the date is saved
-        first.  At $250.00, 1,000 - 250 = $750.00 and 800 - 250 = $550.00.
+        Past what Jan 17's balance could hold, so there is nothing to ask, as when the date
+        is saved first.  At $250.00, 1,000 - 250 = $750.00 and 800 - 250 = $550.00.
 
         Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (6/5) -- the
         scenario's fixtures, and the amount with what it leaves.
@@ -201,7 +206,7 @@ class TestAChangeTheBalanceCannotHold:
         row, _balance = _sent(client, seed_user, card, seed_periods[1], _JAN_16)
         typed = {} if amount is None else {"amount": amount}
 
-        response = _save(client, row, due_date=_JAN_18.isoformat(), **typed, **_paid())
+        response = _save(client, row, due_date=_FEB_16.isoformat(), **typed, **_paid())
 
         assert response.status_code == 200, response.data[:400]
         assert _ends_at(seed_user, card) == reads
@@ -256,13 +261,15 @@ class TestThePriceOnTheNewDate:
         On Jan 30 checking holds 1,000 - 250 = $750.00 and the card owes 800 - 250 =
         $550.00.  By the old date it recorded $200.00 under a transfer due Jan 27.
         """
-        row, _balance = _sent(client, seed_user, card, seed_periods[1], _JAN_20)
+        row, balance = _sent(client, seed_user, card, seed_periods[1], _JAN_20)
         template_amount_service.set_amount(
             row.template, Decimal("250.00"), effective_on=_JAN_25,
         )
         db.session.commit()
 
-        response = _save(client, row, due_date=_JAN_27.isoformat(), **_paid())
+        response = _save(
+            client, row, due_date=_JAN_27.isoformat(), **_answer(balance, False), **_paid(),
+        )
 
         assert response.status_code == 200, response.data[:400]
         db.session.expire_all()

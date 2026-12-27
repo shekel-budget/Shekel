@@ -46,10 +46,12 @@
      not_posted -- Decimal or None, present whenever difference is.  On checking, what was
                    spent by that day and not yet posted, taken off the records above
                    because the available balance typed leaves it out (step#1226).
-     waits_for  -- present where a card has unpaid payments the save must ask about
-                   first (ruling#6697): how many.  What the records come to turns on the
-                   answers, so no figure is drawn until each is given.
-     asked_here -- present with waits_for: whether this is in the window that asks.
+     waits_for  -- present where a card has unpaid payments that must be asked about
+                   first (ruling#6697): how many of them Save will ask about.  What the
+                   records come to turns on the answers, so no figure is drawn until each
+                   is given.
+     asked_here -- present with waits_for: whether this is in the window that asks them all.
+     more       -- present with waits_for: whether Save asks after a window he has answered.
    The figures arrive in the DOOR's language (plan step
    credit_card:CC-5-5b, ruling R-CC57): for a liability the amount OWED, so a
    card whose records owe $1,000.00, typed as owing $1,200.00, reads $1,000.00 /
@@ -59,13 +61,13 @@
 <div class="small text-body-secondary mt-1">
   <i class="bi bi-info-circle" aria-hidden="true"></i> {{ refusal }}
 </div>
-{% elif waits_for %}
+{% elif asked_here or waits_for %}
 <div class="small text-body-secondary mt-1">
   <i class="bi bi-info-circle" aria-hidden="true"></i>
   {% if asked_here -%}
   Your records show here once you have answered.
   {%- else -%}
-  Your records show once you answer: Save asks whether {{ waits_for }} unpaid
+  Your records show once you answer: Save asks whether {{ waits_for }}{{ ' more' if more }} unpaid
   payment{{ ' is' if waits_for == 1 else 's are' }} already in this balance.
   {%- endif %}
 </div>

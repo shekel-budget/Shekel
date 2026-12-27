@@ -25,6 +25,7 @@ from app.models.transaction import Transaction
 from tests._cards import add_savings, payoffs_around_a_charge
 from tests._events import event_of
 from tests._form_controls import rendered_form_controls
+from tests._grid_reads import by_id, grid_page, read_address, read_again, whole
 from tests._test_helpers import (
     add_txn,
     create_envelope_txn,
@@ -39,8 +40,6 @@ _PIECES = (
     "card-heading-tp-", "card-detail-tp-", "mobile-tp-summary-",
     "mobile-tp-income-total-", "mobile-tp-expense-total-",
 )
-#: Where a piece says it goes to its place by its id, which the page's own does not.
-_BY_ITS_ID = "hx-swap-oob"
 
 
 class _World(NamedTuple):
@@ -97,58 +96,25 @@ def _world(auth_client, seed_user, seed_periods_today):
 # ── Reading the page and its read ───────────────────────────────────
 
 
-def _by_id(element):
-    """Yield every element inside *element* with an id, and the id."""
-    for child in element.children:
-        if child.attributes.get("id"):
-            yield child.attributes["id"], child
-        yield from _by_id(child)
-
-
-def _whole(element):
-    """All of *element*: its tag, attributes and what it holds, each run of space one space."""
-    held = []
-    for part in element.held:
-        if isinstance(part, str):
-            words = " ".join(part.split())
-            if words:
-                held.append(words)
-        else:
-            held.append(_whole(part))
-    attributes = {
-        name: value for name, value in element.attributes.items()
-        if name != _BY_ITS_ID
-    }
-    return element.tag, attributes, held
-
-
 def _shown(html):
     """What *html* draws of a phone's figures: each piece by its id, and the Plan tab."""
-    named = dict(_by_id(parsed(html)))
+    named = dict(by_id(parsed(html)))
     return {
-        name: _whole(element) for name, element in named.items()
+        name: whole(element) for name, element in named.items()
         if name.startswith(_PIECES) or name == "plan-accordion"
     }
 
 
-def _page(client, query=""):
-    """The grid's page as it loads."""
-    answer = client.get(f"/grid{query}")
-    assert answer.status_code == 200
-    return answer.get_data(as_text=True)
-
-
 def _read(client, page):
     """What the page's own read answers with, asked for at the address *page* gives it."""
-    address = dict(_by_id(parsed(page)))["phone-read"].attributes["hx-get"]
-    answer = client.get(address, headers={"HX-Request": "true"})
+    answer = read_again(client, read_address(page, "phone-read"))
     assert answer.status_code == 200
     return answer.get_data(as_text=True)
 
 
 def _says(html, name):
     """The words of the element of *html* with the id *name*."""
-    return dict(_by_id(parsed(html)))[name].text()
+    return dict(by_id(parsed(html)))[name].text()
 
 
 # ── Pressing what the page draws ────────────────────────────────────
@@ -267,14 +233,14 @@ class TestTheReadSaysWhatThePageSays:
         """
         with app.app_context():
             if already is not None:
-                assert already(world, _page(world.client)).status_code == 200
-            before = _page(world.client)
+                assert already(world, grid_page(world.client)).status_code == 200
+            before = grid_page(world.client)
             answer = change(world, before)
             assert answer.status_code == 200, answer.get_data(as_text=True)[:300]
             assert answer.headers.get("HX-Trigger") == "balanceChanged"
 
             read = _read(world.client, before)
-            page = _page(world.client)
+            page = grid_page(world.client)
         assert _shown(page) != _shown(before), "the change moved nothing, so this grades nothing"
         assert _shown(read) == _shown(page)
 
@@ -292,7 +258,7 @@ class TestTheReadSaysWhatThePageSays:
     def test_wherever_the_page_is(self, app, world, seen):
         """Another paycheck, or the card's own grid: the read is of what this page shows."""
         with app.app_context():
-            page = _page(world.client, seen.format(card=world.card))
+            page = grid_page(world.client, seen.format(card=world.card))
             assert _shown(_read(world.client, page)) == _shown(page)
 
 
@@ -303,7 +269,7 @@ class TestWhatTheReadLeavesAlone:
         """The page draws all three; the read, none."""
         with app.app_context():
             assert _buy("30.00")(world, None).status_code == 200
-            page = _page(world.client)
+            page = grid_page(world.client)
             read = _read(world.client, page)
         for drawn in (f'id="entry-list-{world.groceries}"', f'id="card-{world.groceries}"',
                       f'id="card-expansion-{world.groceries}"', "<form", "hx-post="):
@@ -313,13 +279,13 @@ class TestWhatTheReadLeavesAlone:
     def test_what_asks_for_it_is_in_nothing_it_draws_again(self, app, world):
         """An element its own answer replaces loses the change made while it was asking."""
         with app.app_context():
-            named = dict(_by_id(parsed(_page(world.client))))
+            named = dict(by_id(parsed(grid_page(world.client))))
         asks = named["phone-read"].attributes
         assert asks["hx-target"] == "#mobile-plan"
         assert asks["hx-sync"] == "this:replace"
         for name, element in named.items():
             if name.startswith(_PIECES) or name == "mobile-plan":
-                assert "phone-read" not in dict(_by_id(element)), name
+                assert "phone-read" not in dict(by_id(element)), name
 
 
 class TestWhenThereIsNothingToDraw:
@@ -334,7 +300,7 @@ class TestWhenThereIsNothingToDraw:
     def test_no_paycheck_covers_today(self, app, auth_client, seed_user, seed_periods):
         """The page is the one that says so, and it asks for no read."""
         with app.app_context():
-            assert 'id="phone-read"' not in _page(auth_client)
+            assert 'id="phone-read"' not in grid_page(auth_client)
             answer = auth_client.get(f"/grid/phone?period_id={seed_periods[0].id}")
         assert (answer.status_code, answer.data) == (204, b"")
 

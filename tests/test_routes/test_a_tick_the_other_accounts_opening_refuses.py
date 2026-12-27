@@ -32,6 +32,7 @@ from app.models.transfer import Transfer
 from app.services import transfer_service
 from tests._events import events_of
 from tests._test_helpers import create_account_of_type, restate_account_opening
+from tests.test_routes._not_in_the_balance import not_in_it, says_it_is_not_in
 from tests.test_routes.test_card_repeating_row_moved import _save
 from tests.test_routes.test_card_row_with_no_date import _add_bill, _held_at
 from tests.test_routes.test_cc5_4a5c_reconcile_panel import _panel, _payload, _post
@@ -99,13 +100,15 @@ def _payment(auth_client, second, card, seed_user, seed_periods):
     return transfer
 
 
-def _tick_all(client, account):
-    """Tick everything *account*'s reconcile list offers, and answer what it said."""
+def _tick_all(client, account, **said):
+    """Tick everything *account*'s reconcile list offers, *said* chosen; what it answered."""
     body = _panel(client, account.id)
     offered = re.findall(
         r'<input[^>]*name="(transaction_ids|transfer_ids)"[^>]*value="(\d+)"', body,
     )
-    return offered, _post(client, account.id, _payload(body, offered))
+    payload = _payload(body, offered)
+    payload.update(said)
+    return offered, _post(client, account.id, payload)
 
 
 def _is_paid(model, row_id):
@@ -154,6 +157,7 @@ def test_dated_after_that_day_the_same_ticks_save(
 
 def test_paid_still_records_it_today(auth_client, payment):
     """Marked Paid, the money leaves Second Checking today, Jan 22."""
+    says_it_is_not_in(auth_client, payment)
     response = auth_client.post(f"/transfers/instance/{payment.id}/mark-done")
 
     assert response.status_code == 200, response.data[:400]
@@ -164,7 +168,9 @@ def test_the_paying_accounts_own_list_still_records_it(auth_client, second, paym
     """Ticked on Second Checking's list it settles there by that statement's day."""
     _true_up(second, "-800.00", _JAN_21)
 
-    offered, response = _tick_all(auth_client, second)
+    offered, response = _tick_all(auth_client, second, **{
+        f"transfer_balance_answer-{payment.id}": not_in_it(payment)["balance_answer"],
+    })
 
     assert offered == [("transfer_ids", str(payment.id))]
     assert response.status_code == 200, response.data[:400]

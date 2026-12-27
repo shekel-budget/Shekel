@@ -14,6 +14,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.services.balance_at import BalanceContext
 
+from tests._grid_reads import grid_page, table_read
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -87,6 +88,11 @@ class TestTheGridReadsCheckingAndItsCards:
         return html[html.index("<tfoot"):end]
 
     @staticmethod
+    def _rows_of(tfoot):
+        """Return the footer's rows, without its own tag: the read's says where it goes."""
+        return tfoot[tfoot.index("<tr"):]
+
+    @staticmethod
     def _figures(html, label):
         """Return every money figure in the ``<tr>`` labelled *label* (:func:`._helpers._row_figures`)."""
         return _row_figures(html, label)
@@ -126,21 +132,16 @@ class TestTheGridReadsCheckingAndItsCards:
     def test_the_self_refresh_partials_agree_with_the_page(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The balance row and the subtotal rows recompute the SAME figures."""
+        """The table's read after a change draws the SAME rows (step#7148)."""
         with app.app_context():
             self._world(seed_user, seed_periods_today)
-            page = auth_client.get("/grid?periods=1&offset=2").get_data(as_text=True)
-            balance_row = auth_client.get(
-                "/grid/balance-row?periods=1&offset=2",
-            ).get_data(as_text=True)
-            subtotal_rows = auth_client.get(
-                "/grid/subtotal-rows?periods=1&offset=2",
-            ).get_data(as_text=True)
+            page = grid_page(auth_client, "?periods=1&offset=2")
+            read = table_read(auth_client, "?periods=1&offset=2")
 
-        assert self._ROW not in balance_row
-        assert self._figures(subtotal_rows, "Total Expenses") == ["$665"]
-        # The page's footer and the partial's are the same rendered rows.
-        assert self._tfoot(page).strip() == balance_row.strip()
+        assert self._ROW not in read
+        assert self._figures(read, "Total Expenses") == ["$665"]
+        # The page's footer and the read's are the same rendered rows.
+        assert self._rows_of(self._tfoot(page)) == self._rows_of(self._tfoot(read))
 
     def test_the_mobile_summary_partial_reads_the_net_of_checking(
         self, app, auth_client, seed_user, seed_periods_today,

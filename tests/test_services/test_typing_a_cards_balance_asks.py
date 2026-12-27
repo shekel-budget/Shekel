@@ -230,24 +230,34 @@ class TestWhatIsAsked:
                 account_name="Checking", typed=Decimal("1000.00"),
                 balance=cash_ledger.cash_anchor_facts(seed_user["account"].id)[-1],
                 already_out=None,
-            )),
+            ), asks_amount=False),
         ),)
 
     @pytest.mark.usefixtures("on_jan_10")
     def test_every_payment_oldest_first(self, seed_user, seed_periods, card, extra):
-        """$50.00 for Jan 4 beside the $200.00 for Jan 5; the one for Jan 11 is after."""
+        """$50.00 for Jan 4, the $200.00 for Jan 5 and $70.00 for Jan 11, still to come.
+
+        ruling#7165: the one for Jan 30 is past the paycheck after Jan 10's.
+        """
         earlier = _one_off(seed_user, card, seed_periods[0], "50.00", _JAN_4)
-        _one_off(seed_user, card, seed_periods[0], "70.00", _JAN_11)
+        later = _one_off(seed_user, card, seed_periods[0], "70.00", _JAN_11)
+        _one_off(seed_user, card, seed_periods[2], "90.00", _JAN_30)
 
         asked = _refusal(card, "800.00", _JAN_10)
 
         assert [(payment.transfer_id, payment.amount) for payment in asked.payments] == [
             (earlier.id, Decimal("50.00")), (extra.id, Decimal("200.00")),
+            (later.id, Decimal("70.00")),
         ]
 
     @pytest.mark.usefixtures("on_jan_17")
-    def test_an_amount_the_card_works_out_is_not_asked_about(self, seed_user, seed_periods, card):
-        """The Jan 16 payoff's figure came from the balance, so it came after it."""
+    def test_a_payoff_is_not_asked_about_at_what_the_records_say(
+        self, seed_user, seed_periods, card,
+    ):
+        """$800.00 typed, which the records come to: nothing says the payoff was sent.
+
+        Typed lower, it is asked about (``test_a_payment_sent_early_asks``).
+        """
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _payoff(seed_user, card)
 

@@ -72,6 +72,7 @@ _JAN_18 = date(2026, 1, 18)
 _JAN_20 = date(2026, 1, 20)
 _JAN_21 = date(2026, 1, 21)
 _JAN_22 = date(2026, 1, 22)
+_JAN_30 = date(2026, 1, 30)
 
 _ASKS = "Is this payment already in the $800.00 you typed for Jan 17?"
 _ASKS_CHECKING = "Was it already out of the $2,000.00 you typed for Checking?"
@@ -802,9 +803,14 @@ class TestOnThePage:
             f"rows-{line.id}", f"q-{line.id}", answer,
         }
         for part in pane.split("hx-trigger=\"")[1].split("\"")[0].split(", "):
-            assert part.endswith("target:[data-reprices]")
-        # The redraw starts the list at its top, so it brings the row he ticked back.
-        assert pane.split("hx-swap=\"")[1].split("\"")[0] == "outerHTML focus-scroll:true"
+            assert part.split("target:")[1].endswith("[data-reprices]")
+        # The redraw starts the list at its top, so it brings the row he ticked back.  It listens
+        # as it is drawn, and a newer tick stops the read before it (step#7148, its decision of
+        # 2026-12-26): held on the card, which no redraw replaces.
+        assert pane.split("hx-swap=\"")[1].split("\"")[0] == (
+            "outerHTML settle:0ms focus-scroll:true"
+        )
+        assert pane.split("hx-sync=\"")[1].split("\"")[0] == "closest .rec-card:replace"
         marked = [
             tag for tag in pane.split("<input")[1:] if "data-reprices" in tag.split(">")[0]
         ]
@@ -939,13 +945,13 @@ class TestACraftedAnswer:
 
 
 def test_a_first_balance_put_right_later_is_not_asked_about(client, seed_user, seed_periods):
-    """A payment dated after the card's last balance raises no question on its line."""
+    """One planned past the paycheck after the card's last balance raises none on its line."""
     card = _card(seed_user)
     append_balance_assertion(
         db.session, card, Decimal("-800.00"),
         datetime(2026, 1, 15, 18, tzinfo=timezone.utc),
     )
-    payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
+    payment = _one_off(seed_user, card, seed_periods[2], "200.00", _JAN_30)
     line = _line(seed_user)
     page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
     assert "Is this payment already in" not in page.pane(line)

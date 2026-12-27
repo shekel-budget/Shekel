@@ -32,6 +32,8 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.services import cash_ledger, transfer_service
+from app.services.anchor_service import AnchorTrueUpOutcome
+from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer, PaymentsUnanswered, SideDay
 from app.utils.balance_predicates import is_projected
@@ -363,18 +365,19 @@ class TestAnsweredShort:
     def test_the_same_save_twice(self, card, sent, checking):
         """The second changes nothing; one that says otherwise of checking is refused."""
         def _saved_with(already_out):
-            return transfer_service.record_payment_answers(card, _JAN_13, {
-                sent.id: transfer_service.PaymentAnswer(
-                    shown, True, _JAN_13, BalanceAnswer(checking, already_out),
-                ),
-            })
+            return apply_anchor_true_up(
+                account=card, new_balance=Decimal("-800.00"), observed_on=_JAN_13, answers={
+                    sent.id: transfer_service.PaymentAnswer(
+                        shown, True, _JAN_13, BalanceAnswer(checking, already_out),
+                    ),
+                },
+            ).outcome
 
         _typed(card, "800.00", _JAN_13)
         shown = f"{sent.version_id}-200.00"
-        assert _saved_with(False) is True
-        db.session.commit()
+        assert _saved_with(False) is AnchorTrueUpOutcome.COMMITTED
 
-        assert _saved_with(False) is False
+        assert _saved_with(False) is AnchorTrueUpOutcome.UNCHANGED
         with pytest.raises(PaymentsUnanswered, match="has changed since"):
             _saved_with(True)
 

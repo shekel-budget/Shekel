@@ -47,6 +47,7 @@ from app.services.balance_at import BalanceContext, balance_at
 from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
 from tests._test_helpers import create_account_of_type, freeze_today
+from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
@@ -378,6 +379,7 @@ class TestADayAlreadyPaidIsNotPaidTwice:
             card = _card(seed_user)
             template = _with_its_payoff(seed_user, seed_periods, card)
             _typed_over(seed_user, template, date(2026, 1, 16), "500.00")
+            says_it_is_not_in(auth_client, _row_on(template, date(2026, 1, 16)))
             paid = _paid_on(auth_client, template, date(2026, 1, 16))
             _switch(auth_client, card, "statement")
             assert _row_on(template, date(2026, 1, 16)).place_in_line == 2

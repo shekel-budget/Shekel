@@ -40,6 +40,7 @@ import pytest
 
 from app.extensions import db
 from tests._test_helpers import freeze_today
+from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _answered, _no
 from tests.test_routes.test_a_terms_change_moves_the_payments import _row_on
 from tests.test_routes.test_anchor_save_answers_its_surface import _open_editor, _save
 from tests.test_routes.test_the_card_payment_door import _card, _with_its_payoff
@@ -301,12 +302,14 @@ class TestTheHero:
         drawn after it states the same figure byte for byte: $750.00 owed at the
         end of Jan 8, plus Jan 12's $100 purchase, is $850.00 owed at the end of
         Jan 15, the paycheck's last day; the Jan 16 payoff is the next
-        paycheck's.
+        paycheck's.  $50.00 under the records, so the window asks about that payoff
+        (ruling#7165), which he has not sent.
         """
-        card, _template = _paid_by_payoff(seed_user, seed_periods)
+        card, template = _paid_by_payoff(seed_user, seed_periods)
         editor = _open_editor(auth_client, card.id, "card")
+        window = _save(auth_client, editor, "750.00").get_data(as_text=True)
 
-        response = _save(auth_client, editor, "750.00")
+        response = _answered(auth_client, window, **_no(_row_on(template, _JAN_16)))
 
         assert response.status_code == 200, response.data[:300]
         saved = _element(response.get_data(as_text=True), "card-balance-hero")

@@ -7,7 +7,7 @@ fragments of itself on HTMX events (:mod:`~app.routes.grid.partials`) --
 and the fragments must agree with the page they are replacing, figure for
 figure.  These are the producers that make that agreement structural rather
 than a claim two modules keep: :func:`_resolve_visible_window` is the ONE
-answer to "which paychecks is this request looking at",
+answer to "which paycheck is the owner in, and which columns from there",
 :func:`_build_grid_view` is the ONE seam call every surface reads its columns
 from (ruling R-K), :func:`_accrual_row_label` is the ONE word all three
 surfaces name the modelled-return row with (ruling R-AI / R-P), and
@@ -36,27 +36,20 @@ def _resolve_visible_window(
 ) -> tuple[DerivedPeriod, PeriodWindow] | None:
     """Return the paycheck this request opens on and the columns it shows.
 
-    **The one rule the page and its self-refresh fragments must not disagree
-    about**, and the reason this module exists.  ``/grid`` renders a window;
-    ``/grid/balance-row`` and ``/grid/subtotal-rows`` then recompute their
-    summaries for *the same* window on a ``balanceChanged`` event.  If the two
-    resolved it separately, a refresh could patch a footer that describes
-    different paychecks from the columns above it -- and nothing on screen
-    would say so, because both halves would render consistently within
-    themselves.  Written twice, in both modules, until an adversarial design
-    review of plan step **C2-f2b** pointed out that the step which created this
-    module had extracted everything but the rule that needed it.
+    ``/grid`` renders this window, and a phone's read begins its Plan tab at
+    this current paycheck.  **The reads after a change do not resolve the
+    window again** (step#7148): each names the first paycheck the page drew by
+    its id (``partials._resolve_partial_base``).  This window counts from
+    today's paycheck, so on a page left open over a payday, resolving it again
+    put every total one column from its heading, and nothing on screen said so.
 
-    Both period reads come off the pass's own calendar (that step), so a
+    Both period reads come off the pass's own calendar (plan step C2-f2b), so a
     request resolves ONE derivation and reads the clock ONCE.
 
     Args:
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`,
             which carries both the pinned ``as_of`` and the owner's calendar.
-        num_periods: How many columns to show.  The CALLER supplies it, because
-            the two differ legitimately: the page falls back to the owner's
-            ``grid_default_periods`` setting and the fragments to a literal 6,
-            the fragments' own URLs always carrying an explicit ``periods=``.
+        num_periods: How many columns to show.
         start_offset: Columns to shift the window by, relative to the current
             paycheck.  A user-supplied query parameter, so a value below the
             schedule's start is ordinary; the window then comes back SHORT
@@ -65,7 +58,7 @@ def _resolve_visible_window(
     Returns:
         ``(current_period, window)``, or ``None`` when no SAVED paycheck covers
         the pass's ``as_of`` -- the state the page answers with
-        ``no_periods.html`` and the fragments with ``204``.  Saved containment
+        ``no_periods.html`` and a phone's read with ``204``.  Saved containment
         rather than :meth:`~app.services.pay_calendar.PayCalendar.span_containing`
         is deliberate: every column is keyed by the id a transaction points at,
         so a projected period past the horizon would anchor the grid on a
@@ -103,9 +96,8 @@ def _resolve_low_balance_threshold() -> int:
     exists.  Falls back to :data:`_DEFAULT_LOW_BALANCE_THRESHOLD` only
     when the user has no settings row at all, so the grid's
     ``bal < low_balance_threshold`` cell comparison always has a
-    concrete integer to test against.  Shared by :func:`index` and
-    :func:`balance_row`, which render the same threshold-aware balance
-    cells.
+    concrete integer to test against.  Shared by the page and both of its
+    reads, which render the same threshold-aware balance cells.
     """
     settings = current_user.settings
     if settings is None:

@@ -426,8 +426,8 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
       aria-label/title; a companion stripping the ``host`` param must
       not receive it.
 
-    The ``balanceChanged`` trigger drives the existing self-refreshes:
-    the desktop tfoot balance row and subtotal tbodies, and below 768 px
+    The ``balanceChanged`` trigger drives the grid's reads:
+    the table's totals and balances (``/grid/table``), and below 768 px
     what a phone shows (``grid.partials.phone_figures``).  An owner's change
     that takes the row off the grid it was made on reads the page again
     (:func:`refresh_after`).

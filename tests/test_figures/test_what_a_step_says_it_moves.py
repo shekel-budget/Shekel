@@ -177,6 +177,27 @@ def test_a_phone_reads_its_grid_once(db, tmp_path):
     assert json.loads(written.read_text(encoding="utf-8")) == kept
 
 
+def test_the_table_reads_its_figures_once(db, tmp_path):
+    """The two pages that are gone go in every window, by step#7148's module, and nothing else.
+
+    The grid's own page stays as it is, and so does one whose name only begins as theirs.
+    """
+    kept = {
+        "balance/1/x": "610.00", "page/grid": "610.00, 40.00", "page/grid/on-1": "610.00",
+        "page/grid/balance-rows": "1.00",
+    }
+    module = MODULES / "the_table_reads_its_figures_once.py"
+
+    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), {
+        **kept, "page/grid/balance-row": "610.00", "page/grid/balance-row/on-1": "610.00, 570.00",
+        "page/grid/subtotal-rows": "0.00, 40.00, -40.00",
+        "page/grid/subtotal-rows/on-1": "0.00, 40.00, -40.00",
+    })
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == kept
+
+
 def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
     """One page is new for each account, by step#1247's module, and nothing else moves.
 

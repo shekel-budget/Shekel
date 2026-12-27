@@ -1,0 +1,199 @@
+"""Tick and search quickly to match one bank line, in a real browser, and see all of it counted.
+
+step#7148.  On the statement page's Match tab a tick asks for the pane again, priced, and the
+answer replaces the pane.  A row ticked while that read was on its way came back unticked, and the
+pane priced the first row alone: here a deposit of $2,573.42 matched to $2,473.38 and $100.00 said
+the two differed by $100.04 and offered to write $2,573.42 to the first.  Letters typed in the
+search during a read were lost the same way.
+
+Only a browser shows it: every answer is right for the request that asked for it.  The browser
+talks to the app in-process, and a read can be held (``_app_window.py``).
+
+Usage (a module pytest collects only when named)::
+
+    ./scripts/test.sh tests/manual/verify_two_quick_ticks.py
+
+Preconditions: Playwright's Chromium for the pinned version (``playwright install chromium``).
+"""
+
+from collections.abc import Iterator
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+from app.extensions import db
+from tests.manual._app_window import COMPUTER, AppWindow
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_transaction,
+    an_import,
+)
+
+#: Longer than a press takes to be sent.
+PRESSED_MS = 300
+#: The search, the rows it lists, and the two rows the deposit is of.
+_SEARCH = ".rec-match input[type=search]"
+_BOXES = ".rec-match input[type=checkbox][data-reprices]"
+_PAY, _ALLOWANCE = "Data Manager", "Health Insurance Allowance"
+#: Longer than the search waits after a letter before it asks.
+_PAUSED_MS = 600
+#: Where Chromium draws the x that clears a search, from the box's right edge.
+_X_FROM_THE_RIGHT = 14
+
+
+class MatchPane(AppWindow):
+    """The Match tab of one bank line, open."""
+
+    def open(self, account_id: int) -> None:
+        """Open the one line's card on the account's Bank page, and its Match tab."""
+        self.visit(f"/accounts/{account_id}/statements/reconcile")
+        self.page.locator(".rec-card summary").first.click()
+        self.page.locator(".rec-card label", has_text="Match").first.click()
+        self.settle()
+        assert self.page.locator(_BOXES).count() == 2
+        self.sent.clear()
+
+    def tick(self, name: str) -> None:
+        """Tick the row called *name*."""
+        self.page.locator(".rec-row-pick", has_text=name).locator("input").first.click()
+        self.page.wait_for_timeout(PRESSED_MS)
+
+    def type(self, letters: str) -> None:
+        """Type *letters* where the search's caret is."""
+        self.page.keyboard.type(letters, delay=40)
+
+    def searched(self) -> str:
+        """What the search box holds."""
+        return self.page.locator(_SEARCH).input_value()
+
+    def names(self) -> list[str]:
+        """The rows the pane lists."""
+        return self.page.locator(".rec-row-name").all_inner_texts()
+
+    def ticked(self) -> set[str]:
+        """The names of the rows that are ticked."""
+        return {
+            row.locator(".rec-row-name").inner_text()
+            for row in self.page.locator(".rec-row-pick").all()
+            if row.locator("input").first.is_checked()
+        }
+
+    def sums(self) -> list[str]:
+        """What the bank shows, what the ticked rows come to, and the difference."""
+        return self.page.locator(".rec-sums .font-mono").all_inner_texts()
+
+
+@pytest.fixture(name="pane")
+def _pane(auth_client, seed_user) -> Iterator[MatchPane]:
+    """A deposit of $2,573.42 on the Match tab, beside a $2,473.38 paycheck and $100.00 of it."""
+    a_bank_line(
+        seed_user, an_import(seed_user), amount="2573.42",
+        posted_on=seed_user["bootstrap_period"].start_date, description="ACH DEPOSIT PAYROLL",
+    )
+    a_transaction(seed_user, name=_PAY, amount="2473.38", income=True)
+    a_transaction(seed_user, name=_ALLOWANCE, amount="100.00", income=True)
+    db.session.commit()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        pane = MatchPane(browser.new_context(viewport=COMPUTER).new_page(), auth_client)
+        pane.open(seed_user["account"].id)
+        yield pane
+        browser.close()
+
+
+def test_the_second_ticked_while_the_first_is_read(pane):
+    """Both stay ticked and both are priced: 2,473.38 + 100.00 = 2,573.38, $0.04 short."""
+    pane.holding = ("/match",)
+    pane.tick(_PAY)
+    pane.tick(_ALLOWANCE)
+    assert pane.deliver_the_held() == 2
+
+    assert pane.ticked() == {_PAY, _ALLOWANCE}
+    assert pane.sums() == ["$2,573.42", "$2,573.38", "$0.04"]
+
+
+def test_a_tick_taken_back_while_it_is_read(pane):
+    """Nothing is ticked, so the whole deposit is the difference."""
+    pane.holding = ("/match",)
+    pane.tick(_PAY)
+    pane.tick(_PAY)
+    assert pane.deliver_the_held() == 2
+
+    assert pane.ticked() == set()
+    assert pane.sums() == ["$2,573.42", "$0.00", "$2,573.42"]
+
+
+def test_a_tick_made_as_the_answer_is_drawn(pane):
+    """The pane an answer brings listens at once: a tick in the next moment is priced too.
+
+    The next moment is the browser's next task, the soonest a press can reach the page.
+    """
+    pane.page.evaluate("""(boxes) => {
+        const second = () => document.querySelectorAll(boxes)[1].click();
+        document.body.addEventListener('htmx:afterSwap', () => setTimeout(second), {once: true});
+    }""", _BOXES)
+    pane.tick(_PAY)
+    pane.settle()
+
+    assert pane.ticked() == {_PAY, _ALLOWANCE}
+    assert pane.sums() == ["$2,573.42", "$2,573.38", "$0.04"]
+
+
+class TestASearchChangedDuringARead:
+    """The search goes on from what the box holds, whatever read was on its way."""
+
+    def test_the_searchs_own(self, pane):
+        """"Data" is asked for, and " Man" is typed before its answer: one row is of both."""
+        pane.page.locator(_SEARCH).click()
+        pane.holding = ("/match",)
+        pane.type("Data")
+        pane.page.wait_for_timeout(_PAUSED_MS)
+        pane.type(" Man")
+        assert pane.deliver_the_held() == 1
+
+        assert pane.searched() == "Data Man"
+        assert pane.names() == [_PAY]
+        assert len(pane.sent) == 2
+
+    def test_a_ticks(self, pane):
+        """The allowance is ticked and "Data" typed: both rows are listed, and it is priced."""
+        pane.holding = ("/match",)
+        pane.tick(_ALLOWANCE)
+        pane.page.locator(_SEARCH).click()
+        pane.type("Data")
+        assert pane.deliver_the_held() == 1
+
+        assert pane.searched() == "Data"
+        assert sorted(pane.names()) == [_PAY, _ALLOWANCE]
+        assert pane.ticked() == {_ALLOWANCE}
+        assert pane.sums() == ["$2,573.42", "$100.00", "$2,473.42"]
+
+    def test_with_no_key_pressed(self, pane):
+        """"Data" is put in the box whole, as a paste by the mouse does: the same is asked for."""
+        pane.holding = ("/match",)
+        pane.tick(_ALLOWANCE)
+        pane.page.locator(_SEARCH).focus()
+        pane.page.keyboard.insert_text("Data")
+        assert pane.deliver_the_held() == 1
+
+        assert pane.searched() == "Data"
+        assert sorted(pane.names()) == [_PAY, _ALLOWANCE]
+        assert pane.sums() == ["$2,573.42", "$100.00", "$2,473.42"]
+
+    def test_cleared_by_the_boxs_own_x(self, pane):
+        """"Data" is searched, its row ticked and the x pressed: both rows, and it is priced."""
+        pane.page.locator(_SEARCH).click()
+        pane.type("Data")
+        pane.settle()
+        assert pane.names() == [_PAY]
+        pane.holding = ("/match",)
+        pane.tick(_PAY)
+        box = pane.page.locator(_SEARCH)
+        size = box.bounding_box()
+        box.click(position={"x": size["width"] - _X_FROM_THE_RIGHT, "y": size["height"] / 2})
+        assert pane.searched() == ""
+        assert pane.deliver_the_held() == 1
+
+        assert sorted(pane.names()) == [_PAY, _ALLOWANCE]
+        assert pane.ticked() == {_PAY}
+        assert pane.sums() == ["$2,573.42", "$2,473.38", "$100.04"]

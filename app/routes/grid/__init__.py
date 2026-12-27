@@ -29,8 +29,8 @@ Module map:
   draws and the phone's own read draws again (step#4866).
 * :mod:`app.routes.grid.page` -- ``GET /grid`` and its context builders, plus
   the ``POST /create-baseline`` repair door.
-* :mod:`app.routes.grid.partials` -- the three self-refreshing HTMX
-  fragments: the balance row, the subtotal rows, and what a phone shows.
+* :mod:`app.routes.grid.partials` -- the two reads a change sets off: the
+  table's totals and balances, and what a phone shows.
 """
 
 # ``RowKey`` is re-exported from ``app.services.grid_view_service`` so

@@ -67,7 +67,10 @@ _HTMX = {"HX-Request": "true"}
 #: ``v`` (the value under test) and the ids :func:`world` seeds.
 QUERY_SITES = (
     pytest.param("/grid?account_id={v}", {}, id="grid-page"),
-    pytest.param("/grid/balance-row?account_id={v}", _HTMX, id="grid-partials"),
+    pytest.param(
+        "/grid/table?period_id={period}&periods=6&account_id={v}", _HTMX, id="grid-reads",
+    ),
+    pytest.param("/grid/table?period_id={v}&periods=6", _HTMX, id="grid-reads-paycheck"),
     pytest.param(
         "/analytics/calendar?account_id={v}", _HTMX, id="analytics-calendar",
     ),

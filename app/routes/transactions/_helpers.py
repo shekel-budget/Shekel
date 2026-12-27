@@ -135,11 +135,9 @@ def _mark_done_success_response(txn, target):
       * otherwise (desktop grid / full-edit popover): the desktop cell +
         ``HX-Trigger: balanceChanged`` -- a targeted swap, no reload.
         The freshly settled cell swaps in place (``hx-target`` is the
-        cell), and ``balanceChanged from:body`` drives the self-refresh
-        on the sticky ``<tfoot>`` balance row (grid/_balance_row.html)
-        and the two summary subtotal ``<tbody>`` sections
-        (grid/_subtotal_rows.html), so the daily desktop mark-paid feels
-        instant.  The helper is reached solely from
+        cell), and on ``balanceChanged`` the page draws the table's totals
+        and balances again (grid/_table_figures.html), so the daily desktop
+        mark-paid feels instant.  The helper is reached solely from
         :func:`_mark_done_regular`; a transfer LEG's Mark Paid is the
         transfer's own door since leaf ``balance:X-bi-6-1``
         (``routes/transfers/_helpers._render_post_mutation_cell``), which

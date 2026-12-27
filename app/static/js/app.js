@@ -156,7 +156,7 @@ document.body.addEventListener("htmx:afterSwap", function(event) {
   // the grid cell (#txn-cell-<id>), and landing that swap is the
   // designed save-and-close moment.  The predicate needs BOTH legs:
   //   - issuer inside the card: the balanceChanged chrome refreshes
-  //     (tfoot balance row, subtotal tbodies) fire after EVERY entry
+  //     (the table's totals, the header's balance) fire after EVERY entry
   //     mutation from elements outside the card, and the old
   //     target-only check made them slam the card shut while the user
   //     was still adding purchases.

@@ -227,6 +227,22 @@ def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
     }
 
 
+def test_a_card_says_what_its_balances_leave_unexplained(db, tmp_path):
+    """Each card read says nothing is, once, by step#7183's module, and nothing else moves."""
+    kept = {
+        "balance/12/2026-01-05": "610.00", "page/accounts/14/card": "819.29, 0.00",
+        "card/12/owed": "800.00", "card/12/owed_on": "2026-01-15", "card/13/owed": "0.00",
+    }
+    module = MODULES / "a_card_says_what_its_balances_leave_unexplained.py"
+
+    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        **kept, "card/12/unexplained": "None", "card/13/unexplained": "None",
+    }
+
+
 _OPENS = MODULES / "a_paid_page_opens_on_its_payment.py"
 
 

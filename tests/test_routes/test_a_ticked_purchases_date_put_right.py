@@ -239,9 +239,10 @@ def test_a_posted_day_typed_apart_from_the_date_stays(auth_client, card):
     assert _days(card) == (_JAN_4, _JAN_8)
 
 
-def test_a_posted_day_typed_in_the_same_save_is_kept_and_drops_the_tick(auth_client, card):
-    """Jan 4 and Posted Jan 5 typed together: his day stands, and nobody saw it on Jan 20."""
+def test_a_posted_day_typed_in_the_same_save_is_kept_and_so_is_the_tick(auth_client, card):
+    """Jan 4 and Posted Jan 5 typed together: his day stands, and Jan 20's balance had it."""
     _ticked(card)
+    tick = _tick_on(card)
 
     response = _put_right(
         auth_client, card, purchased_on=_JAN_4.isoformat(), settled_on=_JAN_5.isoformat(),
@@ -249,7 +250,7 @@ def test_a_posted_day_typed_in_the_same_save_is_kept_and_drops_the_tick(auth_cli
 
     assert response.status_code == 200, response.data[:400]
     assert _days(card) == (_JAN_4, _JAN_5)
-    assert _tick_on(card) is None
+    assert tick is not None and _tick_on(card) == tick
 
 
 def test_a_save_that_leaves_the_date_alone_moves_nothing(auth_client, card):

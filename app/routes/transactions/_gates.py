@@ -42,10 +42,10 @@ from app.services.card_item import CARD_ITEM_WORDS, item_kind_of_row
 from app.services.card_today import a_save_may_date
 from app.services.transaction_service import verify_requested_status
 
-from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._helpers import (
     _changed_day_records_nothing,
     _error_transaction_response,
+    _stale_transaction_response,
 )
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.leftover import leftover_answer_refusal
@@ -276,7 +276,7 @@ def _place_a_day_changed_beside_credit(txn, data):
     dropping the day there left a later Paid to be dated the day it was
     pressed, not the day typed.
 
-    **The popup holds that Save before it is sent** (``static/js/grid_edit.js``),
+    **The popup holds that Save before it is sent** (``static/js/popup_form.js``),
     so nothing else typed in it is lost.  The refusal here is for a page whose
     script did not load, where the day would otherwise go with no word.
 
@@ -325,7 +325,7 @@ def _stale_form_conflict(txn, data):
             ``template_version_id`` are removed from it.
 
     Returns:
-        The conflict cell as a ``(html, 409)`` tuple, or ``None``.
+        :func:`._helpers._stale_transaction_response`'s 409, or ``None``.
     """
     submitted_version = data.pop("version_id", None)
     submitted_definition_version = data.pop("template_version_id", None)
@@ -335,7 +335,7 @@ def _stale_form_conflict(txn, data):
             "(submitted=%d, current=%d)",
             txn.id, submitted_version, txn.version_id,
         )
-        return render_transaction_cell(txn, conflict=True), 409
+        return _stale_transaction_response(txn.id)
     if (
         submitted_definition_version is not None
         and txn.is_placed
@@ -346,5 +346,5 @@ def _stale_form_conflict(txn, data):
             "(definition submitted=%d, current=%d)",
             txn.id, submitted_definition_version, txn.template.version_id,
         )
-        return render_transaction_cell(txn, conflict=True), 409
+        return _stale_transaction_response(txn.id)
     return None

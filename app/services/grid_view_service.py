@@ -42,7 +42,7 @@ Architecture (per CLAUDE.md "Architecture" and
     ruling#6684): it counts for nothing, and its cell, or its card on a
     phone, is where its owner opens it to undo the cancel.  A surface that opens no card
     leaves cancelled items out of what it hands here
-    (``routes/grid/page._build_plan_view``,
+    (``routes/grid/_rows._build_plan_view``,
     ``companion_service.get_visible_transactions``).
 """
 

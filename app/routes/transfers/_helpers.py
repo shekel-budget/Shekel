@@ -31,6 +31,11 @@ from app.enums import RecurrenceUnitEnum
 from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._next_due import settle_next_due_for_update
 from app.routes._redirect_target import RedirectTarget
+from app.routes._refused_press import (
+    CHANGED_ELSEWHERE_MSG,
+    not_found,
+    said_in_the_popup,
+)
 from app.routes._render_helpers import (
     render_transaction_cell,
     render_transfer_cell,
@@ -49,7 +54,10 @@ from app.services.recurring_definition import resolved_definition
 from app.services.recurring_view import described
 from app.services.transfer_legs import leg_of
 from app.utils.digit_strings import parse_row_id
-from app.utils.error_fragments import designed_error
+from app.utils.error_fragments import (
+    TRANSFER_NO_LONGER_EXISTS_MSG,
+    designed_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -618,26 +626,29 @@ def _stale_transfer_response(xfer_id):
     response instead of a 500.  Re-fetches the transfer so the
     user's view shows the winner's state (never the loser's stale
     in-memory copy) and tags the cell with ``conflict=True``.
-    Falls back to a 404 string when the row was hard-deleted by
-    the winning request.
-
-    Note: caller adds the 409 status code -- this helper returns
-    only the rendered HTML so it can be reused both before and
-    after the database commit.
+    A press in a popup a phone's card opened is told in that popup
+    (:func:`~app.routes._refused_press.said_in_the_popup`), as each
+    refusal here is.
 
     Args:
         xfer_id: Primary key of the transfer the route was trying
             to mutate.
 
     Returns:
-        Rendered HTML string, or the literal string ``"Not found"``
-        when the row no longer exists.
+        Flask response tuple ``(html, 409)``, its body the literal string
+        ``"Not found"`` when the row no longer exists.
     """
     db.session.rollback()
     db.session.expire_all()
     xfer = _get_owned_transfer(xfer_id)
     if xfer is None:
-        return "Not found"
+        return (
+            said_in_the_popup(TRANSFER_NO_LONGER_EXISTS_MSG, 404)
+            or ("Not found", 409)
+        )
+    in_popup = said_in_the_popup(CHANGED_ELSEWHERE_MSG, 409)
+    if in_popup is not None:
+        return in_popup
 
     # Render the leg's cell or card when the request came from the grid
     # (``leg_account_id`` present and validated), or the transfer cell
@@ -645,9 +656,9 @@ def _stale_transfer_response(xfer_id):
     # :func:`update_transfer`.
     leg = _resolve_leg_request(xfer)
     if leg is not None:
-        return _render_leg_surface(xfer, leg, conflict=True)
+        return _render_leg_surface(xfer, leg, conflict=True), 409
 
-    return render_transfer_cell(xfer, conflict=True)
+    return render_transfer_cell(xfer, conflict=True), 409
 
 
 def _error_transfer_response(xfer_id, message, status=400):
@@ -673,13 +684,16 @@ def _error_transfer_response(xfer_id, message, status=400):
 
     Returns:
         A designed-fragment Flask response tuple, or
-        ``("Not found", 404)`` when the row vanished.
+        :func:`~app.routes._refused_press.not_found`'s when the row vanished.
     """
     db.session.rollback()
     db.session.expire_all()
     xfer = _get_owned_transfer(xfer_id)
     if xfer is None:
-        return "Not found", 404
+        return not_found(TRANSFER_NO_LONGER_EXISTS_MSG)
+    in_popup = said_in_the_popup(message, status)
+    if in_popup is not None:
+        return in_popup
 
     leg = _resolve_leg_request(xfer)
     if leg is not None:
@@ -702,10 +716,10 @@ def _render_post_mutation_cell(xfer, *, leg_trigger, cell_trigger):
     ``_transfer_cell.html`` is returned.  The two paths can carry different
     HX-Trigger events (a status change refreshes the grid but renders the
     transfer cell with a balance recompute), so each trigger is supplied
-    explicitly; a card's Mark Paid carries ``mobileCardSettled`` in place of
-    the leg trigger, the event the transaction twin emits, so the This Period
-    summary's self-refresh blocks on it and the page is not reloaded under
-    the swapped card.
+    explicitly; a card's Mark Paid carries ``balanceChanged`` in place of
+    the leg trigger, the event the transaction twin emits, so a phone draws
+    its other figures again (``grid.partials.phone_figures``) and the page is
+    not reloaded under the swapped card.
 
     Args:
         xfer: The mutated Transfer.
@@ -720,7 +734,7 @@ def _render_post_mutation_cell(xfer, *, leg_trigger, cell_trigger):
         db.session.refresh(xfer)
         response = _render_leg_surface(xfer, leg)
         trigger = (
-            "mobileCardSettled" if leg.target.render_mode == "mobile_card"
+            "balanceChanged" if leg.target.render_mode == "mobile_card"
             else leg_trigger
         )
         return response, 200, {"HX-Trigger": trigger}

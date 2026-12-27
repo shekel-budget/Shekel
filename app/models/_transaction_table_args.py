@@ -313,10 +313,10 @@ transaction_table_args = (
     # No index is added over ``user_id``; that argument sits on the
     # column itself, with the rest of what the column is for.
     # A statement cannot have shown money that never moved.  The link and
-    # the settle day are one fact in two columns, and every door that moves
-    # or clears the day releases the link (``status_seam`` on a revert and
-    # on a correction); this refuses the pair a third writer would leave
-    # behind.  ``settled_on`` is itself NULL exactly when the row is not in
+    # the settle day are two facts, and the first needs the second: the door
+    # that clears the day releases the link (``status_seam`` on a revert);
+    # this refuses the pair another writer would leave behind.
+    # ``settled_on`` is itself NULL exactly when the row is not in
     # the settled band, so it also says a linked row has settled.
     db.CheckConstraint(
         "reconciled_by_id IS NULL OR settled_on IS NOT NULL",

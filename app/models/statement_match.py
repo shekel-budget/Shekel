@@ -19,8 +19,9 @@ question -- *which declared balance already contains this row* -- and that is
 DERIVABLE from identity once a statement carries the line, where identity is
 not derivable from absorption.  So an accepted match stores the identity and
 nothing else, and ruling **R-FV** is that sentence: a match does not write
-``reconciled_by_id``, it only causes the settle day to move, and the doors
-already RELEASE the link when a day moves.  Plan step ``balance:X-f3c`` is
+``reconciled_by_id``, it only causes the settle day to move, and a bank's day
+leaves that link standing (step#6891,
+:func:`app.services.money_writer.owner_denies`).  Plan step ``balance:X-f3c`` is
 where ``StatementCoverage`` starts reading this relation instead, and
 ``balance:X-f4`` deletes the column it replaces.
 

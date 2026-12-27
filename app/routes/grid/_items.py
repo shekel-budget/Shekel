@@ -17,8 +17,9 @@ from the one loader every reader of the set's plan items calls since
 **step#2130** -- and :func:`build_amount_maps` answers "what does each
 item's cell say its amount IS and what its money DID" -- each map holding both shapes under
 :func:`~app.services.transfer_legs.cell_key`.  Only
-:func:`~app.routes.grid.page.index` calls them; the partials read the balance
-seam, not the window.
+:func:`~app.routes.grid._figures._read_figures` calls them, for the page and
+for a phone's read after a change; the partials that draw totals alone read
+the balance seam, not the window.
 """
 
 from typing import NamedTuple

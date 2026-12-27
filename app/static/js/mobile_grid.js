@@ -129,24 +129,62 @@
         _syncAriaExpanded(e.target, 'false');
     });
 
-    // Money-change parity for the This Period summary.  The summary
-    // self-refreshes on `mobileCardSettled from:body`, which only the
-    // mobile/companion Mark Paid path emits -- but entry adds/edits/
-    // deletes (from the inline card list OR the bottom-sheet popover)
-    // and anchor true-ups emit `balanceChanged`, leaving the mobile
-    // Net Cash Flow / Projected Balance stale until a full reload.
-    // Re-dispatch balanceChanged as mobileCardSettled on mobile
-    // viewports only: the summary element also exists (CSS-hidden) in
-    // the desktop DOM, and listening for balanceChanged directly would
-    // run the expensive balance recompute on every desktop action for
-    // a summary nobody can see.  A JS gate (not an hx-trigger event
-    // filter) because htmx filters compile via Function(), which the
-    // CSP blocks (script-src 'self', no unsafe-eval).  768 matches the
-    // app's mobile breakpoint (grid_edit.js bottom-sheet checks).
+    // A change draws a phone's figures again (step#4866): the Plan tab,
+    // This Period's totals and each card's heading and progress, in one
+    // answer (grid/_phone_figures.html), asked for by `#phone-read`.
+    // Below 768px only: the cards also exist (CSS-hidden) on a wide
+    // screen, where every change would run the read for figures nobody
+    // can see.  A JS gate (not an hx-trigger event filter) because htmx
+    // filters compile via Function(), which the CSP blocks (script-src
+    // 'self', no unsafe-eval).  768 matches the app's mobile breakpoint
+    // (Bootstrap's `d-md-none`, grid_edit.js bottom-sheet checks).  The
+    // companion page has no `#phone-read`: it loads itself again
+    // (companion.js).
+    var narrow = window.matchMedia('(max-width: 767.98px)');
+    var changed = false;
     document.body.addEventListener('balanceChanged', function() {
-        if (window.innerWidth >= 768) return;
-        if (typeof htmx === 'undefined') return;
-        htmx.trigger(document.body, 'mobileCardSettled');
+        var read = document.getElementById('phone-read');
+        if (!read) return;
+        changed = true;
+        if (!narrow.matches || typeof htmx === 'undefined') return;
+        htmx.trigger(read, 'refresh');
+    });
+
+    // A phone on its side is wide enough for the table, and a change
+    // leaves the layout that is hidden partly as it was loaded: the
+    // cards are not read again on a wide screen, and the table's cells
+    // have no read at all.  So once something has changed, crossing the
+    // breakpoint loads the page again (step#4866), a computer's window
+    // made narrow as a phone turned.  With nothing changed, it does
+    // nothing.
+    narrow.addEventListener('change', function() {
+        if (changed) window.location.reload();
+    });
+
+    // The answer draws every Plan paycheck closed and every card's
+    // heading as a closed card's, so what is open is put back.  A Plan
+    // paycheck is known by its button's `aria-expanded`, which Bootstrap
+    // turns as the opening begins, so one tapped a moment before the
+    // answer lands stays open too.  Put back at `afterSettle` and not at
+    // the swap: htmx's settle writes the answer's own classes last.
+    var openPaycheck = null;
+    document.body.addEventListener('htmx:beforeSwap', function(e) {
+        if (e.detail.target.id !== 'mobile-plan') return;
+        var toggle = document.querySelector(
+            '#plan-accordion .plan-period-toggle[aria-expanded="true"]');
+        openPaycheck = toggle && toggle.getAttribute('aria-controls');
+    });
+    document.body.addEventListener('htmx:afterSettle', function(e) {
+        if (e.target.id !== 'mobile-plan') return;
+        document.querySelectorAll('.mobile-card-expansion.show').forEach(function(open) {
+            _syncAriaExpanded(open, 'true');
+        });
+        var body = openPaycheck && document.getElementById(openPaycheck);
+        if (!body) return;
+        body.classList.add('show');
+        _syncAriaExpanded(body, 'true');
+        document.querySelector('[aria-controls="' + openPaycheck + '"]')
+            .classList.remove('collapsed');
     });
 
     // Jump-to-period <select> submit (Commit 10 of the mobile-first

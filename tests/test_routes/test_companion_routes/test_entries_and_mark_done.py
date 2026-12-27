@@ -254,7 +254,7 @@ class TestMarkDoneIntegration:
         resp = comp.post(f"/transactions/{txn.id}/mark-done")
         assert resp.status_code == 404
 
-    def test_companion_mark_paid_returns_card_with_trigger(
+    def test_companion_mark_paid_returns_card_and_no_event(
         self, app, db, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion mobile Mark Paid swaps the card in place, no reload.
@@ -262,9 +262,9 @@ class TestMarkDoneIntegration:
         The companion action bar posts ``render=mobile_card`` with
         ``can_edit=0``, so mark_done returns the re-rendered companion
         card (settled badge, no Mark Paid, and -- because can_edit is
-        false -- no owner-only Edit Amount / Open Full) plus
-        ``HX-Trigger: mobileCardSettled`` rather than the full-reload
-        ``gridRefresh``.
+        false -- no owner-only Edit Amount / Open Full), and NO event
+        (step#4866): the page shows none of the figures the owner's is told
+        to draw again, and on ``balanceChanged`` it loads itself again.
         """
         template = _make_template(
             seed_user, companion_visible=True, name="Groceries",
@@ -287,7 +287,7 @@ class TestMarkDoneIntegration:
         # can_edit=0 keeps the owner-only affordances out of the swap.
         assert "Edit Amount" not in body
         assert "Open Full" not in body
-        assert resp.headers.get("HX-Trigger") == "mobileCardSettled"
+        assert "HX-Trigger" not in resp.headers
 
     def test_companion_view_shows_paid_indicator_after_mark_done(
         self, app, db, seed_user, seed_periods_today, seed_companion,

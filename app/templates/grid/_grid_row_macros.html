@@ -5,8 +5,10 @@
    TWO groups, and they share only this file:
 
      * the MATCHING-DRIVEN row renderers (`render_row_cells`,
-       `render_row_card`, `render_row_one_card`, `render_row_static`),
-       described below;
+       `render_row_card`, `render_one_card`, `render_row_static`),
+       described below, and the pieces of a phone's page that
+       `_phone_figures.html` draws again after a change (`card_heading`,
+       `card_detail`, `section_total`);
      * the grid's shared CELL rules -- `mstart` (the month spine) and
        `accrual_class` / `accrual_money` (the modelled-return row's sign
        treatment, plan step X-g3a / finding N-88).  These take plain values,
@@ -286,6 +288,171 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 {% endfor %}
 {%- endmacro %}
 
+{% macro section_total(kind, period_id, amount, oob=False) -%}
+{#- The Income or Expenses total in This Period's section header.
+
+    kind: `income` or `expense`.  oob: True in the phone's read alone, where
+    the span finds its place on the page by its id (`_phone_figures.html`).
+-#}
+<span id="mobile-tp-{{ kind }}-total-{{ period_id }}"{% if oob %} hx-swap-oob="true"{% endif %} class="font-mono fw-bold">
+  {% if amount %}{{ money(amount, cents=false) }}{% else %}$0{% endif %}
+</span>
+{%- endmacro %}
+
+{% macro card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix='', oob=False) -%}
+{#- The line of a phone's card that shows before it is opened: its name, its
+    marks and its figure.
+
+    Drawn by the card itself (`render_one_card`) and drawn AGAIN by the
+    phone's read after any change (`_phone_figures.html`, step#4866), which
+    puts it back in its place by its id, `card-heading-<prefix->...`.  It is
+    a piece of its own because the rest of the card may be open, with a
+    purchase half typed in it: the read must not touch that.
+
+    `aria-expanded` is drawn `false`, a closed card's, whichever of the two
+    draws it; `mobile_grid.js` keeps it to what the card is.
+
+    oob: True in the phone's read alone.  The other parameters are
+    `render_one_card`'s own.
+-#}
+  {#- The row's amount comes off the page's ``budgets`` map (plan step
+      X-au-c2b).  It was a transient ``txn.live_estimated_amount`` the route
+      annotated onto each row, read behind an ``is defined`` guard that fell
+      back to ``txn.estimated_amount``: both halves had to go.  A derived row
+      stores nothing in that column, and a Jinja ``Undefined`` answers
+      silently, so a render path that forgot to set the attribute showed the
+      stale column with nothing on screen to say so.  Indexing a published map
+      is what a template cannot read half of. -#}
+  {% set is_leg = txn is transfer_leg %}
+  {% set key = cell_key(txn) %}
+  {#- What the card DRAWS of the status: Credit for a row put on the card
+      (task#3054), `drawn_status`, as the desktop cell draws it. -#}
+  {% set drawn = drawn_status(txn) %}
+  {% set est_display = budgets[key] %}
+  {# The row's RECORDED figure where its money has moved, else its plan
+     (plan step X-au-c3). #}
+  {% set recorded = settled[key] %}
+  {% set display_amount = recorded if recorded is not none else est_display %}
+  {#- A card's payoff row with nothing to pay draws no figure
+      (task#3698, `draws_blank`, as the desktop cell asks); the card's
+      `aria-label` still says it. -#}
+  {% set blank = draws_blank(txn, display_amount) %}
+  {#- A cancelled item's card says the grey word where its figure was, as its
+      desktop cell does (ruling#6683), and opens onto Open Full alone, or onto
+      nothing on the companion's page, which offers no Open Full. -#}
+  {% set cancelled = txn.status_id == STATUS_CANCELLED %}
+  {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
+  {% set notes = payment_notes[key] if is_leg and not cancelled else () %}
+  {% set es = entry_sums.get(key) if entry_sums is defined else none %}
+  {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
+  {% if show_progress %}
+    {% set over_budget = es.over_budget %}
+  {% endif %}
+  {% set _card_id = card_dom_id(txn, id_prefix or "") %}
+  <li id="{{ _card_id | replace("card-", "card-heading-", 1) }}"{% if oob %} hx-swap-oob="true"{% endif %}
+      class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card"
+      {% if is_leg %}data-mobile-leg="{{ txn.transfer.id }}-{{ txn.account_id }}"{% else %}data-mobile-txn-id="{{ txn.id }}"{% endif %}
+      role="button" tabindex="0"
+      aria-expanded="false"
+      aria-controls="{{ _card_id | replace("card-", "card-expansion-", 1) }}"
+      aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
+    <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
+      {{ rk.display_name }}
+      {% if drawn %}
+        {% if drawn.is_settled %}
+          <span class="badge-done ms-1">&#10003;</span>
+        {% elif drawn.on_card %}
+          <span class="badge-credit ms-1">CC</span>
+        {% endif %}
+      {% endif %}
+      {% if is_leg and not cancelled %}
+        <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
+      {% endif %}
+      {% for note in notes %}
+        <i class="bi {{ payment_note_icon(note) }} text-accent ms-1 small" aria-hidden="true"></i>
+      {% endfor %}
+    </span>
+    {% if cancelled %}
+    <span class="cancelled-word text-nowrap">{{ drawn.name }}</span>
+    {% else %}
+    <span class="font-mono fw-semibold text-nowrap{% if show_progress and over_budget %} text-danger{% endif %}">
+      {% if show_progress %}
+        {{ money(es.total, cents=false) }} / {{ money(es.budget, cents=false) }}
+      {% elif not blank %}
+        {{ money(display_amount, cents=false) }}
+      {% endif %}
+    </span>
+    {% endif %}
+  </li>
+{%- endmacro %}
+
+{% macro card_detail(txn, entry_sums, payment_notes, id_prefix='', oob=False) -%}
+{#- What an opened card says first: why a card's payment asks what it does,
+    and how much of an envelope is spent.
+
+    Drawn with its wrapper even when it holds nothing, so the phone's read
+    after a change (`_phone_figures.html`, step#4866) finds the place of a
+    progress bar the first purchase brings.  The purchase list below it is
+    not in it: each save in that list redraws the list itself, and what is
+    being typed there must stay.
+
+    oob: True in the phone's read alone.
+-#}
+  {% set key = cell_key(txn) %}
+  {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
+  {% set notes = payment_notes[key] if txn is transfer_leg and txn.status_id != STATUS_CANCELLED else () %}
+  {% set es = entry_sums.get(key) if entry_sums is defined else none %}
+  {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
+  {% if show_progress %}
+    {% set over_budget = es.over_budget %}
+  {% endif %}
+  <div id="{{ card_dom_id(txn, id_prefix or "") | replace("card-", "card-detail-", 1) }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {#- What each icon on the card says (`payment_markers`). -#}
+    {% for note in notes %}
+      <p class="px-3 pt-2 mb-2 small text-muted">{{ note.sentence }}</p>
+    {% endfor %}
+    {# Progress detail (visual progress bar + "X entries / $Y left"
+       summary line).  Mirrors the legacy companion card design at
+       ``companion/_transaction_card.html`` for tracked envelope
+       transactions with entries.  Appears only when
+       ``show_progress`` is true (Projected status + entries
+       present).  The unified macro (mobile-first v3 plan Commit 13)
+       renders this for both owner mobile and companion mobile so
+       both surfaces share the same visual progress vocabulary.
+       The ``data-progress-pct`` attribute is consumed by
+       ``app/static/js/progress_bar.js`` to set the bar's width at
+       runtime (CSP ``style-src 'self'`` forbids inline ``style="..."``,
+       see F-036). #}
+    {% if show_progress %}
+      <div class="px-3 pb-2 mobile-txn-progress">
+        <div class="progress progress-h-4">
+          <div class="progress-bar{% if over_budget %} bg-danger{% endif %}"
+               role="progressbar"
+               {# NO CLAMP HERE (plan step ``bank_import:X-gj-2b-3``).  It
+                  read ``[es.pct, 100]|min`` over a value
+                  ``money.percent_complete`` already clamps to ``[0, 100]``
+                  -- a guard no input can reach, over money, in a template,
+                  which is the shape this package deletes on sight. #}
+               data-progress-pct="{{ es.pct }}"
+               aria-valuenow="{{ es.pct|int }}"
+               aria-valuemin="0"
+               aria-valuemax="100"></div>
+        </div>
+        <div class="d-flex justify-content-between small text-muted mt-1">
+          <span>{{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}</span>
+          <span class="font-mono{% if over_budget %} text-danger{% endif %}">
+            {% if over_budget %}
+              {{ money(es.over, cents=false) }} over
+            {% else %}
+              {{ money(es.left, cents=false) }} left
+            {% endif %}
+          </span>
+        </div>
+      </div>
+    {% endif %}
+  </div>
+{%- endmacro %}
+
 {% macro render_one_card(rk, txn, entry_sums, budgets, settled, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none) -%}
 {#- Render exactly one mobile transaction card.
 
@@ -403,79 +570,17 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     the one-tap shortcut.  Mark Paid still lives in the action
     button row inside the expansion one tap below the card.
 -#}
-  {#- The row's amount comes off the page's ``budgets`` map (plan step
-      X-au-c2b).  It was a transient ``txn.live_estimated_amount`` the route
-      annotated onto each row, read behind an ``is defined`` guard that fell
-      back to ``txn.estimated_amount``: both halves had to go.  A derived row
-      stores nothing in that column, and a Jinja ``Undefined`` answers
-      silently, so a render path that forgot to set the attribute showed the
-      stale column with nothing on screen to say so.  Indexing a published map
-      is what a template cannot read half of. -#}
   {% set is_leg = txn is transfer_leg %}
-  {% set key = cell_key(txn) %}
-  {#- What the card DRAWS of the status: Credit for a row put on the card
-      (task#3054), `drawn_status`, as the desktop cell draws it. -#}
-  {% set drawn = drawn_status(txn) %}
-  {% set est_display = budgets[key] %}
-  {# The row's RECORDED figure where its money has moved, else its plan
-     (plan step X-au-c3). #}
-  {% set recorded = settled[key] %}
-  {% set display_amount = recorded if recorded is not none else est_display %}
-  {#- A card's payoff row with nothing to pay draws no figure
-      (task#3698, `draws_blank`, as the desktop cell asks); the card's
-      `aria-label` still says it. -#}
-  {% set blank = draws_blank(txn, display_amount) %}
-  {#- A cancelled item's card says the grey word where its figure was, as its
-      desktop cell does (ruling#6683), and opens onto Open Full alone, or onto
-      nothing on the companion's page, which offers no Open Full. -#}
+  {#- A cancelled item's card opens onto Open Full alone, or onto nothing on
+      the companion's page, which offers no Open Full (ruling#6683). -#}
   {% set cancelled = txn.status_id == STATUS_CANCELLED %}
-  {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
-  {% set notes = payment_notes[key] if is_leg and not cancelled else () %}
-  {% set es = entry_sums.get(key) if entry_sums is defined else none %}
-  {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
-  {% if show_progress %}
-    {% set over_budget = es.over_budget %}
-  {% endif %}
   {% set _card_id = card_dom_id(txn, id_prefix or "") %}
   {% set _aid = _card_id | replace("card-", "card-expansion-", 1) %}
   <div class="mobile-card-wrapper" id="{{ _card_id }}">
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}
-    <li class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card"
-        {% if is_leg %}data-mobile-leg="{{ txn.transfer.id }}-{{ txn.account_id }}"{% else %}data-mobile-txn-id="{{ txn.id }}"{% endif %}
-        role="button" tabindex="0"
-        aria-expanded="false"
-        aria-controls="{{ _aid }}"
-        aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
-      <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
-        {{ rk.display_name }}
-        {% if drawn %}
-          {% if drawn.is_settled %}
-            <span class="badge-done ms-1">&#10003;</span>
-          {% elif drawn.on_card %}
-            <span class="badge-credit ms-1">CC</span>
-          {% endif %}
-        {% endif %}
-        {% if is_leg and not cancelled %}
-          <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
-        {% endif %}
-        {% for note in notes %}
-          <i class="bi {{ payment_note_icon(note) }} text-accent ms-1 small" aria-hidden="true"></i>
-        {% endfor %}
-      </span>
-      {% if cancelled %}
-      <span class="cancelled-word text-nowrap">{{ drawn.name }}</span>
-      {% else %}
-      <span class="font-mono fw-semibold text-nowrap{% if show_progress and over_budget %} text-danger{% endif %}">
-        {% if show_progress %}
-          {{ money(es.total, cents=false) }} / {{ money(es.budget, cents=false) }}
-        {% elif not blank %}
-          {{ money(display_amount, cents=false) }}
-        {% endif %}
-      </span>
-      {% endif %}
-    </li>
+    {{ card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix) }}
     {# Unified expansion -- one Bootstrap collapse holding every
        detail block (progress detail, envelope entries list, action
        button row).  Before this commit the progress and entries
@@ -495,49 +600,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
        (CSS `height: auto` when `.show` is applied) naturally
        reflows without recomputing the transition. #}
     <div class="collapse mobile-card-expansion" id="{{ _aid }}">
-      {#- What each icon on the card says (`payment_markers`). -#}
-      {% for note in notes %}
-        <p class="px-3 pt-2 mb-2 small text-muted">{{ note.sentence }}</p>
-      {% endfor %}
-      {# Progress detail (visual progress bar + "X entries / $Y left"
-         summary line).  Mirrors the legacy companion card design at
-         ``companion/_transaction_card.html`` for tracked envelope
-         transactions with entries.  Appears only when
-         ``show_progress`` is true (Projected status + entries
-         present).  The unified macro (mobile-first v3 plan Commit 13)
-         renders this for both owner mobile and companion mobile so
-         both surfaces share the same visual progress vocabulary.
-         The ``data-progress-pct`` attribute is consumed by
-         ``app/static/js/progress_bar.js`` to set the bar's width at
-         runtime (CSP ``style-src 'self'`` forbids inline ``style="..."``,
-         see F-036). #}
-      {% if show_progress %}
-        <div class="px-3 pb-2 mobile-txn-progress">
-          <div class="progress progress-h-4">
-            <div class="progress-bar{% if over_budget %} bg-danger{% endif %}"
-                 role="progressbar"
-                 {# NO CLAMP HERE (plan step ``bank_import:X-gj-2b-3``).  It
-                    read ``[es.pct, 100]|min`` over a value
-                    ``money.percent_complete`` already clamps to ``[0, 100]``
-                    -- a guard no input can reach, over money, in a template,
-                    which is the shape this package deletes on sight. #}
-                 data-progress-pct="{{ es.pct }}"
-                 aria-valuenow="{{ es.pct|int }}"
-                 aria-valuemin="0"
-                 aria-valuemax="100"></div>
-          </div>
-          <div class="d-flex justify-content-between small text-muted mt-1">
-            <span>{{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}</span>
-            <span class="font-mono{% if over_budget %} text-danger{% endif %}">
-              {% if over_budget %}
-                {{ money(es.over, cents=false) }} over
-              {% else %}
-                {{ money(es.left, cents=false) }} left
-              {% endif %}
-            </span>
-          </div>
-        </div>
-      {% endif %}
+      {{ card_detail(txn, entry_sums, payment_notes, id_prefix) }}
       {# Inline entries list for envelope-template transactions.  Owner
          and companion both render this once the macro is the unified
          producer (mobile-first v3 plan Commit 13).  Server-side render

@@ -7,7 +7,7 @@ a day typed there, then Paid, recorded today with no word.
 
 * A CHANGED day beside Paid, or beside a Save that marks the bill Paid, is the day recorded.
 * Beside a Save that leaves the bill unpaid the popup holds the press, open and as typed
-  (``static/js/grid_edit.js``); one sent all the same is refused and nothing is saved.
+  (``static/js/popup_form.js``); one sent all the same is refused and nothing is saved.
 * An untouched day says nothing to either, and "Which card" is Credit's alone.
 
 What Credit does with the two is ``test_the_credit_press_says_its_day_and_card``'s, and an
@@ -185,7 +185,7 @@ class TestBesideAPress:
 
 
 class TestWhatThePopupHoldsASaveWith:
-    """What ``grid_edit.js`` reads off the page to hold a Save, by the names it reads."""
+    """What ``popup_form.js`` reads off the page to hold a Save, by the names it reads."""
 
     def test_the_day_box_carries_the_doors_own_sentence(self, auth_client, bill):
         """The words the browser points at the day with are the refusal's, to the letter."""

@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
 from tests._test_helpers import an_entered_day
-from tests.test_services.test_outstanding_difference import _opened_on, _settle
+from tests.test_services.test_outstanding_difference._helpers import _opened_on, _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,

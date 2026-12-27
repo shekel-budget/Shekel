@@ -44,7 +44,7 @@ from tests._test_helpers import (
     create_account_of_type,
     freeze_today,
 )
-from tests.test_services.test_outstanding_difference import (
+from tests.test_services.test_outstanding_difference._helpers import (
     _assert_balance,
     _opened_on,
     _settle,

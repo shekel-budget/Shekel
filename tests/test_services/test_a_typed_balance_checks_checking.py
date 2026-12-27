@@ -6,7 +6,7 @@ replaces it, whenever it is typed and whatever day it is for.  A credit card, sa
 interest Shekel estimates, and every investment still take theirs, which is the control here:
 the same acts on one of those, and the balance typed is the balance.
 
-What the comparison says is ``test_outstanding_difference.py``'s, and the order of a bookkeeping
+What the comparison says is ``test_outstanding_difference/``'s, and the order of a bookkeeping
 session ``test_anchor_settle_partition.py``'s.
 """
 

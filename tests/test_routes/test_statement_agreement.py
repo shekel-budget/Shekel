@@ -37,7 +37,7 @@ from tests._test_helpers import (
     restate_opening_equity,
 )
 from tests.test_services.test_cash_fold._helpers import _instant
-from tests.test_services.test_outstanding_difference import _settle
+from tests.test_services.test_outstanding_difference._helpers import _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 

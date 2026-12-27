@@ -7,7 +7,7 @@ from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._test_helpers import create_account_of_type, make_its_typed_balance_set_it
-from tests.test_services.test_outstanding_difference import _assert_balance, _opened_on, _settle
+from tests.test_services.test_outstanding_difference._helpers import _assert_balance, _opened_on, _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _ZERO, _agreement, _day

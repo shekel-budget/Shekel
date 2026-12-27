@@ -19,7 +19,7 @@ from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match._hero import hero as statement_hero
 from tests._test_helpers import capture_sql_statements
-from tests.test_services.test_outstanding_difference import (
+from tests.test_services.test_outstanding_difference._helpers import (
     _assert_balance,
     _opened_on,
     _settle,

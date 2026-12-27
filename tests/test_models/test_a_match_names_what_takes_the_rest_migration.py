@@ -28,7 +28,7 @@ def _named(db):
     """``{match: the record it names}``, off the database."""
     return dict(db.session.execute(text(
         "SELECT id, rest_entry_id FROM budget.statement_matches ORDER BY id"
-    )).tuples().all())
+    )).all())
 
 
 def _has_the_column(db):

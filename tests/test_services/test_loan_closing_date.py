@@ -30,6 +30,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
 )
 
@@ -49,9 +50,11 @@ class TestLoanClosingDate:
     def _cleared_loan(self, seed_user, db_session, on_date):
         """A $12,000 / 24-month / 5% loan trued to zero on *on_date*."""
         loan = create_loan_account(
-            seed_user, db_session, name="Cleared Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-            term=24, origination_date=date(2026, 1, 1), payment_day=1,
+            seed_user, db_session,
+            LoanSpec(
+                name="Cleared Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=date(2026, 1, 1), payment_day=1,
+            ),
         )
         insert_trueup_event(
             loan_params_for(db_session, loan.id), Decimal("0.00"),
@@ -167,9 +170,11 @@ class TestLoanClosingDate:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Live Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 12, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Live Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 12, 1), payment_day=1,
+                ),
             )
             make_loan_payment_template(db.session, seed_user, loan)
             db.session.commit()
@@ -203,9 +208,11 @@ class TestLoanClosingDate:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Never Clears",
-                principal=Decimal("240000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Never Clears", principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2026, 1, 1),
+                ),
             )
             make_loan_payment_template(
                 db.session, seed_user, loan, amount="1438.92",
@@ -242,9 +249,12 @@ class TestLoanClosingDate:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Not Yet Borrowed",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2027, 3, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Not Yet Borrowed", principal=Decimal("12000.00"),
+                    rate=Decimal("0.05000"), term=24, origination_date=date(2027, 3, 1),
+                    payment_day=1,
+                ),
             )
             db.session.commit()
 
@@ -282,9 +292,12 @@ class TestLoanClosingDate:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Cleared At Birth",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 2, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Cleared At Birth", principal=Decimal("12000.00"),
+                    rate=Decimal("0.05000"), term=24, origination_date=date(2026, 2, 1),
+                    payment_day=1,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),
@@ -315,9 +328,11 @@ class TestLoanClosingDate:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="No Baseline",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 12, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="No Baseline", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 12, 1), payment_day=1,
+                ),
             )
             db.session.commit()
 

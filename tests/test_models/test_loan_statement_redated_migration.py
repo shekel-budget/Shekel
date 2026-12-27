@@ -51,6 +51,7 @@ from tests._test_helpers import (
     create_loan_account,
     load_migration_module,
     loan_params_for,
+    LoanSpec,
     run_migration_callable as _run,
 )
 
@@ -89,8 +90,11 @@ def _source(member):
 def _loan(seed_user, name, *, originated=_ORIGINATED, set_up=_SETUP_INSTANT):
     """A loan whose params were created at *set_up* (default: :data:`_SETUP_DAY`)."""
     loan = create_loan_account(
-        seed_user, _db.session, name=name, principal=Decimal("30000.00"),
-        term=72, origination_date=originated, payment_day=20,
+        seed_user, _db.session,
+        LoanSpec(
+            name=name, principal=Decimal("30000.00"), term=72, origination_date=originated,
+            payment_day=20,
+        ),
     )
     _db.session.execute(text(
         "UPDATE budget.loan_params SET created_at = :at WHERE account_id = :a"

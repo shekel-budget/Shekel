@@ -52,6 +52,7 @@ from scripts.integrity_check import (
 )
 from tests._ledger_reads import openings_filed_in, worked_out_totals
 from tests._test_helpers import (
+    LoanSpec,
     rhythm_of,
     add_txn,
     all_periods,
@@ -548,9 +549,11 @@ class TestACorrectionLocksNothing:
             )
             restate_account_opening(db.session, savings, day)
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=day,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=day,
+                ),
             )
             db.session.commit()
             scenario = seed_user["scenario"].id

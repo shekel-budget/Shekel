@@ -20,7 +20,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import carry_forward_service, pay_period_admin, transfer_service
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import create_loan_account, freeze_today, transfer_amount
+from tests._test_helpers import create_loan_account, freeze_today, LoanSpec, transfer_amount
 
 from ._helpers import _savings, _one_time, _recurring, _submit, _future
 
@@ -184,10 +184,12 @@ class TestAOneTimePaymentIntoALoan:
         """A loan from 2026-04-15 refuses a move due 2026-04-10; it stays due 2026-05-08."""
         with app.app_context():
             mortgage = create_loan_account(
-                seed_user, db.session, name="Mortgage",
-                principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-                term=360, origination_date=date(2026, 4, 15), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.05000"),
+                    term=360, origination_date=date(2026, 4, 15), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             db.session.commit()
             after = seed_periods[9]

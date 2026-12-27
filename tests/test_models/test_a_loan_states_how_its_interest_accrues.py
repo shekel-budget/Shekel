@@ -25,6 +25,7 @@ from app.services import account_service
 from tests._test_helpers import (
     create_loan_account,
     load_migration_module,
+    LoanSpec,
     run_migration_callable,
 )
 
@@ -102,7 +103,7 @@ class TestTheLoanRow:
     def test_a_row_naming_no_convention_is_refused(self, app, db, seed_user):
         """NOT NULL is the backstop: a writer that forgets the key cannot insert."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Refused Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Refused Loan"))
             params = db.session.query(LoanParams).filter_by(
                 account_id=loan.id,
             ).one()
@@ -176,8 +177,8 @@ class TestTheMigration:
     ):
         """Two loans present before the revision both come out ``monthly_1_12``."""
         with app.app_context():
-            first = create_loan_account(seed_user, db.session, name="Mortgage A")
-            second = create_loan_account(seed_user, db.session, name="Van B")
+            first = create_loan_account(seed_user, db.session, LoanSpec(name="Mortgage A"))
+            second = create_loan_account(seed_user, db.session, LoanSpec(name="Van B"))
             account_ids = [first.id, second.id]
             run_migration_callable(_MIGRATION.downgrade, db.session)
 
@@ -206,7 +207,7 @@ class TestTheMigration:
         message is code that has run.
         """
         with app.app_context():
-            create_loan_account(seed_user, db.session, name="Missed Loan")
+            create_loan_account(seed_user, db.session, LoanSpec(name="Missed Loan"))
             run_migration_callable(_MIGRATION.downgrade, db.session)
             db.session.execute(sqlalchemy.text(
                 "ALTER TABLE budget.loan_params "

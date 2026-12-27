@@ -11,6 +11,14 @@ from decimal import Decimal
 from app.enums import AcctTypeEnum
 from app.services import balance_at, savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from tests._test_helpers import (
+    create_account_of_type,
+    create_loan_account,
+    insert_trueup_event,
+    loan_params_for,
+    LoanSpec,
+    make_loan_payment_template,
+)
 
 from ._helpers import _with_badging_predicate
 
@@ -41,16 +49,12 @@ class TestUnclearingDebtHasNoDebtFreeDate:
         no payment until plan step recurrence:R16-f, and a derive-mode one
         within it.
         """
-        # Pylint: ``import-outside-toplevel`` -- test-local helpers, matching
-        # this module's convention of importing them where used.
-        from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-            create_loan_account, insert_trueup_event, loan_params_for,
-            make_loan_payment_template,
-        )
         acct = create_loan_account(
-            seed_user, db_session, name="Never Clears",
-            principal=Decimal("240000.00"), rate=Decimal("0.06000"), term=360,
-            origination_date=date(2026, 1, 1),
+            seed_user, db_session,
+            LoanSpec(
+                name="Never Clears", principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2026, 1, 1),
+            ),
         )
         make_loan_payment_template(
             db_session, seed_user, acct, amount="1438.92",
@@ -96,14 +100,13 @@ class TestUnclearingDebtHasNoDebtFreeDate:
         clear yields 2028 -- a date at which the borrower still owes $900,000.
         """
         with app.app_context():
-            from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-                create_loan_account,
-            )
             self._never_clearing_loan(seed_user, db.session, seed_periods)
             create_loan_account(
-                seed_user, db.session, name="Healthy Small",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Healthy Small", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             db.session.commit()
 
@@ -216,24 +219,23 @@ class TestARetiredLoanHasNoDebtLine:
         the retired one there is no date to report either way, and the test
         could not tell the predicates apart.
         """
-        # Pylint: ``import-outside-toplevel`` -- test-local helpers, matching
-        # this module's convention of importing them where used.
-        from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-            create_loan_account, insert_trueup_event, loan_params_for,
-        )
         retired = create_loan_account(
-            seed_user, db_session, name="Lump Sum Payoff",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-            origination_date=date(2026, 1, 1),
+            seed_user, db_session,
+            LoanSpec(
+                name="Lump Sum Payoff", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=date(2026, 1, 1),
+            ),
         )
         insert_trueup_event(
             loan_params_for(db_session, retired.id), Decimal("0.00"),
             anchor_date=date(2026, 3, 1),
         )
         clearing = create_loan_account(
-            seed_user, db_session, name="Still Clearing",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-            origination_date=date(2026, 1, 1),
+            seed_user, db_session,
+            LoanSpec(
+                name="Still Clearing", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=date(2026, 1, 1),
+            ),
         )
         db_session.commit()
         return retired, clearing
@@ -373,13 +375,12 @@ class TestARetiredLoanHasNoDebtLine:
             from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
                 _resolve_horizon_domain,
             )
-            from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-                create_loan_account, insert_trueup_event, loan_params_for,
-            )
             retired = create_loan_account(
-                seed_user, db.session, name="Only Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Only Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, retired.id), Decimal("0.00"),
@@ -449,21 +450,19 @@ class TestTheDebtFreeDateIsOneDerivation:
 
     def _car_now_and_mortgage_later(self, seed_user, db_session, periods):
         """A loan already running, beside a mortgage that closes in June."""
-        # Pylint: ``import-outside-toplevel`` -- test-local helpers, matching
-        # this module's convention of importing them where used.
-        from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-            create_loan_account,
+        create_loan_account(
+            seed_user, db_session,
+            LoanSpec(
+                name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+                origination_date=date(2026, 1, 1),
+            ),
         )
         create_loan_account(
-            seed_user, db_session, name="Car Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-            origination_date=date(2026, 1, 1),
-        )
-        create_loan_account(
-            seed_user, db_session, name="Future Mortgage",
-            principal=Decimal("200000.00"), rate=Decimal("0.06000"), term=360,
-            origination_date=date(2026, 6, 1),
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db_session,
+            LoanSpec(
+                name="Future Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2026, 6, 1), account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         db_session.commit()
 
@@ -662,15 +661,12 @@ class TestTheDebtFreeDateIsOneDerivation:
         ``TestTheRevolvingFooterCountsWhatEachAccountOwes``).
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- test-local helper,
-            # matching this module's convention of importing where used.
-            from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-                create_account_of_type, create_loan_account,
-            )
             create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             create_account_of_type(
                 seed_user, db.session, "Credit Card", "Rewards Card",
@@ -709,15 +705,12 @@ class TestTheDebtFreeDateIsOneDerivation:
         exists to remove.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- test-local helpers,
-            # matching this module's convention of importing where used.
-            from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-                create_account_of_type, create_loan_account,
-            )
             create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             create_account_of_type(
                 seed_user, db.session, "Credit Card", "Rewards Card",

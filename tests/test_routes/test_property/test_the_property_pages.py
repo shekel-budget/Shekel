@@ -9,7 +9,7 @@ from app.models.account import Account
 from app.models.asset_appreciation_params import AssetAppreciationParams
 from app.models.investment_params import InvestmentParams
 from app.models.ref import AccountType
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec
 
 from ._helpers import _property_type_id, _make_property
 
@@ -181,7 +181,7 @@ class TestCollateralLinkRoute:
         """Linking a loan to a Property sets the FK and the secured_loans backref."""
         with app.app_context():
             prop = _make_property(db, seed_user, seed_periods_today)
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             prop_id, loan_id = prop.id, loan.id
 
         resp = auth_client.post(
@@ -199,7 +199,7 @@ class TestCollateralLinkRoute:
         """Submitting an empty value clears an existing link."""
         with app.app_context():
             prop = _make_property(db, seed_user, seed_periods_today)
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
             loan_id = loan.id
@@ -229,7 +229,7 @@ class TestCollateralLinkRoute:
         """
         with app.app_context():
             prop = _make_property(db, seed_user, seed_periods_today)
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
             prop_id, loan_id = prop.id, loan.id
@@ -262,7 +262,7 @@ class TestCollateralLinkRoute:
         """
         with app.app_context():
             prop = _make_property(db, seed_user, seed_periods_today)
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
             prop_id, loan_id = prop.id, loan.id
@@ -298,7 +298,7 @@ class TestCollateralLinkRoute:
         """
         with app.app_context():
             prop = _make_property(db, seed_user, seed_periods_today)
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
             prop_id, loan_id = prop.id, loan.id
@@ -328,7 +328,7 @@ class TestCollateralLinkRoute:
         """
         with app.app_context():
             prop = _make_property(db, seed_user, seed_periods_today)
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             db.session.commit()
             prop_id, loan_id = prop.id, loan.id
 
@@ -355,7 +355,7 @@ class TestCollateralLinkRoute:
         """
         with app.app_context():
             prop = _make_property(db, seed_user, seed_periods_today)
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             db.session.commit()
             prop_id, loan_id = prop.id, loan.id
 
@@ -387,7 +387,7 @@ class TestPropertyDeletion:
             # No appreciation params row -> a plain ORM delete suffices to
             # exercise the DB-level SET NULL on the loan's FK.
             prop = _make_property(db, seed_user, seed_periods_today)
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
             loan_id = loan.id
@@ -411,7 +411,7 @@ class TestPropertyDeletion:
                 db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
                 anchor_balance=Decimal("0.00"),
             )
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
             prop_id, loan_id = prop.id, loan.id

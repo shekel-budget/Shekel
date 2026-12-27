@@ -26,6 +26,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import account_service
 from app.utils.dates import display_today, month_name
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     create_loan_account,
     insert_trueup_event,
@@ -592,9 +593,11 @@ class TestTheRenderedRecurrenceCell:
         closed on that day.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Retired Van",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-            origination_date=date(2026, 1, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="Retired Van", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=date(2026, 1, 1), payment_day=1,
+            ),
         )
         insert_trueup_event(
             loan_params_for(db.session, loan.id), Decimal("0.00"),

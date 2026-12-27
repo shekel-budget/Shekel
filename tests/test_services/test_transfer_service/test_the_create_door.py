@@ -22,6 +22,7 @@ from tests._events import events_of
 from tests._test_helpers import (
     create_loan_account,
     generate_transfer_of,
+    LoanSpec,
     record_paydays_across_a_hole,
     rhythm_of,
     transfer_amount,
@@ -268,10 +269,11 @@ class TestCreateTransferValidation:
         with app.app_context():
             td = transfer_data
             loan = create_loan_account(
-                {"user": td["user"], "scenario": td["scenario"]},
-                db.session, name="Mortgage",
-                principal=Decimal("250000.00"), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), term=360,
+                {"user": td["user"], "scenario": td["scenario"]}, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2025, 1, 1),
+                ),
             )
             db.session.commit()
             transfers_before = db.session.query(Transfer).count()

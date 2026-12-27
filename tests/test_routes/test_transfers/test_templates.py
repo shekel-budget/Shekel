@@ -23,6 +23,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     last_covered_day,
+    LoanSpec,
     make_transfer_template,
     open_books_before_the_first_assertion,
 )
@@ -102,10 +103,12 @@ class TestTemplateList:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Mortgage",
-                principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-                term=360, origination_date=date(2026, 4, 15), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.05000"),
+                    term=360, origination_date=date(2026, 4, 15), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             savings = create_account_of_type(
                 seed_user, db.session, "Savings", "Sav",
@@ -146,10 +149,12 @@ class TestTemplateList:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Mortgage",
-                principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-                term=360, origination_date=date(2026, 4, 15), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.05000"),
+                    term=360, origination_date=date(2026, 4, 15), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             savings = create_account_of_type(
                 seed_user, db.session, "Savings", "Sav",
@@ -304,10 +309,11 @@ class TestTemplateCreate:
         """
         with app.app_context():
             loan = create_loan_account(
-                {"user": seed_user["user"], "scenario": seed_user["scenario"]},
-                db.session, name="Mortgage",
-                principal=Decimal("250000.00"), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), term=360,
+                {"user": seed_user["user"], "scenario": seed_user["scenario"]}, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2025, 1, 1),
+                ),
             )
             db.session.commit()
             response = auth_client.post("/transfers", data={

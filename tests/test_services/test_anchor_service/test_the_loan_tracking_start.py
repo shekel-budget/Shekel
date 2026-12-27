@@ -22,7 +22,7 @@ from app.services.loan_anchor_service import (
     record_loan_tracking_start,
     stage_loan_tracking_start,
 )
-from tests._test_helpers import create_loan_account, create_settled_transfer
+from tests._test_helpers import create_loan_account, create_settled_transfer, LoanSpec
 
 from ._helpers import _make_loan_account
 
@@ -36,9 +36,11 @@ def _loan_with_open_books(seed_user):
     earlier (:func:`tests._test_helpers.create_loan_account`).
     """
     account = create_loan_account(
-        seed_user, db.session, name="Tracked Loan",
-        principal=Decimal("20000.00"), rate=Decimal("0.05000"), term=60,
-        origination_date=date(2025, 1, 1), payment_day=1,
+        seed_user, db.session,
+        LoanSpec(
+            name="Tracked Loan", principal=Decimal("20000.00"), rate=Decimal("0.05000"), term=60,
+            origination_date=date(2025, 1, 1), payment_day=1,
+        ),
     )
     db.session.commit()
     return account

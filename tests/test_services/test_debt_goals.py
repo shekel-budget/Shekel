@@ -44,6 +44,7 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     create_settled_transfer,
     create_transfer,
+    LoanSpec,
     one_off_row_of,
 )
 
@@ -119,9 +120,11 @@ def _zero_rate_loan(seed_user, name="Car Loan"):
     worked by hand; its contractual installment is $500.00 (12,000 / 24).
     """
     return create_loan_account(
-        seed_user, db.session, name=name,
-        principal=Decimal("12000.00"), rate=Decimal("0.00000"),
-        term=24, origination_date=date(2026, 1, 1),
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=Decimal("12000.00"), rate=Decimal("0.00000"), term=24,
+            origination_date=date(2026, 1, 1),
+        ),
     )
 
 
@@ -425,9 +428,11 @@ class TestTheProjectedDateIsTheTilesFirstDayUnder:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             today = date(2026, 3, 15)
             ctx = BalanceContext.build(seed_user["user"].id, as_of=today)

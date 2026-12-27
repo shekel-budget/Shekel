@@ -22,6 +22,7 @@ from tests._test_helpers import (
     create_loan_account,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -64,9 +65,11 @@ class TestTargetDatePanelAgreesWithTheChip:
         recurrence:R16-f, and a derive-mode one within it.
         """
         acct = create_loan_account(
-            seed_user, db.session, name="Behind Schedule",
-            principal=Decimal("240000.00"), term=360,
-            origination_date=date(2026, 1, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="Behind Schedule", principal=Decimal("240000.00"), term=360,
+                origination_date=date(2026, 1, 1), payment_day=1,
+            ),
         )
         insert_trueup_event(
             loan_params_for(db.session, acct.id), Decimal("245000.00"),

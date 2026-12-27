@@ -16,8 +16,10 @@ from app.services.balance_at._resolution import resolved_loan
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
     create_account_of_type,
+    create_loan_account,
     current_pay_period,
     last_covered_day,
+    LoanSpec,
 )
 
 
@@ -59,14 +61,13 @@ class TestLoanNotYetOriginated:
 
     def _upcoming_mortgage(self, seed_user, db_session):
         """Create the mortgage that has not closed yet."""
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_loan_account
-
         return create_loan_account(
-            seed_user, db_session, name="Closing In April",
-            principal=self.OPENING, rate=Decimal("0.05000"),
-            term=360, origination_date=self.ORIGINATION, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db_session,
+            LoanSpec(
+                name="Closing In April", principal=self.OPENING, rate=Decimal("0.05000"), term=360,
+                origination_date=self.ORIGINATION, payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
 
     @pytest.mark.usefixtures("seed_periods")
@@ -162,15 +163,16 @@ class TestLoanNotYetOriginated:
         """
         # pylint: disable=import-outside-toplevel
         from app.services.balance_at import positions
-        from tests._test_helpers import create_loan_account
 
         with app.app_context():
             periods = seed_periods
             acct = create_loan_account(
-                seed_user, db.session, name="Closing Friday",
-                principal=self.OPENING, rate=Decimal("0.05000"),
-                term=360, origination_date=date(2026, 3, 25), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closing Friday", principal=self.OPENING, rate=Decimal("0.05000"),
+                    term=360, origination_date=date(2026, 3, 25), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             bctx = BalanceContext.build(seed_user["user"].id)
             current = next(
@@ -333,20 +335,21 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
 
     def _both_loans(self, seed_user, db_session):
         """An unclosed mortgage beside a real, never-paid auto loan."""
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_loan_account
-
         auto = create_loan_account(
-            seed_user, db_session, name="Auto",
-            principal=self.AUTO, rate=Decimal("0.06000"),
-            term=60, origination_date=date(2026, 1, 5), payment_day=5,
-            account_type=AcctTypeEnum.AUTO_LOAN,
+            seed_user, db_session,
+            LoanSpec(
+                name="Auto", principal=self.AUTO, rate=Decimal("0.06000"), term=60,
+                origination_date=date(2026, 1, 5), payment_day=5,
+                account_type=AcctTypeEnum.AUTO_LOAN,
+            ),
         )
         mortgage = create_loan_account(
-            seed_user, db_session, name="Closing In April",
-            principal=self.MORTGAGE, rate=Decimal("0.05000"),
-            term=360, origination_date=self.ORIGINATION, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db_session,
+            LoanSpec(
+                name="Closing In April", principal=self.MORTGAGE, rate=Decimal("0.05000"),
+                term=360, origination_date=self.ORIGINATION, payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         return auto, mortgage
 
@@ -508,14 +511,13 @@ class TestBrokenLoanFailsLoud:
         2024-09-01 default would have the payment clear the months before it
         (ruling R-R103).
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_loan_account
-
         return create_loan_account(
-            seed_user, db_session, name="Broken",
-            principal=Decimal("240000.00"), rate=Decimal("0.06000"),
-            term=360, origination_date=origination_date, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db_session,
+            LoanSpec(
+                name="Broken", principal=Decimal("240000.00"), rate=Decimal("0.06000"), term=360,
+                origination_date=origination_date, payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
 
     @pytest.mark.usefixtures("seed_periods")

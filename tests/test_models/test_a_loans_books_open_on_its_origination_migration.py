@@ -32,6 +32,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     give_the_bill_row_its_day_back,
     load_migration_module,
+    LoanSpec,
 )
 
 _MIGRATIONS = (
@@ -117,8 +118,8 @@ class TestTheLoanRevisionCensusesBothDirections:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Clean Loan",
-                origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(name="Clean Loan", origination_date=date(2026, 1, 1)),
             )
             create_settled_transfer(
                 seed_user, db.session, seed_user["account"], loan,
@@ -168,9 +169,11 @@ class TestTheLoanRevisionCensusesBothDirections:
             )
             db.session.commit()
             loan = create_loan_account(
-                seed_user, db.session, name="Closing In April",
-                principal=Decimal("200000.00"), term=360,
-                origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closing In April", principal=Decimal("200000.00"), term=360,
+                    origination_date=date(2026, 1, 1),
+                ),
             )
             # periods[8] starts 2026-04-24: the installment is after the
             # origination either way, while the money moves on 2026-03-10.
@@ -213,8 +216,8 @@ class TestTheLoanRevisionCensusesBothDirections:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Matched On Its Record",
-                origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(name="Matched On Its Record", origination_date=date(2026, 1, 1)),
             )
             paid_on = date(2026, 3, 13)
             create_settled_transfer(

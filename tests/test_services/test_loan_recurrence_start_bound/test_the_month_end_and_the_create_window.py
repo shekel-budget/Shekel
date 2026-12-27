@@ -18,7 +18,9 @@ from app.services.recurrence import (
     end_bound_before_start_message,
     resolve,
 )
-from tests._test_helpers import cadence_payload, create_loan_account, make_loan_payment_template
+from tests._test_helpers import (
+    cadence_payload, create_loan_account, LoanSpec, make_loan_payment_template,
+)
 
 from ._helpers import ORIGINATION, PRINCIPAL
 
@@ -196,8 +198,8 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
             The loan :class:`~app.models.account.Account`.
         """
         loan = create_loan_account(
-            seed_user, db.session, origination_date=ORIGINATION,
-            principal=PRINCIPAL, payment_day=1,
+            seed_user, db.session,
+            LoanSpec(principal=PRINCIPAL, origination_date=ORIGINATION, payment_day=1),
         )
         make_loan_payment_template(db.session, seed_user, loan)
         db.session.commit()

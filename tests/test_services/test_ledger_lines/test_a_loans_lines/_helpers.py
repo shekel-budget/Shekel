@@ -16,6 +16,8 @@ from tests._ledger_reads import (
     loan_correction_lines_at,
 )
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     SPLIT_LOAN,
     create_loan_with_trueup,
     create_settled_transfer,
@@ -62,10 +64,10 @@ def _make_loan(
     """
     return create_loan_with_trueup(
         seed_user, _db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=anchor_balance, anchor_date=anchor_date, rate=rate,
-        origination_date=origination_date, escrow_annual=escrow_annual,
-        name=name,
+        LoanSpec(
+            name=name, principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
+            origination_date=origination_date,
+        ), StatedBalance(anchor_balance, anchor_date), escrow_annual=escrow_annual,
     )
 
 

@@ -31,6 +31,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     create_settled_cash_transaction,
+    LoanSpec,
 )
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
@@ -38,9 +39,11 @@ from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _ter
 def _car_loan(seed_user, session):
     """Create the configured loan every case here stands beside, and return it."""
     return create_loan_account(
-        seed_user, session, name="Car Loan",
-        principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-        term=24, origination_date=date(2026, 1, 1),
+        seed_user, session,
+        LoanSpec(
+            name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=date(2026, 1, 1),
+        ),
     )
 
 

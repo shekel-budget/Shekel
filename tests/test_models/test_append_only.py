@@ -53,6 +53,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     insert_trueup_event,
+    LoanSpec,
     refused_by_database_rule,
 )
 
@@ -278,8 +279,8 @@ class TestTheDatabaseRefusesEverySpelling:
             db.session.rollback()
 
             loan = create_loan_account(
-                seed_user, db.session, name="Guarded Loan",
-                principal=Decimal("20000.00"), term=60,
+                seed_user, db.session,
+                LoanSpec(name="Guarded Loan", principal=Decimal("20000.00"), term=60),
             )
             db.session.flush()
             params = (

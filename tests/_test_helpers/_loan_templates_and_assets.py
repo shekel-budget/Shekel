@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from tests._cadences import MONTHLY
 
-from ._loans import insert_trueup_event, create_loan_account, loan_params_for
+from ._loans import LoanSpec, insert_trueup_event, create_loan_account, loan_params_for
 from ._anchors import open_books_before_the_first_assertion
 from ._prices_and_rules import state_template_price, make_cadence_rule
 
@@ -233,9 +233,11 @@ def make_retired_loan_payment(
         ``(loan, template)``, committed.
     """
     loan = create_loan_account(
-        seed_user, db_session, name=name,
-        principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-        origination_date=origination_date, payment_day=payment_day,
+        seed_user, db_session,
+        LoanSpec(
+            name=name, principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=origination_date, payment_day=payment_day,
+        ),
     )
     insert_trueup_event(
         loan_params_for(db_session, loan.id), Decimal("0.00"),

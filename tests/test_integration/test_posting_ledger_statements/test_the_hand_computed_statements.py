@@ -11,6 +11,8 @@ from app.services.ledger_report_service import StatementWindow
 
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     create_account_of_type,
     create_loan_with_trueup,
     create_settled_cash_transaction,
@@ -218,18 +220,17 @@ class TestLoanInterestEscrowInStatements:
             checking = seed_user["account"]
             loan = create_loan_with_trueup(
                 seed_user, db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
                 # In the payment's own year, the month before its 2099-02-01
                 # installment: every contractual installment from origination
                 # is charged since plan step recurrence:R16-c-2, so the
                 # 2025-01-01 origination and 2026-01-10 true-up it carried
                 # until then left seventy-three years unpaid ahead of the
                 # payment (ruling R-R103).
-                anchor_date=date(_Y, 1, 10),
-                rate=Decimal("0.06000"),
-                origination_date=date(_Y, 1, 1),
-                name="Mortgage", term=360,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(_Y, 1, 1),
+                ),
+                StatedBalance(Decimal("100000.00"), date(_Y, 1, 10)),
                 escrow_annual=Decimal("1200.00"),
             )
             pay_period = PayPeriod(user_id=user_id, start_date=date(_Y, 2, 1))

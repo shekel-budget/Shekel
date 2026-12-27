@@ -32,7 +32,7 @@ from app.services.generation_schedule import GenerationSchedule
 # ``test_the_contract_line`` does.
 # pylint: disable-next=shekel-private-module-import
 from app.services.balance_at._loan_stream import origination_contract_line
-from tests._test_helpers import create_loan_account, make_transfer_template
+from tests._test_helpers import create_loan_account, LoanSpec, make_transfer_template
 
 from ._helpers import PRINCIPAL, _upcoming_mortgage
 
@@ -102,10 +102,12 @@ class TestFirstInstallmentDate:
         """
         with app.app_context():
             acct = create_loan_account(
-                seed_user, db.session, name=f"L{origination}{payment_day}",
-                principal=PRINCIPAL, rate=Decimal("0.05000"), term=360,
-                origination_date=origination, payment_day=payment_day,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name=f"L{origination}{payment_day}", principal=PRINCIPAL,
+                    rate=Decimal("0.05000"), term=360, origination_date=origination,
+                    payment_day=payment_day, account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             walk = origination_contract_line(
                 BalanceContext.build(acct.user_id).loan_walk(acct).stream,

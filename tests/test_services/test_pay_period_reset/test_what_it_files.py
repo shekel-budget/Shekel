@@ -18,6 +18,8 @@ from tests._ledger_reads import (
     unbudgeted_lines,
 )
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     rhythm_of,
     all_periods,
     assert_pay_period_invariants,
@@ -93,11 +95,10 @@ class TestAResetFilesTheLoanGenesis:
             _seed_old_schedule(db.session, seed_user)
             loan = create_loan_with_trueup(
                 seed_user, db.session,
-                origination_principal=_LOAN_ORIGINATION,
-                anchor_balance=_LOAN_ANCHOR_BALANCE,
-                anchor_date=_LOAN_ANCHOR_DATE,
-                rate=_LOAN_RATE,
-                origination_date=_LOAN_ORIGINATION_DATE,
+                LoanSpec(
+                    name="Split Loan", principal=_LOAN_ORIGINATION, rate=_LOAN_RATE, term=360,
+                    origination_date=_LOAN_ORIGINATION_DATE,
+                ), StatedBalance(_LOAN_ANCHOR_BALANCE, _LOAN_ANCHOR_DATE),
             )
             db.session.commit()
 

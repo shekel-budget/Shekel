@@ -10,6 +10,8 @@ from app.services import balance_at
 from app.services.tax_report_service import compute_tax_report
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     SPLIT_LOAN,
     create_loan_with_trueup,
     create_settled_transfer,
@@ -178,12 +180,11 @@ class TestScheduleAMortgageInterest:
         # a nonzero HOME-MORTGAGE deduction built from a car loan.
         loan = create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=SPLIT_LOAN.origination_principal,
-            anchor_balance=SPLIT_LOAN.anchor_balance,
-            anchor_date=SPLIT_LOAN.anchor_date,
-            rate=SPLIT_LOAN.rate,
-            origination_date=SPLIT_LOAN.origination_date,
-            account_type=AcctTypeEnum.MORTGAGE,
+            LoanSpec(
+                name="Split Loan", principal=SPLIT_LOAN.origination_principal,
+                rate=SPLIT_LOAN.rate, term=360, origination_date=SPLIT_LOAN.origination_date,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ), StatedBalance(SPLIT_LOAN.anchor_balance, SPLIT_LOAN.anchor_date),
         )
         db.session.commit()
 
@@ -247,12 +248,11 @@ class TestScheduleAMortgageInterest:
         periods = _make_full_year_periods(seed_user["user"])
         loan = create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=SPLIT_LOAN.origination_principal,
-            anchor_balance=SPLIT_LOAN.anchor_balance,
-            anchor_date=SPLIT_LOAN.anchor_date,
-            rate=SPLIT_LOAN.rate,
-            origination_date=SPLIT_LOAN.origination_date,
-            account_type=AcctTypeEnum.MORTGAGE,
+            LoanSpec(
+                name="Split Loan", principal=SPLIT_LOAN.origination_principal,
+                rate=SPLIT_LOAN.rate, term=360, origination_date=SPLIT_LOAN.origination_date,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ), StatedBalance(SPLIT_LOAN.anchor_balance, SPLIT_LOAN.anchor_date),
         )
         # Due 2026-02-01 (period index 1, payment_day 1); settled 2025-12-20.
         create_settled_transfer(
@@ -321,12 +321,11 @@ class TestScheduleAMortgageInterest:
         _make_full_year_periods(seed_user["user"])
         create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=SPLIT_LOAN.origination_principal,
-            anchor_balance=SPLIT_LOAN.anchor_balance,
-            anchor_date=SPLIT_LOAN.anchor_date,
-            rate=SPLIT_LOAN.rate,
-            origination_date=SPLIT_LOAN.origination_date,
-            account_type=AcctTypeEnum.AUTO_LOAN,
+            LoanSpec(
+                name="Split Loan", principal=SPLIT_LOAN.origination_principal,
+                rate=SPLIT_LOAN.rate, term=360, origination_date=SPLIT_LOAN.origination_date,
+                account_type=AcctTypeEnum.AUTO_LOAN,
+            ), StatedBalance(SPLIT_LOAN.anchor_balance, SPLIT_LOAN.anchor_date),
         )
         db.session.commit()
 

@@ -15,6 +15,7 @@ from tests._stub_period import stub_period_on
 from tests.oracles.recurrence_baseline import MONTHLY
 from app.services.recurrence import author_rule, occurrence_placements, scheduling_day_of_month
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     bare_expense_template,
     create_loan_account,
@@ -114,10 +115,12 @@ class TestLoanPaymentTransferWriter:
         payment does not generate before its loan exists.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Mortgage",
-            principal=Decimal("250000.00"), rate=Decimal("0.06500"), term=360,
-            origination_date=date(2023, 6, 1), payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06500"), term=360,
+                origination_date=date(2023, 6, 1), payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
 
         resp = auth_client.post(
@@ -164,10 +167,12 @@ class TestLoanPaymentTransferWriter:
         is the one after origination either way, so only the DAY moves.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Auto",
-            principal=Decimal("20000.00"), rate=Decimal("0.04000"), term=48,
-            origination_date=date(2023, 6, 1), payment_day=1,
-            account_type=AcctTypeEnum.AUTO_LOAN,
+            seed_user, db.session,
+            LoanSpec(
+                name="Auto", principal=Decimal("20000.00"), rate=Decimal("0.04000"), term=48,
+                origination_date=date(2023, 6, 1), payment_day=1,
+                account_type=AcctTypeEnum.AUTO_LOAN,
+            ),
         )
         rule = author_rule(
             spec_for(

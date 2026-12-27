@@ -25,6 +25,7 @@ from app.services.obligations_aggregator import todays_price
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
+    LoanSpec,
     rebuild_calendar,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -57,8 +58,11 @@ def _loan(seed_user):
     """The loan, taken out on Nov 28."""
     rebuild_calendar(seed_user["user"].id, _NOV_28, 14, 14)
     return create_loan_account(
-        seed_user, db.session, "Car loan", principal=Decimal("10000.00"), term=60,
-        origination_date=_NOV_28, payment_day=15,
+        seed_user, db.session,
+        LoanSpec(
+            name="Car loan", principal=Decimal("10000.00"), term=60, origination_date=_NOV_28,
+            payment_day=15,
+        ),
     )
 
 
@@ -222,8 +226,11 @@ def test_one_that_leaves_a_loan_pays_it_no_longer_than_it_lasts(auth_client, see
     """
     rebuild_calendar(seed_user["user"].id, _NOV_28, 14, 14)
     loan = create_loan_account(
-        seed_user, db.session, "Car loan", principal=Decimal("900.00"), term=60,
-        origination_date=_NOV_28, payment_day=15,
+        seed_user, db.session,
+        LoanSpec(
+            name="Car loan", principal=Decimal("900.00"), term=60, origination_date=_NOV_28,
+            payment_day=15,
+        ),
     )
     holiday_fund = create_account_of_type(
         seed_user, db.session, "Savings", "Holiday Fund",
@@ -257,8 +264,11 @@ def test_onto_a_loan_taken_out_after_an_unpaid_one(auth_client, seed_user):
     """
     rebuild_calendar(seed_user["user"].id, _NOV_28, 14, 14)
     loan = create_loan_account(
-        seed_user, db.session, "Car loan", principal=Decimal("10000.00"), term=60,
-        origination_date=date(2025, 12, 8), payment_day=15,
+        seed_user, db.session,
+        LoanSpec(
+            name="Car loan", principal=Decimal("10000.00"), term=60,
+            origination_date=date(2025, 12, 8), payment_day=15,
+        ),
     )
     transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
     with _later(auth_client, date(2025, 12, 14)):

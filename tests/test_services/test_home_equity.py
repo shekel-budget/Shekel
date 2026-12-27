@@ -12,7 +12,7 @@ from app.models.ref import AccountType
 from app.services import account_service, home_equity_service
 from app.services.home_equity_service import HomeEquity, compute_home_equity
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec
 
 
 class TestComputeHomeEquity:
@@ -88,9 +88,10 @@ class TestResolveHomeEquity:
             db.session.flush()
             # An unpaid loan resolves to its origination anchor (250000).
             loan = create_loan_account(
-                seed_user, db.session, name="Mtg",
-                principal=Decimal("250000.00"), rate=Decimal("0.05000"),
-                term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mtg", principal=Decimal("250000.00"), rate=Decimal("0.05000"), term=360,
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()

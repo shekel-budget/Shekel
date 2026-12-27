@@ -54,7 +54,7 @@ from app.services.loan_ledger import (
 from app.services.loan_ledger._charges import contract_charges
 from app.utils import money
 from app.utils.money import installment_interest
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec
 from tests.oracles.loan_monthly_composition import rate_period
 
 _MONTHLY = InterestAccrualConventionEnum.MONTHLY_1_12
@@ -361,9 +361,11 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         balance the extra $200 leaves after the first bill still to come.
         """
         create_loan_account(
-            seed_user, db.session, name="Van", principal=Decimal("25000.00"),
-            rate=Decimal("0.05500"), term=60, origination_date=date(2025, 1, 1),
-            payment_day=15,
+            seed_user, db.session,
+            LoanSpec(
+                name="Van", principal=Decimal("25000.00"), rate=Decimal("0.05500"), term=60,
+                origination_date=date(2025, 1, 1), payment_day=15,
+            ),
         )
         db.session.commit()
 
@@ -402,9 +404,11 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         made no projection call.
         """
         account = create_loan_account(
-            seed_user, db.session, name="Van", principal=Decimal("25000.00"),
-            rate=Decimal("0.05500"), term=60, origination_date=date(2025, 1, 1),
-            payment_day=15,
+            seed_user, db.session,
+            LoanSpec(
+                name="Van", principal=Decimal("25000.00"), rate=Decimal("0.05500"), term=60,
+                origination_date=date(2025, 1, 1), payment_day=15,
+            ),
         )
         db.session.commit()
 

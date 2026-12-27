@@ -10,7 +10,7 @@ from decimal import Decimal
 from app.models.ref import AccountType
 from app.services import account_service
 from app.utils.account_validation import _validate_collateral_link
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec
 
 
 def _make_property(db, seed_user, periods, name="House"):
@@ -36,7 +36,7 @@ class TestValidateCollateralLink:
     def test_none_clears_link(self, app, db, seed_user, seed_periods_today):
         """A ``None`` collateral id clears the link and always validates."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             assert _validate_collateral_link(
                 None, loan, seed_user["user"].id,
             ) is None
@@ -44,7 +44,7 @@ class TestValidateCollateralLink:
     def test_valid_property_on_loan(self, app, db, seed_user, seed_periods_today):
         """A same-owner Property securing a loan validates."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             prop = _make_property(db, seed_user, seed_periods_today)
             assert _validate_collateral_link(
                 prop.id, loan, seed_user["user"].id,
@@ -53,7 +53,7 @@ class TestValidateCollateralLink:
     def test_self_link_rejected(self, app, db, seed_user, seed_periods_today):
         """An account may not secure itself."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             assert _validate_collateral_link(
                 loan.id, loan, seed_user["user"].id,
             ) == ("An account cannot secure itself.", "danger")
@@ -63,7 +63,7 @@ class TestValidateCollateralLink:
     ):
         """A target owned by another user is rejected indistinguishably."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             other = seed_second_user["account"]  # second user's account
             # Not-yours collapses into the same response as not-found so the
             # field cannot probe for another owner's account ids.
@@ -74,7 +74,7 @@ class TestValidateCollateralLink:
     def test_nonexistent_target_rejected(self, app, db, seed_user, seed_periods_today):
         """A non-existent target id is rejected."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             assert _validate_collateral_link(
                 999999, loan, seed_user["user"].id,
             ) == ("Invalid linked account.", "danger")
@@ -82,10 +82,8 @@ class TestValidateCollateralLink:
     def test_non_asset_target_rejected(self, app, db, seed_user, seed_periods_today):
         """A liability target (another loan) is not a valid securing asset."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Mtg")
-            other_loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-            )
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
+            other_loan = create_loan_account(seed_user, db.session, LoanSpec(name="Car Loan"))
             assert _validate_collateral_link(
                 other_loan.id, loan, seed_user["user"].id,
             ) == ("The securing account must be an asset.", "danger")

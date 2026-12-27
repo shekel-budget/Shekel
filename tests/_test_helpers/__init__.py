@@ -50,6 +50,8 @@ from ._clock import (
 from ._loans import (
     _SplitLoan,
     SPLIT_LOAN,
+    LoanSpec,
+    StatedBalance,
     first_zero_balance_due,
     insert_origination_rate,
     insert_trueup_event,

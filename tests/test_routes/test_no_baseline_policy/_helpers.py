@@ -28,6 +28,7 @@ from tests._test_helpers import (
     create_hysa_account,
     create_loan_account,
     create_transfer,
+    LoanSpec,
     make_appreciating_account,
     make_investment_account,
     make_salary_profile,
@@ -209,14 +210,18 @@ def _build_baseline_less_owner(db):
     anchor = periods[0]
 
     loan = create_loan_account(
-        seed_user, db.session, name="Policy Loan",
-        principal=Decimal("20000.00"), term=60,
-        origination_date=display_today() - timedelta(days=400),
+        seed_user, db.session,
+        LoanSpec(
+            name="Policy Loan", principal=Decimal("20000.00"), term=60,
+            origination_date=display_today() - timedelta(days=400),
+        ),
     )
     mortgage = create_loan_account(
-        seed_user, db.session, name="Policy Mortgage",
-        principal=Decimal("300000.00"), term=360,
-        origination_date=display_today() - timedelta(days=800),
+        seed_user, db.session,
+        LoanSpec(
+            name="Policy Mortgage", principal=Decimal("300000.00"), term=360,
+            origination_date=display_today() - timedelta(days=800),
+        ),
     )
     prop = make_appreciating_account(
         seed_user, db.session, anchor, Decimal("400000.00"),

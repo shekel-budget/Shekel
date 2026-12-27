@@ -20,6 +20,7 @@ from app.services import transfer_service
 from app.services import account_service
 from tests._events import events_of, payment_of
 from tests._test_helpers import (
+    LoanSpec,
     rendered_due_date,
     create_account_of_type,
     create_loan_account,
@@ -399,8 +400,10 @@ class TestLoanAccountTransactionGuard:
         """Build an amortizing loan owned by the seeded user."""
         return create_loan_account(
             seed_user, db.session,
-            principal=Decimal("200000.00"), rate=Decimal("0.06"),
-            origination_date=date(2026, 1, 1), name="Guard Loan",
+            LoanSpec(
+                name="Guard Loan", principal=Decimal("200000.00"), rate=Decimal("0.06"),
+                origination_date=date(2026, 1, 1),
+            ),
         )
 
     def _expense_form(self, seed_user, seed_periods_today, account_id):

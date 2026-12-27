@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.loan_features import RateHistory
-from tests._test_helpers import create_loan_account, insert_tracking_start_event
+from tests._test_helpers import create_loan_account, insert_tracking_start_event, LoanSpec
 
 from ._helpers import (
     _ORIGINATION_PRINCIPAL,
@@ -318,9 +318,11 @@ class TestConfirmedViewShapeMatrix:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Import View Loan",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Import View Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
+                    term=360, origination_date=_ORIGINATION_DATE,
+                ),
             )
             insert_tracking_start_event(
                 _loan_params(loan), _ANCHOR_BALANCE, _ANCHOR_DATE,

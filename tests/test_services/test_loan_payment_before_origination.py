@@ -29,6 +29,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     create_transfer,
+    LoanSpec,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -41,10 +42,12 @@ ORIGINATION = date(2026, 3, 1)
 def _loan_and_checking(db, seed_user, seed_periods):
     """A mortgage originating 2026-03-01 (payment day 1) and its funding account."""
     acct = create_loan_account(
-        seed_user, db.session, name="Probe Mortgage",
-        principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-        term=360, origination_date=ORIGINATION, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Probe Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.05000"),
+            term=360, origination_date=ORIGINATION, payment_day=1,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     checking = create_account_of_type(
         seed_user, db.session, "Checking", "Chk",

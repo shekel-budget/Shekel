@@ -20,6 +20,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     freeze_today,
+    LoanSpec,
     make_every_period_rule,
     make_expense_template,
     make_loan_payment_template,
@@ -55,17 +56,21 @@ class TestTheClosingBoundIsNeverWritten:
     def _loan(self, seed_user, db_session):
         """A 24-month $12,000 loan originated 2025-01-01, with NO payments made."""
         return create_loan_account(
-            seed_user, db_session, name="Recurring Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-            origination_date=date(2025, 1, 1),
+            seed_user, db_session,
+            LoanSpec(
+                name="Recurring Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=date(2025, 1, 1),
+            ),
         )
 
     def _current_loan(self, seed_user, db_session):
         """A 24-month $12,000 loan originating TODAY -- nothing overdue yet."""
         return create_loan_account(
-            seed_user, db_session, name="Current Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-            origination_date=date(2026, 7, 1),
+            seed_user, db_session,
+            LoanSpec(
+                name="Current Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=date(2026, 7, 1),
+            ),
         )
 
     def test_a_current_loan_leaves_the_column_NULL_and_the_resolver_answers_the_payoff(

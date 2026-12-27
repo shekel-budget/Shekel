@@ -20,7 +20,7 @@ from app.services.recurrence import (
     recurrence_spec,
     stored_cadence,
 )
-from tests._test_helpers import create_loan_account, make_loan_payment_template
+from tests._test_helpers import create_loan_account, LoanSpec, make_loan_payment_template
 
 from ._helpers import (
     _ORIGINATION,
@@ -464,10 +464,12 @@ class TestARecurringTransferMovedOntoALoan:
         ``TestTheCreateIntoAPaymentLessLoan``.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Day 31",
-            principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-            term=360, origination_date=date(2026, 5, 15), payment_day=31,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Day 31", principal=Decimal("200000.00"), rate=Decimal("0.05000"), term=360,
+                origination_date=date(2026, 5, 15), payment_day=31,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         savings = _savings(seed_user)
         template = _recurring_into(seed_user, savings)

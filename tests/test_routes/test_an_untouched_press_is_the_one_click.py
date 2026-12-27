@@ -37,6 +37,7 @@ from tests._test_helpers import (
     create_loan_account,
     derived_span,
     generate_row_of,
+    LoanSpec,
     make_expense_template,
 )
 from tests.test_routes._repeats_on_page import form_as_posted
@@ -314,8 +315,11 @@ class TestOnATransfer:
         """
         began = display_today() - timedelta(days=30)
         loan = create_loan_account(
-            seed_user, db.session, principal=Decimal("10000.00"), rate=Decimal("0.05000"),
-            term=24, origination_date=began,
+            seed_user, db.session,
+            LoanSpec(
+                principal=Decimal("10000.00"), rate=Decimal("0.05000"), term=24,
+                origination_date=began,
+            ),
         )
         pair = self._pair(
             seed_user, loan, seed_periods_today[_NOW], due_date=display_today(),

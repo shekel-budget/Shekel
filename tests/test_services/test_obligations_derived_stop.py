@@ -48,6 +48,7 @@ from app.services.recurrence import EndsOnDate, reauthor_rule, recurrence_spec
 from tests._test_helpers import (
     create_loan_account,
     freeze_today,
+    LoanSpec,
     make_loan_payment_template,
     make_retired_loan_payment,
 )
@@ -88,9 +89,11 @@ def _live_loan_payment(seed_user):
         ``(loan, template)``, committed.
     """
     loan = create_loan_account(
-        seed_user, db.session, name="Live Loan",
-        principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-        term=24, origination_date=_TODAY, payment_day=1,
+        seed_user, db.session,
+        LoanSpec(
+            name="Live Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=_TODAY, payment_day=1,
+        ),
     )
     template = make_loan_payment_template(
         db.session, seed_user, loan, cadence=MONTHLY, fires_on_day=1,

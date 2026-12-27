@@ -3,8 +3,12 @@ its genesis ledger and its escrow lines.
 """
 
 from collections import namedtuple
+from dataclasses import dataclass
 from datetime import date as _real_date
 from decimal import Decimal
+from typing import NamedTuple
+
+from app.enums import AcctTypeEnum, InterestAccrualConventionEnum, LoanAnchorSourceEnum
 
 from ._anchors import open_books_before_the_first_assertion
 
@@ -147,7 +151,6 @@ def insert_trueup_event(loan_params, anchor_balance, anchor_date=None):
     # pylint: disable=import-outside-toplevel
     from datetime import timedelta
     from app import ref_cache
-    from app.enums import LoanAnchorSourceEnum
     from app.extensions import db
     from app.models.loan_anchor_event import LoanAnchorEvent
 
@@ -200,7 +203,6 @@ def insert_tracking_start_event(loan_params, anchor_balance, anchor_date):
     # insert_trueup_event above.
     # pylint: disable=import-outside-toplevel
     from app import ref_cache
-    from app.enums import LoanAnchorSourceEnum
     from app.extensions import db
     from app.models.loan_anchor_event import LoanAnchorEvent
 
@@ -217,12 +219,42 @@ def insert_tracking_start_event(loan_params, anchor_balance, anchor_date):
     return event
 
 
+@dataclass(frozen=True)
+class LoanSpec:
+    """What a loan is set up as: its account's name and kind, and its terms.
+
+    Attributes:
+        name: The account's name.
+        principal: What it originated owing, and the account's anchor unless the builder is given
+            another.
+        rate: The annual rate at origination, a decimal fraction (``0.05000`` is 5%).
+        term: Its term in months.
+        origination_date: The day it originated.
+        payment_day: The day of the month a payment is due.
+        account_type: The kind of account.  Any amortizing one works; the suite uses ``MORTGAGE``
+            too, which a test must name when a figure rests on the loan's KIND and not on its
+            amortization alone: Schedule A's mortgage interest, where an auto loan's would be
+            pinned into a home mortgage's figure without a word.
+    """
+
+    name: str = "Test Loan"
+    principal: Decimal = Decimal("1000.00")
+    rate: Decimal = Decimal("0.05000")
+    term: int = 24
+    origination_date: _real_date = _real_date(2026, 1, 1)
+    payment_day: int = 1
+    account_type: AcctTypeEnum = AcctTypeEnum.AUTO_LOAN
+
+
+class StatedBalance(NamedTuple):
+    """A balance the owner states a loan had at the end of a day."""
+
+    balance: Decimal
+    on: _real_date
+
+
 def create_loan_account(
-    seed_user, db_session, name="Test Loan",
-    principal=None, rate=None, term=24,
-    origination_date=None, payment_day=1,
-    *, account_type=None, anchor_balance=None,
-    tracked_balance=None, tracked_from=None,
+    seed_user, db_session, loan=LoanSpec(), *, anchor_balance=None, tracked=None,
 ):
     """Create a loan account with LoanParams, origination event, and rate.
 
@@ -240,8 +272,8 @@ def create_loan_account(
     stored ledger's open, so their loans silently exercised a no-ledger
     FALLBACK production never took -- which is exactly how a $3,455.79
     divergence between the two balance producers stayed invisible to the whole
-    suite.  They differed from this factory in only two respects, which are the
-    two knobs below: the account TYPE and the anchor PERIOD.  Everything else
+    suite.  They differed from this factory in only two respects: the account
+    TYPE, which :class:`LoanSpec` holds, and the anchor PERIOD.  Everything else
     was duplication.
 
     *It opened the loan's genesis postings in the stored ledger too, as
@@ -257,8 +289,8 @@ def create_loan_account(
     :class:`LoanAnchorEvent` for it in the same transaction as the params
     whenever the loan originated BEFORE that date -- the mid-life-import
     shape, a loan whose balance today is not what amortizing its origination
-    would say.  ``tracked_balance`` / ``tracked_from`` are that pair; given,
-    the assertion is appended through :func:`insert_tracking_start_event`
+    would say.  ``tracked`` is that pair; given, the assertion is appended
+    through :func:`insert_tracking_start_event`
     (the row the door writes).  Omitted, the loan carries only its
     synthesized origination assertion -- the shape of a loan set up on its
     origination day -- and under ruling R-R71 every contractual month after
@@ -270,21 +302,7 @@ def create_loan_account(
     Args:
         seed_user: The ``seed_user`` fixture dict.
         db_session: The test ``db.session``.
-        name: The account name.
-        principal: The original principal (and the account anchor).
-            Defaults to ``Decimal("1000.00")``.
-        rate: The origination annual rate as a Decimal fraction.  Defaults
-            to ``Decimal("0.05000")`` (5%).
-        term: The loan term in months (default 24).
-        origination_date: The loan origination date (default
-            ``date(2026, 1, 1)``).
-        payment_day: The day-of-month payment day (default 1).
-        account_type: The :class:`~app.enums.AcctTypeEnum` member to create the
-            account as; defaults to ``AUTO_LOAN``.  Keyword-only.  Resolved to its
-            id through :mod:`app.ref_cache` -- the project's ref-table rule is IDs
-            for logic, name strings for display only, so this takes the enum and
-            never a name string.  Any amortizing type works (``MORTGAGE`` is the
-            other one the suite uses).
+        loan: What it is set up as (:class:`LoanSpec`).
         (It took an ``anchor_period`` until plan step X-f1c3c.  **It was LIVE,
         not vestigial** -- it reached ``AccountSpec.anchor_period_id``, which
         ``account_service.create_account`` wrote to BOTH
@@ -298,21 +316,18 @@ def create_loan_account(
         same pass -- a measurement of a state the author had just created, and
         the reason a claims audit caught it.*)
         anchor_balance: The ACCOUNT's anchor balance, when it must differ from the
-            loan's ``principal``; defaults to *principal*.  Keyword-only.  These
+            loan's ``principal``, its default.  Keyword-only.  These
             are genuinely two different facts, and production can set them apart:
             the account is created first (with a user-entered anchor) and the loan
             params are configured afterwards, through a separate route.  A test
             that needs to prove the loan path is driving a balance -- rather than
             the generic account-anchor path -- makes them differ, so the anchor is
             a distinguishable decoy rather than the same number twice.
-        tracked_balance: The balance the owner states at setup (Decimal), to be
-            recorded as a ``tracking_start`` dated *tracked_from*.  Keyword-only;
-            the two go together.
-        tracked_from: The date that balance is stated for.  Must fall strictly
-            AFTER *origination_date*, the one case the door writes for; a
-            fixture asking for an assertion on or before origination is asking
-            for a row the door never writes, and is refused rather than
-            silently given no row.
+        tracked: The :class:`StatedBalance` the owner states at setup, to be recorded as a
+            ``tracking_start`` of that day.  Keyword-only.  The day must fall strictly AFTER the
+            origination, the one case the door writes for; a fixture asking for an assertion on or
+            before origination is asking for a row the door never writes, and is refused rather
+            than silently given no row.
 
     Returns:
         The created loan :class:`~app.models.account.Account`.  Its
@@ -320,46 +335,29 @@ def create_loan_account(
         caller needs to append an anchor event to it.
 
     Raises:
-        ValueError: When exactly one of *tracked_balance* / *tracked_from* is
-            given, or *tracked_from* is not after *origination_date*.
+        ValueError: When *tracked* states a balance for a day not after the origination.
     """
     # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as
     # the loan helpers above; these pull the models/services package, which
     # must not load at tests/_test_helpers import time.
     # pylint: disable=import-outside-toplevel
     from app import ref_cache
-    from app.enums import AcctTypeEnum, InterestAccrualConventionEnum
     from app.models.loan_params import LoanParams
     from app.services import account_service
 
-    if principal is None:
-        principal = Decimal("1000.00")
-    if rate is None:
-        rate = Decimal("0.05000")
-    if origination_date is None:
-        origination_date = _real_date(2026, 1, 1)
-    if account_type is None:
-        account_type = AcctTypeEnum.AUTO_LOAN
-    if anchor_balance is None:
-        anchor_balance = principal
-    if (tracked_balance is None) != (tracked_from is None):
+    if tracked is not None and tracked.on <= loan.origination_date:
         raise ValueError(
-            "tracked_balance and tracked_from state one assertion; give both "
-            "or neither"
-        )
-    if tracked_from is not None and tracked_from <= origination_date:
-        raise ValueError(
-            f"tracked_from {tracked_from} is not after origination "
-            f"{origination_date}: the setup door writes no assertion for a "
+            f"the tracked balance's day {tracked.on} is not after origination "
+            f"{loan.origination_date}: the setup door writes no assertion for a "
             "loan originating on or after the stated date"
         )
 
     account = account_service.create_account(
         account_service.AccountSpec(
             user_id=seed_user["user"].id,
-            account_type_id=ref_cache.acct_type_id(account_type),
-            name=name,
-            anchor_balance=anchor_balance,
+            account_type_id=ref_cache.acct_type_id(loan.account_type),
+            name=loan.name,
+            anchor_balance=loan.principal if anchor_balance is None else anchor_balance,
             # ``observed_on`` is left to the factory (today).  A loan's balance
             # is ledger-derived from dated ``LoanAnchorEvent`` rows, not from
             # this cash assertion, so the civil-day partition R-DH governs does
@@ -388,24 +386,24 @@ def create_loan_account(
     # its terms, as at the setup door, and until they are written its record
     # is the boundary the account is judged by.
     open_books_before_the_first_assertion(
-        db_session, account, also_before=origination_date,
+        db_session, account, also_before=loan.origination_date,
     )
 
     params = LoanParams(
         account_id=account.id,
-        original_principal=principal,
+        original_principal=loan.principal,
         interest_accrual_convention_id=ref_cache.interest_accrual_convention_id(
             InterestAccrualConventionEnum.MONTHLY_1_12,
         ),
-        term_months=term,
-        origination_date=origination_date,
-        payment_day=payment_day,
+        term_months=loan.term,
+        origination_date=loan.origination_date,
+        payment_day=loan.payment_day,
     )
     db_session.add(params)
     db_session.flush()
-    insert_origination_rate(params, rate)
-    if tracked_from is not None:
-        insert_tracking_start_event(params, tracked_balance, tracked_from)
+    insert_origination_rate(params, loan.rate)
+    if tracked is not None:
+        insert_tracking_start_event(params, tracked.balance, tracked.on)
     db_session.commit()
     return account
 
@@ -438,8 +436,7 @@ def loan_params_for(db_session, account_id):
 
 
 def add_escrow_line(
-    db_session, account_id, name, annual_amount, *,
-    effective_date=None, inflation_rate=None,
+    db_session, account_id, name, annual_amount, *, effective_date=None,
 ):
     """Create an escrow LINE with one opening version (supersession model).
 
@@ -459,12 +456,12 @@ def add_escrow_line(
         annual_amount: The opening version's stored annual amount (Decimal).
         effective_date: The version's effective date; defaults to the loan's
             origination date when omitted.
-        inflation_rate: Optional decimal-fraction inflation rate for the version.
 
     Returns:
         The created :class:`~app.models.escrow_line.EscrowComponentVersion` (its
         ``line`` relationship carries the parent line), so a caller can mutate
-        ``annual_amount`` to exercise a live escrow change.
+        ``annual_amount`` to exercise a live escrow change, or give the version an
+        ``inflation_rate``.
     """
     # Pylint: ``import-outside-toplevel`` -- same lazy-app-import convention
     # every helper in this module follows.
@@ -483,7 +480,7 @@ def add_escrow_line(
     db_session.flush()
     version = EscrowComponentVersion(
         line_id=line.id, effective_date=effective_date,
-        annual_amount=annual_amount, inflation_rate=inflation_rate,
+        annual_amount=annual_amount,
     )
     db_session.add(version)
     db_session.flush()
@@ -491,9 +488,7 @@ def add_escrow_line(
 
 
 def create_loan_with_trueup(
-    seed_user, db_session, *, origination_principal, anchor_balance,
-    anchor_date, rate, origination_date, name="Split Loan", term=360,
-    payment_day=1, escrow_annual=None, account_type=None,
+    seed_user, db_session, loan, trueup, *, escrow_annual=None,
 ):
     """Create an amortizing loan carrying an origination AND a user-trueup anchor.
 
@@ -501,34 +496,22 @@ def create_loan_with_trueup(
     Build-Order Step 4 split-service and wiring suites (a duplicate-code finding
     otherwise): routes through :func:`create_loan_account` (origination anchor +
     rate), appends a ``user_trueup`` :class:`LoanAnchorEvent` at
-    *anchor_balance* / *anchor_date* -- the LATEST event, so both the split walk
+    *trueup* -- the LATEST event, so both the split walk
     and the resolver seed their running balance from it -- and an optional
     escrow component effective from origination (so every post-anchor payment's
     date falls in its active range).  Commits, so the loan is fully resolvable.
 
-    Keeping ``origination_principal`` distinct from ``anchor_balance`` lets a
+    Keeping the loan's ``principal`` distinct from the true-up's balance lets a
     caller prove the split seeds from the trueup anchor, not origination.
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
         db_session: The test ``db.session``.
-        origination_principal: The original principal (the origination anchor).
-        anchor_balance: The user-trueup balance the split walk seeds from.
-        anchor_date: The user-trueup anchor date (the post-anchor lower bound).
-        rate: The origination annual rate as a Decimal fraction.
-        origination_date: The loan origination date.
-        name: The account name (default ``"Split Loan"``).
-        term: The loan term in months (default 360).
-        payment_day: The day-of-month payment day (default 1).
+        loan: What the loan is set up as (:class:`LoanSpec`).
+        trueup: The :class:`StatedBalance` the split walk seeds from, its day the
+            post-anchor lower bound.
         escrow_annual: Optional annual escrow amount (Decimal); when given, one
-            escrow component effective from ``origination_date`` is added.
-        account_type: The :class:`~app.enums.AcctTypeEnum` member to create the
-            account as; defaults to :func:`create_loan_account`'s own default
-            (``AUTO_LOAN``).  Pass ``MORTGAGE`` when the test's assertions depend
-            on the loan's KIND rather than just its amortization -- Schedule A's
-            mortgage-interest deduction is the case that does, and a fixture that
-            takes the default silently pins an auto loan's interest into a
-            home-mortgage figure.
+            escrow component effective from the origination is added.
 
     Returns:
         The created loan :class:`~app.models.account.Account`.
@@ -538,22 +521,18 @@ def create_loan_with_trueup(
     # load at tests/_test_helpers import time.
     from app.models.loan_params import LoanParams  # pylint: disable=import-outside-toplevel
 
-    loan = create_loan_account(
-        seed_user, db_session, name=name, principal=origination_principal,
-        rate=rate, term=term, origination_date=origination_date,
-        payment_day=payment_day, account_type=account_type,
-    )
+    account = create_loan_account(seed_user, db_session, loan)
     params = (
-        db_session.query(LoanParams).filter_by(account_id=loan.id).one()
+        db_session.query(LoanParams).filter_by(account_id=account.id).one()
     )
-    insert_trueup_event(params, anchor_balance, anchor_date)
+    insert_trueup_event(params, trueup.balance, trueup.on)
     if escrow_annual is not None:
         add_escrow_line(
-            db_session, loan.id, "Tax & Insurance", escrow_annual,
-            effective_date=origination_date,
+            db_session, account.id, "Tax & Insurance", escrow_annual,
+            effective_date=loan.origination_date,
         )
     db_session.commit()
-    return loan
+    return account
 
 
 def create_loan_with_a_late_opening_record(
@@ -593,7 +572,8 @@ def create_loan_with_a_late_opening_record(
     from app.services.cash_ledger import account_opening_fact  # pylint: disable=import-outside-toplevel
 
     loan = create_loan_account(
-        seed_user, db_session, principal=principal, origination_date=originated,
+        seed_user, db_session,
+        LoanSpec(principal=principal, origination_date=originated),
     )
     db_session.add(AccountOpening(
         account_id=loan.id,

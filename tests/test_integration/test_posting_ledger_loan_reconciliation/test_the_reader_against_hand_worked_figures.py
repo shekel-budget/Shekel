@@ -25,6 +25,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     last_covered_day,
+    LoanSpec,
     rhythm_of,
 )
 
@@ -84,9 +85,11 @@ def _seed_boundary_loan(bare_user):
     # installment from origination is charged now, so the 2025-11-01 it
     # carried until then left the 2025-12-01 installment unpaid ahead of it.
     loan = create_loan_account(
-        ctx, _db.session, name="Boundary Loan",
-        principal=Decimal("100000.00"), rate=Decimal("0.06000"),
-        origination_date=date(2025, 12, 1), term=360,
+        ctx, _db.session,
+        LoanSpec(
+            name="Boundary Loan", principal=Decimal("100000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=date(2025, 12, 1),
+        ),
     )
     return loan, ctx, checking, periods
 

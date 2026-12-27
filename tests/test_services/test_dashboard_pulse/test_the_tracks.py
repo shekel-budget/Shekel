@@ -11,7 +11,9 @@ from app.models.savings_goal import SavingsGoal
 from app.services import dashboard_service
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import create_loan_account, create_savings_account, make_salary_profile
+from tests._test_helpers import (
+    create_loan_account, create_savings_account, LoanSpec, make_salary_profile,
+)
 
 from ._helpers import _TODAY
 
@@ -152,7 +154,7 @@ class TestTracksDebt:
         NOT NULL), so the fraction is a real Decimal, not None.
         """
         with app.app_context():
-            create_loan_account(seed_user, db.session, name="Pulse Loan")
+            create_loan_account(seed_user, db.session, LoanSpec(name="Pulse Loan"))
 
             tracks = dashboard_service.compute_tracks_section(
                 BalanceContext.build(seed_user["user"].id),
@@ -207,8 +209,8 @@ class TestTracksDebt:
             # is yet confirmed: the resolver's current balance equals the
             # original principal.
             create_loan_account(
-                seed_user, db.session, name="Fresh Loan",
-                origination_date=_TODAY, payment_day=_TODAY.day,
+                seed_user, db.session,
+                LoanSpec(name="Fresh Loan", origination_date=_TODAY, payment_day=_TODAY.day),
             )
 
             tracks = dashboard_service.compute_tracks_section(
@@ -250,7 +252,7 @@ class TestTracksDebt:
             return original(accounts, ctx)
 
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Once Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Once Loan"))
             monkeypatch.setattr(
                 _orchestrator, "_compute_account_projections", _counting,
             )

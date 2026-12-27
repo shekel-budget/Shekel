@@ -14,6 +14,7 @@ from app.services import template_amount_service, transfer_legs
 from app.services.amount_ownership import declare_derived
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from tests._test_helpers import (
+    LoanSpec,
     add_escrow_line,
     create_loan_account,
     create_savings_account,
@@ -307,10 +308,11 @@ def _mortgage(seed_user, escrow_annual=Decimal("3600.00"), *, name="Live Mortgag
     P&I = amortize(200000, 0.06, 360) = 1,199.10; escrow = 3,600 / 12 = 300.00.
     """
     loan = create_loan_account(
-        seed_user, db.session, name=name,
-        principal=Decimal("200000.00"), rate=Decimal("0.06000"),
-        term=360, origination_date=date(2026, 1, 1), payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=Decimal("200000.00"), rate=Decimal("0.06000"), term=360,
+            origination_date=date(2026, 1, 1), payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     params = loan_params_for(db.session, loan.id)
     add_escrow_line(

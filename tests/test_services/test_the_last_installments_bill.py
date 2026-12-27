@@ -41,6 +41,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
 )
 from tests.oracles.loan_monthly_composition import rate_period
@@ -214,9 +215,11 @@ class TestTheDeriveArmBillsIt:
     def _loan(self, seed_user, db):
         """The stored $3,000.00 loan."""
         return create_loan_account(
-            seed_user, db.session, name="Three Installments",
-            principal=Decimal("3000.00"), rate=Decimal("0.05000"), term=3,
-            origination_date=_ORIGINATION, payment_day=15,
+            seed_user, db.session,
+            LoanSpec(
+                name="Three Installments", principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                term=3, origination_date=_ORIGINATION, payment_day=15,
+            ),
         )
 
     def _price(self, seed_user, loan, due, extra=Decimal("0.00")):
@@ -304,9 +307,11 @@ class TestThePayersForecast:
         freeze_today(monkeypatch, date(2026, 3, 20))
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Behind",
-                principal=Decimal("12000.00"), rate=Decimal("0.06000"),
-                term=12, origination_date=date(2026, 1, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Behind", principal=Decimal("12000.00"), rate=Decimal("0.06000"), term=12,
+                    origination_date=date(2026, 1, 1), payment_day=1,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("12000.00"),

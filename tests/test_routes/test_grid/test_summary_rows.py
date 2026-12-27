@@ -14,6 +14,7 @@ from tests._test_helpers import (
     create_hysa_account,
     create_loan_account,
     current_pay_period,
+    LoanSpec,
     make_investment_account,
     make_salary_profile,
 )
@@ -759,8 +760,7 @@ class TestTheAccrualRowLabelIsPerKind:
                 Decimal("400000.00"), Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session,
-                principal=Decimal("240000.00"),
+                seed_user, db.session, LoanSpec(principal=Decimal("240000.00")),
             )
 
             assert _accrual_row_label(hysa) == "Interest"

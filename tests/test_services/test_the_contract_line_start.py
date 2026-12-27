@@ -68,6 +68,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
 )
 
 _ZERO = Decimal("0.00")
@@ -403,9 +404,11 @@ class TestTheSeamCarriesTheRecordsLastEvent:
     def _loan_with_two_february_payments(self, seed_user, seed_periods):
         """$12,000 / 6% / 12 months from 2026-01-01, paid Jan 16 and Jan 30, both due Feb 1."""
         loan = create_loan_account(
-            seed_user, _db.session, name="Ruling Loan",
-            principal=_PRINCIPAL, rate=_RATE, term=12,
-            origination_date=date(2026, 1, 1), payment_day=1,
+            seed_user, _db.session,
+            LoanSpec(
+                name="Ruling Loan", principal=_PRINCIPAL, rate=_RATE, term=12,
+                origination_date=date(2026, 1, 1), payment_day=1,
+            ),
         )
         for period in (seed_periods[1], seed_periods[2]):
             create_settled_transfer(

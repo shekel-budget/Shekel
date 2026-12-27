@@ -43,6 +43,8 @@ from tests._test_helpers import (
     create_loan_account,
     create_loan_with_trueup,
     insert_tracking_start_event,
+    LoanSpec,
+    StatedBalance,
 )
 from tests.oracles.loan_monthly_composition import rate_period
 
@@ -316,9 +318,11 @@ class TestTheContractFromOrigination:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Clean",
-                principal=Decimal("12000.00"), rate=Decimal("0.06000"),
-                term=12, origination_date=date(2020, 1, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Clean", principal=Decimal("12000.00"), rate=Decimal("0.06000"), term=12,
+                    origination_date=date(2020, 1, 1), payment_day=1,
+                ),
             )
             ctx = BalanceContext.build(seed_user["user"].id)
 
@@ -342,9 +346,11 @@ class TestTheContractFromOrigination:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Mortgage",
-                principal=Decimal("300000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=date(2018, 6, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("300000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2018, 6, 1), payment_day=1,
+                ),
             )
             ctx = BalanceContext.build(seed_user["user"].id)
 
@@ -373,9 +379,11 @@ class TestTheContractFromOrigination:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Imported",
-                principal=Decimal("300000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=date(2018, 6, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Imported", principal=Decimal("300000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2018, 6, 1), payment_day=1,
+                ),
             )
 
             def _rows():
@@ -413,9 +421,11 @@ class TestAStoredLoansContractLine:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=Decimal("12000.00"),
-                rate=Decimal("0.06000"), term=12,
-                origination_date=date(2026, 1, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=Decimal("12000.00"), rate=Decimal("0.06000"), term=12,
+                    origination_date=date(2026, 1, 1), payment_day=1,
+                ),
             )
             add_escrow_line(db.session, loan.id, "Tax", Decimal("1200.00"))
             db.session.commit()
@@ -450,9 +460,11 @@ class TestTheLoanPagesReading:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=Decimal("12000.00"),
-                rate=Decimal("0.06000"), term=12,
-                origination_date=date(2026, 1, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=Decimal("12000.00"), rate=Decimal("0.06000"), term=12,
+                    origination_date=date(2026, 1, 1), payment_day=1,
+                ),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id, date(2026, 1, 10))
@@ -481,10 +493,10 @@ class TestTheLoanPagesReading:
         with app.app_context():
             loan = create_loan_with_trueup(
                 seed_user, db.session,
-                origination_principal=Decimal("12000.00"),
-                anchor_balance=Decimal("0.00"), anchor_date=date(2026, 3, 15),
-                rate=Decimal("0.06000"), origination_date=date(2026, 1, 1),
-                term=12,
+                LoanSpec(
+                    name="Split Loan", principal=Decimal("12000.00"), rate=Decimal("0.06000"),
+                    term=12, origination_date=date(2026, 1, 1),
+                ), StatedBalance(Decimal("0.00"), date(2026, 3, 15)),
             )
             ctx = BalanceContext.build(seed_user["user"].id, date(2026, 3, 20))
 

@@ -16,6 +16,7 @@ from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
     loan_params_for,
+    LoanSpec,
     make_cadence_rule,
     transfer_side_record,
 )
@@ -109,10 +110,12 @@ def _build_derived_loan_transfer(
     checking = seed_user["account"]
 
     loan = create_loan_account(
-        seed_user, db.session, name="Live Mortgage",
-        principal=Decimal("200000.00"), rate=Decimal("0.06000"),
-        term=360, origination_date=origination_date, payment_day=payment_day,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Live Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=origination_date, payment_day=payment_day,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     params = loan_params_for(db.session, loan.id)
 

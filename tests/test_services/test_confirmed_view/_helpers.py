@@ -18,8 +18,10 @@ from app.services.balance_at._fold import fold_from_walk
 from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
+    LoanSpec,
     seam_confirmed_rows,
     SPLIT_LOAN,
+    StatedBalance,
 )
 
 
@@ -75,10 +77,10 @@ def _make_loan(
     """
     return create_loan_with_trueup(
         seed_user, _db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=anchor_balance, anchor_date=anchor_date, rate=rate,
-        origination_date=origination_date, escrow_annual=escrow_annual,
-        name=name,
+        LoanSpec(
+            name=name, principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
+            origination_date=origination_date,
+        ), StatedBalance(anchor_balance, anchor_date), escrow_annual=escrow_annual,
     )
 
 

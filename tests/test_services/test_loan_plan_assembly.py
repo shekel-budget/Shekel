@@ -41,6 +41,7 @@ from tests._test_helpers import (
     insert_trueup_event,
     last_covered_day,
     loan_params_for,
+    LoanSpec,
 )
 from app.models.amount_ownership import AmountOwnership
 from app.services.loan_ledger import ClosingCash, LoanCalendar
@@ -72,8 +73,10 @@ def _configured_loan(seed_user, db):
     """Create the controlled short loan and return (account, ctx)."""
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=_ORIGINATION, payment_day=1,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=_ORIGINATION,
+            payment_day=1,
+        ),
     )
     ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
     return account, ctx
@@ -174,8 +177,10 @@ def test_a_loan_paid_500_short_is_planned_to_close_on_its_balloon(
     freeze_today(monkeypatch, read_day)
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=12,
-        origination_date=_ORIGINATION, payment_day=1,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=12, origination_date=_ORIGINATION,
+            payment_day=1,
+        ),
     )
     create_settled_transfer(
         seed_user, db.session, seed_user["account"], account,
@@ -215,8 +220,10 @@ def _loan_on_its_last_four_bills(seed_user, db):
     """
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=12,
-        origination_date=date(2025, 7, 1), payment_day=1,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=12, origination_date=date(2025, 7, 1),
+            payment_day=1,
+        ),
     )
     insert_trueup_event(
         loan_params_for(db.session, account.id),
@@ -367,8 +374,10 @@ def test_a_projected_loan_payment_is_priced_by_the_plan_tier(
     """
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=_ORIGINATION, payment_day=1,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=_ORIGINATION,
+            payment_day=1,
+        ),
     )
     _project_loan_payment(
         seed_user, db, account, seed_periods[9],
@@ -390,8 +399,10 @@ def test_a_projected_record_makes_its_slot_planned_not_estimated(
     """A projected payment becomes PLANNED; its contractual slot is not also ESTIMATED."""
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=_ORIGINATION, payment_day=1,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=_ORIGINATION,
+            payment_day=1,
+        ),
     )
     # A projected payment for the 2026-06-01 installment (placed in a period, its
     # due date pinned to the installment it satisfies).
@@ -440,8 +451,10 @@ def test_a_planned_record_keys_its_rate_and_escrow_on_the_due_date(
     """
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=_ORIGINATION, payment_day=1,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=_ORIGINATION,
+            payment_day=1,
+        ),
     )
     escrow = add_escrow_line(
         db.session, account.id, "Tax", Decimal("1200.00"),
@@ -522,8 +535,10 @@ def test_two_payments_in_one_month_produce_ONE_charge_at_the_INSTALLMENT(
     """
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=_ORIGINATION, payment_day=1,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=_ORIGINATION,
+            payment_day=1,
+        ),
     )
     escrow = add_escrow_line(
         db.session, account.id, "Tax", Decimal("1200.00"),
@@ -609,8 +624,10 @@ def test_a_record_covers_the_installment_whose_interval_it_falls_in(
     """
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=date(2026, 1, 22), payment_day=22,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=date(2026, 1, 22),
+            payment_day=22,
+        ),
     )
     period = next(
         p for p in seed_periods
@@ -678,8 +695,10 @@ def test_an_early_settled_payment_is_not_re_synthesized_as_estimated(
     freeze_today(monkeypatch, _EARLY_SETTLE_AS_OF)
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=_ORIGINATION, payment_day=1,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=_ORIGINATION,
+            payment_day=1,
+        ),
     )
     # A payment for the 2026-06-01 installment, SETTLED early on 2026-05-20.
     # The installment is stated on the TRANSFER, where a payment's installment

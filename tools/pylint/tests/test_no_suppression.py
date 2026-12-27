@@ -134,7 +134,9 @@ def test_the_configuration_silences_no_more_than_it_does_today():
     ("[MAIN]", "[MAIN]\ndisable=too-many-instance-attributes"),
     ("|^kwargs$", "|^kwargs$|^data$"),
     ("    redundant-returns-doc", "    redundant-returns-doc,\n    unused-import"),
-], ids=["a limit raised", "a limit set", "a second disable", "a name excused", "a rule turned off"])
+], ids=[
+    "a limit raised", "a limit set", "a second disable", "a name excused", "a rule turned off",
+])
 def test_each_way_of_loosening_the_configuration_is_seen(written, instead):
     """A setting changed, added, or set a second time in another section is not today's."""
     text = (REPO_ROOT / ".pylintrc").read_text(encoding="utf-8")

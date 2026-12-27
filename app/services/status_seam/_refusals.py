@@ -65,7 +65,7 @@ from app.utils.hidden_row import HiddenRow
 from app.utils.money import ZERO, money_text
 
 
-#: The rows this seam accepts.  ``Transfer`` carries no ``settled_on`` column --
+#: The rows this seam accepts.  A ``Transfer`` says no day of its own --
 #: each side's day lives on that side's payment record, the Transfer arm's
 #: (:mod:`._side`) -- so the dating half of the mechanics is skipped for one of
 #: the two.  The
@@ -651,7 +651,7 @@ def reject_future_settle_day(settle_day: Optional[SettleDay]) -> None:
 
     **What it costs to omit, MEASURED end to end through the live routes** (two
     independent derivations, one number -- the step's own trace and a neutral
-    adversarial review).  A settled source counts from its own ``settled_on``
+    adversarial review).  Money that moved counts from its own day
     (``cash_ledger.dated_deltas``), and
     :func:`app.services.balance_at._assertions.assertion_corrections` absorbs one into an
     assertion only when the assertion is dated ON OR AFTER it -- so a

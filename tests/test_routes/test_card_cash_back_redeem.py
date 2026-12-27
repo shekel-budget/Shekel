@@ -201,6 +201,9 @@ class TestARedemptionIsRecorded:
         assert share_for(redemption, row).said_by is WhoSaid.OWNER
         assert row.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
+        # The redemption is a record of its own and no payment of the row's, so the row says
+        # the day it was closed.
+        assert row.closed_on == today
         assert _cash_back(card) == Decimal("8.00")
         owed_after = balance_at.balance_at(
             card, BalanceContext.build(seed_user["user"].id), later,

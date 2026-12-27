@@ -816,12 +816,12 @@ def cancel_transaction(txn_id):
     cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
 
     # Route the cancel through the ONE status verb (state-machine check +
-    # status_id + settled_on).  Cancelled is reachable
+    # status_id + the day it was closed).  Cancelled is reachable
     # only from Projected (or the Cancelled identity edge for idempotent
     # re-submits); a direct done -> cancelled or settled -> cancelled would
     # erase the paid/archived audit trail and raises ValidationError -> 400,
     # and so does the cancel of a row that holds a purchase (ruling#2033).
-    # Cancelled is non-settled, so the seam leaves settled_on clear.  Audit
+    # Cancelled is non-settled, so the seam leaves the row no such day.  Audit
     # reference: F-047 / F-161 follow-up to commit C-21.
     #
     # Every flush of the act, the commit's included, is inside the

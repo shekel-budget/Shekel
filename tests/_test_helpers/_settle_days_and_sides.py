@@ -16,7 +16,7 @@ def settle_instant_on(day):
     day pinned this way reads back as that day.
 
     **It no longer serves a SETTLE, and that is plan step X-f1** (ruling R-EC).
-    A settled transaction stores its civil day in ``transactions.settled_on``,
+    A settled transaction's day is a civil day, its payment's or ``closed_on``,
     so :func:`create_settled_transfer` and
     :func:`create_settled_cash_transaction` take the DAY directly and a caller
     that used to wrap it here passes it plain.  What remains is the assertion

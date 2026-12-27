@@ -3,10 +3,9 @@
 A test that runs ``scripts/test.sh`` or reads a source file needs the root of
 the checkout it runs in, and the only fact that gives it is where a file sits.
 Spelled in the test itself, ``Path(__file__).resolve().parents[N]`` carries the
-test's own depth in ``N``: move the test one directory deeper (``tools/split``
-turns a module into a package, every part one level down) and the same line
-computes another directory without complaint.  That is why ``tools/split``
-refuses to move code that reads ``__file__``.
+test's own depth in ``N``: move the test one directory deeper (a module split
+into a package puts every part one level down) and the same line computes
+another directory without complaint.
 
 This module is the fact's ONE home.  It sits directly under ``tests/``, so
 ``parents[1]`` is the root by construction, and it does not move when its

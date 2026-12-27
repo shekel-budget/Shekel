@@ -265,8 +265,7 @@ jobs:
       # ruling balance:R-BAL170), ``tools/ci`` (this workflow's verdict, the
       # archive banner and the arc list the tools read; step X-cx's L4),
       # ``tools/release`` (what a release carries; step X-cx's L9a),
-      # ``tools/split`` (the proved test-file split; step balance:X-er, ruling
-      # R-BAL301), ``tools/rehearsal`` (the release rehearsal kit; step X-cx's
+      # ``tools/rehearsal`` (the release rehearsal kit; step X-cx's
       # K1, rulings R-BAL314 and R-BAL315) and ``tools/update`` (the weekly
       # dependency update: the Monday lock refresh, its publish, the daily
       # queue and the daily issue saying a release is due, which updates.yml
@@ -299,8 +298,6 @@ jobs:
           pytest tools/ci -c /dev/null -q
           pylint tools/release/ --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest tools/release -c /dev/null -q
-          pylint tools/split/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/split -c /dev/null -q
           pylint tools/rehearsal/ --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest tools/rehearsal -c /dev/null -q -m "not cluster"
           pylint tools/update/ --fail-under=10 --fail-on=E,F --output-format=colorized

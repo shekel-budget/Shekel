@@ -331,13 +331,6 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "pylint tools/release/ --fail-under=10 --fail-on=E,F" in run
         assert "pytest tools/release -c /dev/null -q" in run
 
-    def test_the_split_tool_is_linted_and_tested(self):
-        """``tools/split`` (step balance:X-er) holds the tools packages' one floor in their
-        one step: its pylint 10.00 and its tests run beside quill, ci and release."""
-        run = _steps("tools")[TOOLS_STEP]["run"]
-        assert "pylint tools/split/ --fail-under=10 --fail-on=E,F" in run
-        assert "pytest tools/split -c /dev/null -q" in run
-
     def test_the_rehearsal_kit_is_linted_and_tested(self):
         """``tools/rehearsal`` (step X-cx's K1) holds the same floor in the same step, and its
         tests run there with the ``cluster`` ones deselected (the K1 leaf-plan ruling, item 3)."""

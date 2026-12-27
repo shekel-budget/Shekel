@@ -175,6 +175,19 @@
 
 {# --- Desktop Grid (hidden on mobile) --- #}
 <div class="d-none d-md-block">
+{# --- What draws the table's totals again after a change (step#7148) ---
+     grid/_table_figures.html answers with the two totals sections and the
+     footer, each by its id.  This element is outside all three, so no answer
+     replaces it, and `this:replace` drops a read a newer change has
+     overtaken: every bill paid in quick succession is counted.  Outside the
+     <table> too, where a <div> may not stand.
+     The columns are named by the first one's paycheck and by how many are
+     DRAWN (`table_figures` says why neither is the page's own parameter). #}
+<div id="table-read" hidden
+     hx-get="{{ url_for('grid.table_figures', period_id=periods[0].period_id, periods=periods|length, account_id=account.id if account else none) }}"
+     hx-trigger="balanceChanged from:body"
+     hx-swap="none"
+     hx-sync="this:replace"></div>
 <div class="table-responsive grid-wrapper grid-scroll-wrapper position-relative">
   <table class="table table-bordered table-sm grid-table grid-{{ col_size }}">
     <caption class="visually-hidden">Budget grid showing income and expenses by pay period</caption>
@@ -251,10 +264,10 @@
     </thead>
 
     {# Main body holds the income section + its rows.  The summary
-       subtotal rows live in their own self-refreshing <tbody> sections
-       (Total Income after this block; Total Expenses + Net Cash Flow
-       after the expense block) so each refreshes on balanceChanged
-       without reloading the page -- see grid/_subtotal_rows.html. #}
+       subtotal rows live in <tbody> sections of their own (Total Income
+       after this block; Total Expenses + Net Cash Flow after the expense
+       block), so `#table-read` can draw each again without reloading the
+       page -- see grid/_subtotal_rows.html. #}
     <tbody>
       {# --- Income Section --- #}
       <tr class="section-banner-income">
@@ -315,7 +328,7 @@
 
     </tbody>
 
-    {# --- Total Income subtotal (self-refreshing tbody) --- #}
+    {# --- Total Income subtotal (a tbody of its own) --- #}
     {% with section = "income" %}
       {% include "grid/_subtotal_rows.html" %}
     {% endwith %}
@@ -381,7 +394,7 @@
 
     </tbody>
 
-    {# --- Total Expenses + Net Cash Flow subtotals (self-refreshing tbody) --- #}
+    {# --- Total Expenses + Net Cash Flow subtotals (a tbody of their own) --- #}
     {% with section = "expense" %}
       {% include "grid/_subtotal_rows.html" %}
     {% endwith %}

@@ -316,9 +316,9 @@ The state-tax and FICA POST doors were deleted at plan step salary:X-at-1: the t
 
 | Category | Tests Needed                                                   | Status                                  |
 | -------- | -------------------------------------------------------------- | --------------------------------------- |
-| HP       | GET `/grid/balance-row` -- returns recalculated balance partial | ✅ `test_balance_row_returns_partial`   |
-| BE       | GET `/grid/balance-row` -- no current period → 204 empty        | ✅ `test_balance_row_no_current_period` |
-| BE       | GET `/grid/balance-row` -- custom offset shifts window          | ✅ `test_balance_row_custom_offset`     |
+| HP       | GET `/grid/table` -- draws the page's own totals and balances  | ✅ `test_wherever_the_page_is`          |
+| BE       | GET `/grid/table` -- no column named → 204 empty               | ✅ `test_no_column_named`               |
+| BE       | GET `/grid/table` -- page left open over a payday              | ✅ `test_a_page_left_open_over_a_payday` |
 | BE       | GET `/` -- `periods` larger than available → renders available  | ✅ `test_grid_periods_large_value`      |
 
 **Tests: 4 new** (added to existing 8)

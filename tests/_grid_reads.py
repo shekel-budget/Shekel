@@ -1,0 +1,65 @@
+"""What the grid asks for again after a change, asked as the page asks.
+
+The page names each of its reads on an element of its own (``#table-read``, ``#phone-read``), so
+a test takes the address from the page and never writes one: a read at an address no page gives
+would prove nothing about what the owner sees.
+"""
+
+from collections.abc import Iterator
+
+from flask.testing import FlaskClient
+from werkzeug.test import TestResponse
+
+from tests.figures.page import Element, parsed
+
+
+def by_id(element: Element) -> Iterator[tuple[str, Element]]:
+    """Yield the id of every element inside *element* that has one, and the element."""
+    for child in element.children:
+        if child.attributes.get("id"):
+            yield child.attributes["id"], child
+        yield from by_id(child)
+
+
+def whole(element: Element) -> tuple[str, dict[str, str | None], list]:
+    """All of *element*: its tag, attributes and what it holds, each run of space one space.
+
+    But for the attribute that says a piece of a read goes to its place by its id, which the
+    page's own does not carry.
+    """
+    held = []
+    for part in element.held:
+        if isinstance(part, str):
+            words = " ".join(part.split())
+            if words:
+                held.append(words)
+        else:
+            held.append(whole(part))
+    attributes = {
+        name: value for name, value in element.attributes.items() if name != "hx-swap-oob"
+    }
+    return element.tag, attributes, held
+
+
+def grid_page(client: FlaskClient, query: str = "") -> str:
+    """The grid's page as it loads at ``/grid`` with *query*."""
+    answer = client.get(f"/grid{query}")
+    assert answer.status_code == 200
+    return answer.get_data(as_text=True)
+
+
+def read_address(page: str, reader: str = "table-read") -> str:
+    """The address the element *reader* of *page* asks for after a change."""
+    return dict(by_id(parsed(page)))[reader].attributes["hx-get"]
+
+
+def read_again(client: FlaskClient, address: str) -> TestResponse:
+    """What *address* answers htmx with."""
+    return client.get(address, headers={"HX-Request": "true"})
+
+
+def table_read(client: FlaskClient, query: str = "") -> str:
+    """What the table of ``/grid`` with *query* is drawn again from after a change."""
+    answer = read_again(client, read_address(grid_page(client, query)))
+    assert answer.status_code == 200
+    return answer.get_data(as_text=True)

@@ -2,7 +2,6 @@
 ``tests/test_services/test_retirement_dashboard_service.py``, moved verbatim by ``tools/split``.
 """
 
-from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
@@ -10,7 +9,6 @@ from app.enums import CalcMethodEnum, PaycheckLineKindEnum
 from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import AccountType, FilingStatus
-from app.models.salary_pay_entry import SalaryPayEntry
 from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
 from app.services.balance_at import BalanceContext
@@ -20,7 +18,6 @@ from app.services.retirement_plan import load_retirement_inputs, picture_at
 from app.services.salary_raises import terms_of
 from tests._events import bought
 from tests._test_helpers import (
-    derived_calendar,
     generate_row_of,
     make_expense_template,
     make_investment_account,
@@ -50,37 +47,6 @@ def _picture(user_id, as_of=None):
     """
     inputs = load_retirement_inputs(BalanceContext.build(user_id, as_of=as_of))
     return picture_at(inputs, inputs.stored_plan)
-
-
-#: The first payday of the pure cases' calendar, and the payday their
-#: profiles' one pay entry is recorded from.
-_FIRST_PAYDAY = date(2026, 1, 2)
-
-
-def _pay_calendar(cadence_days=14):
-    """The owner's calendar for the pure cases: one payday, :data:`_FIRST_PAYDAY`.
-
-    ``compute_pension_summary`` walks a profile's pay list at the calendar's
-    rhythms since plan step salary:X-av-3a, so a case that reaches the walk
-    hands one in; a derived calendar keeps the case free of the database.
-    """
-    return derived_calendar([_FIRST_PAYDAY], cadence_days=cadence_days)
-
-
-def _paid(pay):
-    """A transient profile paying *pay* a paycheck from :data:`_FIRST_PAYDAY`, raise-free.
-
-    The pay list's one entry is the salary's stored fact since plan step
-    salary:X-av-3a (ruling R-SAL59); with no raise the walk answers the
-    entry's pay on every later payday, so each projected year is flat at
-    *pay* and the case's figures depend only on the arithmetic it grades.
-    Its pay periods end six days before payday (ruling#3096), as every
-    profile the suite builds states.
-    """
-    return SalaryProfile(
-        pay_entries=[SalaryPayEntry(payday=_FIRST_PAYDAY, amount=Decimal(pay))],
-        period_end_days_before_payday=6,
-    )
 
 
 def _stored_terms(profile):

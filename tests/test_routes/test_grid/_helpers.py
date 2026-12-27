@@ -181,9 +181,6 @@ def _render_grid_footer(app, periods, columns, flags, accrual_label="Interest"):
             columns=columns,
             row_flags=flags,
             accrual_label=accrual_label,
-            account=None,
-            num_periods=len(periods),
-            start_offset=0,
             low_balance_threshold=500,
         )
 

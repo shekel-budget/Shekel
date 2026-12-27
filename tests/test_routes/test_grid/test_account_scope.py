@@ -14,6 +14,7 @@ from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 
+from tests._grid_reads import grid_page, read_address, table_read
 from tests._test_helpers import (
     current_pay_period,
     make_expense_template,
@@ -398,7 +399,7 @@ class TestAccountScopedGrid:
     def test_balance_row_refresh_scoped_to_account(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """GET /grid/balance-row with account_id returns that account's balances."""
+        """The table's read of an account's grid returns that account's balances."""
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
         savings = self._create_savings_account(seed_user["user"], seed_periods_today)
@@ -407,22 +408,19 @@ class TestAccountScopedGrid:
                          category=seed_user["categories"]["Rent"])
         db.session.commit()
 
-        # Balance row for savings: no expenses, balance = anchor.
-        resp = auth_client.get(f"/grid/balance-row?periods=6&offset=0&account_id={savings.id}")
-        assert resp.status_code == 200
-        html = resp.data.decode()
+        # The read for savings: no expenses, balance = anchor.
+        html = table_read(auth_client, f"?account_id={savings.id}")
         assert "$5,000" in html
 
-    def test_balance_row_refresh_includes_account_id_in_htmx_url(
+    def test_the_table_asks_for_the_account_it_shows(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """The returned tfoot contains account_id in its hx-get URL for future refreshes."""
+        """The address the page gives its table's read names the account viewed."""
         savings = self._create_savings_account(seed_user["user"], seed_periods_today)
         db.session.commit()
 
-        resp = auth_client.get(f"/grid/balance-row?periods=6&offset=0&account_id={savings.id}")
-        html = resp.data.decode()
-        assert f"account_id={savings.id}" in html
+        page = grid_page(auth_client, f"?account_id={savings.id}")
+        assert f"account_id={savings.id}" in read_address(page)
 
     # --- Footer totals tests ---
 
@@ -457,10 +455,9 @@ class TestAccountScopedGrid:
         assert "$800" in html    # Total Expenses (checking).
 
         # Savings footer: shows projected balance ($5,000 anchor + $100 income = $5,100).
-        resp = auth_client.get(f"/grid/balance-row?periods=6&offset=0&account_id={savings.id}")
-        html = resp.data.decode()
+        html = table_read(auth_client, f"?account_id={savings.id}")
         assert "$5,100" in html
-        # Checking expenses must NOT appear on savings balance row.
+        # Checking expenses must NOT appear in savings' totals or balances.
         assert "$800" not in html
 
     # --- Empty / edge case tests ---
@@ -708,16 +705,14 @@ class TestAccountScopedGrid:
         db.session.commit()
 
         # Checking balance: anchor $1000 - $200 = $800, then $800 - $300 = $500.
-        resp = auth_client.get(f"/grid/balance-row?periods=6&offset=0&account_id={checking.id}")
-        html = resp.data.decode()
+        html = table_read(auth_client, f"?account_id={checking.id}")
         assert "$800" in html
         assert "$500" in html
 
         # Savings balance: anchor $5000 + $100 = $5100, steady after that.
-        resp = auth_client.get(f"/grid/balance-row?periods=6&offset=0&account_id={savings.id}")
-        html = resp.data.decode()
+        html = table_read(auth_client, f"?account_id={savings.id}")
         assert "$5,100" in html
-        # Checking expenses must NOT appear on savings balance row.
+        # Checking expenses must NOT appear in savings' totals or balances.
         assert "$800" not in html
         assert "$500" not in html
 

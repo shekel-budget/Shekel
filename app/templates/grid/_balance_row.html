@@ -1,7 +1,8 @@
 {# Projected End Balance and the rows that explain it -- the sticky footer.
-   Returned by the balance-row HTMX endpoint.  Replaces the entire
-   <tfoot> when balanceChanged fires.  The self-referencing hx-get /
-   hx-trigger / hx-swap attributes keep the refresh cycle alive.
+   Included by grid/grid.html for the page and by grid/_table_figures.html
+   for the table's read after a change, which replaces the entire <tfoot>.
+   It does not ask for its own redraw (step#7148): it did, and a bill paid
+   during the read was never counted (grid/_subtotal_rows.html says why).
 
    Total Income, Total Expenses, and Net Cash Flow are inline subtotal
    rows in the <tbody> (added in Tasks 13-14).
@@ -49,17 +50,8 @@
    reads the flag; it never decides visibility itself, because the same rule
    governs four different windows.
 
-   The stale-anchor warning banner this partial used to swap out-of-band is
-   GONE (plan step X-c2b2), and with it this template's whole ``oob`` branch --
-   including the <template> wrapper the HTML5 parser needed so the banner
-   <div> could not flip the insertion mode and silently drop the <tfoot>.  The
-   banner warned that settled rows existed after the anchor and the projection
-   might therefore be wrong; the balance is now a fold that counts those rows
-   from the day they moved, so there is nothing left to warn about and nothing
-   left to swap.
-
-   Expected context: periods, columns, row_flags, accrual_label, account,
-   num_periods, start_offset, low_balance_threshold.
+   Expected context: periods, columns, row_flags, accrual_label,
+   low_balance_threshold, and oob (optional, true in the table's read).
      columns   -- dict[period_id -> GridColumn]; a period absent from it
                   (only the user-with-no-accounts empty view) renders "--" for
                   the balance and blanks for the explanatory rows.
@@ -70,9 +62,7 @@
                   an HYSA, "Growth" on a 401(k), "Appreciation" on a house.
 #}
 <tfoot id="grid-summary"
-       hx-get="{{ url_for('grid.balance_row', periods=num_periods|default(periods|length), offset=start_offset|default(0), account_id=account.id) if account else url_for('grid.balance_row', periods=num_periods|default(periods|length), offset=start_offset|default(0)) }}"
-       hx-trigger="balanceChanged from:body"
-       hx-swap="outerHTML"
+       {% if oob %}hx-swap-oob="true"{% endif %}
        aria-live="polite"
        aria-atomic="true">
   {% from "grid/_grid_row_macros.html" import mstart, accrual_class, accrual_money %}

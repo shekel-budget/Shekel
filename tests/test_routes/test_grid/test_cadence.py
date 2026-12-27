@@ -16,6 +16,7 @@ from app.services import account_service, balance_at
 from app.services.pay_rhythm import FixedDays
 from app.services.balance_at import BalanceContext
 
+from tests._grid_reads import table_read
 from tests._test_helpers import (
     APP_PACKAGE_DIR,
     create_hysa_account,
@@ -90,9 +91,9 @@ class TestGridInterestAccrual:
     def test_interest_account_balance_row_refresh_shows_accrual_row(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The balance-row HTMX refresh renders the Interest row for an HYSA.
+        """The table's read after a change renders the Interest row for an HYSA.
 
-        The self-refresh endpoint must reproduce the full render's accrual row
+        It must reproduce the full render's accrual row
         (it reads the same seam view the full render does), so a mark-paid
         that fires ``balanceChanged`` keeps the Interest row and the accrued
         balance current instead of reverting to the cash-flow view.
@@ -100,11 +101,7 @@ class TestGridInterestAccrual:
         hysa = create_hysa_account(
             seed_user, db.session, seed_periods_today[0], Decimal("100000.00"),
         )
-        resp = auth_client.get(
-            f"/grid/balance-row?periods=6&offset=0&account_id={hysa.id}",
-        )
-        assert resp.status_code == 200
-        html = resp.data.decode()
+        html = table_read(auth_client, f"?account_id={hysa.id}")
         assert "modelled-accrual-row" in html
         assert "Projected End Balance" in html
 
@@ -143,7 +140,7 @@ class TestGridInterestAccrual:
     def test_refresh_uses_the_same_income_basis_as_the_full_render(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The balance-row refresh and the full render fold ONE income basis.
+        """The table's read and the full render fold ONE income basis.
 
         Ruling R-Q retired the caller's choice: the SEAM owns the basis, so an
         interest account cannot be projected on a different income figure by a
@@ -202,9 +199,7 @@ class TestGridInterestAccrual:
         assert accrued_live > Decimal("15000.00")
 
         full = auth_client.get(f"/grid?account_id={hysa.id}").data.decode()
-        refresh = auth_client.get(
-            f"/grid/balance-row?periods=6&offset=0&account_id={hysa.id}",
-        ).data.decode()
+        refresh = table_read(auth_client, f"?account_id={hysa.id}")
         # Both surfaces render the live-income accrued balance -- no flicker.
         assert f"${accrued_live:,.0f}" in full
         assert f"${accrued_live:,.0f}" in refresh

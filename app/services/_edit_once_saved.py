@@ -170,6 +170,7 @@ def once_saved(
         on_the_days_they_had(
             authored_line(rule, submission.applied_to(rule)),
             accounts_of(template), accounts_of(left), ctx.calendar(),
+            begins=submission.begins_at,
         ),
         left, ctx, comes_on,
     )

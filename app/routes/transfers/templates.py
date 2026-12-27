@@ -750,7 +750,9 @@ def update_transfer_template(template_id):
     if refusal is not None:
         return refusal
 
-    _apply_update_fields(template, data, pass_ctx.calendar())
+    _apply_update_fields(
+        template, data, pass_ctx.calendar(), begins=settled.begins_at,
+    )
 
     # State the amount as a change to the dated series (plan step X-au-a), a new
     # schedule's own where this save changes how often it repeats (task#6205).  Which
@@ -773,7 +775,7 @@ def update_transfer_template(template_id):
     return _regenerate_and_commit_template(template, before, takes_effect, stranding)
 
 
-def _apply_update_fields(template, data, calendar):
+def _apply_update_fields(template, data, calendar, *, begins):
     """Write the allowlisted fields of *data* onto *template*.
 
     The update route's field loop, over :data:`_TEMPLATE_UPDATE_FIELDS` --
@@ -790,9 +792,10 @@ def _apply_update_fields(template, data, calendar):
         template: The owner-checked :class:`TransferTemplate` being edited.
         data: The validated payload, the recurrence keys already popped.
         calendar: The owner's pay calendar.
+        begins: The place the save's own dates start at, or ``None`` where it states none.
     """
     accounts = left_by(template, data)
-    write_the_days_they_had(template, accounts, calendar)
+    write_the_days_they_had(template, accounts, calendar, begins=begins)
     write_accounts(template, accounts)
     for field, value in data.items():
         if field in _TEMPLATE_UPDATE_FIELDS:

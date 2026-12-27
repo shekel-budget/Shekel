@@ -298,12 +298,13 @@ def _leaves_one_out(pays: list[tuple[int, date, int]], start: int) -> bool:
         start: The place the line's current dates start at.
 
     Returns:
-        ``True`` where one place before *start* and the next do not pay as many installments
-        apart as they are places apart.  ``False`` from *start* itself on.
+        ``True`` where one place before *start* and the next do not pay one installment and
+        the next: a month its owner left out, whether its place went to the next payment or
+        was given up (step#5217).  ``False`` from *start* itself on.
     """
     return any(
-        later_pays - pays_now != later - number
-        for (number, _day, pays_now), (later, _later_day, later_pays) in pairwise(pays)
+        later_pays - pays_now != 1
+        for (number, _day, pays_now), (_later, _later_day, later_pays) in pairwise(pays)
         if number < start
     )
 

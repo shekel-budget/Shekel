@@ -92,7 +92,7 @@ def settle_on_its_loan(
             starts_on=re_dated.stated_day,
             places=SettledPlaces(starts_at=re_dated.starts_at_place),
             reading=MonthReading(nominal_day=re_dated.nominal_day),
-        )))
+        )), definition)
     day, reading, place = _takes_over(line, contract, definition)
     return with_its_places(line, SettledNextDue(
         replace(
@@ -101,7 +101,7 @@ def settle_on_its_loan(
         ),
         refusal=_refusal_of(day, place, contract.end_bound),
         starts_a_new_rhythm=True,
-    ))
+    ), definition)
 
 
 def _takes_over(

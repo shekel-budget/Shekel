@@ -115,6 +115,16 @@ repos:
         files: ^tools/pylint/.*\.py$
         pass_filenames: false
         args: [tools/pylint/tests, -c, /dev/null, -q]
+      - id: no-lint-suppression
+        name: no comment silences pylint (but in the files not_yet_clean.txt names)
+        entry: pytest
+        language: system
+        # Any Python file can gain one, so every commit of one runs it: it reads
+        # every tracked file in about 2 s.  ci.yml step 5b runs it with the
+        # checkers' own tests.
+        files: (\.py$|^\.pylintrc$|^tools/pylint/tests/not_yet_clean\.txt$)
+        pass_filenames: false
+        args: [tools/pylint/tests/test_no_suppression.py, -c, /dev/null, -q]
       - id: pylint-quill
         name: pylint quill (10.00/10 floor)
         entry: pylint

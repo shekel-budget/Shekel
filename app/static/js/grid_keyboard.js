@@ -101,6 +101,13 @@ function creditFromShortcut(openEl) {
     if (prev) prev.classList.remove('cell-focused', 'by-key');
   }
 
+  /** Let the cursor go: no cell is the keyboard's until one is picked again. */
+  function dropCursor() {
+    clearFocus();
+    focusedRow = -1;
+    focusedCol = -1;
+  }
+
   function highlight(td) {
     td.classList.add('cell-focused');
     td.classList.toggle('by-key', cursorByKey);
@@ -276,9 +283,7 @@ function creditFromShortcut(openEl) {
       }
       case 'Escape':
         e.preventDefault();
-        clearFocus();
-        focusedRow = -1;
-        focusedCol = -1;
+        dropCursor();
         break;
       case ' ': {
         // Space marks the focused cell paid via its one-click check
@@ -337,7 +342,11 @@ function creditFromShortcut(openEl) {
   });
 
   // Restore focus after HTMX swaps
-  document.body.addEventListener('htmx:afterSwap', function() {
+  document.body.addEventListener('htmx:afterSwap', function(e) {
+    // The whole table drawn again (items_read.js) can hold rows the page did
+    // not, and the cursor is a row's number: kept, it could stand on another
+    // bill, and Space would pay that one.
+    if (e.target === getGridTable()) dropCursor();
     if (focusedRow >= 0 && focusedCol >= 0) {
       // Re-apply focus after a short delay to allow DOM to settle.
       // Highlight-only while the action card is open: swaps fire
@@ -346,6 +355,8 @@ function creditFromShortcut(openEl) {
       // listener and close the card mid-interaction.  Mirrors the
       // activePopover guard on the keydown handler above.
       setTimeout(function() {
+        // Let go since that swap.
+        if (focusedRow < 0) return;
         var popoverOpen = typeof activePopover !== 'undefined'
           && Boolean(activePopover);
         placeCursor(focusedRow, focusedCol, popoverOpen);

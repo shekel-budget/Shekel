@@ -37,6 +37,9 @@ as a plan, as the older delete left it, and a paid bill or income still paid, sa
 payment said (``closed_on``).  **One whose paycheck or account is gone since has no row to
 come back to**, nor has one older than the audit log keeps: the older code then owes that month
 again, as it always did once a deleted month's paycheck was removed.
+
+Review: Josh, 2026-12-27 -- APPROVED: ruling#7239, his approval of removing each deleted month's
+hidden row once its item holds the record.
 """
 
 import sqlalchemy as sa

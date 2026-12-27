@@ -27,6 +27,9 @@ day's dump, production holds one archived item, and all of its hidden rows were 
 The downgrade puts ``is_active`` back, false where there is a day, and drops the day.  The day an
 item archived AFTER this revision stated is lost by it: a second upgrade works it out from the
 item's rows, as the first one did.
+
+Review: Josh, 2026-12-27 -- APPROVED: ruling#7239, his approval of dropping ``is_active`` from both
+tables, told that undoing it later loses the exact days.
 """
 
 import sqlalchemy as sa

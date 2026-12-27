@@ -37,7 +37,9 @@ session has not. Then hold the work to this brief:
    trace what he means in the code and his records, then save with `quill edit` the problem, who
    meets it, the fix you propose and when it is done, and size it with `quill effort`. What of his
    meaning only he can say is asked (item 7). No edit changes his words, which stay above the spec,
-   so the spec never repeats them; where the two part, his words stand and the spec is mended.
+   so the spec never repeats them; where the two part, his words stand and the spec is mended. A
+   piece he added to a step, a task of it or a smaller step, says "asked for by Josh" too: it is
+   built as he means it before its step is done, and is dropped on his word alone.
 2. **Verify the plan, then its fix.** Check the step's specification against the code as committed
    before building it; planning documents lag the code, and where the plan and the code disagree,
    the check below settles what is built and its record names the disagreement. Then, before any

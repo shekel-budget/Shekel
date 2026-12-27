@@ -283,6 +283,23 @@ class TestWhatItIsAbout:
         assert page.unexplained.lower_by == Decimal("600.00")
         assert [asked.dated for asked in page.unexplained.asks({})] == [_JAN_30]
 
+    @pytest.mark.usefixtures("bought")
+    def test_the_line_goes_at_the_next_close(self, seed_user, card):
+        """Nothing to answer, so it stands as long as **ruling#5786** says: to the Feb 5 close."""
+        _true_up(card, "250.00", _JAN_28)
+        tick_the_purchases(card)
+        said = {}
+        for read_on in (_JAN_28, _FEB_10):
+            page = card_page_figures(
+                card, BalanceContext.build(seed_user["user"].id, as_of=read_on),
+                load_card_term_versions(card.id),
+            )
+            assert page.unexplained is None
+            said[read_on] = page.went_down
+
+        assert (said[_JAN_28].by, said[_JAN_28].on) == (Decimal("600.00"), _JAN_28)
+        assert said[_FEB_10] is None
+
     def test_a_card_with_no_terms(self, client, seed_user, seed_periods):
         """Its payments are asked about when its balance is typed, so its page asks too."""
         card = _dormant_card(seed_user)

@@ -240,6 +240,7 @@ def test_a_card_says_what_its_balances_leave_unexplained(db, tmp_path):
     assert done.returncode == 0, done.stderr
     assert json.loads(written.read_text(encoding="utf-8")) == {
         **kept, "card/12/unexplained": "None", "card/13/unexplained": "None",
+        "card/12/went_down": "None", "card/13/went_down": "None",
     }
 
 

@@ -30,7 +30,7 @@ typed for an earlier day asks nothing about it and leaves that answer alone.
 * One with **an amount of its own** is asked about at every balance.
 * One **the card works out** only while the card's balances are lower than its records, each
   Yes counted in: something brought them down that Shekel has not been told of
-  (:func:`~._open_drop.open_drop`).  They are asked about one at a time, oldest first.
+  (:func:`~._open_drop.open_drops`).  They are asked about one at a time, oldest first.
   $800.00 on the card, $500.00 of it the Jan 16 payoff, sent, and $300.00 typed: his Yes to
   the $500.00 explains it all, and Jan 30's $300.00 is never asked about.
   :meth:`PaymentsAsked.asks` is the one rule, and the form's preview, the window and the save
@@ -44,10 +44,10 @@ records come to.  With both ticked they come to $850.00, and $600.00 is asked ab
 asked before it stored the balance until then, and nothing asked about that payment.*
 
 **One the card works out is named at what it asked before the balances that are lower**, and a
-Yes says how much of it he sent, its box filled in with what they are lower by, or what the
-payment asked where that is less: $600.00 above, of the $850.00 it was set to pay.  $30.00
-refunded that Shekel does not have makes them $630.00 lower than the $600.00 it asked, and
-$600.00 is filled in.
+Yes says how much of it he sent, its box filled in with what those it could be in are lower by
+(:func:`~._open_drop.open_drops`), or what the payment asked where that is less: $600.00 above,
+of the $850.00 it was set to pay.  $30.00 refunded that Shekel does not have makes them $630.00
+lower than the $600.00 it asked, and $600.00 is filled in.
 
 **Such a payment is asked about on the card's last balance alone.**  A balance typed for an
 earlier day may be taken back by a later one, and what is left to ask about waits on the card's
@@ -75,7 +75,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import transaction_service
-from app.services.balance_at import BalanceContext, UnexplainedDrop
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
 from app.services.money_moved import payment_of
 from app.services.stated_figure import StatedFigure
@@ -103,7 +103,7 @@ from app.services.transfer_service._could_hold import (
     has_an_amount_of_its_own,
     unanswered_payments,
 )
-from app.services.transfer_service._open_drop import open_drop
+from app.services.transfer_service._open_drop import open_drops
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     last_balance_of,
@@ -181,9 +181,9 @@ class YesAsks:
         paying: The question about the paying account's last balance, for a day sent on
             or before that balance's; ``None`` where no balance typed could hold it.
         sent: How much its box says was sent, the owner's to change, where the card works the
-            payment out: what the balances are lower by and no Yes before this one explains,
-            never more than :attr:`PaymentAsked.amount`.  ``None`` where the payment has an
-            amount of its own, which a Yes then records.
+            payment out: what the balances it could be in are lower by and no Yes before this
+            one explains, never more than :attr:`PaymentAsked.amount`.  ``None`` where the
+            payment has an amount of its own, which a Yes then records.
     """
 
     sent_on: date
@@ -282,9 +282,9 @@ class PaymentsAsked:
         read_on: The day the balance is typed for, a blank box read as today.
         in_turn: Every payment it could ask about, in the order it asks: those with an
             amount of their own, oldest first, then those the card works out, oldest first.
-        lower_by: How much lower the card's balances are than its records explain
-            (:func:`~._open_drop.open_drop`), ``0.00`` where they are no lower, and for a day
-            before the card's last balance.
+        lower_by: How much lower the card's balances are than its records explain, of those
+            any of :attr:`in_turn` could be in (:attr:`~._open_drop.OpenDrops.whole`);
+            ``0.00`` where they are no lower, and for a day before the card's last balance.
         carried: Whether the balances typed before this one are part of that
             (:attr:`~app.services.balance_at.UnexplainedDrop.carried`), so this balance is
             not that much lower by itself.
@@ -320,7 +320,7 @@ class PaymentsAsked:
                 if left <= ZERO:
                     continue
                 payment = replace(payment, yes=replace(
-                    payment.yes, sent=min(left, payment.amount),
+                    payment.yes, sent=min(left, payment.yes.sent),
                 ))
             asked = (*asked, payment)
         return asked
@@ -365,7 +365,7 @@ def payments_asked(card: Account, read_on: date, ctx: BalanceContext) -> Payment
     facts = cash_anchor_facts(card.id)
     since = [fact for fact in facts if fact.observed_on.civil > read_on]
     typed = facts[len(facts) - len(since) - 1]
-    return _asked_of([typed, *since], card, ctx, None if since else open_drop(card, ctx))
+    return _asked_of([typed, *since], card, ctx)
 
 
 def still_asked(card: Account, ctx: BalanceContext) -> PaymentsAsked | None:
@@ -380,18 +380,15 @@ def still_asked(card: Account, ctx: BalanceContext) -> PaymentsAsked | None:
         ctx: The read pass.
 
     Returns:
-        The :class:`PaymentsAsked`, its :meth:`~PaymentsAsked.asks` empty where no payment
-        planned could explain it; ``None`` where the records explain every balance.
+        The :class:`PaymentsAsked`; ``None`` where the records explain every balance a
+        payment planned could be in, and where there is none to ask about.
     """
-    drop = open_drop(card, ctx)
-    if drop is None:
-        return None
-    return _asked_of([cash_anchor_facts(card.id)[-1]], card, ctx, drop)
+    asked = _asked_of([cash_anchor_facts(card.id)[-1]], card, ctx)
+    return asked if asked.lower_by > ZERO else None
 
 
 def _asked_of(
     since: Sequence[CashAnchorFact], card: Account, ctx: BalanceContext,
-    drop: UnexplainedDrop | None,
 ) -> PaymentsAsked:
     """Return what is asked of a balance typed for *card*.
 
@@ -399,17 +396,24 @@ def _asked_of(
         since: The balance and every one after it, in their one order.
         card: The card.
         ctx: The read pass.
-        drop: What the card's balances leave unexplained, ``None`` with nothing, and for a
-            balance that is not the last.
+
+    Returns:
+        The :class:`PaymentsAsked`; of one that is not the last, about the payments with an
+        amount of their own alone.
     """
     legs = unanswered_payments(card, since, ctx)
     of_their_own = [leg for leg in legs if has_an_amount_of_its_own(leg.transfer)]
     worth = transaction_service.settle_amounts_by_key(of_their_own, ctx.amounts())
-    asked = [(leg, worth[cell_key(leg)]) for leg in of_their_own]
-    if drop is not None:
-        before = [(leg, drop.asked_before.get(leg.transfer.id, ZERO)) for leg in legs]
-        # One that asked $0.00 had nothing to send.
-        asked += [(leg, amount) for leg, amount in before if amount > ZERO]
+    asked = [(leg, worth[cell_key(leg)], None) for leg in of_their_own]
+    drop = None
+    if len(since) == 1:
+        drops = open_drops(card, [leg.transfer for leg in legs], ctx)
+        drop = drops.whole
+        for leg in legs:
+            its = drops.by_payment.get(leg.transfer.id)
+            if its is not None:
+                set_to_pay = its.asked_before[leg.transfer.id]
+                asked.append((leg, set_to_pay, min(its.by, set_to_pay)))
     return PaymentsAsked(
         since[0].observed_on.civil, _as_asked(since[0], asked, ctx),
         lower_by=ZERO if drop is None else drop.by,
@@ -532,7 +536,7 @@ def record_answers_left(
 
 def _as_asked(
     balance: CashAnchorFact,
-    legs: "list[tuple[TransferLeg, Decimal]]",
+    legs: "list[tuple[TransferLeg, Decimal, Decimal | None]]",
     ctx: BalanceContext,
 ) -> "tuple[PaymentAsked, ...]":
     """Return *legs* as the plain data a page asks with, in their order.
@@ -540,13 +544,13 @@ def _as_asked(
     Args:
         balance: The balance typed.
         legs: The card's side of each payment asked about, with its
-            :attr:`PaymentAsked.amount`.
+            :attr:`PaymentAsked.amount` and :attr:`YesAsks.sent`.
         ctx: The read pass.
     """
     calendar = ctx.calendar()
     paying = {
         account.id: last_balance_of(account)
-        for account in {leg.transfer.from_account for leg, _amount in legs}
+        for account in {leg.transfer.from_account for leg, _amount, _sent in legs}
     }
     return tuple(
         PaymentAsked(
@@ -559,11 +563,10 @@ def _as_asked(
             yes=YesAsks(
                 sent_on=filled_in_day(leg.transfer, balance, calendar),
                 paying=paying[leg.transfer.from_account_id],
-                # All of it, until :meth:`PaymentsAsked.asks` says how much is left.
-                sent=None if has_an_amount_of_its_own(leg.transfer) else amount,
+                sent=sent,
             ),
         )
-        for leg, amount in legs
+        for leg, amount, sent in legs
     )
 
 

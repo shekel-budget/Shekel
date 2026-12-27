@@ -125,6 +125,7 @@ from app.services.transfer_service._placed import (
     take_the_places_away,
     transfer_dates_after_move,
 )
+from app.services.transfer_service._open_drop import WentDown, went_down
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     paying_question,
@@ -181,6 +182,7 @@ __all__ = [
     "PayoffMove",
     "SideDay",
     "TransferSpec",
+    "WentDown",
     "YesAsks",
     "accounts_a_transfer_may_leave",
     "amount_sent",
@@ -220,4 +222,5 @@ __all__ = [
     "undo_transfer",
     "unmodeled_source_refusal",
     "update_transfer",
+    "went_down",
 ]

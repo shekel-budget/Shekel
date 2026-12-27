@@ -40,7 +40,7 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[int | str | date, ...], Decimal 
 
 def _figures(page: CardPageFigures) -> "Iterator[_Figure]":
     """Yield what a card owes, its payments, and what its terms decide."""
-    yield from facts_in(page, "payments", "unexplained", "statement")
+    yield from facts_in(page, "payments", "unexplained", "went_down", "statement")
     yield from facts_in(page.payments, "taken_off")
     for payment in page.payments.taken_off:
         for parts, value in facts_in(payment, "dated_on"):
@@ -53,6 +53,11 @@ def _figures(page: CardPageFigures) -> "Iterator[_Figure]":
         for payment in page.unexplained.asks({}):
             asks = payment.amount if payment.yes.sent is None else payment.yes.sent
             yield ("unexplained", "asks", payment.dated), asks
+    if page.went_down is None:
+        yield ("went_down",), fact(None)
+    else:
+        yield ("went_down", "by"), page.went_down.by
+        yield ("went_down", "on"), fact(page.went_down.on)
     if page.statement is None:
         yield ("statement",), fact(None)
     else:

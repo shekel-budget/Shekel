@@ -556,7 +556,9 @@ def _paid_must_ask_about(
     else:
         counts = (
             has_an_amount_of_its_own(transfer)
-            or drop_asked_of(transfer, balance, asks.ctx) is not None
+            or drop_asked_of(
+                transfer, balance, asks.ctx, planned_for=dated,
+            ) is not None
         )
     return balance if types_an_amount or counts else None
 

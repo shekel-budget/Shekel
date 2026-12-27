@@ -74,6 +74,38 @@ def may_be_in(transfer: Transfer, read_on: date, calendar: PayCalendar) -> bool:
     )
 
 
+def first_that_could_hold(
+    transfer: Transfer, planned_for: date, balances: Sequence[CashAnchorFact],
+    calendar: PayCalendar, *, asking_again: int | None = None,
+) -> int | None:
+    """Return the first of a card's balances an unpaid payment could be in, by id.
+
+    The payoff of Feb 13 could be in no balance typed before Jan 30, when the paycheck before
+    its own opens, so what an earlier one is lower by was never this payment.
+
+    Args:
+        transfer: The payment.
+        planned_for: The day it is planned for, which a save may be changing.
+        balances: Every balance typed for the card, in their one order.
+        calendar: The owner's pay calendar.
+        asking_again: A balance whose No is left out, as for the page that shows it;
+            ``None`` for no balance.
+
+    Returns:
+        The first after the last one he said it is not in that :func:`could_be_in` lets hold
+        it; ``None`` where none could.
+    """
+    said_after = transfer.after_balance_id
+    if said_after == asking_again:
+        said_after = None
+    later = said_after is None
+    for balance in balances:
+        if later and could_be_in(planned_for, balance.observed_on.civil, calendar):
+            return balance.anchor_id
+        later = later or balance.anchor_id == said_after
+    return None
+
+
 def has_an_amount_of_its_own(transfer: Transfer) -> bool:
     """Return whether the card does not work out what *transfer* pays.
 

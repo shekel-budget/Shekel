@@ -29,7 +29,7 @@ class MayBeSent:
         card_id: The card, whose page asks.
         card_name: Its name.
         amount: How much may have been sent: what the card's balances are lower by, and no
-            more than its payments from the account were to pay.
+            more than its payments from the account can be of it.
     """
 
     card_id: int
@@ -69,7 +69,11 @@ def may_be_sent_from(account: Account, ctx: BalanceContext) -> "tuple[MayBeSent,
         if asked is None:
             continue
         planned = sum(
-            (payment.amount for payment in asked.in_turn if payment.transfer_id in ids), ZERO,
+            (
+                payment.amount if payment.yes.sent is None else payment.yes.sent
+                for payment in asked.in_turn if payment.transfer_id in ids
+            ),
+            ZERO,
         )
         if planned > ZERO:
             waiting.append(MayBeSent(card.id, card.name, min(asked.lower_by, planned)))

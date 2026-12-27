@@ -32,6 +32,7 @@ from app.services.transfer_service import (
     BalanceAnswer,
     PaymentAnswer,
     still_asked,
+    went_down,
 )
 from tests._cards import tick_the_purchases
 from tests._events import transferred
@@ -208,6 +209,7 @@ def test_a_yes_takes_it_back(card, lower):
     """No, then the payment is marked Paid for the $250.00 it asks, and he says it was in it.
 
     Something he sent was in that balance after all, and 600 - 250 = $350.00 is unexplained.
+    There is no other payment to ask about, so the card's page says it went down.
     """
     _answer(card, None)
     transferred(lower, on=_JAN_28)
@@ -220,7 +222,10 @@ def test_a_yes_takes_it_back(card, lower):
     db.session.commit()
 
     assert not _kept(card)
-    assert _open(card).lower_by == Decimal("350.00")
+    assert _open(card) is None
+    assert went_down(
+        card, _JAN_5, BalanceContext.build(card.user_id),
+    ).by == Decimal("350.00")
 
 
 def test_a_no_about_an_extra_payment_keeps_nothing(seed_user, seed_periods, card, payoff):

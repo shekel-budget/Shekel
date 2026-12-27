@@ -27,6 +27,13 @@ drop he has answered for::
   Above, ticked only after a second $250.00 for Jan 29: Jan 28's balance is $50.00 above
   its records with $650.00 waiting, and Jan 29's $650.00 below, so $600.00 is unexplained.
 
+**It can be counted from one balance on**, for a payment that could be in none before it.
+Where $30.00 of Jan 28's was a refund nobody entered, it stands open once he has said how
+much was the payment, and $220.00 sent and typed off the card on Feb 10 is $220.00 to that
+payment, planned for Feb 13, and not $250.00.  What stood open before that balance is set
+aside.  A later one so much higher than its records that it takes some of that back too
+makes one figure of what is left: which of the two it puts right, nobody has said.
+
 The sum of every correction (ruling#4178) reads $400.00 there in each order, and the last
 balance alone $600.00, $0.00 or $650.00 by when he ticked.
 
@@ -45,6 +52,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from functools import partial
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -85,6 +93,7 @@ class UnexplainedDrop:
 
 def unexplained_drop(
     account: Account, ctx: "BalanceContext", answered: "int | None" = None,
+    *, since: "int | None" = None,
 ) -> "UnexplainedDrop | None":
     """Return what *account*'s typed balances leave unexplained (the module docstring).
 
@@ -93,26 +102,33 @@ def unexplained_drop(
         ctx: The read pass.
         answered: The last balance he has said no payment explains
             (``UnexplainedDropAnswer``); ``None`` with none.  Nothing up to it counts.
+        since: The first balance whose drop counts, as the module docstring says; ``None``
+            for every one.
 
     Returns:
         The :class:`UnexplainedDrop`; ``None`` where the records explain every balance.
 
     Raises:
         ForeignAccountError: The account belongs to another owner than the pass.
-        ValueError: *answered* names no balance typed for the account.
+        ValueError: *answered* or *since* names no balance typed for the account.
     """
     folded = assembled_fold(account, ctx)
     if folded.card_lines is None:
         return None
     lower_by = [correction.delta for correction in folded.corrections]
-    began, _by = _drop_since(folded, lower_by, _first_after(folded, answered))
+    start = 0 if answered is None else _position_of(folded, answered) + 1
+    drop_since = partial(
+        _drop_since, folded, lower_by,
+        start if since is None else _position_of(folded, since),
+    )
+    began, _by = drop_since(start)
     while began is not None:
         balances = tuple(
             correction.anchor.anchor_id for correction in folded.corrections[began:]
         )
         before = fold_as_the_records_say(account, ctx, set(balances))
         lower_by[began:] = _lower_than(before, folded, began)
-        stands_from, by = _drop_since(folded, lower_by, began)
+        stands_from, by = drop_since(began)
         if stands_from == began:
             return UnexplainedDrop(
                 on=folded.corrections[-1].observed_on.civil,
@@ -124,8 +140,8 @@ def unexplained_drop(
                     for row in before.card_payments.priced_rows
                 },
             )
-        # What the balance it began at was lower by was only interest it brought about, so
-        # that one is explained, and any drop left began at a later one.
+        # What the balance it began at was lower by was only interest it brought about, or
+        # is set aside, so any drop left began at a later one.
         began = stands_from
     return None
 
@@ -156,32 +172,30 @@ def _lower_than(
     return [now - then for then, now in pairwise((ZERO, *lower))]
 
 
-def _first_after(folded: AssembledCashFold, answered: "int | None") -> int:
-    """Return the position of the first balance after the one *answered* names.
+def _position_of(folded: AssembledCashFold, balance_id: int) -> int:
+    """Return the position of the balance *balance_id* names among the fold's corrections.
 
     Args:
         folded: The card's fold.
-        answered: As :func:`unexplained_drop`.
+        balance_id: The balance.
 
     Returns:
-        The position among the fold's corrections, ``0`` with none answered.
+        The position.
 
     Raises:
-        ValueError: *answered* names no balance typed for the card.
+        ValueError: It names no balance typed for the card.
     """
-    if answered is None:
-        return 0
     ids = [correction.anchor.anchor_id for correction in folded.corrections]
-    if answered not in ids:
+    if balance_id not in ids:
         raise ValueError(
-            f"balance {answered} is not one typed for account {folded.account_id}, "
-            f"so nothing says which of its balances are already answered for"
+            f"balance {balance_id} is not one typed for account {folded.account_id}, "
+            f"so nothing says which of its balances to read from"
         )
-    return ids.index(answered) + 1
+    return ids.index(balance_id)
 
 
 def _drop_since(
-    folded: AssembledCashFold, lower_by: "Sequence[Decimal]", start: int,
+    folded: AssembledCashFold, lower_by: "Sequence[Decimal]", counts_from: int, start: int,
 ) -> "tuple[int | None, Decimal]":
     """Return the balance the standing drop began at, and the drop (the module docstring).
 
@@ -194,14 +208,23 @@ def _drop_since(
     Args:
         folded: The card's fold.
         lower_by: What each of its balances lowered the card by that its records do not.
-        start: The position of the first balance that counts.
+        counts_from: The position of the first whose drop counts.
+        start: The position of the first balance that is read.
 
     Returns:
         ``(position, drop)``; ``(None, 0.00)`` where nothing is unexplained.
     """
     began, drop = None, ZERO
+    # What stood open before *counts_from*, set aside.
+    older_began, older = None, ZERO
     for position, correction in enumerate(folded.corrections[start:], start):
+        if position == counts_from and drop > ZERO:
+            older_began, older = began, drop
+            began, drop = None, ZERO
         drop += lower_by[position]
+        if drop < ZERO < older:
+            began, drop = older_began, drop + older
+            older_began, older = None, ZERO
         if drop < ZERO:
             drop = max(drop, min(ZERO, purchases_waiting_when_typed(
                 folded.walk, folded.card_lines, correction.anchor,

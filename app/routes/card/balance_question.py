@@ -56,18 +56,27 @@ def question_on_the_band(
     Returns:
         The questions' own context, with ``typed``, the balance in the page's words;
         ``balance_id``; and ``counted``, each payment counted already beside the address of
-        its paycheck on the grid.  With no question in it, no payment planned could explain
-        what the balance is lower by, which the band then says instead.
+        its paycheck on the grid.
     """
     last = governing_anchor(card.id)
     return {
         **questions_context(asked, told, refused, _ON_THE_BAND),
         "typed": worded_balance(card.account_type, last.balance),
         "balance_id": last.anchor_id,
-        "counted": [
-            (payment, _on_the_grid(payment, ctx)) for payment in asked.counted
-        ],
+        "counted": with_their_paychecks(asked.counted, ctx),
     }
+
+
+def with_their_paychecks(
+    counted: "tuple[PaymentCounted, ...]", ctx: BalanceContext,
+) -> "list[tuple[PaymentCounted, str | None]]":
+    """Return *counted*, each beside the grid's address at its paycheck, or ``None``.
+
+    Args:
+        counted: The payments a card's balances hold already.
+        ctx: The read pass.
+    """
+    return [(payment, _on_the_grid(payment, ctx)) for payment in counted]
 
 
 def _on_the_grid(payment: PaymentCounted, ctx: BalanceContext) -> str | None:

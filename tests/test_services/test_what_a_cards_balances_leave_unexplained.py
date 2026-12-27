@@ -89,11 +89,20 @@ def _buy(seed_user, period, card, *purchases):
         _swipe(seed_user, envelope, card, amount, day)
 
 
-def _left(seed_user, account, *, as_of=_JAN_29, answered=None):
+def _left(seed_user, account, *, as_of=_JAN_29, answered=None, since=None):
     """What *account*'s balances leave unexplained, on a read pass of its own."""
     return unexplained_drop(
         account, BalanceContext.build(seed_user["user"].id, as_of=as_of), answered,
+        since=since,
     )
+
+
+def _typed_for(account, day):
+    """The id of the last balance typed for *account* for *day*."""
+    return [
+        fact.anchor_id for fact in cash_ledger.cash_anchor_facts(account.id)
+        if fact.observed_on.civil == day
+    ][-1]
 
 
 def _asked_before(drop, payoff, *days):
@@ -274,6 +283,66 @@ class TestOtherHistories:
 
         with pytest.raises(ValueError, match=f"balance {other} is not one typed for account"):
             _left(seed_user, card, answered=other)
+
+
+class TestCountedFromABalance:
+    """For a payment that could be in none before it (the module's *since*)."""
+
+    def test_what_stood_open_before_is_set_aside(self, seed_user, card, payoff):
+        """Jan 28's 200 - 50 = $150.00 is not counted; Jan 29's 50 - 20 = $30.00 is.
+
+        Jan 30 asks the $50.00 owed since Jan 28 with Jan 29's balance left out.
+        """
+        for typed, day in (("200.00", _JAN_17), ("50.00", _JAN_28), ("20.00", _JAN_29)):
+            _true_up(card, typed, day)
+
+        drop = _left(seed_user, card, since=_typed_for(card, _JAN_29))
+
+        assert (drop.by, drop.carried) == (Decimal("30.00"), False)
+        assert drop.balances == (_typed_for(card, _JAN_29),)
+        assert _asked_before(drop, payoff, _JAN_30) == [Decimal("50.00")]
+        assert _left(seed_user, card).by == Decimal("180.00")
+
+    @pytest.mark.usefixtures("payoff")
+    @pytest.mark.parametrize(("typed", "left"), [
+        # 30 - 5 = $25.00 of the new, and the older stays set aside.
+        ("25.00", "25.00"),
+        # All $30.00 of the new taken back, and nothing more.
+        ("50.00", None),
+        # $100.00 higher is $70.00 of the older $150.00 too, which leaves $80.00 in one.
+        ("120.00", "80.00"),
+    ])
+    def test_a_later_rise_takes_the_new_back_and_then_the_older(
+        self, seed_user, card, typed, left,
+    ):
+        """$150.00 lower on Jan 19 and $30.00 on Jan 27, then a balance above the $20.00."""
+        for owes, day in (
+            ("200.00", _JAN_17), ("50.00", _JAN_19), ("20.00", _JAN_27), (typed, _JAN_28),
+        ):
+            _true_up(card, owes, day)
+
+        drop = _left(seed_user, card, since=_typed_for(card, _JAN_27))
+
+        assert (None if drop is None else str(drop.by)) == left
+
+    @pytest.mark.usefixtures("bought")
+    def test_an_earlier_rise_still_counts(self, seed_user, card, payoff):
+        """Jan 28 was $50.00 above its records for what it left out: Jan 29's is 650 - 50."""
+        _true_up(card, "250.00", _JAN_28)
+        _true_up(card, "250.00", _JAN_29)
+        tick_the_purchases(card)
+
+        drop = _left(seed_user, card, since=_typed_for(card, _JAN_29))
+
+        assert drop.by == Decimal("600.00")
+        assert _asked_before(drop, payoff, _JAN_30) == [Decimal("850.00")]
+
+    def test_a_balance_of_another_account_is_refused(self, seed_user, card):
+        """As one answered for is."""
+        other = cash_ledger.governing_anchor(seed_user["account"].id).anchor_id
+
+        with pytest.raises(ValueError, match=f"balance {other} is not one typed for account"):
+            _left(seed_user, card, since=other)
 
 
 class TestInterestTheBalanceItselfBringsAbout:

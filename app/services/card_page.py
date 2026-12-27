@@ -91,7 +91,12 @@ from app.services.card_statement import (
 from app.services.card_terms import due_dates_of
 from app.services.liability_sign import owed
 from app.services.savings_dashboard_service import tile_reading_on
-from app.services.transfer_service import PaymentsAsked, still_asked
+from app.services.transfer_service import (
+    PaymentsAsked,
+    WentDown,
+    still_asked,
+    went_down,
+)
 
 if TYPE_CHECKING:
     from app.models.credit_card_params import CreditCardParams
@@ -209,7 +214,10 @@ class CardPageFigures:
             already net of, and the one that pays it
             (:func:`app.services.card_figures.payment_lines`).
         unexplained: What its typed balances are lower by that its records do not explain,
-            and the payments asked about for it; ``None`` where they explain it all.
+            and the payments asked about for it; ``None`` with none to ask about.
+        went_down: What the balances typed since its latest statement closed are lower by,
+            where :attr:`unexplained` asks nothing (**ruling#5786**); ``None`` where the
+            records explain them, once he has said no payment does, and with no statement.
         statement: The figures its terms decide; ``None`` for a dormant card,
             which has no statement, close, limit or path.
     """
@@ -218,6 +226,7 @@ class CardPageFigures:
     owed_on: date
     payments: CardPaymentLines
     unexplained: PaymentsAsked | None
+    went_down: WentDown | None
     statement: CardStatementFigures | None
 
 
@@ -346,7 +355,8 @@ def card_page_figures(
             :func:`app.services.balance_at.statements_to_fall_due`).
     """
     owes = card_owed(card, ctx)
-    statement = None
+    unexplained = still_asked(card, ctx)
+    statement = lower = None
     if versions:
         purchases = cycle_purchases(card, ctx, versions)
         latest = statement_closed_on(card, ctx, purchases.cycle.previous_close)
@@ -357,10 +367,13 @@ def card_page_figures(
             credit_used=credit_used(versions, owes.owed, owes.on),
             day_path=_day_path(card, ctx, versions, latest),
         )
+        if unexplained is None:
+            lower = went_down(card, latest.closes, ctx)
     return CardPageFigures(
         owed=owes.owed,
         owed_on=owes.on,
         payments=payment_lines(card, ctx, owes.on),
-        unexplained=still_asked(card, ctx),
+        unexplained=unexplained,
+        went_down=lower,
         statement=statement,
     )

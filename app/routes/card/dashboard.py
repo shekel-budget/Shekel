@@ -40,7 +40,10 @@ from app.routes.card._bp import card_bp
 from app.routes.card._helpers import load_card_or_404, load_configured_card_or_404
 from app.routes.card._page import card_page_context, interest_context
 from app.routes.card._terms_form import RefusedSave, form_sent_back
-from app.routes.card.balance_question import question_on_the_band
+from app.routes.card.balance_question import (
+    question_on_the_band,
+    with_their_paychecks,
+)
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.card_page import (
@@ -176,6 +179,8 @@ def card_band_context(
         day, which a payment line dated then names as today's; ``asking``, what
         its balances leave unexplained and the payments asked about for it
         (:func:`~.balance_question.question_on_the_band`), ``None`` with nothing;
+        ``counted_already``, each payment its balances hold beside what they went down by,
+        with its paycheck's address;
         ``statement``, the
         :class:`StatementOnBand`, and ``chart_json``, its day path's data,
         both ``None`` for a dormant card, which has no statement.
@@ -191,6 +196,10 @@ def card_band_context(
         "asking": (
             None if figures.unexplained is None
             else question_on_the_band(account, figures.unexplained, ctx)
+        ),
+        "counted_already": (
+            [] if figures.went_down is None
+            else with_their_paychecks(figures.went_down.counted, ctx)
         ),
         "statement": None if statement is None else _statement_on_band(statement),
         "chart_json": (

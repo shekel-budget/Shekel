@@ -29,7 +29,8 @@
    explain: an unmarked payment the bank took reads $0.00 then, so checking
    reads high until it is marked.  Where a payment planned could be it, the
    question about that payment (card/_band_question.html, ruling#7208); where
-   none could, that the balance went down (ruling#5786).  A
+   none could, that the balance went down, until the next statement closes or
+   he has said no payment brought it down (ruling#5786).  A
    dormant card (no terms) has no statement, so no chips and no path, and says
    where its terms are saved.
 
@@ -42,7 +43,8 @@
 
    Context: account, figures, hero, owed_today, today (the pass's day),
    asking (what the card's balances leave unexplained, and the payments asked
-   about for it; or None), statement (StatementOnBand or None),
+   about for it; or None), counted_already (each payment the balances that went
+   down hold, and its paycheck's address), statement (StatementOnBand or None),
    chart_json (or None). #}
 {% macro pays_line(payment, today) -%}
 <div class="cardp-pays">
@@ -124,13 +126,13 @@
     {% endif %}
   </div>
 
-  {% if asking is not none and asking.questions %}
+  {% if asking is not none %}
   {% include "card/_band_question.html" %}
-  {% elif asking is not none %}
+  {% elif figures.went_down is not none %}
   <div class="cardp-band-note" id="card-band-true-ups">
     <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
-    {{ true_up_drop(asking.lower_by, asking.read_on) }}
-    {{ already_counted(asking.counted) }}
+    {{ true_up_drop(figures.went_down.by, figures.went_down.on) }}
+    {{ already_counted(counted_already) }}
   </div>
   {% endif %}
 

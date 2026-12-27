@@ -336,7 +336,8 @@ an import shows it:
   below that list, and works the question out again at each tick. One save stores the balance, the
   ticks and the answers, or none of them.
 - **On the card's page**, when a tick there or an import brings it up later. It stays until it is
-  answered, on whatever day he opens the page.
+  answered, on whatever day he opens the page. With no payment to ask about, the page says that the
+  balance went down, until the next statement closes (ruling#5786).
 - **When he marks the payoff paid**, by Paid, its popup, checking's list or a bank line's match.
   What is lower is asked about before anything is recorded, whatever that payoff now asks for. The
   card's own list leaves the payoff out while the page asks about it.
@@ -350,6 +351,9 @@ have sent more than it says.
 **What is lower is read over the balances together.** A difference one balance left stands in the
 next one, until a payment marked paid explains it, a later balance is higher than the records by as
 much, or he says that no payment does.
+**Each payment is asked only about the balances it could have been in**: a refund never entered
+leaves January's balance
+$30.00 lower, and a payment planned past the reach of that balance is not asked about those $30.00.
 
 The answers:
 

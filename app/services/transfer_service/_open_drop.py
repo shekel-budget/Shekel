@@ -8,12 +8,22 @@ works out: the balance's own save and the card's page (:mod:`._typed_balance`), 
 about each in turn, and every way of marking one Paid (:mod:`._balance_question`), which asks
 about the payment he means (:func:`drop_asked_of`).
 
-**Two answers close it.**  A Yes puts a payment in the balance, which then explains it.  A No
-says only that this payment is not in it (:attr:`~app.models.transfer.Transfer.after_balance_id`),
-so another payment planned is asked about; with none left, something else brought the card
-down, and that is kept with the balance
-(:class:`~app.models.unexplained_drop_answer.UnexplainedDropAnswer`).  Nothing up to that
-balance is asked about again, whatever becomes of the payments he was asked about.
+**A payment is asked only about the balances it could have been in**: from the first that
+**ruling#7165** lets hold it, after any he said it is not in
+(:func:`~._could_hold.first_that_could_hold`).  $630.00 lower on Jan 28 and $600.00 of it said
+to be a payment leaves a refund's $30.00, which was never Feb 13's.  *That one was filled in with
+the $30.00 on top of the $220.00 sent, and checking read $30.00 too low* (step#7183's review).
+
+**A Yes explains as much as he says was sent**, and the rest is asked about while another
+payment could be it.  With none, the card's page says what the balances typed since the latest
+statement closed went down by (:func:`went_down`, **ruling#5786**), and no longer.
+
+**A No** says only that this payment is not in it
+(:attr:`~app.models.transfer.Transfer.after_balance_id`), so another payment planned is asked
+about; with none left, something else brought the card down, and that closes it: it is kept
+with the balance (:class:`~app.models.unexplained_drop_answer.UnexplainedDropAnswer`).
+Nothing up to that balance is asked about again, whatever becomes of the payments he was asked
+about.
 
 **It is read back once each answer is stored** (:func:`close_if_answered`), so the row says
 what the page would find, in whatever order and from whatever page the answers came: $600.00
@@ -26,7 +36,9 @@ every balance (**ruling#7165**), and so may be said before the ticks that show t
 Flask-isolated; it writes that one row and never commits.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
@@ -44,7 +56,9 @@ from app.services.transfer_service._already_counted import (
     PaymentCounted,
     already_counted,
 )
+from app.services.transfer_service._card_dates import dated_from
 from app.services.transfer_service._could_hold import (
+    first_that_could_hold,
     has_an_amount_of_its_own,
     unanswered_payments,
 )
@@ -77,35 +91,135 @@ class DropAsked:
         return min(self.lower_by, self.set_to_pay)
 
 
-def open_drop(
-    card: Account, ctx: BalanceContext, *, asking_again: int | None = None,
-) -> UnexplainedDrop | None:
-    """Return what *card*'s balances leave unexplained that he has not answered for.
+@dataclass(frozen=True)
+class OpenDrops:
+    """What a card's balances are lower by, of the payments that could be why.
+
+    Attributes:
+        whole: What the balances any of them could be in are lower by, or ``None``.
+        by_payment: What those one payment could be in are, by transfer id, of each the card
+            works out that had something to send.
+    """
+
+    whole: UnexplainedDrop | None
+    by_payment: dict[int, UnexplainedDrop]
+
+
+@dataclass(frozen=True)
+class WentDown:
+    """What a card's balances since a statement closed are lower by, with nobody to ask.
+
+    Attributes:
+        on: The day of the last of them.
+        by: How much, above zero.
+        counted: As :attr:`DropAsked.counted`.
+    """
+
+    on: date
+    by: Decimal
+    counted: "tuple[PaymentCounted, ...]"
+
+
+def _answered_for(
+    card: Account, balances: Sequence[CashAnchorFact], asking_again: int | None = None,
+) -> int | None:
+    """Return the last of *card*'s balances he has said no payment explains, by id.
 
     Args:
         card: The card.
-        ctx: The read pass.
+        balances: Every balance typed for it, in their one order.
         asking_again: A balance whose own answer is left out, for the page of a payment he
             answered No about, which shows what he was asked; ``None`` for no balance.
 
     Returns:
-        The :class:`~app.services.balance_at.UnexplainedDrop`, or ``None`` with none.
+        The balance, or ``None`` with none.
     """
-    order = {
-        fact.anchor_id: position
-        for position, fact in enumerate(cash_anchor_facts(card.id))
-    }
+    order = {fact.anchor_id: position for position, fact in enumerate(balances)}
     answered = db.session.query(UnexplainedDropAnswer.anchor_id).filter(
         UnexplainedDropAnswer.account_id == card.id,
     )
-    return unexplained_drop(card, ctx, max(
+    return max(
         (anchor_id for anchor_id, in answered if anchor_id != asking_again),
         key=order.__getitem__, default=None,
-    ))
+    )
+
+
+def open_drops(
+    card: Account, transfers: "Sequence[Transfer]", ctx: BalanceContext,
+) -> OpenDrops:
+    """Return what the balances each of *transfers* could be in are lower by.
+
+    Args:
+        card: The card.
+        transfers: Unpaid payments into it that its last balance could hold, and that he has
+            not said are not in it (:func:`~._could_hold.unanswered_payments`).
+        ctx: The read pass.
+
+    Returns:
+        The :class:`OpenDrops`.
+    """
+    balances = cash_anchor_facts(card.id)
+    first = {
+        transfer.id: first_that_could_hold(
+            transfer, dated_from(transfer), balances, ctx.calendar(),
+        )
+        for transfer in transfers
+    }
+    answered = _answered_for(card, balances)
+    drops = {
+        since: unexplained_drop(card, ctx, answered, since=since)
+        for since in set(first.values())
+    }
+    by_payment, counts_from = {}, set()
+    for transfer in transfers:
+        drop = drops[first[transfer.id]]
+        if drop is None:
+            continue
+        if has_an_amount_of_its_own(transfer):
+            counts_from.add(first[transfer.id])
+        elif drop.asked_before.get(transfer.id, ZERO) > ZERO:
+            by_payment[transfer.id] = drop
+            counts_from.add(first[transfer.id])
+    return OpenDrops(
+        whole=next(
+            (drops[fact.anchor_id] for fact in balances if fact.anchor_id in counts_from),
+            None,
+        ),
+        by_payment=by_payment,
+    )
+
+
+def went_down(card: Account, closed_on: date, ctx: BalanceContext) -> WentDown | None:
+    """Return what *card*'s balances typed since a statement closed are lower by.
+
+    What its page says where there is no payment to ask about.
+
+    Args:
+        card: The card.
+        closed_on: The day the statement closed.
+        ctx: The read pass.
+
+    Returns:
+        The :class:`WentDown`; ``None`` where the records explain them, where he has said no
+        payment does, and with none typed since.
+    """
+    balances = cash_anchor_facts(card.id)
+    since = next(
+        (fact.anchor_id for fact in balances if fact.observed_on.civil > closed_on), None,
+    )
+    if since is None:
+        return None
+    drop = unexplained_drop(card, ctx, _answered_for(card, balances), since=since)
+    if drop is None:
+        return None
+    return WentDown(
+        drop.on, drop.by, already_counted(card, ctx.scenario_id, drop.balances),
+    )
 
 
 def drop_asked_of(
-    transfer: Transfer, last: CashAnchorFact, ctx: BalanceContext,
+    transfer: Transfer, last: CashAnchorFact, ctx: BalanceContext, *,
+    planned_for: date | None = None,
 ) -> DropAsked | None:
     """Return what the card's balances are lower by, where *transfer* could be why.
 
@@ -119,6 +233,7 @@ def drop_asked_of(
         transfer: An unpaid payment into the card, planned where *last* could hold it.
         last: The card's last typed balance.
         ctx: The read pass.
+        planned_for: The day a save is moving it to; ``None`` for the day it is planned for.
 
     Returns:
         The :class:`DropAsked`.  ``None`` where the payment has an amount of its own, and
@@ -127,8 +242,19 @@ def drop_asked_of(
     if has_an_amount_of_its_own(transfer):
         return None
     card = transfer.to_account
-    said_no = transfer.after_balance_id == last.anchor_id
-    drop = open_drop(card, ctx, asking_again=last.anchor_id if said_no else None)
+    asking_again = (
+        last.anchor_id if transfer.after_balance_id == last.anchor_id else None
+    )
+    balances = cash_anchor_facts(card.id)
+    since = first_that_could_hold(
+        transfer, planned_for or dated_from(transfer), balances, ctx.calendar(),
+        asking_again=asking_again,
+    )
+    if since is None:
+        return None
+    drop = unexplained_drop(
+        card, ctx, _answered_for(card, balances, asking_again), since=since,
+    )
     if drop is None:
         return None
     return DropAsked(
@@ -151,14 +277,13 @@ def close_if_answered(card: Account, *, said_no: bool) -> None:
             while its payment is unpaid.
     """
     ctx = BalanceContext.build(card.user_id)
-    drop = open_drop(card, ctx)
-    if drop is None:
+    balances = cash_anchor_facts(card.id)
+    if unexplained_drop(card, ctx, _answered_for(card, balances)) is None:
         return
-    last = cash_anchor_facts(card.id)[-1]
-    if any(
-        has_an_amount_of_its_own(leg.transfer)
-        or drop.asked_before.get(leg.transfer.id, ZERO) > ZERO
-        for leg in unanswered_payments(card, [last], ctx)
+    last = balances[-1]
+    left = [leg.transfer for leg in unanswered_payments(card, [last], ctx)]
+    if any(has_an_amount_of_its_own(transfer) for transfer in left) or (
+        open_drops(card, left, ctx).by_payment
     ):
         return
     if said_no or any(

@@ -394,16 +394,17 @@
 </div>
 
 {# --- What draws the table's items again after a save in a window over the page (step#7156) ---
-     items_read.js sends `refresh` here, and the page's own address answers, so each cell,
-     heading and total is what loading the page again would draw.  The inside of the table is
-     put in place, never the table itself, which grid_keyboard.js holds.  This element is
-     outside the table, so the answer never replaces it, and `this:replace` drops a read a
-     newer save has overtaken.
-     Only a table of the paychecks this page shows is taken.  The address counts from today's,
+     items_read.js sends `refresh` here, and the page answers again for the account, the
+     columns and the rows it shows, so each cell, heading and total is what loading it again
+     would draw.  They are named as the page read them, never as its address spelled them.
+     The inside of the table is put in place, never the table itself, which grid_keyboard.js
+     holds.  This element is outside the table, so the answer never replaces it, and
+     `this:replace` drops a read a newer save has overtaken.
+     Only a table of the paychecks this page shows is taken.  The offset counts from today's,
      so after a payday it answers with other columns, and whatever outside the table names a
      paycheck would name another: the table is then emptied, and items_read.js loads the page. #}
 <div id="items-read" hidden
-     hx-get="{{ request.full_path }}"
+     hx-get="{{ url_for('grid.index', periods=num_periods, offset=start_offset, account_id=account.id if account else none, show_all=1 if show_all else none) }}"
      hx-trigger="refresh"
      hx-target=".grid-table"
      hx-select=".grid-table[data-paychecks='{{ periods|map(attribute='period_id')|join(' ') }}'] > *"

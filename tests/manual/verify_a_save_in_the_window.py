@@ -23,6 +23,7 @@ Preconditions: Playwright's Chromium for the pinned version (``playwright instal
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
+from urllib.parse import urlsplit
 
 import pytest
 import time_machine
@@ -103,6 +104,13 @@ def _tick(window: Locator, *boxes: tuple[str, int]) -> None:
 def _save(grid: Grid, window: Locator) -> None:
     """Press the window's save and wait for what it sets off."""
     window.locator("form button[type=submit]").click()
+    grid.settle()
+
+
+def _save_and_read(grid: Grid, window: Locator) -> None:
+    """Press the window's save and wait for the table's read, however busy the machine is."""
+    with grid.page.expect_response(lambda answer: urlsplit(answer.url).path == "/grid"):
+        window.locator("form button[type=submit]").click()
     grid.settle()
 
 
@@ -215,7 +223,7 @@ class TestOnAComputer:
         window = _type_the_balance(computer)
         before = computer.page.evaluate(_READ, TABLE)
         _tick(window, *_KINDS[kind](world, bought_at_the_store))
-        _save(computer, window)
+        _save_and_read(computer, window)
         # The table says nothing of what the bank has taken of an envelope.
         assert (computer.page.evaluate(_READ, TABLE) == before) is (kind == "a purchase")
         _close(computer, window)
@@ -232,7 +240,7 @@ class TestOnAComputer:
         computer.visit(f"/grid{query}")
         window = _type_the_balance(computer)
         _tick(window, ("transaction_ids", world.water.id))
-        _save(computer, window)
+        _save_and_read(computer, window)
         _close(computer, window)
 
         assert _reads(computer) == 1
@@ -243,7 +251,7 @@ class TestOnAComputer:
     def test_a_cards_own_list(self, computer, world, done):
         """The Visa's grid: a purchase put on it is ticked, or a payment it holds is unticked."""
         window = _open_the_cards_list(computer, world, _ON_THE_CARD[done])
-        _save(computer, window)
+        _save_and_read(computer, window)
         _close(computer, window)
 
         assert _reads(computer) == 1
@@ -254,7 +262,7 @@ class TestOnAComputer:
         """Paid on Groceries, and its popup, in the cells the read put there."""
         window = _type_the_balance(computer)
         _tick(window, ("transaction_ids", world.water.id))
-        _save(computer, window)
+        _save_and_read(computer, window)
         _close(computer, window)
         computer.sent.clear()
 

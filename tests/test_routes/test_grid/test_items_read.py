@@ -2,8 +2,8 @@
 Shekel Budget App -- the grid's items after a save in a window over the page (step#7156)
 
 The window that follows a typed balance settles many items at once and draws none of them, so
-the grid holds an element, ``#items-read``, that asks for the page's own address again and takes
-the inside of its table.  What it is answered with must be what loading the page again draws, for
+the grid holds an element, ``#items-read``, that asks for the page again and takes the inside of
+its table.  What it is answered with must be what loading the page again draws, for
 the columns and rows the owner is looking at.
 
 When it is asked, and what is on the screen then, is a browser's to grade
@@ -41,7 +41,7 @@ def _table(html):
     "", "?periods=3&offset=1", "?periods=3&offset=-1&show_all=1",
 ])
 def test_the_read_is_the_page_the_owner_is_looking_at(auth_client, query):
-    """The same columns and rows, by the page's own address, and never part of what it replaces."""
+    """The same columns and rows, and the element that asks is never part of what it replaces."""
     page = auth_client.get(f"/grid{query}").get_data(as_text=True)
     read = _named(parsed(page), "items-read")
 

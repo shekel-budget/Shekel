@@ -121,6 +121,7 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("budget", "transfer_ended_accounts"),
     ("budget", "transfer_templates"),
     ("budget", "transfers"),
+    ("budget", "unexplained_drop_answers"),
     # ── ref schema (multi-tenant tables only) ────────────────────────
     # Per the inclusion criteria above: ``ref.account_types`` carries
     # owner-scoped rows after C-28 / F-044 and is the only ref table

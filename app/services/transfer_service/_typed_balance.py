@@ -108,7 +108,7 @@ from app.services.transfer_service._could_hold import (
     has_an_amount_of_its_own,
     may_be_in,
 )
-from app.services.transfer_service._open_drop import open_drop
+from app.services.transfer_service._open_drop import no_payment_explains, open_drop
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     last_balance_of,
@@ -505,6 +505,12 @@ def record_payment_answers(
                 else f"Nothing was saved. {refused}",
                 asked, payments, about=payment.transfer_id,
             ) from refused
+    # Every payment that could explain it has been asked about, so a No leaves something else.
+    if asked.lower_by > _counted_in(payments, answers) and any(
+        payment.yes.asks_amount and not answers[payment.transfer_id].already_in
+        for payment in payments
+    ):
+        no_payment_explains(card, balance)
     return bool(payments)
 
 

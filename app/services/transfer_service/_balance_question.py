@@ -90,6 +90,7 @@ from app.services.transfer_service._could_hold import (
     has_an_amount_of_its_own,
     may_be_in,
 )
+from app.services.transfer_service._open_drop import a_payment_was_in
 from app.services.transfer_service._side_days import PairDays, SideDay
 from app.services.transfer_service._status import days_by_date
 from app.utils.balance_predicates import (
@@ -585,7 +586,8 @@ def record_yes(transfer: Transfer, said: BalanceAnswer | None) -> None:
 
     On the card's side of the payment, so asked once its records are written.  The bank's
     line, matched later, says nothing against it, and a No or a later day he types ends it
-    (``money_writer.state_bank_day``).
+    (``money_writer.state_bank_day``).  Whatever he had said of that balance with a No, that
+    no payment explains it, no longer stands (:func:`~._open_drop.a_payment_was_in`).
 
     Args:
         transfer: The payment, marked Paid.
@@ -593,6 +595,7 @@ def record_yes(transfer: Transfer, said: BalanceAnswer | None) -> None:
     """
     if said is None or not said.already_in:
         return
+    a_payment_was_in(said.balance_id)
     made = side_id_of(transfer_sides(transfer)[1])
     if made is not None:
         money_writer.in_balance([made], said.balance_id)

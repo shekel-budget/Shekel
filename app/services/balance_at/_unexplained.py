@@ -91,9 +91,8 @@ def unexplained_drop(
     Args:
         account: The account.  Any but a card leaves nothing unexplained here.
         ctx: The read pass.
-        answered: The last balance whose drop he has answered for, by saying a payment the
-            card works out is not in it (``Transfer.after_balance_id``); ``None`` with
-            none.  Nothing up to it counts.
+        answered: The last balance he has said no payment explains
+            (``UnexplainedDropAnswer``); ``None`` with none.  Nothing up to it counts.
 
     Returns:
         The :class:`UnexplainedDrop`; ``None`` where the records explain every balance.

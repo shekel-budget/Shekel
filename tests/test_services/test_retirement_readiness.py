@@ -35,7 +35,7 @@ from app.services.retirement_gap_calculator import (
     RetirementGapAnalysis,
     funded_ratio_state,
 )
-from app.services.pension_calculator import PensionBenefit
+from app.services.pension_calculator import PensionBenefit, ServiceMonth
 from app.services.retirement_plan import load_retirement_inputs, picture_at
 from app.services.retirement_readiness import (
     _build_countdown,
@@ -557,9 +557,8 @@ class TestComputeReadinessWhatif:
         and the requirement is larger; ending immediately it applies once
         and stops.  A SMALLER requirement is therefore the ended one, and
         the inequality pins the column against the verdict rather than
-        against the walk -- through ``project_profile_salaries``,
-        ``compute_pension_summary``, the income target and the
-        gap calculator, none of which this test names.
+        against the walk -- through ``compute_pension_summary``, the income
+        target and the gap calculator, none of which this test names.
 
         *It was ``test_merit_horizon_override_moves_the_target`` and drove
         the same figures through ``plan_with(merit_horizon_override=0)``.
@@ -744,8 +743,12 @@ class TestBuildPensionLines:
     """P3c review pins for the P3b per-pension derivation lines (D6)."""
 
     @staticmethod
-    def _entry(name, monthly, window_years):
-        """One per_pension entry with a hand-built benefit."""
+    def _entry(name, monthly, first, last):
+        """One per_pension entry with a hand-built benefit, averaged over months.
+
+        *first* and *last* are the first days of the first and the last month:
+        each is a whole month, so a line reading the wrong end of either shows.
+        """
         return {
             "name": name,
             "benefit_multiplier": Decimal("0.01850"),
@@ -755,8 +758,12 @@ class TestBuildPensionLines:
                 high_salary_average=Decimal("100000.00"),
                 annual_benefit=monthly * 12,
                 monthly_benefit=monthly,
-                high_salary_years=[
-                    (year, Decimal("100000.00")) for year in window_years
+                high_months=[
+                    ServiceMonth(
+                        day, add_months(day, 1) - timedelta(days=1),
+                        Decimal("100000.00"),
+                    )
+                    for day in (first, last)
                 ],
             ),
         }
@@ -766,18 +773,21 @@ class TestBuildPensionLines:
 
         gross 4,625.00/mo at a 20% estimated tax:
           net = round(4625.00 * 0.80) = 3,700.00
-        window years [2043..2046] -> window_start 2043, window_end 2046.
+        Months June 2042 to May 2046: the line carries the first one's first
+        day and the last one's last.
         """
         lines = _build_pension_lines(
-            [self._entry("State", Decimal("4625.00"), [2043, 2044, 2045, 2046])],
+            [self._entry(
+                "State", Decimal("4625.00"), date(2042, 6, 1), date(2046, 5, 1),
+            )],
             Decimal("0.2000"),
         )
         assert len(lines) == 1
         line = lines[0]
         assert line["gross_monthly"] == Decimal("4625.00")
         assert line["net_monthly"] == Decimal("3700.00")
-        assert line["window_start"] == 2043
-        assert line["window_end"] == 2046
+        assert line["pay_from"] == date(2042, 6, 1)
+        assert line["pay_to"] == date(2046, 5, 31)
         assert line["years_of_service"] == Decimal("30.00")
         assert line["high_salary_average"] == Decimal("100000.00")
 
@@ -790,8 +800,12 @@ class TestBuildPensionLines:
         """
         lines = _build_pension_lines(
             [
-                self._entry("State", Decimal("4625.00"), [2043]),
-                self._entry("County", Decimal("1000.00"), [2046]),
+                self._entry(
+                    "State", Decimal("4625.00"), date(2042, 6, 1), date(2046, 5, 1),
+                ),
+                self._entry(
+                    "County", Decimal("1000.00"), date(2045, 6, 1), date(2046, 5, 1),
+                ),
             ],
             Decimal("0"),
         )

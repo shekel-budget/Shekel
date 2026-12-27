@@ -162,7 +162,7 @@
           {{ "%.2f"|format(line.benefit_multiplier|to_percent) }}% x
           {{ money(line.high_salary_average, cents=false) }}
           high-{{ line.high_years_count }} average
-          {%- if line.window_start %} (projected {{ line.window_start }}-{{ line.window_end }} salaries){% endif %} =
+          {%- if line.pay_from %} ({{ line.pay_from.strftime('%b %Y') }} - {{ line.pay_to.strftime('%b %Y') }} pay){% endif %} =
           <b class="font-mono">{{ money(line.gross_monthly, cents=false) }}/mo</b> gross ->
           <b class="font-mono">{{ money(line.net_monthly, cents=false) }}/mo</b> net of
           {% if readiness.tax_rate_missing %}

@@ -153,7 +153,7 @@ def _at_rhythm(rate: PayRate, rhythm: PayCadence) -> PayRate:
 
 
 def _priced_days(paid: PaidDays) -> "list[date]":
-    """Return the days a paycheck's base is priced over: its pay period's weekdays.
+    """Return the days a span of paid days is priced over: its weekdays.
 
     **ruling#3089**: a paycheck pays its pay period's Monday-to-Friday
     days, a holiday or a vacation day included (the 07-16 stub paid 07-03, a
@@ -164,10 +164,11 @@ def _priced_days(paid: PaidDays) -> "list[date]":
     change reaches does.  The pricing (:meth:`PayrollBasis.base_pay_on`) and
     the banner (:meth:`PayrollBasis.banner_on`) both read these days, so a
     raise is announced on the paycheck that first PAYS a day of it
-    (task#3122).
+    (task#3122).  A month of the pension's service is priced over its weekdays
+    the same way (:meth:`PayrollBasis.yearly_pay_over`).
 
     Args:
-        paid: The paycheck's pay period.
+        paid: The paycheck's pay period, or the span asked about.
 
     Returns:
         The days, ascending; never empty.

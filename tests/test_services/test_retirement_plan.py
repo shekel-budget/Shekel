@@ -39,6 +39,7 @@ from app.services.retirement_plan import (
     picture_at,
 )
 from app.utils.dates import add_months, display_today
+from app.utils.money import round_money
 from tests._test_helpers import NO_TAX_LAW, freeze_today, start_test_pay_list
 
 
@@ -601,26 +602,21 @@ class TestThePointBelievesARaiseSet:
     ):
         """Ending the raise after its first year lowers every figure it feeds.
 
-        **The pension is graded on the path it read, exactly.**  Today is
+        **The pension is graded on the months it read, exactly.**  Today is
         pinned to 2027-03-20 (on the 52 paydays from 2026-01-02 that hold
         it), because the years of service count to a retirement 240 months
-        from today and would move with every day the case ran; the pass's
-        year is then 2027 and the plan retires 2047-03-20.  $3,076.92 a
-        paycheck ($80,000.00 / 26) with a 5% raise every January 1 from 2028;
-        each year is the pay in force on its December 1, each raise step
-        rounded to the cent (ruling R-SAL60), and the year's figure the pay
-        times 26 (ruling R-SAL59).  The pension
-        averages its best 4 consecutive years (the FIRST best: a later run
-        replaces it only on a strictly higher average) and has served
-        2010-01-01 to 2047-03-20, 13,592 days / 365.25 = 37.2128... -> 37.21
-        years:
+        from today and would move with every day the case ran; the plan
+        retires 2047-03-20.  $3,076.92 a paycheck ($80,000.00 / 26) with a 5%
+        raise every January 1 from 2028, each step rounded to the cent (ruling
+        R-SAL60), a year of it the pay times 26 (ruling R-SAL59).  The pension
+        averages its best 48 months in a row, the latest of equal runs, and
+        has served 2010-01-01 to 2047-03-20, 13,592 days / 365.25 = 37.2128...
+        -> 37.21 years.  Its months run from the 20th to the 19th, back from
+        the date, so the last 48 are 2043-03-20 to 2047-03-19:
 
           probed (the raise ends after 2028):
-            2027: 3,076.92 x 26 = 79,999.92
-            2028-2047: 3,076.92 x 1.05 = 3,230.766 -> 3,230.77
-                       x 26 = 84,000.02 every year (it stops)
-            window 2028-2031, average 84,000.02 (2027-2030 averages
-            82,999.995 -> 83,000.00, and no later run is higher)
+            3,076.92 x 1.05 = 3,230.766 -> 3,230.77, x 26 = 84,000.02 from
+            2028 on (it stops), and every one of the 48 months
             0.015 x 37.21 x 84,000.02 = 46,884.611... -> 46,884.61 a year
             / 12 = 3,907.050... -> 3,907.05 a month
 
@@ -632,25 +628,31 @@ class TestThePointBelievesARaiseSet:
             2039 5,525.73  2040 5,802.02  2041 6,092.12  2042 6,396.73
             2043 6,716.57  2044 7,052.40  2045 7,405.02  2046 7,775.27
             2047 8,164.03
-            window 2044-2047 (the path only rises), x 26:
-            183,362.40 + 192,530.52 + 202,157.02 + 212,264.78
-            = 790,314.72 / 4 = 197,578.68
-            0.015 x 37.21 x 197,578.68 = 110,278.540... -> 110,278.54 a year
-            / 12 = 9,189.878... -> 9,189.88 a month
+            whole months, x 26:
+              9 of 2043 at 174,630.82          1,571,677.38
+             11 of 2044 at 183,362.40          2,016,986.40
+             11 of 2045 at 192,530.52          2,117,835.72
+             11 of 2046 at 202,157.02          2,223,727.22
+              2 of 2047 at 212,264.78            424,529.56
+            the four from December 20 to January 19, each weekday at its
+            day's pay (weekdays before and from January 1):
+              2043-12-20  9 and 13               179,790.39
+              2044-12-20  9 and 14               188,942.99
+              2045-12-20  8 and 15               198,808.67
+              2046-12-20  8 and 14               208,589.23
+            the 48: 9,130,887.567... / 48 = 190,226.824... -> 190,226.82
+            0.015 x 37.21 x 190,226.82 = 106,175.099... -> 106,175.10 a year
+            / 12 = 8,847.925 -> 8,847.93 a month
 
-        **Read off each picture's own pension derivation**: the window its
+        **Read off each picture's own pension derivation**: the months its
         benefit carries, which the page's pension line names, and the
-        benefit priced from it.  The window pins what the pension made of the
-        path: every run of four averages at most the window's, and the runs
-        before it less.  This test walked
-        :func:`~app.services.pension_calculator.project_profile_salaries`
-        itself until finding SAL-589 (finding#1592): that walk is the call the
-        pension makes, not the pension, so it stayed green whatever set the
-        pension was handed, and the pension was graded only by its monthly
-        benefit falling.  A pension believing the probed raise one year
-        longer (window 2029-2032 at 88,200.06, 4,102.41 a month) or not at
-        all (2027-2030 at 79,999.92, 3,721.00 a month) fell too, and passed
-        (measured 2026-11-11 by mutating the pension's set).
+        benefit priced from them.  This test walked the pay itself until
+        finding SAL-589 (finding#1592): that walk is the call the pension
+        makes, not the pension, so it stayed green whatever set the pension
+        was handed, and the pension was graded only by its monthly benefit
+        falling.  A pension believing the probed raise one year longer
+        (88,200.06, 4,102.41 a month) or not at all (79,999.92, 3,721.00 a
+        month) falls too, and must not pass.
 
         Every other figure downstream of that path is LOWER under the probe:
         the income target, and the 401(k)'s projected balance (its
@@ -682,28 +684,34 @@ class TestThePointBelievesARaiseSet:
 
             (probed_line,) = probed.pension.per_pension
             assert probed_line["benefit"].years_of_service == Decimal("37.21")
-            assert probed_line["benefit"].high_salary_years == [
-                (2028, Decimal("84000.02")),
-                (2029, Decimal("84000.02")),
-                (2030, Decimal("84000.02")),
-                (2031, Decimal("84000.02")),
-            ], "the pension did not read the probed path"
+            assert [
+                month.yearly_pay for month in probed_line["benefit"].high_months
+            ] == [Decimal("84000.02")] * 48, "the pension did not read the probed path"
             assert probed_line["benefit"].high_salary_average == Decimal(
                 "84000.02",
             )
             assert probed.pension.monthly_income == Decimal("3907.05")
 
             (stored_line,) = stored.pension.per_pension
-            assert stored_line["benefit"].high_salary_years == [
-                (2044, Decimal("183362.40")),
-                (2045, Decimal("192530.52")),
-                (2046, Decimal("202157.02")),
-                (2047, Decimal("212264.78")),
+            stored_months = stored_line["benefit"].high_months
+            assert stored_months[0].first == date(2043, 3, 20)
+            assert stored_months[-1].last == date(2047, 3, 19)
+            assert [
+                round_money(stored_months[index].yearly_pay)
+                for index in (0, 9, 10, 21, 33, 45, 47)
+            ] == [
+                Decimal("174630.82"),
+                Decimal("179790.39"),
+                Decimal("183362.40"),
+                Decimal("188942.99"),
+                Decimal("198808.67"),
+                Decimal("208589.23"),
+                Decimal("212264.78"),
             ], "the pension did not read the stored path"
             assert stored_line["benefit"].high_salary_average == Decimal(
-                "197578.68",
+                "190226.82",
             )
-            assert stored.pension.monthly_income == Decimal("9189.88")
+            assert stored.pension.monthly_income == Decimal("8847.93")
 
             assert (
                 probed.net.pre_retirement_net_monthly

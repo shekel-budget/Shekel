@@ -1,5 +1,6 @@
 """The retirement dashboard, its pension profiles, its settings and its projections."""
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -46,6 +47,10 @@ class TestRetirementDashboard:
           years_of_service = (10958 / 365.25).quantize(0.01) = 30.00
         so the footer line reads "State Pension: 30.00 yrs x" and the
         multiplier renders as "1.85%".
+
+        The average is of $3,076.92 a paycheck x 26 = $79,999.92, $80,000 to
+        the dollar, and the line names the 48 months before the date that it is
+        of (ruling#7191): July 2044 through June 2048.
         """
         profile = _create_salary_profile(seed_user, db.session)
         _create_pension(seed_user, db.session, salary_profile=profile)
@@ -53,8 +58,13 @@ class TestRetirementDashboard:
         assert resp.status_code == 200
         html = resp.data.decode()
         assert "retire-pension-line" in html
-        assert "State Pension: 30.00 yrs x" in html
-        assert "1.85%" in html
+        line = " ".join(re.sub(r"<[^>]+>", " ", html[
+            html.index("State Pension: 30.00 yrs x"):
+        ].split("</p>")[0]).split())
+        assert line.startswith(
+            "State Pension: 30.00 yrs x 1.85% x $80,000 high-4 average "
+            "(Jul 2044 - Jun 2048 pay) ="
+        ), line
         assert "Pension Benefit Details" not in html
 
     def test_past_planned_date_renders_honest_lever_state(

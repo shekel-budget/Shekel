@@ -29,6 +29,7 @@ from app.models.transfer import Transfer
 from app.services.match_withdrawal import matches_split
 
 from ._matched import reject_leaving_others
+from ._records import records, transfer_of
 
 
 @dataclass(frozen=True)
@@ -138,6 +139,7 @@ def attach(joined: Joined, *, rest_side_id: int) -> int:
     for record in _records(joined.still_unedited):
         record.created_version_id = record.transfer.version_id
     db.session.flush()
+    _forget_what_lines_said(joined.side_ids)
     return match.id
 
 
@@ -214,10 +216,32 @@ def release(
     reject_leaving_others(surviving, going)
     if hand_on:
         _pass_on(emptied, hand_on)
+    if not emptied:
+        return
+    freed = [
+        member.transaction_entry_id for match in emptied for member in match.members
+        if member.transaction_entry_id is not None
+    ]
     for match in emptied:
         db.session.delete(match)
-    if emptied:
-        db.session.flush()
+    db.session.flush()
+    _forget_what_lines_said(freed)
+
+
+def _forget_what_lines_said(side_ids: Collection[int]) -> None:
+    """Have each of these records, and its transfer, read again what its bank line says.
+
+    A record in memory keeps the day and amount its line gave it when it was loaded
+    (:mod:`app.models._line_word`), and joining or freeing a line changes both.
+
+    Args:
+        side_ids: The records a match just made or undone names.
+    """
+    for record in records(side_ids):
+        db.session.expire(record, TransactionEntry.READS_OFF_ITS_LINE)
+        transfer = transfer_of(record)
+        if transfer is not None:
+            db.session.expire(transfer, Transfer.READS_OFF_ITS_LINE)
 
 
 def _pass_on(emptied: list[StatementMatch], hand_on: Mapping[int, int]) -> None:

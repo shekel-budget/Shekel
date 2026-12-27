@@ -50,13 +50,10 @@ bank past it (:class:`~app.services.statement_match._landing
 hand-types the net; the plan figures those rows hold today sit ABOVE the bank
 on the first three paydays he typed, so no reason is stated here.*
 
-**Agreement is DERIVED, never stored, and a stale match is not a corrupt one.**
-Nothing here records the day the match asserted: that is ``max(posted_on)`` over
-the member lines, and each member row carries it in its own ``settled_on``.  No
-door moves that day, or an amount, while the match stands (**ruling#563**, step#7250);
-should one ever part from the bank, the review screen's own
-:class:`~app.services.statement_match.AcceptedGroup` carries an ``agrees`` flag
-that shows it.
+**A match cannot stop agreeing with the bank.**  Nothing here records the day it
+asserted: that is ``max(posted_on)`` over the member lines, and the day and the
+amount of each record it names are read from those lines
+(:mod:`app.models._line_word`, step#7250).
 """
 
 from app.extensions import db

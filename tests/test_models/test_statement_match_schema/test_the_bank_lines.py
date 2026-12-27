@@ -25,10 +25,10 @@ _THE_REST = load_migration_module(
 class TestAMatchMayNotLoseItsBankLines:
     """Plan step **bank_import:X-f6a-4**: the asymmetry is the whole point.
 
-    Losing APP ROWS is visible -- ``AcceptedGroup.agrees`` asks whether any row
-    is left before it asks anything else -- so those keys still CASCADE, and
-    refusing there would refuse an ordinary delete because of a record the user
-    cannot see from the row they are deleting.
+    Losing APP ROWS was visible, so those keys still cascaded when this was
+    written, and refusing there would have refused an ordinary delete because of
+    a record the user cannot see from the row they are deleting.  They are NO
+    ACTION now, and the act that takes a row off the books withdraws the match.
 
     Losing BANK LINES was not visible.  A match with no line asserts nothing
     about a bank, so ``accepted_groups`` cannot render it and no release button

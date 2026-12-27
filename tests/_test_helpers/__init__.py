@@ -140,7 +140,7 @@ from ._settle_days_and_sides import (
     press_undo,
     undo_payment,
     leave_a_kept_payment,
-    drift_off_its_line,
+    spoil_what_is_stored,
 )
 from ._rows import (
     add_txn,

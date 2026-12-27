@@ -546,8 +546,8 @@ round 4 of the mockup is the reference and this section wins where they differ.
 - **Explained**: the same card with the sentence in the past tense ("**Added** to Apple, 2026-08-13
   period"; "**Matched** Duke Energy, 2026-08-13 period · marked paid, dated 08-17"; "**Matched** 2
   rows: ..."), newest first, and **Undo** where OK was (R-GY's confirm where the undo destroys a
-  row). It replaces the register's accepted-matches list; a match that has stopped holding sorts to
-  the top with its sentence saying so.
+  row). It replaces the register's accepted-matches list. (A match that stopped agreeing with the
+  bank sorted to the top with its sentence saying so, until step#7250 left none that could.)
 - **Filed by rules**: the same card for acts a rule performed at import, with Undo; the empty state
   names when rules will file.
 - **Transfers**: the same card, "**Transfer** to Capital One Credit Card · waiting for the card

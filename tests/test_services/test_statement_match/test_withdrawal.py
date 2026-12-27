@@ -4,16 +4,9 @@ Plan step **bank_import:X-gb**, developer ruling 2026-08-25.  Wiring
 ``DELETE /transactions/<id>`` to a surface (finding **N-344**) made a state
 reachable from a control that had only ever been reachable from a script: a
 match holding a bank line and nothing else, with the line still counted as
-explained (``money_moved.explained`` reads the member rows) until the owner notices
-the act flagged on the review screen and presses Undo.
-
-**The screen's flag is NOT removed by this, and the two answer different
-questions.**  :attr:`~app.services.statement_match.AcceptedGroup.agrees` asks
-whether an act still HOLDS -- a day moved by hand, a purchase flipped to card,
-a member soft-deleted -- and those are acts that want re-reviewing.  A row
-deleted deliberately is not one of them: there is nothing left to re-review, so
-the assertion is withdrawn where the row leaves and the line is unexplained
-again in the same request.
+explained (``money_moved.explained`` reads the member rows).  So the match is
+withdrawn where the row leaves, and the line is unexplained again in the same
+request.
 
 It lives in this package's test folder rather than beside ``match_withdrawal``
 because every fixture it needs -- an account, an import, a line, an accepted
@@ -427,8 +420,6 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         db.session.rollback()
 
         assert match_on(line.id).event_refs == refs
-        (group,) = accepted_acts(seed_user)
-        assert group.agrees is True
 
     def test_once_the_match_is_undone_each_row_goes(self, app, db, seed_user):
         """What the refusal asks for: the line is free, and a row is deleted as any other."""

@@ -7,6 +7,10 @@ in them goes back to checking or carries over) accumulate entries that determine
 the remaining budget and the checking balance impact.
 """
 
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import InstrumentedAttribute, validates
 
 from app.extensions import db
@@ -730,6 +734,38 @@ class TransactionEntry(
         viewonly=True,
     )
     user = db.relationship("User", lazy="joined")
+
+    #: What a loaded record reads off the bank line matched to it.  The two acts that join and
+    #: free a line expire these on each record they name (``money_writer._bank_line``).
+    READS_OFF_ITS_LINE = (
+        "_TransactionEntry__line_day", "_TransactionEntry__line_amount",
+    )
+
+    @hybrid_property
+    def line_day(self) -> date | None:
+        """Return the day the bank line matched to this record posted, or ``None``.
+
+        **The bank's word, never stored on the record** (step#7250): worked out with the row by
+        :mod:`app.models._line_word`.  ``None`` while no line is matched, and then
+        :attr:`settled_on` is what is known of the day.  Asked through
+        :func:`app.services.settle_day.recorded_settle_day`, which says which of the two
+        answers.
+
+        No setter: a match is made and undone in ``app.services.money_writer`` alone.
+        """
+        return self.__line_day
+
+    @property
+    def moved(self) -> Decimal | None:
+        """Return how much this record moved, in its plan's direction.
+
+        What the bank line matched to it leaves for it (step#7250,
+        :mod:`app.models._line_word`), else :attr:`amount`, what was put down: no line is
+        matched, or another record of the match takes the rest.  ``None`` on a transfer's side,
+        whose transfer holds the amount
+        (:attr:`~app.models.transfer.Transfer.settled_figure`).
+        """
+        return self.amount if self.__line_amount is None else self.__line_amount
 
     @validates("settled_on")
     def _refuse_a_settle_instant(self, _key, value):

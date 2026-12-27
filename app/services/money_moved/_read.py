@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 from datetime import date
 
-from sqlalchemy import ColumnElement
+from sqlalchemy import ColumnElement, not_, or_
 from sqlalchemy.orm import contains_eager, joinedload
 from sqlalchemy.orm.interfaces import LoaderOption
 
@@ -63,13 +63,19 @@ def _of_owner(owner_id: int) -> ColumnElement[bool]:
 
 
 def _dated() -> ColumnElement[bool]:
-    """Return the clause of the movements the bank was seen to take (ruling **R-FM**)."""
-    return TransactionEntry.settled_on.isnot(None)
+    """Return the clause of the movements the bank was seen to take (ruling **R-FM**).
+
+    By its line, where one is matched, or by a day put down: what
+    :func:`app.services.settle_day.recorded_settle_day` answers with, in SQL.
+    """
+    return or_(
+        TransactionEntry.settled_on.isnot(None), TransactionEntry.line_day.isnot(None),
+    )
 
 
 def _undated() -> ColumnElement[bool]:
     """Return the clause of the purchases the bank has not been seen to take."""
-    return TransactionEntry.settled_on.is_(None)
+    return not_(_dated())
 
 
 def _in_scenario(

@@ -141,9 +141,14 @@ def _redeemed(seed_user, card, line):
 
 
 def _payment_of(row_id):
-    """Return the id of one-off *row_id*'s one entry, its settlement record."""
-    (entry,) = db.session.get(Transaction, row_id).entries
-    return entry.id
+    """Return the id of one-off *row_id*'s one entry, its settlement record.
+
+    By SQL, since a case asks it below ``a7c41e9b5d20``, whose column the model's SELECT reads
+    (step#7250).
+    """
+    return db.session.execute(sqlalchemy.text(
+        "SELECT id FROM budget.transaction_entries WHERE transaction_id = :id"
+    ), {"id": row_id}).scalar_one()
 
 
 def _match_of(entry_id):

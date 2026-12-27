@@ -418,9 +418,7 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
     # of them, joined on ``(subject_id, account_id)`` and loaded whole
     # with the act.  What that step ALSO did was delete ``_reads._by_id``,
     # which this comment cited as the shape it followed -- so the argument was
-    # refuted and its citation resolved to nothing in the same commit.  A
-    # citation that resolves to nothing is how a second spelling survives
-    # (:func:`~app.services.statement_match._accepted_view._still_holds`).
+    # refuted and its citation resolved to nothing in the same commit.
 
     def __repr__(self):
         answer = (

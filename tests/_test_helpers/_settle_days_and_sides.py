@@ -572,16 +572,18 @@ def leave_a_kept_payment(item):
     db.session.expire_all()
 
 
-def drift_off_its_line(movement_id, day):
-    """Move a matched movement's bank day off its line's, or clear it, as no door does.
+def spoil_what_is_stored(record_ids, *, day=9, amount=1000):
+    """Make matched records store another day and amount than their bank line gives them.
 
-    The match page still says when a match no longer agrees with its line, and since step#7250
-    every door refuses the change that made one so (**ruling#563**), so a test of what the page
-    says plants it by SQL.  Flushes; the caller commits.
+    What a match writes into a record is the bank's day and amount again, so a test that they
+    are READ from the line has to make the two differ, which no door does (**ruling#563**).
+    The session forgets what it holds.  The caller commits.
 
     Args:
-        movement_id: The movement's id.
-        day: The day to say, or ``None`` for none.
+        record_ids: The records' ids.
+        day: How many days later the stored day is made; ``None`` takes it away.
+        amount: How many dollars are added to the stored amount, which for one side of a
+            transfer is the transfer's own.
     """
     # pylint: disable=import-outside-toplevel -- same lazy-app-import
     # convention every helper in this module follows.
@@ -590,14 +592,24 @@ def drift_off_its_line(movement_id, day):
     from app.extensions import db
 
     db.session.flush()
-    db.session.execute(
-        text(
-            "UPDATE budget.transaction_entries SET settled_on = :day, "
-            "settled_day_basis_id = CASE WHEN CAST(:day AS date) IS NULL THEN NULL "
-            "ELSE settled_day_basis_id END, "
-            "purchased_on = CASE WHEN covers_settlement THEN :day ELSE purchased_on END "
-            "WHERE id = :id"
-        ),
-        {"day": day, "id": movement_id},
-    )
+    named = {"ids": list(record_ids), "days": day, "dollars": amount}
+    if day is None:
+        db.session.execute(text(
+            "UPDATE budget.transaction_entries SET settled_on = NULL, "
+            "settled_day_basis_id = NULL WHERE id = ANY(:ids)"
+        ), named)
+    else:
+        db.session.execute(text(
+            "UPDATE budget.transaction_entries SET settled_on = settled_on + :days, "
+            "purchased_on = CASE WHEN covers_settlement THEN purchased_on + :days "
+            "ELSE purchased_on END WHERE id = ANY(:ids)"
+        ), named)
+    db.session.execute(text(
+        "UPDATE budget.transaction_entries SET amount = amount + :dollars WHERE id = ANY(:ids)"
+    ), named)
+    db.session.execute(text(
+        "UPDATE budget.transfers SET settled_figure = settled_figure + :dollars WHERE id IN ("
+        "SELECT coalesce(expense_transfer_id, income_transfer_id) "
+        "FROM budget.transaction_entries WHERE id = ANY(:ids))"
+    ), named)
     db.session.expire_all()

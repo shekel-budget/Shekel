@@ -30,7 +30,7 @@ The public surface, and what each piece is for:
   the import door, published in this same list -- and the Reconcile route's
   Apply and MATCH doors.*
 * :func:`accepted_register` -- what has already been DECIDED: the acts
-  accepted, with the undo, and every act that no longer holds first.  **It
+  accepted, with the undo.  **It
   needs no** :class:`ReviewScope`, which is the point of the split as much as
   the page weight was: it was folded into the review screen's own derivation,
   so rendering it valued all 221 of the developer's accepted acts and re-asked
@@ -165,7 +165,7 @@ The public surface, and what each piece is for:
   :class:`CandidateRow`,
   :class:`BankLine`,
   :class:`RowKind`,
-  :class:`AcceptedMatch`, :class:`AcceptedGroup`, :class:`AcceptedRow`,
+  :class:`AcceptedMatch`, :class:`AcceptedGroup`,
   :class:`ReviewedBatch`, :class:`BatchOutcome`, :class:`ReviewSet`, and
   ruling **bank_import:R-GW**'s :class:`IncomeCreation`, :class:`RecordedIncome` and
   :class:`RecordableInflow`, and step#5047's :class:`TransferCreation`,
@@ -281,7 +281,6 @@ from ._accepted_view import (
     REGISTER_LIMIT,
     AcceptedGroup,
     AcceptedRegister,
-    AcceptedRow,
     accepted_register,
 )
 from ._placement import Placement, PlacementKind
@@ -361,7 +360,6 @@ __all__ = [
     "AcceptedRegister",
     "AcceptedMatch",
     "AddPass",
-    "AcceptedRow",
     "BankLine",
     "BatchOutcome",
     "CandidateRow",

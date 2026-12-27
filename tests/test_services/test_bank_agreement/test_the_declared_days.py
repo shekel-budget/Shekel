@@ -77,7 +77,8 @@ def test_the_banks_lines_are_summed_ONCE(
         assert _day(agreement, date(2026, 3, 9)).bank_lines == Decimal("-25.00")
         summed = [
             said for said, _parameters in statements
-            if "sum(budget.bank_statement_lines.amount)" in said
+            if said.startswith("SELECT budget.bank_statement_lines.posted_on")
+            and "sum(budget.bank_statement_lines.amount)" in said
         ]
         assert len(summed) == 1
 

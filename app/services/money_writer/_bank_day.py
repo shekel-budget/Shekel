@@ -50,7 +50,7 @@ def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
     reject_unsaying_the_bank(
         [
             record.id for record, day in changed
-            if day is None or day.day != record.settled_on
+            if day is None or not _is_dated(record, day)
         ],
         BanksWord.DAY,
     )
@@ -110,6 +110,12 @@ def _says_more(record: TransactionEntry, day: SettleDay | None) -> bool:
         or day.basis is SettledDayBasisEnum.OBSERVED
         or not is_evidence(held)
     )
+
+
+def _is_dated(record: TransactionEntry, day: SettleDay) -> bool:
+    """Return whether *record* is dated *day*'s day already, however it is known."""
+    held = recorded_settle_day(record)
+    return held is not None and held.day == day.day
 
 
 def _typed(day: SettleDay | None, days: Collection[SettleDay | None]) -> bool:

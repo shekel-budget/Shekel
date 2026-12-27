@@ -230,7 +230,8 @@ def _reject_another_amount_while_matched(
 ) -> None:
     """Refuse an amount other than the one recorded where the bank's line gives it.
 
-    A transfer moved one amount, so a line matched on either of its accounts gives it.
+    A transfer moved one amount, so a line matched on either of its accounts gives it.  The
+    amount recorded is the one the pages show, which a matched line gives.
 
     Args:
         row: The record.
@@ -241,7 +242,7 @@ def _reject_another_amount_while_matched(
         ValidationError: As :func:`~._matched.reject_unsaying_the_bank`.
     """
     if transfer is None:
-        recorded, sides = row.amount, [row]
+        recorded, sides = row.moved, [row]
     else:
         recorded = transfer.settled_figure
         sides = [*transfer.expense_movements, *transfer.income_movements]

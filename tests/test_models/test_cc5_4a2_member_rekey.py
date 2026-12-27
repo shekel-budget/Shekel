@@ -38,11 +38,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import definition_edit
-from app.services.transaction_service import (
-    StatedRecord,
-    apply_requested_status,
-    settle_transaction,
-)
+from app.services.transaction_service import settle_transaction
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
 # the one way a test stages a bank line, a scope and an accepted act as the
 # app does (the convention ``test_cc5_4a4_row_keeps_its_movements`` keeps).
@@ -223,10 +219,16 @@ def _settled_bill(seed_user, name="Hotel", *, day_offset=1):
 
 
 def _payment(row):
-    """The row's one covering movement, re-read."""
-    _db.session.expire(row)
-    (movement,) = row.covering_movements
-    return movement
+    """The row's one covering movement: its id, account, bank day and what stated its amount.
+
+    By SQL, since the model's SELECT reads the bank line a match names by a column every case
+    here steps down below (``a7c41e9b5d20``, step#7250).
+    """
+    return _db.session.execute(text(
+        "SELECT id, account_id, settled_on, figure_source_id "
+        "  FROM budget.transaction_entries "
+        " WHERE transaction_id = :row_id AND covers_settlement"
+    ), {"row_id": row.id}).one()
 
 
 def _matched(seed_user, row, *, line=None, statement=None, day_offset=1):
@@ -447,10 +449,10 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         act = _matched(seed_user, hotel)
         _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
-        apply_requested_status(
-            hotel, hotel.status_id,
-            stated=StatedRecord(tender_account_id=savings.id),
-        )
+        # By SQL and not through "Paid from", which reads the payment's model (see _payment).
+        db.session.execute(text(
+            "UPDATE budget.transaction_entries SET account_id = :savings WHERE id = :id"
+        ), {"savings": savings.id, "id": _payment(hotel).id})
         db.session.commit()
         assert _payment(hotel).account_id == savings.id
         (member_id, _row), = _row_members()
@@ -653,15 +655,15 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
                 **subject,
             ))
         db.session.commit()
-        # Read while the model's columns are all there.
-        other_act_id = other_act.id
+        # Read while the models' columns are all there.
+        other_act_id, purchase_id = other_act.id, purchase.id
         _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
 
         _run(_M.upgrade, db.session)
 
         assert (None, payment.id, seed_user["account"].id) in _members(act)
-        assert (None, purchase.id, seed_user["account"].id) in _members(other_act_id)
+        assert (None, purchase_id, seed_user["account"].id) in _members(other_act_id)
 
 
 class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:

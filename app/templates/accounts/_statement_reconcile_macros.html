@@ -778,40 +778,6 @@ under <strong>{{ add.income_category }}</strong>.
     </div>
   </div>
 
-  {% if not card.act.agrees %}
-  {# AN ACT THAT NO LONGER HOLDS (finding N-349).  No door makes one since
-     step#7250: a matched row's amount and day are refused another value, and
-     a row is not taken out of an act that names others (ruling#563).  What is
-     stored could still say otherwise until its amount and day are read from
-     the bank line itself, so `accepted_register` sorts such an act to the TOP
-     of the tab whatever its age, and this band says why it is there.
-
-     THE SENTENCE ALREADY CARRIES "this no longer holds" (`for_accepted`).
-     What this adds is the per-ROW detail for the ONE of `_still_holds`'s two
-     reasons that is per-row and visible: a member whose day has moved off the
-     one the act asserted.  The other -- a sum that no longer matches the
-     bank -- leaves every row's `agrees` True, so the loop prints nothing and the
-     paragraph above stands alone.  (An act that lost every row was a third
-     until plan step credit_card:CC-5-4a-4 made it unrepresentable.)  That is the honest state: the app knows
-     the act has stopped holding and cannot say which row did it, and Undo
-     puts the question back either way. #}
-  <div class="rec-act-drift">
-    <p class="small mb-1">
-      This no longer holds -- re-review it. Undoing puts its statement line(s)
-      back among the ones to explain.
-    </p>
-    {% for row in card.act.rows %}
-    {% if not row.agrees %}
-    <p class="small mb-0">
-      {{ row.label }} -- now dated
-      <span class="font-mono">{{ row.bank_day.civil if row.bank_day else 'not recorded' }}</span>,
-      not the bank's day.
-    </p>
-    {% endif %}
-    {% endfor %}
-  </div>
-  {% endif %}
-
   {# WHAT THE UNDO WOULD DESTROY, or why it would be refused -- the other half
      of the control in the cell above, from the same derivation.  It spans the
      card because it is a list, and the control column is a fixed narrow track

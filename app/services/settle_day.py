@@ -270,8 +270,12 @@ def settle_day_of(bank_day: MovedOn | None) -> "SettleDay | None":
 def recorded_settle_day(row: TransactionEntry) -> Optional[SettleDay]:
     """Return the settle day *row* records, or ``None`` when it carries none.
 
-    The read half of the pair, for a row that CARRIES the two columns. Its
-    callers are the ones that must carry a row's day forward without inventing
+    **The day its bank line posted, while one is matched to it** (step#7250:
+    ``TransactionEntry.line_day``), which is the bank's own word and so ``observed``;
+    else the day somebody put down, off the two columns.  The one place the two are
+    chosen between.
+
+    Its callers are the ones that must carry a row's day forward without inventing
     either term: the transfer writer, which reads each side's current day and
     borrows a sibling's for a side with no evidence
     (``transfer_service._status``, ruling **R-BAL142**); the statement matcher's
@@ -292,4 +296,6 @@ def recorded_settle_day(row: TransactionEntry) -> Optional[SettleDay]:
         KeyError: Propagated from :func:`settle_day_from_columns`.
         ValueError: Propagated from :func:`settle_day_from_columns`.
     """
+    if row.line_day is not None:
+        return SettleDay(day=row.line_day, basis=SettledDayBasisEnum.OBSERVED)
     return settle_day_from_columns(row.settled_on, row.settled_day_basis_id)

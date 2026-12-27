@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import partial
+from typing import NamedTuple
 
 import pytest
 from sqlalchemy import text
@@ -241,6 +242,18 @@ def _twins_built():
     run_migration_callable(_STEP_ABOVE.downgrade, _db.session)
 
 
+class _Named(NamedTuple):
+    """What names a transfer below this revision, where its model cannot be read.
+
+    A transfer's SELECT reads the bank line matched to either side (step#7250), by the
+    side links this revision's downgrade drops.
+    """
+
+    id: int
+    from_account_id: int
+    to_account_id: int
+
+
 def _below_this_revision(seed_user):
     """A settled pair at the revision below this one, every record under its twin.
 
@@ -250,9 +263,12 @@ def _below_this_revision(seed_user):
     step above's downgrade builds the twins (:func:`_twins_built`), and this
     revision's downgrade then files each record back under its side's twin:
     the shape this revision's upgrade meets on production.  Committed;
-    returns the pair.
+    returns what names each of the pair (:class:`_Named`).
     """
-    first, second = _settled_pair(seed_user)
+    first, second = (
+        _Named(pair.id, pair.from_account_id, pair.to_account_id)
+        for pair in _settled_pair(seed_user)
+    )
     run_migration_callable(_SIDE_RECORD_FIGURE.downgrade, _db.session)
     _twins_built()
     run_migration_callable(_MIGRATION.downgrade, _db.session)

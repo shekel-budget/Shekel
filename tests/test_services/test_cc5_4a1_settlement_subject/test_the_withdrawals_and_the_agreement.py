@@ -30,7 +30,6 @@ from tests._test_helpers import an_entered_day, generate_row_of, make_expense_te
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_transaction,
-    accepted_acts,
     an_import,
 )
 
@@ -128,8 +127,6 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
 
             assert matches() == (match,)
             assert _payment(hotel).side.account_id == checking.id
-            (group,) = accepted_acts(seed_user, checking)
-            assert group.agrees is True
             assert lines_explained_on(checking.id) == {line.id}
 
     def test_an_unmatched_payments_re_point_withdraws_nothing(

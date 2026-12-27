@@ -1,6 +1,4 @@
-"""A transfer is matched through its own service, and an accepted match stops agreeing when it
-stops holding.
-"""
+"""A transfer is matched through its own service, and a matched item keeps the bank's day."""
 
 from datetime import timedelta
 from decimal import Decimal
@@ -10,11 +8,10 @@ import pytest
 from app.exceptions import ValidationError
 from app.services import transaction_service
 
-from tests._events import BankDay, HowKnown, event_of, payment_of, side_on
+from tests._events import BankDay, HowKnown, event_of, match_on, payment_of, side_on
 from tests._test_helpers import an_entered_day, on_both_sides
 
 from tests.test_services.test_statement_match._builders import (
-    accepted_acts,
     a_bank_line,
     a_transaction,
     an_import,
@@ -265,26 +262,21 @@ class TestATransferIsMatchedThroughItsService:
             _submit(seed_user, lines=[line], transfers=[parent])
 
 
-class TestAnAcceptedMatchStopsAgreeingWhenItStopsHolding:
-    """``AcceptedGroup.agrees`` asks three questions, and a first draft asked one.
+class TestAnAcceptedMatchKeepsTheBanksDay:
+    """Nobody moves a matched item off the day its line was posted (**ruling#563**, step#7250).
 
-    No door makes a match stop holding since step#7250: a matched day or amount is refused
-    another, and an item is not taken out of a line it shares (**ruling#563**).  What the
-    flag says of a stored day that parted from its line is held here with one planted.
-
-    It asked the day alone until an adversarial design review (2026-08-17) measured that a
-    member can go without touching a day, which only the SUM sees.  No item can be hidden
-    holding its payment since plan step ``balance:X-bi-6-4d-2`` (ruling **R-CC75**), so that
-    case's test was retired (developer, rule 5, 2026-10-09).
+    A day moved by hand was saved until then, and the screen said the match no longer held.
+    What an item's day and amount are while it is matched is held by
+    ``tests/test_services/test_a_matched_record_reads_its_line.py``.
     """
 
-    @staticmethod
-    def _accepted_pair(db, seed_user):
-        """Accept a two-row group and return its rows and the review set."""
-        statement = an_import(seed_user)
+    def test_a_hand_moved_day_is_refused_and_the_match_stands(
+        self, app, db, seed_user,
+    ):
+        """Salary $2,473.38 and an allowance of $100.00 on one $2,573.38 line."""
         bank_day = seed_user["bootstrap_period"].start_date
         line = a_bank_line(
-            seed_user, statement, amount="2573.38", posted_on=bank_day,
+            seed_user, an_import(seed_user), amount="2573.38", posted_on=bank_day,
         )
         salary = a_transaction(
             seed_user, name="Salary", amount="2473.38", income=True,
@@ -293,60 +285,13 @@ class TestAnAcceptedMatchStopsAgreeingWhenItStopsHolding:
             seed_user, name="Allowance", amount="100.00", income=True,
         )
         _submit(seed_user, lines=[line], transactions=[salary, allowance])
-        return salary, allowance
-
-    def _groups(self, seed_user):
-        """Return the accepted groups the screen would render."""
-        return accepted_acts(seed_user)
-
-    def test_it_agrees_while_it_holds(self, app, db, seed_user):
-        """The control, without which every arm below could pass vacuously."""
-        self._accepted_pair(db, seed_user)
-
-        groups = self._groups(seed_user)
-
-        assert len(groups) == 1
-        assert groups[0].agrees is True
-
-    def test_an_EXPENSE_row_agrees_while_it_holds(self, app, db, seed_user):
-        """The same control on the kind plan step X-bi-3a covers.
-
-        A settled bill's covering movement carries the money since that leaf,
-        and the register read the row's own leg alone (``settled_cash_leg``,
-        zero for a covered bill), so every accepted bill match reported
-        itself as no longer holding, while the income control above stayed
-        green (adversarial review, 2026-09-16).  The register prices the row
-        at its covering movement now (``money_moved.share_of``, ruling
-        **R-BAL81**), as the offer and the post-apply check do.
-        """
-        statement = an_import(seed_user)
-        bank_day = seed_user["bootstrap_period"].start_date
-        line = a_bank_line(
-            seed_user, statement, amount="-148.32", posted_on=bank_day,
-        )
-        bill = a_transaction(seed_user, name="Electric", amount="148.32")
-        _submit(seed_user, lines=[line], transactions=[bill])
-
-        groups = self._groups(seed_user)
-
-        assert len(groups) == 1
-        assert groups[0].agrees is True
-
-    def test_a_hand_moved_day_is_refused_and_it_still_agrees(
-        self, app, db, seed_user,
-    ):
-        """The day is the bank's while the match stands, so no hand moves it off (ruling#563).
-
-        It was saved and the screen then said the match no longer held, until step#7250.
-        """
-        salary, _ = self._accepted_pair(db, seed_user)
-        bank_day = payment_of(salary).side.bank_day
+        refs = {payment_of(salary).ref, payment_of(allowance).ref}
 
         with pytest.raises(ValidationError, match="undo the match first"):
             transaction_service.apply_requested_status(
                 salary, salary.status_id,
-                settle_day=an_entered_day(bank_day.day + timedelta(days=1)),
+                settle_day=an_entered_day(bank_day + timedelta(days=1)),
             )
 
-        assert payment_of(salary).side.bank_day == bank_day
-        assert self._groups(seed_user)[0].agrees is True
+        assert payment_of(salary).side.bank_day == BankDay(bank_day, HowKnown.BANK)
+        assert match_on(line.id).event_refs == refs

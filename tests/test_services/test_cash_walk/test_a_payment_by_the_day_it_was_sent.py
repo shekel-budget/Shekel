@@ -313,7 +313,10 @@ def test_the_lines_are_read_once_for_every_payment(seed_user, seed_periods, card
     scenario_id = seed_user["scenario"].id
 
     def lines_read(account):
-        """``(days a balance has each payment from, queries that read bank lines)``."""
+        """``(days a balance has each payment from, queries that load bank lines)``.
+
+        The records' own SELECT reads a matched line's day and amount and loads none.
+        """
         db.session.expire_all()
         account_id = account.id
         shares, statements = capture_sql_statements(
@@ -321,7 +324,7 @@ def test_the_lines_are_read_once_for_every_payment(seed_user, seed_periods, card
         )
         return (
             [share.side.in_balances_from for share in shares if not share.is_purchase],
-            sum("bank_statement_lines" in sql for sql, _ in statements),
+            sum("AS budget_bank_statement_lines_id" in sql for sql, _ in statements),
         )
 
     assert lines_read(card) == ([_JAN[3], _JAN[16], _JAN[17]], 1)

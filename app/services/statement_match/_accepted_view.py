@@ -1,10 +1,10 @@
-"""What an ACCEPTED match looks like now, and whether it still holds.
+"""What an ACCEPTED match looks like now.
 
 Plan step ``bank_import:X-f6a-2`` built this reader; plan step
 ``bank_import:X-f6a-3d`` moved it out of :mod:`._reads`, which had grown past
 the 1,000-line module ceiling.  The boundary is a real one rather than a place
 to cut: :mod:`._reads` answers *what is there to do*, and this answers *what
-was already done and does it still say what it said*.
+was already done*.
 
 **They are read by two different SCREENS since plan step
 ``bank_import:X-gf-2``** (ruling **bank_import:R-GX**), which is the same
@@ -17,11 +17,9 @@ on the developer's own account on every render of a page whose panel for them
 he was not reading -- and it needs no :class:`~._scope.ReviewScope`, no
 calendar and no candidate derivation of its own.
 
-**Agreement is DERIVED, never stored** (:mod:`app.models.statement_match`).
-Nothing records the day a match asserted -- that is ``max(posted_on)`` over its
-bank lines, and each record it names carries it as its own bank day.  No door
-moves that day, or an amount, while the match stands (**ruling#563**, step#7250),
-and :attr:`AcceptedGroup.agrees` shows one that parted from the bank all the same.
+**Nothing here asks whether a match still agrees with the bank**
+(:mod:`app.models.statement_match`): the day and the amount of each record it
+names are read from its bank lines.
 
 Services-boundary discipline: reads only, plain data in, frozen dataclasses
 out, no Flask import.
@@ -35,11 +33,9 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatch
 from app.services import transfer_legs
 from app.services.money_moved import Share
-from app.utils.kinds_of_day import MovedOn
 from app.utils.log_events import (
     ERROR,
     EVT_STATEMENT_MATCH_LINELESS,
@@ -49,59 +45,37 @@ from app.utils.log_events import (
 from ._acts import NAMES_A_BANK_LINE, acts_of, named_rows, shares_named
 from ._release import planned_removals
 from ._removals import PlannedRemovals
-from ._sides import MatchSides
 from ._verbs import Verb
 
 _logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class AcceptedRow:
-    """One record an accepted match names, as the screen lists it.
-
-    Attributes:
-        label: What to call it: a purchase's own wording, or the bill, deposit or
-            transfer a payment was for.
-        bank_day: The day it records the bank took it, which is the bank's own day
-            for a match still in agreement, or ``None`` where it records none.
-        cash_amount: What the record itself moved, signed, as it stands NOW,
-            whatever became of its plan (step#6230).  Its OWN amount and never
-            everything paid on its bill: another payment of the bill is another
-            record, which this match may not name.  Carried because
-            :func:`_still_holds` re-asks the balance the accept door checked,
-            and a corrected figure is not one a test over days could see.
-        agrees: Whether that day is still the one the match asserted.
-    """
-
-    label: str
-    bank_day: MovedOn | None
-    cash_amount: Decimal
-    agrees: bool
-
-
-@dataclass(frozen=True)
 class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
     """One accepted match, as the screen lists it.
 
-    Pylint: ``too-many-instance-attributes`` (9/7) -- **nine because the two
-    surfaces that render an act read nine disjoint facts about it**, not
-    because the value wants splitting.  The ninth is :attr:`verb`, which the
+    Pylint: ``too-many-instance-attributes`` (8/7) -- **eight because the two
+    surfaces that render an act read eight separate facts about it**, not
+    because the value wants splitting.  One is :attr:`verb`, which the
     Reconcile screen's card opens on and which nothing else can answer: the
     act's members and its creations are both loaded here and nowhere
-    downstream.  The eighth is
+    downstream.  Another is
     :attr:`filed_at_import`, which arrived with plan step ``bank_import:X-ge``
     and is the whole reason ruling **R-GT** stores a column at all: WHAT filed
     an act is derivable from what it names, and THAT the import filed it is
     not, so a reader that could not see it could not tell an act the owner
     pressed from one the app performed for them.  Dropping a field to meet a limit is what
     :class:`~._accept.AcceptedMatch`'s own disable records the cost of: the
-    receipt said *"Nothing moved."* over a rewritten figure.  The obvious
-    grouping -- :attr:`agrees` beside :attr:`removes` beside this -- is three
-    facts a template reads separately and one condition each, so a nested value
-    would be the speculative shape ``CLAUDE.md`` rule 13 forbids.
+    receipt said *"Nothing moved."* over a rewritten figure.
     :class:`~._creations.PurchaseDestination`, :class:`~._subjects.CandidateRow`,
     :class:`~._creations.CreatedPurchase` and
     :class:`~._outcome.BatchOutcome` carry the same disable for the same reason.
+
+    **It does not say whether the match still agrees with the bank, because it
+    always does** (step#7250).  It carried that as a flag until then, asked of a
+    day and an amount each record stored.  Both are read from the bank line
+    now (:mod:`app.models._line_word`), and no record leaves a line it shares
+    (**ruling#563**), so there is nothing left to disagree.
 
     Attributes:
         match_id: The act, so the screen can offer to release it.
@@ -110,7 +84,7 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
             :mod:`app.models.statement_match`).
         amount: The signed total its bank lines state.
         descriptions: What the bank called each line.
-        rows: Its app rows.
+        labels: What each record it names is called now (:func:`_label`).
         removes: What an Undo would take back
             (:class:`~._release.PlannedRemovals`) -- the rows this act CREATED
             and the money the account would stop recording.  **From the release
@@ -161,25 +135,14 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
             door creates an uncategorized TRANSACTION and is an ADD, which a
             kind test would call a match.  What separates them is whether
             anything PRE-EXISTED, and that is what this asks.
-        agrees: Whether the match still HOLDS -- which is three questions, not
-            one, and a first draft asked only the first.  Every row still
-            carries ``posts_on``; the act still names at least one row; and the
-            rows still SUM to what the bank stated.  The second and third are
-            what a CASCADE breaks: deleting a purchase or destroying a pay
-            period removes that member silently, and a day-only test then
-            reports a group that explains less than it claims -- or, when every
-            row goes, nothing at all -- as still agreeing with the bank.  False
-            is not a corruption; it means the match wants re-reviewing, and the
-            screen offers it for exactly that.
     """
 
     match_id: int
     posts_on: date
     amount: Decimal
     descriptions: "tuple[str, ...]"
-    rows: "tuple[AcceptedRow, ...]"
+    labels: "tuple[str, ...]"
     verb: Verb
-    agrees: bool
     removes: PlannedRemovals
     filed_at_import: bool
 
@@ -224,15 +187,13 @@ def accepted_groups(
             that does not turn a filter into its own opposite.
 
     Returns:
-        One :class:`AcceptedGroup` per act.  A group whose rows no longer carry
-        the day it asserted is flagged rather than hidden: it is the shape a
-        later hand edit produces, and the screen is where it can be re-reviewed.
+        One :class:`AcceptedGroup` per act.
     """
     # ONE loader, shared with the import page's delete preview
     # (:func:`~._acts.acts_of`): an act is only readable with BOTH its
-    # relations AND the row each of them names -- what it names decides
-    # whether it still holds, and what it created decides what the Undo
-    # control would take back.  It narrows by the owner as well as the
+    # relations AND the row each of them names -- what it names is what the
+    # card says it was, and what it created decides what the Undo control
+    # would take back.  It narrows by the owner as well as the
     # account, which is the pair the write door itself uses, and every subject
     # below arrives through a join carrying that account
     # (:data:`~._acts._WHOLE_ACT`, finding **bank_import:N-358**).
@@ -289,9 +250,7 @@ def accepted_groups(
             member.line for member in match.members
             if member.bank_statement_line_id is not None
         ]
-        posts_on = max(line.posted_on for line in match_lines)
         shares = named[match.id]
-        rows = [_accepted_row(share, posts_on) for share in shares]
         # **Asked where both relations are loaded**, which is only here: what
         # an act NAMES and what it MADE are two tables
         # (:class:`~app.models.statement_match.StatementMatchCreation`), and
@@ -312,15 +271,14 @@ def accepted_groups(
         )
         groups.append(AcceptedGroup(
             match_id=match.id,
-            posts_on=posts_on,
+            posts_on=max(line.posted_on for line in match_lines),
             amount=sum(
                 (Decimal(str(line.amount)) for line in match_lines),
                 Decimal("0.00"),
             ),
             descriptions=tuple(line.description for line in match_lines),
-            rows=tuple(rows),
+            labels=tuple(_label(share) for share in shares),
             verb=_verb(member_keys, _made_by(match), named_items),
-            agrees=_still_holds(rows, match_lines),
             removes=planned_removals(match, shares),
             filed_at_import=match.filed_at_import,
         ))
@@ -392,19 +350,15 @@ def _verb(
     return Verb.ADD
 
 
-#: How many SETTLED acts the register renders before it stops.
+#: How many SETTLED acts the register renders before it stops: the newest, of
+#: what is a log (ruling **bank_import:R-GX**, developer 2026-08-27).
 #:
-#: **A bound on what is RENDERED, never on what is read** (ruling
-#: **bank_import:R-GX**, developer 2026-08-27).  Whether an act still holds is
-#: a VALUATION over its member rows (:func:`_still_holds`) and not a query, so
-#: the fold has to reach every act to know which ones no longer do -- and an
-#: act that no longer holds is the one thing on that page worth finding.  So
-#: every such act is rendered whatever its age, and the bound falls only on the
-#: remainder, which is a log.
+#: **A bound on what is RENDERED, never on what is read**: every act is read to
+#: draw these, and finding#1460 holds that cost.  *An act that no longer agreed
+#: with the bank was drawn whatever its age until step#7250 left none that could.*
 #:
-#: Measured on the developer's own data 2026-08-27: 221 acts, 216,637 bytes,
-#: 0 of them out of agreement -- so this cuts the register's own card to about
-#: a quarter of that, and cuts nothing an owner is looking for.
+#: Measured on the developer's own data 2026-08-27: 221 acts, 216,637 bytes, so
+#: this cuts the register's own card to about a quarter of that.
 REGISTER_LIMIT = 50
 
 
@@ -416,9 +370,9 @@ class AcceptedCounts:
     every tab whichever tab is open, so it needs these two numbers on every
     render -- and :func:`accepted_register` is the wrong way to get them:
     it VALUES up to :data:`REGISTER_LIMIT` acts to produce them, re-pricing
-    every member row through :func:`~._release.planned_removals` and
-    :func:`_still_holds`.  Measured on the developer's own account
-    2026-08-29: 221 accepted acts, of which 0 filed at an import.
+    every member row through :func:`~._release.planned_removals`.  Measured on
+    the developer's own account 2026-08-29: 221 accepted acts, of which 0 filed
+    at an import.
 
     **Two counts and not one**, because they partition the same set: the
     Filed at import tab holds exactly the acts nobody pressed (**R-GT**), and
@@ -529,10 +483,7 @@ class AcceptedRegister:
     is the only surface where an act can be found and undone.
 
     Attributes:
-        shown: The acts to render: every one that NO LONGER HOLDS, newest
-            first, then the newest :data:`REGISTER_LIMIT` of the rest.  The
-            two orders are one sort, so an act that stops agreeing rises to
-            the top of the page rather than staying where its date put it.
+        shown: The acts to render, newest first.
         withheld_count: How many acts the bound left out -- ``0`` when the
             whole record is on screen, which is what tells the surface whether
             to offer the link that shows everything.
@@ -551,9 +502,8 @@ def accepted_register(
     Args:
         owner_id: The user whose acts to list.
         account_id: The account.
-        limit: How many SETTLED acts to render, or ``None`` for all of them --
-            which is what the *show everything* link asks for.  An act that no
-            longer holds is never subject to it.
+        limit: How many acts to render, or ``None`` for all of them -- which
+            is what the *show everything* link asks for.
         filed_at_import: Which half of the accepted set to return -- ``True``
             for the acts an import performed with no press, ``False`` for the
             acts a person ticked, ``None`` for both, which is the register
@@ -581,84 +531,21 @@ def accepted_register(
     groups = accepted_groups(
         owner_id, account_id, filed_at_import=filed_at_import,
     )
-    # **Stable, so the second key is the order** :func:`~._acts.acts_of`
-    # **already returned** (newest first) rather than a second sort restating
-    # it -- and so an act that stops agreeing moves to the top without
-    # disturbing anything else's order.
-    ordered = sorted(groups, key=lambda group: group.agrees)
-    if limit is None:
-        return AcceptedRegister(shown=tuple(ordered), withheld_count=0)
-    asking = sum(1 for group in ordered if not group.agrees)
-    keep = asking + limit
-    return AcceptedRegister(
-        shown=tuple(ordered[:keep]),
-        withheld_count=max(len(ordered) - keep, 0),
-    )
+    # The order is :func:`~._acts.acts_of`'s own, newest first.
+    shown = tuple(groups if limit is None else groups[:limit])
+    return AcceptedRegister(shown=shown, withheld_count=len(groups) - len(shown))
 
 
-def _accepted_row(share: Share, posts_on: date) -> AcceptedRow:
-    """Return one record an accepted match names, as it stands NOW.
+def _label(share: Share) -> str:
+    """Return what a record an accepted match names is called now.
 
-    Its figure and its day are the one reader's (step#6233), so this asks neither
-    what kind of record it is nor what became of its plan.  Only its label has two
-    arms, because the owner names a purchase and nobody names a payment: a
+    Two arms, because the owner names a purchase and nobody names a payment: a
     payment is called what its bill, deposit or transfer is called now.
 
     Args:
         share: The record.
-        posts_on: The day the match asserted.
 
     Returns:
-        Its :class:`AcceptedRow`.
+        Its label.
     """
-    bank_day = share.side.bank_day
-    return AcceptedRow(
-        label=share.name if share.is_purchase else share.plan.name,
-        bank_day=bank_day,
-        cash_amount=share.amount,
-        agrees=bank_day is not None and bank_day.civil == posts_on,
-    )
-
-
-def _still_holds(
-    rows: "list[AcceptedRow]",
-    lines: "list[BankStatementLine]",
-) -> bool:
-    """Return whether an accepted match still says what it said when accepted.
-
-    Two questions, because a group can lose a member, or a member's figure be
-    corrected, without touching a single day:
-
-    * every row still carries the day the match asserted;
-    * the rows still SUM to what the bank stated -- the invariant
-      :func:`~._accept.accept_match` checks before it writes, asked again of
-      what survives.
-
-    **A third came first until plan step ``credit_card:CC-5-4a-4``: whether
-    the act still named ANY app row** (``all([])`` is True, so a match that
-    had lost every row -- its movements destroyed by a cascade -- reported
-    agreement while explaining nothing).  The leftover-match check is deleted
-    with that step (ruling **R-CC54**): the movement's key is NO ACTION and
-    the one act that takes a movement off the books withdraws an act it
-    empties, so an act with no app row is unrepresentable rather than caught
-    here.
-
-    Args:
-        rows: The act's records as the screen holds them.
-        lines: Its bank lines.
-
-    Returns:
-        Whether the match still holds.
-    """
-    if not all(row.agrees for row in rows):
-        return False
-    # **Through the door's OWN derivation** (plan step ``bank_import:X-f6d-4``).
-    # This reader summed and rounded the two sides itself until then, with a
-    # comment saying it must match "``_accept._reject_unbalanced``" -- a
-    # function that has not existed for two steps.  Two spellings of one
-    # invariant is a match the door accepted that this reader calls broken
-    # forever, and a citation that resolves to nothing is how the second
-    # spelling survived.  ``MatchSides.of`` is STRUCTURALLY typed over anything
-    # exposing ``amount`` / ``cash_amount``, which is exactly why these two
-    # shapes can reach it.
-    return not MatchSides.of(lines, rows).difference
+    return share.name if share.is_purchase else share.plan.name

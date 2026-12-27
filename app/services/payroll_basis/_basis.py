@@ -518,17 +518,43 @@ class PayrollBasis:
         first day and on or before *day*, across every change of rhythm, each
         step rounded to the cent as a stub prints it (:meth:`_walk` states
         the rules).  A paycheck's base reads it for each weekday it pays for
-        and its rate for its last day (:meth:`base_pay_on`); the pension's
-        yearly salary reads it for a December 1.
+        and its rate for its last day (:meth:`base_pay_on`); the pension reads
+        it for the days of each month of service (:meth:`yearly_pay_over`).
 
         Args:
-            day: Any day: a day a paycheck pays for, or a day the pension
-                evaluates a year at.
+            day: Any day.
 
         Returns:
             The :class:`PayRate` in force on *day*.
         """
         return self._in_force_on(day).rate
+
+    def yearly_pay_over(self, first: date, last: date) -> Decimal:
+        """Return what the job pays a year over *first* to *last*: its weekdays' mean yearly pay.
+
+        Each weekday counts at the pay in force that day (:meth:`pay_rate_on`),
+        as a paycheck's do (**ruling#3089**, :func:`_priced_days`).  Made-up:
+        $2,000.00 a paycheck every two weeks and 5% from Thursday 2027-04-15;
+        April's 22 weekdays are 10 at $52,000.00 a year and 12 at $54,600.00,
+        so April pays 1,175,200.00 / 22 = $53,418.18 a year.
+
+        A span whose first and last weekday read one :class:`_InForce` is
+        answered from it.  An entry is never in force again once a later one
+        has opened, and under one entry the raises applied only grow, so
+        neither changed the pay between the two; a change of rhythm carries
+        the YEARLY pay, to the cent of a paycheck (:func:`_carry`).
+
+        Args:
+            first: The span's first day.
+            last: Its last day, on or after *first*.
+
+        Returns:
+            The yearly figure, unrounded.
+        """
+        days = _priced_days(PaidDays(first, last))
+        if self._in_force_on(days[0]) == self._in_force_on(days[-1]):
+            return self.pay_rate_on(days[0]).annual
+        return sum((self.pay_rate_on(day).annual for day in days), ZERO) / len(days)
 
     def raises_applied_on(self, day: date) -> "tuple[tuple[date, RaiseTerms], ...]":
         """Return the forecast raise applications the walk to *day* applied, in order.

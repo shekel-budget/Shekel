@@ -92,9 +92,9 @@ deleted at salary:S3-e-2) each called
 ``date.today()`` for themselves on the very renders below, so this file could
 be green while two cards disagreed across a New Year boundary (ledger row
 **P55**, measured at a salary path one year shorter across 2026-12-31 ->
-2027-01-01).  The pension takes the pass's day now and the income target reads
-none (step#1090), and the gate for THAT claim is
-``TestTheRenderDayOpensTheSalaryPath``
+2027-01-01).  Neither the income target (step#1090) nor the pension (step#7110)
+reads a day now, and the gate for the pension's half of THAT claim is
+``TestTheRetirementDateAloneMovesThePension``
 (``test_retirement_dashboard_service/test_the_income_target.py``) --
 still a different question from the one counted here.
 

@@ -131,11 +131,11 @@ def dashboard():
     step salary:S3-e-2) each took ``date.today().year`` for themselves, once
     per plan point over about ten probes, so a render crossing a NEW YEAR
     could project the verdict card's salary path from year N and the lever
-    card's from N+1.  The pension takes the pass's day now, and the income
-    target reads no day at all (step#1090).  The gates are
+    card's from N+1.  Neither the income target (step#1090) nor the pension
+    (step#7110) reads a day at all now.  The gates are
     ``tests/test_arch/test_one_read_pass_per_render/`` for the pass and
     ``tests/test_services/test_retirement_dashboard_service/``'s
-    ``TestTheRenderDayOpensTheSalaryPath``
+    ``TestTheRetirementDateAloneMovesThePension``
     for the day.
     """
     inputs = retirement_plan.load_retirement_inputs(
@@ -464,9 +464,8 @@ def readiness_fragment():
     the lever outcome -- and the panel's whole purpose is to state the DELTA
     between the first two, so every input the halves share had better BE
     shared.  They are, and since pay-calendar plan step C2-f2e that includes the
-    DAY: no producer below opens a salary path from ``date.today().year``,
-    which closed row **P55**; the one that still opens one, the pension's,
-    takes the pass's ``as_of``.
+    DAY: no producer below reads ``date.today()`` for itself, which closed row
+    **P55**, and the pension and the income target read no day at all.
     """
     if not request.headers.get("HX-Request"):
         return redirect(url_for("retirement.dashboard"))

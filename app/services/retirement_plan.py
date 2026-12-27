@@ -828,15 +828,8 @@ def _derive_picture(
         None if inputs.base_date is None
         else add_months(inputs.base_date, point.month_offset)
     )
-    # The render's ONE day, threaded into the producer that opens a salary
-    # path (pay-calendar plan step C2-f2e, ledger row **P55**).  It read
-    # ``date.today().year`` for itself, and this function runs once per PLAN
-    # POINT -- the retire-later lever probes about ten -- so a render crossing
-    # a New Year could project the verdict card's path from year N and the
-    # lever card's from N+1.
     pension = compute_pension_summary(
-        gap.pensions, inputs.balance_ctx.as_of, point.terms_for,
-        inputs.balance_ctx.calendar(), point.month_offset,
+        inputs.balance_ctx, gap.pensions, point.terms_for, point.month_offset,
     )
     # Every point-dependent field replaced together, from a context the render
     # built once: the account query and the period calendar do not move with a

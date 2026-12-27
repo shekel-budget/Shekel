@@ -37,10 +37,14 @@ from playwright.sync_api import Error as PlaywrightError
 
 from _recurrence_form_kit import DEV_BASE_URL, _check, _signed_in, _sql, _verdict
 
-#: The debounce is 500 ms and the readiness GET derives several pictures;
-#: this is the wait for one change to be answered and swapped, and the run's
-#: rate budget (about eight changes in all).
+#: The least time between two changes, which keeps the run inside the readiness
+#: GET's rate limit.  Longer than the page's 500 ms debounce, so by its end the
+#: change's request is out, and :func:`_settle` then waits for the answer.
 SETTLE_MS = 3000
+
+#: The longest wait for one answer: a request the page aborted still runs on
+#: the server, so the one after it takes its own time and the rest of that one's.
+ANSWER_MS = 30000
 
 #: One recurring-raise row of the rail (a Save form since salary:S3-f-3).
 ROW = 'form[data-assumption="raise_terminal_year"]'
@@ -72,6 +76,22 @@ DESIGNED_422_LINES = (
 #: What htmx logs for ONE aborted request (both through its error logger):
 #: the request's own afterRequest, raised as an error, and sendAbort.
 DESIGNED_ABORT_LINES = ("htmx:afterRequest", "htmx:sendAbort")
+
+
+def _settle(page) -> None:
+    """Wait for the change just made to be answered and its answer swapped in.
+
+    Never a fixed time alone: an edit made while an answer is out aborts it, so
+    a slow answer would cost the next step a refusal it grades and add an abort
+    nobody provoked.
+    """
+    page.wait_for_timeout(SETTLE_MS)
+    page.wait_for_function(
+        "() => !document.getElementById('readiness-refresh')"
+        ".classList.contains('htmx-request')",
+        timeout=ANSWER_MS,
+    )
+
 
 def _row_state(page, raise_id: str) -> dict:
     """What the browser shows on one raise row: classes, message, values."""
@@ -130,9 +150,9 @@ def _drive_refusal(page, raise_id: str, effective: int, at_load: dict) -> None:
     the message on THIS row, retargeted -- the card untouched, no reload, the
     SWR box as it was, focus where it was."""
     page.select_option(f'select[name="raise_end_mode_{raise_id}"]', "year")
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     page.fill(f'input[name="raise_end_year_{raise_id}"]', str(effective - 1))
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     refused = _row_state(page, raise_id)
     _check("the refused year is marked invalid on its row", refused["yearInvalid"], str(refused))
     _check("the row carries the ONE end-year rule's sentence",
@@ -163,7 +183,7 @@ def _drive_correction(
     _check("the caret survived the rail swap at the end of the value",
            at_once["year"] == f"{effective - 1}0", at_once["year"])
     page.fill(f'input[name="raise_end_year_{raise_id}"]', str(probe_year))
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     accepted = _row_state(page, raise_id)
     _check("an accepted year leaves the row clean", not accepted["yearInvalid"]
            and accepted["message"] is None, str(accepted))
@@ -175,7 +195,7 @@ def _drive_swr(page, raise_id: str, at_load: dict) -> None:
     """4. The SWR box: 150 is refused on the box (the ``max`` fences only a
     form submit); the raise row stays clean; restoring it clears at once."""
     page.fill("#assump-swr", "150")
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     swr = _swr_state(page)
     _check("an SWR outside its range is refused on the box", swr["invalid"]
            and bool(swr["message"]), str(swr))
@@ -187,12 +207,12 @@ def _drive_swr(page, raise_id: str, at_load: dict) -> None:
     # is refused again by the server's next answer (R-SAL34).
     page.fill("#assump-swr", "151")
     _check("the SWR refusal retired on edit", not _swr_state(page)["invalid"])
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     _check("the server re-states a refusal the edit retired while the value is still bad",
            _swr_state(page)["invalid"], str(_swr_state(page)))
     page.fill("#assump-swr", at_load["swr"]["value"])
     _check("the SWR refusal retired on the correcting edit", not _swr_state(page)["invalid"])
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
 
 
 def _drive_in_flight(page, raise_id: str, probe_year: int) -> None:
@@ -231,7 +251,8 @@ def _drive_in_flight(page, raise_id: str, probe_year: int) -> None:
         [year_box, KEYSTROKE_AT_MS, OBSERVE_AT_MS],
     )
     page.fill(year_box, "2")
-    page.wait_for_timeout(OBSERVE_AT_MS + 2 * int(HOLD_SECONDS * 1000) + SETTLE_MS)
+    page.wait_for_timeout(OBSERVE_AT_MS + 2 * int(HOLD_SECONDS * 1000))
+    _settle(page)
     midway = page.evaluate("() => window.__midway")
     _check("the keystroke aborted the request in flight", len(aborted) == 1,
            f"{len(aborted)} aborted readiness requests")
@@ -242,7 +263,7 @@ def _drive_in_flight(page, raise_id: str, probe_year: int) -> None:
            final["year"] == "20" and final["yearInvalid"], str(final))
     page.unroute(lambda url: "/retirement/readiness" in url, hold)
     page.fill(year_box, str(probe_year))
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     _check("the corrected year is accepted after the in-flight sequence",
            not _row_state(page, raise_id)["yearInvalid"] and _has_deltas(page))
 
@@ -251,7 +272,7 @@ def _drive_restore(page, raise_id: str, before: dict) -> None:
     """5. The stored pair, submitted verbatim, is the stored plan again."""
     page.select_option(f'select[name="raise_end_mode_{raise_id}"]', before["mode"])
     page.fill(f'input[name="raise_end_year_{raise_id}"]', before["year"])
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     _check("the restored pair is the stored plan again", not _has_deltas(page))
 
 

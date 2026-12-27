@@ -23,10 +23,25 @@
       <small class="text-muted" id="anchor-as-of">as of {{ anchor_as_of.strftime('%b %-d, %Y') }}</small>
       {% endif %}
     </div>
-    {% if check %}
-    {% include "grid/_checked_balance.html" %}
-    {% elif account %}
-    {% include "grid/_anchor_edit.html" with context %}
+    {% if account %}
+    <div>
+      {% if check %}
+      {% include "grid/_checked_balance.html" %}
+      {% else %}
+      {% include "grid/_anchor_edit.html" with context %}
+      {% endif %}
+      {# What may already have left this account for a card (ruling#7208, 3B).  It asks for
+         itself after a change and its answer goes inside it, so it is never replaced, and
+         `this:replace` drops a read a newer change has overtaken.  Outside the balance's
+         cell, which the editor takes the place of. #}
+      <div id="waiting-payments"
+           hx-get="{{ url_for('grid.waiting_payments', account_id=account.id) }}"
+           hx-trigger="balanceChanged from:body"
+           hx-swap="innerHTML"
+           hx-sync="this:replace">
+        {% include "grid/_waiting_payments.html" %}
+      </div>
+    </div>
     {% else %}
     <span class="text-muted">No account configured</span>
     {% endif %}

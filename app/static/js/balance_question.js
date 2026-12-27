@@ -7,7 +7,10 @@
  * another control: the amount box it names in ``data-asks-of-amount``, until that holds
  * another amount than it was drawn with, and on the reconcile list the row's tick in
  * ``data-asks-of-tick``, until that is on.  An open one is ``required``, so the browser
- * holds the save until it is answered.  The save refuses an unanswered one too.
+ * holds the save until it is answered.  In the popup of a payment asked about for what the
+ * card's balance is lower by it is so only while the box ``data-held-by-amount`` names holds
+ * another amount: a note saves without an answer.  The save itself refuses Paid, or another
+ * amount, with none.
  *
  * What an answer does is drawn under it and shown while it is the one chosen
  * (``data-shown-by`` names its radio): the day a payment was sent is a box of the Yes,
@@ -19,19 +22,24 @@
  * own page draws the reconcile list with it, so the questions are set at `pageshow` too:
  * the browser's Back puts a tick or an amount back with no event (step#4991).
  *
- * The window a card's balance opens before it is saved holds the same answers
- * (templates/accounts/_payment_questions_modal.html, ruling#6697).  It closes as its
- * save's answer lands on the page behind it, before that answer is swapped in, since the
- * list that may follow opens a window of its own in the same place.  A save it refuses is
- * drawn again inside it, so it stays.  Closed with nothing saved, the cursor goes back to
- * the box the balance was typed in.
+ * The window a card's balance opens before it is saved holds the same answers, under what
+ * there is to tick (templates/accounts/_card_window_modal.html, ruling#7208).  It closes as
+ * its save's answer lands on the page behind it, before that answer is swapped in.  What it
+ * asks as he ticks, and a save it refuses, are drawn again inside it, so it stays.  Closed
+ * with nothing saved, the cursor goes back to the box the balance was typed in.
+ *
+ * The card's own page asks of its last balance too (templates/card/_band_question.html), and
+ * the window can open over it, so each names its own controls and neither shows the other's.
  */
 (function() {
   function asks(question) {
     var amountId = question.dataset.asksOfAmount;
     var tickId = question.dataset.asksOfTick;
     if (tickId && !document.getElementById(tickId).checked) return false;
-    if (!amountId) return true;
+    return !amountId || holdsAnother(amountId);
+  }
+
+  function holdsAnother(amountId) {
     var amount = document.getElementById(amountId);
     return amount.value !== '' && Number(amount.value) !== Number(amount.defaultValue);
   }
@@ -50,6 +58,9 @@
   function sync() {
     document.querySelectorAll('[data-asks-of-amount], [data-asks-of-tick]')
       .forEach(function(question) { show(question, asks(question)); });
+    document.querySelectorAll('[data-held-by-amount]').forEach(function(answer) {
+      answer.required = holdsAnother(answer.dataset.heldByAmount);
+    });
     document.querySelectorAll('[data-shown-by]').forEach(function(part) {
       show(part, document.getElementById(part.dataset.shownBy).checked);
     });

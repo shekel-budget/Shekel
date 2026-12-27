@@ -1,6 +1,8 @@
-"""Balance-at-T seam -- a cash fold as if one of its movements were not on it.
+"""Balance-at-T seam -- a cash fold as if something recorded on the account were not.
 
-task#3095, ruling#3955: the what-if read a paid bill's left-in-credit line asks.  **A module
+A movement left out (task#3095, ruling#3955: the what-if read a paid bill's left-in-credit
+line asks), or what some of the balances typed for a card were (step#7183: what its
+records come to, and its payoff asked for, before a balance that already counts it).  **A module
 of its own since task#5579**, its code moved unchanged: :mod:`._cash_fold`
 stood at 991 lines against the 1,000-line ceiling, and a card's cash back
 joining its running total needed the room.  The dependency runs one way: this imports the
@@ -11,6 +13,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
 """
 
+from collections.abc import Collection
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -92,4 +95,47 @@ def fold_without_movement(
     )
 
 
-__all__ = ["fold_without_movement"]
+def fold_as_the_records_say(
+    account: Account, ctx: "BalanceContext", left_out: "Collection[int]",
+) -> AssembledCashFold:
+    """Return a card's fold as if nobody had said what some of its typed balances were.
+
+    **What the records come to, and what a payoff asks, without those balances**
+    (step#7183).  $600.00 owed and sent, $0.00 typed: every payoff asks $0.00 from then on,
+    and the one he sent asked $600.00.  With that balance's figure left out it asks that
+    again, and the records come to $600.00 on its day.
+
+    **The balances stay, their figures unread**
+    (:attr:`~app.services.cash_ledger.CashLedgerWalk.unread`).  A tick names the
+    balance it was made on, so a walk with one taken out could not say what holds that
+    purchase (:meth:`~app.services.cash_ledger.StatementCoverage.named_anchor_id`).
+
+    **Nor is one of them evidence.**  A balance typed also says whether a payment nobody
+    marked had gone by its day (:mod:`._card_rows_known`), and so whether interest was
+    charged: $800.00 due Jan 27 and unmarked reads as paid until $800.00 typed Feb 10 says
+    it was not, which charges $19.94.  Left out, it charges nothing, and the records come to
+    the $800.00 the form showed him as he typed.
+
+    The plan and the ESTIMATED tier are the real fold's own, as in
+    :func:`fold_without_movement`: neither reads a balance's figure.  Never stored on the
+    pass, for that function's reason.
+
+    Args:
+        account: The card.  Must belong to ``ctx.user_id``.
+        ctx: The read pass.
+        left_out: The ids of the balances whose figures are not read.
+
+    Returns:
+        A fresh :class:`~._cash_fold.AssembledCashFold`, held by nothing on *ctx*.
+
+    Raises:
+        ForeignAccountError: From :func:`~._cash_fold.assembled_fold`.
+    """
+    real = assembled_fold(account, ctx)
+    return _fold_walk(
+        account, replace(real.walk, unread=frozenset(left_out)), real.plan, real.calendar,
+        real.estimate,
+    )
+
+
+__all__ = ["fold_as_the_records_say", "fold_without_movement"]

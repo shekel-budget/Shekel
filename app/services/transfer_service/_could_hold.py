@@ -19,15 +19,23 @@ list.
 Flask-isolated, and it writes nothing.
 """
 
+from collections.abc import Sequence
 from datetime import date
 
+from sqlalchemy.orm import joinedload
+
+from app.models.account import Account
 from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     AmountRule,
     CashAnchorFact,
+    books_hold,
+    required_books_start,
     transfer_amount_rule,
 )
 from app.services.pay_calendar import FiledRow, PayCalendar
+from app.services.transfer_legs import TransferLeg, planned_transfer_legs
 from app.services.transfer_service._card_dates import dated_from, named_balance
 from app.utils.balance_predicates import is_projected
 
@@ -64,6 +72,38 @@ def may_be_in(transfer: Transfer, read_on: date, calendar: PayCalendar) -> bool:
     return is_projected(transfer) and could_be_in(
         dated_from(transfer), read_on, calendar,
     )
+
+
+def first_that_could_hold(
+    transfer: Transfer, planned_for: date, balances: Sequence[CashAnchorFact],
+    calendar: PayCalendar, *, asking_again: int | None = None,
+) -> int | None:
+    """Return the first of a card's balances an unpaid payment could be in, by id.
+
+    The payoff of Feb 13 could be in no balance typed before Jan 30, when the paycheck before
+    its own opens, so what an earlier one is lower by was never this payment.
+
+    Args:
+        transfer: The payment.
+        planned_for: The day it is planned for, which a save may be changing.
+        balances: Every balance typed for the card, in their one order.
+        calendar: The owner's pay calendar.
+        asking_again: A balance whose No is left out, as for the page that shows it;
+            ``None`` for no balance.
+
+    Returns:
+        The first after the last one he said it is not in that :func:`could_be_in` lets hold
+        it; ``None`` where none could.
+    """
+    said_after = transfer.after_balance_id
+    if said_after == asking_again:
+        said_after = None
+    later = said_after is None
+    for balance in balances:
+        if later and could_be_in(planned_for, balance.observed_on.civil, calendar):
+            return balance.anchor_id
+        later = later or balance.anchor_id == said_after
+    return None
 
 
 def has_an_amount_of_its_own(transfer: Transfer) -> bool:
@@ -108,3 +148,38 @@ def filled_in_day(
     if named is None or named.anchor_id == balance.anchor_id:
         return day
     return max(day, named.observed_on.civil)
+
+
+def records_reach(account: Account, day: date) -> bool:
+    """Return whether *account*'s records can hold money moved on *day*."""
+    return books_hold(required_books_start(account.id).opened_on, day)
+
+
+def unanswered_payments(
+    card: Account, since: Sequence[CashAnchorFact], ctx: BalanceContext,
+) -> "list[TransferLeg]":
+    """Return the card's side of each payment a balance could hold, oldest first.
+
+    Args:
+        card: The card.
+        since: The balance and every one after it, in their one order.
+        ctx: The read pass.
+
+    Returns:
+        The legs; none where the card's records start on the balance's day or later,
+        since no Yes about it could be recorded.
+    """
+    balance = since[0]
+    if not records_reach(card, balance.observed_on.civil):
+        return []
+    answered = {fact.anchor_id for fact in since}
+    legs = [
+        leg
+        for leg in planned_transfer_legs(
+            card.id, ctx.scenario_id, options=(joinedload(Transfer.pay_period),),
+        )
+        if leg.is_income
+        and may_be_in(leg.transfer, balance.observed_on.civil, ctx.calendar())
+        and leg.transfer.after_balance_id not in answered
+    ]
+    return sorted(legs, key=lambda leg: (dated_from(leg.transfer), leg.transfer.id))

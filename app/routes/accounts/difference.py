@@ -53,21 +53,23 @@ from decimal import Decimal
 from flask import render_template, request
 from flask_login import current_user
 
+from app.db_transaction import write_transaction
 from app.exceptions import ValidationError
 from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._door_meaning import door_meaning_preview_refusal
 from app.routes.accounts._door_meaning import LOAN_ANCHOR_REFUSAL
-from app.routes.accounts._payment_questions import questions_drawn, submitted_answers
 from app.services import (
     anchor_service,
     balance_at,
+    cash_anchor_service,
     liability_sign,
     transfer_service,
 )
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
+    is_revolving,
     typed_balance_sets_it,
 )
 from app.utils.account_validation import _anchor_schema
@@ -82,7 +84,7 @@ _UNREADABLE_DAY = "Enter a date to compare this balance against."
 
 @dataclass(frozen=True)
 class _Previewed:
-    """What the form, or the window over it, holds as the preview is asked for.
+    """What the form holds as the preview is asked for.
 
     Attributes:
         recorded: The figure in the balance box, or ``None`` where it does not parse yet.
@@ -90,17 +92,11 @@ class _Previewed:
         asked_owed: What the form says its box asked (plan step
             credit_card:CC-5-5b, ruling R-CC61) -- read by the same schema the
             save reads it by.
-        answers: What the window has been told of each payment so far, by transfer id;
-            ``None`` where the form asks (ruling#6697).
-        drawn: The payments the window asks about, by transfer id; none where the form
-            asks.
     """
 
     recorded: Decimal | None
     observed_on: date | None
     asked_owed: bool
-    answers: dict[int, transfer_service.PaymentAnswer] | None
-    drawn: frozenset[int]
 
 
 def _preview_submission() -> _Previewed | None:
@@ -163,8 +159,6 @@ def _preview_submission() -> _Previewed | None:
         recorded=None if balance is None else Decimal(str(balance)),
         observed_on=data.get("observed_on"),
         asked_owed=data["asks_owed"],
-        answers=submitted_answers(raw) if data["payments_shown"] else None,
-        drawn=questions_drawn(raw),
     )
 
 
@@ -236,7 +230,7 @@ def difference_verdict(difference: Decimal) -> str:
 
 def _previewed_day(
     account: Account, form: _Previewed | None,
-) -> tuple[date | None, str | None]:
+) -> tuple[anchor_service.ObservationDay | None, str | None]:
     """Return the day the preview is for, or why the save it previews would be refused.
 
     Args:
@@ -259,32 +253,36 @@ def _previewed_day(
     try:
         return anchor_service.resolve_observation_day(
             current_user.id, form.observed_on,
-        ).civil_day, None
+        ), None
     except ValidationError as exc:
         return None, str(exc)
 
 
-def _waits(form: _Previewed, asked: tuple[transfer_service.PaymentAsked, ...]) -> dict:
-    """Return what the comparison says while a payment is still to be told of.
+def _records_and_questions(
+    account: Account, day: anchor_service.ObservationDay, typed: Decimal,
+) -> tuple[balance_at.RecordsBalance | None, transfer_service.PaymentsAsked | None]:
+    """Return what the balance typed is compared with, and what its save would ask.
 
-    In the window an answer can lead to one more question, a payment the card works out
-    (:meth:`app.services.transfer_service.PaymentsAsked.asks`), which its Save asks: then
-    every question in front of him is answered, and saying that they wait would be wrong.
+    **A card's is the save itself, taken back**
+    (:func:`app.services.cash_anchor_service.what_a_card_is_asked`): what it asks about a
+    payment is read once the balance stands.  A render may write only in a
+    :func:`~app.db_transaction.write_transaction`, so it runs in one, and leaves nothing.
 
     Args:
-        form: What the form, or the window over it, holds.
-        asked: The payments the save asks about.
+        account: The owned, attached account.
+        day: The day the balance is typed for.
+        typed: The held balance typed.
 
     Returns:
-        ``waits_for``, how many of them only the save will ask about; ``asked_here``,
-        whether the window he is in asks about them all; ``more``, whether the save asks
-        after a window he has answered.
+        The records, ``None`` for a modelled account, and the questions, ``None`` for any
+        account but a card.
     """
-    unasked = sum(payment.transfer_id not in form.drawn for payment in asked)
-    return {
-        "waits_for": unasked, "asked_here": unasked == 0,
-        "more": form.answers is not None,
-    }
+    if not is_revolving(account):
+        ctx = balance_at.BalanceContext.build(current_user.id)
+        return balance_at.records_balance_at(account, ctx, day.civil_day), None
+    with write_transaction():
+        would = cash_anchor_service.what_a_card_is_asked(account, typed, day)
+    return would.records, would.asked
 
 
 def _anchor_difference_context(account: Account) -> dict:
@@ -313,9 +311,7 @@ def _anchor_difference_context(account: Account) -> dict:
       captioning a model-vs-market gap as untracked spend.
     * **a card with a payment still to be asked about** (**ruling#6697**).  The
       records come to one figure if the balance holds it and another if not, so
-      the comparison waits, and says so.  In the window that asks, it is drawn
-      once each payment is answered, each Yes counted in
-      (:func:`app.services.transfer_service.counted_in`).
+      the comparison waits, and says so.
     * **a reconciliation** -- the ordinary state.
     * **nothing typed yet** -- the balance box holds nothing parseable, so there
       is no comparison to draw.
@@ -341,8 +337,7 @@ def _anchor_difference_context(account: Account) -> dict:
         compare, ``on_top`` whenever nothing counts on top of the balance typed
         (ruling#5060), and ``not_posted`` whenever no purchase was taken off the
         records, an amount spent, positive.  ``waits_for`` is how many payments the
-        comparison waits to be told of, present only where it does, with
-        ``asked_here`` and ``more`` (:func:`_waits`).  The figures are
+        comparison waits to be told of, present only where it does.  The figures are
         in the DOOR's language (the amount owed, for a liability; plan step
         credit_card:CC-5-5b) and ``verdict`` is decided on the HELD difference,
         so it means the same thing on every account.
@@ -351,11 +346,6 @@ def _anchor_difference_context(account: Account) -> dict:
     day, refusal = _previewed_day(account, form)
     empty = {"refusal": refusal, "difference": None}
     if day is None or form.recorded is None:
-        return empty
-
-    ctx = balance_at.BalanceContext.build(current_user.id)
-    records = balance_at.records_balance_at(account, ctx, day)
-    if records is None:
         return empty
 
     # **The comparison is HELD and the three figures are the door's** (plan
@@ -369,19 +359,17 @@ def _anchor_difference_context(account: Account) -> dict:
     # nothing both ways.
     acct_type = account.account_type
     typed = liability_sign.held_balance(acct_type, form.recorded)
-    answers = form.answers or {}
-    asked = transfer_service.payments_asked(
-        account, day, typed, records.balance, ctx,
-    ).asks(answers)
-    counted = transfer_service.counted_in(asked, answers)
-    if counted is None:
-        return {**empty, **_waits(form, asked)}
-    records_come_to = records.balance + counted
-    difference = typed - records_come_to
+    records, could_ask = _records_and_questions(account, day, typed)
+    if records is None:
+        return empty
+    asked = () if could_ask is None else could_ask.asks({})
+    if asked:
+        return {**empty, "waits_for": len(asked)}
+    difference = typed - records.balance
     return {
         "refusal": None,
-        "observed_on": day,
-        "records": liability_sign.shown_figure(acct_type, records_come_to),
+        "observed_on": day.civil_day,
+        "records": liability_sign.shown_figure(acct_type, records.balance),
         "recorded": form.recorded,
         "only_checks": not typed_balance_sets_it(account),
         "owes": liability_sign.asks_owed(acct_type),
@@ -403,9 +391,10 @@ def _anchor_difference_context(account: Account) -> dict:
 def anchor_difference(account_id):
     """HTMX partial: the true-up editor's recorded-vs-ledger difference.
 
-    Ruling **R-EU** (plan step X-f2-a).  A GET because it WRITES NOTHING: it
-    reads the two boxes off the query string, asks the balance seam what the
-    account was worth on the day they name, and renders the comparison.
+    Ruling **R-EU** (plan step X-f2-a).  A GET because it STORES NOTHING: it
+    reads the two boxes off the query string, asks what the account was worth on
+    the day they name, and renders the comparison.  A card's is the save itself,
+    taken back (:func:`_records_and_questions`).
 
     **It is fetched by the editor rather than rendered with it.**
     ``anchor_form`` is one click on the grid, per account, and today it costs

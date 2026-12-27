@@ -89,6 +89,7 @@ from functools import partial
 
 from app.exceptions import PageOutOfDate
 from app.services import transaction_service, transfer_legs, transfer_service
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import AmountBasis
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.reconcile_service import _rows
@@ -112,6 +113,13 @@ from app.utils.log_events import EVT_TRANSFERS_RECONCILED
 _SAID_NOT_IN_IT = (
     "Nothing was saved: this page was out of date. You have since said that a payment "
     "you ticked is not in this balance."
+)
+
+#: What a save ticking a payment the card's page asks about is told (step#7183).
+_ASKED_ABOUT = (
+    "Nothing was saved. This card's balance is lower than your records come to, and a "
+    "payment you ticked could be why. Leave that payment unticked: the card's page asks "
+    "about it, and how much you sent."
 )
 
 
@@ -170,9 +178,12 @@ def _settle_one(
 
     Raises:
         AnswerRefused: Nobody said whether the card's last typed balance includes a
-            payment it could hold, whose amount the card does not work out or a person
-            typed here (**ruling#5127**, **ruling#6698**).
-        PageOutOfDate: The answer is about another balance.
+            payment it could hold, where the page must ask
+            (:attr:`~app.services.transfer_service.BalanceQuestion.decides`) or a person
+            typed an amount here (**ruling#5127**, **ruling#6698**), or a Yes says no
+            amount where it must (``transfer_service.amount_sent``).
+        PageOutOfDate: The answer is about another balance, or a payment ticked on the
+            card's own list is one its page asks about: a tick says no amount.
 
     Returns:
         Whether the verb booked *submitted* as a human's correction -- the
@@ -182,11 +193,16 @@ def _settle_one(
         predicate asked beforehand is also what stops the loan freeze being
         resolved twice for one tick.
     """
-    question = transfer_service.balance_question(leg.transfer, statement.calendar)
+    # A pass of its own: the ticks before this one can have changed what is asked.
+    ctx = BalanceContext.build(statement.owner_id)
+    question = transfer_service.balance_question(leg.transfer, ctx)
     answer = (answers or {}).get(leg.transfer.id)
     if leg.is_income and question is not None:
+        if question.drop is not None:
+            raise PageOutOfDate(_ASKED_ABOUT)
         answer = question.answer(already_in=True)
     if answer is not None:
+        submitted = _what_it_books(leg, submitted, question, answer, ctx)
         transfer_service.record_balance_answer(leg.transfer, question, answer)
     unanswered = (
         answers is not None and answer is None
@@ -208,8 +224,36 @@ def _settle_one(
     transfer_service.record_leg_clearing(leg, statement.anchor.anchor_id)
     # And the balance of the CARD's he says had it, where the tick is on the paying
     # account's list: his own word about the other side, not this statement's.
-    transfer_service.record_yes(leg.transfer, answer)
+    transfer_service.record_answer(leg.transfer, answer)
     return corrected
+
+
+def _what_it_books(
+    leg: TransferLeg, submitted: StatedFigure | None,
+    question: BalanceQuestion | None, answer: BalanceAnswer, ctx: BalanceContext,
+) -> StatedFigure | None:
+    """Return the figure a tick states: how much he says he sent, where a Yes asks it.
+
+    Args:
+        leg: The leg ticked.
+        submitted: What the row's own amount box holds, filled in with what the payment
+            asks now, or ``None``.
+        question: What the payment raises, or ``None``.
+        answer: What the owner said.
+        ctx: The read pass *question* was asked in.
+
+    Returns:
+        The figure said under the Yes, else *submitted*.
+
+    Raises:
+        AnswerRefused: As ``transfer_service.amount_sent``.
+    """
+    typed = None
+    if submitted is not None and question is not None and question.drop is not None:
+        asks = transaction_service.settle_amounts_by_key([leg], ctx.amounts())
+        if submitted.amount != asks[leg.cell_key]:
+            typed = submitted.amount
+    return transfer_service.amount_sent(question, answer, typed) or submitted
 
 
 def _days_of(
@@ -364,7 +408,7 @@ def arm_hearing(
 
 
 def outstanding_transfers(
-    statement: _rows.Statement, basis: "AmountBasis",
+    statement: _rows.Statement, ctx: BalanceContext, *, payments_in: bool = True,
 ) -> "list[OutstandingGroup]":
     """Return this arm's offers, one childless block per leg.
 
@@ -413,13 +457,12 @@ def outstanding_transfers(
             :func:`~._transactions.outstanding_transactions` for why one value
             rather than three arguments, which is pay-calendar plan step
             C4-a-2's doing.
-        basis: The PANEL's :class:`~app.services.cash_ledger.AmountBasis`,
-            built ONCE by :func:`~._assemble.outstanding_set` and threaded
-            (plan step X-au-j, finding **N-295**).  This is the EXPENSIVE half of that
-            finding: each offered leg built its own basis and so paid the
-            scenario-wide loan-config join, plus a full loan resolve for every
-            derive-mode payment -- finding **N-269** reintroduced one tier up,
-            exactly as N-295's impact column predicted.
+        ctx: The PANEL's read pass, threaded by :func:`~._assemble.outstanding_set`: its
+            one :class:`~app.services.cash_ledger.AmountBasis` prices every leg (plan
+            step X-au-j, finding **N-295**: each offered leg built its own, and so paid
+            the scenario-wide loan-config join, plus a full loan resolve for every
+            derive-mode payment), and its one fold of a card says what each asks.
+        payments_in: As :func:`~._assemble.outstanding_set`.
 
     **Every leg worth something is offered** (ruling **R-BAL235**, developer
     2026-10-08, "Offer and settle it", retiring **R-BAL148**'s warning): a leg
@@ -429,6 +472,11 @@ def outstanding_transfers(
     deleted behind the app's back is priced and ticked like any other.  The
     warning the panel printed for one went with the refusal it caught (plan
     step ``balance:X-bi-6-4d-2``).
+
+    **A payment into this card that its page asks about is not offered here** (step#7183):
+    the balance typed is lower than the records come to and this payment could be why.  A
+    tick would mark it Paid at what it asks since that balance, $250.00 where $600.00 was
+    sent, and the page's question says how much.
 
     **A leg with nothing to pay is not offered** (task#2859, ruling#7018,
     :func:`~app.services.nothing_to_pay.has_nothing_to_pay`): a card's
@@ -443,15 +491,21 @@ def outstanding_transfers(
         landing-day order, each keyed by its leg's ``(transfer id, account
         id)``; empty for an account holding no overdue transfer.
     """
-    legs = list(ARM.load(statement, None).values())
+    legs = [
+        leg for leg in ARM.load(statement, None).values()
+        if payments_in or not leg.is_income
+    ]
     # Every offered leg priced as ONE set (step#4093,
     # ruling#4123: callers price a set), which loads what pricing the legs'
     # transfers reads before it prices.
-    booked = transaction_service.settle_amounts_by_key(legs, basis)
+    booked = transaction_service.settle_amounts_by_key(legs, ctx.amounts())
     groups = []
     for leg in legs:
         amount = booked[leg.cell_key]
         if has_nothing_to_pay(leg, amount):
+            continue
+        question = transfer_service.balance_question(leg.transfer, ctx)
+        if leg.is_income and question is not None and question.drop is not None:
             continue
         offer = OutstandingTransaction(
             key=leg.cell_key,
@@ -464,12 +518,7 @@ def outstanding_transfers(
             is_income=leg.is_income,
             kind=OfferKind.TRANSFER,
             # Not on the card's own list, where the tick is itself the answer.
-            balance_question=(
-                None if leg.is_income
-                else transfer_service.balance_question(
-                    leg.transfer, statement.calendar,
-                )
-            ),
+            balance_question=None if leg.is_income else question,
         )
         groups.append(OutstandingGroup(
             key=leg.cell_key,

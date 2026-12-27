@@ -57,13 +57,13 @@ from app.services.transfer_service import BalanceAnswer
 from . import _marked, _purchases, _rows, _transactions, _transfers
 from ._offers import (
     OutstandingGroup,
-    ReconcileSubmission,
     OutstandingPurchase,
     OutstandingSet,
     OutstandingTransaction,
     Section,
     SettleNoun,
     Tally,
+    Ticks,
 )
 
 
@@ -328,7 +328,7 @@ def _summarise(
 
 
 def outstanding_set(
-    statement: _rows.Statement, ctx: BalanceContext,
+    statement: _rows.Statement, ctx: BalanceContext, *, payments_in: bool = True,
 ) -> OutstandingSet:
     """Return what this account has not been seen to have paid for, grouped.
 
@@ -389,11 +389,14 @@ def outstanding_set(
             and a pay period's span is derived; it stayed as the whole value
             because whose rows these are, which account, and which assertion are
             not independent facts, and the same value is what the WRITE half
-            takes (:class:`ReconcileSubmission`) -- so the offer set and the
+            takes (:func:`record_reconciliation`) -- so the offer set and the
             tick cannot describe different statements.
         ctx: The route's read pass for the statement's owner, whose basis prices
             every offer (task#2859).  It holds a card's fold, so a route that
             has just written opens a fresh one.
+        payments_in: Whether the transfers planned INTO the account are offered.  The
+            window over a card's balance form asks about each of those itself, so its
+            list leaves them out (step#7183).
 
     Raises:
         BaselineMissingError: From
@@ -458,7 +461,9 @@ def outstanding_set(
     ]
     # The transfer arm's blocks are whole already -- childless, headed by
     # their own leg -- and keyed by a pair no row id can equal.
-    groups.extend(_transfers.outstanding_transfers(statement, basis))
+    groups.extend(_transfers.outstanding_transfers(
+        statement, ctx, payments_in=payments_in,
+    ))
     groups.sort(key=_block_order)
     on_a_card = statement.card_books_open_on is not None
     return _summarise(
@@ -467,7 +472,8 @@ def outstanding_set(
 
 
 def record_reconciliation(
-    submission: ReconcileSubmission,
+    statement: _rows.Statement,
+    ticks: Ticks,
     *,
     balance_answers: dict[int, BalanceAnswer] | None = None,
 ) -> int:
@@ -537,8 +543,11 @@ def record_reconciliation(
     held: the worked-out ledger reads the records as the last arm leaves them.
 
     Args:
-        submission: The :class:`ReconcileSubmission` -- one statement's worth of
-            ticks, already parsed and owner-scoped by the route.
+        statement: The statement the ticks are on, which every arm scopes them by: its
+            assertion's id is what each ticked row records as having shown it (ruling
+            **R-FL**), and its day the day the money is recorded as having moved, but on
+            a card (:meth:`~._rows.Statement.settle_day_of`).
+        ticks: The :class:`~._offers.Ticks`, as the route parsed them.
         balance_answers: ``{transfer id: answer}``, whether the balance typed for the
             card already includes a payment.  On the paying account's list, of a
             payment whose amount the card does not work out (**ruling#5127**,
@@ -562,23 +571,22 @@ def record_reconciliation(
             whether the card's typed balance includes it (``PageOutOfDate``,
             **ruling#5127**), or a payment unticked that the card's list no
             longer shows (``PageOutOfDate``, **ruling#5128**).
-        RuntimeError: A ticked row names a pay period the submission's calendar
+        RuntimeError: A ticked row names a pay period the statement's calendar
             does not hold
             (:meth:`~app.services.pay_calendar.PayCalendar.require_period`, via
             :func:`~._rows.attributed_on`'s share of the offer bound).
     """
-    statement = submission.statement
-    purchases = _purchases.record_settled_days(statement, submission.entry_ids)
+    purchases = _purchases.record_settled_days(statement, ticks.entry_ids)
     source_rows = sum(
         _rows.record_settled(arm, statement, tick_ids, corrections)
         for arm, tick_ids, corrections in (
             (
                 _transactions.ARM,
-                submission.transaction_ids, submission.corrections,
+                ticks.transaction_ids, ticks.corrections,
             ),
             (
                 _transfers.arm_hearing(balance_answers),
-                submission.transfer_ids, submission.transfer_corrections,
+                ticks.transfer_ids, ticks.transfer_corrections,
             ),
         )
     )

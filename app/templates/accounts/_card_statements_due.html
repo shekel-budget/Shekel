@@ -95,7 +95,7 @@
       {% endif %}
       {% set drop = statement.lowered_by_true_ups %}
       {% if drop is not none %}
-      <p class="mb-1 small" id="card-statement-{{ key }}-true-ups">{{ true_up_drop(drop) }}</p>
+      <p class="mb-1 small" id="card-statement-{{ key }}-true-ups">{{ true_up_drop(drop.by, drop.on) }}</p>
       {% endif %}
       {% if card_plan_from is not none %}
       <form method="POST" class="mt-2"

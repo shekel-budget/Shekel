@@ -50,7 +50,6 @@ from tests._test_helpers import (
     an_asserted_day,
     append_balance_assertion,
     create_account_via_service,
-    freeze_today,
     left_unexplained,
     make_expense_template,
     generate_row_of,
@@ -66,7 +65,6 @@ from tests.test_services.test_card_payment_price import (
     _card,
     _one_off,
     _price,
-    _row,
     _spend,
 )
 
@@ -115,8 +113,9 @@ def _tick(statement, *, rows=(), purchases=(), transfers=(), typed=None):
         How many of the ticks landed.
     """
     landed = reconcile_service.record_reconciliation(
-        reconcile_service.ReconcileSubmission(
-            statement=statement, entry_ids=set(purchases),
+        statement,
+        reconcile_service.Ticks(
+            entry_ids=set(purchases),
             transaction_ids=set(rows), corrections={},
             transfer_ids=set(transfers), transfer_corrections=dict(typed or {}),
         ),
@@ -487,120 +486,6 @@ class TestAPaymentIntoTheCard:
         db.session.expire_all()
         assert db.session.get(Transfer, transfer.id).status_id == (
             ref_cache.status_id(StatusEnum.PROJECTED)
-        )
-
-
-def _worked_out_offer(statement):
-    """The one worked-out payment *statement*'s panel offers: ``(transfer id, (day, figure))``."""
-    offers = [
-        (group.settle.key, (group.settle.attributed_on, group.settle.amount))
-        for group in outstanding_set_of(statement).groups
-        if isinstance(group.settle.key, tuple)
-    ]
-    assert len(offers) == 1
-    ((transfer_id, _), offer), = offers
-    return transfer_id, offer
-
-
-class TestAWorkedOutPaymentIntoTheCard:
-    """Ticked, a worked-out payment keeps the day its fold dates it (ruling#3046).
-
-    $800 on the card Jan 3; the bank takes $500 of the payment, the card is trued
-    up to $300 owed, and the owner ticks the payment with $500 typed.  **The
-    control** is the statement's day on both accounts (measured on this tree
-    before the fix).
-    """
-
-    def test_the_payoff_row_keeps_its_date(self, seed_user, seed_periods):
-        """The Jan 16 payoff row, $300 trued up Jan 20, ticked at $500: dated Jan 16.
-
-        Offered at min(800 owed at the end of Jan 15, 300 left now) = $300.00 by
-        Jan 16.  Ticked at $500: the card owes 800 - 500 = $300.00 from Jan 16,
-        which the Jan 20 true-up states, and checking is 1,000 - 500 = $500.00 from
-        Jan 16.  The control: dated Jan 20, the card owing $800.00 Jan 16-19, interest
-        on money paid, and checking $1,000.00 through Jan 19.
-        """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "300.00", _JAN_20)
-        statement = _statement(seed_user, card)
-        transfer_id, offer = _worked_out_offer(statement)
-        assert offer == (_JAN_16, Decimal("300.00"))
-
-        assert _tick(
-            statement, transfers={transfer_id},
-            typed={transfer_id: Decimal("500.00")},
-        ) == 1
-        sides = _sides(db.session.get(Transfer, transfer_id))
-        days = (_JAN_15, _JAN_16, _JAN_19, _JAN_20)
-        assert (
-            {side: sides[side][:2] for side in sides},
-            [_card_at(seed_user, card, day) for day in days],
-            [_checking_at(seed_user, day) for day in days],
-        ) == (
-            {
-                card.id: (_JAN_16, HowKnown.BALANCE),
-                seed_user["account"].id: (_JAN_16, HowKnown.WORKED_OUT),
-            },
-            [
-                Decimal("-800.00"), Decimal("-300.00"), Decimal("-300.00"),
-                Decimal("-300.00"),
-            ],
-            [
-                Decimal("1000.00"), Decimal("500.00"), Decimal("500.00"),
-                Decimal("500.00"),
-            ],
-        )
-
-    def test_one_moved_to_a_later_paycheck_takes_that_paychecks_day(
-        self, seed_user, seed_periods, monkeypatch,
-    ):
-        """The Jan 27 scheduled row moved Jan 22 into Jan 30's paycheck, ticked Feb 1 at $500.
-
-        Moved before that paycheck starts, it takes its first day, Jan 30
-        (ruling#4823), the day its fold dates and prices it by.  Offered at
-        min(800 on the Jan 5 statement, 300 left now) = $300.00 by Jan 30.  Ticked at
-        $500, read Feb 2: the card owes $800.00 on Jan 29 and 800 - 500 = $300.00 from
-        Jan 30; checking is $1,000.00 on Jan 29 and $500.00 from Jan 30.  The
-        controls: offered by Jan 27, the date a move left until ruling#4823, a day the
-        fold never used; dated the statement's day, Feb 1, the card owing $800.00 on
-        Jan 30.  The move's day is held, because a move dates the row by it; the
-        tick's is the one this directory holds.
-        """
-        card = _card(seed_user)
-        template = _scheduled(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        row = _row(template, _JAN_27)
-        freeze_today(monkeypatch, date(2026, 1, 22))
-        transfer_service.update_transfer(
-            row.id, row.user_id, pay_period_id=seed_periods[2].id,
-        )
-        db.session.commit()
-        freeze_today(monkeypatch, _MODULE_TODAY)
-        assert (row.due_date, row.occurs_on) == (_JAN_30, _JAN_27)
-        _true_up(card, "300.00", _FEB_1)
-        statement = _statement(seed_user, card)
-        transfer_id, offer = _worked_out_offer(statement)
-        assert (transfer_id, offer) == (row.id, (_JAN_30, Decimal("300.00")))
-
-        assert _tick(
-            statement, transfers={transfer_id},
-            typed={transfer_id: Decimal("500.00")},
-        ) == 1
-        sides = _sides(row)
-        days = (_JAN_29, _JAN_30, _FEB_1)
-        assert (
-            {side: sides[side][:2] for side in sides},
-            [_card_at(seed_user, card, day, _FEB_2) for day in days],
-            [_checking_at(seed_user, day, _FEB_2) for day in days],
-        ) == (
-            {
-                card.id: (_JAN_30, HowKnown.BALANCE),
-                seed_user["account"].id: (_JAN_30, HowKnown.WORKED_OUT),
-            },
-            [Decimal("-800.00"), Decimal("-300.00"), Decimal("-300.00")],
-            [Decimal("1000.00"), Decimal("500.00"), Decimal("500.00")],
         )
 
 

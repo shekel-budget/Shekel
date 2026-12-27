@@ -661,8 +661,9 @@ class TestTheCashFigureRendersBesideTheBookedOne:
             )
             bought(txn, Decimal("60.00"), past, account=seed_user["account"])
             db.session.commit()
+            # As the window over the balance form saves it, nothing ticked there.
             saved = auth_client.patch(f"/accounts/{card.id}/true-up", data={
-                "anchor_balance": "500.00", "asks_owed": "true",
+                "anchor_balance": "500.00", "asks_owed": "true", "payments_shown": "true",
             })
             assert saved.status_code == 200, saved.get_data(as_text=True)
 

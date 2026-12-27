@@ -176,8 +176,8 @@ class TestTheRowASpentEnvelopeLeaves:
         statement, offers = _offered(seed_user, _JAN_20)
 
         assert reconcile_service.record_reconciliation(
-            reconcile_service.ReconcileSubmission(
-                statement=statement,
+            statement,
+            reconcile_service.Ticks(
                 entry_ids=set(),
                 transaction_ids={offer.key for offer in offers.values()},
                 corrections={offer.key: offer.amount for offer in offers.values()},

@@ -44,7 +44,7 @@ from tests.figures.families import FAMILIES, read_figures
 from tests.figures.names import NothingMeasured, figure_name
 from tests.figures.page import parsed
 from tests.test_figures._world import family
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _scheduled
+from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _scheduled, _true_up
 from tests.test_services.test_card_payment_price import (
     _card,
     _dormant_card,
@@ -236,6 +236,7 @@ class TestCards:
         }
         assert said == {
             "owed": "960.00", "owed_on": "2026-01-15",
+            "unexplained": "None", "went_down": "None",
             "pays_it/dated_on": "2026-01-16", "pays_it/amount": "960.00",
             "pays_it/leaves": "Checking", "pays_it/on_paydays": "True",
             "latest/closes": "2026-01-05", "latest/due_on": "2026-01-27",
@@ -283,9 +284,44 @@ class TestCards:
         assert read("card") == {
             f"{card.id}/{figure}": value for figure, value in {
                 "owed": "800.00", "owed_on": "2026-01-15", "pays_it": "None",
-                "statement": "None",
+                "unexplained": "None", "went_down": "None", "statement": "None",
             }.items()
         }
+
+    def test_what_a_typed_balance_leaves_unexplained(
+        self, read, monkeypatch, seed_user, seed_periods,
+    ):
+        """800.00 bought Jan 3, 300.00 typed for Jan 17: 500.00 lower, and Jan 16's payoff asks."""
+        freeze_today(monkeypatch, date(2026, 1, 18))
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        _payoff(seed_user, card)
+        _true_up(card, "300.00", date(2026, 1, 17))
+
+        page = read("card")
+
+        assert {
+            name.partition("/unexplained/")[2]: value for name, value in page.items()
+            if "/unexplained/" in name
+        } == {"by": "500.00", "on": "2026-01-17", "asks/2026-01-16": "500.00"}
+        assert page[f"{card.id}/went_down"] == "None", "one thing is said of it, not two"
+
+    def test_what_went_down_with_no_payment_to_ask_about(
+        self, read, monkeypatch, seed_user, seed_periods,
+    ):
+        """800.00 bought Jan 3 and 300.00 typed for Jan 17: 500.00 lower since the Jan 5 close."""
+        freeze_today(monkeypatch, date(2026, 1, 18))
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        _true_up(card, "300.00", date(2026, 1, 17))
+
+        page = read("card")
+
+        assert page[f"{card.id}/unexplained"] == "None"
+        assert {
+            name.partition("/went_down/")[2]: value for name, value in page.items()
+            if "/went_down/" in name
+        } == {"by": "500.00", "on": "2026-01-17"}
 
 
 class TestPages:

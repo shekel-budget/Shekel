@@ -4,8 +4,9 @@ Shekel Budget App -- a card's balance opens a window that asks before it is save
 **ruling#6697** (developer 2026-12-24), task#6704.  Enter sends the balance form as it always
 has.  Where the balance could already hold an unpaid payment, the save stores nothing and answers
 with a window over the form: "Is the $200.00 payment already in this balance?", one question a
-payment.  "Your records" waits for the answers, and the list that opens after the save leaves out
-a payment just answered No and says so.
+payment.  The form behind it says that "Your records" show once he answers, and the window makes
+no such comparison.  **ruling#7208** put what there is to tick above the questions, in the one
+window, so no list opens after the save (``test_one_window_after_a_cards_balance.py``).
 
 **The figures** are ruling#6503's and ruling#6516's, worked by hand in
 ``tests/test_services/test_typing_a_cards_balance_asks.py``, whose cases go straight to the save.
@@ -45,6 +46,7 @@ from tests._test_helpers import (
     restate_opening_equity,
     state_template_price,
 )
+from tests.test_routes._card_terms_page import whole_div
 from tests.test_routes._statement_forms import reconcile_offerable
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _checking_typed,
@@ -94,7 +96,6 @@ _UNANSWERED = "Nothing was saved. Say whether each payment is already in this ba
 _CHANGED = (
     "Nothing was saved: this page was out of date. A payment it asked about has changed since."
 )
-_WAITS_IN_THE_WINDOW = "Your records show here once you have answered."
 
 #: What an htmx request carries.
 _HX = {"HX-Request": "true"}
@@ -177,22 +178,25 @@ def _stored(account):
     ]
 
 
-def _shown(row):
-    """*row* as the window shows it: its version, and the amount it is of."""
-    return f"{row.version_id}-{_reads(row, display_today())}"
+def _shown(row, of=None):
+    """*row* as the window shows it: its version, and the amount it is of.
+
+    *of* is the figure filled in for one the card works out, where that is not its price.
+    """
+    return f"{row.version_id}-{_reads(row, display_today()) if of is None else of}"
 
 
-def _yes(row, sent_on=None):
+def _yes(row, sent_on=None, of=None):
     """What choosing Yes of *row* posts, and *sent_on* typed over the day it fills in."""
-    said = {f"payment_answer-{row.id}": PaymentAnswer(_shown(row), True).posted}
+    said = {f"payment_answer-{row.id}": PaymentAnswer(_shown(row, of), True).posted}
     if sent_on is not None:
         said[f"payment_sent_on-{row.id}"] = sent_on
     return said
 
 
-def _no(row):
+def _no(row, of=None):
     """What choosing No of *row* posts."""
-    return {f"payment_answer-{row.id}": PaymentAnswer(_shown(row), False).posted}
+    return {f"payment_answer-{row.id}": PaymentAnswer(_shown(row, of), False).posted}
 
 
 def _answered(client, window, **said):
@@ -202,25 +206,29 @@ def _answered(client, window, **said):
     return response
 
 
+def _asking(window, questions):
+    """*window* with *questions* swapped into their place in it, as the page holds them."""
+    place = whole_div('<div id="payment-questions"', window)
+    return window.replace(place, f"{place[:place.index('>') + 1]}{questions}</div>")
+
+
 def _refused(client, account, window, **said):
-    """:func:`_answered`, expecting the window back in its own place with nothing stored."""
+    """:func:`_answered`, expecting its questions drawn again in the window, nothing stored."""
     before = _stored(account)
     response = _answered(client, window, **said)
-    html = response.get_data(as_text=True)
     assert response.status_code == 400
     assert response.headers["Shekel-Designed-Fragment"] == "1"
     assert response.headers["HX-Retarget"] == "#payment-questions"
-    assert "HX-Reswap" not in response.headers, "the form's own outerHTML replaces it whole"
-    assert html.lstrip().startswith('<form class="modal-content" id="payment-questions"')
+    assert response.headers["HX-Reswap"] == "innerHTML"
     assert _stored(account) == before
-    return html
+    return _asking(window, response.get_data(as_text=True))
 
 
 def _question(html, row):
     """The part of the window *html* that asks about *row*."""
     # Each payment's own legend, not the one its Yes opens.
     legends = [match.start() for match in re.finditer('<legend class="fs-6', html)]
-    ends = [*legends[1:], html.index("anchor-difference")]
+    ends = [*legends[1:], html.index("modal-footer")]
     mine = [
         html[start:end] for start, end in zip(legends, ends)
         if f"payment_answer-{row.id}" in html[start:end]
@@ -326,7 +334,7 @@ class TestTheWindow:
         window = _window(client, card, "800.00", _JAN_10)
         says = _says(window)
 
-        assert "You typed $800.00 owed for Jan 10 ." in says
+        assert "You typed $800.00 owed for Jan 10 . Nothing is saved yet. Is the" in says
         assert (
             "Is the $200.00 payment “Extra to the Visa” (Jan 5) already in this balance?"
         ) in says
@@ -336,7 +344,6 @@ class TestTheWindow:
         assert press(window, _SAVE).posted == {
             "payments_shown": ["true"], "asks_owed": ["true"],
             "anchor_balance": ["800.00"], "observed_on": ["2026-01-10"],
-            f"payment_asked-{extra.id}": ["true"],
         }
         assert press(window, _SAVE, **_yes(extra)).posted[f"payment_sent_on-{extra.id}"] == [
             _JAN_5.isoformat(),
@@ -594,7 +601,7 @@ class TestAnsweredShort:
         })
 
         assert response.status_code == 400
-        assert "payment-questions" not in response.get_data(as_text=True)
+        assert "card-balance-window" not in response.get_data(as_text=True)
         assert f'id="anchor-editor-{card.id}"' in response.get_data(as_text=True)
 
 
@@ -646,51 +653,40 @@ class TestYourRecords:
         assert saved.observed_on == _JAN_17
         return saved.ledger
 
-    def test_the_window_counts_each_yes(self, client, seed_user, payment):
-        """Waits, then shows what the saved balance is measured against."""
+    def test_the_save_counts_each_yes(self, client, seed_user, payment):
+        """What the saved balance is measured against holds the payment."""
         card = payment.to_account
         window = _window(client, card, "500.00")
-
-        assert _compared(client, window) == _WAITS_IN_THE_WINDOW
-        assert _compared(client, window, **_yes(payment)).startswith(
-            "Your records $500.00 You entered $500.00 Difference $0.00",
-        )
+        assert "anchor-difference" not in window, "ruling#7208's window compares nothing"
 
         assert _answered(client, window, **_yes(payment)).status_code == 200
         assert self._measured_against(seed_user, card) == Decimal("-500.00")
 
     def test_a_no_leads_to_the_payoff(self, client, seed_user, payment):
-        """Still $300.00 under the records, so Save asks about Jan 30's payoff, 800 - 300."""
+        """Still $300.00 under the records, so Save asks about Jan 30's payoff, 800 - 300.
+
+        $300.00 is filled in, of the $500.00 it was set to pay.
+        """
         card, payoff = payment.to_account, _row_of(payment.template, _JAN_30)
         window = _window(client, card, "500.00")
         assert f"payment_answer-{payoff.id}" not in window
-        assert _compared(client, window, **_no(payment)) == (
-            "Your records show once you answer: Save asks whether 1 more unpaid payment is "
-            "already in this balance."
-        )
 
         more = _refused(client, card, window, **_no(payment))
 
         assert _UNANSWERED in _says(more)
-        assert "Is the $500.00 payment" in _says(_question(more, payoff))
+        assert "it was set to pay $500.00 ." in _says(_question(more, payoff))
         assert " checked" in _question(more, payment)
-        assert _compared(client, more) == _WAITS_IN_THE_WINDOW
-        assert _compared(client, more, **_no(payoff)).startswith(
-            "Your records $800.00 You entered $500.00 Difference -$300.00",
-        )
-        assert _answered(client, more, **_no(payoff)).status_code == 200
+        assert _answered(client, more, **_no(payoff, of="300.00")).status_code == 200
         assert self._measured_against(seed_user, card) == Decimal("-800.00")
 
-    def test_the_window_waits_for_every_answer(self, client, seed_user, seed_periods, payment):
-        """One of two told, then both: 800 - 300 - 20 = $480.00."""
+    def test_the_save_counts_every_yes(self, client, seed_user, seed_periods, payment):
+        """Two of them: 800 - 300 - 20 = $480.00."""
         card = payment.to_account
         other = _one_off(seed_user, card, seed_periods[1], "20.00", _JAN_17)
         window = _window(client, card, "480.00")
 
-        assert _compared(client, window, **_yes(payment)) == _WAITS_IN_THE_WINDOW
-        assert _compared(client, window, **_yes(payment), **_yes(other)).startswith(
-            "Your records $480.00 You entered $480.00 Difference $0.00",
-        )
+        assert _answered(client, window, **_yes(payment), **_yes(other)).status_code == 200
+        assert self._measured_against(seed_user, card) == Decimal("-480.00")
 
     @pytest.mark.usefixtures("payment")
     @pytest.mark.parametrize(("payment", "reads"), [
@@ -704,8 +700,8 @@ class TestYourRecords:
         ).startswith(reads)
 
 
-class TestTheListAfterTheSave:
-    """"Has your bank taken these yet?", which asked him about the same payment again."""
+class TestTheListBesideTheQuestion:
+    """What there is to tick, which asked him about the same payment again."""
 
     _LEFT_OUT = (
         "The $200.00 payment from Checking (Jan 5) is not listed: you said it is not in this "
@@ -719,23 +715,29 @@ class TestTheListAfterTheSave:
 
     @pytest.mark.usefixtures("to_tick")
     @pytest.mark.parametrize("already_in", [True, False])
-    def test_the_list_that_opens(self, client, card, extra, already_in):
-        """The $800.00 bill to tick opens it; a No is left out by name, a Yes has nothing said."""
+    def test_the_window_lists_the_bill_alone(self, client, card, extra, already_in):
+        """The payment is asked about, so it is not listed; no list opens after the save.
+
+        The card's page then leaves a No out by name, and says nothing of a Yes.
+        """
         window = _window(client, card, "800.00")
+        assert ("transaction_ids", str(_the_row(card).id)) in reconcile_offerable(window)
+        assert ("transfer_ids", str(extra.id)) not in reconcile_offerable(window)
 
-        opened = _answered(
-            client, window, **(_yes if already_in else _no)(extra),
-        ).get_data(as_text=True)
+        saved = _answered(client, window, **(_yes if already_in else _no)(extra))
 
-        assert "Has your bank taken these yet?" in _says(opened)
-        assert ("transaction_ids", str(_the_row(card).id)) in reconcile_offerable(opened)
-        assert ("transfer_ids", str(extra.id)) not in reconcile_offerable(opened)
-        assert (self._LEFT_OUT in _says(opened)) is not already_in
+        assert saved.status_code == 200
+        assert "modal-mount" not in saved.get_data(as_text=True)
+        panel = client.get(f"/accounts/{card.id}/reconcile").get_data(as_text=True)
+        assert ("transaction_ids", str(_the_row(card).id)) in reconcile_offerable(panel)
+        assert ("transfer_ids", str(extra.id)) not in reconcile_offerable(panel)
+        assert (self._LEFT_OUT in _says(panel)) is not already_in
 
     def test_nothing_else_to_tick(self, client, card, extra):
-        """No list opens, and the page's own says it is everything else that is dealt with."""
-        opened = _answered(client, _window(client, card, "800.00"), **_no(extra))
-        assert "Has your bank taken these yet?" not in _says(opened.get_data(as_text=True))
+        """No list in the window, and the page's own says everything else is dealt with."""
+        window = _window(client, card, "800.00")
+        assert "card-balance-list" not in window
+        assert _answered(client, window, **_no(extra)).status_code == 200
 
         panel = _says(client.get(f"/accounts/{card.id}/reconcile").get_data(as_text=True))
         assert self._LEFT_OUT in panel

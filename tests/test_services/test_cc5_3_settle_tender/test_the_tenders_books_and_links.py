@@ -370,8 +370,9 @@ class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
                 _statement(savings.id, observed_on), seed_user["scenario"].id,
             )
             settled = reconcile_service.record_reconciliation(
-                reconcile_service.ReconcileSubmission(
-                    statement=statement, entry_ids=set(),
+                statement,
+                reconcile_service.Ticks(
+                    entry_ids=set(),
                     transaction_ids={txn.id}, corrections={},
                     transfer_ids=set(), transfer_corrections={},
                 ),

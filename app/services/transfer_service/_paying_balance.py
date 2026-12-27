@@ -28,7 +28,7 @@ the $1,800.00.
 sent on or before its day: one sent after it was plainly not out of it.
 
 Flask-isolated; it never commits, and flushes only as
-:func:`~._balance_question.side_id_of` says.
+:func:`~._balance_answer.side_id_of` says.
 """
 
 from dataclasses import dataclass
@@ -43,14 +43,14 @@ from app.services import liability_sign, money_writer
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
 from app.services.money_moved import payment_of
 from app.services.transfer_legs import transfer_sides
+from app.services.transfer_service._balance_answer import side_id_of
 from app.services.transfer_service._balance_question import (
     AnswerRefused,
     BalanceAnswer,
     a_balance_has,
-    records_reach,
     said_as,
-    side_id_of,
 )
+from app.services.transfer_service._could_hold import records_reach
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
 

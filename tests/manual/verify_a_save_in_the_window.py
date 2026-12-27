@@ -7,6 +7,9 @@ page is loaded; on a phone the page is loaded as the window closes (``static/js/
 After each, everything in both layouts must say what loading the page again says, and on a
 computer the owner's place in the table and the message about their bank must still be there.
 
+The window over a card's balance form saves the balance and its ticks together and closes
+(step#7183), so the page is loaded then on both.
+
 ``tests/test_routes/test_grid/test_items_read.py`` holds what the read answers.  Only a browser
 shows what this grades: when it is sent, which answer is left on the screen, and what is lost.
 
@@ -81,14 +84,16 @@ def _bought_at_the_store(world: World) -> int:
 # ── What the owner does ─────────────────────────────────────────────
 
 
-def _type_the_balance(grid: Grid, balance: str = "800.00") -> Locator:
-    """Type what the bank shows in the page's header; return the window that opens."""
+def _type_the_balance(
+    grid: Grid, balance: str = "800.00", opens: str = WINDOW,
+) -> Locator:
+    """Type what the bank shows in the page's header; return the window that *opens*."""
     grid.page.locator("#anchor-display").click()
     grid.settle()
     grid.page.fill('[name="anchor_balance"]', balance)
     grid.page.locator('form[id^="anchor-editor-"] button[type=submit]').click()
     grid.settle()
-    window = grid.page.locator(WINDOW)
+    window = grid.page.locator(opens)
     assert window.is_visible()
     _mark_the_page(grid)
     grid.sent.clear()
@@ -186,26 +191,32 @@ _KINDS: "dict[str, Callable[[World, int], list[tuple[str, int]]]]" = {
 }
 
 
-#: What is done in a card's own list: the box, and whether it is left ticked.
+#: The window over a card's balance form, before its balance is saved.
+CARD_WINDOW = "#card-balance-window"
+
+#: What is done in that window's list: the box, and whether it is left ticked.
 _ON_THE_CARD: dict[str, tuple[str, bool]] = {
     "a purchase ticked": ('input[name="entry_ids"]', True),
     "a payment unticked": ('input[type="checkbox"][name^="transfer_balance_answer"]', False),
 }
 
 
-def _open_the_cards_list(grid: Grid, world: World, act: tuple[str, bool]) -> Locator:
-    """Mark the Visa's next payment paid, type the $75.00 it is owed, and do *act* in its list."""
+def _save_in_the_cards_window(grid: Grid, world: World, act: tuple[str, bool]) -> None:
+    """Mark the Visa's next payment paid, type the $75.00 it is owed, do *act*, and save."""
     card = db.session.query(Account).filter_by(name="Visa").one()
     payment = db.session.query(Transfer).filter_by(
         to_account_id=card.id, pay_period_id=world.next_paycheck).one()
     transfer_service.settle_transfer(payment.id, payment.user_id)
     db.session.commit()
     grid.visit(f"/grid?account_id={card.id}")
-    window = _type_the_balance(grid, "75.00")
+    window = _type_the_balance(grid, "75.00", CARD_WINDOW)
     box, ticked = act
     assert window.locator(box).first.is_checked() is not ticked
     window.locator(box).first.set_checked(ticked)
-    return window
+    grid.settle()
+    window.locator("button[type=submit]").click()
+    _is_loaded_again(grid)
+    assert not window.is_visible()
 
 
 # ── On a computer ───────────────────────────────────────────────────
@@ -248,14 +259,10 @@ class TestOnAComputer:
         _says_what_a_reload_says(computer, TABLE)
 
     @pytest.mark.parametrize("done", _ON_THE_CARD)
-    def test_a_cards_own_list(self, computer, world, done):
+    def test_the_window_over_a_cards_balance(self, computer, world, done):
         """The Visa's grid: a purchase put on it is ticked, or a payment it holds is unticked."""
-        window = _open_the_cards_list(computer, world, _ON_THE_CARD[done])
-        _save_and_read(computer, window)
-        _close(computer, window)
+        _save_in_the_cards_window(computer, world, _ON_THE_CARD[done])
 
-        assert _reads(computer) == 1
-        assert not _was_loaded_again(computer)
         _says_what_a_reload_says(computer, TABLE)
 
     def test_the_next_press_works(self, computer, world):
@@ -543,13 +550,10 @@ class TestOnAPhone:
         _says_what_a_reload_says(phone, CARDS)
 
     @pytest.mark.parametrize("done", _ON_THE_CARD)
-    def test_a_cards_own_list(self, phone, world, done):
+    def test_the_window_over_a_cards_balance(self, phone, world, done):
         """The Visa's grid: a purchase put on it is ticked, or a payment it holds is unticked."""
-        window = _open_the_cards_list(phone, world, _ON_THE_CARD[done])
-        _save(phone, window)
-        _close(phone, window)
+        _save_in_the_cards_window(phone, world, _ON_THE_CARD[done])
 
-        _is_loaded_again(phone)
         assert _reads(phone) == 1
         _says_what_a_reload_says(phone, CARDS)
 

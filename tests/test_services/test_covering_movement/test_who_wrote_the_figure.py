@@ -30,6 +30,7 @@ from tests._events import (
     event,
     event_of,
     in_balance,
+    paid,
     purchases_of,
     reopened,
     shown,
@@ -228,17 +229,17 @@ class TestTheMirrorNeverLowersEvidence:
     def test_an_amount_typed_on_a_close_at_nothing_makes_a_clean_payment(
         self, app, seed_user, seed_periods,
     ):
-        """Ticked in a balance, corrected to $0.00, then given $148.32 again.
+        """Paid, corrected to $0.00, then given $148.32 again.
 
-        $0.00 says there was no payment, so what the first was found in went with it.  The
-        second is on the day the bill was closed, and no balance is said to have it, as
-        after an undo and a new Paid (step#6236).
+        $0.00 says there was no payment.  The second is on the day the bill was closed, as a
+        day the owner gave, and no balance is said to have it, as after an undo and a new
+        Paid (step#6236).  One ticked in a balance is not corrected to $0.00 at all:
+        ``test_a_ticked_payment_cannot_be_nothing``.
         """
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             day = seed_periods[0].start_date + timedelta(days=1)
-            in_balance(an_assertion(seed_user, observed_on=day), txn)
-            assert _only_movement(txn).reconciled_by_id is not None
+            first = paid(txn, on=day)
 
             for amount in ("0.00", "148.32"):
                 transaction_service.apply_requested_status(
@@ -248,8 +249,12 @@ class TestTheMirrorNeverLowersEvidence:
                 db.session.flush()
 
             again = _only_movement(txn)
+            assert again.id != first.ref
             assert again.amount == Decimal("148.32")
             assert again.settled_on == day
+            assert again.settled_day_basis_id == ref_cache.settled_day_basis_id(
+                SettledDayBasisEnum.ENTERED,
+            )
             assert again.reconciled_by_id is None
 
     def test_a_settle_day_correction_moves_the_movements_day(

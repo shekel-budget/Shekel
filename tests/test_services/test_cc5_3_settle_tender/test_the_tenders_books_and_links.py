@@ -25,7 +25,7 @@ from app.services import (
 from app.services.cash_ledger import account_opening_fact
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
-from tests._events import BankDay, HowKnown, events_of, in_balance, shown
+from tests._events import BankDay, HowKnown, events_of, in_balance, reopened, shown
 from tests._test_helpers import an_entered_day, typed
 from tests.test_services.test_reconcile_service._helpers import _statement
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
@@ -162,11 +162,12 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
 def _linked_here_and_paid_from_savings(seed_user, seed_periods):
     """A Checking bill Checking's statement showed, whose payment is Savings' now.
 
-    Three ordinary saves (measured at step#6229's review): ticked on
-    Checking's statement, corrected to $0.00, which takes the payment and its
-    link, then given $50.00 and Savings together.  A link on the new payment
-    would have to name a statement of Savings', and
-    ``fk_transaction_entries_reconciled_by`` refuses any other.
+    Three ordinary acts: ticked on Checking's statement, undone, which takes the
+    payment and its link, then paid at $50.00 from Savings.  A link on the new
+    payment would have to name a statement of Savings', and
+    ``fk_transaction_entries_reconciled_by`` refuses any other.  It was corrected
+    to $0.00 where it is undone here, until step#6236 refused that of a ticked
+    payment.
 
     Returns:
         The row, committed.
@@ -176,14 +177,16 @@ def _linked_here_and_paid_from_savings(seed_user, seed_periods):
     balance = an_assertion(seed_user, observed_on=seed_periods[0].start_date)
     in_balance(balance, txn)
     db.session.commit()
-    for record in (
-        transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
-        transaction_service.StatedRecord(
+    reopened(txn)
+    db.session.commit()
+    transaction_service.apply_requested_status(
+        txn, transaction_service.settled_status_id(txn),
+        stated=transaction_service.StatedRecord(
             figure=typed(Decimal("50.00")), tender_account_id=savings.id,
         ),
-    ):
-        transaction_service.apply_requested_status(txn, txn.status_id, stated=record)
-        db.session.commit()
+        settle_day=an_entered_day(seed_periods[0].start_date),
+    )
+    db.session.commit()
     assert _payment(txn).side.account_id == savings.id
     return txn
 
@@ -232,8 +235,7 @@ class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
         with app.app_context():
             txn = _linked_here_and_paid_from_savings(seed_user, seed_periods)
             payment = _payment(txn)
-            # The owner's word, not Checking's statement's: the bill was closed at $0.00
-            # that day, and the payment is made afresh on it (step#6236).
+            # The day he gave it as he paid it from Savings, before its bank shows it.
             day = payment.happened_on
 
             shown(payment, Decimal("-50.00"), day)

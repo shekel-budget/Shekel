@@ -107,11 +107,11 @@
            title="{{ ('The day your bank actually ' ~ ('received' if txn.is_income else 'took') ~ ' this. Correct it if your statement shows a different day.') if undo.payment else 'The day this was closed. Correct it if that was another day.' }} Clearing it changes nothing.">
   </div>
 
-  {#- A $0.00 is not offered on a row put on a card from another account, where
-      the seam refuses it (task#5095). -#}
+  {#- A $0.00 is not offered where the seam refuses it (`zero_is_refused`): on a
+      row put on a card from another account, or ticked in a typed balance. -#}
   {% if payment_withdraws and payment_withdraws.names_a_line %}
   {{ matched_to(payment_withdraws, "matched-to-" ~ txn.id,
-                account=tender_picker, zero=correctable and not put_on_the_card) }}
+                account=tender_picker, zero=correctable and not zero_is_refused) }}
   {% endif %}
   {#- What the card keeps if the payment leaves it, by another "Paid from"
       pick; the Undo's question says it for the undo (task#3095,

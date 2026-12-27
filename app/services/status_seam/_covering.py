@@ -205,7 +205,8 @@ def _cover(
 
     **A payment made on a row closed at ``$0.00`` starts clean** (step#6236): it is
     dated the day the act gives it and no typed balance is said to have it, as after
-    an undo and a new Paid.  What an earlier payment was found in went with it.
+    an undo and a new Paid.  No tick is lost on the way: a payment ticked in a
+    balance is not corrected to ``$0.00`` (:func:`~._refusals.nothing_moved_refusal`).
 
     Args:
         row: The row, its status already written.

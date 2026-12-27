@@ -49,7 +49,7 @@ from app.services.status_seam._refusals import (
     reject_cancelling_held_purchases,
     reject_figure_without_settled_status,
     reject_future_settle_day,
-    reject_nothing_moved_on_the_card,
+    reject_nothing_moved,
     reject_revert_of_a_spent_carry,
     reject_settle_day_without_settled_status,
     reject_settlement_on_a_deleted_row,
@@ -550,9 +550,9 @@ def apply_status_change(
             deleted ``Transaction`` and *settlement* would record money under
             it (:func:`reject_settlement_on_a_deleted_row`, ruling
             **R-CC89**), if *settlement* states $0.00 on a row put on a card
-            from another account
-            (:func:`~._refusals.reject_nothing_moved_on_the_card`,
-            task#5095), or if a ``Transaction``'s revert to Projected lands
+            from another account, or one whose payment is ticked in a typed
+            balance (:func:`~._refusals.reject_nothing_moved`, task#5095 and
+            step#6236), or if a ``Transaction``'s revert to Projected lands
             inside its books (propagated from
             :func:`~app.services.planned_rows_books.reject_revert_below_the_books`,
             ruling **R-PC97**) or undoes a carry already spent
@@ -638,10 +638,11 @@ def apply_status_change(
         # ``ck_transaction_entries_side_link_is_a_record``).
         reject_stated_figure_over_purchases(row, settlement)
 
-        # A $0.00 record books no payment, and on a row put on the card that
-        # payment is all that says so (task#5095): one that did not happen is
-        # undone, so the figure is refused here, ahead of any mutation.
-        reject_nothing_moved_on_the_card(row, settlement)
+        # A $0.00 record books no payment, and the one it would take away may be all
+        # that says the row is on a card, or which typed balance had the money.  One
+        # that did not happen is undone, so the figure is refused here, ahead of any
+        # mutation.
+        reject_nothing_moved(row, settlement)
 
     # Read BEFORE the assignment below, because it is a question about the
     # status the row is LEAVING.  A row entering the settled band owes a record

@@ -91,6 +91,7 @@ from ._step_downs import (
     step_down_through_the_old_credit_drop,
     step_down_through_the_payment_rule,
     step_down_through_the_transfer_column_drop,
+    store_a_day_on_each_side,
 )
 from ._users_and_eras import (
     enable_mfa,

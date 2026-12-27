@@ -5,6 +5,7 @@ cadence beyond, which refuses a range it could only half cover where its clamped
 range.
 """
 
+import operator
 from datetime import date, timedelta
 
 import pytest
@@ -519,7 +520,7 @@ class TestTheWindowIsASequence:
         window = calendar().saved()
         for attempt in (slice(None, 2), slice(None, None, 2), slice(None, None, -1)):
             with pytest.raises(TypeError, match="cannot be sliced"):
-                window[attempt]  # pylint: disable=expression-not-assigned
+                operator.getitem(window, attempt)
 
     def test_reversed_walks_it_backwards(self):
         """What a caller wanting the whole window in reverse writes instead.

@@ -440,7 +440,7 @@ class TestPensionCRUD:
         another's name.
         """
         profile = _create_salary_profile(seed_user, db.session)
-        first = _create_pension(
+        _create_pension(
             seed_user, db.session,
             salary_profile=profile, name="First Pension",
         )
@@ -626,7 +626,7 @@ class TestRetirementProjections:
     ):
         """Dashboard projection includes employee contributions and employer match."""
         profile = _create_salary_profile(seed_user, db.session)
-        account, params = _create_retirement_account(seed_user, db.session)
+        account, _params = _create_retirement_account(seed_user, db.session)
 
         # Set retirement date 20 years out.
         settings = db.session.query(UserSettings).filter_by(

@@ -234,10 +234,7 @@ class TestOracleIsNotVacuous:
             db.session.commit()
             _assert_account_anchors_reconcile(scenario_id)
 
-            real_read = _ledger_reads.worked_out_lines
-            monkeypatch.setattr(_ledger_reads, "worked_out_lines", lambda *args: [
-                line for line in real_read(*args) if line.budgeted_period_id is not None
-            ])
+            _ledger_reads.keep_only(monkeypatch, lambda line: line.budgeted_period_id is not None)
 
             assert account_net(
                 db.session, savings.id, scenario_id,
@@ -264,11 +261,9 @@ class TestOracleIsNotVacuous:
             db.session.commit()
             assert trial_balance(db.session) == Decimal("0.00")
 
-            real_read = _ledger_reads.worked_out_lines
-            monkeypatch.setattr(_ledger_reads, "worked_out_lines", lambda *args: [
-                line for line in real_read(*args)
-                if line.key.kind is LedgerAccountKindEnum.LINKED
-            ])
+            _ledger_reads.keep_only(
+                monkeypatch, lambda line: line.key.kind is LedgerAccountKindEnum.LINKED,
+            )
 
             assert trial_balance(db.session) == Decimal("1500.00")
 

@@ -365,10 +365,9 @@ class TestTheCadenceRule:
             )
             db.session.commit()
 
-            with pytest.raises(TypeError):
-                pay_period_admin.extend_pay_periods(
-                    user_id, 1, cadence_days=7,
-                )
+            pytest.raises(
+                TypeError, pay_period_admin.extend_pay_periods, user_id, 1, cadence_days=7,
+            ).match("'cadence_days'")
 
             pay_period_admin.extend_pay_periods(user_id, 1)
             db.session.commit()

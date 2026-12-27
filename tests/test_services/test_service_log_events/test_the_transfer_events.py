@@ -169,7 +169,7 @@ class TestTransferRecurrenceLogging:
         db.session.add(template)
         db.session.commit()
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_every_period_rule(db.session, template)
+        make_every_period_rule(db.session, template)
 
         with app.app_context(), _LogCapture(
             "app.services.transfer_recurrence",

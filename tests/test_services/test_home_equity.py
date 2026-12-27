@@ -97,7 +97,6 @@ class TestResolveHomeEquity:
             loan.collateral_account_id = prop.id
             db.session.commit()
 
-            scenario = seed_user["scenario"]
             equity = home_equity_service.resolve_home_equity(
                 prop, BalanceContext.build(seed_user["user"].id),
             )

@@ -117,7 +117,6 @@ class TestCategoryEdit:
             )
             db.session.commit()
             cat_id = cat.id
-            txn_id = txn.id
 
             auth_client.post(
                 f"/categories/{cat_id}/edit",

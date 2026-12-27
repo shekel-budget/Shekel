@@ -47,7 +47,7 @@ class TestReturnRateClarity:
         self, auth_client, seed_user, db, seed_periods_today,
     ):
         """Each retirement account row shows its configured annual return rate."""
-        account, params = _create_retirement_account(seed_user, db.session)
+        _create_retirement_account(seed_user, db.session)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id
         ).first()
@@ -67,7 +67,7 @@ class TestReturnRateClarity:
         self, auth_client, seed_user, db, seed_periods_today,
     ):
         """Multiple accounts with different rates each show their own rate."""
-        acct1, params1 = _create_retirement_account(
+        _create_retirement_account(
             seed_user, db.session, type_name="401(k)",
         )
         # Create a second account with a different rate.

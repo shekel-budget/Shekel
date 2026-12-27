@@ -70,7 +70,7 @@ def _create_salary_profile(seed_user, db_session, name="Main Job"):
     db_session.add(template)
     db_session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db_session, template)
+    make_every_period_rule(db_session, template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,

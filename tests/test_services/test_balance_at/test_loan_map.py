@@ -9,12 +9,10 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import CalcMethodEnum, PaycheckLineKindEnum
-from app.models.interest_params import InterestParams
 from app.models.paycheck_line import PaycheckLine
 from app.services import anchor_service, balance_at, liability_sign
 from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.investment_projection import AccountPayrollFeed
-from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._inputs import (
     _contribution_inputs_for_account,
@@ -156,18 +154,12 @@ class TestInterestBeginsAtTheLatestAssertion:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             anchor = periods[0]
             hysa = self._hysa_asserted_on(
                 db, seed_user, anchor, Decimal("10000.00"),
                 anchor.start_date + timedelta(days=7),
-            )
-            params = (
-                db.session.query(InterestParams)
-                .filter_by(account_id=hysa.id)
-                .one()
             )
 
             chip = balance_at.interest_by_period_for_account(
@@ -227,7 +219,6 @@ class TestBalanceMapLoan:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             mortgage, params = _make_mortgage(
@@ -302,7 +293,6 @@ class TestBalanceMapLoan:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             loan, params = _make_mortgage(
@@ -730,7 +720,6 @@ class TestMultiLoanIsolation:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             loan_a, params_a = _make_mortgage(

@@ -337,17 +337,18 @@ def counting_read_passes():
     from app.services.balance_at import BalanceContext
 
     counter = {"n": 0}
-    real = BalanceContext.build.__func__
+    real = vars(BalanceContext)["build"]
 
     def counting(cls, user_id, as_of=None):
+        """Count the call, then build as the class does."""
         counter["n"] += 1
-        return real(cls, user_id, as_of)
+        return real.__func__(cls, user_id, as_of)
 
     BalanceContext.build = classmethod(counting)
     try:
         yield counter
     finally:
-        BalanceContext.build = classmethod(real)
+        BalanceContext.build = real
 
 
 class PlantedPricing:

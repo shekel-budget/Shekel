@@ -183,7 +183,7 @@ class TestDashboard:
             )
             db.session.flush()
 
-            acct, params = _create_investment_account_with_params(
+            _create_investment_account_with_params(
                 seed_user, periods,
             )
 
@@ -230,7 +230,7 @@ class TestDashboard:
             )
             db.session.flush()
 
-            acct, params, profile, ded = _create_investment_account_with_contributions(
+            _create_investment_account_with_contributions(
                 seed_user, periods,
             )
 

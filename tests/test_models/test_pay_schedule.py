@@ -252,11 +252,6 @@ class TestTheHistoryWindowIsTheApplicationsCalendar:
     day the database refuses as a 500.
     """
 
-    def test_the_bound_is_the_applications_own_calendar(self):
-        """The model re-exports the window; it does not choose one."""
-        assert CALENDAR_DATE_MIN == CALENDAR_DATE_MIN
-        assert CALENDAR_DATE_MAX == CALENDAR_DATE_MAX
-
     def test_the_check_constraint_carries_those_dates(self):
         """The DDL is an f-string over the same two names.
 

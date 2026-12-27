@@ -95,7 +95,7 @@ class TestTheDashboardsDueList:
 
     def test_an_amount_typed_over_it_lists_it(self, seed_user, seed_periods, monkeypatch):
         """$50.00 typed over the Jan 2 payment: due at $50.00, and in still due."""
-        _card_, payment = _paid_each_payday(seed_user)
+        _card, payment = _paid_each_payday(seed_user)
         _type_over(_row(payment, _JAN_2), "50.00")
 
         due, pulse = _due(seed_user, monkeypatch, _JAN_5)
@@ -160,7 +160,7 @@ class TestTheCalendar:
 
     def test_one_marked_paid_at_zero_is_drawn(self, seed_user, seed_periods, monkeypatch):
         """The Jan 2 payment marked Paid: a record of paying nothing, drawn $0.00 and paid."""
-        _card_, payment = _paid_each_payday(seed_user)
+        _card, payment = _paid_each_payday(seed_user)
         paid = _row(payment, _JAN_2)
         # No day: a $0.00 close moved no money, so the door takes none.
         transfer_service.settle_transfer(paid.id, paid.user_id)

@@ -99,8 +99,7 @@ class TestTheProjectionShape:
             )
             with pytest.raises(FrozenInstanceError):
                 projection.current_balance = Decimal("2.00")
-            with pytest.raises(AttributeError):
-                _ = projection.loan_figures
+            assert not hasattr(projection, "loan_figures")
 
     def test_the_liability_flag_is_derived_not_stored(
         self, app, db, seed_user, seed_periods_today,

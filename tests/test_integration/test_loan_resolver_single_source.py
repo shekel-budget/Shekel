@@ -324,7 +324,7 @@ def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
     the payment.*
     """
     with app.app_context():
-        account, loan_params = _create_arm_loan(seed_user)
+        account, _loan_params = _create_arm_loan(seed_user)
 
         resolver_state = loan_resolver.resolve_loan(
             loan_ledger.LoanCalendars().contract_of(account.id).calendar.periods,

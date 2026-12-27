@@ -95,7 +95,7 @@ class TestPaymentDrift:
         # The definition first, then the cadence onto it (plan step R-F6),
         # then COMMITTED (plan step X-i3) -- every caller of this helper goes
         # on to issue a request, and a request cannot see uncommitted rows.
-        rule = make_cadence_rule(
+        make_cadence_rule(
             tpl, MONTHLY,
             fires_on_day=1,
         )

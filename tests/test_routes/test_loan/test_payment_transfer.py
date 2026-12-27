@@ -68,7 +68,7 @@ class TestTransferPrompt:
         state_template_price(tpl, Decimal("1500.00"))
         db.session.commit()
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             tpl, MONTHLY,
             fires_on_day=1,
         )
@@ -105,7 +105,7 @@ class TestTransferPrompt:
         db.session.add(tpl)
         db.session.commit()
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             tpl, MONTHLY,
             fires_on_day=1,
         )

@@ -118,7 +118,7 @@ class TestDebtSummary:
         reflect this single loan's metrics.
         """
         with app.app_context():
-            acct = _create_small_loan(seed_user, db.session)
+            _create_small_loan(seed_user, db.session)
             result = savings_dashboard_service.compute_dashboard_data(
                 BalanceContext.build(seed_user["user"].id),
             )
@@ -188,7 +188,7 @@ class TestDebtSummary:
         )
 
         with app.app_context():
-            active = _create_small_loan(
+            _create_small_loan(
                 seed_user, db.session, name="Active Loan",
                 principal=Decimal("2000.00"),
             )

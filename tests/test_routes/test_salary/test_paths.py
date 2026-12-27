@@ -456,7 +456,7 @@ class TestStubPricingOnTheScreens:
     ):
         """No stub: the caption and the card say the formulas; the strip links the stubs."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            _create_profile(seed_user)
 
             html = self._text(auth_client.get("/salary"))
 

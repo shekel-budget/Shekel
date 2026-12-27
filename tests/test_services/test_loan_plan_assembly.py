@@ -370,7 +370,7 @@ def test_a_projected_loan_payment_is_priced_by_the_plan_tier(
         principal=_PRINCIPAL, rate=_RATE, term=_TERM,
         origination_date=_ORIGINATION, payment_day=1,
     )
-    transfer = _project_loan_payment(
+    _project_loan_payment(
         seed_user, db, account, seed_periods[9],
         amount=Decimal("2100.00"), due_date=date(2026, 6, 1),
     )

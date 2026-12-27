@@ -383,8 +383,9 @@ class TestTheFiledRowCannotBeMispaired:
         would be a rename of the defect: a caller could still write the two
         ids in the wrong order and get an object back.
         """
-        with pytest.raises(TypeError):
-            FiledRow("budget.transactions", 1, 2)  # pylint: disable=too-many-function-args  # noqa: E501  # the refusal under test
+        pytest.raises(
+            TypeError, FiledRow, "budget.transactions", 1, 2,
+        ).match("positional argument")
 
     def test_for_row_reads_both_ids_off_ONE_object(self):
         """The constructor a caller holding a mapped row uses.

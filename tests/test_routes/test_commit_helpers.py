@@ -124,6 +124,14 @@ def _error_ctx() -> DbErrorContext:
     )
 
 
+def _handled(ctx: DbErrorContext) -> Response:
+    """The answer to a database error, from inside the ``except`` every caller handles it in."""
+    try:
+        raise SQLAlchemyError("forged DB failure")
+    except SQLAlchemyError:
+        return handle_db_error(ctx)
+
+
 def _unique_ctx() -> UniqueViolationContext:
     """UniqueViolationContext naming the expected test constraint."""
     return UniqueViolationContext(
@@ -154,14 +162,10 @@ class TestHandleDbError:
         """
         with app.test_request_context():
             rollbacks = _spy_rollback(monkeypatch)
-            ctx = _error_ctx()
             with caplog.at_level(
                 logging.ERROR, logger="test_commit_helpers.db_error",
             ):
-                try:
-                    raise SQLAlchemyError("forged DB failure")
-                except SQLAlchemyError:
-                    response = handle_db_error(ctx)
+                response = _handled(_error_ctx())
             assert rollbacks == [True]
             assert isinstance(response, Response)
             assert response.status_code == 302

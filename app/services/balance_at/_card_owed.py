@@ -253,23 +253,19 @@ class _CardOwed:
             was stated for (never ``budget.account_openings``' day, which a
             restated opening moves); ``date.min`` with none.
         """
-        return max(
-            (
-                fact.observed_on.civil for fact in self.walk.anchor_facts
-                if fact.observed_on.civil <= day
-            ),
-            default=date.min,
-        )
+        return max((typed for typed in self._stated_on if typed <= day), default=date.min)
 
     def first_typed_from(self, day: date) -> "date | None":
         """Return the first day from *day* on a balance was typed for; ``None`` with none."""
-        return min(
-            (
-                fact.observed_on.civil for fact in self.walk.anchor_facts
-                if fact.observed_on.civil >= day
-            ),
-            default=None,
-        )
+        return min((typed for typed in self._stated_on if typed >= day), default=None)
+
+    @property
+    def _stated_on(self) -> "list[date]":
+        """The day of every balance typed for the card whose figure is read."""
+        return [
+            fact.observed_on.civil for fact in self.walk.anchor_facts
+            if fact.anchor_id not in self.walk.unread
+        ]
 
     def moved(self, closes: date, *, after: date, through: date) -> Decimal:
         """Return what the true-ups after *after*, by *through*, moved what is owed by.

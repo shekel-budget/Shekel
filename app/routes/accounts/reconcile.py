@@ -47,11 +47,13 @@ delegates every read and write to :mod:`app.services.reconcile_service` and
 :mod:`app.services.cash_ledger`.
 """
 
+from dataclasses import replace
 from decimal import Decimal
 
 from flask import render_template, request
 from flask_login import current_user
 from sqlalchemy.orm.exc import StaleDataError
+from werkzeug.datastructures import MultiDict
 
 from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
@@ -120,10 +122,8 @@ def _submitted_panel_id(account_id: int) -> str:
     return panel_id(account_id)
 
 
-def _submitted_corrections(
-    form, tick_form: "reconcile_service.TickForm",
-) -> dict[int, Decimal]:
-    """Return ``{tick id: amount}`` for one tick form's amount boxes.
+def _submitted_amounts(form, prefix: str) -> dict[int, Decimal]:
+    """Return ``{tick id: amount}`` for the amount boxes one *prefix* names.
 
     Ruling **R-FB** gives a bill's tick a prefilled, editable figure, so the
     form carries one box per correctable offer, named by its own field rather
@@ -133,7 +133,8 @@ def _submitted_corrections(
     (:class:`~app.services.reconcile_service.TickForm`, ruling **R-BAL145**):
     a row's box is ``settled_amount-<row id>`` and a transfer's
     ``transfer_amount-<transfer id>``, and this parses each with the member the
-    offer rendered it from, so the name is spelled once.
+    offer rendered it from, so the name is spelled once.  How much a Yes says was sent
+    (:func:`submitted_balance_answers`) is the same kind of box under a third prefix.
 
     **Each value is validated by ``MarkDoneSchema`` -- the SAME schema the
     grid's Mark Paid loads** -- because it is the same question feeding the same
@@ -152,7 +153,7 @@ def _submitted_corrections(
 
     Args:
         form: The submitted ``request.form``.
-        tick_form: Which form's boxes to read.
+        prefix: What the boxes' names begin with, before the id.
 
     Returns:
         The corrections, keyed by the id the box names (a row id, or a
@@ -170,7 +171,6 @@ def _submitted_corrections(
     """
     corrections: dict[int, Decimal] = {}
     schema = MarkDoneSchema()
-    prefix = tick_form.amount_prefix
     for field, raw in form.items():
         if not field.startswith(prefix):
             continue
@@ -186,7 +186,33 @@ def _submitted_corrections(
     return corrections
 
 
-def _submitted_balance_answers(
+def submitted_ticks(form: MultiDict) -> "reconcile_service.Ticks":
+    """Return what *form* says was ticked on an account's list.
+
+    A value that names no row is dropped (:func:`~app.utils.digit_strings.parse_row_ids`),
+    and every id that is left is scoped again by the arm that owns it.
+
+    Args:
+        form: The submitted form.
+
+    Returns:
+        The :class:`~app.services.reconcile_service.Ticks`.
+
+    Raises:
+        ValidationError: An amount box holds no amount (:func:`_submitted_amounts`).
+    """
+    rows = reconcile_service.TickForm.ROW
+    legs = reconcile_service.TickForm.LEG
+    return reconcile_service.Ticks(
+        entry_ids=parse_row_ids(form.getlist("entry_ids")),
+        transaction_ids=parse_row_ids(form.getlist(rows.ids_field)),
+        corrections=_submitted_amounts(form, rows.amount_prefix),
+        transfer_ids=parse_row_ids(form.getlist(legs.ids_field)),
+        transfer_corrections=_submitted_amounts(form, legs.amount_prefix),
+    )
+
+
+def submitted_balance_answers(
     form,
 ) -> "dict[int, transfer_service.BalanceAnswer]":
     """Return ``{transfer id: answer}`` for the answers the panel posted.
@@ -205,9 +231,14 @@ def _submitted_balance_answers(
         form: The submitted ``request.form``.
 
     Returns:
-        The answers, those of unticked transfers among them, which no settle reads.
+        The answers, those of unticked transfers among them, which no settle reads.  A Yes
+        about a payment the card works out holds how much was sent (step#7183).
+
+    Raises:
+        ValidationError: The box of that amount holds none (:func:`_submitted_amounts`).
     """
     prefix = reconcile_service.BALANCE_ANSWER_PREFIX
+    sent = _submitted_amounts(form, reconcile_service.SENT_AMOUNT_PREFIX)
     answers = {}
     for field, raw in form.items(multi=True):
         if not field.startswith(prefix):
@@ -215,7 +246,9 @@ def _submitted_balance_answers(
         transfer_id = parse_row_id(field[len(prefix):])
         answer = transfer_service.BalanceAnswer.read(raw)
         if transfer_id is not None and answer is not None:
-            answers[transfer_id] = answer
+            answers[transfer_id] = replace(
+                answer, amount=sent.get(transfer_id) if answer.already_in else None,
+            )
     return answers
 
 
@@ -245,6 +278,32 @@ _PARTIAL_MESSAGE = (
     "Some of what you ticked had already been settled elsewhere, so it was "
     "left alone.  The list below is what is still outstanding."
 )
+
+
+def refusal_words(refused: "ValidationError | StaleDataError") -> str:
+    """Return what a list drawn again from current state says of a save it refused.
+
+    One spelling for the two lists: an account's own, and the one in the window over a
+    card's balance form (:mod:`app.routes.accounts._card_window`), whose ticks are saved
+    with the balance.
+
+    Args:
+        refused: The refusal.
+    """
+    if isinstance(refused, StaleDataError):
+        return _STALE_MESSAGE
+    if isinstance(refused, PageOutOfDate):
+        # What the page showed about a card's balance has changed: a payment
+        # unticked that the list no longer shows, or a payment ticked with
+        # nobody saying whether the balance includes it
+        # (**ruling#5127**, **ruling#5128**).  The list is drawn again, so the
+        # refusal's facts are followed by the list's own remedy rather than the
+        # reload a plain surface needs -- the shape a popover's redraw has
+        # (ruling R-CC128).
+        return f"{refused.facts} {_TICK_AGAIN}"
+    # One item refused refuses every tick beside it, which the item's own
+    # sentence cannot know to say (finding#3050).
+    return f"{refused}  {_NOTHING_SAVED}"
 
 
 def _panel_after_the_save(
@@ -499,7 +558,8 @@ def prompt_fragment(
 
     Appended to a successful true-up's body so the modal lands in
     ``#modal-mount`` (``base.html``) whichever of the six surfaces opened the
-    editor.  It is empty whenever the account has nothing outstanding.
+    editor.  It is empty whenever the account has nothing outstanding.  Its caller asks
+    for none on a card, whose window asks before the save (**ruling#7208**).
 
     **It reconciles against the assertion its caller HOLDS, and reads none**
     (ruling **R-CC79**).  The true-up's write door reports the assertion that
@@ -697,44 +757,16 @@ def record_reconciliation(account_id):
             **_panel_after_the_save(account, None),
         )
 
-    rows = reconcile_service.TickForm.ROW
-    legs = reconcile_service.TickForm.LEG
-    entry_ids = parse_row_ids(request.form.getlist("entry_ids"))
-    transaction_ids = parse_row_ids(request.form.getlist(rows.ids_field))
-    transfer_ids = parse_row_ids(request.form.getlist(legs.ids_field))
     try:
+        ticks = submitted_ticks(request.form)
         recorded = reconcile_service.record_reconciliation(
-            reconcile_service.ReconcileSubmission(
-                statement=statement,
-                entry_ids=entry_ids,
-                transaction_ids=transaction_ids,
-                corrections=_submitted_corrections(request.form, rows),
-                transfer_ids=transfer_ids,
-                transfer_corrections=_submitted_corrections(
-                    request.form, legs,
-                ),
-            ),
-            balance_answers=_submitted_balance_answers(request.form),
+            statement, ticks,
+            balance_answers=submitted_balance_answers(request.form),
         )
         db.session.commit()
-    except PageOutOfDate as exc:
-        # What the page showed about a card's balance has changed: a payment
-        # unticked that the list no longer shows, or a payment ticked with
-        # nobody saying whether the balance includes it
-        # (**ruling#5127**, **ruling#5128**).  The panel is drawn again from
-        # current state below, so the refusal's facts are followed by the
-        # panel's own remedy rather than the reload a plain surface needs --
-        # the shape a popover's redraw has (ruling R-CC128).
+    except (ValidationError, StaleDataError) as refused:
         db.session.rollback()
-        return _refusal(account, statement, f"{exc.facts} {_TICK_AGAIN}")
-    except ValidationError as exc:
-        # One item refused refuses every tick beside it, which the item's own
-        # sentence cannot know to say (finding#3050).
-        db.session.rollback()
-        return _refusal(account, statement, f"{exc}  {_NOTHING_SAVED}")
-    except StaleDataError:
-        db.session.rollback()
-        return _refusal(account, statement, _STALE_MESSAGE)
+        return _refusal(account, statement, refusal_words(refused))
 
     # A tick that did not all land is REPORTED rather than swallowed.  The
     # ordinary way to reach it is a second device settling the same rows while
@@ -742,11 +774,10 @@ def record_reconciliation(account_id):
     # landed at all, or some of it did.  Answered as a 200 either way -- the
     # request itself succeeded and the refreshed list is the useful part; only
     # the silent reassurance would have been false.
-    asked = len(entry_ids) + len(transaction_ids) + len(transfer_ids)
     notice = None
-    if asked and not recorded:
+    if ticks.count and not recorded:
         notice = _STALE_MESSAGE
-    elif recorded < asked:
+    elif recorded < ticks.count:
         notice = _PARTIAL_MESSAGE
 
     # The SAME assertion, not a second resolution (finding N-222).  Neither

@@ -1,23 +1,23 @@
-{# The window that asks about a card's unpaid payments before its balance is saved
-   (ruling#6697, "After Enter"), swapped out-of-band into base.html's #modal-mount.
+{# The window that asks what a card's balance already includes before it is saved
+   (ruling#7208), swapped out-of-band into base.html's #modal-mount.
 
    Opened by ``data-modal-auto-show`` (app.js).  ``data-asks-over`` names the balance box
    of the form behind it (balance_question.js): the save's answer lands on that form and
    closes the window, and closed any other way it gives the cursor back to that box, which
-   still holds what was typed.  Drawn with no ``fade``: a fading window is still closing
-   when the list that follows the save opens, and takes the page's scroll lock with it.
+   still holds what was typed.  Drawn with no ``fade``: the answer closes it as the page
+   behind is drawn again, and a fading window holds the page's scroll lock while it goes.
 
    **It has no ``id``**: htmx gives a new element the classes of one with its id already on
    the page, a moment after it is swapped in, so a second window opened over the first,
    closed and still in the mount, lost the ``show`` Bootstrap had given it.
 
-   Expected context: accounts/_payment_questions.html's. #}
+   Expected context: accounts/_card_window.html's. #}
 <div id="modal-mount" hx-swap-oob="true">
   <div class="modal" tabindex="-1"
-       aria-labelledby="paymentQuestionsLabel" aria-hidden="true"
+       aria-labelledby="cardWindowLabel" aria-hidden="true"
        data-modal-auto-show data-asks-over="anchor-balance-{{ account.id }}">
     <div class="modal-dialog modal-dialog-scrollable modal-dialog-centered">
-      {% include "accounts/_payment_questions.html" %}
+      {% include "accounts/_card_window.html" %}
     </div>
   </div>
 </div>

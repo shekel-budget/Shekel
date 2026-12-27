@@ -10,9 +10,10 @@ than a claim two modules keep: :func:`_resolve_visible_window` is the ONE
 answer to "which paycheck is the owner in, and which columns from there",
 :func:`_build_grid_view` is the ONE seam call every surface reads its columns
 from (ruling R-K), :func:`_accrual_row_label` is the ONE word all three
-surfaces name the modelled-return row with (ruling R-AI / R-P), and
+surfaces name the modelled-return row with (ruling R-AI / R-P),
 :func:`_resolve_low_balance_threshold` is the ONE cut-off the yellow balance
-cells test against.
+cells test against, and :func:`_waiting_payments` is what the note under the
+balance says.
 
 A helper used by exactly one half lives in that half instead; this module is
 the intersection, not a junk drawer.
@@ -29,6 +30,7 @@ from app.services.account_projection import (
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
+from app.services.transfer_service import MayBeSent, may_be_sent_from
 
 
 def _resolve_visible_window(
@@ -251,3 +253,18 @@ def _accrual_row_label(account: Account | None) -> str:
     if account is None:
         return _UNMODELLED_ACCRUAL_LABEL
     return _ACCRUAL_ROW_LABELS[classify_account(account)]
+
+
+def _waiting_payments(
+    account: Account | None, ctx: BalanceContext,
+) -> tuple[MayBeSent, ...]:
+    """Return what may already have left the grid's account for a card (**ruling#7208**, 3B).
+
+    Args:
+        account: The balance line's account, or ``None`` for an owner with none.
+        ctx: The read pass.
+
+    Returns:
+        One for each card whose page is asking about a payment from *account*.
+    """
+    return () if account is None else may_be_sent_from(account, ctx)

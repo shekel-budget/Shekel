@@ -24,25 +24,31 @@ that balance's has settled it: before, the bank had taken the money by then, and
 had not.  One of the same day does not say the hour, so it is asked.  The card's own line
 says nothing of checking's bank, so it is asked as the popup asks it.
 
+**A payment the card works out is asked about too while the card's balances are lower than
+its records explain** (step#7183), since it could then be one he sent before they were typed.
+The popup asks how much he sent; here the line says it.
+
 :meth:`LineAsks.refusal` is the one rule of what an answer must say: the match refuses by it,
 and the page reads it to know which card still needs one.
 
 Flask-isolated; it neither flushes nor commits.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.exceptions import ValidationError
 from app.models.transfer import Transfer
-from app.services.pay_calendar import PayCalendar
+from app.services.balance_at import BalanceContext
 from app.services.stated_figure import StatedFigure
+from app.services.transfer_service._balance_answer import (
+    days_a_statement_shows,
+    record_answer,
+    record_balance_answer,
+)
 from app.services.transfer_service._balance_question import (
     BalanceAnswer,
     BalanceQuestion,
     balance_question,
-    days_a_statement_shows,
-    record_balance_answer,
-    record_yes,
     said_as,
 )
 from app.services.transfer_service._paying_balance import (
@@ -82,7 +88,8 @@ class LineAsks:
 
         Returns:
             ``False`` for a payment at the amount the card works out, which came after the
-            balance that amount was worked out from (ruling#4906).
+            balance that amount was worked out from (ruling#4906), unless the card's
+            balances are lower than its records explain.
         """
         return self.about.decides or writes_another_amount
 
@@ -129,20 +136,20 @@ def _typed_since(account_name: str) -> ValidationError:
 
 
 def line_asks(
-    transfer: Transfer, calendar: PayCalendar, line: SideDay,
+    transfer: Transfer, ctx: BalanceContext, line: SideDay,
 ) -> LineAsks | None:
     """Return what matching *line* to *transfer* leaves him to say, or ``None``.
 
     Args:
         transfer: The payment, as stored.
-        calendar: Its owner's pay calendar.
+        ctx: A read pass of its owner's, opened since the last write.
         line: The account whose statement shows the money, and the line's days.
 
     Returns:
         The :class:`LineAsks`.  ``None`` where the payment raises no question, somebody has
         answered it, or the line's day does.
     """
-    about = balance_question(transfer, calendar)
+    about = balance_question(transfer, ctx)
     if about is None or about.already_in is not None:
         return None
     read_on, day = about.balance.observed_on.civil, line.day.day
@@ -179,10 +186,13 @@ def settle_as_said(
         ValidationError: As :func:`~._update.settle_transfer`.
     """
     transfer = asks.transfer
+    # The page filled no amount in, so what the card's balances were lower by as it was drawn
+    # is no part of his answer: a match made in the same press can have changed it.
+    said = replace(said, filled_in=asks.about.answer(said.already_in).filled_in)
     record_balance_answer(transfer, asks.about, said)
     settle_transfer(
         transfer.id, transfer.user_id, submitted=submitted,
         side_days=days_a_statement_shows(transfer, line, asks.about, said),
     )
-    record_yes(transfer, said)
+    record_answer(transfer, said)
     record_paying_answer(transfer, said.paying)

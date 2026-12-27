@@ -152,12 +152,19 @@ class CashLedgerWalk:
             the figure typed, or is a check that moves nothing
             (:func:`~app.services.account_projection.typed_balance_sets_it`,
             step#1226).
+        unread: The ids of the assertions whose figures are not read, none on an account's
+            own walk.  A balance nobody has saved is one
+            (:meth:`~._events.CashAnchorFact.unsaved`), and so is each a reader leaves
+            out to say what the records come to without it (step#7183).  It holds what it
+            holds, but sets the running total to nothing and is no word of what had gone
+            from the account by its day.
     """
 
     moved: list[Share]
     anchor_facts: list[CashAnchorFact]
     opening: CashOpeningFact
     typed_balance_sets_it: bool
+    unread: frozenset[int] = frozenset()
 
     @property
     def reconciled_through(self) -> ReconciledThrough:

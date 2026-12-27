@@ -292,8 +292,8 @@ class TestTheReconcilePanel:
         second = _row(template, _JAN_30)
 
         reconcile_service.record_reconciliation(
-            reconcile_service.ReconcileSubmission(
-                statement=_reconciled(seed_user, observed_on=date(2026, 2, 1)),
+            _reconciled(seed_user, observed_on=date(2026, 2, 1)),
+            reconcile_service.Ticks(
                 entry_ids=set(),
                 transaction_ids=set(),
                 corrections={},

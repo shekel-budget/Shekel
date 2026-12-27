@@ -55,7 +55,7 @@ _A_TRANSFERS_AMOUNT = "settled_figure_pair"
 #: which balance a payment still to be made comes after.
 _PLAN_COLUMN_WRITERS = {
     "after_balance_id": frozenset({
-        "app.services.transfer_service._balance_question",
+        "app.services.transfer_service._balance_answer",
         "app.services.transfer_service._card_dates",
         "app.services.transfer_service._endpoints",
         "app.services.transfer_service._typed_balance",

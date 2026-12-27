@@ -1,16 +1,18 @@
 {% from "_money_macros.html" import money %}
+{% from "card/_card_macros.html" import already_counted, lower_than_records %}
 {# "Is this payment already in the balance you typed?", and what each answer does.
 
-   ``balance_answers`` draws the two answers, one rendering for the four places that ask
-   (ruling#5127, ruling#6503, ruling#6760): the payment's popup, the paying account's
-   reconcile list, the window a card's balance opens before it is saved
-   (accounts/_payment_questions.html), and a bank line's match
-   (accounts/_statement_reconcile_match.html).  So the four cannot ask it differently.
+   ``balance_answers`` draws the two answers, one rendering for every place that asks
+   (ruling#5127, ruling#6503, ruling#6760, ruling#7208): the payment's popup, the paying
+   account's reconcile list, the window a card's balance opens before it is saved and the
+   card's own page after it (both through accounts/_payment_questions.html), and a bank
+   line's match (accounts/_statement_reconcile_match.html).  So no two ask it differently.
 
    What each answer does is said under it (ruling#6698): Yes marks the payment Paid on
    the day given, a box of its own, and No leaves it unpaid.  Each is shown while its
    answer is the one chosen (``static/js/balance_question.js``).  The list and the match
    pass neither: each marks the payment Paid on the statement's day whichever is chosen.
+   The list still passes how much was sent, of a payment the card works out.
 
    Expected:
      ask     -- ``answer(already_in).posted`` spells each choice's value, which names what
@@ -19,9 +21,10 @@
      control -- the prefix of the controls' ids.
      chosen  -- the answer drawn chosen: True, False, or none until somebody has said.
      day     -- the Yes's box: ``field``, and the days ``value`` and ``max``, or none.
-     amount  -- the box before it, for a payment the card works out, which has no amount
-                of its own to say (ruling#7165): ``field``, ``value``, and ``is_wrong``,
-                whether the one given was refused; or none.
+     amount  -- how much a Yes says was sent, for a payment the card works out, which has
+                no amount of its own to say (ruling#7165): ``field``, ``value``,
+                ``is_wrong``, whether the one given was refused, and what it was
+                ``set_to_pay``, ``before`` what, not said of ``0.00``; or none.
      paying  -- what a Yes goes on to ask of the paying account (ruling#6763), or none:
                 ``question``, a ``transfer_service.PayingQuestion``; ``field``; and
                 ``chosen``, as above.  With a day it is asked only while the day in the
@@ -32,29 +35,41 @@
                     what it still has to say of the paying account, else on its day, since
                     only that can then be wrong.
      holds_the_save -- whether the browser holds the form's save until this is answered.
-                    A match's is not held: its form is every bank line's. #}
-{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, paying=none, holds_the_save=true, amount=none) %}
+                    A match's is not held: its form is every bank line's.
+     held_by -- the id of the amount box whose typed amount alone needs an answer, or none
+                    where every save does: the browser then holds the save with neither
+                    chosen only while that box holds another amount. #}
+{% macro day_box(day, control, starts_here) %}
+<input type="date" class="form-control form-control-sm w-auto" required
+       name="{{ day.field }}" id="{{ control }}"
+       value="{{ day.value.isoformat() }}" max="{{ day.max.isoformat() }}"
+       {%- if starts_here %} autofocus{% endif %}>
+{% endmacro %}
+{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, paying=none, holds_the_save=true, amount=none, held_by=none) %}
 {% for already_in, label in [(true, 'Yes, it is already in it'), (false, 'No, not in it')] %}
 {%- set answer_id = control ~ ('-in' if already_in else '-out') %}
 {%- set is_chosen = chosen is not none and chosen == already_in %}
 <div class="form-check">
-  <input class="form-check-input" type="radio"{% if holds_the_save %} required{% endif %}
+  <input class="form-check-input" type="radio"
+         {%- if held_by is not none %} data-held-by-amount="{{ held_by }}"{% elif holds_the_save %} required{% endif %}
          name="{{ field }}" id="{{ answer_id }}"
          value="{{ ask.answer(already_in).posted }}"
          {%- if is_chosen %} checked{% endif %}
          {%- if starts_here and already_in and not is_chosen %} autofocus{% endif %}>
   <label class="form-check-label" for="{{ answer_id }}">{{ label }}</label>
 </div>
-{% if already_in and (day is not none or paying is not none) %}
+{% if already_in and (day is not none or paying is not none or amount is not none) %}
 {%- set asks_payer = paying is not none
     and (day is none or paying.question.asks_of(day.value)) %}
 {%- set amount_first = amount is not none and amount.is_wrong %}
 {%- set payer_first = asks_payer and paying.chosen is none and not amount_first %}
+{%- set day_first = starts_here and is_chosen and not payer_first and not amount_first %}
 <fieldset class="ps-4 mb-1" data-shown-by="{{ answer_id }}"
           {%- if not is_chosen %} hidden disabled{% endif %}>
-  {% if day is not none %}
   {% if amount is not none %}
+  {% if day is not none %}
   <div class="text-body-secondary">Mark it Paid</div>
+  {% endif %}
   <div class="d-flex flex-wrap align-items-center gap-2">
     <label class="text-body-secondary" for="{{ answer_id }}-amount">You sent</label>
     <div class="input-group input-group-sm mw-px-130">
@@ -64,17 +79,20 @@
              name="{{ amount.field }}" id="{{ answer_id }}-amount" value="{{ amount.value }}"
              {%- if starts_here and is_chosen and amount_first %} autofocus{% endif %}>
     </div>
+    {% if day is not none %}
     <label class="text-body-secondary" for="{{ answer_id }}-day">on</label>
-  {% else %}
-  <label class="text-body-secondary" for="{{ answer_id }}-day">Mark it Paid, sent on</label>
-  {% endif %}
-  <input type="date" class="form-control form-control-sm w-auto" required
-         name="{{ day.field }}" id="{{ answer_id }}-day"
-         value="{{ day.value.isoformat() }}" max="{{ day.max.isoformat() }}"
-         {%- if starts_here and is_chosen and not payer_first and not amount_first %} autofocus{% endif %}>
-  {% if amount is not none %}
+    {{ day_box(day, answer_id ~ '-day', day_first) }}
+    {% endif %}
+  </div>
+  {% if amount.set_to_pay > 0 %}
+  <div class="text-body-secondary mt-1">
+    Before {{ amount.before }}, it was set to pay
+    <span class="font-mono">{{ money(amount.set_to_pay) }}</span>.
   </div>
   {% endif %}
+  {% elif day is not none %}
+  <label class="text-body-secondary" for="{{ answer_id }}-day">Mark it Paid, sent on</label>
+  {{ day_box(day, answer_id ~ '-day', day_first) }}
   {% endif %}
   {% if paying is not none %}
   <fieldset class="mt-2"
@@ -109,7 +127,16 @@
    ``transfer_service.balance_question``'s answer and is never None here.
 
    **It stands open where the answer counts**, neither one chosen until somebody has
-   said, and ``required`` holds the save until one is.  It is drawn hidden and disabled,
+   said, and ``required`` holds the save until one is.  In the popup, where the card's
+   balance is why it is asked, only Paid waits (ruling#7208, 4A), and another amount typed
+   (ruling#7164): a note or a new date saves with neither chosen, until Paid is pressed.
+
+   **It leads with what the card's balance is lower by** where that is why it is asked
+   (``question.drop``, step#7183, ruling#7208), with each payment counted already, and its
+   Yes says how much was sent.  The popup's names the payment, and ``dated`` is the day it
+   is planned for; on the list the row above names it.
+
+   It is drawn hidden and disabled,
    so it posts nothing and blocks no save, where it waits on something else on the page,
    which ``static/js/balance_question.js`` watches: a payment at the figure the card works
    out, until the box ``amount_id`` names holds another amount, and a row of the list,
@@ -120,9 +147,9 @@
 
    ``paid_from`` is the paying account a No leaves the payment to leave, which the popup
    of an unpaid payment names.  ``paid_waits`` is Paid already pressed, so No marks it
-   Paid too, after that balance. #}
-{% macro balance_question_fields(question, field, amount_id, tick_id=none, paid_from=none, paid_waits=false, paying=none) %}
-{%- set day, if_not = none, none %}
+   Paid too, after that balance.  ``sent_field`` is the name of the amount a Yes says. #}
+{% macro balance_question_fields(question, field, amount_id, tick_id=none, paid_from=none, paid_waits=false, paying=none, sent_field=none, name=none, dated=none) %}
+{%- set day, if_not, drop = none, none, question.drop %}
 {%- if question.sent_on is not none and paid_from is not none %}
 {%- set day = {
   'field': 'balance_sent_on',
@@ -131,22 +158,48 @@
 } %}
 {%- set if_not = 'It is marked Paid, and comes off what the card owes after that balance.'
   if paid_waits else 'It stays unpaid, still to leave ' ~ paid_from ~ '.' %}
+{%- if drop is not none %}
+{%- set if_not = if_not ~ ' If a refund brought the card down, add it to the card.' %}
+{%- endif %}
 {%- endif %}
 <div aria-live="polite">
   <fieldset class="mb-2 small"
             {%- if not question.decides %} data-asks-of-amount="{{ amount_id }}"{% endif %}
             {%- if tick_id is not none %} data-asks-of-tick="{{ tick_id }}"{% endif %}
             {%- if tick_id is not none or not question.decides %} hidden disabled{% endif %}>
-    <legend class="form-label mb-1 small">
-      Is this payment already in the {{ money(question.owed) }} you typed for
-      {{ question.balance.observed_on.civil.strftime('%b %-d') }}?
-    </legend>
-    {{ balance_answers(
-         question, field, amount_id, question.already_in, day, if_not,
-         paying=none if paying is none else {
-           'question': paying, 'field': 'paying_balance_answer', 'chosen': paying.already_out,
-         },
-       ) }}
+    {% if drop is not none %}
+    <p class="text-body-secondary mb-2">
+      {{ lower_than_records(question.stated, question.balance.observed_on.civil, drop.lower_by, drop.carried) }}
+    </p>
+    {% for payment in drop.counted %}
+    {{ already_counted([(payment, none)]) }}
+    {% endfor %}
+    {% endif %}
+    <fieldset>
+      <legend class="{{ 'form-label mb-1 small' if drop is none else 'fs-6 mb-2' }}">
+        {% if drop is none %}
+        Is this payment already in the {{ money(question.owed) }} you typed for
+        {{ question.balance.observed_on.civil.strftime('%b %-d') }}?
+        {% elif name is none %}
+        Is this payment already in that balance?
+        {% else %}
+        Is the payment &ldquo;{{ name }}&rdquo; ({{ dated.strftime('%b %-d') }}) already
+        in this balance?
+        {% endif %}
+      </legend>
+      {{ balance_answers(
+           question, field, amount_id, question.already_in, day, if_not,
+           paying=none if paying is none else {
+             'question': paying, 'field': 'paying_balance_answer', 'chosen': paying.already_out,
+           },
+           amount=none if drop is none else {
+             'field': sent_field, 'value': drop.sent, 'is_wrong': false,
+             'set_to_pay': drop.set_to_pay,
+             'before': 'those balances' if drop.carried else 'you typed this balance',
+           },
+           held_by=amount_id if drop is not none and tick_id is none and not paid_waits else none,
+         ) }}
+    </fieldset>
   </fieldset>
 </div>
 {% endmacro %}

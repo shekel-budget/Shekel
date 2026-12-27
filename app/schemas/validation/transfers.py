@@ -13,6 +13,7 @@ from marshmallow import (
 
 from app.schemas.validation._helpers import (
     _EFFECTIVE_DATE_RANGE,
+    _MONETARY_INPUT_CEILING,
     BaseSchema,
     PopupAct,
     RowId,
@@ -335,23 +336,30 @@ class TransferUpdateSchema(BaseSchema):
         reject_figure_without_its_rendered_companion(data, "due_date")
 
     # Whether the card's typed balance already includes this payment (ruling#5127),
-    # and for one not paid yet the day a Yes says it was sent (ruling#6698), which
-    # :meth:`complete_the_answer` puts on the answer.  Absent where the popup did not ask
-    # or nobody answered; the service refuses the second.
+    # and for one not paid yet the day a Yes says it was sent (ruling#6698) and, where the
+    # card works the payment out, how much (step#7183), which :meth:`complete_the_answer`
+    # puts on the answer.  Absent where the popup did not ask or nobody answered; the
+    # service refuses the second, and an amount that is not above $0.00.
     balance_answer = BalanceAnswerField()
     balance_sent_on = fields.Date()
+    balance_sent_amount = fields.Decimal(
+        places=2, validate=validate.Range(max=_MONETARY_INPUT_CEILING),
+    )
     # What a Yes goes on to say: whether the payment was already out of the paying
     # account's typed balance (ruling#6763).
     paying_balance_answer = BalanceAnswerField()
 
     @post_load
     def complete_the_answer(self, data, **kwargs):
-        """Put the day the payment was sent, and the paying account's answer, on a Yes."""
-        sent_on = data.pop("balance_sent_on", None)
-        paying = data.pop("paying_balance_answer", None)
+        """Put on a Yes the day and the amount sent, and the paying account's answer."""
+        said = {
+            "sent_on": data.pop("balance_sent_on", None),
+            "amount": data.pop("balance_sent_amount", None),
+            "paying": data.pop("paying_balance_answer", None),
+        }
         answer = data.get("balance_answer")
         if answer is not None and answer.already_in:
-            data["balance_answer"] = replace(answer, sent_on=sent_on, paying=paying)
+            data["balance_answer"] = replace(answer, **said)
         return data
     status_id = RowId()
     pay_period_id = RowId()

@@ -225,8 +225,8 @@ def _transaction_arm_settle(seed_user, ids, corrections=None,
     rows without a commit would read what a flush happened to have sent.
     """
     landed = reconcile_service.record_reconciliation(
-        reconcile_service.ReconcileSubmission(
-            statement=_reconciled(seed_user, observed_on=observed_on),
+        _reconciled(seed_user, observed_on=observed_on),
+        reconcile_service.Ticks(
             entry_ids=set(),
             transaction_ids=set(ids),
             corrections=corrections or {},

@@ -22,6 +22,7 @@ from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.services import transaction_service
+from app.services.cash_ledger import governing_anchor
 from tests._events import bought, event
 from tests._test_helpers import add_txn, create_account_via_service
 from tests.test_routes._statement_forms import form_fields
@@ -218,18 +219,25 @@ class TestTheCardsList:
         assert "held back" not in words
         assert "Mark ticked as settled" in words
 
-    def test_the_true_ups_own_prompt_says_it_too(
+    def test_the_window_over_the_form_asks_for_the_same_ticks(
         self, auth_client, seed_user, seed_periods,
     ):
-        """The editor's save answers with the list in the modal, in the same words."""
-        card, _ = _spent_on_the_card(seed_user, seed_periods)
-        words = _words(auth_client.patch(
+        """The editor's save opens the list before it saves, in ruling#7208's words.
+
+        The form behind it says what counts on top (:class:`TestTheBalanceForm`).
+        """
+        card, purchase = _spent_on_the_card(seed_user, seed_periods)
+        response = auth_client.patch(
             f"/accounts/{card.id}/true-up",
             data=_editor(auth_client, card, _JAN_20, "250.00"),
-        ))
+        )
 
-        assert "($55.00) counting on top of that balance until ticked" in words
-        assert "held back" not in words
+        assert (
+            "You typed $250.00 owed for Jan 20. Nothing is saved yet. First tick everything "
+            "your statement shows as posted."
+        ) in _words(response)
+        assert f'name="entry_ids" value="{purchase.ref}"' in response.get_data(as_text=True)
+        assert "held back" not in _words(response)
 
     def test_ticked_the_list_says_none_is_waiting(
         self, auth_client, seed_user, seed_periods,
@@ -499,21 +507,43 @@ class TestTheDayTheCardsBooksOpen:
         assert _the_swipe(card).side.bank_day is None
 
     def test_doing_what_it_says_works(self, auth_client, seed_user, seed_periods):
-        """$250.00 typed again for Jan 21 and the $55.00 ticked there: $250.00 owed that day."""
-        card = _opened_jan_20(seed_user, seed_periods, "Credit Card", "-250.00")
-        saved = auth_client.patch(
-            f"/accounts/{card.id}/true-up",
-            data=_editor(auth_client, card, _JAN_21, "250.00"),
-        )
-        assert saved.status_code == 200
-        assert "<fieldset" not in _list(auth_client, card).get_data(as_text=True)
+        """$250.00 typed again for Jan 21 and the $55.00 ticked there: $250.00 owed that day.
 
-        assert _tick_all(auth_client, card).status_code == 200
+        It is ticked in the window that typing it opens (ruling#7208).
+        """
+        card = _opened_jan_20(seed_user, seed_periods, "Credit Card", "-250.00")
+        door = f"/accounts/{card.id}/true-up"
+        window = auth_client.patch(
+            door, data=_editor(auth_client, card, _JAN_21, "250.00"),
+        ).get_data(as_text=True)
+        assert "<fieldset disabled" not in window
+
+        saved = auth_client.patch(door, data=MultiDict([
+            *form_fields(window, door, attribute="hx-patch"),
+            *(("entry_ids", entry_id) for entry_id in re.findall(
+                r'name="entry_ids" value="(\d+)"', window,
+            )),
+        ]))
+
+        assert saved.status_code == 200
 
         assert _the_swipe(card).side.bank_day.day == _JAN_21
         words = _words(_preview(auth_client, card, _JAN_22, "250.00"))
         assert "Your records $250.00 You entered $250.00 Difference $0.00" in words
         assert "count on top" not in words
+
+    def test_the_window_says_so_and_saves(self, auth_client, seed_user, seed_periods):
+        """$260.00 typed over the opening day's $250.00: nothing to tick there, and it saves."""
+        card = _opened_jan_20(seed_user, seed_periods, "Credit Card", "-250.00")
+        door = f"/accounts/{card.id}/true-up"
+        window = auth_client.patch(door, data=_editor(auth_client, card, _JAN_20, "260.00"))
+
+        words = _words(window)
+        assert "nothing can be ticked on a balance for Jan 20." in words
+        assert "First tick" not in words
+        fields = form_fields(window.get_data(as_text=True), door, attribute="hx-patch")
+        assert auth_client.patch(door, data=MultiDict(fields)).status_code == 200
+        assert governing_anchor(card.id).balance == Decimal("-260.00")
 
     def test_checking_keeps_its_list(self, auth_client, seed_user, seed_periods):
         """Off a card the opening day's list still offers its ticks (step#5081)."""

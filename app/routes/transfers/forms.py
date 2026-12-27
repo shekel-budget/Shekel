@@ -21,8 +21,9 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
+from app.services.balance_at import BalanceContext
 from app.services.card_today import date_left_by_a_move
-from app.services.pay_calendar import FiledRow, calendar_for
+from app.services.pay_calendar import FiledRow
 from app.services.state_machine import allowed_transitions
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import is_cancelled
@@ -181,9 +182,10 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
     # always including the transfer's own period so a transfer sitting in
     # a past period stays selected.  The service re-validates ownership of
     # the submitted id and moves the transfer; both legs read its period.
-    calendar = calendar_for(current_user.id)
+    ctx = BalanceContext.build(current_user.id)
+    calendar = ctx.calendar()
     periods = period_move_options(calendar, xfer.pay_period_id)
-    question = transfer_service.balance_question(xfer, calendar)
+    question = transfer_service.balance_question(xfer, ctx)
     # Paid was pressed and waits on the answer (ruling#6698), unless it was given
     # since, on another page.
     paid_waits = isinstance(refusal, transfer_service.AskedBeforePaid)
@@ -229,8 +231,10 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         leg_account_id=leg_account_id,
         budgets=transfer_budgets(xfer),
         # Whether the card's typed balance already includes this payment
-        # (ruling#5127, ruling#6698).
+        # (ruling#5127, ruling#6698), and the day it is planned for, which names it
+        # where the balance is lower than the records come to (step#7183).
         balance_question=question,
+        dated=transfer_service.dated_from(xfer),
         # And, under a Yes, whether the paying account's bank had taken it by the last
         # balance typed for that account (ruling#6763).
         paying_question=(

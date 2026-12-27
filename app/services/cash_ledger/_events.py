@@ -168,9 +168,9 @@ class CashAnchorFact:
     def unsaved(cls, account_id: int, day: date) -> "CashAnchorFact":
         """Return a balance typed for *day* that nobody has saved, its figure left out.
 
-        For the two questions the balance form asks before its save: what the
-        account's records come to that day, and which payments the save will ask
-        about.  Neither reads the figure, and the id is one no stored row has.
+        For the question the balance form asks before its save: what the account's
+        records come to that day.  The figure is not read
+        (:attr:`~._walk.CashLedgerWalk.unread`), and the id is one no stored row has.
 
         Args:
             account_id: The account.

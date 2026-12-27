@@ -20,7 +20,7 @@ acts that move no status have a side's record written elsewhere: a delete takes 
 off the books (``_delete``, through ``money_writer.remove``); a reconcile
 marks it cleared by a statement (``_settle.record_leg_clearing``, through
 ``money_writer.in_balance``); and an answer to which typed balance had it is
-kept (``_balance_question.record_yes`` and ``_paying_balance.record_paying_answer``,
+kept (``_balance_answer.record_answer`` and ``_paying_balance.record_paying_answer``,
 through ``in_balance`` and ``not_in_balance``).  Plan step
 X-f2-c3 then made ``transfer_service`` a PACKAGE (**N-152** / **N-156**) and
 this module a leaf of it; the responsibility is unchanged and the file moved from
@@ -136,7 +136,7 @@ def _resolved_days(
     after = balance_it_came_after(DatedPayment(
         transfer=transfer, settlement=settlement, before=current, by_date=by_date,
         # A Yes and the card's own list each state a day a person gave
-        # (``_balance_question.mark_as_sent``, ``reconcile_service._transfers``);
+        # (``_balance_answer.mark_as_sent``, ``reconcile_service._transfers``);
         # the card's bank line is ``observed``, and a Yes goes beside its day.
         said_on_card=stated.in_a_balance or (
             stated.income is not None

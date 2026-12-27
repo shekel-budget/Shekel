@@ -67,6 +67,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
+from app.models.unexplained_drop_answer import UnexplainedDropAnswer
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.leftover_answer_change import LeftoverAnswerChange
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
@@ -176,6 +177,7 @@ __all__ = [
     "TransactionEntry",
     "TransferTemplate",
     "Transfer",
+    "UnexplainedDropAnswer",
     "TemplateAmountVersion",
     "LeftoverAnswerChange",
     "PaycheckLeftoverChoice",

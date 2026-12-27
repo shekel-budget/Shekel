@@ -85,6 +85,8 @@ kill.
   which answers the same fold at a date with the day's OWN assertion not yet
   applied (ruling R-EU): what the records produce, as against what the app
   currently reports for a day the user has already declared a balance for.
+  :func:`unexplained_drop` (:mod:`._unexplained`, step#7183) reads what a card's
+  typed balances, taken together, leave unexplained by those records.
   :func:`cash_anchor_history` is the FIFTH and the only one that is not a
   balance at a date at all: it is the account's assertion LOG, every recorded
   balance beside what the records held immediately before it (ruling R-EV).
@@ -448,6 +450,7 @@ from ._positions import (
     positions_period_map,
 )
 from ._records import RecordsBalance, records_balance_at
+from ._unexplained import UnexplainedDrop, unexplained_drop
 from ._schedule_rows import (
     LoanPaymentPeriod,
     loan_confirmed_rows,
@@ -543,6 +546,7 @@ __all__ = [
     "TIER_CONFIRMED",
     "TIER_ESTIMATED",
     "TIER_PROJECTED",
+    "UnexplainedDrop",
     "_contribution_inputs_for_account",
     "assertion_corrections",
     "balance_at",
@@ -614,4 +618,5 @@ __all__ = [
     "statement_closed_on",
     "statements_to_fall_due",
     "tick_day_on_a_card",
+    "unexplained_drop",
 ]

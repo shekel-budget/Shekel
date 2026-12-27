@@ -1,7 +1,7 @@
 """a bill's or a transfer's definition keeps the day it was archived
 
 Revision ID: fbd22e3dc59d
-Revises: f0efafc440bd
+Revises: f2d8b6a4c935
 Create Date: 2026-12-27
 
 Step#5217, task#7220 (the card's Decision "The app keeps the day you archived an item")::
@@ -34,7 +34,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "fbd22e3dc59d"
-down_revision = "f0efafc440bd"
+down_revision = "f2d8b6a4c935"
 branch_labels = None
 depends_on = None
 

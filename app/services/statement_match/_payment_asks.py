@@ -12,9 +12,13 @@ them of a match's rows, for the three that need to know:
   that needs one (:func:`proposals_that_ask`).
 
 **All three ask it of the difference too.**  A payment at the amount the card works out is
-not asked about, until the match writes the bank's amount over it: the figure is then no
-longer the card's own, and the payment could have been sent before the balance was read or
-after.
+not asked about while the card's records explain its balances, until the match writes the
+bank's amount over it: the figure is then no longer the card's own, and the payment could
+have been sent before the balance was read or after.
+
+**Each asks in a read pass of its own** (:func:`_asking`), opened only where a row is such a
+payment: the matches of one press are applied one after another, and one that says a purchase
+posted can be what leaves the card's balance lower than its records (step#7183).
 
 **No import reaches this.**  An import records new purchases and never matches a line to a
 payment (:func:`~._accept.accept_match` is always a person's tick).
@@ -32,6 +36,7 @@ from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext
 from app.services.transfer_service import (
     BalanceAnswer,
     LineAsks,
@@ -140,15 +145,41 @@ def _payments(
     }
 
 
+@dataclass(frozen=True)
+class _Asking:
+    """The payments some rows are, and the read pass they are asked about in.
+
+    Attributes:
+        payments: What :func:`_payments` read for them.
+        ctx: The pass, or ``None`` with no payment among them.
+    """
+
+    payments: "Mapping[int, Transfer]"
+    ctx: BalanceContext | None
+
+
+def _asking(scope: "ReviewScope", rows: "Iterable[CandidateRow]") -> _Asking:
+    """Return what is needed to ask about *rows*, read as the records stand now.
+
+    Args:
+        scope: The pass, whose owner they are read for.
+        rows: The rows.
+    """
+    payments = _payments(scope, rows)
+    return _Asking(
+        payments, BalanceContext.build(scope.owner_id) if payments else None,
+    )
+
+
 def _line_asks_of(
-    scope: "ReviewScope", payments: "Mapping[int, Transfer]",
+    scope: "ReviewScope", asking: _Asking,
     rows: "Iterable[CandidateRow]", days: "MatchDays",
 ) -> "list[tuple[CandidateRow, LineAsks]]":
     """Return each of *rows* whose payment the line leaves a question about, with it.
 
     Args:
         scope: The pass, on the account whose statement shows the line.
-        payments: What :func:`_payments` read for them.
+        asking: What :func:`_asking` read for them.
         rows: One match's rows.
         days: The days the match's lines state.
 
@@ -158,11 +189,8 @@ def _line_asks_of(
     line = SideDay(scope.account_id, days.settle_day)
     found = []
     for row in rows:
-        payment = payments.get(row.transfer_id)
-        asks = (
-            None if payment is None
-            else line_asks(payment, scope.calendar, line)
-        )
+        payment = asking.payments.get(row.transfer_id)
+        asks = None if payment is None else line_asks(payment, asking.ctx, line)
         if asks is not None:
             found.append((row, asks))
     return found
@@ -201,7 +229,7 @@ def heard_answers(
     """
     heard = {}
     for row, asks in _line_asks_of(
-        scope, _payments(scope, rows), rows, days,
+        scope, _asking(scope, rows), rows, days,
     ):
         if not _waits(row, asks, landing):
             continue
@@ -234,7 +262,7 @@ def drawn_asks(
     """
     drawn = []
     for row, asks in _line_asks_of(
-        scope, _payments(scope, rows), rows, days,
+        scope, _asking(scope, rows), rows, days,
     ):
         option = None
         if not asks.is_asked(writes_another_amount=False):
@@ -264,18 +292,18 @@ def proposals_that_ask(
         The line ids.
     """
     proposals = tuple(proposals)
-    payments = _payments(
+    asking = _asking(
         scope, (row for proposal in proposals for row in proposal.rows),
     )
-    asking = set()
-    for proposal in proposals if payments else ():
+    needs_him = set()
+    for proposal in proposals if asking.payments else ():
         # A suggested match states a difference only where it names one row, which then
         # takes the bank's amount.
         if any(
             asks.is_asked(writes_another_amount=proposal.reprices)
             for _, asks in _line_asks_of(
-                scope, payments, proposal.rows, proposal.days,
+                scope, asking, proposal.rows, proposal.days,
             )
         ):
-            asking.add(proposal.lines[0].line_id)
-    return frozenset(asking)
+            needs_him.add(proposal.lines[0].line_id)
+    return frozenset(needs_him)

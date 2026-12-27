@@ -701,6 +701,75 @@ _PAYMENT_RULE_REVISION_FILE = (
 )
 
 
+#: step#6236's revision, whose ``downgrade()`` writes a bill row's own copy of its
+#: payment's day, its basis and its balance back.
+_ROW_DAY_REVISION_FILE = "f0efafc440bd_a_bills_day_is_its_payments.py"
+
+
+def _the_bill_row_says_its_day(connection) -> bool:
+    """Whether ``budget.transactions`` has a ``settled_on``: *connection* is below step#6236."""
+    return connection.execute(text(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'budget' "
+        "AND table_name = 'transactions' AND column_name = 'settled_on'"
+    )).scalar() is not None
+
+
+def give_the_bill_row_its_day_back(db_session):
+    """Run ``f0efafc440bd``'s downgrade, for a case about any revision below it.
+
+    The suite's database is built at head, where ``budget.transactions`` has no
+    ``settled_on``, ``settled_day_basis_id`` or ``reconciled_by_id`` (step#6236).  Every
+    revision below it may name them.
+
+    **``closed_on``, which it takes away, is put back empty**, so the mapped class, which is
+    head's, still reads and writes the table.
+
+    It does not come back up, for
+    :func:`step_down_through_the_transfer_column_drop`'s reason.  Skipped where the columns
+    are already there, so a case may come through two of these helpers.
+
+    Args:
+        db_session: The test ``db.session``.  Committed.
+    """
+    if _the_bill_row_says_its_day(db_session.connection()):
+        return
+    run_migration_callable(
+        load_migration_module(_ROW_DAY_REVISION_FILE).downgrade, db_session,
+    )
+    db_session.execute(text(
+        "ALTER TABLE budget.transactions ADD COLUMN closed_on DATE"
+    ))
+    db_session.commit()
+
+
+def with_the_bill_rows_day_back(step):
+    """Return an older revision's *step*, to be run below ``f0efafc440bd``.
+
+    As :func:`with_the_envelope_flag_back`'s: down through step#6236's revision, *step*, and
+    back up, all in the one transaction, so the case goes on reading rows through the app.
+    A row *step* writes gets its ``closed_on`` from the day it wrote.  *step* alone on a
+    database already down there, as a helper that planted an older state leaves it.
+
+    Args:
+        step: The older migration module's ``upgrade`` or ``downgrade``.
+
+    Returns:
+        A callable of no arguments, for :func:`run_migration_callable`.
+    """
+    revision = load_migration_module(_ROW_DAY_REVISION_FILE)
+
+    def run():
+        """Down to the row's own day, *step*, and back up."""
+        if _the_bill_row_says_its_day(revision.op.get_bind()):
+            step()
+            return
+        revision.downgrade()
+        step()
+        revision.upgrade()
+
+    return run
+
+
 def step_down_through_the_payment_rule(db_session):
     """Run ``a3e58c0d7b16``'s downgrade: a kept, un-dated payment is storable again.
 
@@ -721,6 +790,7 @@ def step_down_through_the_payment_rule(db_session):
         "WHERE conname = 'ck_transaction_entries_payment_record_is_dated'"
     )).scalar() is None:
         return
+    give_the_bill_row_its_day_back(db_session)
     run_migration_callable(
         load_migration_module(_PAYMENT_RULE_REVISION_FILE).downgrade, db_session,
     )
@@ -742,6 +812,7 @@ def require_a_due_date_again(db_session):
     Args:
         db_session: The test ``db.session``.  Committed.
     """
+    give_the_bill_row_its_day_back(db_session)
     run_migration_callable(
         load_migration_module(_EMPTY_DUE_DATE_REVISION_FILE).downgrade, db_session,
     )

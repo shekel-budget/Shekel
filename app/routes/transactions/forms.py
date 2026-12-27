@@ -255,9 +255,10 @@ def render_full_edit(txn, *, page_refusal):
         # asks too, task#3114).  ``None`` for a row holding no payment; a
         # withdrawal freeing nothing renders nothing.
         payment_withdraws=payment_withdraws,
-        # Whether another account's row was put on a card, where a $0.00
-        # amount is refused (task#5095), so the caption does not offer one.
-        put_on_the_card=status_seam.is_put_on_a_card(txn),
+        # Whether a $0.00 amount would be refused, as it is on a row put on a card
+        # (task#5095) or ticked in a typed balance (step#6236), so the caption does
+        # not offer one.
+        zero_is_refused=status_seam.zero_is_refused(txn),
         # **What the card holds once the payment has left it, when that is in
         # credit** (task#3095, ruling#3955): the card's balance today with the
         # payment left out, so a payoff already marked Paid shows as money the

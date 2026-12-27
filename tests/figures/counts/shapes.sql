@@ -10,11 +10,9 @@ select case when e.transaction_id is not null then 'row' when e.expense_transfer
        e.covers_settlement rec, e.settled_on is not null dated, b.name basis, count(*)
 from budget.transaction_entries e left join ref.settled_day_bases b on b.id=e.settled_day_basis_id
 group by 1,2,3,4 order by 1,2,3,4;
-\echo == row records: purchased_on = settled_on? row day = record day? basis and statement link equal?
-select count(*) n, count(*) filter (where e.purchased_on=e.settled_on) same_day_pair, count(*) filter (where t.settled_on=e.settled_on) row_day_same,
-       count(*) filter (where t.settled_day_basis_id=e.settled_day_basis_id) basis_same,
-       count(*) filter (where t.reconciled_by_id is not distinct from e.reconciled_by_id) link_same
-from budget.transaction_entries e join budget.transactions t on t.id=e.transaction_id where e.covers_settlement and e.settled_on is not null;
+\echo == row records: purchased_on = settled_on?
+select count(*) n, count(*) filter (where e.purchased_on=e.settled_on) same_day_pair
+from budget.transaction_entries e where e.transaction_id is not null and e.covers_settlement and e.settled_on is not null;
 \echo == settled rows by what they hold
 select s.name, t.is_deleted, la.is_pooled takes_purchases, count(*) n,
   count(*) filter (where exists (select 1 from budget.transaction_entries e where e.transaction_id=t.id and e.covers_settlement)) with_record,

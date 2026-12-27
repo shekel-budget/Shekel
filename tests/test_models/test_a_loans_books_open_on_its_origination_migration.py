@@ -30,6 +30,7 @@ from app.opening_infrastructure import (
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
+    give_the_bill_row_its_day_back,
     load_migration_module,
 )
 
@@ -64,7 +65,8 @@ class TestTheLoanRevisionCensusesBothDirections:
     configured loan's origination; the downgrade's finds one on or before a
     loan's governing opening record, a row the arm admitted and the restored
     day refuses.  Each is a control shown to fire and shown to stay quiet,
-    run through the revision's own helpers against the real schema.
+    run through the revision's own helpers against the real schema, below
+    step#6236: both censuses read the day a bill's own row carried until then.
     """
 
     @staticmethod
@@ -124,6 +126,7 @@ class TestTheLoanRevisionCensusesBothDirections:
                 settled_on=date(2026, 3, 13),
             )
             db.session.commit()
+            give_the_bill_row_its_day_back(db.session)
             connection = db.session.connection()
 
             apply_opening_functions(
@@ -159,6 +162,7 @@ class TestTheLoanRevisionCensusesBothDirections:
         loan already closing in April until that task.
         """
         with app.app_context():
+            give_the_bill_row_its_day_back(db.session)
             apply_opening_infrastructure(
                 self._executor(db), arms=_ARMS_BEFORE,
             )
@@ -231,6 +235,7 @@ class TestTheLoanRevisionCensusesBothDirections:
             db.session.commit()
             loan_id = loan.id
 
+            give_the_bill_row_its_day_back(db.session)
             apply_opening_functions(
                 self._executor(db), arms=_ARMS_BEFORE,
             )

@@ -25,7 +25,7 @@ from ._helpers import (
     _openings,
     _cash_account,
     _opening_count,
-    _deleted_as_the_door_leaves_it,
+    _paid_and_deleted,
 )
 
 
@@ -36,62 +36,40 @@ class TestTheTwoTiersAgree:
     predicate NARROWER than the trigger's lets a submission through the door
     and aborts it at COMMIT with a driver message no surface can render,
     while a WIDER one refuses acts the database would allow.  Both tiers read
-    one SQL statement (``opening_infrastructure.SETTLED_MOVEMENTS_SQL``); these
+    one SQL statement (``opening_infrastructure.RECORDED_DAYS_SQL``); these
     cases plant the rows they could most plausibly disagree about.
     """
 
-    def test_a_SOFT_DELETED_movement_still_bounds_the_books(
+    def test_a_deleted_bill_bounds_nothing(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The balance fold ignores it; the boundary counts it, both tiers.
+        """Its payment went with it, so there is no money for the opening to have inside.
 
-        Narrowing to the fold's row set would open a hole on RESTORE:
-        un-deleting is an ``UPDATE`` of ``is_deleted`` alone and the movement
-        trigger fires ``UPDATE OF settled_on, account_id``, so a restored
-        pre-books row would pass every tier untouched.
-
-        Built as the delete leaves it (ruling **R-CC75**): its payment taken
-        off through the one removal act, then the row hidden, keeping its own
-        recorded day -- the database refuses a row hidden while it still
-        holds one (ruling **R-CC92**), which this flagged with its payment
-        inside and never committed.  Re-expressed under rule 5,
-        developer-confirmed 2026-09-23.
+        Both tiers counted the day it was paid until step#6236, while its row stayed
+        with a settle day of its own, and refused these books over a bill no page shows.
+        Since step#5217 the row is gone, and the month brought back is unpaid.
         """
         with app.app_context():
             account = _cash_account(seed_user, "SoftDeleted")
-            txn = _deleted_as_the_door_leaves_it(
-                seed_user, db, seed_periods[1], account, "Deleted movement",
-            )
-            settled_on = txn.settled_on
+            paid_on = _paid_and_deleted(seed_user, seed_periods[1], account)
             db.session.commit()
 
-            assert earliest_recorded_movement_day(account.id) == settled_on
-            with pytest.raises(ValidationError, match=r"already records money"):
-                apply_opening_restatement(
-                    account=account,
-                    opening=BooksOpening(settled_on, Decimal("1.00"), rewards=None),
-                )
+            assert earliest_recorded_movement_day(account.id) is None
+            apply_opening_restatement(
+                account=account,
+                opening=BooksOpening(paid_on, Decimal("1.00"), rewards=None),
+            )
+            # The database's own check runs here.
+            db.session.commit()
+            assert account_opening_fact(account.id).opened_on == paid_on
 
     def test_a_POSTED_PURCHASE_bounds_the_books_too(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The OTHER half of the movement union, which one table alone hides.
+        """A purchase the bank has shown is money as a payment is (ruling **R-FM**).
 
-        The constraint's row set is ``budget.transactions`` UNION
-        ``budget.transaction_entries`` -- a settled transaction and a purchase
-        whose bank posting day the owner recorded are ONE kind of fact to the
-        fold (ruling **R-FM**).  A suite that only ever planted transactions
-        would pass with the entries arm of that UNION deleted, which is the
-        gap this case exists to close: the purchase here is dated EARLIER than
-        its own parent, so the answer can only come from the entries table.
-
-        Deliberately NOT the Cancelled status, which is the case a first draft
-        of this file graded.  Leaving the settled band calls
-        ``record_settle_day(row, None)`` and CLEARS the day
-        (``status_seam._seam``), so a Cancelled row carrying a ``settled_on``
-        is a legacy shape no door can produce -- an arm grading an impossible
-        state, which is this project's own "a green gate can be measuring
-        nothing".
+        The purchase is dated EARLIER than the day its envelope closed, so the
+        answer can only be the purchase's.
         """
         with app.app_context():
             account = _cash_account(seed_user, "PostedPurchase")
@@ -107,45 +85,44 @@ class TestTheTwoTiersAgree:
             )
             paid(parent, on=opened_on + timedelta(days=5))
 
-            # Earlier than the PARENT's own settle day, so only the entries
-            # arm of the union can be answering.
+            assert purchase_day < parent.closed_on
             assert earliest_recorded_movement_day(account.id) == purchase_day
-            assert purchase_day < parent.settled_on
             with pytest.raises(ValidationError, match=r"already records money"):
                 apply_opening_restatement(
                     account=account,
                     opening=BooksOpening(purchase_day, Decimal("1.00"), rewards=None),
                 )
 
-    def test_the_DATABASE_refuses_a_soft_deleted_movement_too(
+    def test_the_DATABASE_refuses_a_posted_purchase_too(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The tier the rest of this class does NOT reach.
+        """The tier the case above does NOT reach.
 
-        Adversarial review, 2026-08-31: the two cases above assert
-        ``earliest_recorded_movement_day`` and then assert the service refuses
-        -- and the service's refusal IS a call to that same function, so
-        neither asks the DATABASE anything.  The class is named for the two
-        tiers agreeing; this is the half that was missing, and a soft-deleted
-        movement is graded at the database tier nowhere else in the repo.
+        Adversarial review, 2026-08-31: it asserts
+        ``earliest_recorded_movement_day`` and then that the service refuses
+        -- and the service's refusal IS a call to that same function, so it
+        asks the DATABASE nothing.
 
         It goes around the door on purpose -- a direct ``AccountOpening``
         INSERT -- because the point is what the deferred constraint trigger
         does when the service is not there to have refused first.  The refusal
-        arrives at COMMIT, which is why the flush alone is not enough.  The
-        row is built as the delete leaves it, as the case above says why.
+        arrives at COMMIT, which is why the flush alone is not enough.
         """
         with app.app_context():
             account = _cash_account(seed_user, "DatabaseTier")
-            txn = _deleted_as_the_door_leaves_it(
-                seed_user, db, seed_periods[1], account, "Soft-deleted movement",
+            purchase_day = account_opening_fact(account.id).opened_on + timedelta(days=2)
+            bought(
+                add_txn(
+                    db.session, seed_user, seed_periods[1], "Envelope", "40.00",
+                    account=account, is_envelope=True,
+                ),
+                Decimal("10.00"), purchase_day, bank_day=purchase_day,
             )
-            settled_on = txn.settled_on
             db.session.commit()
 
             db.session.add(AccountOpening(
                 account_id=account.id,
-                opened_on=settled_on,
+                opened_on=purchase_day,
                 opening_equity=Decimal("1.00"),
                 source_id=ref_cache.account_opening_source_id(
                     AccountOpeningSourceEnum.USER_DECLARED,

@@ -96,11 +96,10 @@ into market performance that never unwinds).
 
 **The rule is enforced where it cannot be skipped, not where it is convenient.**
 :func:`app.services.cash_ledger.reject_movement_before_books_open` refuses it at
-each place a movement's day is written: ``money_writer``'s for money that moved, and
-:func:`app.services.settle_day_writer.record_settle_day` for a plan row's own copy.
+each place a movement's day is written, all of them ``money_writer``'s.
 What makes the state UNSTORABLE rather than
 merely refused is :mod:`app.opening_infrastructure`: deferrable constraint
-triggers over ``budget.transactions``, ``budget.transaction_entries`` and this
+triggers over ``budget.transaction_entries`` and this
 table, so the rule holds in BOTH directions -- an opening cannot be restated
 FORWARD past a movement either -- and against a writer nobody enumerated.
 **A configured loan is bounded by its origination instead** (card step#2436):

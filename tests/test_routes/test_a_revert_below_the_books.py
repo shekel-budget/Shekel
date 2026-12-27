@@ -26,14 +26,13 @@ from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import planned_rows_books, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.deleted_month_return import bring_back, months_to_bring_back
 from app.services.recurrence import RecurrenceResolutionError
-from tests._events import events_of, payment_of, side_on
+from tests._events import all_events, events_of, payment_of, side_on
 from tests._test_helpers import months_deleted
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_archived_rows_bound_the_books import (
@@ -97,8 +96,8 @@ class TestATransactionsRevert:
             _restate_directly(account, first_due)
             _db.session.expire_all()
             paid = _db.session.get(Transaction, first_id)
-            settled_on, payment = paid.settled_on, payment_of(paid)
-            assert settled_on == payment.happened_on > first_due, (
+            payment = payment_of(paid)
+            assert payment.happened_on > first_due, (
                 "precondition: a movement after the books"
             )
             forecast = _forecast(seed_user, account)
@@ -112,7 +111,7 @@ class TestATransactionsRevert:
             _db.session.expire_all()
             row = _db.session.get(Transaction, first_id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert (row.settled_on, payment_of(row)) == (settled_on, payment)
+            assert payment_of(row) == payment
             assert _forecast(seed_user, account) == forecast
 
     def test_the_day_before_its_books_the_revert_goes_through(
@@ -399,7 +398,7 @@ class TestADeletedTransferIsNotAPlan:
             assert resp.status_code == 200
             _db.session.expire_all()
             assert _db.session.get(Transfer, first_id) is None
-            assert _db.session.query(TransactionEntry).count() == 0
+            assert not all_events()
             assert months_deleted(_db.session.get(TransferTemplate, template_id)) == [
                 (1, None),
             ]

@@ -60,11 +60,8 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            # A statement is recorded as having SHOWN this money, so the
-            # release below has something to release.  Asserting
-            # ``reconciled_by_id is None`` after a revert without this is
-            # vacuous -- it passes on a build that never clears the link (found
-            # by adversarial review, 2026-08-17).
+            # A statement is recorded as having SHOWN this money, so the undo
+            # below has a link to take.
             in_balance(
                 an_assertion(seed_user, observed_on=seed_periods[0].start_date), txn,
             )
@@ -73,17 +70,17 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
                 stated=transaction_service.StatedRecord(figure=typed(Decimal("245.32"))),
             )
             db.session.flush()
-            assert txn.settled_on is not None
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
                 Decimal("245.32"), MovementFigureSourceEnum.TYPED,
             )
-            assert txn.reconciled_by_id is not None
+            (payment,) = txn.covering_movements
+            assert payment.settled_on == seed_periods[0].start_date
+            assert payment.reconciled_by_id is not None
 
             self._revert(txn)
             db.session.flush()
 
-            assert txn.settled_on is None
-            assert txn.reconciled_by_id is None
+            assert txn.closed_on is None
             assert txn.entries == []
             assert status_seam.recorded_settlement(txn) is None
             assert settled_figure(txn) is None
@@ -267,14 +264,14 @@ class TestAReplayedSettleIsANoOp:
             transaction_service.settle_transaction(txn)
             db.session.flush()
             recorded = settled_figure(txn)
-            day = txn.settled_on
+            day = txn.closed_on
 
             # The double click / stale tab / re-POST.
             assert transaction_service.settle_transaction(txn) is False
             db.session.flush()
 
             assert settled_figure(txn) == recorded
-            assert txn.settled_on == day
+            assert txn.closed_on == day
 
     def test_it_is_NARROWER_than_the_settled_band(
         self, app, db, seed_user, seed_periods,

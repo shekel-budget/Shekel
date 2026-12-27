@@ -17,12 +17,13 @@ from __future__ import annotations
 from ._base import (
     MATCHED_LINE_ARM,
     MOVEMENT_ARM,
+    RECORDED_MONEY_ARM,
     _BOOKS_HOLD_FUNCTION,
     _OPENED_ON_FUNCTION,
     _OPENINGS_TABLE,
 )
 from ._matched_line import MATCHED_LINE_DAYS_SQL
-from ._movement import SETTLED_MOVEMENTS_SQL
+from ._movement import RECORDED_DAYS_SQL, SETTLED_MOVEMENTS_SQL
 
 _OPENING_FUNCTION = "budget.assert_books_open_before_books_movements"
 
@@ -45,19 +46,60 @@ _MATCHED_LINES_PREDICATE_FUNCTION = (
     "budget.assert_account_books_hold_its_matched_lines"
 )
 
-#: **One phrase of its body is older than the statuses it names**: "the Credit /
-#: Cancelled statuses" the fold leaves out are Cancelled alone since step#1034
-#: took Credit out of ``ref.statuses`` (migration ``41dcb2a1f33f``,
-#: ruling#5810).  The body keeps the words because it is what every database
-#: already has installed: only a migration re-installs it, and the predicate is
-#: the same with either.
-#: **And one sentence of it is older than the fold**: the balance has not asked
-#: ``balance_contributing_clause`` of a movement's plan since step#6230, so a
-#: movement under a deleted or Cancelled plan is in both row sets.  This one is
-#: still the wider, for the body's own reason: a deleted row keeps its settled
-#: day once its payment is taken off, with no movement for the fold to read.
-#: The body's words are left as installed for the same reason.
-_CREATE_OPENING_PREDICATE_SQL = f"""
+#: What :data:`MOVEMENT_ARM`'s predicate reads, words and all as every revision below
+#: ``f0efafc440bd`` installed it: it still calls Credit a status, and says the balance leaves out
+#: what a deleted row records, which it has not since step#6230.
+_EARLIEST_ON_EITHER_TABLE_SQL = f"""\
+    -- The earliest day the account records money moving, over BOTH movement
+    -- tables -- the same union the movement trigger's two attachments cover
+    -- from the other side.
+    --
+    -- **SOFT-DELETED rows are counted, and this row set is deliberately WIDER
+    -- than the fold's.**  ``balance_contributing_clause`` excludes
+    -- ``is_deleted`` rows and the Credit / Cancelled statuses; this counts
+    -- them, so a soft-deleted settled row still bounds how far back its
+    -- account's books may be restated.  Narrowing to match the fold would
+    -- open a hole on RESTORE: un-deleting is an ``UPDATE`` of ``is_deleted``
+    -- alone, and the movement trigger fires ``UPDATE OF settled_on,
+    -- account_id``, so a restored pre-books row would pass both tiers
+    -- untouched.  The cost is over-refusal -- the books cannot move past a
+    -- day whose only row the owner cannot see -- and that is the safe
+    -- direction: it refuses a legal act loudly rather than admitting an
+    -- illegal one silently.  Stated because two statements of one rule that
+    -- differ silently is the failure this arc names as its own root cause.
+    SELECT MIN(settled_on) INTO v_earliest FROM (
+        {SETTLED_MOVEMENTS_SQL}
+    ) AS movements WHERE account_id = p_account_id;
+"""
+
+#: What :data:`RECORDED_MONEY_ARM`'s reads.
+_EARLIEST_RECORDED_SQL = f"""\
+    -- The earliest day the account records money moving: every payment and
+    -- purchase, whatever became of the plan it was for, since the balance
+    -- counts each.
+    SELECT MIN(settled_on) INTO v_earliest FROM (
+        {RECORDED_DAYS_SQL}
+    ) AS movements WHERE account_id = p_account_id;
+"""
+
+
+def _create_opening_predicate_sql(arms: "tuple[str, ...]") -> str:
+    """Return the openings side's question of recorded money, for the arm *arms* names.
+
+    **Generated from the arm set, so the body follows the revision**: under
+    :data:`MOVEMENT_ARM` it is byte for byte what every revision below
+    ``f0efafc440bd`` installed.
+
+    Args:
+        arms: The arms being installed -- see :data:`ALL_ARMS`.
+
+    Returns:
+        The ``CREATE OR REPLACE FUNCTION`` statement.
+    """
+    earliest = (
+        _EARLIEST_ON_EITHER_TABLE_SQL if MOVEMENT_ARM in arms else _EARLIEST_RECORDED_SQL
+    )
+    return f"""
 CREATE OR REPLACE FUNCTION {_OPENING_PREDICATE_FUNCTION}(p_account_id INTEGER)
 RETURNS VOID AS $$
 DECLARE
@@ -88,27 +130,7 @@ BEGIN
         RETURN;
     END IF;
 
-    -- The earliest day the account records money moving, over BOTH movement
-    -- tables -- the same union the movement trigger's two attachments cover
-    -- from the other side.
-    --
-    -- **SOFT-DELETED rows are counted, and this row set is deliberately WIDER
-    -- than the fold's.**  ``balance_contributing_clause`` excludes
-    -- ``is_deleted`` rows and the Credit / Cancelled statuses; this counts
-    -- them, so a soft-deleted settled row still bounds how far back its
-    -- account's books may be restated.  Narrowing to match the fold would
-    -- open a hole on RESTORE: un-deleting is an ``UPDATE`` of ``is_deleted``
-    -- alone, and the movement trigger fires ``UPDATE OF settled_on,
-    -- account_id``, so a restored pre-books row would pass both tiers
-    -- untouched.  The cost is over-refusal -- the books cannot move past a
-    -- day whose only row the owner cannot see -- and that is the safe
-    -- direction: it refuses a legal act loudly rather than admitting an
-    -- illegal one silently.  Stated because two statements of one rule that
-    -- differ silently is the failure this arc names as its own root cause.
-    SELECT MIN(settled_on) INTO v_earliest FROM (
-        {SETTLED_MOVEMENTS_SQL}
-    ) AS movements WHERE account_id = p_account_id;
-
+{earliest}
     IF v_earliest IS NOT NULL
        AND NOT {_BOOKS_HOLD_FUNCTION}(v_opened_on, v_earliest) THEN
         RAISE EXCEPTION
@@ -120,6 +142,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 """
+
 
 _CREATE_MATCHED_LINES_PREDICATE_SQL = f"""
 CREATE OR REPLACE FUNCTION {_MATCHED_LINES_PREDICATE_FUNCTION}(
@@ -184,7 +207,7 @@ def _openings_predicates_for(arms: "tuple[str, ...]") -> "tuple[str, ...]":
         ``PERFORM``, empty when *arms* is.
     """
     predicates = []
-    if MOVEMENT_ARM in arms:
+    if MOVEMENT_ARM in arms or RECORDED_MONEY_ARM in arms:
         predicates.append(_OPENING_PREDICATE_FUNCTION)
     if MATCHED_LINE_ARM in arms:
         predicates.append(_MATCHED_LINES_PREDICATE_FUNCTION)

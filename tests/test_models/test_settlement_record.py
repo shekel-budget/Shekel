@@ -77,13 +77,12 @@ from app.services.status_seam import (
 from tests._events import paid
 from tests._test_helpers import (
     bare_expense_template,
-    settle_day_columns,
 )
 
 def _make_transaction(seed_user, seed_periods, **overrides):
     """Return an UNFLUSHED Projected expense row, with *overrides* applied.
 
-    Deliberately bare: these tests write the row's status and day pair
+    Deliberately bare: these tests write the row's status and closed day
     directly, because the door helpers exist precisely to make the graded
     states unreachable and a control that went through them would grade the
     helper instead of the rule.
@@ -131,15 +130,6 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "occurs_on": seed_periods[0].start_date,
     }
     fields.update(overrides)
-    # **The settle DAY carries its basis unless the caller states one** (plan
-    # step **X-az**).  These builders write bare columns on purpose -- a control
-    # routed through a door would grade the door -- but a row is only bare on
-    # the axis its test is ABOUT: a day with no basis violates
-    # ``ck_*_settle_day_basis_pairing`` before it can reach the constraint the
-    # test is grading, so the pair is completed here and a test that means to
-    # break it says ``settled_day_basis_id`` outright.
-    if "settled_day_basis_id" not in overrides:
-        fields.update(settle_day_columns(fields.get("settled_on")))
     # **The amount-ownership pair is ONE attribute** (plan step X-au-k), so the
     # figure this builder splats becomes the row's OWNERSHIP at the last
     # moment -- after every line above that reads it as a column.
@@ -162,7 +152,7 @@ class TestTheRecordIsTheCoveringMovement:
     ):
         """The state ``ck_transactions_settle_day_needs_a_record`` refused: legal now.
 
-        A settled row asserting the day its money moved and holding no entry
+        A settled row saying the day it was closed and holding no entry
         is a close of nothing on that day.  Stored, read as ``0``, and
         recorded as ``Settlement(None, None)`` -- its entries are its record,
         and there are none.
@@ -171,7 +161,7 @@ class TestTheRecordIsTheCoveringMovement:
             txn = _make_transaction(
                 seed_user, seed_periods,
                 status_id=ref_cache.status_id(StatusEnum.DONE),
-                settled_on=seed_periods[0].start_date,
+                closed_on=seed_periods[0].start_date,
             )
             db.session.add(txn)
             db.session.flush()
@@ -205,7 +195,7 @@ class TestTheRecordIsTheCoveringMovement:
             txn = _make_transaction(
                 seed_user, seed_periods,
                 status_id=ref_cache.status_id(StatusEnum.DONE),
-                settled_on=None,
+                closed_on=None,
             )
             db.session.add(txn)
             db.session.flush()
@@ -384,7 +374,7 @@ class TestTheSeamRefusesAnUnrecordedSettle:
             # A refused call leaves the row untouched, which is the ordering the
             # seam's own refusals are placed for.
             assert txn.status_id == status_before
-            assert txn.settled_on is None
+            assert txn.closed_on is None
             db.session.rollback()
 
     def test_a_record_offered_for_an_unsettled_status_is_refused(

@@ -47,7 +47,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -55,6 +55,10 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
 from app.services.money_moved import payment_of
+from app.services.settle_day import (
+    SettleDay,
+    settle_day_of,
+)
 from app.services.stated_figure import StatedFigure
 from app.utils.balance_predicates import is_done, settled_status_ids
 
@@ -121,7 +125,7 @@ class Settlement:
     rolled this envelope's unspent budget into.  It is stated in the act that
     closes the envelope because that act is what divides the budget, and the
     seam writes it beside the settle day it depends on
-    (``ck_transactions_carry_needs_settle_day``).  Only a record whose entries
+    (``fk_transactions_closed_is_settled``).  Only a record whose entries
     state the figure may carry one, which is the fourth rule the constructor
     holds.  Like the tender it is a WRITE-side field: ``None`` writes no link
     and clears none, and a record READ back leaves it ``None``.  What clears
@@ -417,6 +421,35 @@ def _payment_row(row: Transaction) -> Optional[TransactionEntry]:
             "have reached the table around the status seam."
         )
     return movement
+
+
+def day_on_record(row: Transaction) -> Optional[SettleDay]:
+    """Return the day *row* was settled on and how it is known, or ``None`` while it is open.
+
+    **The one answer for "what day is this paid item's"**, whichever kind it is: the day its
+    payment moved, or the day it was closed where it holds no payment (an envelope closed
+    from its purchases, or anything closed at ``$0.00``).  The popover's day box shows it, and
+    a save compares what the box posted with it, so an untouched box is read as untouched.
+
+    **A closed day is known as ENTERED**, the owner's own word: no bank line and no balance
+    shows a plan being closed (step#6236).
+
+    Args:
+        row: The transaction, with ``entries`` loaded or loadable.
+
+    Returns:
+        The payment's own day, else the day the row was closed, else ``None``.
+
+    Raises:
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two.
+    """
+    payment = payment_of(row)
+    if payment is not None:
+        return settle_day_of(payment.side.bank_day)
+    if row.closed_on is None:
+        return None
+    return SettleDay(row.closed_on, SettledDayBasisEnum.ENTERED)
 
 
 def tender_account_id_of(row: Transaction) -> int:

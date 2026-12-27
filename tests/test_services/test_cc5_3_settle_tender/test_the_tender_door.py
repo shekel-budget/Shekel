@@ -98,7 +98,7 @@ class TestASettleBooksOnTheTender:
             assert payment.side.account_id == card.id
             assert payment.record.owner_id == txn.user_id
             assert payment.amount == _HOTEL
-            assert txn.settled_on == payment.happened_on == display_today()
+            assert payment.happened_on == display_today()
             on_the_card = _per_day(card.id, scenario_id)
             on_checking = _per_day(checking.id, scenario_id)
             assert on_the_card[payment.happened_on] == -_HOTEL
@@ -384,7 +384,6 @@ class TestATenderCorrectionOnASettledRow:
             db.session.commit()
             payment = _payment(txn)
             assert payment.side.in_balance_id is not None
-            assert txn.reconciled_by_id is not None
             # The $1,000.00 its link names is a check (step#1226), so the $120.00
             # comes out of checking's own records: 1000 - 120 = 880.
             assert (
@@ -398,10 +397,8 @@ class TestATenderCorrectionOnASettledRow:
             payment = _payment(txn)
             assert payment.side.account_id == savings.id
             assert payment.side.in_balance_id is None
-            assert txn.reconciled_by_id is None
             assert txn.version_id == version_before + 1
             assert (payment.ref, payment.happened_on) == before
-            assert txn.settled_on == payment.happened_on
             assert _per_day(savings.id, scenario_id)[payment.happened_on] == -_HOTEL
             assert payment.happened_on not in _per_day(checking.id, scenario_id)
             assert ledger_net(db.session, checking_ledger, scenario_id) == checking_before
@@ -429,7 +426,6 @@ class TestATenderCorrectionOnASettledRow:
             payment = _payment(txn)
             assert payment.side.account_id == checking.id
             assert payment.side.in_balance_id == anchor_id
-            assert txn.reconciled_by_id == anchor_id
             assert txn.version_id == version_before
 
     def test_a_tender_beside_a_revert_is_refused_and_an_echo_beside_one_is_dropped(

@@ -25,15 +25,13 @@ from tests._test_helpers import (
 
 
 def _paid_on(txn):
-    """The day the paid bill *txn* was paid, which its own row and its payment both keep."""
-    day = payment_of(txn).happened_on
-    assert txn.settled_on == day, f"the bill says {txn.settled_on} and its payment {day}"
-    return day
+    """The day the paid bill *txn* was paid, which its payment keeps."""
+    return payment_of(txn).happened_on
 
 
 def _has_no_day(txn):
-    """Whether *txn* holds no payment and its own row keeps no day."""
-    return not events_of(txn) and txn.settled_on is None
+    """Whether *txn* holds no payment and says no day it was closed."""
+    return not events_of(txn) and txn.closed_on is None
 
 
 class TestSettleDayLifecycle:

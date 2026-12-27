@@ -115,8 +115,9 @@ class TestACreditRow:
     def test_it_ends_as_a_credit_press_writes_one_today(self, seed_user, seed_periods):
         """Its payback Projected: Paid Jan 3 entered, one $800.00 ``resolved`` payment on the Visa.
 
-        The twin, the same $800.00 row pressed Credit through the door, ends
-        identical, and the converted row is drawn Credit as the pressed one is.
+        The twin, the same $800.00 row pressed Credit through the door, holds the
+        same payment, and the converted row is drawn Credit as the pressed one is.
+        The converted row says Jan 3 itself too, as every row did until step#6236.
         """
         card = add_card(seed_user)
         owner_id = seed_user["user"].id
@@ -129,7 +130,8 @@ class TestACreditRow:
 
         upgrade()
 
-        assert row_record(old.id) == ("Paid", JAN_3, "entered") == row_record(pressed.id)
+        assert row_record(old.id) == ("Paid", JAN_3, "entered")
+        assert row_record(pressed.id)[0] == "Paid"
         assert movements_of(old.id) == [
             _covering(card, owner_id, EIGHT_HUNDRED, JAN_3, "resolved"),
         ] == movements_of(pressed.id)

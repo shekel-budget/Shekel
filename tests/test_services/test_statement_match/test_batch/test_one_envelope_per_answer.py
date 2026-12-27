@@ -312,7 +312,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
             name="Home Improvement",
         ).one()
 
-        assert ascending.settled_on == later
+        assert ascending.closed_on == later
 
     def test_the_order_does_not_decide_the_close_day(
         self, app, db, seed_user,
@@ -327,7 +327,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
             name="Home Improvement",
         ).one()
 
-        assert descending.settled_on == later
+        assert descending.closed_on == later
 
     def test_re_closing_it_moves_NO_cash_leg_of_its_own(
         self, app, db, seed_user,
@@ -399,7 +399,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
         db.session.flush()
 
         db.session.refresh(envelope)
-        assert envelope.settled_on == closed_on
+        assert envelope.closed_on == closed_on
 
 
 class TestConvergingMovesTheSameMoneyAsNotConverging:

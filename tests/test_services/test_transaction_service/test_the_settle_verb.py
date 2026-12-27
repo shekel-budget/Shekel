@@ -132,7 +132,7 @@ class TestSettleTransactionTheVerb:
 
             assert settled_figure(txn) == Decimal("90.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert txn.settled_on == display_today()
+            assert txn.closed_on == display_today()
 
     def test_a_plain_row_honours_a_supplied_actual(
         self, app, seed_user, seed_periods,

@@ -16,7 +16,19 @@ from __future__ import annotations
 #: The MOVEMENT arm: a settled row may not be dated on or before its account's
 #: opening.  Installed by revision ``d3b6f1c8a274``, which censuses and repairs
 #: the movements already in the way before turning it on.
+#:
+#: **Head installs** :data:`RECORDED_MONEY_ARM` **in its place** (step#6236).  This one also
+#: graded the day a bill's own row carried, which is no column any more, so it builds only the
+#: database of a revision below ``f0efafc440bd``: those revisions, and that one's downgrade.
 MOVEMENT_ARM = "movement"
+
+#: The RECORDED-MONEY arm: no money may be recorded on or before the day its account opens,
+#: asked of ``budget.transaction_entries`` alone, where every payment and purchase is.
+#: Installed by revision ``f0efafc440bd``, which deletes the bill row's own copy of its payment's
+#: day.
+#: That copy was graded against the account the bill is PLANNED on, so a bill paid from a card
+#: was refused for a day before Checking opened, on which nothing moved there (finding#3058).
+RECORDED_MONEY_ARM = "recorded_money"
 
 #: The MATCHED-LINE arm: a bank line some match names may not be dated on or
 #: before its account's opening.  Installed by revision ``d1f6a83c9e47``, which
@@ -40,8 +52,8 @@ MATCHED_LINE_ARM = "matched_line"
 #: refuses one.
 LOAN_ORIGINATION_ARM = "loan_origination"
 
-#: Every arm this module currently knows how to build, **for the two SCRIPTS
-#: that materialise a database at HEAD** and for nothing else.
+#: Every arm of the boundary at head, **for the two SCRIPTS that materialise a
+#: database there** and for nothing else.
 #:
 #: **A MIGRATION names its arms as a literal tuple instead, and that closes the
 #: ARM axis -- which is not the same as closing every axis.**  These builders
@@ -74,12 +86,18 @@ LOAN_ORIGINATION_ARM = "loan_origination"
 #: The name is deliberately not something a revision would reach for: a
 #: revision declares, a script materialises.
 #:
-#: *The BODY axis is closed for one function since task#3960:*
+#: *The BODY axis is closed for two functions:*
 #: ``budget.account_books_opened_on`` is generated from the arm set
-#: (:func:`_create_opened_on_sql`), so a revision naming no
+#: (:func:`_create_opened_on_sql`, task#3960), so a revision naming no
 #: :data:`LOAN_ORIGINATION_ARM` installs the governing-opening day it always
-#: had, never the loan-aware one.  Every other body is still read live.
-ALL_ARMS = (MOVEMENT_ARM, MATCHED_LINE_ARM, LOAN_ORIGINATION_ARM)
+#: had, never the loan-aware one; and the openings side's reading of recorded
+#: days (``_openings._create_opening_predicate_sql``, step#6236), so one naming
+#: :data:`MOVEMENT_ARM` still reads both tables.  Every other body is still
+#: read live.
+ALL_ARMS = (RECORDED_MONEY_ARM, MATCHED_LINE_ARM, LOAN_ORIGINATION_ARM)
+
+#: Every arm these builders can build: head's, and the one only an older revision names.
+KNOWN_ARMS = (MOVEMENT_ARM, *ALL_ARMS)
 
 #: The day an account's books open, stated ONCE in SQL so every trigger below
 #: reads it the same way.  Without :data:`LOAN_ORIGINATION_ARM` it is the

@@ -98,7 +98,7 @@ class TestTheBudgetComesBackWhole:
 
             db.session.commit()
             assert is_projected(source)
-            assert source.settled_on is None
+            assert source.closed_on is None
             assert source.rolled_into_id is None
             _assert_rolled_into(target, "100.00")
 
@@ -190,7 +190,7 @@ class TestItIsRefusedOnceTheMoneyWasSpent:
             # Refused ahead of any write: a commit here stores nothing.
             db.session.commit()
             assert source.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert source.settled_on is not None
+            assert source.closed_on is not None
             _assert_rolled_into(target, "257.60", source)
 
             _set_back(target)
@@ -260,7 +260,7 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
             db.session.commit()
 
             assert is_projected(source)
-            assert source.settled_on is None
+            assert source.closed_on is None
             assert source.rolled_into is None
             assert _plan_of(source) == Decimal("100.00")
             _assert_rolled_into(target, "100.00")
@@ -293,7 +293,7 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
                 _set_back(source)
 
             db.session.commit()
-            assert source.settled_on is not None
+            assert source.closed_on is not None
             _assert_rolled_into(target, "140.00", source)
 
 
@@ -357,5 +357,5 @@ class TestOnlyARevertUndoesIt:
             )
             db.session.commit()
 
-            assert source.settled_on == date(2026, 1, 7)
+            assert source.closed_on == date(2026, 1, 7)
             _assert_rolled_into(target, "257.60", source)

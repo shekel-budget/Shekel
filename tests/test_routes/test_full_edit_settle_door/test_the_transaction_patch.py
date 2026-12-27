@@ -12,7 +12,6 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import recorded_settle_day
 from app.utils.dates import display_today
 from tests._ledger_reads import net_booked_by_day
 from tests._events import events_of, in_balance, payment_of
@@ -25,7 +24,7 @@ from tests._test_helpers import (
     settle_instant_on,
 )
 
-from ._helpers import _gas_envelope, _full_edit_save
+from ._helpers import _full_edit_save
 
 
 class TestAFigureArrivingALONEAtTheTransactionPATCH:
@@ -70,7 +69,6 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
             settled = db.session.get(Transaction, txn_id)
             assert settled_figure(settled) == Decimal("500.00")
             day = payment_of(settled).happened_on
-            assert settled.settled_on == day
 
             response = auth_client.patch(
                 f"/transactions/{txn_id}",
@@ -91,7 +89,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 MovementFigureSourceEnum.TYPED
             )
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert reloaded.settled_on == payment_of(reloaded).happened_on == day, (
+            assert payment_of(reloaded).happened_on == day, (
                 "a figure correction moved the day the money moved"
             )
             assert net_booked_by_day(
@@ -351,7 +349,7 @@ class TestAChangedFigureBesideARevert:
             after = db.session.get(Transaction, txn_id)
             assert after.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             # The echoed figure asserted nothing: the payment went (step#6229).
-            assert after.settled_on is None
+            assert after.closed_on is None
             assert not events_of(after)
             assert status_seam.recorded_settlement(after) is None
 
@@ -377,8 +375,13 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
 
     @staticmethod
     def _settled_on_a_bound(seed_user, period):
-        """Return a Paid row whose day is an ``asserted`` BOUND, as the panel leaves it."""
-        txn = _gas_envelope(seed_user, period)
+        """Return a Paid row whose payment's day is an ``asserted`` BOUND, as the panel leaves it.
+
+        No purchase is on it, so the payment is its own, and the day is the payment's.
+        """
+        txn = create_envelope_txn(
+            seed_user, db.session, period, "Electricity", Decimal("500.00"),
+        )
         balance = append_balance_assertion(
             db.session, seed_user["account"], Decimal("1000.00"),
             settle_instant_on(display_today()),
@@ -399,7 +402,7 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
         """
         with app.app_context():
             paid = self._settled_on_a_bound(seed_user, seed_periods_today[3])
-            txn_id, day = paid.id, paid.settled_on
+            txn_id, day = paid.id, payment_of(paid).side.bank_day.day
 
             resp = _full_edit_save(
                 auth_client, paid, paid.status_id,
@@ -409,8 +412,7 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
             assert resp.status_code == 200
             db.session.expire_all()
             saved = db.session.get(Transaction, txn_id)
-            assert saved.settled_on == day
-            assert recorded_settle_day(saved) == an_asserted_day(day)
+            assert status_seam.day_on_record(saved) == an_asserted_day(day)
 
     def test_a_day_the_owner_really_MOVED_is_their_own(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -424,7 +426,7 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
         with app.app_context():
             paid = self._settled_on_a_bound(seed_user, seed_periods_today[3])
             txn_id = paid.id
-            corrected = paid.settled_on - timedelta(days=2)
+            corrected = payment_of(paid).side.bank_day.day - timedelta(days=2)
 
             resp = _full_edit_save(
                 auth_client, paid, paid.status_id,
@@ -434,4 +436,4 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
             assert resp.status_code == 200
             db.session.expire_all()
             saved = db.session.get(Transaction, txn_id)
-            assert recorded_settle_day(saved) == an_entered_day(corrected)
+            assert status_seam.day_on_record(saved) == an_entered_day(corrected)

@@ -33,7 +33,8 @@ owed by nobody on either side.
 
 The downgrade puts each deletion's row back, hidden, out of the audit log, where the delete that
 wrote the record left it, on the place or the date the record has now.  A paid transfer comes back
-as a plan, as the older delete left it.  **One whose paycheck or account is gone since has no row to
+as a plan, as the older delete left it, and a paid bill or income still paid, saying the day its
+payment said (``closed_on``).  **One whose paycheck or account is gone since has no row to
 come back to**, nor has one older than the audit log keeps: the older code then owes that month
 again, as it always did once a deleted month's paycheck was removed.
 """
@@ -192,8 +193,19 @@ def _as_it_was_hidden(rows: str) -> str:
     )
     if rows == "transactions":
         # A hidden row is carried nowhere (ck_transactions_carry_not_from_a_deleted_row), and
-        # the balance that counted it as cleared may be gone.
-        return f"{laid_over} || '{{\"rolled_into_id\": null, \"reconciled_by_id\": null}}'"
+        # one that is settled says its day itself where no payment does (step#6236): the delete
+        # took its payment in the same transaction.
+        return (
+            f"{laid_over} || jsonb_build_object('rolled_into_id', NULL, 'closed_on',"
+            " CASE WHEN (SELECT s.is_settled FROM ref.statuses AS s"
+            "   WHERE s.id = (went.old_data->>'status_id')::integer)"
+            " THEN COALESCE((went.old_data->>'closed_on')::date,"
+            "   (SELECT max((paid.old_data->>'settled_on')::date) FROM system.audit_log AS paid"
+            "     WHERE paid.table_schema = 'budget'"
+            "       AND paid.table_name = 'transaction_entries'"
+            "       AND paid.operation = 'DELETE' AND paid.executed_at = went.executed_at"
+            "       AND (paid.old_data->>'transaction_id')::integer = went.row_id)) END)"
+        )
     return (
         f"{laid_over} || CASE WHEN (went.old_data->>'settled_figure')::numeric > 0"
         " THEN jsonb_build_object('settled_figure', NULL, 'settled_figure_source_id', NULL,"
@@ -201,6 +213,18 @@ def _as_it_was_hidden(rows: str) -> str:
         " 'status_id', (SELECT s.id FROM ref.statuses AS s WHERE s.name = 'Projected'))"
         " ELSE '{\"after_balance_id\": null}'::jsonb END"
     )
+
+
+def _written_columns(rows: str) -> list[str]:
+    """Return the columns of *rows* a row is written with, those the database works out left out.
+
+    Args:
+        rows: The rows' table.
+    """
+    return [
+        column["name"] for column in sa.inspect(op.get_bind()).get_columns(rows, schema="budget")
+        if "computed" not in column
+    ]
 
 
 def downgrade():
@@ -213,9 +237,11 @@ def downgrade():
                 *(("accounts", account) for account in accounts),
             )
         )
+        columns = _written_columns(rows)
         # One transaction wrote the record and took the row away, so both carry its instant.
         op.execute(
-            f"INSERT INTO budget.{rows} SELECT back.*"
+            f"INSERT INTO budget.{rows} ({', '.join(columns)}) "
+            f"SELECT {', '.join(f'back.{column}' for column in columns)}"
             f"  FROM budget.{_TABLE} AS m"
             "  JOIN system.audit_log AS made"
             f"    ON made.table_schema = 'budget' AND made.table_name = '{_TABLE}'"

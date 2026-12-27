@@ -58,6 +58,7 @@ from app.services.one_off import (
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
+from app.services.status_seam import day_on_record
 
 from ._creations import (
     CreatedPurchase,
@@ -702,7 +703,8 @@ def _close_day(
     # A line joining the row an earlier line of this press minted or placed
     # -- the new-envelope arm's, or the PLACE arm's, second line in one
     # paycheck (leaf 7b-3 of balance:X-bi-7b).
-    if envelope.settled_on is not None and observed.day <= envelope.settled_on:
+    closed = day_on_record(envelope)
+    if closed is not None and observed.day <= closed.day:
         return None
     return observed
 

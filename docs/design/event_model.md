@@ -420,7 +420,10 @@ payment under another name.
   a payment or a purchase follows from its plan, but for the one case section 10 leaves open. So do
   `purchased_on` on a payment, which today holds the bank's day written over the owner's, and
   `settled_day_basis_id`: how a day is known is which column holds it.
-- `budget.transactions`: `settled_on`, `settled_day_basis_id` and `reconciled_by_id`.
+- `budget.transactions`: `settled_on`, `settled_day_basis_id` and `reconciled_by_id`, already gone
+  (step#6236). The day a plan was closed is its payment's. A plan with no payment says it in
+  `closed_on`: an envelope closed on its purchases, and a plan closed for nothing. It names no
+  balance: closing a plan is not a sighting of money, so a payment made on it later is in none.
 - `budget.transfers`: `settled_figure` and its source, which become the share, one for one
   (R-BAL383). `after_balance_id` moves to the to side of a paid transfer. An unpaid one keeps its
   own, since no side exists yet to hold it.
@@ -457,8 +460,8 @@ refused above the writer, but for that one move, and step#6240 settles each.
 - The reader, the writer, the models, and `transfer_legs/`, which loads a transfer's records:
   step#6237. Whether a bill holds a purchase or a payment at all is asked of its model
   (`Transaction.purchases`, `covering_movements`).
-- `status_seam/`: the bill row's own copy of its payment's day and balance goes at step#6236. Who
-  stated an amount, which the reader does not say, is read there until step#6237.
+- `status_seam/`: who stated an amount, which the reader does not say, is read there until
+  step#6237.
 - `transfer_service/`: `after_balance_id` of an unpaid transfer, which stays the transfer's. A few
   reads in the middle of a save, where a query would save the transfer half-made, go at step#6237.
 - `statement_match/`, `statement_import/` and `match_withdrawal.py`: the match's own record of which

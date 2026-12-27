@@ -10,7 +10,6 @@ from app.enums import (
     AmountSourceEnum,
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
-    SettledDayBasisEnum,
     TxnTypeEnum,
 )
 
@@ -78,10 +77,6 @@ class TestTheRowItWrites:
         recorded = _record(seed_user, line)
 
         row = db.session.get(Transaction, recorded.transaction_id)
-        assert row.settled_on == day
-        assert row.settled_day_basis_id == ref_cache.settled_day_basis_id(
-            SettledDayBasisEnum.OBSERVED,
-        )
         assert payment_of(row).side.bank_day == BankDay(day, HowKnown.BANK)
         assert row.status.is_settled
 

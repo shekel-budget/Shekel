@@ -37,7 +37,6 @@ from tests._test_helpers import (
     settlement_if_settling,
 )
 from tests._test_helpers import freeze_today
-from app.services.settle_day_writer import record_settle_day
 
 #: A civil day whose EVENING in ``America/New_York`` falls on the PREVIOUS UTC
 #: day's successor -- i.e. an instant where the two calendars disagree.  Frozen
@@ -72,6 +71,12 @@ def _make_txn(seed_user, period, *, status):
     return txn
 
 
+def _settled_day(txn):
+    """The day *txn* was paid or closed, or ``None``: what every page shows for it."""
+    on_record = status_seam.day_on_record(txn)
+    return None if on_record is None else on_record.day
+
+
 class TestApplyStatusChangeSettleDay:
     """settled_on is derived from the new status unless explicitly supplied."""
 
@@ -90,7 +95,7 @@ class TestApplyStatusChangeSettleDay:
             txn = _make_txn(
                 seed_user, seed_periods[0], status=StatusEnum.PROJECTED,
             )
-            assert txn.settled_on is None
+            assert _settled_day(txn) is None
 
             expected = display_today()
             status_seam.apply_status_change(
@@ -101,8 +106,8 @@ class TestApplyStatusChangeSettleDay:
 
             db.session.refresh(txn)
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert txn.settled_on == expected
-            assert not isinstance(txn.settled_on, datetime), (
+            assert _settled_day(txn) == expected
+            assert not isinstance(_settled_day(txn), datetime), (
                 "settled_on must be a civil date, never an instant -- an "
                 "instant here is truncated by PostgreSQL on the UTC session "
                 "clock (finding N-179)."
@@ -149,9 +154,9 @@ class TestApplyStatusChangeSettleDay:
             db.session.commit()
 
             db.session.refresh(txn)
-            assert txn.settled_on == eastern_day, (
+            assert _settled_day(txn) == eastern_day, (
                 "The seam stamped the process's UTC day rather than the user's "
-                f"civil day: {txn.settled_on} != {eastern_day}.  A settle at "
+                f"civil day: {_settled_day(txn)} != {eastern_day}.  A settle at "
                 "8pm Eastern belongs to that evening, not to tomorrow "
                 "(ruling R-DH (b))."
             )
@@ -173,7 +178,7 @@ class TestApplyStatusChangeSettleDay:
             db.session.commit()
 
             db.session.refresh(txn)
-            assert txn.settled_on == explicit
+            assert _settled_day(txn) == explicit
 
     def test_an_instant_never_REACHES_this_seam(
         self, app, db, seed_user, seed_periods,
@@ -223,7 +228,7 @@ class TestApplyStatusChangeSettleDay:
                 "constructor is supposed to refuse it at the caller"
             )
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert txn.settled_on is None
+            assert _settled_day(txn) is None
 
     def test_a_day_for_a_non_settled_status_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -248,7 +253,7 @@ class TestApplyStatusChangeSettleDay:
                     settlement=settlement_if_settling(txn, projected_id),
                 )
             assert "not a settled status" in str(exc.value)
-            assert txn.settled_on is None
+            assert _settled_day(txn) is None
 
     def test_re_settle_preserves_an_existing_day(
         self, app, db, seed_user, seed_periods,
@@ -282,8 +287,8 @@ class TestApplyStatusChangeSettleDay:
             )
             db.session.commit()
             db.session.refresh(txn)
-            assert txn.settled_on == settled_a_month_ago
-            assert txn.settled_on != display_today(), (
+            assert _settled_day(txn) == settled_a_month_ago
+            assert _settled_day(txn) != display_today(), (
                 "the back-date must differ from today or the assertion below "
                 "cannot distinguish a preserved day from a re-stamped one"
             )
@@ -293,9 +298,9 @@ class TestApplyStatusChangeSettleDay:
             status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
             db.session.commit()
             db.session.refresh(txn)
-            assert txn.settled_on == settled_a_month_ago, (
+            assert _settled_day(txn) == settled_a_month_ago, (
                 "A re-settle re-dated the money: "
-                f"{settled_a_month_ago} -> {txn.settled_on} (finding N-146)."
+                f"{settled_a_month_ago} -> {_settled_day(txn)} (finding N-146)."
             )
 
     def test_leave_settled_clears_the_day(
@@ -312,7 +317,7 @@ class TestApplyStatusChangeSettleDay:
             )
             db.session.commit()
             db.session.refresh(txn)
-            assert txn.settled_on is not None
+            assert _settled_day(txn) is not None
 
             status_seam.apply_status_change(
                 txn, ref_cache.status_id(StatusEnum.PROJECTED),
@@ -321,7 +326,7 @@ class TestApplyStatusChangeSettleDay:
             db.session.commit()
             db.session.refresh(txn)
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert txn.settled_on is None
+            assert _settled_day(txn) is None
 
     def test_enter_non_settled_leaves_the_day_none(
         self, app, db, seed_user, seed_periods,
@@ -338,7 +343,7 @@ class TestApplyStatusChangeSettleDay:
             db.session.commit()
             db.session.refresh(txn)
             assert txn.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
-            assert txn.settled_on is None
+            assert _settled_day(txn) is None
 
 
 class TestApplyStatusChangeTransition:
@@ -412,7 +417,7 @@ class TestApplyStatusChangeTransition:
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn_id)
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert reloaded.settled_on is None
+            assert _settled_day(reloaded) is None
 
 
 class TestSettleDayForStatus:
@@ -557,7 +562,7 @@ class TestSettleDayForStatus:
                     if "not a settled status" not in str(exc):
                         continue
                     service_accepts = False
-                    assert txn.settled_on is None
+                    assert _settled_day(txn) is None
                 else:
                     service_accepts = True
 
@@ -601,7 +606,7 @@ class TestRejectFutureSettleDay:
                 )
             assert "has not happened yet" in str(exc.value)
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert txn.settled_on is None
+            assert _settled_day(txn) is None
 
     def test_today_and_the_past_are_accepted(
         self, app, db, seed_user, seed_periods,
@@ -630,7 +635,7 @@ class TestRejectFutureSettleDay:
                     txn, ref_cache.status_id(StatusEnum.DONE), settle_day=an_entered_day(day),
                     settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
                 )
-                assert txn.settled_on == day
+                assert _settled_day(txn) == day
 
     def test_the_refusal_reads_the_DISPLAY_clock(
         self, app, db, monkeypatch, seed_user, seed_periods,
@@ -687,7 +692,7 @@ class TestRejectFutureSettleDay:
                 txn, ref_cache.status_id(StatusEnum.DONE),
                 settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
             )
-            assert txn.settled_on == display_today()
+            assert _settled_day(txn) == display_today()
 
 
 class TestTheSettleDayFloor:
@@ -787,22 +792,15 @@ class TestTheSettleDayFloor:
                 settle_day=an_entered_day(before_the_schedule),
                 settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
             )
-            assert txn.settled_on == before_the_schedule
+            assert _settled_day(txn) == before_the_schedule
 
 
 class TestAnUndatedCloseOfNothingTakesADay:
-    """A settled row with no record and no day is a ``$0.00`` close that is undated.
+    """A settled row holding no payment and saying no day: a ``$0.00`` close that is undated.
 
-    Through plan step ``balance:X-bi-4b-1`` this class graded
-    ``reject_settle_day_without_a_record`` -- ``ck_transactions_settle_day_
-    needs_a_record`` said in words at the door, refusing a day on a settled
-    row that recorded nothing (the legacy shape of finding **N-181**) with
-    the repair in the message.  ``X-bi-4b-2`` deleted the row's figure
-    columns, the CHECK and the refusal together: a settled row holding no
-    covering movement IS the ``$0.00`` record (ruling **R-BAL82**), so the
-    state the refusal guarded has no spelling, and the same row is an
-    ordinary close of nothing that happens to carry no day.  Stating the day
-    DATES it; stating a figure with the day records it.
+    No door leaves one and the integrity check lists it (DC-11).  A settled row holding no
+    payment is the ``$0.00`` record (ruling **R-BAL82**), so stating the day says when it
+    closed, and stating a figure with the day records the payment on it.
     """
 
     def test_a_day_alone_on_a_recordless_settled_row_dates_it(
@@ -815,11 +813,9 @@ class TestAnUndatedCloseOfNothingTakesADay:
         reads ``$0.00`` on that day.
         """
         with app.app_context():
+            # Its status laid by hand (``_make_txn``), so it says no day and holds no payment.
             txn = _make_txn(seed_user, seed_periods[0], status=StatusEnum.DONE)
-            # The shape, reproduced the only way it can be: straight at the
-            # day pair.  The row holds no movement (``_make_txn`` lays none).
-            record_settle_day(txn, None)
-            db.session.flush()
+            assert _settled_day(txn) is None
             assert txn.covering_movements == []
 
             status_seam.apply_status_change(
@@ -827,7 +823,7 @@ class TestAnUndatedCloseOfNothingTakesADay:
             )
             db.session.flush()
 
-            assert txn.settled_on == display_today()
+            assert _settled_day(txn) == display_today()
             assert txn.covering_movements == []
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
                 None, None,
@@ -839,8 +835,7 @@ class TestAnUndatedCloseOfNothingTakesADay:
         """Both halves in one act, which is what the Actual box beside the day box expresses."""
         with app.app_context():
             txn = _make_txn(seed_user, seed_periods[0], status=StatusEnum.DONE)
-            record_settle_day(txn, None)
-            db.session.flush()
+            assert _settled_day(txn) is None
 
             status_seam.apply_status_change(
                 txn, txn.status_id, settle_day=an_entered_day(display_today()),
@@ -851,7 +846,7 @@ class TestAnUndatedCloseOfNothingTakesADay:
             )
             db.session.flush()
 
-            assert txn.settled_on == display_today()
+            assert _settled_day(txn) == display_today()
             (movement,) = txn.covering_movements
             assert movement.settled_on == display_today()
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
@@ -885,4 +880,4 @@ class TestAnUndatedCloseOfNothingTakesADay:
                 txn, txn.status_id, settle_day=an_entered_day(yesterday),
             )
 
-            assert txn.settled_on == yesterday
+            assert _settled_day(txn) == yesterday

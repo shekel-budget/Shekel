@@ -15,7 +15,10 @@ from sqlalchemy import text
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
+from app.models.transaction import Transaction
+from app.services import transaction_service
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     load_migration_module,
     run_migration_callable,
@@ -106,7 +109,7 @@ def _paid_nothing(item):
     """What a row of *item* stores once it is marked Paid at $0.00, which moves no money."""
     paid = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
     if item.rows == "transactions":
-        return paid
+        return paid | {"closed_on": _JAN_10}
     return paid | {
         "settled_figure": Decimal("0.00"),
         "settled_figure_source_id": ref_cache.movement_figure_source_id(
@@ -230,8 +233,7 @@ def test_an_envelope_carried_into_a_deleted_month_is_let_go(seed_user):
     bill = _Item(seed_user, "bill")
     _down()
     bill.set(
-        _FEB_10, status_id=ref_cache.status_id(StatusEnum.DONE), settled_on=_FEB_10,
-        settled_day_basis_id=_run("SELECT min(id) FROM ref.settled_day_bases")[0][0],
+        _FEB_10, status_id=ref_cache.status_id(StatusEnum.DONE), closed_on=_FEB_10,
         rolled_into_id=bill.ids[_MAR_10],
     )
     bill.set(_MAR_10, is_deleted=True)
@@ -240,6 +242,31 @@ def test_an_envelope_carried_into_a_deleted_month_is_let_go(seed_user):
 
     assert bill.records() == [(3, None)]
     assert bill.stored(_FEB_10)["rolled_into_id"] is None
+
+
+def test_a_paid_bill_deleted_since_says_the_day_it_was_paid(seed_user):
+    """March's $100.00 paid Mar 12 and deleted: Paid again and hidden, closed Mar 12.
+
+    Its payment said the day and went with the delete, and a paid bill with no payment says it
+    itself (step#6236).
+    """
+    bill = _Item(seed_user, "bill")
+    row = db.session.get(Transaction, bill.ids[_MAR_10])
+    transaction_service.settle_transaction(row, settle_day=an_entered_day(date(2026, 3, 12)))
+    db.session.commit()
+    transaction_service.delete_transaction(row, seed_user["user"].id)
+    db.session.commit()
+    assert bill.stored(_MAR_10) is None
+
+    _down()
+
+    row = bill.stored(_MAR_10)
+    assert (row["is_deleted"], row["place_in_line"], row["closed_on"]) == (
+        True, 3, "2026-03-12",
+    )
+    assert row["status_id"] == ref_cache.status_id(StatusEnum.DONE)
+    _up()
+    assert bill.records() == [(3, None)]
 
 
 def test_a_paid_transfer_deleted_since_comes_back_as_a_plan(seed_user):

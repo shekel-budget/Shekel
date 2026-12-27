@@ -24,13 +24,12 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
 from app.services.deleted_month_return import bring_back
 from app.services.obligations_aggregator import template_monthly_or_none
 from app.services.row_valuation import settled_figure
-from tests._events import bought
+from tests._events import all_events, bought
 from tests._test_helpers import (
     month_brought_back,
     months_offered,
@@ -261,14 +260,14 @@ class TestWhatComesBack:
 
     def test_one_that_was_paid(self, auth_client, gym):
         """February's paid $50.00 deleted: its payment goes, and back it is owed, unpaid."""
-        paid_twice = db.session.query(TransactionEntry).count()
+        assert len(all_events()) == 2
         _delete(auth_client, _row_of(gym, date(2026, 2, 10)))
-        assert db.session.query(TransactionEntry).count() * 2 == paid_twice > 0
+        (january,) = all_events()
 
         month_brought_back(gym, date(2026, 2, 10))
 
         assert (date(2026, 2, 10), _FIFTY) in _to_pay(gym, _MAR_15)
-        assert db.session.query(TransactionEntry).count() * 2 == paid_twice
+        assert all_events() == (january,)
 
     def test_one_whose_paycheck_has_ended(self, auth_client, gym):
         """March's deleted, and brought back on Apr 20: $50.00 due Mar 10 is overdue."""

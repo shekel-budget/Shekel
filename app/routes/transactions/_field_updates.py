@@ -72,15 +72,13 @@ from app.routes.transactions._helpers import _error_transaction_response
 
 # The PATCH fields the status seam writes, so the generic ``setattr`` loop in
 # :func:`_apply_regular_update` must NOT.  They are one fact -- a row is settled
-# if and only if it carries the day its money moved -- and
-# ``status_seam.apply_status_change`` writes them in a single statement after
+# if and only if a day says so, its payment's or the one it was closed on -- and
+# ``status_seam.apply_status_change`` writes them in one act after
 # verifying the transition and expiring the ``status`` relationship.  A bare
-# ``setattr`` would skip all of that, and for ``settled_on`` it would make the
-# loop a SECOND writer of the column the seam is the single door to: exactly
-# finding **N-183** (which ``update_transfer`` shipped and X-f1b closed), about
-# to be re-run on the transaction side by this step's own edit door (finding
-# **N-185**).  Naming the pair here is what keeps the loop from growing a third
-# member silently.
+# ``setattr`` would skip all of that, and ``settled_on`` names no column of the
+# row (step#6236), so the day would be set on the object and stored nowhere.
+# The seam is its single door (findings **N-183** and **N-185**).  Naming the
+# pair here is what keeps the loop from growing a third member silently.
 #: The fields a SEAM owns, excluded from the field-application loop so it
 #: cannot become a second writer of any of them.  ``settled_amount``
 #: joined at plan step X-au-c3: it states WHAT MOVED, so a bare ``setattr``
@@ -521,9 +519,9 @@ def _apply_field_updates(
        instead: a bare ``setattr`` would assign the column but skip the
        transition check, the settle-day stamp/clear, and the
        status-relationship expire that ``status_seam.apply_status_change``
-       owns -- and for ``settled_on`` it would make this loop a SECOND writer
-       of a column the seam is the single door to (finding **N-185**, the
-       re-run of N-183 on the transaction side).  A placed row's ``due_date``
+       owns -- and ``settled_on`` is no column of the row, so the day would be
+       lost: the seam is its single door (finding **N-185**).  A placed row's
+       ``due_date``
        is excluded too: act 2 writes it.
     2. **NEW -- a placed row's DATE, through the one writer**
        (``one_off.state_dates``, ruling **R-BAL25**: the row answers the day

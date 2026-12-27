@@ -189,10 +189,8 @@ class LineDates:
             is_there_now=row.occurs_on == placement.occurrence and (
                 put_on is None or put_on == placement.occurrence
             ),
-            by_hand=put_on is not None or keeps_its_cards_day(
-                row, accounts_of(row.template),
-                self.resolved.terms_at(placement.place_in_line).unit,
-                placement.occurrence,
+            by_hand=put_on is not None or self._keeps_its_cards_day(
+                row, placement.occurrence,
             ),
             is_typed=(
                 self.comes_on is not None
@@ -201,6 +199,46 @@ class LineDates:
         ):
             return None
         return placement
+
+    def _keeps_its_cards_day(self, row: Transaction | Transfer, day: date) -> bool:
+        """Whether *day*, the date *row*'s place has, is another card's than its own.
+
+        See :func:`keeps_its_cards_day`.
+        """
+        return keeps_its_cards_day(
+            row, accounts_of(row.template),
+            self.resolved.terms_at(row.place_in_line).unit, day,
+        )
+
+    def comes_due_later(self, row: Transaction | Transfer) -> bool:
+        """Whether *row*'s place now has a date still to come that an unpaid row there goes to.
+
+        **Asked of a hidden row, before it is back** (step#5217): July's $50.00, hidden with
+        its item and due Jul 10, is September's once the item is made to repeat every 3
+        months, next due Sep 10.  :meth:`moves` answers for a row that is showing, and only
+        once a saved paycheck holds the date.
+
+        Args:
+            row: An unpaid row of the definition, hidden or not.
+
+        Returns:
+            ``False`` for a row that keeps the day it has: one with no place, one whose place
+            no terms name, or whose date has passed or is past the end, and one its owner put
+            where it is.
+        """
+        place = row.place_in_line
+        if place is None or place in self.gone_by or not self.resolved.names(place):
+            return False
+        day = next(
+            occurrence.day for occurrence in occurrences(
+                endless(self.resolved), self.calendar, through=CALENDAR_DATE_MAX,
+            ) if occurrence.place_in_line == place
+        )
+        return self.resolved.closing.end_admits(
+            place_in_line=place, occurrence=day,
+        ) and not (
+            put_by_hand(row, self.calendar) or self._keeps_its_cards_day(row, day)
+        )
 
     def _day_put_by_hand(self, row: Transaction | Transfer) -> date | None:
         """Return the day *row* is due where its owner put it there, else ``None``.

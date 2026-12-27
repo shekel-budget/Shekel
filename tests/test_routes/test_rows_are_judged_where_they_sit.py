@@ -567,7 +567,7 @@ class TestEachArmOfTheDoors:
             _open_books_directly(savings, ordered[0].due_date)
 
             scope = unarchive_scope_on(
-                template, BalanceContext.build(seed_user["user"].id),
+                template, BalanceContext.build(seed_user["user"].id), display_today(),
             )
 
             assert scope.own_day_inside == {

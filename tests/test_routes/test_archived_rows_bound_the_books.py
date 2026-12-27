@@ -118,7 +118,7 @@ class TestATransactionDefinitionsHiddenRows:
             assert {row.id for row in _live_rows(template_id)} == hidden
             assert planned_rows_books.first_row_an_opening_strands(
                 account.id, first_due - _ONE_DAY,
-                calendar_for(seed_user["user"].id),
+                calendar_for(seed_user["user"].id), display_today(),
             ) is None
 
     def test_a_row_deleted_by_hand_ABOVE_the_books_counts_because_it_comes_back(
@@ -182,7 +182,7 @@ class TestATransactionDefinitionsHiddenRows:
             ).template
             ctx = BalanceContext.build(seed_user["user"].id)
             restorable = planned_rows_books.restorable_before_the_edit(
-                template, ctx,
+                template, ctx, display_today(),
             )
             template.newest_account_id = later.id
 
@@ -196,7 +196,7 @@ class TestATransactionDefinitionsHiddenRows:
             _db.session.flush()
             active_ctx = BalanceContext.build(seed_user["user"].id)
             assert planned_rows_books.restorable_before_the_edit(
-                template, active_ctx,
+                template, active_ctx, display_today(),
             ) is None
             assert planned_rows_books.definition_edit_refusal(
                 template, active_ctx, None, _a_save_made_today(),
@@ -755,7 +755,7 @@ class TestAnUnwalkableRuleCountsEveryHiddenRow:
             template = _db.session.get(TransactionTemplate, template_id)
 
             scope = planned_rows_books.restorable_before_the_edit(
-                template, BalanceContext.build(seed_user["user"].id),
+                template, BalanceContext.build(seed_user["user"].id), display_today(),
             )
 
             assert {

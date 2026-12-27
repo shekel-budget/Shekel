@@ -15,7 +15,7 @@ rows a definition's unarchive restores is that module's, and "use" narrows its s
 the rows picked (ruling **R-BAL253**).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): ORM rows in, an answer out; no
-Flask symbol, no write, no clock.
+Flask symbol, no write.
 """
 
 from collections.abc import Mapping, Sequence
@@ -45,6 +45,7 @@ from app.services.definition_unarchive import (
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurring_definition import read_definition
 from app.utils.balance_predicates import is_projected_clause
+from app.utils.dates import display_today
 
 
 class PassAhead(NamedTuple):
@@ -205,7 +206,7 @@ def _un_deleted(
     notices = []
     for definition, row_ids in picked.values():
         scope = replace(
-            unarchive_scope_on(definition, ctx), among=frozenset(row_ids),
+            unarchive_scope_on(definition, ctx, display_today()), among=frozenset(row_ids),
         )
         _table_order, model, _template_fk = rows_of(definition)
         restores.update(

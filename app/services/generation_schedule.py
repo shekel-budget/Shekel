@@ -343,7 +343,7 @@ class GenerationSchedule:
         owner put somewhere, which the pass must not then move
         (:func:`~app.services.use_the_template.restored_by_use`), and by the edit page of
         the rows a save would keep (:mod:`app.services.off_schedule`,
-        :attr:`~app.services.line_places.DefinitionLine.left_over`).
+        :attr:`~app.services.line_places.PlaceRow.is_left_over`).
 
         Args:
             row: A row naming a definition and answering an occurrence, in a saved paycheck

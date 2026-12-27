@@ -196,11 +196,11 @@ def unarchive_transfer_template(template_id):
     unarchived = unarchive_transfer_definition(template, ctx)
     if not isinstance(unarchived, tuple):
         return unarchived
-    restored_count, stays_deleted = unarchived
+    restored_count, notice = unarchived
     flash(
         f"Recurring transfer '{template.name}' unarchived. "
         f"{restored_count} projected transfer(s) restored."
-        + (f" {stays_deleted}" if stays_deleted else ""),
+        + (f" {notice}" if notice else ""),
         "success",
     )
     return redirect(url_for("transfers.list_transfer_templates"))

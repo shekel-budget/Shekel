@@ -116,7 +116,7 @@ left over from an ended paycheck and sends it wherever the save sends its defini
 so with no walk left to drop anything, where each row it leaves sits still refuses.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data and ORM
-reads in, a row or a sentence out; no Flask symbol, no writes, no clock.
+reads in, a row or a sentence out; no Flask symbol, no writes, and today is handed in.
 """
 
 import logging
@@ -494,7 +494,7 @@ def _planned_rows(model, template_fk, walk: DefinitionWalk) -> tuple:
 
 
 def restorable_before_the_edit(
-    template, ctx: BalanceContext,
+    template, ctx: BalanceContext, today: date,
 ) -> UnarchiveScope | None:
     """Return the rows *template*'s unarchive would restore, asked BEFORE its edit.
 
@@ -521,6 +521,7 @@ def restorable_before_the_edit(
         ctx: The edit door's PRE-WRITE read pass.  Its resolution memo is
             keyed by the rule's spec and the definition's books, so the
             edited rule resolves afresh afterwards.
+        today: The owner's day.
 
     Returns:
         The :class:`~app.services.definition_unarchive.UnarchiveScope`, or
@@ -529,7 +530,7 @@ def restorable_before_the_edit(
     if template.is_active:
         return None
     return _scope_or_every_hidden_row(
-        template, lambda: unarchive_scope_on(template, ctx),
+        template, lambda: unarchive_scope_on(template, ctx, today),
     )
 
 
@@ -555,7 +556,7 @@ def _scope_or_every_hidden_row(definition, scope_of) -> UnarchiveScope:
 
 
 def first_row_an_opening_strands(
-    account_id: int, opened_on: date, calendar: PayCalendar,
+    account_id: int, opened_on: date, calendar: PayCalendar, today: date,
 ) -> StrandedRow | None:
     """Return the earliest row books opening on *opened_on* would strand, or ``None``.
 
@@ -591,6 +592,7 @@ def first_row_an_opening_strands(
             Assumed the owner's; the definitions referring to it are too.
         opened_on: The candidate opening day.
         calendar: The owner's pay calendar.
+        today: The owner's day.
 
     Returns:
         The earliest stranded row, or ``None``.
@@ -629,7 +631,7 @@ def first_row_an_opening_strands(
                     _resolved_over(
                         held, calendar, standing_memo, due_dates, card_rows,
                     ),
-                    calendar,
+                    calendar, today,
                 ),
             )
         walks.append(DefinitionWalk(resolved, definition, restorable))

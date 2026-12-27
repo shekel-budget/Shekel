@@ -464,8 +464,9 @@ def unarchive_template(template_id):
     """Unarchive a template, its rows brought back on the dates it has now.
 
     The act is :func:`~app.routes._unarchive_act.unarchive_definition`, the one a
-    transfer's unarchive is too (task#6143): the rows the archive hid restored, less
-    any the books now drop (the flash names them), then brought into line with the
+    transfer's unarchive is too (task#6143): what came due meanwhile given up (**ruling#5206**),
+    the other rows the archive hid restored, less any the books now drop (the flash names
+    both), then brought into line with the
     definition as it stands, an edit made while it was archived included
     (:func:`~app.routes._recurrence_regenerate.regenerate_unedited`).  **An unarchive of a
     template that is not archived restores nothing**: its soft-deleted rows
@@ -497,18 +498,20 @@ def unarchive_template(template_id):
             redirect=RedirectTarget("templates.list_templates"),
         ),
         UnarchiveActs(
-            recurrence_engine.put_hidden_rows_on_their_accounts,
-            _restore_rows,
-            lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND),
+            settle_its_start=lambda: None,
+            remove=db.session.delete,
+            put_on_its_accounts=recurrence_engine.put_hidden_rows_on_their_accounts,
+            restore=_restore_rows,
+            bring_into_line=lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND),
         ),
     )
     if not isinstance(unarchived, tuple):
         return unarchived
-    restored_count, stays_deleted = unarchived
+    restored_count, notice = unarchived
     flash(
         f"Recurring transaction '{template.name}' unarchived. "
         f"{restored_count} projected transaction(s) restored."
-        + (f" {stays_deleted}" if stays_deleted else ""),
+        + (f" {notice}" if notice else ""),
         "success",
     )
     return redirect(url_for("templates.list_templates"))

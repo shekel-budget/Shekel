@@ -334,11 +334,11 @@ def unarchive_account(account_id):
         unarchived = unarchive_transfer_definition(payment, ctx)
         if not isinstance(unarchived, tuple):
             return unarchived
-        restored, stays_deleted = unarchived
+        restored, notice = unarchived
         with_payment = (
             f", and its payment '{payment.name}' with it: {restored} "
             "projected payment(s) restored."
-            + (f" {stays_deleted}" if stays_deleted else "")
+            + (f" {notice}" if notice else "")
         )
     logger.info("Unarchived account: %s (id=%d)", account.name, account.id)
     flash(f"Account '{account.name}' unarchived{with_payment}", "success")

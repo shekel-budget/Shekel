@@ -368,9 +368,14 @@ class ArchivedOnMixin:
         if self.archived_on is None:
             self.archived_on = on
 
-    def bring_back(self) -> None:
-        """Say this definition is no longer archived."""
-        self.archived_on = None
+    def bring_back(self) -> date | None:
+        """Say this definition is no longer archived, and return the day it was.
+
+        The day is returned because it is gone once this has run, and what came due since is
+        given up by it (:func:`~app.services.definition_return.give_up_the_time_archived`).
+        """
+        since, self.archived_on = self.archived_on, None
+        return since
 
 
 class TimestampMixin:

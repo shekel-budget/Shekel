@@ -42,6 +42,7 @@ from app.services import (
 )
 from app.services import pay_schedule_service, pay_stub_service
 from app.services.balance_at import BalanceContext
+from app.services.definition_return import give_up_the_time_archived
 from app.services.obligations_aggregator import todays_price
 from app.services.pay_calendar import cadence_on, calendar_at_schedule
 from app.services.payroll_basis import PayrollBasis
@@ -733,8 +734,9 @@ def reactivate_profile(profile_id):
 
     Makes the profile and its linked template active again, then
     regenerates the salary transactions so the grid picks the income back
-    up.  An already-active profile is a no-op with an info flash rather
-    than a 404 (it is owned and simply needs no action).
+    up from today: a payday that came while it was deactivated and holds no
+    paycheck is given up (**ruling#5206**).  An already-active profile is a no-op
+    with an info flash rather than a 404 (it is owned and simply needs no action).
 
     Optimistic locking (commit C-18 / F-010): the reactivation flushes
     (regeneration) then commits under the canonical
@@ -751,11 +753,21 @@ def reactivate_profile(profile_id):
         return _edit_page(profile_id).to_response()
 
     profile.is_active = True
-    if profile.template:
-        profile.template.bring_back()
+    since = profile.template.bring_back() if profile.template else None
+
+    def bring_the_paychecks_back() -> None:
+        """Give up the paydays no row holds that came while it was away, and write the rest."""
+        if since is not None:
+            db.session.flush()
+            # Deactivating hides no paycheck, so none is there to remove or to say.
+            give_up_the_time_archived(
+                profile.template, since, display_today(),
+                ctx=BalanceContext.build(current_user.id), remove=db.session.delete,
+            )
+        _regenerate_salary_transactions(BalanceContext.build(current_user.id), profile)
 
     response = regenerate_commit_or_report(
-        lambda: _regenerate_salary_transactions(BalanceContext.build(current_user.id), profile),
+        bring_the_paychecks_back,
         stale_ctx=StaleConflictContext(
             logger=logger,
             log_label="reactivate_profile",

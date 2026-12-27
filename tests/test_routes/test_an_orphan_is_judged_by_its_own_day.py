@@ -393,7 +393,7 @@ class TestARuleLessEnvelopeAtTheUnarchive:
             _open_books_directly(account, first.due_date)
 
             scope = unarchive_scope(
-                template, None, calendar_for(seed_user["user"].id),
+                template, None, calendar_for(seed_user["user"].id), display_today(),
             )
 
             assert first.id not in scope.own_day_inside
@@ -410,7 +410,7 @@ class TestARuleLessEnvelopeAtTheUnarchive:
             _open_books_directly(account, last_day)
 
             scope = unarchive_scope(
-                template, None, calendar_for(seed_user["user"].id),
+                template, None, calendar_for(seed_user["user"].id), display_today(),
             )
 
             assert scope.own_day_inside.get(first.id) == BooksDay(

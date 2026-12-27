@@ -413,7 +413,7 @@ class NewRhythm:
             if self.spec.unit is RecurrenceUnitEnum.PERIOD else day
         )
         return (
-            old.place.number in self.line.left_over
+            (old.place.row is not None and old.place.row.is_left_over)
             or old.until <= starts
             or self._first_from(old.begins) < starts
         )

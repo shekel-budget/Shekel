@@ -11,7 +11,8 @@ import subprocess
 import pytest
 
 from ._helpers import (
-    _OLD, _OLD_DIGEST, _NEW_DIGEST, _flat, _said, _MIGRATION_BEARING, _NO_MIGRATIONS,
+    Command, _HEALTHY, _MIGRATION_BEARING, _NEW_DIGEST, _NO_MIGRATIONS, _OLD, _OLD_DIGEST, _flat,
+    _said,
 )
 
 
@@ -24,7 +25,7 @@ class TestNoDumpNoDeploy:
         Observed, not inferred: the stub records whether a ``*.dump`` existed
         at the moment ``docker compose`` was invoked.
         """
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         assert result.returncode == 0, result.stdout + result.stderr
         assert "compose-saw-dump" in stack.invocations, (
             f"docker compose ran with no dump on disk; 'no dump, no deploy' "
@@ -34,7 +35,7 @@ class TestNoDumpNoDeploy:
 
     def test_pg_dump_failing_aborts_before_anything_is_touched(self, stack):
         """A dump failure leaves the pin alone and never starts a container."""
-        result = stack.run(pgdump_rc="1", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers={"FAKE_PGDUMP_RC": "1"})
         assert result.returncode == 1
         assert "no dump, no deploy" in result.stdout + result.stderr
         assert stack.pin == _OLD, "the pin moved despite the dump failing"
@@ -51,7 +52,7 @@ class TestNoDumpNoDeploy:
         (ruling#5487); one the run made would be readable by every account.
         """
         stack.backup_dir.rmdir()
-        result = stack.run(**_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert (
@@ -71,7 +72,7 @@ class TestNoDumpNoDeploy:
         a valid name is the artifact the refusal path tells the operator to
         restore from.
         """
-        result = stack.run(dump_truncated="1", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers={"FAKE_DUMP_TRUNCATED": "1"})
         assert result.returncode == 1
         assert "truncated" in result.stdout + result.stderr
         assert stack.dumps == [], (
@@ -84,7 +85,7 @@ class TestNoDumpNoDeploy:
 
     def test_the_database_being_down_aborts_the_deploy(self, stack):
         """No reachable database means no dump, so no deploy."""
-        result = stack.run(db_running="false", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers={"FAKE_DB_RUNNING": "false"})
         assert result.returncode == 1
         assert "no dump, no deploy" in result.stdout + result.stderr
         assert stack.pin == _OLD
@@ -98,7 +99,7 @@ class TestNoDumpNoDeploy:
         in ``scripts/_container_lib.sh`` now (ruling R-BAL254), and a failed
         inspect is its NO, as the replaced ``| grep -q true`` read it.
         """
-        result = stack.run(db_inspect_rc="1", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers={"FAKE_DB_INSPECT_RC": "1"})
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert (
@@ -165,7 +166,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         """
         env_before = stack.env_file.read_bytes()
         stat_before = stack.env_file.stat()
-        result = stack.run(args=["--dump-only"])
+        result = stack.run(command=Command(args=["--dump-only"]))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _docker_calls(calls) == _DUMP_ONLY_CALLS, _said(result, calls)
@@ -191,7 +192,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
     def test_a_read_only_env_file_still_dumps(self, stack):
         """It writes no pin, so it needs .env readable, not writable."""
         stack.env_file.chmod(0o400)
-        result = stack.run(args=["--dump-only"])
+        result = stack.run(command=Command(args=["--dump-only"]))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert len(stack.dumps) == 1, _said(result, calls)
@@ -199,7 +200,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
     def test_a_deploy_still_refuses_a_read_only_env_file(self, stack):
         """The control: a deploy writes the pin, so it refuses before any call."""
         stack.env_file.chmod(0o400)
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert "not writable by" in result.stderr, _said(result, calls)
@@ -207,16 +208,16 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         assert stack.pin == _OLD, _said(result, calls)
 
     @pytest.mark.parametrize("failure, says", [
-        ({"pgdump_rc": "1"}, "pg_dump exited 1"),
-        ({"dump_truncated": "1"}, "does not decode end to end"),
-        ({"db_running": "false"}, "is not running; no dump"),
-        ({"db_inspect_rc": "1"}, "is not running; no dump"),
+        ({"FAKE_PGDUMP_RC": "1"}, "pg_dump exited 1"),
+        ({"FAKE_DUMP_TRUNCATED": "1"}, "does not decode end to end"),
+        ({"FAKE_DB_RUNNING": "false"}, "is not running; no dump"),
+        ({"FAKE_DB_INSPECT_RC": "1"}, "is not running; no dump"),
     ], ids=["pg_dump-fails", "truncated", "database-down", "database-unknown"])
     def test_a_dump_that_fails_leaves_no_file_and_prints_no_path(
         self, stack, failure, says,
     ):
         """Each dump refusal these tests drive for a deploy refuses here too, with no path."""
-        result = stack.run(args=["--dump-only"], **failure)
+        result = stack.run(command=Command(args=["--dump-only"]), answers=failure)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert says in _flat(result.stdout + result.stderr), _said(result, calls)
@@ -244,7 +245,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
     def test_a_pin_it_cannot_read_dumps_nothing(self, stack, env_text):
         """The dump is named for the current pin, so no readable pin, no dump."""
         stack.env_file.write_text(env_text, encoding="utf-8")
-        result = stack.run(args=["--dump-only"])
+        result = stack.run(command=Command(args=["--dump-only"]))
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert "SHEKEL_IMAGE" in result.stderr, _said(result, calls)
@@ -263,7 +264,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
     ])
     def test_it_takes_no_other_argument(self, stack, args):
         """Beside a digest, a rollback or a dry run it would read as one: refused first."""
-        result = stack.run(args=args)
+        result = stack.run(command=Command(args=args))
         calls = stack.invocations
         assert result.returncode == 2, _said(result, calls)
         assert "--dump-only takes no other argument" in result.stderr, (
@@ -274,7 +275,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
 
     def test_a_deploy_s_dump_is_still_named_for_its_target(self, stack):
         """The shared function keeps the deploy's own name: predeploy, then the TARGET."""
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert len(stack.dumps) == 1, _said(result, calls)

@@ -32,11 +32,10 @@ from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import money_writer, pay_period_service
+from app.services import pay_period_service
 from app.services.match_press import Press
 from app.services.planned_rows_books import reject_revert_below_the_books
 from app.services.settle_day import SettleDay, submitted_settle_day
-from app.services.settle_day_writer import record_settle_day
 from app.services.state_machine import verify_transition
 from app.services.stated_figure import StatedFigure
 from app.services.status_seam._record import (
@@ -344,7 +343,7 @@ def _day_of(
     behind is a day exactly as the bank's is.
 
     Args:
-        row: The row, before the act writes its day.
+        row: The row, before the act writes anything on it.
         stated: The day a door stated, or ``None``.
         entering: Whether the act settles it.  An open row has no day on record, so its
             entries are not read for one.
@@ -397,11 +396,10 @@ def apply_status_change(
          (:func:`~._refusals.reject_cancelling_held_purchases`,
          **ruling#2033**).
       2. assign ``status_id``.
-      3. maintain the SETTLEMENT RECORD -- ``settled_on``,
-         ``settled_day_basis_id``, the clearing link and the COVERING MOVEMENT
-         that carries what moved -- as ONE act (see the *settle_day* and
-         *settlement* args).  **Transactions only**, because
-         ``Transfer`` carries none of those columns: a transfer's figure is its
+      3. maintain the SETTLEMENT RECORD -- the COVERING MOVEMENT that carries
+         what moved and its day, or, on a row that holds none, the day it was
+         closed (``closed_on``) -- as ONE act (see the *settle_day* and
+         *settlement* args).  **Transactions only**: a transfer's figure is its
          own and each side's day and link are that side's payment record's,
          both written by the seam's Transfer arm (``_side.sync_side_records``)
          before the transfer writer calls this, so a transfer settle still
@@ -441,16 +439,17 @@ def apply_status_change(
             and its CLASS selects the workflow.
         new_status_id: The ``ref.statuses.id`` to move to.
         settle_day: Settle-day policy, read only for a ``Transaction``.
-            ``None`` (the default) DERIVES the day from *new_status_id*: stamp
+            ``None`` (the default) DERIVES the day from *new_status_id*:
             ``display_today()`` on entering a settled status (Paid or
-            Received) that has none yet, **preserve an existing one on an
-            idempotent re-settle**, and clear it on entering a non-settled
-            status (so a reverted / cancelled row drops its stale
-            settle day and the basis that described it, and a carried
-            envelope its link, which undoes the carry:
-            **ruling#3977**).  A non-``None``
-            :class:`~app.services.settle_day.SettleDay` is written verbatim,
-            and it states BOTH the day and HOW that day is known.
+            Received), **the one already on record on an idempotent
+            re-settle** (:func:`~._record.day_on_record`), and none on entering a
+            non-settled status (so a reverted / cancelled row loses its payment
+            or the day it was closed, and a carried envelope its link, which
+            undoes the carry: **ruling#3977**).  A non-``None``
+            :class:`~app.services.settle_day.SettleDay` states BOTH the day and
+            HOW that day is known.  A payment takes both; a row closed with none
+            keeps the day alone, since no bank line or balance shows a plan
+            being closed (step#6236).
 
             **The basis is the CALLER's to state and there is no default**
             (plan step **X-az**, finding **N-332**).  A door that knows a day
@@ -696,64 +695,27 @@ def apply_status_change(
         and new_status_id not in settled_status_ids()
         and is_put_on_a_card(row)
     )
+    day = None
+    if isinstance(row, Transaction):
+        if new_status_id in settled_status_ids():
+            day = _day_of(row, settle_day, entering)
+        else:
+            # **What only a settled row may say goes BEFORE its status does**
+            # (``fk_transactions_closed_is_settled``, which is not deferrable): the day it
+            # was closed, and its CARRY (plan step ``balance:X-ax``, **ruling#3977**), which
+            # was the settle's own act.  The next paycheck's row drops to its own amount and
+            # this one holds its whole budget again; carrying it again or marking it paid
+            # then decides afresh, where a link left standing would count the budget in both.
+            # Through the RELATIONSHIP, as it is written below.
+            row.closed_on = None
+            row.rolled_into = None
     row.status_id = new_status_id
 
-    # Settle-day maintenance -- the day AND the basis that says how it is known,
-    # written as one pair by ``settle_day_writer.record_settle_day`` (plan step
-    # **X-az**).  An explicit day wins; otherwise derive from the new status:
-    # clear when leaving the settled band, stamp the user's today on the first
-    # entry into it, and leave an existing day untouched on a re-settle (so
-    # editing a Paid row -- which re-submits its unchanged status_id -- never
-    # churns the day its money moved).  Skipped whole for a Transfer, which has
-    # neither column; each side's payment record carries its own, written by
-    # the seam's Transfer arm (``_side``).
-    #
-    # The three arms are exhaustive and the invariant falls out of them: the
-    # guard above has already refused an explicit day on a non-settled status,
-    # so arm 1 fires only INTO the settled band, arm 2 clears whenever the row
-    # leaves it, and arm 3 fills the band's first entry.  A settled row always
-    # leaves here dated with a basis and a non-settled row always leaves here
-    # with neither, which is what
-    # ``ck_transactions_settle_day_basis_pairing`` refuses to store otherwise.
+    # Skipped whole for a Transfer: each side's payment record carries its own day, written
+    # by the seam's Transfer arm (``_side``), and nothing carries on from one.
     if isinstance(row, Transaction):
-        day = (
-            _day_of(row, settle_day, entering)
-            if new_status_id in settled_status_ids() else None
-        )
-        # **THE ROW'S OWN COPY OF ITS TICK, ended as its payment's is** (step#6891):
-        # ``reconciled_by_id`` names the typed balance that already had this money, and only
-        # the owner's word against that ends it, by the one rule the payment's writer asks
-        # (``money_writer.owner_denies``): a day he gives after the balance's own, or, below,
-        # the revert that takes the day back.  A bank line posted later does not.  The day
-        # said again, however it is known, says nothing new, and the payment is not written
-        # then either (``money_writer.state_bank_day``).  step#6236 deletes this copy.
-        released = (
-            settle_day is not None
-            and settle_day.day != row.settled_on
-            and settle_day.basis is SettledDayBasisEnum.ENTERED
-            and money_writer.owner_denies(row.reconciled_by_id, settle_day.day)
-        )
-        if settle_day is not None:
-            record_settle_day(row, settle_day)
-        elif new_status_id not in settled_status_ids():
-            record_settle_day(row, None)
-            released = True
-            # **And the CARRY is undone** (plan step ``balance:X-ax``,
-            # **ruling#3977**): it was the settle's own act, so its link has the
-            # settle day's lifetime (``ck_transactions_carry_needs_settle_day``).
-            # The next paycheck's row drops to its own amount and this one holds
-            # its whole budget again; carrying it again or marking it paid then
-            # decides afresh, where a link left standing would count the budget
-            # in both.  Through the RELATIONSHIP, as it is written below.
-            row.rolled_into = None
-        elif row.settled_on is None:
-            record_settle_day(row, day)
-        if released:
-            row.reconciled_by_id = None
-        # **THE CARRY IS THE SETTLE'S OWN ACT, so its link is written here,
-        # beside the day it depends on** (plan step ``balance:X-ax``,
-        # **ruling#3973**): ``ck_transactions_carry_needs_settle_day`` refuses a
-        # linked row with no day, and the covering writer below may flush.
+        # **THE CARRY IS THE SETTLE'S OWN ACT, so its link is written here**, once the
+        # status is one that may hold it (plan step ``balance:X-ax``, **ruling#3973**).
         # Through the RELATIONSHIP, never ``rolled_into_id``: the target may
         # not have been flushed yet, and a target already priced holds its
         # ``carried_from``, which only the relationship updates.  A record
@@ -763,8 +725,8 @@ def apply_status_change(
             row.rolled_into = settlement.rolled_into
         # **WHAT MOVED GOES WITH THE ASSERTION** (step#6229, ruling#2030).
         # Leaving the band says the money did not move, so the record of it --
-        # the COVERING MOVEMENT written below -- is taken away with the day,
-        # its basis and the link, and the next Paid prices from the plan.
+        # the COVERING MOVEMENT written below, its day and its balance with it --
+        # is taken away, and the next Paid prices from the plan.
         #
         # From plan step X-au-c3 until then a revert kept what moved, because
         # the popover TOLD the owner to revert in order to edit, and deleting

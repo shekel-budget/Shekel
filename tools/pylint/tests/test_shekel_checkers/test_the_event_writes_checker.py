@@ -95,19 +95,23 @@ class TestShekelMoneyMovedWriteChecker(CheckerTestCase):
         assert not self._said(left_alone)
 
     def test_a_plans_own_column_in_the_modules_that_write_it(self):
-        """The bill row's day and balance, and the balance an unpaid transfer comes after.
+        """The balance a transfer still to be paid comes after.
 
-        Each module is let write its own columns and no other: the settle day's writer
-        cannot set a balance, and none of them can build a row.
+        Each module is let write its own columns and no other, and none can build a row.
         """
         for column, writers in _PLAN_COLUMN_WRITERS.items():
             for module in writers:
                 assert not self._said(f"plan.{column} = said", module), (column, module)
                 assert self._said("entry.purchased_on = said", module) == ["purchased_on"]
                 assert self._said("TransactionEntry()", module) == ["TransactionEntry"]
-        assert self._said(
-            "row.reconciled_by_id = said", "app.services.settle_day_writer",
-        ) == ["reconciled_by_id"]
+
+    @pytest.mark.parametrize("column", ["settled_on", "settled_day_basis_id", "reconciled_by_id"])
+    def test_no_module_writes_a_bill_rows_day_or_balance(self, column):
+        """The bill row lost its own three at step#6236, so its status code writes none."""
+        for module in (
+            "app.services.status_seam._seam", "app.services.status_seam._covering",
+        ):
+            assert self._said(f"row.{column} = said", module) == [column], module
 
     def test_a_neighbour_of_a_module_let_through_is_not(self):
         """The next file in the same package, and a package whose name begins alike."""

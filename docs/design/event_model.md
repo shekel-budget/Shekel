@@ -420,7 +420,8 @@ payment under another name.
   a payment or a purchase follows from its plan, but for the one case section 10 leaves open. So do
   `purchased_on` on a payment, which today holds the bank's day written over the owner's, and
   `settled_day_basis_id`: how a day is known is which column holds it.
-- `budget.transactions`: `settled_on`, `settled_day_basis_id` and `reconciled_by_id`.
+- `budget.transactions`: `settled_on`, `settled_day_basis_id` and `reconciled_by_id`, already gone
+  (step#6236). A plan closed with no event says the day in `closed_on`; any other's is its event's.
 - `budget.transfers`: `settled_figure` and its source, which become the share, one for one
   (R-BAL383). `after_balance_id` moves to the to side of a paid transfer. An unpaid one keeps its
   own, since no side exists yet to hold it.

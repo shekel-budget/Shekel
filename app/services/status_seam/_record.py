@@ -47,7 +47,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -57,7 +57,6 @@ from app.services.account_projection import is_revolving
 from app.services.money_moved import payment_of
 from app.services.settle_day import (
     SettleDay,
-    recorded_settle_day,
     settle_day_of,
 )
 from app.services.stated_figure import StatedFigure
@@ -126,7 +125,7 @@ class Settlement:
     rolled this envelope's unspent budget into.  It is stated in the act that
     closes the envelope because that act is what divides the budget, and the
     seam writes it beside the settle day it depends on
-    (``ck_transactions_carry_needs_settle_day``).  Only a record whose entries
+    (``fk_transactions_closed_is_settled``).  Only a record whose entries
     state the figure may carry one, which is the fourth rule the constructor
     holds.  Like the tender it is a WRITE-side field: ``None`` writes no link
     and clears none, and a record READ back leaves it ``None``.  What clears
@@ -432,6 +431,9 @@ def day_on_record(row: Transaction) -> Optional[SettleDay]:
     from its purchases, or anything closed at ``$0.00``).  The popover's day box shows it, and
     a save compares what the box posted with it, so an untouched box is read as untouched.
 
+    **A closed day is known as ENTERED**, the owner's own word: no bank line and no balance
+    shows a plan being closed (step#6236).
+
     Args:
         row: The transaction, with ``entries`` loaded or loadable.
 
@@ -443,9 +445,11 @@ def day_on_record(row: Transaction) -> Optional[SettleDay]:
             holding two.
     """
     payment = payment_of(row)
-    if payment is None:
-        return recorded_settle_day(row)
-    return settle_day_of(payment.side.bank_day)
+    if payment is not None:
+        return settle_day_of(payment.side.bank_day)
+    if row.closed_on is None:
+        return None
+    return SettleDay(row.closed_on, SettledDayBasisEnum.ENTERED)
 
 
 def tender_account_id_of(row: Transaction) -> int:

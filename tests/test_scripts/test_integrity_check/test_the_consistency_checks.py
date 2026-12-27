@@ -712,25 +712,17 @@ class TestDataConsistency:
         assert not dc09.passed
         assert dc09.detail_count == 1  # 1 deduction targeting another user's account
 
-    def test_dc11_detects_a_settled_row_the_fold_cannot_see(
+    def test_dc11_detects_a_settled_row_that_says_no_day_or_two(
         self, app, db, seed_user, seed_periods,
     ):
-        """DC-11 grades the alarm the cash walk lost at X-bi-4a.
+        """A settled row says its day once: its payment's, or the day it was closed.
 
-        Ruling **R-BAL80**: the fold reads movements alone, by the MOVEMENT's
-        day, so a settled row with no settle day is the state the walk
-        refused when the fold still read
-        the row.  Planted around the doors, as the hazard is: a bill settled
-        through the verb passes, the row's day cleared by SQL fires it, and
-        restored it clears.  A second arm named a MOVEMENT with no day, until
-        step#6229 made one unstorable
-        (``test_a_payment_stands_only_under_a_paid_item.py``).  A third -- a
-        stored non-zero figure with no covering movement -- graded the row's
-        own ``settled_amount`` against the movement through plan step
-        ``balance:X-bi-4b-1``; that column went at ``X-bi-4b-2``, and a settled
-        row holding no movement IS the ``$0.00`` record (ruling **R-BAL82**),
-        so the same plant now PASSES, which is asserted here as the retired
-        arm's negative control.
+        No door leaves one saying neither or both, and the database cannot
+        refuse it, since the rule spans two tables (step#6236's Decision).  So
+        each state is planted by SQL.  A bill settled through the verb passes,
+        and fires with a closed day beside its payment's.  The payment gone, it
+        is an ordinary close at ``$0.00`` (ruling **R-BAL82**) and passes; the
+        closed day gone too, it fires, hidden or not.
         """
         # pylint: disable=import-outside-toplevel  -- the module convention.
         import sqlalchemy
@@ -754,51 +746,31 @@ class TestDataConsistency:
         (movement,) = txn.covering_movements
         assert dc11().passed
 
-        # The retired arm's plant: a settled row whose movement is gone is a
-        # close of nothing (ruling R-BAL82), not an alarm.
-        db.session.execute(sqlalchemy.text(
-            "DELETE FROM budget.transaction_entries WHERE id = :id"
-        ), {"id": movement.id})
-        assert dc11().passed
+        def planted(statement):
+            """Run *statement* on the bill, and return what the check says of it."""
+            db.session.execute(sqlalchemy.text(statement), {"id": txn.id})
+            return dc11()
 
-        # Restore the movement through the seam's own writer.  The record is
-        # STATED here rather than read back off the row: ``recorded_settlement``
-        # reads the covering movement -- the very row deleted above -- and a
-        # settled row holding none reads as a close of nothing, which would
-        # withdraw rather than re-cover.
-        db.session.expire(txn)
-        from app.enums import MovementFigureSourceEnum
-        from app.services.status_seam import Settlement, day_on_record
-        from app.services.status_seam._covering import (  # noqa: E402
-            sync_covering_movement,
+        paid_and_closed = {
+            "transaction_id": txn.id, "account_id": txn.account_id, "status": "Paid",
+            "is_deleted": False, "closed_on": movement.settled_on,
+            "covering_movements": 1,
+        }
+        both = planted(
+            "UPDATE budget.transactions t SET closed_on = e.settled_on "
+            "FROM budget.transaction_entries e WHERE e.transaction_id = t.id AND t.id = :id"
         )
-        sync_covering_movement(
-            txn, day=day_on_record(txn),
-            settlement=Settlement(
-                amount=Decimal("148.32"),
-                source=MovementFigureSourceEnum.RESOLVED,
-            ),
+        assert both.details == [paid_and_closed]
+
+        closed_at_nothing = planted(
+            "DELETE FROM budget.transaction_entries WHERE transaction_id = :id"
         )
-        db.session.flush()
-        assert dc11().passed
+        assert closed_at_nothing.passed
 
-        # A settled status with no settle day (the pairing
-        # CHECK takes the basis with it; the record may stand without a day).
-        db.session.execute(sqlalchemy.text(
-            "UPDATE budget.transactions "
-            "SET settled_on = NULL, settled_day_basis_id = NULL WHERE id = :id"
-        ), {"id": txn.id})
-        fired = dc11()
-        assert not fired.passed
-        assert [row["transaction_id"] for row in fired.details] == [txn.id]
-        assert fired.details[0]["settled_on"] is None
-        assert fired.details[0]["covering_movements"] == 1
-
-        # Restored, it clears.
-        db.session.execute(sqlalchemy.text(
-            "UPDATE budget.transactions t SET settled_on = e.settled_on, "
-            "settled_day_basis_id = e.settled_day_basis_id "
-            "FROM budget.transaction_entries e "
-            "WHERE e.transaction_id = t.id AND e.covers_settlement AND t.id = :id"
-        ), {"id": txn.id})
-        assert dc11().passed
+        neither = {**paid_and_closed, "closed_on": None, "covering_movements": 0}
+        assert planted(
+            "UPDATE budget.transactions SET closed_on = NULL WHERE id = :id"
+        ).details == [neither]
+        assert planted(
+            "UPDATE budget.transactions SET is_deleted = TRUE WHERE id = :id"
+        ).details == [{**neither, "is_deleted": True}]

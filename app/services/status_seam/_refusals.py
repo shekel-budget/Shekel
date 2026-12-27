@@ -634,11 +634,11 @@ def reject_future_settle_day(settle_day: Optional[SettleDay]) -> None:
     the user to correct the day against their statement, and a statement's most
     common disagreement is a PENDING item carrying a FUTURE posting date.
 
-    **The opposite rule on ``TransactionEntry.settled_on`` is not a
-    contradiction.**  A future ENTRY posting day is the CONSERVATIVE direction --
+    **The opposite rule on a PURCHASE's ``settled_on`` is not a
+    contradiction.**  A future purchase posting day is the CONSERVATIVE direction --
     no assertion closes over it, so the debit stays reserved and the balance
     stays low -- so that door bounds only from below and says so.  A future
-    ``Transaction.settled_on`` points the other way: it takes settled money OUT
+    PAYMENT day points the other way: it takes settled money OUT
     of the balance.  The two fields' rationales do not transfer.
 
     **The recorded clearing fact does not undo that** (plan step X-f3a-1, ruling

@@ -25,7 +25,7 @@ from app.services import (
 from app.services.cash_ledger import account_opening_fact
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
-from tests._events import HowKnown, events_of, in_balance, shown
+from tests._events import BankDay, HowKnown, events_of, in_balance, shown
 from tests._test_helpers import an_entered_day, typed
 from tests.test_services.test_reconcile_service._helpers import _statement
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
@@ -232,13 +232,15 @@ class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
         with app.app_context():
             txn = _linked_here_and_paid_from_savings(seed_user, seed_periods)
             payment = _payment(txn)
-            assert payment.side.bank_day.known is not HowKnown.BANK
+            # The owner's word, not Checking's statement's: the bill was closed at $0.00
+            # that day, and the payment is made afresh on it (step#6236).
+            day = payment.happened_on
 
-            shown(payment, Decimal("-50.00"), payment.side.bank_day.day)
+            shown(payment, Decimal("-50.00"), day)
             db.session.commit()
 
             payment = _payment(txn)
-            assert payment.side.bank_day.known is HowKnown.BANK
+            assert payment.side.bank_day == BankDay(day, HowKnown.BANK)
             assert payment.side.in_balance_id is None
 
     def test_an_undo_takes_a_linked_payment_on_another_account(

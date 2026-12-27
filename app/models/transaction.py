@@ -10,7 +10,7 @@ from datetime import date
 
 from sqlalchemy import and_
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import foreign
+from sqlalchemy.orm import declared_attr, foreign, validates
 
 from app.extensions import db
 from app import ref_cache
@@ -21,9 +21,9 @@ from app.models._due_date import DueDatedMixin
 from app.models._transaction_table_args import transaction_table_args
 from app.models.mixins import (
     OptimisticLockMixin,
-    SettleDatedMixin,
     SoftDeleteOverridableMixin,
     TimestampMixin,
+    reject_settle_instant,
 )
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction_entry import TransactionEntry
@@ -32,7 +32,6 @@ from app.models.transaction_entry import TransactionEntry
 class Transaction(
     DueDatedMixin,
     OptimisticLockMixin,
-    SettleDatedMixin,
     SoftDeleteOverridableMixin,
     TimestampMixin,
     db.Model,
@@ -94,8 +93,8 @@ class Transaction(
 
     **A transaction carries TWO clocks, and the second one is not decoration.**
     ``pay_period_id`` (with ``due_date``) is the BUDGET clock -- which column
-    the user planned this in -- and :attr:`settled_on` is the CASH clock, the
-    civil day the money actually moved.  They are the same period for most rows
+    the user planned this in -- and its payment's or purchases' own days are the CASH
+    clock, when the money actually moved.  They are the same period for most rows
     and different for 21 of the 156 settled rows on the 2026-08-03 production
     clone, and that difference IS the grid's timing row: a row settled outside
     its own pay period moves the balance in one column while its income /
@@ -104,72 +103,38 @@ class Transaction(
     ``money_moved.Share``, and on a loan payment (``due_date`` beside
     its pay period).
 
-    **``settled_on`` REPLACED a ``paid_at`` instant at plan step X-f1** (ruling
-    R-EC, migration ``a3f7c8e21b64``).  That column stored ``db.func.now()`` at
-    the moment the user clicked, and eleven read sites across eight modules
-    converted it to a display-timezone civil day to get the fact they wanted --
-    while nothing read the instant itself and nothing ordered two of them.  On
-    real data 65.2% of settled Checking rows shared a click-minute with another
-    row, so its precision described a bookkeeping session rather than money.
-    Storing the day directly leaves one clock, converted once at the write door.
+    **The row states the PLAN, and what became of it is its ENTRIES'**
+    (``budget.transaction_entries``), but for one fact:
 
-    **A row carries THREE facts about money, and they have three different
-    lifetimes** (plan step **X-au-c3**).  No column belongs to two of them, and
-    one of the three is not a column of this table at all:
+    * the **PLAN** is what the row is forecast to cost (``estimated_amount``,
+      ``amount_source_id``).  It exists from creation and no settle path writes it;
+    * **WHAT MOVED** is a person's purchases, or the settle's own COVERING MOVEMENT
+      (ruling **R-BAL39**): the payment row that records a bill's or a paycheck's money
+      the way a purchase records an envelope's.  Each carries its figure and who wrote
+      it, the day the money moved and how that day is known, and the typed balance it
+      was found in.  A settled row is worth the sum of its entries
+      (``row_valuation.settled_figure``), and one with none is the ``$0.00`` record;
+    * **WHEN IT WAS CLOSED** is the row's own (:attr:`closed_on`) only where it holds no
+      payment to say so (step#6236).
 
-    ====================  ========================  =========================
-    the PLAN              WHAT MOVED                the ASSERTION
-    ====================  ========================  =========================
-    ``estimated_amount``  ``transaction_entries``   ``settled_on``
-    ``amount_source_id``  (the row's ENTRIES)       ``settled_day_basis_id``
-                                                    ``reconciled_by_id``
-    ====================  ========================  =========================
+    This table carried copies of its payment's facts until each was deleted, since the same
+    fact in two homes is two sources (rule 14): the figure and how it was known, by migration
+    ``45f10b870c8b``; the day, how it is known and the balance, by step#6236's.
 
-    * the **PLAN** is what the row is forecast to cost.  It exists from creation
-      and no settle path writes it;
-    * **WHAT MOVED** is what the bank actually took, and who said so.  It is
-      the row's family of movements on ``budget.transaction_entries`` and
-      nothing of this table (plan step ``balance:X-bi-4b-2``, rulings
-      **R-BAL80**, **R-BAL82**): a person's purchases, and since plan step
-      X-bi-3a the settle's own COVERING MOVEMENT (ruling **R-BAL39**) -- the
-      payment row that records a bill's, a paycheck's or a transfer leg's
-      money the way a purchase records an envelope's, carrying the figure
-      and ``figure_source_id``, who wrote it.  A settled row is worth the
-      sum of its entries (``row_valuation.settled_figure``); a settled row
-      with none is the ``$0.00`` record.  This table carried a second copy,
-      ``settled_amount`` / ``settled_basis_id``, from X-au-c3 until
-      migration ``45f10b870c8b`` deleted it: the same fact in two homes is
-      two sources (rule 14);
-    * the **ASSERTION** is "this money moved, on this day, that is what kind of
-      day it is, and that statement showed it".  A revert withdraws all of it.
-      ``settled_day_basis_id`` joined it at plan step **X-az**: the day and the
-      KIND of day are one fact, so they share the assertion's lifetime and are
-      released together (finding **N-332**).
+    **A revert undoes the payment whole** (step#6229): it says the money did not move, so the
+    payment goes, its day and figure with it, or the day the row was closed does.  Purchases
+    stay.
 
-    **A revert releases the ASSERTION and keeps WHAT MOVED**, and that asymmetry
-    is the model's centre.  A first version of this step made all three one
-    "settlement record" under a CHECK pairing the day with the basis, so
-    withdrawing the assertion destroyed the figure -- and the full-edit popover
-    TELLS the user to revert in order to edit, so the app's own instruction
-    deleted a number they had read off a statement.  Splitting the lifetimes
-    removes the constraint, the release and the data loss at once, and it is how
-    every reconciliation system this was checked against behaves: un-clearing a
-    transaction never touches its amount (developer, 2026-08-17).
+    **``status_seam.apply_status_change`` is the ONE door that writes ``status_id``**, and it
+    writes what moved, or the day the row was closed, in the same call.  The database holds
+    half of that tie: ``fk_transactions_closed_is_settled`` refuses a closed day on a row that
+    is not settled, and ``app.side_band_infrastructure`` a payment under one.  A settled row
+    saying neither spans two tables, so ``integrity_check`` DC-11 lists it.
 
-    **What a CHECK cannot express is the tie to the STATUS**: that predicate is
-    ``ref.statuses.is_settled`` and a constraint cannot join, while hardcoding
-    the settled ids would be a magic number that breaks when a status is added
-    or removed.  So ``status_seam.apply_status_change`` remains the ONE door that
-    writes ``status_id``, and it writes the assertion and what moved in the same
-    call.  The reading half is ``row_valuation.settled_figure``, which asks the
-    STATUS -- not the columns -- whether this row is worth what it recorded or
-    what it plans; a settled row that records nothing must FAIL LOUD there rather
-    than fall back, because dropping such a row from a fold is silent money loss.
-
-    **``settled_on`` has no bounds, and that is deliberate.**  A settle
+    **No day is bounded by the row's paycheck, and that is deliberate.**  A settle
     legitimately falls outside its budget period on EITHER side (measured on the
     2026-08-03 production clone: 11 of 156 settled rows before their period's
-    start, 10 after its end), so neither bound exists; a "not in
+    start, 10 after its end); a "not in
     the future" rule is not expressible in a CHECK (it is not immutable) and
     lives at the write door instead, exactly as ruling R-M's purchase-date guard
     does for an entry.
@@ -196,6 +161,18 @@ class Transaction(
     # identical in kind, in order and in every keyword argument.  The argument
     # for each index and constraint travelled with it.
     __table_args__ = transaction_table_args
+
+    @declared_attr
+    def __mapper_args__(cls):  # pylint: disable=no-self-argument
+        """Lock on the version, and leave ``needs_settled`` a column of the table alone.
+
+        The database works that column out and only its own key reads it
+        (:mod:`app.models._transaction_table_args`).  The version's entry is
+        :class:`~app.models.mixins.OptimisticLockMixin`'s, merged here as it asks.
+
+        Pylint: ``no-self-argument`` -- ``declared_attr`` passes the mapped CLASS.
+        """
+        return {"version_id_col": cls.version_id, "exclude_properties": ["needs_settled"]}
 
     id = db.Column(db.Integer, primary_key=True)
     # WHO THIS ROW BELONGS TO (plan step ``pay_calendar:C13-a``, ruling
@@ -489,44 +466,16 @@ class Transaction(
     # own ``due_date`` stands for it until a schedule's line takes the row in or a repeat's
     # pass keeps it, and saves it here (``ck_transactions_place_has_a_first_day``).
     first_due_on = db.Column(db.Date, nullable=True)
-    # settled_on, settled_day_basis_id and reconciled_by_id are provided by
-    # SettleDatedMixin -- the three columns that ARE this row's ASSERTION, and
-    # its ``settled_on`` validator refuses a ``datetime`` on every write path
-    # (finding **N-179**).  What is specific to THIS table is stated here:
+    # THE DAY THIS ROW WAS CLOSED, where it holds no payment to say so (step#6236): an
+    # envelope closed on its purchases, or a bill closed at $0.00.  A fact about the PLAN,
+    # which no money's day is: an envelope whose last purchase cleared on Oct 6 and that was
+    # marked paid on Oct 9 was closed on Oct 9, and nothing moved that day.
     #
-    # ``settled_on`` is the CASH clock, and its NULL is the invariant rather
-    # than a gap: a transaction carries a settle day if and only if it is in a
-    # settled status (Paid or Received).  Both halves are written by
-    # ONE statement -- ``status_seam.apply_status_change``, the single door that
-    # assigns ``status_id`` -- so they cannot diverge.  See the class docstring
-    # for why that half is not a CHECK constraint and why the day has no bounds.
-    #
-    # ``settled_day_basis_id`` says WHICH KIND of day it is, and
-    # ``ck_transactions_settle_day_basis_pairing``, in
-    # :mod:`app.models._transaction_table_args`, welds the two NULL-nesses
-    # (plan step **X-az**, finding **N-332**).
-    #
-    # ``reconciled_by_id`` names WHICH statement showed this line -- the
-    # ``account_anchor_history`` row whose balance the user (or, from plan step
-    # X-f6a, the bank's own export) was reading when they confirmed the money
-    # had moved.  Ruling **R-FL**.  Nullable, and the NULL is a FACT rather than
-    # a gap: it means no statement has been RECORDED as showing this line.  It
-    # is not "not cleared" -- the three-state model the developer ruled on
-    # 2026-08-14 calls it UNKNOWN, and the ONE clearing rule
-    # (``cash_ledger.StatementCoverage``) answers an UNKNOWN line from the date
-    # rule this column exists to retire.  What turns UNKNOWN into NOT CLEARED is
-    # the statement itself being recorded as walked line by line, which is plan
-    # step X-f3a-2's fact and not this column's.
-    #
-    # **Nothing was backfilled into it and that is deliberate.**  The date rule
-    # is a guess -- of 110 movements matched to the developer's bank lines only
-    # 33 carry the day the bank posted them -- so backfilling this column from
-    # it would launder that guess into an observation nobody made, and no later
-    # reader could tell the two apart.  History is filled from the BANK at plan
-    # step X-f6a.  Its foreign key is COMPOSITE over ``account_id``; see
-    # ``fk_transactions_reconciled_by``, in
-    # :mod:`app.models._transaction_table_args`, for why a single-column one
-    # cannot express the rule.
+    # NULL on an open row, and on one holding a payment, whose own day says when.
+    # ``status_seam.day_on_record`` answers whichever a row has, and a page shows that.
+    # Written by ``status_seam`` alone, never on a row with a payment.  No bounds: it may
+    # fall outside the row's paycheck and before its account opened, since no money moved.
+    closed_on = db.Column(db.Date, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # WHERE THIS ROW'S UNSPENT BUDGET WENT (task#3985 under plan step
@@ -539,7 +488,7 @@ class Transaction(
     #
     # Nullable, and the NULL is a fact rather than a gap: nothing of this row's
     # was carried.  It has the settle assertion's lifetime, since a carry is the
-    # settle's own act (``ck_transactions_carry_needs_settle_day``), and it ends
+    # settle's own act (``fk_transactions_closed_is_settled``), and it ends
     # with the row (``ck_transactions_carry_not_from_a_deleted_row``).  Its target
     # is a row of the same owner, definition and scenario, by
     # ``fk_transactions_rolled_into``, a composite key in
@@ -581,7 +530,8 @@ class Transaction(
         "PayPeriod", foreign_keys=[pay_period_id], back_populates="transactions",
     )
     scenario = db.relationship("Scenario")
-    status = db.relationship("Status", lazy="joined")
+    # Two keys reach a status, this one and ``fk_transactions_closed_is_settled``.
+    status = db.relationship("Status", foreign_keys=[status_id], lazy="joined")
     category = db.relationship("Category", lazy="joined")
     transaction_type = db.relationship("TransactionType", lazy="joined")
     # The row this one's carry rolled into (:attr:`rolled_into_id`).  The join
@@ -709,22 +659,18 @@ class Transaction(
         """
         return [entry for entry in self.entries if entry.covers_settlement]
 
-    @hybrid_property
-    def closed_on(self):
-        """Return the day this row was closed, or ``None`` while it is open.
+    @validates("closed_on")
+    def _refuse_an_instant(self, _key, value):
+        """Refuse a ``datetime`` for the day this row was closed, on any path.
 
-        A fact about the PLAN, which its money's day is not (the Decision on step#6232): an
-        envelope whose last purchase cleared on Oct 6 and that was marked paid on Oct 9 was
-        closed on Oct 9, and no money moved that day.  A bill's payment moved the day the
-        bill was closed.  What moved, and when, is :mod:`app.services.money_moved`'s.
+        Args:
+            value: The day, or ``None``.
 
-        A page shows ``status_seam.day_on_record``, which answers the payment's day where the
-        row holds one.  On the class this is the column, so a query can filter by it.
-
-        Returns:
-            The civil day, or ``None``.
+        Raises:
+            TypeError: When *value* is a ``datetime``, which PostgreSQL would cut to its UTC
+                day (:func:`~app.models.mixins.reject_settle_instant`).
         """
-        return self.settled_on
+        return reject_settle_instant(value)
 
     @hybrid_property
     def estimated_amount(self):

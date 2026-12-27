@@ -128,7 +128,7 @@ named one -- the card, for a bill the owner charged to it -- else the seam's
 one default, :func:`~._record.tender_account_id_of` (the row's own account,
 where it is EXPECTED to be paid from; for a correction of a settled row, the
 account its movement is on).  A named tender re-points a settled row's
-movement (:func:`_cover`: both clearing links released, the day re-graded
+movement (:func:`_cover`: its balance link released, the day re-graded
 against the new account's opening); and a settled row is worth its
 covering movement's cash ON THE ACCOUNT ASKED ABOUT (ruling **R-CC40**).
 
@@ -227,11 +227,7 @@ def _cover(
         )
         return
     (payment_id,) = held
-    if money_writer.move_account(
-        payment_id, account_id, day=day.day, press=press,
-    ):
-        # The row's own link names a balance of the account the money was not on.
-        row.reconciled_by_id = None
+    money_writer.move_account(payment_id, account_id, day=day.day, press=press)
     money_writer.edit(payment_id, figure=figure, name=row.name)
     money_writer.state_bank_day({payment_id: day})
 
@@ -365,38 +361,41 @@ def _payment_ids(row: Transaction) -> list[int]:
     return [movement.id for movement in row.covering_movements]
 
 
-def record_clearing(row: Transaction, anchor_id: int) -> None:
-    """Record WHICH statement showed *row*'s money, on the row and on its payment.
+def say_when_closed(row: Transaction, day: SettleDay) -> None:
+    """Keep the day *row* was closed on the plan itself, where it holds no payment to say it.
 
-    The ONE writer of a transaction's ``reconciled_by_id`` outside the seam's
-    own release arms (plan step **X-bi-3a**, ruling **R-FL**), for a plain
-    row: the reconcile panel's transaction arm calls it.  A transfer side's
-    record is linked by ``money_writer.in_balance`` alone, which this calls
-    for the row's payment.  The reconcile panel
-    records the link AFTER the settle verb returns -- the verb is shared with
-    the grid's Mark Paid, which no statement has shown -- and the settle has
-    by then mirrored the row's money onto its covering movement, whose fact
-    is the one the fold and ``StatementCoverage`` read.  A link written on
-    the row alone would leave that fact unlinked and the panel's own clearing
-    rule inert for every bill it ticks (found by ``test_cash_walk``'s
-    governing-assertion case, 2026-09-16).
+    **The one writer of ``closed_on``** but for the seam's own clearing of it, and what keeps
+    a paid row's day in one place: a payment says its own, and a row holding one says none.
+    Asked last, once the act has made, corrected or taken away the payment.
 
-    **The row and its payment are both on the statement's account.**  The
-    panel offers the rows planned on that account, and its settle names no
-    tender, so the seam books the payment there too.  The storage keys
-    ``fk_transactions_reconciled_by`` and
-    ``fk_transaction_entries_reconciled_by`` hold each link to its fact's own
-    account.  Until step#6229 a bill planned on another account could be
-    ticked here for the payment a revert had kept on this one (plan step
-    ``credit_card:CC-5-4b``, ruling **R-CC44**), and this linked that payment
-    and not its bill.  A row closed from its purchases, or at ``$0.00``, has
-    no covering movement, and the row alone is linked.
+    Two acts take the payment off a row that stays settled, and the day it was paid is then
+    the day the row was closed: a correction to ``$0.00``, and the delete of a repeating
+    bill's paid row, which stays in the table (``transaction_service.delete_transaction``).
 
     Args:
-        row: The settled transaction the statement showed.
+        row: The settled row.
+        day: The day the act leaves it settled on.  Not asked against the day its account
+            opened: no money moved.
+    """
+    row.closed_on = None if row.covering_movements else day.day
+
+
+def record_clearing(row: Transaction, anchor_id: int) -> None:
+    """Record WHICH typed balance already had *row*'s payment in it (ruling **R-FL**).
+
+    For the reconcile panel's transaction arm, which writes the link AFTER the settle verb
+    returns: the verb is shared with the grid's Mark Paid, which no balance has shown.
+
+    **The payment is on the balance's account.**  The panel offers the rows planned on that
+    account and its settle names no tender, so the seam books the payment there too, and
+    ``fk_transaction_entries_reconciled_by`` holds the link to it.  A row closed from its
+    purchases, or at ``$0.00``, has no payment to link: its purchases are ticked by
+    themselves, and nothing moved at ``$0.00``.
+
+    Args:
+        row: The settled transaction the balance showed.
         anchor_id: The ``account_anchor_history`` row that was being read.
     """
-    row.reconciled_by_id = anchor_id
     money_writer.in_balance(_payment_ids(row), anchor_id)
 
 
@@ -425,6 +424,9 @@ def sync_covering_movement(
     * **in the band with none** -- a settle-day correction, whose day the
       payment takes, or an identity re-submit, whose day is the payment's own
       and moves nothing (``money_writer.state_bank_day``).
+
+    In the band, the row then says when it was closed where it holds no payment
+    to say so (:func:`say_when_closed`).
 
     **The day is the act's, never a copy the row holds** (step#6236, finding#1554):
     what a door stated, else what the payment already says.  Until then this copied
@@ -466,9 +468,9 @@ def sync_covering_movement(
         return
     if settlement is None:
         money_writer.state_bank_day(dict.fromkeys(_payment_ids(row), day))
-        return
     # A record that STATES a figure names who wrote it (``Settlement`` refuses
     # one without the other), and only such a record has anything to mirror: a
     # ``purchases`` record has neither.
-    if settlement.source is not None:
+    elif settlement.source is not None:
         _cover(row, settlement, day, press)
+    say_when_closed(row, day)

@@ -45,12 +45,27 @@ record what a missing predicate cost in dollars on real data.
 
 from app.extensions import db
 
-#: ``budget.transactions``' indexes, CHECK constraints, composite foreign keys
-#: and its schema, in the order SQLAlchemy receives them.  Assigned straight to
+#: ``budget.transactions``' indexes, CHECK constraints, composite foreign keys,
+#: the one column that is no attribute of the class, and its schema, in the order
+#: SQLAlchemy receives them.  Assigned straight to
 #: ``Transaction.__table_args__``.  The trailing ``{"schema": ...}`` mapping is a
 #: MEMBER of the tuple rather than a separate argument -- SQLAlchemy's own
 #: convention, and the reason this is a tuple rather than a list.
 transaction_table_args = (
+    # What ``fk_transactions_closed_is_settled`` below reads, worked out by the database
+    # (step#6236): TRUE where this row says something only a settled one may, and NULL, never
+    # FALSE, where it does not.  A column of the TABLE and no attribute of the class
+    # (``Transaction.__mapper_args__``): nothing in the app reads it, and an attribute the
+    # database works out goes stale at every UPDATE, so each row saved would be read again.
+    db.Column(
+        "needs_settled",
+        db.Boolean,
+        db.Computed(
+            "CASE WHEN closed_on IS NOT NULL OR rolled_into_id IS NOT NULL THEN TRUE END",
+            persisted=True,
+        ),
+        nullable=True,
+    ),
     db.Index(
         "idx_transactions_period_scenario",
         "pay_period_id", "scenario_id",
@@ -173,28 +188,6 @@ transaction_table_args = (
         "estimated_amount >= 0",
         name="ck_transactions_estimated_amount",
     ),
-    # A SETTLE DAY SAYS HOW IT IS KNOWN (plan step **X-az**, finding
-    # **N-332**): a row carrying the day its money moved always records
-    # which KIND of day it is -- a day the bank showed, a day a balance was
-    # asserted for, or the owner's own entry
-    # (:class:`app.enums.SettledDayBasisEnum`).
-    #
-    # **It is a BICONDITIONAL**: the basis describes the day, so the two are
-    # born and released together, and forbidding a basis left behind with no
-    # day costs nothing and removes the only residue an undo could leave on
-    # the row.  ``settled_day_basis_id`` is
-    # written only through
-    # :func:`app.services.settle_day_writer.record_settle_day`, which assigns or
-    # clears both columns in one statement; this is the storage tier that
-    # makes that door's discipline a property of the table.
-    #
-    # Written as two NULL tests rather than against a basis VALUE, so no
-    # ``ref.settled_day_bases`` id is frozen into the schema -- the same
-    # reason ``ck_transactions_amount_ownership`` is written that way.
-    db.CheckConstraint(
-        "(settled_on IS NULL) = (settled_day_basis_id IS NULL)",
-        name="ck_transactions_settle_day_basis_pairing",
-    ),
     # THE AMOUNT MODEL'S ONE CONSTRAINT (ruling **R-FI**, plan step
     # X-au-c1): a row's amount is either its OWN or it is DERIVED, and a
     # derived amount is not stored at all.  ``amount_source_id`` names the
@@ -255,24 +248,6 @@ transaction_table_args = (
     # movement's (``credit_card:CC-5-1``), a match member's
     # (``credit_card:CC-5-4a-2``) and a creation's (task#5051).
     db.UniqueConstraint("id", "user_id", name="uq_transactions_id_user"),
-    # WHICH STATEMENT showed this line, as a COMPOSITE key over the account
-    # (ruling **R-FL**, plan step X-f3a-1).  A single-column
-    # ``REFERENCES account_anchor_history (id)`` could not say "an assertion
-    # of THIS row's account", so a writer that forgot the account scope would
-    # produce a link that is silently wrong about whose statement showed the
-    # money -- and clearing is a per-account question: a checking statement
-    # shows a transfer's outgoing leg, the savings statement shows the
-    # incoming one.  ``MATCH SIMPLE`` (PostgreSQL's default) is what lets it
-    # sit beside a nullable link: a row with ``reconciled_by_id IS NULL``
-    # satisfies it whatever ``account_id`` says.
-    db.ForeignKeyConstraint(
-        ["account_id", "reconciled_by_id"],
-        ["budget.account_anchor_history.account_id",
-         "budget.account_anchor_history.id"],
-        name="fk_transactions_reconciled_by",
-        ondelete="RESTRICT",
-    ),
-    db.Index("idx_transactions_reconciled_by", "reconciled_by_id"),
     # **THIS ROW'S OWNER IS ITS ACCOUNT'S, guaranteed rather than
     # maintained** (plan step ``pay_calendar:C13-a``, ruling **R-PC32**).
     # The pair keys straight onto ``uq_accounts_id_user``, the superkey
@@ -312,15 +287,22 @@ transaction_table_args = (
     ),
     # No index is added over ``user_id``; that argument sits on the
     # column itself, with the rest of what the column is for.
-    # A statement cannot have shown money that never moved.  The link and
-    # the settle day are two facts, and the first needs the second: the door
-    # that clears the day releases the link (``status_seam`` on a revert);
-    # this refuses the pair another writer would leave behind.
-    # ``settled_on`` is itself NULL exactly when the row is not in
-    # the settled band, so it also says a linked row has settled.
-    db.CheckConstraint(
-        "reconciled_by_id IS NULL OR settled_on IS NOT NULL",
-        name="ck_transactions_cleared_needs_settle_day",
+    # **A ROW CLOSED WITH NO PAYMENT, OR ONE THAT ROLLED ITS BUDGET ON, IS SETTLED**
+    # (step#6236).  ``needs_settled`` is TRUE for such a row and NULL for any other, and
+    # ``MATCH SIMPLE`` skips a key with a NULL in it, so the pair is looked for among the
+    # statuses exactly when the row says something only a settled one may.  A CHECK cannot
+    # say it: which statuses are settled is ``ref.statuses``' own column.
+    #
+    # Not deferrable, so a save that settles a row writes its status first, and one that
+    # reopens it clears both facts first (``status_seam.apply_status_change``).
+    #
+    # The other half, that a settled row says when it was closed or holds a payment and never
+    # both, spans two tables: ``status_seam`` writes it and ``integrity_check`` DC-11 asks it.
+    db.ForeignKeyConstraint(
+        ["status_id", "needs_settled"],
+        ["ref.statuses.id", "ref.statuses.is_settled"],
+        name="fk_transactions_closed_is_settled",
+        ondelete="RESTRICT",
     ),
     # **A CARRY LANDS IN A ROW OF THE SAME OWNER, DEFINITION AND SCENARIO**
     # (task#3985 under plan step ``balance:X-ax``, ruling#3973).  The
@@ -345,14 +327,10 @@ transaction_table_args = (
         ondelete="RESTRICT",
     ),
     # A carry is the settle's own act -- the source settles at what it spent
-    # and rolls the rest forward -- so the link has the settle assertion's
-    # lifetime, the twin of ``ck_transactions_cleared_needs_settle_day``: the
-    # revert that releases the day releases the link in the same write
-    # (``status_seam.apply_status_change``, ruling#3977).
-    db.CheckConstraint(
-        "rolled_into_id IS NULL OR settled_on IS NOT NULL",
-        name="ck_transactions_carry_needs_settle_day",
-    ),
+    # and rolls the rest forward -- so ``fk_transactions_closed_is_settled`` above
+    # refuses one on a row that is not settled, and the revert that reopens the row
+    # releases the link in the same write (``status_seam.apply_status_change``,
+    # ruling#3977).
     # The composite key admits a self-link (a row agrees with itself on owner,
     # definition and scenario), and a row carried into itself would count its
     # own unspent budget twice.

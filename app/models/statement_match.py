@@ -14,7 +14,7 @@ WHICH of the app's own rows a recorded bank line IS.  Three tables, one subject
     transfer.
 
 **The relation is IDENTITY, and identity is the fact this arc was missing.**
-``transactions.reconciled_by_id`` (ruling **R-FL**) answers a different
+``transaction_entries.reconciled_by_id`` (ruling **R-FL**) answers a different
 question -- *which declared balance already contains this row* -- and that is
 DERIVABLE from identity once a statement carries the line, where identity is
 not derivable from absorption.  So an accepted match stores the identity and
@@ -206,7 +206,7 @@ class StatementMatchMember(db.Model):
             by whichever of the two composite keys below applies.  That is
             what makes a match to another account's movement unwritable rather
             than merely unoffered -- the same reason
-            ``fk_transactions_reconciled_by`` is composite (ruling **R-FL**).
+            ``fk_transaction_entries_reconciled_by`` is composite (ruling **R-FL**).
         bank_statement_line_id -- the bank's line, when this member is one.
         transaction_entry_id -- the app's movement, when this member is one.
 

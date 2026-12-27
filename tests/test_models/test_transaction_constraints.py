@@ -48,7 +48,6 @@ from tests._test_helpers import (
     make_expense_template,
     one_off_row_of,
     repriced_by_the_owner,
-    settle_day_columns,
 )
 
 
@@ -155,10 +154,7 @@ class TestTransactionAmountCheckConstraints:
         """
         with app.app_context():
             txn = _placed_row(seed_user, seed_periods_today, status_name="Paid")
-            for column, value in settle_day_columns(
-                seed_periods_today[0].start_date,
-            ).items():
-                setattr(txn, column, value)
+            txn.closed_on = seed_periods_today[0].start_date
             db.session.flush()
             db.session.refresh(txn)
             assert txn.entries == []

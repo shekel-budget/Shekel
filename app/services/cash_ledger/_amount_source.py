@@ -219,7 +219,7 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     link or purchase written in memory reaches the next price.  A deleted
     source is none of them (its link went with it).  The recursion ends
     because a link needs a settled source
-    (``ck_transactions_carry_needs_settle_day``) and a carry only lands in a
+    (``fk_transactions_closed_is_settled``) and a carry only lands in a
     row that has not settled, so no chain returns to a row in it.  A row
     nothing rolled into answers its own amount exactly, as it did before the
     step.  Every reader of a row's BUDGET, its WORTH to a balance or its plan in

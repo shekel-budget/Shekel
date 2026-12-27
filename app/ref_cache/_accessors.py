@@ -591,7 +591,6 @@ def settled_day_basis_id(member):
     The settle DAY's discriminator (plan step **X-az**): HOW a settled row's
     ``settled_on`` is known -- a bank observation, a balance assertion's upper
     bound, or the owner's own entry.  Stamped on
-    ``budget.transactions.settled_day_basis_id`` and
     ``budget.transaction_entries.settled_day_basis_id`` by the settle doors and
     read by the statement matcher's window rule
     (``statement_match._subjects.CandidateRow.expected_window``) -- always via the

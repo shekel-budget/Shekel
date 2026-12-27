@@ -905,11 +905,31 @@ def audit_triggers_off():
 #   insert      4.4 -  13.5 %      base 32.1-36.9 ms  (52 rows)
 #   update    123.3 - 148.0 %      base  5.9-7.3 ms   (260 rows)
 #   delete     29.7 -  37.1 %      base  5.2-5.7 ms   (52 rows)
+#
+# 2026-12-26, FIVE runs (load average 4.1-6.3 over the minute before each run;
+# another session's pytest was live as runs 1 and 2 began, and run 1 holds the
+# slowest base of every workload), PostgreSQL 19.0 (the test image, where the
+# block above was 18.6), after step#6236 took ``settled_on``,
+# ``settled_day_basis_id`` and ``reconciled_by_id`` off ``budget.transactions``
+# and added ``closed_on`` and the generated ``needs_settled`` (migration
+# ``f0efafc440bd``), all five NULL on every row these workloads write.  Against
+# the block above, generate, regenerate and insert start 3.0, 2.1 and 1.0
+# points above it and top out 2.4, 2.0 and 1.1 above; delete starts 5.4 below
+# and tops out 0.6 above; and update sits wholly above it, 1.2 to 35.8 points,
+# on a base 1.1 to 1.7 ms lower.  Two things changed between the blocks, the
+# columns and the PostgreSQL version, and these runs do not say which moved
+# update:
+#
+#   generate    3.4 -   7.8 %      base 20.6-30.7 ms  (25 rows)
+#   regenerate  8.5 -  14.4 %      base 23.5-36.2 ms  (25 rows)
+#   insert      5.4 -  14.6 %      base 24.0-39.9 ms  (52 rows)
+#   update    149.2 - 183.8 %      base  4.8-5.6 ms   (260 rows)
+#   delete     24.3 -  37.7 %      base  4.6-5.5 ms   (52 rows)
 
-#: :func:`fingerprint_of` the :func:`cost_surface` of the database the later
-#: 2026-12-23 block above was measured on, the test image (PostgreSQL 18.6).
-#: Of what the surface reads, the column that block names changes only the
-#: audited table's column list, by one line.  A PostgreSQL upgrade that
+#: :func:`fingerprint_of` the :func:`cost_surface` of the database the
+#: 2026-12-26 block above was measured on, the test image (PostgreSQL 19.0).
+#: Of what the surface reads, the columns that block names change only the
+#: audited table's column list, by five lines.  A PostgreSQL upgrade that
 #: re-renders the catalogue's text moves the fingerprint too, and a re-measure
 #: is the right answer then as well.
-PINNED_COST_FINGERPRINT = "30a3cdb31e9c03fa77a656b7ac15b412c34745309fde052a7687ab646aebf9f9"
+PINNED_COST_FINGERPRINT = "a16697d529d07eeb327600b5c376d92d967e77e29c556f952f74518a790ca871"

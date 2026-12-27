@@ -25,12 +25,13 @@ from app.services import transaction_service
 from tests._cards import add_card
 from tests._events import payment_of
 from tests._form_controls import press
-from tests._test_helpers import add_txn
+from tests._test_helpers import add_txn, create_account_of_type, restate_account_opening
 from tests.test_services.test_card_payment_price import _card
 
 _EIGHT_HUNDRED = Decimal("800.00")
 _JAN_3 = date(2026, 1, 3)
 _JAN_5 = date(2026, 1, 5)
+_JAN_10 = date(2026, 1, 10)
 
 
 def _groceries(seed_user, period):
@@ -290,6 +291,61 @@ class TestCreditsOwnDoorReadsNoBox:
         assert "You have 2 credit cards: pick the one Groceries went on." in (
             response.get_data(as_text=True)
         )
+        row, payment = _read(row.id)
+        assert payment is None
+        assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+
+
+class TestABillOfAnAccountOpenedLater:
+    """The $800 groceries again, planned on a Second Checking whose books open Jan 10.
+
+    The day is asked of the account the money moved on.  Until step#6236 the bill's own row
+    kept a copy of that day, so it was asked of the bill's account too, and Credit was
+    refused naming a bank that never moved (finding#3058).
+    """
+
+    @staticmethod
+    def _groceries(seed_user, period):
+        """The row, dated Jan 3, committed."""
+        second = create_account_of_type(
+            seed_user, db.session, "Checking", "Second Checking",
+            anchor_balance=_EIGHT_HUNDRED, observed_on=_JAN_10,
+        )
+        restate_account_opening(db.session, second, _JAN_10)
+        row = add_txn(
+            db.session, seed_user, period, "Groceries", _EIGHT_HUNDRED,
+            due_date=_JAN_3, account=second,
+        )
+        db.session.commit()
+        return row
+
+    def test_credit_takes_a_day_before_it_opened(self, auth_client, seed_user, seed_periods):
+        """Jan 5, after the Visa opened: 200, and the $800.00 is on the Visa from Jan 5."""
+        visa = _card(seed_user)
+        row = self._groceries(seed_user, seed_periods[0])
+
+        response = press(
+            _popover(auth_client, row.id), "Credit", credit_on="2026-01-05",
+        ).send(auth_client)
+
+        assert response.status_code == 200
+        _row, payment = _read(row.id)
+        assert (payment.side.account_id, payment.happened_on, payment.amount) == (
+            visa.id, _JAN_5, _EIGHT_HUNDRED,
+        )
+
+    def test_paid_from_it_is_still_refused(self, auth_client, seed_user, seed_periods):
+        """The same Jan 5, paid from Second Checking: its Jan 10 balance already has it."""
+        _card(seed_user)
+        row = self._groceries(seed_user, seed_periods[0])
+
+        response = press(
+            _popover(auth_client, row.id), "Paid", credit_on="2026-01-05",
+        ).send(auth_client)
+
+        assert response.status_code == 400
+        said = response.get_data(as_text=True)
+        assert "Second Checking" in said and "books open on 2026-01-10" in said
         row, payment = _read(row.id)
         assert payment is None
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)

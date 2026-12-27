@@ -734,7 +734,7 @@ class TestSettleDayRefusesAnInstant:
     def test_a_plain_assignment_is_refused(
         self, app, seed_user, seed_periods,
     ):
-        """``txn.settled_on = <datetime>`` raises before anything is stored."""
+        """``txn.closed_on = <datetime>`` raises before anything is stored."""
         with app.app_context():
             txn = add_txn(
                 db.session, seed_user, seed_periods[0], "Instant refusal", "100.00",
@@ -743,18 +743,18 @@ class TestSettleDayRefusesAnInstant:
 
             # The BARE column assignment, which is exactly the path the
             # validator exists for: ``SettleDay`` refuses an instant at
-            # construction, so a caller going through the pair writer never
+            # construction, so a caller going through the status seam never
             # reaches the column at all (plan step X-az).  This is the fixture
             # or service that writes the attribute directly.
             with pytest.raises(TypeError, match="must be a date"):
-                txn.settled_on = datetime(2026, 3, 4, 4, 30, tzinfo=timezone.utc)
+                txn.closed_on = datetime(2026, 3, 4, 4, 30, tzinfo=timezone.utc)
             # The stored day is untouched: the validator runs before the set.
-            assert txn.settled_on == seed_periods[0].start_date
+            assert txn.closed_on is None
 
     def test_a_constructor_kwarg_is_refused(
         self, app, seed_user, seed_periods,
     ):
-        """``Transaction(settled_on=<datetime>)`` raises at construction.
+        """``Transaction(closed_on=<datetime>)`` raises at construction.
 
         The declarative constructor assigns through ``setattr``, so the same
         validator covers it -- which is the path a fixture is most likely to
@@ -782,7 +782,7 @@ class TestSettleDayRefusesAnInstant:
                     category_id=seed_user["categories"]["Groceries"].id,
                     transaction_type_id=expense_type.id,
                     amount_ownership=AmountOwnership.own(Decimal("100.00")),
-                    settled_on=datetime(2026, 3, 4, 4, 30, tzinfo=timezone.utc),
+                    closed_on=datetime(2026, 3, 4, 4, 30, tzinfo=timezone.utc),
                 )
 
     def test_a_civil_date_and_none_both_pass_through(self):

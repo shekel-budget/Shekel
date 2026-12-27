@@ -37,6 +37,7 @@ tests/test_events/test_who_may_name_the_tables.py: the names this list is about
 tests/test_figures/test_the_planted_changes.py: checks that new numbers leave every stored row and match as they were
 tests/test_integration/test_posting_ledger_cash_reconciliation/test_a_revert_or_a_delete_reconciles.py: checks that an envelope closed on its purchases holds no payment record
 tests/test_models/_production_ledger_tables_2026_12_16.py: production's own columns, as they were read before a migration
+tests/test_models/test_a_bills_day_is_its_payments_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_cards_cash_back_one_offs_migration/_helpers.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_downgrade.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_upgrade.py: tests a migration, and plants the rows it finds
@@ -55,9 +56,9 @@ tests/test_models/test_a_transfer_is_one_row/test_the_upgrade.py: tests a migrat
 tests/test_models/test_a_transfer_side_knows_its_own_day_migration.py: tests the migration that changed how each side's day is known
 tests/test_models/test_a_transfer_side_s_payment_hangs_off_the_transfer.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_transfer_side_s_record_follows_its_status.py: tests the trigger that holds a side's record to its transfer's status
-tests/test_models/test_amount_ownership/_helpers.py: lays the columns whose constraints this package tests
 tests/test_models/test_an_act_can_record_the_transfer_it_made_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_an_entry_keeps_its_forms_key.py: tests the form key's column, its index and its migration
+tests/test_models/test_books_boundary_arms.py: tests which tables the opening rule's trigger is put on
 tests/test_models/test_cc5_1_movement_account_key.py: tests the migration that gave a movement an account of its own
 tests/test_models/test_cc5_4a2_member_rekey.py: tests a migration, and plants the rows it finds
 tests/test_models/test_cc5_4a4_deleted_row_takes_no_money.py: tests the triggers that keep money out of a deleted row
@@ -81,7 +82,6 @@ tests/test_models/test_statement_match_schema/test_the_creations.py: tests the k
 tests/test_models/test_statement_match_schema/test_the_subjects.py: tests the keys that hold a match to what it names
 tests/test_models/test_the_card_payments_cutover/test_the_conversion.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_card_payments_cutover/test_the_refusals.py: tests a migration, and plants the rows it finds
-tests/test_models/test_the_carry_link_schema.py: tests the carry link's keys, on rows given a day and no payment
 tests/test_models/test_the_existing_carries_are_rebuilt_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_old_credit_cutover/_helpers.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_old_credit_cutover/test_the_conversion.py: tests a migration, and plants the rows it finds
@@ -105,12 +105,10 @@ tests/test_services/test_a_transfer_side_s_record_is_written_by_the_transfer_arm
 tests/test_services/test_amount_source/test_the_door_loads_what_it_prices.py: tests which tables the app's loads read, given lists the case loaded first
 tests/test_services/test_amount_source/test_the_doors_load_what_was_carried_in.py: tests which tables the app's loads read, given lists the case loaded first
 tests/test_services/test_books_boundary/test_a_loan_opens_on_its_origination.py: re-dates a stored payment, to see the database refuse it
-tests/test_services/test_books_boundary/test_the_boundary_and_its_writers.py: tests the code that writes a movement's day, and the database's rule behind it
 tests/test_services/test_books_boundary/test_the_database_trigger.py: tests the database's rule on a day before the books open
 tests/test_services/test_books_boundary/test_the_governing_row.py: re-dates and deletes stored rows, to see the database refuse them
 tests/test_services/test_card_page_figures.py: reads the purchases a card's statement charges, which the app works out
 tests/test_services/test_card_reconcile_tick_keeps_its_date.py: checks which kind of day a tick on a card stores, where that day is the balance's own
-tests/test_services/test_carry_forward_service/test_what_carries.py: marks a bill paid by SQL in the middle of a carry, which is the race it tests
 tests/test_services/test_cash_fold/test_the_plan_is_priced_in_one_load.py: tests which tables the balance's one load reads
 tests/test_services/test_cash_walk/test_the_clearing_and_order.py: links a dated purchase to a balance, which no list off a card does
 tests/test_services/test_cash_walk/test_the_sources.py: hides a paid transfer and leaves its payments, which no door does, and hands stored rows to the app's own sum
@@ -134,8 +132,6 @@ tests/test_services/test_ledger_lines/test_an_accounts_corrections/test_the_walk
 tests/test_services/test_ledger_lines/test_the_target_rules.py: hands a stored payment to the rule that books it
 tests/test_services/test_loan_settled_legs/test_the_two_halves.py: plants one side's payment under an open transfer, which the database refuses
 tests/test_services/test_loan_settled_legs/test_the_typed_days_date_each_side.py: reads one side of a transfer as the app works it out, which carries a settled_on
-tests/test_services/test_opening_restatement/_helpers.py: takes a payment off a row and hides the row, which keeps its own day and holds no payment
-tests/test_services/test_opening_restatement/test_the_two_tiers.py: reads the day a hidden row keeps, and the day an envelope was closed on its purchases
 tests/test_services/test_owner_cash_records.py: compares what a load hands back with the stored rows by id, a transfer's two sides among them
 tests/test_services/test_pay_period_admin.py: takes a payment off through the app's own remover, which is handed the stored rows
 tests/test_services/test_pay_period_reset/test_the_reset.py: takes a payment off through the app's own remover, which is handed the stored rows

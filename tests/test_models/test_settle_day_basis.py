@@ -1,7 +1,7 @@
 """A settle DAY says how it is known: the pair, its writers, and its readers.
 
 Plan step **X-az**, closing finding **N-332**.  ``settled_on`` carried three
-different kinds of fact on both tables that have it -- a day a bank statement
+different kinds of fact -- a day a bank statement
 showed money POST, the day a BALANCE was asserted for (an UPPER BOUND on the true
 posting day), and a day the owner typed -- and nothing on the row said which.
 The statement matcher told the first apart by testing whether
@@ -26,13 +26,9 @@ type and the write door for the rules a CHECK cannot state.
 
 The shapes under test, and the real writer each stands for:
 
-* **the pairing, in BOTH directions and on BOTH tables.**  It is a BICONDITIONAL
-  where the FIGURE's pairing was a bare implication, and the asymmetry is the
-  design: what moved OUTLIVES the assertion that recorded it (a revert releases
-  the day and keeps the covering movement, un-dated), so a figure with no day
-  is the legal RETAINED state -- while the basis DESCRIBES the day, so the two
-  are born and released together and a basis left behind is residue nothing
-  means;
+* **the pairing, in BOTH directions**, on the one table that has it: a bill's own
+  copy of the pair went at step#6236.  The basis DESCRIBES the day, so the two are
+  born and released together and a basis left behind is residue nothing means;
 * **the value type's two refusals** -- an instant, and a ``None`` day.  Both are
   its own documented invariant, and a value type that states a rule it does not
   enforce is the shape this project deletes;
@@ -67,7 +63,9 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.settle_day import SettleDay, recorded_settle_day, submitted_settle_day
-from app.services.settle_day_writer import record_settle_day
+from app.services.status_seam import (
+    Settlement, apply_status_change, day_on_record, recorded_settlement,
+)
 from tests._events import paid
 from tests._test_helpers import (
     an_asserted_day,
@@ -76,6 +74,7 @@ from tests._test_helpers import (
     append_balance_assertion,
     bare_expense_template,
     figure_source_columns,
+    give_the_bill_row_its_day_back,
     last_covered_day,
     load_migration_module,
     settle_day_columns,
@@ -184,70 +183,23 @@ def _make_envelope_with_purchase(seed_user, seed_periods, **entry_overrides):
     return parent, TransactionEntry(**fields)
 
 
+def _state(record, day, basis):
+    """Put *day*, known as *basis*, on *record*, with no door asked."""
+    for column, value in settle_day_columns(day, basis).items():
+        setattr(record, column, value)
+
+
 class TestTheDayAndItsBasisArePairedBothWays:
-    """The BICONDITIONAL, on both tables, in both directions.
+    """The BICONDITIONAL, in both directions.
 
-    **This is the one place the pairing differed from the FIGURE's**, and the
-    difference is a design decision rather than an oversight (developer,
-    2026-08-22).  The figure's pairing was a bare implication
-    (``ck_transactions_settled_amount_needs_basis``, deleted with the row's
-    figure columns at plan step ``balance:X-bi-4b-2``) because a revert
-    RELEASES the day and KEEPS what moved -- so a figure with no day is the
-    legal RETAINED state (the covering movement, un-dated, since X-bi-3e-2),
-    and a draft that forbade it destroyed a figure the user had read off a
-    bank statement.  The day's basis has no such split lifetime: it describes
-    the day, so the two are written and cleared in one statement and a basis
-    with no day is residue nothing means.
+    It describes the day, so the two are written and cleared in one statement and
+    a basis with no day is residue nothing means.
     """
-
-    def test_a_transaction_day_with_no_basis_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The ``->`` direction: a day nobody can classify is unstorable."""
-        with app.app_context():
-            db.session.add(_make_transaction(
-                seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                settled_on=seed_periods[0].start_date,
-                settled_day_basis_id=None,
-            ))
-            with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
-                db.session.flush()
-            assert "ck_transactions_settle_day_basis_pairing" in str(exc.value)
-            db.session.rollback()
-
-    def test_a_transaction_basis_with_no_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The ``<-`` direction, which the FIGURE's pairing deliberately admits.
-
-        A revert clears both columns in one statement
-        (``settle_day_writer.record_settle_day``), so no door can leave this behind.
-        The constraint is what makes that a property of the table rather than a
-        discipline every future writer has to keep -- and it costs nothing,
-        because there is no state this forbids that anything means.
-        """
-        with app.app_context():
-            db.session.add(_make_transaction(
-                seed_user, seed_periods,
-                settled_on=None,
-                settled_day_basis_id=settled_day_basis_id(
-                    SettledDayBasisEnum.ENTERED,
-                ),
-            ))
-            with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
-                db.session.flush()
-            assert "ck_transactions_settle_day_basis_pairing" in str(exc.value)
-            db.session.rollback()
 
     def test_a_purchase_day_with_no_basis_is_refused(
         self, app, db, seed_user, seed_periods,
     ):
-        """The same rule on ``budget.transaction_entries``.
-
-        **Both tables, where the FIGURE's basis needed only one** -- a purchase
-        stores no figure of its own, and it carries its own day.
-        """
+        """The ``->`` direction: a day nobody can classify is unstorable."""
         with app.app_context():
             _, entry = _make_envelope_with_purchase(
                 seed_user, seed_periods,
@@ -266,7 +218,7 @@ class TestTheDayAndItsBasisArePairedBothWays:
     def test_a_purchase_basis_with_no_day_is_refused(
         self, app, db, seed_user, seed_periods,
     ):
-        """And its ``<-`` direction, so neither table is the one with a hole."""
+        """The ``<-`` direction: a basis left behind with no day."""
         with app.app_context():
             _, entry = _make_envelope_with_purchase(
                 seed_user, seed_periods,
@@ -289,35 +241,34 @@ class TestTheDayAndItsBasisArePairedBothWays:
     ):
         """The legitimate act, so the refusals above are not a blanket ban.
 
-        Without this the four cases are satisfied by a constraint that refuses
+        Without this the two cases are satisfied by a constraint that refuses
         every row, which is the failure mode a refusal-only suite cannot see.
         """
         with app.app_context():
             day = seed_periods[0].start_date
-            txn = _make_transaction(
+            _, entry = _make_envelope_with_purchase(
                 seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
                 **settle_day_columns(day, SettledDayBasisEnum.ASSERTED),
             )
-            db.session.add(txn)
+            db.session.add(entry)
             db.session.flush()
 
-            assert txn.settled_on == day
-            assert recorded_settle_day(txn) == an_asserted_day(day)
+            assert entry.settled_on == day
+            assert recorded_settle_day(entry) == an_asserted_day(day)
             db.session.rollback()
 
     def test_both_columns_empty_is_accepted(
         self, app, db, seed_user, seed_periods,
     ):
-        """A Projected row carries neither, which is every unsettled row."""
+        """A purchase the bank has not taken yet carries neither."""
         with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods)
-            db.session.add(txn)
+            _, entry = _make_envelope_with_purchase(seed_user, seed_periods)
+            db.session.add(entry)
             db.session.flush()
 
-            assert txn.settled_on is None
-            assert txn.settled_day_basis_id is None
-            assert recorded_settle_day(txn) is None
+            assert entry.settled_on is None
+            assert entry.settled_day_basis_id is None
+            assert recorded_settle_day(entry) is None
             db.session.rollback()
 
 
@@ -362,13 +313,12 @@ class TestTheValueTypeRefusesWhatItDocuments:
             assert SettleDay(day=day, basis=basis).day == day
 
 
-class TestTheWidenedInstantRefusalCoversPurchasesToo:
-    """``TransactionEntry.settled_on`` refuses an instant, which it did not.
+class TestAPurchasesDayRefusesAnInstant:
+    """``TransactionEntry.settled_on`` refuses an instant, by its own validator.
 
-    The ``@validates`` hook lived on ``Transaction`` alone until this step, and
-    the purchase column had the IDENTICAL exposure with no guard: a rule stated
-    for one table and enforced on one table is a rule the second table does not
-    have.  :class:`app.models.mixins.SettleDatedMixin` is where both get it.
+    ``Transaction.closed_on`` has the same refusal, graded in
+    ``test_computed_properties.py``: both call
+    :func:`app.models.mixins.reject_settle_instant`.
     """
 
     def test_a_purchase_refuses_an_instant_on_assignment(
@@ -403,50 +353,29 @@ class TestTheWidenedInstantRefusalCoversPurchasesToo:
             db.session.rollback()
 
 
-class TestThePairHasOneWriterAndOneReader:
-    """:func:`record_settle_day` and :func:`recorded_settle_day` round-trip.
+class TestThePairHasOneReader:
+    """:func:`recorded_settle_day` answers the pair a record stores.
 
-    The pair's single writer is what keeps the two columns from being written
-    apart by any door that goes through it; the constraint is the storage-tier
-    backstop for the writer nobody routed.
+    Its one writer is :mod:`app.services.money_writer`, graded in
+    ``tests/test_services/test_money_writer``.
     """
 
-    def test_writing_and_reading_are_inverses_on_every_basis(
+    def test_it_answers_the_day_and_the_basis_on_every_basis(
         self, app, db, seed_user, seed_periods,
     ):
-        """Every member survives the round trip, so none is silently dropped."""
+        """Every member is read back as stored, so none is silently dropped."""
         with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods)
-            db.session.add(txn)
+            _, entry = _make_envelope_with_purchase(seed_user, seed_periods)
+            db.session.add(entry)
             db.session.flush()
             day = seed_periods[0].start_date
 
             for basis in SettledDayBasisEnum:
-                record_settle_day(txn, SettleDay(day=day, basis=basis))
-                assert recorded_settle_day(txn) == SettleDay(
+                _state(entry, day, basis)
+                db.session.flush()
+                assert recorded_settle_day(entry) == SettleDay(
                     day=day, basis=basis,
                 )
-            db.session.rollback()
-
-    def test_clearing_writes_both_columns(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A revert releases the day AND the basis that described it.
-
-        Asserted on the COLUMNS rather than through the reader, because the
-        reader would answer ``None`` for a half-cleared row only by raising --
-        and what this grades is that the writer left no residue at all.
-        """
-        with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods)
-            db.session.add(txn)
-            db.session.flush()
-            record_settle_day(txn, an_entered_day(seed_periods[0].start_date))
-
-            record_settle_day(txn, None)
-
-            assert txn.settled_on is None
-            assert txn.settled_day_basis_id is None
             db.session.rollback()
 
     def test_the_reader_refuses_a_half_pair(
@@ -459,12 +388,13 @@ class TestThePairHasOneWriterAndOneReader:
         hand a caller a row it could not classify while claiming it had no day.
         """
         with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods)
-            txn.settled_on = seed_periods[0].start_date
-            txn.settled_day_basis_id = None
+            _, entry = _make_envelope_with_purchase(
+                seed_user, seed_periods,
+                settled_on=seed_periods[0].start_date, settled_day_basis_id=None,
+            )
 
             with pytest.raises(ValueError, match="one fact"):
-                recorded_settle_day(txn)
+                recorded_settle_day(entry)
             db.session.rollback()
 
 
@@ -561,8 +491,10 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         """Drop both pairing CHECKs and restore the row column the backfill reads.
 
         So the pre-backfill state is expressible and the frozen arms run
-        against the schema of their own revision (class docstring).
+        against the schema of their own revision (class docstring), a bill's own
+        copy of the pair included.
         """
+        give_the_bill_row_its_day_back(db.session)
         for table in ("transactions", "transaction_entries"):
             db.session.execute(sqlalchemy.text(
                 f"ALTER TABLE budget.{table} "
@@ -584,16 +516,21 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         )).all()
         return {row[0]: row[1] for row in rows}
 
-    def _dated_row(self, db, seed_user, seed_periods, day, **overrides):
-        """Stage one settled row carrying *day* and NO basis, and return it."""
+    def _dated_row(self, db, seed_user, seed_periods, day, *, reconciled_by_id=None):
+        """Stage one settled row carrying *day* and NO basis, and return it.
+
+        In SQL: the row's own copy is no column of the mapped class.
+        """
         txn = _make_transaction(
             seed_user, seed_periods,
             status_id=ref_cache.status_id(StatusEnum.DONE),
-            settled_on=day, settled_day_basis_id=None,
-            **overrides,
         )
         db.session.add(txn)
         db.session.flush()
+        db.session.execute(sqlalchemy.text(
+            "UPDATE budget.transactions SET settled_on = :day, "
+            "reconciled_by_id = :balance WHERE id = :id"
+        ), {"day": day, "balance": reconciled_by_id, "id": txn.id})
         return txn
 
     def test_a_row_carrying_its_anchors_own_day_is_ASSERTED(
@@ -727,9 +664,10 @@ class TestTheDayBasisMovesNoMoney:
             db.session.flush()
             paid(txn, on=day)
 
+            (payment,) = txn.covering_movements
             figures = set()
             for basis in SettledDayBasisEnum:
-                record_settle_day(txn, SettleDay(day=day, basis=basis))
+                _state(payment, day, basis)
                 db.session.flush()
                 db.session.expire(txn, ["status"])
                 figures.add(settled_figure(txn))
@@ -744,26 +682,21 @@ class TestTheDayBasisMovesNoMoney:
         """Raising a basis does not move the day the ledger files money under.
 
         This is what makes the confirmation arm safe: the matcher writes
-        ``observed`` over an ``asserted`` bound the bank agrees with, and the
-        posting day is unchanged, so no journal entry re-dates.
+        ``observed`` over a day the bank agrees with, and the posting day is
+        unchanged, so no journal entry re-dates.
         """
         with app.app_context():
             day = seed_periods[0].start_date + timedelta(days=3)
-            txn = _make_transaction(
-                seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                **settle_day_columns(day, SettledDayBasisEnum.ASSERTED),
-            )
+            txn = _make_transaction(seed_user, seed_periods)
             db.session.add(txn)
             db.session.flush()
+            paid(txn, on=day)
+            assert day_on_record(txn) == an_entered_day(day)
 
-            record_settle_day(txn, an_observed_day(day))
+            apply_status_change(txn, txn.status_id, settle_day=an_observed_day(day))
             db.session.flush()
 
-            assert txn.settled_on == day
-            assert recorded_settle_day(txn).basis is (
-                SettledDayBasisEnum.OBSERVED
-            )
+            assert day_on_record(txn) == an_observed_day(day)
             db.session.rollback()
 
 
@@ -777,17 +710,12 @@ class TestTheFigureBasisAndTheDayBasisAreDifferentColumns:
     def test_an_undo_takes_the_day_pair_and_what_moved(
         self, app, db, seed_user, seed_periods,
     ):
-        """Paid at a typed $287.31 and undone: the day, its basis, the link and the figure go.
+        """Paid at a typed $287.31 and undone: the day, its basis and the figure go.
 
         step#6229's first Decision.  The figure was kept until then: the
         popover TOLD the user to revert in order to edit, and destroying their
         statement reading there was the data loss **N-241**'s fix prevented.
         """
-        # pylint: disable-next=import-outside-toplevel
-        from app.services.status_seam import (
-            Settlement, apply_status_change, recorded_settlement,
-        )
-
         with app.app_context():
             txn = _make_transaction(seed_user, seed_periods)
             db.session.add(txn)
@@ -802,16 +730,12 @@ class TestTheFigureBasisAndTheDayBasisAreDifferentColumns:
                 ),
             )
             db.session.flush()
-            assert recorded_settle_day(txn).basis is (
-                SettledDayBasisEnum.ASSERTED
-            )
+            assert day_on_record(txn) == an_asserted_day(seed_periods[0].start_date)
 
             apply_status_change(txn, ref_cache.status_id(StatusEnum.PROJECTED))
             db.session.flush()
 
-            assert txn.settled_on is None
-            assert txn.settled_day_basis_id is None
-            assert txn.reconciled_by_id is None
+            assert day_on_record(txn) is None
             assert txn.entries == []
             assert recorded_settlement(txn) is None
             db.session.rollback()

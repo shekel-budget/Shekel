@@ -56,12 +56,13 @@ account it is the GOVERNING ``account_openings.opened_on``.  That loan rule is
 the LOAN-ORIGINATION arm, and a revision declares it like any other
 (:data:`LOAN_ORIGINATION_ARM`).
 
-The invariant spans EIGHT tables and two directions, so PostgreSQL cannot
+The invariant spans SEVEN tables and two directions, so PostgreSQL cannot
 state it as a row-level CHECK:
 
 * a MOVEMENT may not move back past its account's opening
-  (``budget.transactions`` and ``budget.transaction_entries``, both of which
-  carry ``account_id`` and ``settled_on``);
+  (``budget.transaction_entries``, which carries ``account_id`` and
+  ``settled_on``; ``budget.transactions`` too until step#6236, for the copy of
+  its payment's day a bill's row then held);
 * a MATCHED BANK LINE may not be dated on or before its account's opening
   (plan step **balance:X-f3c-2b-2b**).  **This is not implied by the movement
   rule and the difference is a money defect**: a match settles every member on
@@ -146,7 +147,9 @@ identical infrastructure, and that difference is deliberate:
 1. Each Alembic revision that installs an ARM, naming the arms it declared and
    censused: ``d3b6f1c8a274`` passes ``arms=(MOVEMENT_ARM,)`` AFTER its
    restatement, ``d1f6a83c9e47`` passes the movement and matched-line arms
-   after its own census, and ``e5b2c8a41f73`` passes all three after its own.
+   after its own census, ``e5b2c8a41f73`` passes those and the loan arm after
+   its own, and ``f0efafc440bd`` passes :data:`RECORDED_MONEY_ARM` in the movement
+   arm's place, with no census: it grades fewer rows.
    A revision names a LITERAL tuple, never :data:`ALL_ARMS` -- see that
    constant for what letting the module choose was measured to cost.
 2. A revision that installs NO arm and only re-states function BODIES:
@@ -200,8 +203,8 @@ only kind the rule was ever going to check.
 
 **The case a reader will NOT think of is a MIGRATION**, and it is the norm here
 rather than the exception: this project puts one-time backfills in the Alembic
-revision that changes the schema, so an revision that alters
-``budget.transactions`` or ``budget.transaction_entries`` AND writes movement
+revision that changes the schema, so a revision that alters
+``budget.transaction_entries`` AND writes movement
 rows in the same transaction is the ordinary shape -- and it fails with
 ``ObjectInUse`` naming the table, not with the message
 :func:`app.services.cash_ledger.reject_movement_before_books_open` gives.
@@ -233,7 +236,7 @@ So the tables split into two groups, and saying which is the point:
   (``_base._create_opened_on_sql``) is ``LANGUAGE sql STABLE`` and selects
   from them, so applying this module without one of them fails loudly at the
   second statement -- the right signal.
-* ``budget.transactions``, ``budget.transaction_entries``,
+* ``budget.transaction_entries``,
   ``budget.statement_match_members`` and ``budget.bank_statement_lines`` are
   NOT.  Every body naming them is ``plpgsql``, so applying early succeeds
   silently and surfaces later as a missing relation raised out of a deferred
@@ -264,9 +267,11 @@ from typing import Callable
 
 from ._base import (
     ALL_ARMS,
+    KNOWN_ARMS,
     LOAN_ORIGINATION_ARM,
     MATCHED_LINE_ARM,
     MOVEMENT_ARM,
+    RECORDED_MONEY_ARM,
     GOVERNING_ORDER_SQL,
     _BOOKS_HOLD_FUNCTION,
     _CREATE_BOOKS_HOLD_SQL,
@@ -306,22 +311,24 @@ from ._matched_line import (
     _MATCHED_LINE_PREDICATE,
 )
 from ._movement import (
+    RECORDED_DAYS_SQL,
     SETTLED_MOVEMENTS_SQL,
     _CREATE_MOVEMENT_FUNC_SQL,
     _MOVEMENT_FUNCTION,
     _MOVEMENT_TABLES,
     _MOVEMENT_TRIGGER,
     _create_movement_trigger_sql,
+    _tables_graded,
 )
 from ._openings import (
     _CREATE_MATCHED_LINES_PREDICATE_SQL,
-    _CREATE_OPENING_PREDICATE_SQL,
     _CREATE_OPENING_TRIGGER_SQL,
     _MATCHED_LINES_PREDICATE_FUNCTION,
     _OPENING_FUNCTION,
     _OPENING_PREDICATE_FUNCTION,
     _OPENING_TRIGGER,
     _create_opening_func_sql,
+    _create_opening_predicate_sql,
     _openings_predicates_for,
 )
 
@@ -332,6 +339,8 @@ __all__ = [
     "MATCHED_LINE_ARM",
     "MATCHED_LINE_DAYS_SQL",
     "MOVEMENT_ARM",
+    "RECORDED_DAYS_SQL",
+    "RECORDED_MONEY_ARM",
     "SETTLED_MOVEMENTS_SQL",
     "apply_opening_functions",
     "apply_opening_infrastructure",
@@ -402,7 +411,7 @@ def apply_opening_infrastructure(
     apply_opening_functions(executor, arms=arms)
     for table in _MOVEMENT_TABLES:
         executor(_drop_trigger_sql(_MOVEMENT_TRIGGER, table))
-        if MOVEMENT_ARM in arms:
+        if table in _tables_graded(arms):
             executor(_create_movement_trigger_sql(table))
     executor(_drop_trigger_sql(_MATCH_MEMBER_TRIGGER, _MATCH_MEMBERS_TABLE))
     executor(_drop_trigger_sql(_LINE_DAY_TRIGGER, _BANK_LINES_TABLE))
@@ -416,7 +425,7 @@ def apply_opening_infrastructure(
         executor(_CREATE_LOAN_TERMS_TRIGGER_SQL)
         executor(_CREATE_ACCOUNT_KIND_TRIGGER_SQL)
         executor(_CREATE_TYPE_KIND_TRIGGER_SQL)
-    if MOVEMENT_ARM not in arms:
+    if not _tables_graded(arms):
         _drop_movement_functions(executor)
     if MATCHED_LINE_ARM not in arms:
         _drop_matched_line_functions(executor)
@@ -472,16 +481,17 @@ def apply_opening_functions(
             :data:`LOAN_ORIGINATION_ARM` alone) or names an arm this module
             does not build.
     """
-    unknown = tuple(arm for arm in arms if arm not in ALL_ARMS)
+    unknown = tuple(arm for arm in arms if arm not in KNOWN_ARMS)
     if unknown:
         raise ValueError(
             f"apply_opening_functions: unknown books-boundary arm(s) "
-            f"{unknown}; this module builds {ALL_ARMS}."
+            f"{unknown}; this module builds {KNOWN_ARMS}."
         )
     if not _openings_predicates_for(arms):
         raise ValueError(
             "apply_opening_functions: at least one arm with a row set "
-            f"({MOVEMENT_ARM!r} or {MATCHED_LINE_ARM!r}) is required, and "
+            f"({RECORDED_MONEY_ARM!r}, {MOVEMENT_ARM!r} or {MATCHED_LINE_ARM!r}) is "
+            "required, and "
             f"{arms!r} names none.  Without one the openings dispatcher would "
             "have an empty IF block, which is not valid PL/pgSQL, and "
             f"{LOAN_ORIGINATION_ARM!r} alone would ask nothing; to leave a "
@@ -490,9 +500,9 @@ def apply_opening_functions(
         )
     executor(_CREATE_BOOKS_HOLD_SQL)
     executor(_create_opened_on_sql(arms))
-    if MOVEMENT_ARM in arms:
+    if _tables_graded(arms):
         executor(_CREATE_MOVEMENT_FUNC_SQL)
-        executor(_CREATE_OPENING_PREDICATE_SQL)
+        executor(_create_opening_predicate_sql(arms))
     if MATCHED_LINE_ARM in arms:
         executor(_CREATE_MATCHED_LINE_PREDICATE_SQL)
         executor(_CREATE_MATCH_MEMBER_FUNC_SQL)

@@ -44,6 +44,7 @@ from app.opening_infrastructure import (
     LOAN_ORIGINATION_ARM,
     MATCHED_LINE_ARM,
     MOVEMENT_ARM,
+    RECORDED_MONEY_ARM,
     apply_opening_functions,
     apply_opening_infrastructure,
     remove_opening_infrastructure,
@@ -63,7 +64,8 @@ _MATCHED_LINE_OBJECTS = (
     "ck_line_day_after_books_open",
 )
 
-#: The movement arm's own object names.
+#: The object names the arm over recorded money creates, and the movement arm it
+#: replaced at step#6236: the same function, trigger and predicate, over other tables.
 _MOVEMENT_OBJECTS = (
     "budget.assert_movement_after_books_open",
     "budget.assert_account_books_hold_its_movements",
@@ -83,7 +85,7 @@ _LOAN_ORIGINATION_OBJECTS = (
 
 #: The revision that declares every arm the module knows, which the two
 #: scripts' :data:`ALL_ARMS` must equal.
-_HEAD_ARMS_REVISION = "e5b2c8a41f73_a_set_up_loans_books_open_on_its_origination.py"
+_HEAD_ARMS_REVISION = "f0efafc440bd_a_bills_day_is_its_payments.py"
 
 #: The books day, as the CREATE that installs its body names it.
 _BOOKS_DAY_CREATE = (
@@ -194,6 +196,37 @@ class TestAnArmSetInstallsExactlyItself:
 
         for name in _MOVEMENT_OBJECTS:
             assert name in created, f"{name} missing from a MOVEMENT install"
+
+    def test_recorded_money_is_asked_of_no_bill_row(self):
+        """FIRING CONTROL for finding#3058: head's arm neither reads nor watches a bill's row.
+
+        The row said its payment's day on its OWN account until step#6236, so a bill of
+        checking paid from a card was held to the day CHECKING opened.
+        """
+        created = " ".join(_creates(_statements((RECORDED_MONEY_ARM,))))
+
+        for name in _MOVEMENT_OBJECTS:
+            assert name in created, f"{name} missing from a RECORDED-MONEY install"
+        assert "budget.transaction_entries" in created
+        assert "budget.transactions" not in created
+
+    def test_the_movement_arm_still_asks_both_tables(self):
+        """The control, and what every revision below step#6236 installed."""
+        created = " ".join(_creates(_statements((MOVEMENT_ARM,))))
+
+        assert "account_id ON budget.transactions " in created
+        assert "account_id ON budget.transaction_entries " in created
+        assert "FROM budget.transactions\n" in created
+
+    def test_changing_from_one_to_the_other_takes_the_trigger_off_the_bill_row(self):
+        """``f0efafc440bd``'s upgrade: dropped from both tables, put back on one."""
+        statements = _statements((RECORDED_MONEY_ARM,))
+
+        assert any(
+            "DROP TRIGGER" in s and "ck_movement_after_books_open" in s
+            and "ON budget.transactions" in s and "transaction_entries" not in s
+            for s in statements
+        )
 
     def test_the_BASE_is_created_for_EVERY_arm_set(self):
         """FIRING CONTROL for the property the downgrade rests on.
@@ -591,7 +624,7 @@ class TestAFromScratchDatabaseMatchesAMigratedOne:
             "cannot grade what it names"
         )
         assert declared == {
-            "MOVEMENT_ARM", "MATCHED_LINE_ARM", "LOAN_ORIGINATION_ARM",
+            "RECORDED_MONEY_ARM", "MATCHED_LINE_ARM", "LOAN_ORIGINATION_ARM",
         }, declared
         assert len(declared) == len(ALL_ARMS), (
             f"the head revision installs {len(declared)} arm(s) while the "
@@ -606,7 +639,7 @@ class TestTheDowngradeNeedsNoFrozenBodies:
 
     It kept three, taken verbatim from ``git show HEAD``.  They were correct
     when written and pinned by nothing: the next edit to
-    ``_CREATE_MOVEMENT_FUNC_SQL``, ``_CREATE_OPENING_PREDICATE_SQL`` or the
+    ``_CREATE_MOVEMENT_FUNC_SQL``, ``_create_opening_predicate_sql`` or the
     dispatcher would have rotted the copy, and the downgrade would then
     install a body that never existed on any database -- with a green suite.
     """

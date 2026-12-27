@@ -84,15 +84,17 @@ path-scoped must-knows; a fact lives in one tier and the other tiers point at it
 - **Pylint compliance is mandatory.** Run `pylint app/ --fail-on=E,F` after every change. Do not
   decrease the current score.
 
-- **Fix Pylint violations, do not suppress them.** The only acceptable `# pylint: disable=` is for
-  genuine false positives. When truly necessary, it must: (a) be scoped to one line, (b) name the
-  specific rule, and (c) carry a why-comment in the standard location and format below. NEVER use
-  `# pylint: disable=all`. (Presence, location, and rule-naming are enforced by the
-  `shekel-disable-rationale` checker.)
+- **Fix Pylint violations, never suppress them.** A comment that silences pylint (`disable=`,
+  `disable-next=`, `skip-file`) is refused in every file that is clean, and so is a limit raised or
+  a rule turned off in `.pylintrc` (`tools/pylint/tests/test_no_suppression.py`; Josh, step#7270).
+  Put the code beneath it right: a reason, however good, does not let one in. The files that still
+  hold one are named in `tools/pylint/tests/not_yet_clean.txt`, and a file leaves that list in the
+  commit that cleans it. A finding that looks false is traced first: "a cycle", "irreducible" and
+  "the hints already say it" were each given here as a reason where it was not so.
 
-- **Disable why-comment: standard location and format.** Every disable's rationale is greppable via
-  the `Pylint:` marker (`grep -rn "Pylint:" app/`). Where the rationale lives depends on what the
-  directive is attached to:
+- **Disable why-comment, for the files still on that list.** Every disable's rationale is greppable
+  via the `Pylint:` marker (`grep -rn "Pylint:" app/`). Where the rationale lives depends on what
+  the directive is attached to:
   - **Definition-scoped** -- the directive sits on a `def`/`class` line (`too-many-*`,
     `too-many-instance-attributes`, a per-method `no-self-argument`): put the rationale in that
     symbol's **docstring** as a trailing note. It survives line-number drift, shows in `help()`, and

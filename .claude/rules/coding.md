@@ -51,11 +51,10 @@ checkers, CI); fix what a gate flags at the root, never with a bare disable.
   third-party / local). Fix pylint findings, do not suppress them: a `too-many-*`
   smell is fixed by refactoring, never by a widened threshold, and never with
   `disable=all`.
-- **A justified `# pylint: disable=` carries a `Pylint:` why-comment in a fixed
-  place** (gate: `shekel-disable-rationale`): definition-scoped (on a `def`/`class`)
-  -> a `` Pylint: ``rule`` (n/limit) -- why `` note in the docstring; statement-scoped
-  -> a `` # Pylint: ``rule`` -- why `` comment immediately above the line. Name every
-  disabled rule. Full spec in `docs/coding-standards.md`.
+- **No comment silences pylint, and no reason lets one in** (gate:
+  `tools/pylint/tests/test_no_suppression.py`): put the code right. The files that still hold one are
+  named in `tools/pylint/tests/not_yet_clean.txt`; there each keeps its `Pylint:` why-comment
+  (gate: `shekel-disable-rationale`) until the commit that cleans the file takes it off the list.
 
 ## Routes, queries and security
 

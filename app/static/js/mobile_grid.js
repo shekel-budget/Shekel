@@ -152,8 +152,8 @@
 
     // A phone on its side is wide enough for the table, and a change
     // leaves the layout that is hidden partly as it was loaded: the
-    // cards are not read again on a wide screen, and the table's cells
-    // have no read at all.  So once something has changed, crossing the
+    // cards are not read again on a wide screen, nor the table's cells
+    // on a narrow one.  So once something has changed, crossing the
     // breakpoint loads the page again (step#4866), a computer's window
     // made narrow as a phone turned.  With nothing changed, it does
     // nothing.

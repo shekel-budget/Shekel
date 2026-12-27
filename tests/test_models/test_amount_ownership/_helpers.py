@@ -18,7 +18,6 @@ from tests._test_helpers import (
     bare_expense_template,
     generate_row_of,
     generate_transfer_of,
-    settle_day_columns,
 )
 from app.models.transfer_template import TransferTemplate
 
@@ -92,7 +91,6 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "occurs_on": period.start_date,
     }
     fields.update(overrides)
-    fields.update(_settle_day_pair(overrides))
     return Transaction(**fields)
 
 
@@ -132,31 +130,9 @@ def _row_of_definition(seed_periods, template_id, overrides):
     period = _period_named(seed_periods, overrides)
     overrides.pop("pay_period_id", None)
     txn = generate_row_of(db.session.get(TransactionTemplate, template_id), period)
-    for column, value in {**overrides, **_settle_day_pair(overrides)}.items():
+    for column, value in overrides.items():
         setattr(txn, column, value)
     return txn
-
-
-def _settle_day_pair(overrides):
-    """Complete the settle DAY with its basis unless the caller stated one.
-
-    (Plan step **X-az**.)  These builders write bare columns on purpose -- a
-    control routed through a door would grade the door -- but a row is only
-    bare on the axis its test is ABOUT: a day with no basis violates
-    ``ck_*_settle_day_basis_pairing`` before it can reach the constraint the
-    test is grading, so the pair is completed here and a test that means to
-    break it says ``settled_day_basis_id`` outright.
-
-    Args:
-        overrides: The caller's column values.
-
-    Returns:
-        The two settle-day columns to lay on, or nothing when the caller
-        stated the basis.
-    """
-    if "settled_day_basis_id" in overrides:
-        return {}
-    return settle_day_columns(overrides.get("settled_on"))
 
 
 def _insert_transaction_row(seed_user, seed_periods, *, figure, source_id,
@@ -218,13 +194,7 @@ def _insert_transaction_row(seed_user, seed_periods, *, figure, source_id,
         "stated_due_date": seed_periods[0].start_date,
         "occurs_on": seed_periods[0].start_date,
     }
-    # Overrides FIRST: ``settle_day_columns`` reads ``settled_on`` to decide
-    # the basis beside it, so applying them the other way round would pair a
-    # caller's settle day with no basis and kill the row on
-    # ``ck_transactions_settle_day_basis_pairing`` rather than on the
-    # constraint under test -- a control that fires for the wrong reason.
     values.update(overrides)
-    values.update(settle_day_columns(values.get("settled_on")))
     return db.session.execute(insert(Transaction).values(**values))
 
 

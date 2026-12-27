@@ -176,17 +176,19 @@ def check_balance_anomalies(session):
                 GROUP BY pp.user_id, era.cadence_days
             )
             SELECT t.id AS transaction_id, NULL::integer AS transfer_id,
-                   t.account_id, p.user_id, t.settled_on,
+                   COALESCE(e.account_id, t.account_id) AS account_id, p.user_id,
+                   COALESCE(e.settled_on, t.closed_on) AS settled_on,
                    sched.first_day, sched.last_day
             FROM budget.transactions t
             JOIN budget.pay_periods p ON p.id = t.pay_period_id
             JOIN ref.statuses s ON s.id = t.status_id
             JOIN sched ON sched.user_id = p.user_id
+            LEFT JOIN budget.transaction_entries e
+                   ON e.transaction_id = t.id AND e.covers_settlement
             WHERE t.is_deleted = FALSE
               AND s.is_settled = TRUE
-              AND t.settled_on IS NOT NULL
-              AND (t.settled_on < sched.first_day
-                   OR t.settled_on > sched.last_day)
+              AND (COALESCE(e.settled_on, t.closed_on) < sched.first_day
+                   OR COALESCE(e.settled_on, t.closed_on) > sched.last_day)
             UNION ALL
             SELECT NULL::integer, x.id, e.account_id, x.user_id, e.settled_on,
                    sched.first_day, sched.last_day

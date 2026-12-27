@@ -91,7 +91,7 @@ class TestTheNewEnvelopeArm:
 
             envelope = db.session.get(Transaction, recorded.transaction_id)
             assert envelope.status.is_settled
-            assert envelope.settled_on == day
+            assert envelope.closed_on == day
             assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
                 None, None,
             )

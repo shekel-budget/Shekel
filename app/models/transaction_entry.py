@@ -7,21 +7,20 @@ in them goes back to checking or carries over) accumulate entries that determine
 the remaining budget and the checking balance impact.
 """
 
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.orm import InstrumentedAttribute, validates
 
 from app.extensions import db
 from app.models.mixins import (
     OptimisticLockMixin,
-    SettleDatedMixin,
     TimestampMixin,
     UserScopedMixin,
+    reject_settle_instant,
 )
 
 
 class TransactionEntry(
     UserScopedMixin,
     OptimisticLockMixin,
-    SettleDatedMixin,
     TimestampMixin,
     db.Model,
 ):
@@ -319,10 +318,11 @@ class TransactionEntry(
         # MOVEMENT's account (ruling **R-FL**): since plan step
         # ``credit_card:CC-5-1`` that is the account its money moved through,
         # which is what a card statement clearing a card purchase needs and
-        # what a checking statement can never have shown.  The transaction
-        # twin of ``fk_transactions_reconciled_by``; see
-        # ``app.models.transaction.Transaction`` for why a single-column key
-        # cannot express the rule.
+        # what a checking statement can never have shown.  A single-column key
+        # could not say "a balance of THIS record's account", so a writer that
+        # forgot the account would leave a link silently wrong about whose
+        # statement showed the money.  ``MATCH SIMPLE`` skips it where the link
+        # is NULL.
         db.ForeignKeyConstraint(
             ["account_id", "reconciled_by_id"],
             ["budget.account_anchor_history.account_id",
@@ -362,18 +362,10 @@ class TransactionEntry(
             name="ck_transaction_entries_cleared_needs_settle_day",
         ),
         # A SETTLE DAY SAYS HOW IT IS KNOWN (plan step **X-az**, finding
-        # **N-332**), and this is the transaction twin of
-        # ``ck_transactions_settle_day_basis_pairing``; see
-        # ``app.models.transaction.Transaction`` for why the pairing is a
-        # BICONDITIONAL where the settled FIGURE's is a bare implication.
-        #
-        # **This table needs it for the same reason and gets it in the same
-        # step, which the figure's provenance did not.**  Who wrote a FIGURE
-        # lives on this table alone (``figure_source_id`` below; the parent
-        # row's own ``settled_basis_id`` went at plan step
-        # ``balance:X-bi-4b-2``), because a movement IS the figure its
-        # parent's close is made of.  A purchase does carry its own DAY, and
-        # all three kinds are written to it: the
+        # **N-332**).  A BICONDITIONAL: the basis describes the day, so the two
+        # are born and released together.  Written as two NULL tests rather than
+        # against a basis VALUE, so no ``ref.settled_day_bases`` id is frozen
+        # into the schema.  All three kinds are written to a purchase: the
         # bank's day by ``statement_match``, a balance assertion's upper bound
         # by ``reconcile_service._purchases``, and the owner's own by
         # ``entry_service.update_entry``.
@@ -608,24 +600,35 @@ class TransactionEntry(
     purchased_on = db.Column(
         db.Date, nullable=False, server_default=db.text("CURRENT_DATE"),
     )
-    # settled_on, settled_day_basis_id and reconciled_by_id are provided by
-    # SettleDatedMixin, which is where the pairing and the ``datetime`` refusal
-    # are stated once for both tables.  What is specific to a PURCHASE:
+    # WHEN the money moved, HOW that day is known, and WHICH typed balance already had it:
+    # one fact in three columns, on this table alone since step#6236 deleted the copy a
+    # bill's row held of its payment's.
     #
     # ``settled_on`` is nullable BY DESIGN and the NULL is a fact rather than a
     # gap -- it means the user has not seen this purchase on a statement yet, so
     # the engine treats it as still outstanding.  Filling it with a default would
     # be storing a guess where a read-time rule can at least be seen.
-    #
-    # ``reconciled_by_id`` names WHICH statement showed this purchase -- the
-    # ``account_anchor_history`` row whose balance the user was reading when they
-    # ticked it off (ruling **R-FL**).  The transaction twin of
-    # ``app.models.transaction.Transaction.reconciled_by_id``; that column's
-    # comment carries the full rationale, including why NULL is a FACT (UNKNOWN,
-    # not "not cleared") and why nothing was backfilled into it.  It does NOT
-    # replace ``settled_on`` beside it: that is WHEN the money moved, this is
-    # WHICH statement was seen to show it, and a statement legitimately shows a
-    # line that moved days earlier.
+    settled_on = db.Column(db.Date)
+    # ``ck_transaction_entries_settle_day_basis_pairing`` holds the two NULL-nesses equal
+    # (plan step **X-az**, finding **N-332**).
+    settled_day_basis_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "ref.settled_day_bases.id",
+            name="fk_transaction_entries_settled_day_basis_id",
+            ondelete="RESTRICT",
+        ),
+    )
+    # ``reconciled_by_id`` is the ``account_anchor_history`` row whose balance the user was
+    # reading when they ticked this money off (ruling **R-FL**).  NULL is a FACT too: no
+    # balance has been RECORDED as showing it, which is UNKNOWN and not "not cleared", and the
+    # one clearing rule (``cash_ledger.StatementCoverage``) then answers from the date.
+    # Nothing was backfilled into it: the date rule is a guess, and filling this from it would
+    # launder that guess into an observation nobody made.  It does NOT replace ``settled_on``
+    # beside it: that is WHEN the money moved, and a balance legitimately shows a line that
+    # moved days earlier.  Its key is COMPOSITE over ``account_id``
+    # (``fk_transaction_entries_reconciled_by``).
+    reconciled_by_id = db.Column(db.Integer)
     # WHETHER THIS MOVEMENT IS ITS PARENT'S SETTLEMENT RECORD (plan step
     # **X-bi-3a**).  Server default false: every existing row is a purchase,
     # and a purchase door never states it -- only the status seam writes true.
@@ -727,6 +730,22 @@ class TransactionEntry(
         viewonly=True,
     )
     user = db.relationship("User", lazy="joined")
+
+    @validates("settled_on")
+    def _refuse_a_settle_instant(self, _key, value):
+        """Refuse a ``datetime`` for the day the money moved, on any path (finding **N-179**).
+
+        On the COLUMN rather than only at the write door, so a constructor or a plain
+        assignment meets it too.  A bulk ``query.update`` does not.
+
+        Args:
+            value: The day, or ``None``.
+
+        Raises:
+            TypeError: When *value* is a ``datetime``, which PostgreSQL would cut to its UTC
+                day (:func:`~app.models.mixins.reject_settle_instant`).
+        """
+        return reject_settle_instant(value)
 
     @classmethod
     def listed_order(cls) -> tuple[InstrumentedAttribute, InstrumentedAttribute]:

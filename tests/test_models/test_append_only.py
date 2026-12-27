@@ -406,7 +406,7 @@ class TestTheShapesThatBrokeTheFIRSTVersion:
 
         ``CASCADE`` is the spelling asserted because it is the destructive
         one: a plain ``TRUNCATE budget.account_anchor_history`` is stopped
-        earlier by ``fk_transactions_reconciled_by``, so a case using it would
+        earlier by ``fk_transaction_entries_reconciled_by``, so a case using it would
         pass on somebody else's refusal.
         """
         with app.app_context():

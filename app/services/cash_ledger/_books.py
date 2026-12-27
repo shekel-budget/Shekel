@@ -59,7 +59,7 @@ event stream.
 
 **The DATABASE is the structural half, and none of these is.**
 :mod:`app.opening_infrastructure` installs deferrable constraint triggers over
-``budget.transactions``, ``budget.transaction_entries``,
+``budget.transaction_entries``,
 ``budget.statement_match_members``, ``budget.bank_statement_lines`` and
 ``budget.account_openings``, AND, for its loan-origination arm, over the three
 writes that decide whether an account is a configured loan
@@ -75,12 +75,8 @@ same pairing ``ck_transaction_entries_positive_amount`` has with
 **Which is why the two ROW SETS below are imported rather than re-spelled.**
 Each opening-side predicate has to refuse exactly what its trigger refuses, or a
 submission passes here and aborts at COMMIT with a message no surface can
-render -- and the trigger's row set is deliberately WIDER than the balance
-fold's: it counts a row's own settled day beside its movements', and a
-SOFT-DELETED row keeps that day once its payment is taken off, so a
-row the owner cannot see still bounds how far back their books may be restated
-(see :data:`app.opening_infrastructure.SETTLED_MOVEMENTS_SQL` for why narrowing
-it opens a hole on RESTORE).  Interpolating that one SQL statement is what
+render.  Interpolating the one SQL statement each side reads
+(:data:`app.opening_infrastructure.RECORDED_DAYS_SQL` and its matched-line twin) is what
 makes "the service refuses what the database refuses" true by construction
 rather than by two authors agreeing.
 
@@ -108,7 +104,7 @@ from app.utils.balance_predicates import owner_declared_clause
 from app.utils.books_boundary import books_hold, first_movement_day
 from app.utils.money import money_text
 from app.opening_infrastructure import (
-    MATCHED_LINE_DAYS_SQL, SETTLED_MOVEMENTS_SQL,
+    MATCHED_LINE_DAYS_SQL, RECORDED_DAYS_SQL,
 )
 
 from ._openings import BooksStart, BooksStartKind, required_books_start
@@ -152,10 +148,9 @@ def reject_movement_before_books_open(
     Roth declared ``$1,000.00`` with a ``$1,000.00`` pre-opening transfer
     reports ``$850.00`` of unrealized change against a real ``$150.00``.
 
-    It is asked by each writer of a settle day, before it writes: ``money_writer``
-    for money that moved (a new record, a day stated, a move to another account) and
-    :func:`app.services.settle_day_writer.record_settle_day` for a plan row's own
-    copy.  A door may ask first, to refuse in its own words.
+    It is asked by the writer of money that moved, before it writes
+    (``money_writer``: a new record, a day stated, a move to another account), of the
+    account the money is on.  A door may ask first, to refuse in its own words.
 
     **The CALLER owns the ownership scoping, and the message is why that
     matters.**  The refusal names the account and its opening equity so a date
@@ -189,7 +184,7 @@ def reject_movement_before_books_open(
     # write path, and SQLAlchemy autoflushes pending mutations before a query:
     # the caller has already assigned part of the row it is midway through
     # writing -- ``apply_status_change`` sets ``status_id`` before it reaches
-    # :func:`app.services.settle_day_writer.record_settle_day` -- so the flush lands a
+    # ``money_writer`` -- so the flush lands a
     # half-written row against constraints that describe the finished one.
     # Measured (while the row still carried its figure columns, through plan
     # step ``balance:X-bi-4b-1``): a row already carrying a settle day and no
@@ -408,9 +403,9 @@ def reject_line_before_books_open(
 def earliest_recorded_movement_day(account_id: int) -> date | None:
     """Return the first day *account_id* records cash moving, or ``None``.
 
-    ``MIN(settled_on)`` over BOTH movement tables, and it is the SAME row set
+    ``MIN(settled_on)`` over every payment and purchase, and it is the SAME row set
     the database constraint counts -- one SQL statement
-    (:data:`app.opening_infrastructure.SETTLED_MOVEMENTS_SQL`), interpolated
+    (:data:`app.opening_infrastructure.RECORDED_DAYS_SQL`), interpolated
     here and into ``budget.assert_account_books_hold_its_movements`` rather
     than written twice.  That is what makes
     :func:`reject_books_open_on_or_after_movements` refuse exactly what the
@@ -419,20 +414,16 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
 
     **It asks nothing of the parent's state, and neither does the balance
     fold** (step#6230, ``money_moved.moved_on``): a movement under a
-    Cancelled or soft-deleted plan bounds the books because the balance counts
-    it.  The set is wider than one fold's in two ways.  It asks no SCENARIO,
-    since the books open once for them all.  And it counts a row's own settled
-    day, which a soft-deleted row keeps with no movement left under it, for a
-    RESTORE's sake: un-deleting a row is an ``UPDATE`` of ``is_deleted``
-    alone, which the movement trigger (``UPDATE OF settled_on, account_id``)
-    never sees.
+    Cancelled plan bounds the books because the balance counts
+    it.  The set is wider than one fold's in one way: it asks no SCENARIO,
+    since the books open once for them all.  The day a row was closed with no payment
+    bounds nothing, since no money moved (step#6236).
 
-    **Raw SQL rather than a two-model union, deliberately, and not the one reader
+    **Raw SQL, deliberately, and not the one reader
     of money that moved** (:mod:`app.services.money_moved`), whose answer is
-    narrower in those two ways.  The point of the
+    narrower in that way.  The point of the
     function is to ask the constraint's own question, and the constraint's
     question exists as a SQL string; rebuilding it out of
-    :class:`~app.models.transaction.Transaction` and
     :class:`~app.models.transaction_entry.TransactionEntry` would be a second
     spelling that no gate could grade against the first -- ``duplicate-code``
     does not see SQL inside a string literal.
@@ -441,12 +432,12 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
         account_id: The account whose movements to bound.
 
     Returns:
-        The earliest ``settled_on`` recorded against the account on either
-        movement table, or ``None`` when it records none.
+        The earliest ``settled_on`` recorded against the account, or ``None``
+        when it records none.
     """
     return db.session.execute(
         text(
-            f"SELECT MIN(settled_on) FROM ({SETTLED_MOVEMENTS_SQL}) "
+            f"SELECT MIN(settled_on) FROM ({RECORDED_DAYS_SQL}) "
             "AS movements WHERE account_id = :account_id"
         ),
         {"account_id": account_id},

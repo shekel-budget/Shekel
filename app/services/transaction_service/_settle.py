@@ -749,10 +749,9 @@ def _settle(
         booked = settle_amounts_by_key([txn], basis)[txn.id]
         correction = submitted if is_correction(txn, submitted, booked) else None
         # Acts 1 and 2 in ONE call: what moved, who wrote it, and the day.
-        # The record is written by the seam rather than here so the covering
-        # movement keeps the ONE writer ``settled_on`` has (finding **N-185**'s
-        # rule applied to the record beside it) -- two writers of one money
-        # fact in one request is the shape this arc removes.
+        # The record is written by the seam rather than here so that what moved
+        # and its day have ONE writer (finding **N-185**) -- two writers of one
+        # money fact in one request is the shape this arc removes.
         #
         # Nothing an earlier settle recorded is read: a row a settle can move
         # holds no payment, since setting it back took that away (step#6229).

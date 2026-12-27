@@ -16,7 +16,7 @@ def settle_instant_on(day):
     day pinned this way reads back as that day.
 
     **It no longer serves a SETTLE, and that is plan step X-f1** (ruling R-EC).
-    A settled transaction stores its civil day in ``transactions.settled_on``,
+    A settled transaction's day is a civil day, its payment's or ``closed_on``,
     so :func:`create_settled_transfer` and
     :func:`create_settled_cash_transaction` take the DAY directly and a caller
     that used to wrap it here passes it plain.  What remains is the assertion
@@ -308,19 +308,16 @@ def settle_day_columns(settled_on, basis=None):
     """Return the settle-day COLUMN PAIR a bare-built fixture row owes.
 
     Plan step **X-az**: ``settled_on`` and ``settled_day_basis_id`` are one
-    fact in two columns, welded by each table's
-    ``ck_*_settle_day_basis_pairing`` BICONDITIONAL, so a bare
-    ``Transaction(settled_on=...)`` that names only the day is an
-    ``IntegrityError`` at flush rather than a row.  (Its twin for the RECORD,
-    ``settlement_columns``, laid the row's own ``settled_amount`` /
-    ``settled_basis_id`` until plan step ``balance:X-bi-4b-2`` deleted those
-    columns; the record is the payment :func:`tests._events.paid` makes.)
+    fact in two columns, welded by
+    ``ck_transaction_entries_settle_day_basis_pairing``'s BICONDITIONAL, so a bare
+    ``TransactionEntry(settled_on=...)`` that names only the day is an
+    ``IntegrityError`` at flush rather than a row.  A row closed with no payment
+    says one day, ``closed_on``, and owes no basis (step#6236).
 
     Every bare builder goes through this rather than spelling the pair, for the
-    reason the app has ONE writer for it
-    (:func:`app.services.settle_day_writer.record_settle_day`): a fixture that states
-    half of a pair builds a row no door could have written, and every test over
-    that row grades a state the app cannot reach.
+    reason the app has ONE writer for it (:mod:`app.services.money_writer`): a
+    fixture that states half of a pair builds a row no door could have written, and
+    every test over that row grades a state the app cannot reach.
 
     **The default basis is ``entered``**, which is what a bare-built settled row
     MEANS: nobody imported a statement and nobody reconciled a balance to make

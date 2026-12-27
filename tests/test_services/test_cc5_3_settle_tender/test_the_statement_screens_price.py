@@ -175,7 +175,7 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             assert (candidate.kind, candidate.row_id) == (RowKind.SETTLEMENT, movement.id)
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-120.00",
-                posted_on=txn.settled_on, description="HOTEL",
+                posted_on=movement.settled_on, description="HOTEL",
             )
             scope = a_scope(seed_user, checking)
             accept_match(a_submission(scope, lines=[line], transactions=[txn]), scope)

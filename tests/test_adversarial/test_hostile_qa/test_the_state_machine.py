@@ -236,9 +236,8 @@ class TestStateMachineViolations:
 
             db.session.refresh(txn)
             assert txn.status.name == "Projected"
-            # The assertion went with the undo: no day, no clearing link.
-            assert txn.settled_on is None
-            assert txn.reconciled_by_id is None
+            # The assertion went with the undo: it says no day it was closed.
+            assert txn.closed_on is None
             # And so did what moved.
             assert not events_of(txn)
             assert status_seam.recorded_settlement(txn) is None

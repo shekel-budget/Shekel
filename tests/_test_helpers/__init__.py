@@ -80,6 +80,8 @@ from ._migrations import (
     constraint_name_from,
     load_migration_module,
     let_a_due_date_be_empty,
+    give_the_bill_row_its_day_back,
+    with_the_bill_rows_day_back,
     require_a_due_date_again,
     step_down_through_the_old_credit_drop,
     step_down_through_the_payment_rule,

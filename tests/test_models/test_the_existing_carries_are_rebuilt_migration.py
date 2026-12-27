@@ -40,9 +40,11 @@ from app.services.amount_ownership import (
 from tests._events import bought
 from tests._test_helpers import (
     generate_row_of,
+    give_the_bill_row_its_day_back,
     load_migration_module,
     make_expense_template,
     resolved_amount,
+    step_down_through_the_old_credit_drop,
     run_migration_callable,
 )
 from tests._test_helpers import clear_the_schedule
@@ -140,12 +142,14 @@ def _new_row(source, period, ownership, *, is_override) -> Transaction:
 
 def _upgrade(db_session) -> None:
     """Run the revision's own ``upgrade`` and commit it."""
+    give_the_bill_row_its_day_back(db_session)
     run_migration_callable(_MIGRATION.upgrade, db_session)
     db_session.commit()
 
 
 def _downgrade(db_session) -> None:
     """Run the revision's own ``downgrade`` and commit it."""
+    give_the_bill_row_its_day_back(db_session)
     run_migration_callable(_MIGRATION.downgrade, db_session)
     db_session.commit()
 
@@ -663,14 +667,13 @@ class TestWhatTheLogCannotRebuildStopsIt:
 class TestTheDowngradeFoldsEveryCarryBack:
     """Each row is worth what it was the moment before, stored as its own figure."""
 
-    @pytest.mark.usefixtures("below_the_old_credit_drop")
     def test_a_chain_folds_to_todays_totals(self, db, seed_user, seed_periods):
         """The chain of :class:`TestARebuiltCarryFollowsItsEnvelope`: `$150.00`, `$200.00`.
 
         Today's totals and not the `$180.00` and `$230.00` the old carries
         wrote.  No link is left, so ``0ec92ce1634b`` downgrades behind it,
         below step#1034's drop, which took one of its CHECKs
-        (``below_the_old_credit_drop``).
+        (``step_down_through_the_old_credit_drop``).
         """
         template = _envelope(db.session, seed_user)
         first, second, third = (generate_row_of(template, p) for p in seed_periods[:3])
@@ -680,6 +683,7 @@ class TestTheDowngradeFoldsEveryCarryBack:
         _fold(db.session, second, third, "130.00")
         _spend(db.session, first, "30.00")
         db.session.commit()
+        step_down_through_the_old_credit_drop(db.session)
         _upgrade(db.session)
 
         _downgrade(db.session)

@@ -105,6 +105,7 @@ from app.services.status_seam._record import (
     booked_tender_id,
     card_paid_on,
     correction_record,
+    day_on_record,
     recorded_settlement,
     is_put_on_a_card,
     settled_on_a_card,
@@ -124,6 +125,7 @@ from app.services.status_seam._refusals import (
 from app.services.status_seam._covering import (
     pending_payment_withdrawal,
     record_clearing,
+    say_when_closed,
 )
 from app.services.status_seam._side import (
     sync_side_records,
@@ -135,6 +137,7 @@ from app.services.status_seam._way_back import (
     reject_an_undo_of_nothing,
     undo_act,
     undo_refusal,
+    zero_is_refused,
 )
 from app.services.status_seam._seam import (
     apply_status_change,
@@ -149,12 +152,14 @@ __all__ = [
     "apply_status_change",
     "pending_payment_withdrawal",
     "record_clearing",
+    "say_when_closed",
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",
     "booked_tender_id",
     "card_paid_on",
     "correction_record",
+    "day_on_record",
     "recorded_settlement",
     "is_put_on_a_card",
     "settled_on_a_card",
@@ -165,6 +170,7 @@ __all__ = [
     "reject_an_undo_of_nothing",
     "undo_act",
     "undo_refusal",
+    "zero_is_refused",
     "deleted_row_payment_refusal",
     "reject_figure_without_settled_status",
     "reject_tender_without_settled_status",

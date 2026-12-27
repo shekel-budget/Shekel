@@ -78,7 +78,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             assert offered.parent_id == txn.id
             assert offered.cash_amount == -_HOTEL
             assert offered.is_settled is True
-            assert offered.bank_day.civil == txn.settled_on == payment.happened_on
+            assert offered.bank_day.civil == payment.happened_on
             assert offered.bank_day.basis is SettledDayBasisEnum.ENTERED
             assert offered.label == f"Hotel (budgeted on {checking.name})"
             # Both homes' counters (the review's L2: the row can change

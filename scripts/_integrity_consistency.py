@@ -233,25 +233,15 @@ def check_data_consistency(session):
 
     # DC-11: A settled row whose money no reader can see (critical).
     #
-    # Since plan step ``balance:X-bi-4a`` the cash fold and the posting
-    # writer read a settled row's money as its MOVEMENTS and nothing of the
-    # row (ruling **R-BAL80**), and the settled stream admits a movement by
-    # ITS OWN ``settled_on``.  So a row in the settled band with NO settle
-    # day is money the balance may silently omit: the state the cash walk
-    # REFUSED loudly through ``X-bi-3e`` (it raised on a dateless settled row
-    # the fold read) and can no longer meet.
-    # It is no door's: the seam writes the status, the day and the movement in
-    # one act and dates the movement on the row's day, and the cutover migration
-    # ``ad573b07bede`` refused a dateless row and covered every other.  (A
-    # second arm named a covering movement with no day of its own, until
-    # step#6229 made one unstorable:
-    # ``ck_transaction_entries_payment_record_is_dated``.  A
-    # third arm -- a stored non-zero figure with no covering movement --
-    # graded the row's own ``settled_amount`` against the movement through
-    # plan step ``balance:X-bi-4b-1``; the column went at ``X-bi-4b-2``,
-    # migration ``45f10b870c8b``, which refused any row where the two
-    # disagreed, and a settled row with no movement is the ``$0.00`` record
-    # since, ruling **R-BAL82**.)
+    # A settled row says its day ONCE (step#6236): its payment's, or ``closed_on`` where it
+    # holds none.  One that says neither was closed on a day no page can show, and may be money
+    # the balance leaves out, since the cash fold reads payments and purchases alone (ruling
+    # **R-BAL80**).  One that says both has two days for one item.  It is no door's: the
+    # status seam writes the status and the day in one act.  The database cannot hold it, since
+    # it spans two tables; the other half, that only a settled row says either, it does
+    # (``fk_transactions_closed_is_settled`` and the row arm of
+    # ``app.side_band_infrastructure``).  A hidden row is asked too: one deleted while paid
+    # keeps the day it was paid.
     # **A settled TRANSFER's money is not graded here since plan step
     # ``balance:X-bi-6-4d-2``**, which deleted the LEG arm (one row per
     # un-dated side record under a settled, live transfer, from leaf
@@ -282,17 +272,18 @@ def check_data_consistency(session):
     # ``balance:X-bi-6-5``.
     results.append(run_check(session, CheckSpec(
         "DC-11", "consistency", "critical",
-        "Settled rows with no settle day",
+        "Settled rows that say no day, or say two",
         """
         SELECT t.id AS transaction_id,
-               t.account_id, s.name AS status, t.settled_on,
-               (SELECT COUNT(*) FROM budget.transaction_entries e
-                 WHERE e.transaction_id = t.id AND e.covers_settlement)
-                 AS covering_movements
+               t.account_id, s.name AS status, t.is_deleted, t.closed_on,
+               COUNT(e.id) AS covering_movements
         FROM budget.transactions t
         JOIN ref.statuses s ON s.id = t.status_id
-        WHERE s.is_settled AND NOT t.is_deleted
-          AND t.settled_on IS NULL
+        LEFT JOIN budget.transaction_entries e
+               ON e.transaction_id = t.id AND e.covers_settlement
+        WHERE s.is_settled
+        GROUP BY t.id, s.id
+        HAVING (t.closed_on IS NULL) = (COUNT(e.id) = 0)
         ORDER BY t.id
         """,
     )))

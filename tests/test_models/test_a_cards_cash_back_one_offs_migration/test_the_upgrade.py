@@ -29,6 +29,7 @@ from app.services.statement_match._rules import is_inflow
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._test_helpers import (
     create_account_of_type,
+    give_the_bill_row_its_day_back,
     leave_a_kept_payment,
     let_a_due_date_be_empty,
     make_cadence_rule,
@@ -118,7 +119,7 @@ class TestTheUpgrade:
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
             # Due on the paycheck's first day, closed on its first redemption's.
             assert row.due_date == row.occurs_on == _day(seed_user, 0)
-            assert row.settled_on == _day(seed_user, 5)
+            assert row.closed_on == _day(seed_user, 5)
             assert [entry.amount for entry in entries] == [
                 Decimal("-15.00"), Decimal("-25.00"),
             ]
@@ -196,7 +197,7 @@ class TestTheUpgrade:
             db.session.expire_all()
             row = db.session.get(TransactionEntry, third).transaction
             assert row.due_date == later.start_date
-            assert row.settled_on == _day(seed_user, offset)
+            assert row.closed_on == _day(seed_user, offset)
             item = held_cash_back_item(card.id)
             assert sorted(
                 len(one.entries) for one in item.transactions
@@ -293,6 +294,7 @@ class TestTheUpgrade:
         with app.app_context():
             _run(_MIGRATION.upgrade)
 
+            give_the_bill_row_its_day_back(db.session)
             assert _MIGRATION.cash_back_one_offs(db.session.connection()) == []
 
 

@@ -16,17 +16,14 @@ with a default between them -- and a default is exactly how a caller silently
 records the wrong provenance.  With one value there is no default to get wrong:
 a door that knows a day states how it knows it, or it passes nothing at all.
 
-**Why a shared leaf rather than a home in either door's package.**  Both
-``budget.transactions`` and ``budget.transaction_entries`` carry the pair, and
-their write doors are in different packages -- ``status_seam`` owns the
-transaction column and ``entry_service`` owns the purchase one.  Neither owns
-both, so a value type living in either would make the other import a package it
-has no other business with.
+**Why a shared leaf rather than a home in either door's package.**  A payment's
+day is stated by ``status_seam`` and a purchase's by ``entry_service``, so a value
+type living in either would make the other import a package it has no other
+business with.
 
 **It writes nothing, and that is what lets everything read it** (step#6231).
-The pair is assigned by ``money_writer`` on money that moved and by
-:func:`app.services.settle_day_writer.record_settle_day` on a plan row, each asking
-the cash ledger whether the account's books reach the day.  It lived here until then, so
+The pair is assigned by ``money_writer``, which asks the cash ledger whether the
+account's books reach the day.  It lived here until then, so
 this module imported the cash ledger, and nothing the cash ledger stands on --
 the reader of money that moved (:mod:`app.services.money_moved`), the loan
 loaders -- could decode a stored day through :func:`settle_day_from_columns`.
@@ -41,7 +38,8 @@ from typing import Optional
 
 from app import ref_cache
 from app.enums import SettledDayBasisEnum
-from app.models.mixins import SettleDatedMixin, reject_settle_instant
+from app.models.mixins import reject_settle_instant
+from app.models.transaction_entry import TransactionEntry
 from app.utils.kinds_of_day import MovedOn
 
 
@@ -231,7 +229,7 @@ def settle_day_from_columns(
             member ADDED without this map being extended fails loudly rather
             than silently reading as one of the three that exist.
         ValueError: When one of the two is ``None`` and the other is not.  Both
-            halves are refused by each table's ``ck_*_settle_day_basis_pairing``,
+            halves are refused by ``ck_transaction_entries_settle_day_basis_pairing``,
             so reaching either means something wrote around every door -- and
             answering ``None`` for the first would hand a caller a row it could
             not classify while claiming it had no day at all.
@@ -243,9 +241,8 @@ def settle_day_from_columns(
             f"A settle day and its basis are one fact: settled_on="
             f"{settled_on!r} beside settled_day_basis_id="
             f"{settled_day_basis_id!r} is a half-written pair that "
-            "ck_transactions_settle_day_basis_pairing (and its "
-            "transaction_entries twin) makes unstorable. Something wrote "
-            "around app.services.money_writer and app.services.settle_day_writer."
+            "ck_transaction_entries_settle_day_basis_pairing makes "
+            "unstorable. Something wrote around app.services.money_writer."
         )
     member = {
         ref_cache.settled_day_basis_id(basis): basis
@@ -270,7 +267,7 @@ def settle_day_of(bank_day: MovedOn | None) -> "SettleDay | None":
     return None if bank_day is None else SettleDay(bank_day.civil, bank_day.basis)
 
 
-def recorded_settle_day(row: SettleDatedMixin) -> Optional[SettleDay]:
+def recorded_settle_day(row: TransactionEntry) -> Optional[SettleDay]:
     """Return the settle day *row* records, or ``None`` when it carries none.
 
     The read half of the pair, for a row that CARRIES the two columns. Its
@@ -285,7 +282,7 @@ def recorded_settle_day(row: SettleDatedMixin) -> Optional[SettleDay]:
     leg's movement.
 
     Args:
-        row: The transaction or purchase to read.
+        row: The payment, purchase or transfer side to read.
 
     Returns:
         The recorded :class:`SettleDay`, or ``None`` for a row with no settle

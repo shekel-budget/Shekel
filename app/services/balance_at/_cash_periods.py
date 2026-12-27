@@ -426,7 +426,7 @@ def _cash_sums(
     """Return ``{period_id: net}`` on the CASH clock -- what MOVED in the period.
 
     The same rows :func:`_budget_legs` groups by budget column, grouped instead
-    by the day each one's money moves: a settled row on its ``settled_on``
+    by the day each one's money moves: money that moved on its own day
     (a STORED civil day since plan step X-f1, read once onto the fact; it was
     ``paid_at``'s display-timezone day under ruling R-DH), a card's row on its own
     date (ruling#2926), and a planned row on the day ruling R-G lands it.

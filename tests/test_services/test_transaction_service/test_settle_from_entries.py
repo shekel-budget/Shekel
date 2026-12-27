@@ -50,7 +50,7 @@ class TestSettleFromEntriesExpense:
             # 150 + 250 = 400
             assert settled_figure(txn) == Decimal("400.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert txn.settled_on is not None
+            assert txn.closed_on is not None
 
     def test_expense_includes_a_card_purchase(
         self, app, db, seed_user, seed_periods,
@@ -104,7 +104,7 @@ class TestSettleFromEntriesExpense:
             assert txn.estimated_amount is None
             assert _plan_of(txn) == Decimal("100.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert txn.settled_on is not None
+            assert txn.closed_on is not None
 
     def test_expense_overspend_records_full_actual(
         self, app, db, seed_user, seed_periods,
@@ -175,7 +175,7 @@ class TestSettleFromEntriesIncome:
             # 1000 + 1500 = 2500
             assert settled_figure(txn) == Decimal("2500.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
-            assert txn.settled_on is not None
+            assert txn.closed_on is not None
 
 
 # ── Settle-day handling ──────────────────────────────────────────────
@@ -220,8 +220,8 @@ class TestSettleFromEntriesSettleDay:
             db.session.commit()
 
             db.session.refresh(txn)
-            assert txn.settled_on == display_today()
-            assert not isinstance(txn.settled_on, datetime)
+            assert txn.closed_on == display_today()
+            assert not isinstance(txn.closed_on, datetime)
 
 
 # ── Precondition Tests ───────────────────────────────────────────────

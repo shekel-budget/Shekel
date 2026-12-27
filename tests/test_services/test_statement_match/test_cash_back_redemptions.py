@@ -167,7 +167,7 @@ class TestTheImportRecordsARedemption:
         assert is_an_envelope(item) is True
         assert row.due_date == seed_user["bootstrap_period"].start_date
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert row.settled_on == line.posted_on
+        assert row.closed_on == line.posted_on
         # The redemption: money back, in the bank's figure, on the bank's day.
         redeemed = _redeemed_by(line)
         assert events_of(row) == (redeemed,)
@@ -211,7 +211,7 @@ class TestTheImportRecordsARedemption:
         assert [one.amount for one in events_of(row)] == [
             Decimal("-15.00"), Decimal("-25.00"),
         ]
-        assert row.settled_on == _day(seed_user)
+        assert row.closed_on == _day(seed_user)
         assert db.session.query(CardItem).count() == 1
         assert _balance(seed_user, card) == Decimal("-760.00")
 
@@ -245,7 +245,7 @@ class TestTheImportRecordsARedemption:
 
         assert (len(outcome.applied), outcome.refused) == (2, ())
         (row,) = db.session.query(Transaction).all()
-        assert row.settled_on == _day(seed_user)
+        assert row.closed_on == _day(seed_user)
         assert [one.side.bank_day.day for one in events_of(row)] == [
             _day(seed_user), _day(seed_user, 7),
         ]

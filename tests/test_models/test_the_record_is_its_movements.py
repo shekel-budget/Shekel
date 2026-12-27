@@ -84,6 +84,7 @@ from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
     generate_row_of,
+    give_the_bill_row_its_day_back,
     leave_a_kept_payment,
     load_migration_module,
     make_expense_template,
@@ -182,6 +183,12 @@ def _revert(txn):
     db.session.flush()
 
 
+def _down():
+    """Run the revision's ``downgrade``, from the schema it knew: the bill row says its day."""
+    give_the_bill_row_its_day_back(db.session)
+    _run(_M.downgrade, db.session)
+
+
 def _readers(row_ids):
     """Every reader's answer for *row_ids*: what the round trip must not move."""
     db.session.expire_all()
@@ -189,7 +196,9 @@ def _readers(row_ids):
     for row_id in row_ids:
         row = db.session.get(Transaction, row_id)
         answers[row_id] = (
-            row.status_id, row.settled_on, settled_figure(row),
+            row.status_id, _sql(
+                "SELECT settled_on FROM budget.transactions WHERE id = :id", id=row_id,
+            )[0][0], settled_figure(row),
             status_seam.recorded_settlement(row),
             tuple(
                 (record.amount, record.figure_source_id, record.settled_on)
@@ -224,8 +233,8 @@ def test_the_figure_columns_their_checks_the_fk_and_the_catalogue_are_gone(
             "ref.settlement_bases still exists -- the catalogue went with the "
             "column it classified."
         )
-        # The day pair and the clearing link are NOT X-bi-4's (R-BAL80).
-        assert {"settled_on", "settled_day_basis_id", "reconciled_by_id"} <= columns
+        # The day, how it is known and the balance link followed the figure (step#6236).
+        assert not {"settled_on", "settled_day_basis_id", "reconciled_by_id"} & columns
 
 
 def test_the_migration_declares_its_revision_and_a_working_downgrade():
@@ -354,7 +363,7 @@ class TestTheRoundTrip:
         assert before[ids["never"]][3] is None
         db.session.commit()
 
-        _run(_M.downgrade, db.session)
+        _down()
 
         assert {"settled_amount", "settled_basis_id"} <= _columns()
         assert set(_THE_CHECKS) | {"fk_transactions_settled_basis_id"} <= _constraints()
@@ -404,7 +413,7 @@ class TestTheUpgradeRefusesALossyRow:
         txn = _bill(seed_user, seed_periods[0], "100.00")
         _settle(txn, submitted=submitted)
         db.session.commit()
-        _run(_M.downgrade, db.session)
+        _down()
         return txn.id
 
     @staticmethod
@@ -458,7 +467,7 @@ class TestTheUpgradeRefusesALossyRow:
         )
         db.session.commit()
         assert settled_figure(txn) == Decimal("12.00")
-        _run(_M.downgrade, db.session)
+        _down()
         _exec(
             "UPDATE budget.transactions SET settled_amount = 0, "
             "settled_basis_id = (SELECT id FROM ref.settlement_bases "
@@ -493,7 +502,7 @@ class TestTheUpgradeRefusesALossyRow:
         leave_a_kept_payment(txn)
         db.session.commit()
         row_id = txn.id
-        _run(_M.downgrade, db.session)
+        _down()
         assert _rebuilt(row_id) == (Decimal("95.50"), "corrected")
         # The retained movement stands, so the row passes ...
         assert _M.refuse_lossy_rows(db.session.connection()) is None
@@ -515,7 +524,7 @@ class TestTheUpgradeRefusesALossyRow:
         _revert(txn)
         db.session.commit()
         row_id = txn.id
-        _run(_M.downgrade, db.session)
+        _down()
         # No movement was ever written for it, so the downgrade rebuilds
         # NULL / NULL; the pre-4b-2 seam's ``(0, corrected)`` is set by SQL.
         _exec(
@@ -536,6 +545,7 @@ class TestTheDowngradeRefusesADatedRowOutOfTheBand:
         _settle(txn)
         db.session.commit()
         row_id = txn.id
+        give_the_bill_row_its_day_back(db.session)
         # No door writes this: the seam clears the day on the way out of the
         # band.  A Projected row keeping its day, its movement gone.
         _exec(
@@ -551,6 +561,6 @@ class TestTheDowngradeRefusesADatedRowOutOfTheBand:
 
         with pytest.raises(RuntimeError, match=r"^1 budget\.transactions row\(s\) outside the settled band carry a settle day"):
             _run(_M.downgrade, db.session)
-        # Nothing was committed: the schema is still the head's.
+        # Nothing was committed: the schema is still the one it stepped down from.
         db.session.rollback()
         assert "settled_amount" not in _columns()

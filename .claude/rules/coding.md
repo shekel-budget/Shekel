@@ -9,7 +9,7 @@ paths:
 The must-knows for code in this project. Full standards, with rationale and
 examples: `docs/coding-standards.md` -- read it when a point here needs depth.
 Several rules are enforced by gates (the per-edit hook, the custom pylint
-checkers, CI); fix what a gate flags at the root, never with a bare disable.
+checkers, CI); fix what a gate flags at the root, never with a disable.
 
 ## Python
 

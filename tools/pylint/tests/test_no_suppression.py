@@ -25,19 +25,24 @@ from _repo_root import REPO_ROOT
 
 _LIST = REPO_ROOT / "tools/pylint/tests/not_yet_clean.txt"
 
-#: The rules ``.pylintrc`` still turns off, each with the step that turns it on.
-_RULES_STILL_OFF = {
-    "too-few-public-methods",  # step#7306
-    "missing-type-doc",  # step#7305
-    "redundant-returns-doc",  # step#7299
-}
-
-#: Every option ``.pylintrc`` sets.  A limit raised, or a class excluded by name, would silence
-#: a rule with no comment to find, so a new option here is a decision and not a passing edit.
-_OPTIONS_SET = {
-    "init-hook", "load-plugins", "max-line-length", "disable", "enable", "good-names",
-    "no-docstring-rgx", "ignored-argument-names",
-}
+#: Every setting ``.pylintrc`` holds, with its value.  A limit raised, a name excused or a rule
+#: turned off there silences pylint with no comment to find, so each change to one is made here
+#: too, where a review sees it.  ``disable`` names the rules still to come on: step#7306,
+#: step#7305 and step#7299 take them off, in this order.
+_SETTINGS = [
+    ("disable", "too-few-public-methods, missing-type-doc, redundant-returns-doc"),
+    ("enable", "useless-suppression"),
+    ("good-names", "id,db,bp,app,fs,e,f,i,j,k,n,v,_initialized"),
+    ("ignored-argument-names", "_.*|^ignored_|^unused_|^kwargs$"),
+    ("init-hook", (
+        "'import sys, os; sys.path.insert(0, os.path.abspath(\"tools/pylint\")); "
+        "sys.path.insert(0, os.path.abspath(\".\")); "
+        "sys.path.append(os.path.abspath(\"forge/host\"))'"
+    )),
+    ("load-plugins", "pylint.extensions.docparams,shekel_checkers"),
+    ("max-line-length", "99"),
+    ("no-docstring-rgx", "^__repr__$"),
+]
 
 
 def _obeyed_comments(readline) -> list[str]:
@@ -53,6 +58,21 @@ def _obeyed_comments(readline) -> list[str]:
     ]
 
 
+def _settings(text: str) -> list[tuple[str, str]]:
+    """Return each setting of a pylint configuration, sorted, its value on one line.
+
+    Args:
+        text: The configuration's text.  A setting written in two sections is given twice,
+            since pylint obeys both.
+    """
+    parser = configparser.RawConfigParser()
+    parser.read_string(text)
+    return sorted(
+        (name, " ".join(value.split()))
+        for section in parser.sections() for name, value in parser[section].items()
+    )
+
+
 @pytest.fixture(name="holding", scope="module")
 def _holding() -> dict[str, list[str]]:
     """Return each tracked Python file that holds such a comment, with its comments."""
@@ -65,7 +85,10 @@ def _holding() -> dict[str, list[str]]:
         if not (REPO_ROOT / path).is_file():
             continue  # deleted in the working tree, and not yet in a commit
         with (REPO_ROOT / path).open("rb") as source:
-            comments = _obeyed_comments(source.readline)
+            try:
+                comments = _obeyed_comments(source.readline)
+            except (SyntaxError, tokenize.TokenError) as fault:
+                pytest.fail(f"{path} cannot be read as Python: {fault}")
         if comments:
             holding[path] = comments
     return holding
@@ -100,16 +123,23 @@ def test_each_entry_of_the_list_still_holds_one(holding, entries):
     assert not done, f"{_LIST.name} names what holds no suppression; delete the lines: {done}"
 
 
-def test_the_configuration_turns_off_only_the_rules_still_to_come_on():
-    """``.pylintrc`` turns off no rule but those a later step turns on, and sets no new option."""
-    parser = configparser.RawConfigParser()
-    parser.read_string((REPO_ROOT / ".pylintrc").read_text(encoding="utf-8"))
-    options = {}
-    for section in parser.sections():
-        options.update(parser[section])
-    turned_off = {rule.strip() for rule in options["disable"].split(",")}
-    assert turned_off == _RULES_STILL_OFF
-    assert set(options) == _OPTIONS_SET
+def test_the_configuration_silences_no_more_than_it_does_today():
+    """``.pylintrc`` holds these settings and no other, each once and at this value."""
+    assert _settings((REPO_ROOT / ".pylintrc").read_text(encoding="utf-8")) == _SETTINGS
+
+
+@pytest.mark.parametrize("written, instead", [
+    ("max-line-length=99", "max-line-length=300"),
+    ("[DESIGN]", "[DESIGN]\nmax-args=9"),
+    ("[MAIN]", "[MAIN]\ndisable=too-many-instance-attributes"),
+    ("|^kwargs$", "|^kwargs$|^data$"),
+    ("    redundant-returns-doc", "    redundant-returns-doc,\n    unused-import"),
+], ids=["a limit raised", "a limit set", "a second disable", "a name excused", "a rule turned off"])
+def test_each_way_of_loosening_the_configuration_is_seen(written, instead):
+    """A setting changed, added, or set a second time in another section is not today's."""
+    text = (REPO_ROOT / ".pylintrc").read_text(encoding="utf-8")
+    assert written in text
+    assert _settings(text.replace(written, instead)) != _SETTINGS
 
 
 @pytest.mark.parametrize("comment", [

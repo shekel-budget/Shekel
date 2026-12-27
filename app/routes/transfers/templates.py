@@ -69,6 +69,7 @@ from app.routes._edit_form_amount import (
 )
 from app.services.balance_at import BalanceContext
 from app.routes._coming_dates import coming_dates_fragment
+from app.routes import _deleted_months
 from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._recurrence_form_helpers import (
     author_recurrence_for_create,
@@ -551,6 +552,7 @@ def edit_transfer_template(template_id):
         ),
         # The Amount box or the worked-out line; see the transaction twin.
         form_amount=edit_form_amount(template, pass_ctx, today),
+        deleted=_deleted_months.deleted_months(template, pass_ctx),
     )
 
 
@@ -562,6 +564,19 @@ def coming_dates(template_id):
     if template is None:
         abort(404)
     return coming_dates_fragment(template, _update_schema)
+
+
+@transfers_bp.route(
+    "/transfers/<int:template_id>/deleted-months/<int:record_id>/bring-back",
+    methods=["POST"],
+)
+@require_owner
+def bring_back_a_month(template_id, record_id):
+    """Plan one deleted month of a transfer again (ruling#7230); answers its list."""
+    template = get_or_404(TransferTemplate, template_id)
+    if template is None:
+        abort(404)
+    return _deleted_months.bring_back_a_month(template, record_id)
 
 
 @transfers_bp.route("/transfers/<int:template_id>", methods=["POST"])

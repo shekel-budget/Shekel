@@ -107,7 +107,9 @@ kill.
   balance either: the cash fold's ESTIMATED occurrences past the last saved
   paycheck one at a time (:class:`EstimatedFlow`), which the analytics month
   card lists where it lists a row (task#3945), read off the list the
-  fold itself folds.  :func:`cash_moved_by_item` is no balance either: what
+  fold itself folds.  Nor is :func:`cash_if_planned`: what one month its
+  owner deleted would cost were it planned again (step#5217), priced as
+  those occurrences are.  :func:`cash_moved_by_item` is no balance either: what
   each listed item moves on one account, the figures that same screen's
   totals add and the grid's subtotals add by paycheck (ruling#4938).
   :func:`expenses_paid_from` adds the recorded half of the same figures, what
@@ -336,7 +338,7 @@ from ._card_cycle_doors import (
 )
 from ._card_interest import InterestRecorded, StatementNotKnown
 from ._cash_day_facts import CashDayFacts, CashDaySeries
-from ._cash_estimate import EstimatedFlow
+from ._cash_estimate import EstimatedFlow, cash_if_planned
 from ._cash_flow import (
     CashAnchorHistory,
     CashAnchorRow,
@@ -565,6 +567,7 @@ __all__ = [
     "cash_daily_balance_series",
     "cash_daily_facts_series",
     "cash_estimated_flows",
+    "cash_if_planned",
     "cash_last_record_on",
     "cash_moved_by_item",
     "cash_outstanding_difference",

@@ -311,7 +311,10 @@ class TestTheDialogPromisesWhatTheDeleteDoes:
 
             question = _delete_question(auth_client, row.id)
 
-            assert "This occurrence stays deleted" in question
+            assert (
+                f"Only the one due {row.due_date:%b %-d, %Y} is deleted. The others stay. "
+                "To bring it back, open Hotel from the Recurring page."
+            ) in question
             assert "un-archiving" not in question
             assert auth_client.delete(f"/transactions/{row.id}").status_code == 200
             _archived(auth_client, template)

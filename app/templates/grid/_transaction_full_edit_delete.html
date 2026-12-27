@@ -3,7 +3,7 @@
 {#- The full-edit card's delete control, which ``grid/_transaction_full_edit.html``
     includes last on the card and outside its form.  Moved here whole when that
     file reached the 1,000-line ceiling (task#3957).  It reads the
-    card's render context: ``txn``, ``delete_refusal``, ``delete_preview``,
+    card's render context: ``txn``, ``delete_refusal``, ``delete_preview``, ``deleted_comes_back``,
     ``has_money_on_a_card``, ``cancelled``, ``settled`` and ``budgets``. -#}
   {# ── Delete this row ─────────────────────────────────────────────────
      Plan step ``bank_import:X-gb``, finding **N-344**: the route
@@ -49,7 +49,9 @@
       promises is the service's own answer (``preview.is_remembered``, what
       ``delete_transaction`` will do -- keyed on ``Transaction.recurs``
       since plan step balance:X-bi-7a) rather than a second reading of the
-      row's link here, so the dialog and the door cannot part -- and so is
+      row's link here, so the dialog and the door cannot part.  A month its
+      schedule still has says where to bring it back (ruling#7231), and one
+      it has no date for that it is for good (``deleted_comes_back``).  So is
       whether the ITEM goes with the row (``preview.disposes_definition``,
       plan step balance:X-bi-7b: a one-off's definition goes with its last
       row, R-BAL27), the same answer step 5 of the delete acts on.
@@ -81,7 +83,7 @@
 Delete &quot;{{ txn.name }}&quot;{% if purchases %} and the {{ purchases | length }} purchase{{ '' if purchases | length == 1 else 's' }} under it{% endif %}?
 {% if cancelled %}It is cancelled, so your balance does not count it.{% elif has_money_on_a_card and recorded is not none %}Your books record {{ money(recorded) }} as {{ 'received for' if txn.is_income else 'spent on' }} it.{% elif has_money_on_a_card %}Your plan counts {{ money(budgets[txn.id]) }} for it.{% elif recorded is not none %}Your books record {{ money(recorded) }} as having {{ 'arrived in' if txn.is_income else 'left' }} your account for it.{% else %}Your balance still expects {{ money(budgets[txn.id]) }} to {{ 'arrive' if txn.is_income else 'leave' }} for it.{% endif %}
 {% if carried_on %}The {{ money(carried_on.amount) }} it carried into the {{ carried_on.target.pay_period.start_date.strftime('%b %-d') }} paycheck comes out of that paycheck too.
-{% endif %}{% if preview.is_remembered %}This occurrence stays deleted, and the recurring transaction behind it keeps generating the others.{% elif preview.disposes_definition %}This is the item's only occurrence, so the item itself goes with it. This cannot be undone.{% else %}This cannot be undone.{% endif %}
+{% endif %}{% if preview.is_remembered %}Only the one due {{ txn.due_date.strftime('%b %-d, %Y') }} is deleted. The others stay. {% if deleted_comes_back %}To bring it back, open {{ txn.template.name }} from the Recurring page.{% else %}This cannot be undone.{% endif %}{% elif preview.disposes_definition %}This is the item's only occurrence, so the item itself goes with it. This cannot be undone.{% else %}This cannot be undone.{% endif %}
 {% if withdraws and withdraws.frees_a_line %}It also {{ frees_lines(withdraws) }}.{% if withdraws.kept_rows %} {{ withdraws.kept_rows }} row{{ '' if withdraws.kept_rows == 1 else 's' }} {{ 'that match' if withdraws.matches == 1 else 'those matches' }} created stay{{ 's' if withdraws.kept_rows == 1 else '' }} in your books.{% endif %}{% endif %}
   {%- endset -%}
   <button type="button" class="btn btn-sm btn-outline-danger w-100"

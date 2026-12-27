@@ -64,6 +64,8 @@ from app.services._template_rows import row_selector_for
 from app.services.definition_accounts import MoneyAccounts, accounts_of
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
+    OccurrencePlacement,
+    ResolvedRecurrence,
     compute_due_date,
     price_series_at,
     projected_occurrence_placements,
@@ -250,27 +252,40 @@ def unwritten_occurrences_each(
     ])
     return [
         [
-            UnwrittenOccurrence(
-                template_id=template.id,
-                occurrence=placement.occurrence,
-                period=placement.period,
-                due_date=compute_due_date(
-                    template.recurrence_rule,
-                    placement.occurrence, placement.period,
-                    place_in_line=placement.place_in_line,
-                ),
-                place_in_line=placement.place_in_line,
-                series_number=price_series_at(
-                    template.recurrence_rule, placement.place_in_line,
-                ),
-                accounts=accounts_of(template).on(recurrence.day_off_a_card(placement)),
-            )
+            as_its_row(template, recurrence, placement)
             for placement in placements
         ]
         for template, recurrence, placements in zip(
             templates, resolved, to_write, strict=True,
         )
     ]
+
+
+def as_its_row(
+    template: object, recurrence: ResolvedRecurrence, placement: OccurrencePlacement,
+) -> UnwrittenOccurrence:
+    """Return the occurrence at *placement* as the row it would become: dated, on its accounts.
+
+    Args:
+        template: The recurring definition it is one of.
+        recurrence: What its schedule means, resolved.
+        placement: The occurrence, on the paycheck its row would live in.
+
+    Returns:
+        The :class:`UnwrittenOccurrence`.
+    """
+    return UnwrittenOccurrence(
+        template_id=template.id,
+        occurrence=placement.occurrence,
+        period=placement.period,
+        due_date=compute_due_date(
+            template.recurrence_rule, placement.occurrence, placement.period,
+            place_in_line=placement.place_in_line,
+        ),
+        place_in_line=placement.place_in_line,
+        series_number=price_series_at(template.recurrence_rule, placement.place_in_line),
+        accounts=accounts_of(template).on(recurrence.day_off_a_card(placement)),
+    )
 
 
 __all__ = [

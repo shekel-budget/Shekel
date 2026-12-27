@@ -553,10 +553,10 @@ class TestTheRowDoorsDeleteOfAMonth:
         """R-CC75's dialog half, graded on the card the owner reads (review 1, L5).
 
         The delete button's ``hx-confirm`` on the recurring occurrence's card
-        names the KROGER line the press frees, beside R-CC83's sentence.
+        names the KROGER line the press frees, beside ruling#7231's sentence.
         """
         with app.app_context():
-            _template, row, _created, line = _recurring_groceries_holding_kroger(
+            template, row, _created, line = _recurring_groceries_holding_kroger(
                 seed_user,
             )
             html = auth_client.get(f"/transactions/{row.id}/full-edit").data.decode()
@@ -570,7 +570,10 @@ class TestTheRowDoorsDeleteOfAMonth:
             freed = (
                 f"{line.posted_on.month}/{line.posted_on.day} KROGER -$40.00"
             )
-            assert "This occurrence stays deleted" in question
+            assert (
+                f"Only the one due {row.due_date:%b %-d, %Y} is deleted. The others stay. "
+                f"To bring it back, open {template.name} from the Recurring page."
+            ) in question
             assert (
                 "withdraws 1 accepted match, so 1 bank line is unexplained "
                 f"again on your statement screen: {freed}"

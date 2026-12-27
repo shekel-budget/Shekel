@@ -333,7 +333,7 @@ class TestWhatCannotComeBack:
 
         assert list(months_offered(gym)) == [_MAY_10]
         assert (
-            "opening balance already includes Rent on 2026-02-10"
+            "opening balance already includes Rent on Feb 10, 2026"
             in self._refused(gym, record_id)
         )
 

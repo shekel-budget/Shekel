@@ -59,6 +59,7 @@ from app.routes._edit_form_amount import (
     say_which_later_entry_went,
 )
 from app.routes._coming_dates import coming_dates_fragment
+from app.routes import _deleted_months
 from app.routes._recurrence_preview import recurrence_preview_fragment
 from app.routes._recurrence_regenerate import regenerate_unedited
 from app.services.recurrence import RowsComeOn, cadences_without_a_card
@@ -293,6 +294,7 @@ def edit_template(template_id):
         # today's paycheck and no box (ruling#2694).
         form_amount=edit_form_amount(template, pass_ctx, today),
         leftover=edit_form_leftover(template, pass_ctx.calendar(), today),
+        deleted=_deleted_months.deleted_months(template, pass_ctx),
     )
 
 
@@ -696,3 +698,16 @@ def coming_dates(template_id):
     if template is None:
         abort(404)
     return coming_dates_fragment(template, _update_schema)
+
+
+@templates_bp.route(
+    "/templates/<int:template_id>/deleted-months/<int:record_id>/bring-back",
+    methods=["POST"],
+)
+@require_owner
+def bring_back_a_month(template_id, record_id):
+    """Plan one deleted month of a bill or an income again (ruling#7230); answers its list."""
+    template = get_or_404(TransactionTemplate, template_id)
+    if template is None:
+        abort(404)
+    return _deleted_months.bring_back_a_month(template, record_id)

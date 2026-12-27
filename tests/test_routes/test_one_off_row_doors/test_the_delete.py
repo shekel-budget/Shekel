@@ -167,9 +167,8 @@ class TestDelete:
         """One sentence per arm, and it is the SERVICE's arm (``preview.is_remembered``).
 
         The dialog read the row's link until this step; keyed there it would
-        have told the owner of a one-off that *the recurring transaction
-        behind it keeps generating the others* over a row about to be gone
-        for good.
+        have told the owner of a one-off that *the others stay* over a row
+        about to be gone for good.
         """
         with app.app_context():
             one_off = _one_off(seed_user, seed_periods_today)
@@ -178,7 +177,7 @@ class TestDelete:
                 f"/transactions/{one_off.id}/full-edit",
             ).data.decode()
             assert "This cannot be undone." in html
-            assert "This occurrence stays deleted" not in html
+            assert "The others stay." not in html
             # A one-off's ONLY row takes the item with it (R-BAL27), and the
             # dialog says so off the same answer the door acts on.
             assert "the item itself goes with it" in html
@@ -186,7 +185,10 @@ class TestDelete:
             html = auth_client.get(
                 f"/transactions/{recurring.id}/full-edit",
             ).data.decode()
-            assert "This occurrence stays deleted" in html
+            assert (
+                f"Only the one due {recurring.due_date:%b %-d, %Y} is deleted. The others stay. "
+                f"To bring it back, open {recurring.template.name} from the Recurring page."
+            ) in html
             # An un-archive brings back no deleted month (step#5217), so nothing promises it.
             assert "un-archiving" not in html
             assert "This cannot be undone." not in html

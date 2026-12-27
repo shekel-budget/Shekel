@@ -944,7 +944,11 @@ function initRecurrenceForm() {
     });
   }
   // A dot pressed in the list: ask again with it.
-  if (comingDatesUrl) dates.whenPressed(fetchPreview);
+  if (comingDatesUrl) {
+    dates.whenPressed(fetchPreview);
+    // A month brought back from the list below them is due again (_deleted_months.html).
+    unitSelect.form.addEventListener('deletedMonthBack', fetchPreview);
+  }
   // The pay-period <select> no longer drives the preview: it is shown only
   // when the definition does NOT repeat, and a non-repeating definition has
   // no occurrences to list.

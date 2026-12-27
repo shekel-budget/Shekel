@@ -655,7 +655,6 @@ class TestRetirementProjections:
         # projected balance should be significantly more than $10,000.
         # Extract projected balances from the retirement accounts table.
         # The table has current balance then projected (fw-bold) on the same row.
-        import re
         # Match the projected balance cells (fw-bold) that follow the current
         # balance cell and the annual return rate cell.  The current-balance
         # cell is matched by SHAPE rather than by the $10,000.00 literal it

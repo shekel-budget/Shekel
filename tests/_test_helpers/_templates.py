@@ -57,8 +57,9 @@ def create_spent_envelope(seed_user, db_session, period, name, amounts):
     Returns:
         The paid :class:`~app.models.transaction.Transaction`.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from tests._events import bought, paid
 
     txn = create_envelope_txn(seed_user, db_session, period, name, Decimal("0.00"))

@@ -82,7 +82,6 @@ def _create_other_user_profile():
     Returns:
         dict with keys: user, profile.
     """
-    from datetime import date as _date  # pylint: disable=import-outside-toplevel
 
     other_user = User(
         email="other@shekel.local",
@@ -98,7 +97,7 @@ def _create_other_user_profile():
     # The owner's calendar, so the account factory can resolve an anchor
     # period without raising ValidationError.
     # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    _bootstrap = open_owner_calendar(other_user.id, _date(2024, 1, 5))[0]
+    _bootstrap = open_owner_calendar(other_user.id, date(2024, 1, 5))[0]
 
     checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
     account = account_service.create_account(

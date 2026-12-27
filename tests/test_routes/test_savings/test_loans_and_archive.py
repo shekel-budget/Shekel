@@ -604,11 +604,6 @@ class TestDebtSummaryDisplay:
         schedule to pay it off, is invisible to it.  The page says both: when the loans
         are paid off, and what that does not speak for.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import (
-            create_account_of_type, create_loan_account,
-        )
-
         with app.app_context():
             create_loan_account(seed_user, db.session, name="Auto Loan")
             create_account_of_type(

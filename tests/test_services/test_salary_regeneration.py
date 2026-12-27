@@ -25,7 +25,6 @@ they read the paycheck a fresh pass prices instead.
 """
 
 import logging
-from decimal import Decimal
 
 import pytest
 import sqlalchemy
@@ -33,7 +32,6 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.exceptions import RecurrenceConflict
-from app.extensions import db
 from app.services import salary_regeneration, template_amount_service
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import make_salary_profile, leftover_answer_for
@@ -41,8 +39,9 @@ from tests._test_helpers import make_salary_profile, leftover_answer_for
 
 def _linked_profile(seed_user, db_session):
     """An active profile priced through a template with a cadence."""
-    # pylint: disable=import-outside-toplevel  -- the test-helper module's
+    # Pylint: ``import-outside-toplevel`` -- the test-helper module's
     # own convention, so this file's import block stays the service's.
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import TxnTypeEnum
     from app.models.transaction_template import TransactionTemplate

@@ -254,7 +254,6 @@ class TestTheTwoSpellingsAreOneAnswer:
         CSS token for, which is finding N-108's defect one language back.
         """
         # pylint: disable=import-outside-toplevel,protected-access
-        from types import SimpleNamespace
         from app.services.savings_dashboard_service import _display
         with app.app_context():
             projection = SimpleNamespace(

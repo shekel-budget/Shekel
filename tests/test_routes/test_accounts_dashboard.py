@@ -250,7 +250,6 @@ class TestDashboardGrouping:
         self, app, auth_client, seed_user, db, seed_periods_today,
     ):
         """A user-created type with is_liquid=True contributes to emergency fund."""
-        from app import ref_cache
         from app.enums import AcctCategoryEnum
 
         with app.app_context():
@@ -479,7 +478,6 @@ class TestAccountHardDelete:
 
     def test_hard_delete_account_idor(self, app, auth_client, seed_user, db):
         """C-5A.5-27: Hard-deleting another user's account returns 404 (security)."""
-        from datetime import date as _date  # pylint: disable=import-outside-toplevel
 
         with app.app_context():
             other_user = User(
@@ -498,7 +496,7 @@ class TestAccountHardDelete:
             from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
                 open_owner_calendar as _open_calendar,
             )
-            _bootstrap = _open_calendar(other_user.id, _date(2024, 1, 5))[0]
+            _bootstrap = _open_calendar(other_user.id, date(2024, 1, 5))[0]
 
             checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
             other_acct = account_service.create_account(

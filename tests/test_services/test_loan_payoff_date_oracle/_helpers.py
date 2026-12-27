@@ -9,7 +9,6 @@ from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer_template import TransferTemplate
-from app.services import balance_at
 from app.services.balance_at._plan import PlannedPayment
 from tests.oracles.loan_forward_fold import HandPlan
 from tests._test_helpers import (

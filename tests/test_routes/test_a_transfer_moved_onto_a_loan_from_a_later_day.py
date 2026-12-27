@@ -28,7 +28,7 @@ from tests._test_helpers import (
     rebuild_calendar,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.oracles.recurrence_baseline._shape import ShapeCadence
+from tests._cadences import ShapeCadence
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
 from tests.test_routes.test_a_line_re_dated import _rows

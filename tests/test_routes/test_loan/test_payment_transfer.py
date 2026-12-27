@@ -48,7 +48,6 @@ class TestTransferPrompt:
         self, auth_client, seed_user, db, seed_periods,
     ):
         """Dashboard with active recurring transfer template: prompt hidden."""
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
         acct = _create_mortgage(seed_user, db.session)
@@ -90,7 +89,6 @@ class TestTransferPrompt:
         The user may have deactivated a prior transfer. The prompt
         should reappear so they can create a new one.
         """
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
         acct = _create_mortgage(seed_user, db.session)
@@ -124,7 +122,6 @@ class TestTransferPrompt:
 
         Redirects to the loan dashboard after successful creation.
         """
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
         acct = _create_mortgage(seed_user, db.session)

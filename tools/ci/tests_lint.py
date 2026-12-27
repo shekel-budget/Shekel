@@ -15,7 +15,7 @@ commit its branch last took from ``dev``.  Both trees are linted with the JUDGED
 ``.pylintrc`` and checkers, so a rule the change turns on is a fault of neither side.
 
 **When two faults are one** (:class:`Fault`): the same rule, in the same class and test (or on
-the same line of text, where it is in none), in the same words.  No path is part of it, so a
+the same line of code, where it is in none), in the same words.  No path is part of it, so a
 file moved or split adds nothing.  Pylint's own figure ("Too many arguments (7/5)") is left out
 of the words and compared as a number, which may fall and never rise.
 
@@ -126,7 +126,7 @@ def _fault(message: dict, lines: Sequence[str]) -> Fault:
     text = lines[number - 1].strip() if 0 < number <= len(lines) else ""
     return Fault(
         rule=message["symbol"],
-        where=message["obj"] or text,
+        where=message["obj"] or text.partition("  # pylint:")[0],
         words=_LINE.sub("line", _FIGURE.sub("", words)),
         size=int(figure.group(1)) if figure else 0,
         path=message["path"],

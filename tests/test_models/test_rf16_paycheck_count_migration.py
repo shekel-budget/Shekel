@@ -39,7 +39,6 @@ from __future__ import annotations
 import importlib.util
 import logging
 import pathlib
-from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -51,7 +50,7 @@ from sqlalchemy import text
 
 from app.extensions import db as _db
 from app.models.pay_schedule import PaySchedule
-from app.services import pay_era_write, pay_schedule_service
+from app.services import pay_era_write
 from tests._test_helpers import (
     restore_pay_period_derived_columns,
     start_test_pay_list,

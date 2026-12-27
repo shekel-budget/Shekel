@@ -13,7 +13,7 @@ from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
 from app.models.recurrence_rule import RecurrenceRule
 from app.services.balance_at import BalanceContext
-from app.services import transfer_service
+from app.services import transfer_recurrence, transfer_service
 from app.services import account_service
 from app.utils.dates import display_today
 from app.services.generation_schedule import GenerationSchedule
@@ -505,7 +505,6 @@ class TestTemplateUpdate:
         which is how an ordinary amount change came to do nothing silently.
         """
         with app.app_context():
-            from app.services import transfer_recurrence
 
             savings = _create_savings_account(seed_user)
             template = _create_template(seed_user, savings)  # rule, amount 200
@@ -594,7 +593,6 @@ class TestTemplateUpdate:
         transfer shows the conflict chooser (the shared flow, transfer kind)
         and does not commit the pending edit."""
         with app.app_context():
-            from app.services import transfer_recurrence, transfer_service
             savings = _create_savings_account(seed_user)
             template = _create_template(seed_user, savings)  # rule, amount 200
             scenario = seed_user["scenario"]
@@ -651,7 +649,6 @@ class TestTemplateUpdate:
         balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            from app.services import transfer_recurrence, transfer_service
             savings = _create_savings_account(seed_user)
             template = _create_template(seed_user, savings)  # rule, amount 200
             scenario = seed_user["scenario"]

@@ -36,7 +36,6 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db as _db
-from app.models.account import Account
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import account_service
 from tests._test_helpers import bare_expense_template

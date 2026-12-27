@@ -38,7 +38,6 @@ way -- so the field names asserted below are read out of the RENDERED page.
 from datetime import timedelta
 from decimal import Decimal
 
-import sqlalchemy as sa
 
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum, TxnTypeEnum

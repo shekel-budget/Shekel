@@ -32,7 +32,6 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models.category import Category
 from app.models.paycheck_line import PaycheckLine
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.ref import (
     CalcMethod, PaycheckLineKind, FilingStatus,
     RaiseType, TransactionType,

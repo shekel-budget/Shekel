@@ -3,7 +3,6 @@ type, a transaction's period, a template's category, with no category accepted, 
 own keys, FK-14 to FK-16).
 """
 
-from decimal import Decimal
 
 from app.models.ref import Status, TransactionType
 from app.models.transaction_template import TransactionTemplate
@@ -178,7 +177,8 @@ class TestReferentialIntegrity:
         for the other.  The transfer carries a REAL category first, so a clean
         FK-16 is graded on a key it resolves rather than on a NULL it skips.
         """
-        # pylint: disable=import-outside-toplevel  -- the module convention.
+        # Pylint: ``import-outside-toplevel`` -- the module convention.
+        # pylint: disable=import-outside-toplevel
         from app.services import transfer_service
 
         savings = create_account_of_type(

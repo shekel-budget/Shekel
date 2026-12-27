@@ -290,7 +290,6 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
     def _axis_for(user_id, horizon):
         """Return the axis the retirement projection would run over."""
         # pylint: disable=import-outside-toplevel
-        from app.services import retirement_projection
         # The pass carries the owner's calendar, so the two period arguments
         # this took went with pay-calendar plan step C2-f2d-3.
         ctx = retirement_projection.build_projection_context(
@@ -349,7 +348,6 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
         consumers index on (row **P21**).
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
             user_id = seed_user["user"].id
             as_of = BalanceContext.build(user_id).as_of
             saved = record_paydays_across_a_hole(

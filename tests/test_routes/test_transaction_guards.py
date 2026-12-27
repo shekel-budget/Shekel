@@ -30,7 +30,6 @@ from tests._test_helpers import (
 )
 from app.models.amount_ownership import AmountOwnership
 from tests._cards import add_card
-from tests._events import payment_of
 
 
 def _create_savings(seed_user):
@@ -265,7 +264,6 @@ class TestDueDatePatch:
     def test_patch_due_date_override(self, app, auth_client, seed_user, seed_periods_today):
         """PATCH due_date updates the transaction's due_date."""
         with app.app_context():
-            from datetime import date
             expense = db.session.query(TransactionType).filter_by(name="Expense").one()
 
             txn = one_off_row_of(
@@ -307,7 +305,6 @@ class TestDueDatePatch:
         (``test_both_sides_show_the_row_in_every_field_the_table_names``).
         """
         with app.app_context():
-            from datetime import date
 
             transfer = _create_test_transfer(seed_user, seed_periods_today)
             transfer_id = transfer.id
@@ -333,7 +330,6 @@ class TestDueDatePatch:
     ):
         """PATCH only due_date leaves amount, status, notes unchanged."""
         with app.app_context():
-            from datetime import date
             projected = db.session.query(Status).filter_by(name="Projected").one()
             expense = db.session.query(TransactionType).filter_by(name="Expense").one()
 

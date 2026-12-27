@@ -10,8 +10,10 @@ other statement match first, through the door, as an owner would.
 from app.extensions import db
 from app.services import statement_match
 
-from ._filing_and_the_pass import a_scope, a_submission
-from ._statement_rows import a_bank_line, an_import
+from tests._match_submission import a_submission
+from tests._statement_rows import a_bank_line, an_import
+
+from ._filing_and_the_pass import a_scope
 
 
 def shown_by_the_other_statement(seed_user, transfer, account, *, amount, posted_on):

@@ -181,14 +181,13 @@ def _add_mortgage_account(
         The new mortgage Account.
     """
     # pylint: disable=import-outside-toplevel
-    from datetime import date as _date
     from app.enums import AcctTypeEnum
     from tests._test_helpers import create_loan_account
 
     return create_loan_account(
         seed_user, db.session, name="Home Mortgage",
         principal=balance, rate=Decimal("0.06500"), term=360,
-        origination_date=origination_date or _date(2025, 1, 1), payment_day=1,
+        origination_date=origination_date or date(2025, 1, 1), payment_day=1,
         account_type=AcctTypeEnum.MORTGAGE,
         tracked_balance=balance if tracked_from is not None else None,
         tracked_from=tracked_from,

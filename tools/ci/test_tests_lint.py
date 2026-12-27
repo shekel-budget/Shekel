@@ -152,6 +152,13 @@ class TestAnOldFaultIsNot:
         bench.change(after)
         assert bench.judge() == 0
 
+    def test_a_disable_whose_reason_leaves_its_line_is_the_old_one(self, tmp_path):
+        """Pylint reads a reason on the line as rule names; put above, it is a comment."""
+        bench = Bench(tmp_path, {"tests/test_a.py": HIDDEN.replace(
+            "=unused-import\n", "=unused-import -- it is read\n")})
+        bench.change({"tests/test_a.py": HIDDEN.replace("import os", "# It is read.\nimport os")})
+        assert bench.judge() == 0
+
     def test_a_split_file_keeps_its_faults(self, tmp_path):
         """Two functions over the argument limit, moved into a file each."""
         first, second = _takes(6), _takes(7).replace("build", "make")

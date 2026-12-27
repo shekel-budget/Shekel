@@ -744,7 +744,6 @@ class TestTheAccrualRowLabelIsPerKind:
         from app.routes.grid import _accrual_row_label
         from tests._test_helpers import (
             make_appreciating_account,
-            make_investment_account,
         )
 
         hysa = create_hysa_account(

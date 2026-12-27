@@ -1,10 +1,29 @@
-"""Settling a row: the settle instant and day a fixture states, the figure's source, and the record
-each side of a transfer holds.
+"""The day a payment is given, the figure's source, a transfer side's record, and the two
+presses that pay a transfer and take a payment back.
+
+It imports no other test helper, so :mod:`tests._events` and every helper built on it can
+use what is here.
 """
 
-from datetime import datetime as _real_datetime
+from datetime import datetime as _real_datetime, time, timezone
+from unittest import mock
 
-from ._prices_and_rules import priced_alone
+from app import ref_cache
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.extensions import db
+from app.models.transaction_entry import TransactionEntry
+from app.models.transfer import Transfer
+from app.services import (
+    match_press,
+    match_withdrawal,
+    transaction_service,
+    transfer_legs,
+    transfer_service,
+)
+from app.services.settle_day import SettleDay
+from app.services.stated_figure import StatedFigure
+from app.services.transfer_service import SideDay
+from app.utils.dates import display_today
 
 
 def settle_instant_on(day):
@@ -28,7 +47,6 @@ def settle_instant_on(day):
     Returns:
         A timezone-aware :class:`datetime.datetime` at noon UTC on *day*.
     """
-    from datetime import time, timezone  # pylint: disable=import-outside-toplevel
     return _real_datetime.combine(day, time(12, 0), tzinfo=timezone.utc)
 
 
@@ -51,10 +69,6 @@ def default_settle_day(period):
     Returns:
         ``period.start_date``, or today where that is earlier.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    from app.utils.dates import display_today
-
     return min(period.start_date, display_today())
 
 
@@ -74,8 +88,6 @@ def typed(amount):
     Returns:
         The ``typed`` :class:`~app.services.stated_figure.StatedFigure`.
     """
-    from app.enums import MovementFigureSourceEnum
-    from app.services.stated_figure import StatedFigure
     return StatedFigure(amount=amount, source=MovementFigureSourceEnum.TYPED)
 
 
@@ -92,89 +104,9 @@ def observed(amount):
     Returns:
         The ``observed`` :class:`~app.services.stated_figure.StatedFigure`.
     """
-    from app.enums import MovementFigureSourceEnum
-    from app.services.stated_figure import StatedFigure
     return StatedFigure(
         amount=amount, source=MovementFigureSourceEnum.OBSERVED,
     )
-
-
-def settlement_if_settling(txn, new_status_id, submitted=None):
-    """Return the :class:`Settlement` a fixture owes the seam, or ``None``.
-
-    A fixture that drives ``status_seam.apply_status_change`` directly is
-    settling a row the long way round, and since plan step X-au-c3 a settle
-    states WHAT MOVED as well as when.  This answers what such a fixture means
-    -- and it answers ARM FOR ARM the way the real verbs do, because a fixture
-    producing a record no door can write builds a row the app could never have
-    created, and every test over that row grades the wrong branch in silence.
-
-    The two arms, mirroring
-    ``transaction_service._settle.settle_transaction`` and
-    ``transfer_service._settle.settle``:
-
-      * an ENVELOPE (``settles_from_entries``) records the ``purchases`` basis
-        and stores NO figure -- its own entries state it.  Taking the
-        ``derived`` arm here stored the PLAN instead, so
-        ``row_valuation.settled_figure`` answered a stored column for every
-        fixture-built settled envelope where the app answers from its children;
-      * the ECHO rule (finding **N-231**): a *submitted* figure equal to what
-        the row would book anyway is not a correction, so it records
-        ``derived`` rather than manufacturing a human's figure nobody typed.
-
-    ``None`` for a move that does not ENTER the settled band, which the seam
-    requires: a record offered beside a Projected / Cancelled status is
-    refused, and leaving the band takes the payment away (step#6229).
-
-    **What the settle BOOKS is the app's own published rule**
-    (``transaction_service.settle_amounts_by_key``, asked of the row alone
-    over a basis built the way the verb builds one), not the row's
-    ``estimated_amount`` column.  It WAS that column
-    until plan step balance:X-au-e, on the stated ground that "such rows own
-    their plan, so the two agree" -- true while a generated row stored a figure
-    and false the moment one stopped.  A generated row is DERIVED now and its
-    column is NULL, so the old spelling handed the seam
-    ``Settlement(amount=None, source=None)`` and every fixture that settles a
-    generated row died on the record's own refusal: *a 'derived' settlement
-    must state the figure that moved*.  Reading the rule instead is what makes
-    this helper's promise -- that it answers ARM FOR ARM the way the real verbs
-    do -- true again rather than true of the rows fixtures happened to build.
-
-    Args:
-        txn: The row being moved, at its PRE-move status.
-        new_status_id: The status the fixture is moving it to.
-        submitted: A figure a human typed, when the fixture is exercising a
-            correction.
-
-    Returns:
-        The ``Settlement`` to hand the seam, or ``None``.
-    """
-    # pylint: disable=import-outside-toplevel  -- the lazy-app-import
-    # convention every helper in this module follows.
-    from app.services.status_seam import Settlement
-    from app.services.cash_ledger import derived_amount_basis
-    from app.services.transaction_service import (
-        settle_amounts_by_key,
-        settles_from_entries,
-    )
-    from app.utils.balance_predicates import enters_settled_band
-
-    if not enters_settled_band(txn, new_status_id):
-        return None
-    if settles_from_entries(txn):
-        return Settlement(amount=None, source=None)
-    # ONE basis for the whole act, exactly as ``settle_transaction`` builds it.
-    booked = priced_alone(
-        settle_amounts_by_key, txn,
-        derived_amount_basis(txn.account.user_id, txn.scenario_id),
-    )
-    # A fixture's figure is a PERSON's, stated as such (plan step X-bi-3e-1,
-    # ruling R-BAL69): the verbs take the figure and its writer as one value.
-    correction = (
-        typed(submitted) if submitted is not None and submitted != booked
-        else None
-    )
-    return Settlement.from_settle(booked, correction)
 
 
 def settled_day_basis_id(basis):
@@ -194,10 +126,6 @@ def settled_day_basis_id(basis):
     Returns:
         The ``ref.settled_day_bases.id``.
     """
-    # pylint: disable=import-outside-toplevel  -- the lazy-app-import
-    # convention every helper in this module follows.
-    from app import ref_cache
-
     return ref_cache.settled_day_basis_id(basis)
 
 
@@ -223,11 +151,6 @@ def an_entered_day(day):
     Returns:
         Its :class:`app.services.settle_day.SettleDay` on the ``entered`` basis.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.enums import SettledDayBasisEnum
-    from app.services.settle_day import SettleDay
-
     return SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
 
 
@@ -252,10 +175,6 @@ def on_both_sides(from_account_id, to_account_id, settle_day):
     Returns:
         A two-item tuple for a transfer verb's ``side_days``.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.services.transfer_service import SideDay
-
     return (
         SideDay(from_account_id, settle_day), SideDay(to_account_id, settle_day),
     )
@@ -275,11 +194,6 @@ def an_asserted_day(day):
         Its :class:`app.services.settle_day.SettleDay` on the ``asserted``
         basis.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.enums import SettledDayBasisEnum
-    from app.services.settle_day import SettleDay
-
     return SettleDay(day=day, basis=SettledDayBasisEnum.ASSERTED)
 
 
@@ -296,11 +210,6 @@ def an_observed_day(day):
         Its :class:`app.services.settle_day.SettleDay` on the ``observed``
         basis.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.enums import SettledDayBasisEnum
-    from app.services.settle_day import SettleDay
-
     return SettleDay(day=day, basis=SettledDayBasisEnum.OBSERVED)
 
 
@@ -336,11 +245,6 @@ def settle_day_columns(settled_on, basis=None):
         ``{"settled_on": ..., "settled_day_basis_id": ...}``, ready to splat
         into a model constructor.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app import ref_cache
-    from app.enums import SettledDayBasisEnum
-
     if settled_on is None:
         return {"settled_on": None, "settled_day_basis_id": None}
     member = SettledDayBasisEnum.ENTERED if basis is None else basis
@@ -374,11 +278,6 @@ def figure_source_columns(member=None):
     Returns:
         ``{"figure_source_id": ...}``, ready to splat into the constructor.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app import ref_cache
-    from app.enums import MovementFigureSourceEnum
-
     chosen = MovementFigureSourceEnum.TYPED if member is None else member
     return {"figure_source_id": ref_cache.movement_figure_source_id(chosen)}
 
@@ -407,11 +306,6 @@ def transfer_side_record(db_session, transfer_id, account_id):
         or ``None`` when the side holds none (an unsettled side never paid,
         or a ``$0.00`` close, ruling **R-BAL141**).
     """
-    # pylint: disable=import-outside-toplevel -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.extensions import db
-    from app.models.transaction_entry import TransactionEntry
-
     return (
         db_session.query(TransactionEntry)
         .filter(
@@ -446,10 +340,6 @@ def side_records_by_key(xfer):
     Returns:
         The map, holding a key only for a side that holds a record.
     """
-    # pylint: disable=import-outside-toplevel -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.services import transfer_legs
-
     return {
         leg.cell_key: leg.record
         for leg in transfer_legs.transfer_sides(xfer)
@@ -472,14 +362,6 @@ def press_undo(item):
         ValidationError: The door refuses it, an *item* that is not paid
             among them.
     """
-    # pylint: disable=import-outside-toplevel -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.extensions import db
-    from app.models.transfer import Transfer
-    from app.services import (
-        match_press, match_withdrawal, transaction_service, transfer_service,
-    )
-
     is_transfer = isinstance(item, Transfer)
     records = item.covering_movements if not is_transfer else [
         record for record in (
@@ -505,68 +387,59 @@ def undo_payment(item):
     Args:
         item: As :func:`press_undo`'s.
     """
-    # pylint: disable=import-outside-toplevel -- as :func:`press_undo`'s.
-    from app.extensions import db
-
     press_undo(item)
     db.session.commit()
 
 
-def leave_a_kept_payment(item):
-    """Set a paid row or transfer back to Projected as the app did before step#6229.
+def press_paid_on_transfer(transfer, *, settled_amount=None, settled_on=None):
+    """Press Paid on *transfer*, as if the day were *settled_on*.
 
-    An undo removes a payment now.  A revert KEPT it (ruling **R-BAL61**):
-    un-dated, its statement link released, any bank match still naming it, and
-    a transfer's ``settled_figure`` standing.  No door writes that state any
-    more and the database refuses it, so this first steps the schema down
-    through the revision that refuses it
-    (:func:`~tests._test_helpers.step_down_through_the_payment_rule`), which
-    commits what the case has staged.  For ``tests/test_models`` alone: the
-    migrations older than step#6229 must still cross the state.  A test of the
-    app sets a payment back with :func:`undo_payment`.  Planted by SQL, each
-    row's counter moved as the seam's write moved it.  Flushes; the caller
-    commits.
+    The settle half of :func:`create_settled_transfer`, for a transfer a test already
+    has.  Routes through ``transfer_service.update_transfer``, the ``mark_done``
+    chokepoint the route uses.
+
+    **The press lands on *settled_on* by pinning the writer's ONE clock read**
+    -- the day a pair with no evidence borrows
+    (``transfer_service._status``'s ``display_today``) -- for the length of the
+    settle, and nothing else.  Not ``time_machine``: a suite running under
+    :func:`freeze_today` has replaced every module's ``datetime`` with a class
+    whose ``now`` a traveller cannot reach, and those are exactly the loan
+    suites that pin a past day.  So the press CHECKS the pin was read: one that
+    stopped reaching the writer (the read moved) fails here, naming itself, instead
+    of settling every fixture on today in silence.
 
     Args:
-        item: A settled :class:`~app.models.transaction.Transaction` or
-            :class:`~app.models.transfer.Transfer` whose payment is dated.
+        transfer: The Projected transfer, flushed.
+        settled_amount: When not ``None``, the figure the owner typed as what moved.
+        settled_on: The civil day Paid is pressed on; ``None`` presses it on the
+            owner's today.
     """
-    # pylint: disable=import-outside-toplevel -- same lazy-app-import
-    # convention every helper in this module follows.
-    from sqlalchemy import text
+    # Pylint: ``shekel-private-module-import`` -- the day is read in the settle's own module,
+    # and only there can the read be pinned; ``import-outside-toplevel`` -- kept inside the one
+    # press that pins it.
+    # pylint: disable=import-outside-toplevel,shekel-private-module-import
+    from app.services.transfer_service import _status as transfer_status
 
-    from app import ref_cache
-    from app.enums import StatusEnum
-    from app.extensions import db
-    from app.models.transfer import Transfer
-    from tests._test_helpers._migrations import step_down_through_the_payment_rule
-
-    step_down_through_the_payment_rule(db.session)
-    db.session.flush()
-    is_transfer = isinstance(item, Transfer)
-    holder = (
-        "expense_transfer_id = :id OR income_transfer_id = :id" if is_transfer
-        else "transaction_id = :id"
+    update_kwargs = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
+    if settled_amount is not None:
+        # The service's key is the VALUE -- the figure and who wrote it, a
+        # person's here as the popover's would be (plan step X-bi-3e-1) --
+        # under the name the door reads; ``update_transfer`` ignores a key it
+        # does not know, so the old column-named key would settle at the plan
+        # and say nothing.
+        update_kwargs["figure"] = typed(settled_amount)
+    if settled_on is None:
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, **update_kwargs
+        )
+        return
+    with mock.patch.object(
+        transfer_status, "display_today", return_value=settled_on,
+    ) as clock:
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, **update_kwargs
+        )
+    assert clock.called, (
+        f"Paid was pressed on transfer {transfer.id} for {settled_on}, but the pin on "
+        "the writer's clock read no longer reaches it (see this helper's docstring)"
     )
-    kept = db.session.execute(
-        text(
-            "UPDATE budget.transaction_entries SET settled_on = NULL, "
-            "settled_day_basis_id = NULL, reconciled_by_id = NULL, "
-            "version_id = version_id + 1 "
-            f"WHERE covers_settlement AND ({holder})"
-        ),
-        {"id": item.id},
-    ).rowcount
-    assert kept == (2 if is_transfer else 1), f"{kept} payments kept"
-    released = "" if is_transfer else (
-        "settled_on = NULL, settled_day_basis_id = NULL, reconciled_by_id = NULL, "
-    )
-    db.session.execute(
-        text(
-            f"UPDATE budget.{'transfers' if is_transfer else 'transactions'} "
-            f"SET {released}status_id = :projected, version_id = version_id + 1 "
-            "WHERE id = :id"
-        ),
-        {"id": item.id, "projected": ref_cache.status_id(StatusEnum.PROJECTED)},
-    )
-    db.session.expire_all()

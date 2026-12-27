@@ -10,6 +10,25 @@ define but the four globals the database clock rebinds as it runs, so
 ``from tests._test_helpers import X`` reads each helper where it always did.
 """
 
+from tests._settle_days import (
+    settle_instant_on,
+    default_settle_day,
+    typed,
+    observed,
+    settled_day_basis_id,
+    an_entered_day,
+    on_both_sides,
+    an_asserted_day,
+    an_observed_day,
+    settle_day_columns,
+    figure_source_columns,
+    transfer_side_record,
+    side_records_by_key,
+    press_undo,
+    undo_payment,
+    press_paid_on_transfer,
+)
+
 from ._html_and_paths import APP_PACKAGE_DIR, select_option_values, field_is_disabled
 from ._clock import (
     freeze_today,
@@ -111,7 +130,6 @@ from ._transfers import (
     seam_cash_balance_at,
     create_transfer,
     create_settled_transfer,
-    press_paid_on_transfer,
     create_settled_cash_transaction,
     set_default_grid_account,
 )
@@ -122,25 +140,7 @@ from ._salary_and_entries import (
     make_recurring_raise,
     mark_purchase_settled,
 )
-from ._settle_days_and_sides import (
-    settle_instant_on,
-    default_settle_day,
-    typed,
-    observed,
-    settlement_if_settling,
-    settled_day_basis_id,
-    an_entered_day,
-    on_both_sides,
-    an_asserted_day,
-    an_observed_day,
-    settle_day_columns,
-    figure_source_columns,
-    transfer_side_record,
-    side_records_by_key,
-    press_undo,
-    undo_payment,
-    leave_a_kept_payment,
-)
+from ._settlements import settlement_if_settling, leave_a_kept_payment
 from ._rows import (
     add_txn,
     cancelled_by_hand,

@@ -74,7 +74,7 @@ def a_transaction(
             the row -- an account whose books open INSIDE the pay calendar is
             a shape the seeded one cannot be restated into, so a destination on
             it has to be built here.  ``_filing_and_the_pass.py``'s ``a_scope``
-            and ``_statement_rows.py``'s ``an_import`` already take the same
+            and ``tests/_statement_rows.py``'s ``an_import`` already take the same
             parameter for the same reason.
 
     Returns:

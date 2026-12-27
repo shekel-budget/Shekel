@@ -249,7 +249,6 @@ class TestTheDenseMapIsTotalAndSaysSo:
         one point re-positions every other point on that card.
         """
         # pylint: disable=import-outside-toplevel
-        from types import SimpleNamespace
         from app.services.savings_dashboard_service._net_worth import (
             compute_sparklines,
         )

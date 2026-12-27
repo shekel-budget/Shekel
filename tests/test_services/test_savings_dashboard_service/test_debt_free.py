@@ -67,7 +67,6 @@ class TestUnclearingDebtHasNoDebtFreeDate:
     ):
         """The date is ``None`` and the reason is flagged, not silently dropped."""
         with app.app_context():
-            from app.services import balance_at  # pylint: disable=import-outside-toplevel
             acct = self._never_clearing_loan(seed_user, db.session, seed_periods)
 
             ctx = BalanceContext.build(seed_user["user"].id)

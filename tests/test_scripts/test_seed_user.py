@@ -530,7 +530,6 @@ class TestSeedUserSubprocessScrub:
         )
         # Cleanup -- delete the sentinel user the script created.
         from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-        from app.models.user import User  # pylint: disable=import-outside-toplevel
         existing = _db.session.query(User).filter_by(
             email=sentinel_email,
         ).first()

@@ -7,7 +7,6 @@ It returns ``None`` when the link is legal (or cleared) and a
 
 from decimal import Decimal
 
-from app.models.asset_appreciation_params import AssetAppreciationParams  # noqa: F401
 from app.models.ref import AccountType
 from app.services import account_service
 from app.utils.account_validation import _validate_collateral_link

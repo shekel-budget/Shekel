@@ -247,7 +247,6 @@ class TestTransferResolveConflicts:
             state_own_amount(xfer_a, Decimal("999.99"))
 
             # Create transfer for user B (needs their own periods).
-            from app.services import pay_period_service
             periods_b = record_paydays_across_a_hole(
                 user_id=second_user["user"].id,
                 first_payday=seed_periods[0].start_date,

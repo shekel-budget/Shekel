@@ -143,8 +143,7 @@ class TestPaymentBreakdown:
         assert resp.status_code == 200
         html = resp.data.decode()
         # Extract percentages from "to principal (XX.X%)" pattern.
-        import re as _re
-        pcts = _re.findall(r"to (?:principal|interest|escrow) \((\d+\.\d)%\)", html)
+        pcts = re.findall(r"to (?:principal|interest|escrow) \((\d+\.\d)%\)", html)
         assert len(pcts) == 3, f"Expected 3 percentages, found {len(pcts)}: {pcts}"
         total = sum(Decimal(p) for p in pcts)
         assert total == Decimal("100.0"), (

@@ -41,7 +41,6 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _stored,
     _window,
 )
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 # Pylint: ``unused-import`` -- a fixture is used by its name, which pylint does not follow.
 from tests.test_routes.test_one_window_after_a_cards_balance import (  # pylint: disable=unused-import
     _as_he_ticks,

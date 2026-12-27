@@ -395,7 +395,8 @@ class TestTheSameDayTieBreakIsTheMovementId:
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Electric created first and settled second, both on 02-10."""
-        # pylint: disable=import-outside-toplevel  -- the module convention.
+        # Pylint: ``import-outside-toplevel`` -- the module convention.
+        # pylint: disable=import-outside-toplevel
         from app import ref_cache
         from app.enums import TxnTypeEnum
 

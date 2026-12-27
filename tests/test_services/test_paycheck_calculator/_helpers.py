@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import BusinessDayShiftEnum, PaycheckLineKindEnum, TaxTypeEnum
+from app.enums import BusinessDayShiftEnum, CalcMethodEnum, PaycheckLineKindEnum, TaxTypeEnum
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.pay_rhythm import Era, FixedDays, Rhythm
 from app.services.payroll_basis import PayrollBasis
@@ -117,8 +117,6 @@ class FakeRule:
 
     def __init__(self, *, unit, placement, starts_on, interval_n=1,
                  max_per_month=None, user_id=_STAND_IN_OWNER):
-        # pylint: disable=import-outside-toplevel
-        from app import ref_cache
         self.user_id = user_id
         self.unit_id = ref_cache.recurrence_unit_id(unit)
         self.placement_id = ref_cache.period_placement_id(placement)
@@ -186,8 +184,6 @@ class FakeDeduction:
         # uncapped.  Mirrors the real model column the calculator clamps on.
         self.annual_cap = Decimal(str(annual_cap)) if annual_cap is not None else None
         # Resolve integer IDs from the ref_cache for ID-based comparisons.
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import CalcMethodEnum, PaycheckLineKindEnum  # pylint: disable=import-outside-toplevel
         _timing_map = {e.value: e for e in PaycheckLineKindEnum}
         _method_map = {e.value: e for e in CalcMethodEnum}
         self.paycheck_line_kind_id = ref_cache.paycheck_line_kind_id(_timing_map[paycheck_line_kind])

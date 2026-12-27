@@ -455,7 +455,6 @@ class TestPrincipalPaidFraction:
         missed, and the summary is non-``None`` here precisely because the loan
         DOES have a payoff date to caption.
         """
-        from app.enums import AcctTypeEnum  # pylint: disable=import-outside-toplevel
         from tests._test_helpers import create_loan_account  # pylint: disable=import-outside-toplevel
 
         with app.app_context():
@@ -688,7 +687,6 @@ class TestDebtSummaryMembershipRules:
     def _three_loans(self, seed_user, db_session, periods):
         """Build the owing / retired / unborrowed triple.  Returns all three."""
         # pylint: disable=import-outside-toplevel
-        from app.enums import AcctTypeEnum
         from tests._test_helpers import create_loan_account, insert_trueup_event
 
         owing = create_loan_account(

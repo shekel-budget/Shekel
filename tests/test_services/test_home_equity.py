@@ -6,10 +6,8 @@ balances of the loans it secures.  Equity = market value - secured debt;
 LTV = secured debt / market value.
 """
 
-from datetime import date
 from decimal import Decimal
 
-from app.models.asset_appreciation_params import AssetAppreciationParams  # noqa: F401
 from app.models.ref import AccountType
 from app.services import account_service, home_equity_service
 from app.services.home_equity_service import HomeEquity, compute_home_equity

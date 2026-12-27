@@ -39,8 +39,7 @@ class TestEntryCreateSchema:
         """Amount of 0 is rejected (min is 0.01)."""
         with app.app_context():
             schema = EntryCreateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({
                     "amount": "0",
                     "description": "Test",
@@ -52,8 +51,7 @@ class TestEntryCreateSchema:
         """Negative amount is rejected."""
         with app.app_context():
             schema = EntryCreateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({
                     "amount": "-10.00",
                     "description": "Test",
@@ -76,8 +74,7 @@ class TestEntryCreateSchema:
         """Empty description is rejected (min length 1)."""
         with app.app_context():
             schema = EntryCreateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({
                     "amount": "50.00",
                     "description": "",
@@ -90,8 +87,7 @@ class TestEntryCreateSchema:
         """Description over 200 characters is rejected."""
         with app.app_context():
             schema = EntryCreateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({
                     "amount": "50.00",
                     "description": "A" * 201,
@@ -373,8 +369,7 @@ class TestEntryUpdateSchema:
         """
         with app.app_context():
             schema = EntryUpdateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({"amount": "0"})
             assert "amount" in exc_info.value.messages
 

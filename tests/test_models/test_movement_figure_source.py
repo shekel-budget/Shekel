@@ -181,5 +181,6 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             _MIGRATION.classify_figure_sources(db.session.connection())
             assert None not in self._source_names(db).values()
             # And the refusal the NOT NULL step rests on has nothing to say.
-            _MIGRATION._refuse_unclassified(db.session.connection())  # pylint: disable=protected-access -- driving the migration's own backstop
+            # Pylint: ``protected-access`` -- driving the migration's own backstop
+            _MIGRATION._refuse_unclassified(db.session.connection())  # pylint: disable=protected-access
             db.session.rollback()

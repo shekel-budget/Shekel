@@ -228,8 +228,9 @@ class TestAttributionIsOneKey:
         moved with the read: ``scripts/integrity_check.py``'s **DC-11** names
         every settled row the fold cannot see, this one included.
         """
-        # pylint: disable=import-outside-toplevel  -- the script is not a
+        # Pylint: ``import-outside-toplevel`` -- the script is not a
         # package; the integrity suite imports it the same way.
+        # pylint: disable=import-outside-toplevel
         from scripts.integrity_check import check_data_consistency
 
         account, scenario = seed_user["account"], seed_user["scenario"]

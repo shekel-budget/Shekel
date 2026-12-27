@@ -62,7 +62,7 @@ from app import db_transaction
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.user import UserSettings
-from tests._test_helpers import shift_id_of, table_read
+from tests._test_helpers import table_read
 
 #: The statement that tells the audit triggers who is acting.  Matched as a
 #: FRAGMENT of the SQL rather than by patching

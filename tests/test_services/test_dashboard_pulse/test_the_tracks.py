@@ -74,9 +74,6 @@ class TestTracksGoals:
         Proves the reshape passes calculate_trajectory's outputs through
         unchanged rather than recomputing them.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services import savings_dashboard_service
-
         with app.app_context():
             acct = create_savings_account(
                 seed_user, db.session, "Trajectory Account",

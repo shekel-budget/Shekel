@@ -84,11 +84,8 @@ from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType
-from app.models.scenario import Scenario
-from app.models.user import User, UserSettings
 from app.services import cash_ledger
 from app.services import registration_service
-from app.services.auth_service import hash_password
 from app.utils.dates import display_today
 from tests._test_helpers import (
     current_pay_period,
@@ -137,8 +134,6 @@ _M_ANCHOR_BACKFILL = _load_migration(
 # ---------------------------------------------------------------------------
 
 
-
-
 # ---------------------------------------------------------------------------
 # C3-6 -- Model-level NOT NULL enforcement.  This test does NOT require
 # the nullable_anchor_columns fixture because we expect the IntegrityError
@@ -156,7 +151,6 @@ _M_ANCHOR_BACKFILL = _load_migration(
 
 class TestMigrationBackfill:
     """C3-1/2/3: migration backfill resolves NULLs or raises clearly."""
-
 
 
     def test_diagnostic_select_contains_unresolved_columns(self):
@@ -225,7 +219,6 @@ class TestCreationPathsWriteAnchor:
         exactly how it failed the merge gate at 03:56 UTC on 2026-08-01,
         reading ``2026-07-31 != 2026-08-01``.
         """
-        from app.services import auth_service
 
         signup_day = display_today()
         last_payday = signup_day - timedelta(days=6)

@@ -39,7 +39,6 @@ from app import ref_cache
 from app.audit_infrastructure import AUDITED_TABLES
 from app.enums import InterestAccrualConventionEnum, LoanAnchorSourceEnum
 from app.extensions import db as _db
-from app.models.account import Account
 from app.models.loan_anchor_event import (
     LoanAnchorEvent,
     LoanAnchorEventImmutableError,

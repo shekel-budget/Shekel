@@ -50,8 +50,9 @@ def current_pay_period(user_id, as_of=None):
         when no SAVED period covers *as_of* -- which is a real answer and the
         one three routes still branch on.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dependency
+    # Pylint: ``import-outside-toplevel`` -- same circular-dependency
     # avoidance as the factories in ``_accounts.py`` and ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.extensions import db as _db
     from app.models.pay_period import PayPeriod as _PayPeriod
     from app.services.pay_calendar import calendar_for

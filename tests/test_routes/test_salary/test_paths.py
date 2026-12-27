@@ -17,6 +17,7 @@ from app.models.transaction import Transaction
 from app.models.ref import CalcMethod, PaycheckLineKind, FilingStatus, RaiseType
 from app.enums import WithholdingKindEnum
 
+from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 
@@ -342,7 +343,6 @@ class TestNetBiweeklyMismatchFixes:
 
             # Regenerate transactions via the recurrence engine so that
             # future-year periods get amounts from the calculator.
-            from app.services import recurrence_engine, pay_period_service
             periods = all_periods(user.id)
             recurrence_engine.regenerate_for_template(
                 profile.template, GenerationSchedule.for_period_ids(

@@ -79,7 +79,6 @@ class TestPaymentDrift:
         the loan page's plan sums this definition's occurrences since plan
         step R16-b-2 and refuses a series nobody stated.
         """
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
         tpl = TransferTemplate(

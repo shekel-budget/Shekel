@@ -38,8 +38,9 @@ def create_savings_account(
     Returns:
         The created Savings :class:`~app.models.account.Account`.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.models.ref import AccountType
     from app.services import account_service
 

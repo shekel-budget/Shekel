@@ -150,7 +150,6 @@ class TestReturnRateClarity:
     ):
         """A user-created Retirement type with is_pretax=True is flagged
         as traditional (pre-tax) in the gap analysis projections."""
-        from app import ref_cache
         from app.enums import AcctCategoryEnum
         from app.services.retirement_plan import (
             load_retirement_inputs,
@@ -206,7 +205,6 @@ class TestReturnRateClarity:
         self, app, auth_client, seed_user, db, seed_periods_today,
     ):
         """A Retirement type with is_pretax=False is NOT flagged as traditional."""
-        from app import ref_cache
         from app.enums import AcctCategoryEnum
         from app.services.retirement_plan import (
             load_retirement_inputs,

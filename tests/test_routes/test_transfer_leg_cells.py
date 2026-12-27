@@ -452,7 +452,6 @@ class TestTheTransferDoorsServeTheLeg:
 
         from app.enums import TxnTypeEnum
         from app.models.transaction import Transaction
-        from app.models.transfer import Transfer
         from app.routes._mobile_card import render_mobile_card
         from app.services.transfer_legs import leg_of
         from tests._test_helpers import one_off_row_of

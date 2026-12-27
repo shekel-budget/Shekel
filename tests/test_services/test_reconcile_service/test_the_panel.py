@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.transaction import Transaction
-from app.services import account_service, cash_ledger, reconcile_service, status_seam
+from app.services import account_service, cash_ledger, reconcile_service
 from app.utils.log_events import EVT_TRANSACTIONS_RECONCILED
 from tests._events import bought
 from tests._paid_on import paid_on

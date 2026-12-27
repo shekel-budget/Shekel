@@ -155,9 +155,10 @@ class TestRecurrenceEngineLogging:
         re-prices later -- so the outcome alone cannot see it.  Named by an
         adversarial review of that step.
         """
-        # pylint: disable=import-outside-toplevel  -- the salary models and the
+        # Pylint: ``import-outside-toplevel`` -- the salary models and the
         # archive service are not this module's subject and would put the
         # paycheck stack on every logging test's load path.
+        # pylint: disable=import-outside-toplevel
         from app.models.ref import FilingStatus
         # Pylint: ``import-outside-toplevel`` -- see above.
         from app.models.salary_profile import SalaryProfile

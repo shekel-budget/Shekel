@@ -13,7 +13,7 @@ from app.schemas.validation import RECURRENCE_SUBMISSION_KEY, TemplateCreateSche
 from app.services.recurrence import UNSET
 from tests.test_schemas.test_recurrence_axis_fields import (
     _A_FIRST_OCCURRENCE,
-    _CADENCE_SCHEMAS,
+    _SCHEMAS,
 )
 
 
@@ -42,7 +42,7 @@ class TestThePerMonthCeilingFitsTheUnit:
             "starts_on": _A_FIRST_OCCURRENCE.isoformat(),
         }
 
-    @pytest.mark.parametrize("schema_label,schema_cls", _CADENCE_SCHEMAS)
+    @pytest.mark.parametrize("schema_label,schema_cls", _SCHEMAS)
     def test_a_ceiling_on_a_paycheck_cadence_loads_as_an_integer(
         self, app, schema_label, schema_cls,
     ):
@@ -55,7 +55,7 @@ class TestThePerMonthCeilingFitsTheUnit:
 
         assert loaded[RECURRENCE_SUBMISSION_KEY].cadence.max_per_month == 2, schema_label
 
-    @pytest.mark.parametrize("schema_label,schema_cls", _CADENCE_SCHEMAS)
+    @pytest.mark.parametrize("schema_label,schema_cls", _SCHEMAS)
     @pytest.mark.parametrize(
         "unit", [RecurrenceUnitEnum.MONTH, RecurrenceUnitEnum.YEAR, RecurrenceUnitEnum.WEEK],
         ids=lambda unit: unit.value,

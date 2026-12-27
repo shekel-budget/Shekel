@@ -36,7 +36,6 @@ import re
 import subprocess
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
 from app.enums import AcctTypeEnum
 from app.extensions import db
@@ -50,6 +49,7 @@ from app.utils.dates import add_months, months_between
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     bind_rule_to_loan,
     contract_forward_references,
@@ -804,7 +804,7 @@ def test_standing_extra_folds_past_the_materialized_horizon(
 # ── C17-6: no bare .quantize in loan single-source paths ──────────
 
 
-_APP_DIR = Path(__file__).resolve().parents[2] / "app"
+_APP_DIR = REPO_ROOT / "app"
 
 _LOAN_SINGLE_SOURCE_FILES = (
     "services/debt_strategy_service.py",

@@ -11,6 +11,10 @@ This module is the fact's ONE home.  It sits directly under ``tests/``, so
 ``parents[1]`` is the root by construction, and it does not move when its
 importers do.  Moved or renamed itself, it breaks every importer LOUDLY, at
 import, never with a wrong path.
+
+A script under ``tests/manual/`` or ``tests/figures/`` still spells it: run by
+itself, it can import nothing of ``tests`` until it has put the root on
+``sys.path``.
 """
 from pathlib import Path
 

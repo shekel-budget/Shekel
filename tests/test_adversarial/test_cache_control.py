@@ -23,13 +23,13 @@ ever carry no-store.
 
 import base64
 import hashlib
-from pathlib import Path
 
 from flask import url_for
 
 from app.routes.static_pass import static_file_version
+from tests._repo_root import REPO_ROOT
 
-VENDOR_DIR = Path(__file__).resolve().parents[2] / "app" / "static" / "vendor"
+VENDOR_DIR = REPO_ROOT / "app" / "static" / "vendor"
 
 
 def test_logged_out_pages_have_no_store(auth_client, client):

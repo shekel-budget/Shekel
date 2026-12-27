@@ -24,7 +24,9 @@ import subprocess
 
 import pytest
 
-HOOK = pathlib.Path(__file__).resolve().parents[2] / "scripts/hooks/session-start.sh"
+from tests._repo_root import REPO_ROOT
+
+HOOK = REPO_ROOT / "scripts/hooks/session-start.sh"
 
 
 def _git(cwd: pathlib.Path, *args: str) -> None:

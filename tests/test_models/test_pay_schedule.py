@@ -26,8 +26,6 @@ Coverage:
 """
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 from datetime import date
 
 import pytest
@@ -42,33 +40,14 @@ from tests._test_helpers import (
     restore_pay_period_derived_columns,
     rhythm_of,
     relax_pay_schedule_shift_not_null,
+    load_migration_module,
 )
 
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
 _MIGRATION_FILE = "af8254074bef_phase1_create_budget_pay_schedule_.py"
 
 
-def _load_migration(filename: str):
-    """Load an Alembic migration file as a module via importlib.
-
-    ``migrations/versions`` has no ``__init__.py`` so a normal import
-    fails; this mirrors how alembic loads scripts at runtime and how
-    the Phase 0 ``test_pay_period_index_unique`` test reaches its
-    migration.  Used to run the migration's real backfill SQL against
-    the test session so the test exercises the shipped statement, not a
-    copy.
-    """
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_M = _load_migration(_MIGRATION_FILE)
+_M = load_migration_module(_MIGRATION_FILE)
 # The migration's real backfill statement, exercised directly so the
 # test validates the shipped SQL rather than a copy of it.
 # Pylint: ``protected-access`` -- intentionally reads the migration

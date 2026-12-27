@@ -55,20 +55,18 @@ narrower copy was removed rather than left to duplicate it.
 """
 from __future__ import annotations
 
-import pathlib
 
 from sqlalchemy import text
 
 from app.audit_infrastructure import AUDITED_TABLES
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
 
 _MIGRATION_FILENAME = "e7a4d95c2b18_add_two_axis_recurrence_ref_tables.py"
 _MIGRATION = load_migration_module(_MIGRATION_FILENAME)
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS_DIR = REPO_ROOT / "migrations" / "versions"
 _MIGRATION_SOURCE = (_MIGRATIONS_DIR / _MIGRATION_FILENAME).read_text()
 
 #: The three tables the migration creates, with the declared ``name`` length.

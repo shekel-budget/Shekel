@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 import yaml
 
 from scripts import postgres_pin
+from tests._repo_root import REPO_ROOT
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_SCRIPT = _REPO_ROOT / "scripts" / "postgres_pin.py"
+_SCRIPT = REPO_ROOT / "scripts" / "postgres_pin.py"
 _DIGEST = "@sha256:" + "a" * 64
 
 
@@ -60,7 +59,7 @@ def test_the_command_prints_the_major_the_text_pins() -> None:
 def test_the_command_reads_this_tree_s_own_pin() -> None:
     """On this tree's own file the command prints the major of the image the ``db`` service
     runs, read here by a YAML parser rather than the module's pattern."""
-    compose = (_REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    compose = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     tag = yaml.safe_load(compose)["services"]["db"]["image"].split("@")[0].split(":")[1]
     done = _read(compose)
     assert (done.returncode, done.stdout) == (0, f"{int(tag.split('-')[0].split('.')[0])}\n")

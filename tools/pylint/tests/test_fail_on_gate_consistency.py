@@ -38,6 +38,8 @@ from pylint.checkers import BaseChecker
 
 import shekel_checkers
 
+from _repo_root import REPO_ROOT
+
 # The canonical hard-gate list.  ``E`` (errors) and ``F`` (fatals) are pylint
 # built-in categories; the rest are this project's custom checkers.  This
 # literal is the single source of truth the tests enforce across every gate
@@ -54,9 +56,6 @@ _CANONICAL_FAIL_ON = (
     "shekel-unclassified-fenced-export,"
     "shekel-private-module-import"
 )
-
-# repo root: this file is <root>/tools/pylint/tests/test_*.py
-_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # The financial-correctness list as spelled in a gate file: the ``E,F`` prefix
 # followed by one or more comma-joined ``shekel-*`` symbols.  Matches the
@@ -123,7 +122,7 @@ def test_every_gate_location_carries_the_canonical_list() -> None:
     times -- so a copy that drifts, or a gate that is deleted, fails here.
     """
     for rel_path, min_occurrences in _GATE_FILES:
-        text = (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
+        text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
         matches = _LIST_RE.findall(text)
         assert len(matches) >= min_occurrences, (
             f"{rel_path}: expected >= {min_occurrences} hard-gate list "

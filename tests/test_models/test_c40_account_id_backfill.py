@@ -29,8 +29,6 @@ test so subsequent tests see the production schema.
 # pylint: disable=unused-argument
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 from decimal import Decimal
 
 import pytest
@@ -38,7 +36,7 @@ import pytest
 from app.extensions import db as _db
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import account_service
-from tests._test_helpers import bare_expense_template
+from tests._test_helpers import bare_expense_template, load_migration_module
 
 
 # ---------------------------------------------------------------------------
@@ -46,27 +44,7 @@ from tests._test_helpers import bare_expense_template
 # ---------------------------------------------------------------------------
 
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
-
-
-def _load_migration(filename: str):
-    """Load an Alembic migration file as a Python module via importlib.
-
-    The ``migrations/versions`` directory has no ``__init__.py`` so
-    standard ``import`` would fail; alembic itself loads scripts via
-    importlib at runtime.  We mirror that behaviour to access module-
-    level constants (``BACKFILL_SQL``) directly from tests.
-    """
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_M_ACCOUNT_ID = _load_migration(
+_M_ACCOUNT_ID = load_migration_module(
     "efffcf647644_add_account_id_column_to_transactions.py"
 )
 

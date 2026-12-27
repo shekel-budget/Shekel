@@ -70,10 +70,12 @@ from pathlib import Path
 
 import pytest
 
+from tests._repo_root import REPO_ROOT
+
 
 #: The helper under test, resolved from THIS file rather than from a cwd --
 #: these cases deliberately run bash with cwd set elsewhere.
-_HOOKLIB = Path(__file__).resolve().parents[2] / "scripts" / "hooks" / "_hooklib.sh"
+_HOOKLIB = REPO_ROOT / "scripts" / "hooks" / "_hooklib.sh"
 
 
 def _bash(

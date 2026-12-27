@@ -46,6 +46,7 @@ from app.models.loan_anchor_event import (
 from app.models.loan_params import LoanParams
 from app.models.ref import AccountType, LoanAnchorSource
 from app.services import account_service
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import insert_origination_rate
 
 
@@ -356,10 +357,9 @@ class TestSourceIsIdBased:
         cache.  Catching a future regression where a fast hack adds
         a string compare in a non-display path.
         """
-        import pathlib
         import re
         offending = []
-        scan_root = pathlib.Path(__file__).resolve().parents[2] / "app"
+        scan_root = REPO_ROOT / "app"
         # Match patterns like ``source.name == "origination"`` or
         # ``LoanAnchorSource.name == "user_trueup"``.  Display-only
         # paths in templates are exempt because templates are listed

@@ -32,7 +32,6 @@ and the clause but not the pure-status-equality predicate).
 """
 import ast
 from decimal import Decimal
-from pathlib import Path
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
@@ -49,6 +48,7 @@ from app.utils.balance_predicates import (
     starts_or_stops_a_cancel,
     settled_status_ids,
 )
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import one_off_row_of
 
 
@@ -342,7 +342,7 @@ class TestPredicateUsesIdsNotNames:
         is participating in a comparison, which is the exact violation
         E-15 forbids in business logic.
         """
-        source_path = Path(__file__).resolve().parents[2] / "app" / "utils" / "balance_predicates.py"
+        source_path = REPO_ROOT / "app" / "utils" / "balance_predicates.py"
         tree = ast.parse(source_path.read_text(encoding="utf-8"))
 
         violations = []
@@ -619,7 +619,7 @@ class TestCreditCancelledSingleDefinition:
         unwritable; an inline comparison with Cancelled's id is
         :class:`TestNoInlineStatusBusinessLogic`'s.
         """
-        app_root = Path(__file__).resolve().parents[2] / "app"
+        app_root = REPO_ROOT / "app"
         offenders: list[str] = []
         for py_path in app_root.rglob("*.py"):
             if py_path.name == "balance_predicates.py":
@@ -701,7 +701,7 @@ class TestNoInlineStatusBusinessLogic:
         Any unclassified hit is a regression (a new D6-09 inline
         comparison snuck in past the helper).
         """
-        app_root = Path(__file__).resolve().parents[2] / "app"
+        app_root = REPO_ROOT / "app"
         violations: list[str] = []
 
         for path in app_root.rglob("*.py"):
@@ -779,7 +779,7 @@ class TestJinjaUsesIdsNotNames:
     def test_no_status_name_in_template_conditionals(self):
         """Every Jinja conditional that touches a status compares
         IDs, not display strings."""
-        app_root = Path(__file__).resolve().parents[2] / "app"
+        app_root = REPO_ROOT / "app"
         violations: list[str] = []
         for path in app_root.rglob("*.html"):
             rel = str(path.relative_to(app_root))

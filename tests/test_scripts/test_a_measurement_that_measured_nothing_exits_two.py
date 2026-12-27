@@ -13,7 +13,6 @@ database, as ``test_seed_ref_tables`` points its child.
 """
 from __future__ import annotations
 
-import pathlib
 import subprocess
 import sys
 
@@ -21,9 +20,9 @@ import pytest
 from sqlalchemy import text
 
 from tests._production_child import production_env
+from tests._repo_root import REPO_ROOT
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-_MANUAL = _REPO_ROOT / "tests" / "manual"
+_MANUAL = REPO_ROOT / "tests" / "manual"
 _PROBE = _MANUAL / "measure_worked_out_read.py"
 # ``verify_worked_out_ledger.py`` read a copy too, and
 # ``run_worked_out_ledger_on_dump.py`` ran it, until task#3077 deleted
@@ -39,7 +38,7 @@ _NO_DATABASE = "postgresql://nowhere.invalid/none"
 def _run(argv, env):
     """Run *argv* as a child from the repository root; the finished process."""
     return subprocess.run(
-        argv, env=env, cwd=_REPO_ROOT, capture_output=True, text=True,
+        argv, env=env, cwd=REPO_ROOT, capture_output=True, text=True,
         timeout=25, check=False,
     )
 

@@ -87,7 +87,6 @@ past the source scans but be caught by those runtime tests; the layers
 together are exhaustive.
 """
 import ast
-import pathlib
 import re
 from enum import Enum
 from functools import lru_cache
@@ -108,11 +107,10 @@ from app.enums import (
     WithholdingKindEnum,
 )
 from app.ref_seeds import _REF_TABLE_SEEDS
+from tests._repo_root import REPO_ROOT
 
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS_DIR = REPO_ROOT / "migrations" / "versions"
 
 
 # Each migration-seeded ref enum mapped to the ``ref`` table its values are

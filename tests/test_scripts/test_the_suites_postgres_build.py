@@ -13,9 +13,7 @@ import pytest
 import yaml
 
 from scripts import build_test_db_image as _MODULE
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-
+from tests._repo_root import REPO_ROOT
 
 class TestTheBaseImageIsProductions:
     """``base_image`` is the one postgres image production's compose file pins by digest."""
@@ -30,7 +28,7 @@ class TestTheBaseImageIsProductions:
 
     def test_it_is_the_image_the_production_database_runs(self) -> None:
         """The builder's image is the ``db`` service's, read here by a YAML parser."""
-        compose = yaml.safe_load((_REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+        compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
         assert _MODULE.base_image() == compose["services"]["db"]["image"]
 
     def test_a_moved_pin_changes_the_key(

@@ -21,7 +21,8 @@ from pathlib import Path
 
 import yaml
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from tests._repo_root import REPO_ROOT
+
 SCAN_COMPOSE = REPO_ROOT / "docker-compose.scan.yml"
 
 #: Grype's ``-nonroot`` image by its ``v``-spelled tag and its digest (ruling#3706).

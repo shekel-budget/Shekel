@@ -73,7 +73,6 @@ restore of the FK is graded by
 # pattern; the test bodies receive fixtures via name binding.
 from __future__ import annotations
 
-import importlib.util
 import pathlib
 import re
 from datetime import timedelta
@@ -87,10 +86,12 @@ from app.models.ref import AccountType
 from app.services import cash_ledger
 from app.services import registration_service
 from app.utils.dates import display_today
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     current_pay_period,
     last_covered_day,
     registration_spec,
+    load_migration_module,
 )
 
 
@@ -99,28 +100,7 @@ from tests._test_helpers import (
 # ---------------------------------------------------------------------------
 
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
-
-
-def _load_migration(filename: str):
-    """Load an Alembic migration file by path via importlib.
-
-    The ``migrations/versions`` directory has no ``__init__.py``, so a
-    regular import does not work.  We mirror Alembic's own loader so
-    the test can read module-level constants (``BACKFILL_BALANCE_SQL``,
-    ``BACKFILL_PERIOD_SQL``, ``INSERT_HISTORY_SQL``, ``DIAGNOSTIC_SELECT``)
-    directly and run the exact text the production migration runs.
-    """
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_M_ANCHOR_BACKFILL = _load_migration(
+_M_ANCHOR_BACKFILL = load_migration_module(
     "cfb15e782f86_backfill_account_anchor_and_tighten_.py"
 )
 
@@ -323,8 +303,6 @@ class TestCreationPathsWriteAnchor:
 # ---------------------------------------------------------------------------
 
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-
 #: The trees a production writer could live in.  ``scripts/`` is in scope
 #: because those run against the real database.
 _PRODUCTION_TREES = ("app", "scripts")
@@ -473,7 +451,7 @@ def _anchor_history_writers(root: pathlib.Path) -> list[tuple[str, str, int]]:
 
     def label(path: pathlib.Path) -> str:
         try:
-            return str(path.relative_to(_REPO_ROOT))
+            return str(path.relative_to(REPO_ROOT))
         except ValueError:
             return path.name
 
@@ -553,7 +531,7 @@ class TestTheAssertionTableHasOneWriter:
         """
         writers_found: list[tuple[str, str, int]] = []
         for tree in _PRODUCTION_TREES:
-            writers_found.extend(_anchor_history_writers(_REPO_ROOT / tree))
+            writers_found.extend(_anchor_history_writers(REPO_ROOT / tree))
         assert writers_found, (
             "the AST census found NO writer of the assertion table in "
             f"{list(_PRODUCTION_TREES)} -- the census is broken, not the code "

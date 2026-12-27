@@ -12,7 +12,6 @@ run through the revision's own helpers against the real schema.
 from __future__ import annotations
 
 import ast
-import pathlib
 from datetime import date
 from decimal import Decimal
 
@@ -27,6 +26,7 @@ from app.opening_infrastructure import (
     apply_opening_functions,
     apply_opening_infrastructure,
 )
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -35,9 +35,7 @@ from tests._test_helpers import (
     LoanSpec,
 )
 
-_MIGRATIONS = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS = REPO_ROOT / "migrations" / "versions"
 
 #: The revision under test.
 _REVISION_FILE = "e5b2c8a41f73_a_set_up_loans_books_open_on_its_origination.py"

@@ -24,7 +24,6 @@ import os
 import subprocess
 import sys
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 
@@ -46,12 +45,12 @@ from scripts.seed_user import (
     _check_seed_password,
 )
 from scripts.seed_user import seed_user as run_seed_user
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     derived_span,
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 SEED_USER_SCRIPT = REPO_ROOT / "scripts" / "seed_user.py"
 
 

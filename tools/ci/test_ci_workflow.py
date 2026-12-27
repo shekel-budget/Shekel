@@ -49,9 +49,10 @@ STEP_CONDITIONS = {
     ("test", REHEARSAL_STEP): f"strategy.job-index == {REHEARSAL_SHARD}",
 }
 
-#: The jobs whose every step grades: the six ``lint-and-test`` needs, and the
+#: The jobs whose every step grades: the seven ``lint-and-test`` needs, and the
 #: aggregate itself.
-GRADED_JOBS = ("landing", "tools", "tax-law", "lint", "test", "image", "lint-and-test")
+GRADED_JOBS = ("landing", "tools", "tax-law", "lint", "tests-lint", "test", "image",
+               "lint-and-test")
 
 #: The tools job's one grading step.
 TOOLS_STEP = "Lint and test every tools package"
@@ -88,6 +89,7 @@ INSTALLS = {
     ("ci.yml", "tools"): {"install": "all"},
     ("ci.yml", "tax-law"): {"install": "runtime"},
     ("ci.yml", "lint"): {"install": "all"},
+    ("ci.yml", "tests-lint"): {"install": "all"},
     ("ci.yml", "test"): {"install": "all"},
     ("ci.yml", "image"): {"install": "python"},
     ("ci.yml", "lint-and-test"): {"install": "python"},
@@ -297,16 +299,17 @@ class TestTheWorkflowIsWiredToTheAnswer:
             assert _is_a_limit(limit), (name, limit)
 
     def test_the_code_graders_keep_their_steps(self):
-        """The lint job and the test job each still hold every grading step they run."""
+        """Both lint jobs and the test job each still hold every grading step they run."""
         graders = {
             "lint": [
                 "Lint with pylint",
                 "Lint scripts with pylint",
                 "Lint checker package with pylint",
                 "Lint verification harnesses with pylint",
-                "Test and apply custom pylint checkers",
+                "Test the custom pylint checkers",
                 "Cross-tree duplicate-code (pylint app/ + scripts/)",
             ],
+            "tests-lint": ["Refuse a new lint fault in tests/"],
             "test": [
                 "Run tests",
                 "Run audit-trigger benchmarks (serial)",

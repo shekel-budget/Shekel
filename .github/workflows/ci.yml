@@ -1,7 +1,7 @@
 # Shekel Budget App -- Continuous Integration
 #
-# Seven jobs grade a pull request, and an eighth -- lint-and-test -- answers
-# for the six it needs (polyglot-lint is a required check of its own).
+# Eight jobs grade a pull request, and a ninth -- lint-and-test -- answers
+# for the seven it needs (polyglot-lint is a required check of its own).
 # Every pull request runs every one of them: ruling balance:R-BAL399 deleted
 # the scope that let a change set touching only planning documents skip lint
 # and the shards.
@@ -13,6 +13,7 @@
 #   tax-law        refuses from December 1 until next year's tax law is in
 #                  the app (step 4c).
 #   lint           every pylint floor and the checker tests (steps 5-5c).
+#   tests-lint     refuses a lint fault a change adds to tests/ (step 5d).
 #   test           the suite in six shards, each on its own runner through
 #                  ``scripts/test.sh`` (steps 5c2-7b), and the rehearsal kit's
 #                  cluster tests on one of them (step 7c).
@@ -22,7 +23,7 @@
 #                  commit, and by a restore (step 8).
 #   polyglot-lint  the non-Python linters (its own check).
 #   lint-and-test  the check the ``dev`` and ``main`` rulesets require.  It
-#                  NEEDS the first six and runs ``if: always()``, because a
+#                  NEEDS the first seven and runs ``if: always()``, because a
 #                  SKIPPED required check counts as passing and a job that
 #                  merely depended on a failed shard would be skipped --
 #                  green.  tools/ci/ci_verdict.py judges every result.
@@ -411,8 +412,7 @@ jobs:
       # what stops a checker edit from silently regressing the plugin: the R3
       # status-fence extension had left it at 9.54 until the R10 package split
       # (docs/audits/balance_architecture/).  Scoped to the shekel_checkers/
-      # package only -- the tests/ subtree is out of general pylint scope
-      # (ratified decision #1) and is covered by the pytest run in step 5b.
+      # package only; its tests/ are run in step 5b.
       - name: Lint checker package with pylint
         run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
@@ -440,18 +440,10 @@ jobs:
       - name: Lint verification harnesses with pylint
         run: pylint tests/manual/ --fail-on=E,F --disable=all --enable=E,F --output-format=colorized
 
-      # ── 5b. Custom-checker unit tests + tests/ Decimal scan ──────
-      # The checkers themselves are unit-tested (every "flags" case paired with a
-      # "must-not-flag" case). tests/ are out of general pylint scope, but a
-      # float-sourced Decimal in a hand-computed assertion is a real bug, so the
-      # one monetary-precision checker is applied there too. unknown/bad-option-value
-      # are disabled explicitly (--disable=all does not cover option-validity
-      # meta-messages) so the test files' "disable=X -- explanation" inline
-      # comments do not derail this targeted scan.
-      - name: Test and apply custom pylint checkers
-        run: |
-          pytest tools/pylint/tests -c /dev/null -q
-          pylint tests/ --disable=all --enable=shekel-decimal-from-float --disable=unknown-option-value,bad-option-value --output-format=colorized
+      # ── 5b. Custom-checker unit tests ────────────────────────────
+      # Every "flags" case is paired with a "must-not-flag" case.
+      - name: Test the custom pylint checkers
+        run: pytest tools/pylint/tests -c /dev/null -q
 
       # ── 5c. Cross-tree duplicate-code (app/ + scripts/ combined) ─
       # R0801 is computed over the linted set, so the per-tree runs in
@@ -464,6 +456,25 @@ jobs:
       # to pass on the consolidated tree.
       - name: Cross-tree duplicate-code (pylint app/ + scripts/)
         run: pylint app/ scripts/ --disable=all --enable=duplicate-code --disable=unknown-option-value,bad-option-value --output-format=colorized
+
+  # ── 5d. No new lint fault in tests/ ───────────────────────────────
+  # tests/ holds thousands of old faults, so it is linted beside the newest dev
+  # commit the change holds and only what it adds is refused, until none is left
+  # and step 5's command takes over (tools/ci/tests_lint.py; step#2000).
+  tests-lint:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20  # longest: on neither host yet; 5.49 min here, held to a CI machine's size
+    steps:
+      - name: Checkout code
+        uses: $/.github/actions/checkout
+
+      - name: Install the lock
+        uses: $/.github/actions/install-lock
+        with:
+          install: all
+
+      - name: Refuse a new lint fault in tests/
+        run: python -m tools.ci.tests_lint
 
   test:
     runs-on: ubuntu-26.04
@@ -867,7 +878,7 @@ jobs:
               --released "${MAIN_IMAGE}" --released-revision "${MAIN_COMMIT}"
 
   lint-and-test:
-    needs: [landing, tools, tax-law, lint, test, image]
+    needs: [landing, tools, tax-law, lint, tests-lint, test, image]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5  # longest: 1.32 min (GitHub), 0.18 (the copy)

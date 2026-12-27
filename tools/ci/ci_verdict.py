@@ -40,10 +40,11 @@ import sys
 #: which change may write a ship marker (step X-cx's M2); the tools packages'
 #: lint and tests; the tax-law check, which refuses EVERY pull request from
 #: December 1 until next year's tax law is in the app (plan step
-#: salary:X-at-4, ruling salary:R-SAL74); lint; the test shards; and the app
+#: salary:X-at-4, ruling salary:R-SAL74); lint; the tests' own lint, which
+#: refuses a fault a change adds (step#2000); the test shards; and the app
 #: image, built and checked before a merge (task#2366), folded in here
 #: so the rulesets' required checks need no new entry.
-GRADERS = ("landing", "tools", "tax-law", "lint", "test", "image")
+GRADERS = ("landing", "tools", "tax-law", "lint", "tests-lint", "test", "image")
 
 
 def verdict(needs: dict) -> list[str]:

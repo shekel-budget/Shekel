@@ -12,7 +12,6 @@ The figures and the store are made up; the cash back name is the bank's own
 word.
 """
 
-import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -23,7 +22,7 @@ from app.extensions import db
 from app.routes.accounts._statement_receipt import filing_sentence
 from app.services.statement_match import file_new_swipes
 from app.utils.log_events import EVT_STATEMENT_RULES_FILED
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, LogCapture
 from tests.test_services.test_statement_import import _ofx_builder as ofx
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -83,31 +82,6 @@ def _cash_back_file(seed_user):
     )
 
 
-class _FilingEvents(logging.Handler):
-    """Collect the import route's statement_rules_filed events for one block."""
-
-    def __init__(self):
-        super().__init__(logging.INFO)
-        self.records = []
-        self._logger = logging.getLogger("app.routes.accounts.statements")
-        self._prior_level = self._logger.level
-
-    def emit(self, record):
-        if getattr(record, "event", None) == EVT_STATEMENT_RULES_FILED:
-            self.records.append(record)
-
-    def __enter__(self):
-        """Start collecting, at the level the route logs at."""
-        self._logger.addHandler(self)
-        self._logger.setLevel(logging.INFO)
-        return self
-
-    def __exit__(self, *exc):
-        """Stop collecting, and put the logger's level back."""
-        self._logger.removeHandler(self)
-        self._logger.setLevel(self._prior_level)
-
-
 def _filed(seed_user, card, *lines):
     """Stage *lines* under one import of *card* and run its filing, as the route does.
 
@@ -145,7 +119,7 @@ class TestTheImportMessage:
         +25.00 in total" on a card holding no rule.  The event names the cash
         back apart from what was filed in all.
         """
-        with _FilingEvents() as events:
+        with LogCapture("app.routes.accounts.statements") as events:
             response = _upload(
                 auth_client, card.id, _cash_back_file(seed_user),
                 source="capital_one_card_ofx", filename="card.ofx",
@@ -161,7 +135,7 @@ class TestTheImportMessage:
             "back item, +25.00 in total." + _WHERE.replace("'", "&#39;")
         ) in message, message
         assert "standing rules" not in message.lower()
-        (event,) = events.records
+        (event,) = events.find_all(EVT_STATEMENT_RULES_FILED)
         assert (
             event.filed_count, event.filed_total,
             event.redeemed_count, event.redeemed_total,

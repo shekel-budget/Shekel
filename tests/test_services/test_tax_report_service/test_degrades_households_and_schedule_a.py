@@ -10,15 +10,17 @@ from app.services import balance_at
 from app.services.tax_report_service import compute_tax_report
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
-    LoanSpec,
-    StatedBalance,
-    SPLIT_LOAN,
     create_loan_with_trueup,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
+    make_full_year_periods,
+    make_tax_profile,
+    SPLIT_LOAN,
+    StatedBalance,
 )
 
-from ._helpers import ZERO, _make_profile, _committed_profile, _make_full_year_periods
+from ._helpers import ZERO
 
 
 # ── Degrade cases ─────────────────────────────────────────────────
@@ -42,7 +44,7 @@ class TestDegradeCases:
         refunds are 0.  box 1 is 0 -> effective_rate None; no periods ->
         next_stub None.
         """
-        _committed_profile(seed_user)
+        make_tax_profile(seed_user)
         db.session.commit()
 
         report = compute_tax_report(
@@ -99,16 +101,16 @@ class TestMultiProfileSum:
         Marginal = 32% (213,899.90 in (201,775, 256,225]).
         Filing inputs disclosed as coming from the primary profile.
         """
-        primary = _make_profile(
+        primary = make_tax_profile(
             seed_user, name="Primary Job", filing_status_name="single",
             pay="5000.00", qualifying_children=2, sort_order=0,  # $130,000.00 a year / 26
         )
-        _make_profile(
+        make_tax_profile(
             seed_user, name="Second Job",
             filing_status_name="married_jointly",
             pay="3846.15", sort_order=1,  # $100,000.00 a year / 26
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -172,8 +174,8 @@ class TestScheduleAMortgageInterest:
         on alone.  The value is pinned by the hand-computed test beneath.
         """
         freeze_today(monkeypatch, date(2026, 6, 1))
-        _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         # A MORTGAGE, which is what this test's name and docstring always
         # claimed: the fixture took ``create_loan_with_trueup``'s AUTO_LOAN
         # default, so before ``_load_mortgage_accounts`` existed this asserted
@@ -242,10 +244,10 @@ class TestScheduleAMortgageInterest:
         to AUTO_LOAN, and taking that default is what hid N-9 in the first place.
         """
         freeze_today(monkeypatch, date(2026, 6, 1))
-        _committed_profile(seed_user)
+        make_tax_profile(seed_user)
         # The ORM rows: this case WRITES a transfer into one of them, which
         # needs the row a ``pay_period_id`` points at.
-        periods = _make_full_year_periods(seed_user["user"])
+        periods = make_full_year_periods(seed_user["user"])
         loan = create_loan_with_trueup(
             seed_user, db.session,
             LoanSpec(
@@ -317,8 +319,8 @@ class TestScheduleAMortgageInterest:
         which flips it for anyone near the threshold.
         """
         freeze_today(monkeypatch, date(2026, 6, 1))
-        _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         create_loan_with_trueup(
             seed_user, db.session,
             LoanSpec(

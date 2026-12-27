@@ -29,12 +29,15 @@ from app.utils.log_events import (
     EVT_ACCESS_DENIED_OWNER_ONLY,
     EVT_RESOURCE_NOT_FOUND,
 )
-from tests._test_helpers import rhythm_of, one_off_row_of
-from tests._test_helpers import record_paydays_across_a_hole
-from tests._test_helpers import an_archived_occurrence
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import (
+    an_archived_occurrence,
+    create_account_of_type,
+    LogCapture,
+    one_off_row_of,
+    record_paydays_across_a_hole,
+    rhythm_of,
+)
 
-from ._helpers import _AuthHelpersLogCapture
 
 
 def _the_next_row_takes_id(sequence, row_id):
@@ -80,7 +83,7 @@ class TestAccessDeniedLogging:
         """A missing-PK denial emits ``resource_not_found`` at INFO level."""
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_or_404(Account, 999_999)
 
         assert result is None
@@ -126,7 +129,7 @@ class TestAccessDeniedLogging:
                 f"The ids the denial could name are not pairwise distinct: {ids}"
             )
             login_user(requester)
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_or_404(Account, theirs.id)
 
         assert result is None
@@ -153,7 +156,7 @@ class TestAccessDeniedLogging:
         """
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_or_404(Account, seed_user["account"].id)
 
         assert result is not None
@@ -172,7 +175,7 @@ class TestAccessDeniedLogging:
         """A missing-PK denial through the parent path emits ``resource_not_found``."""
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_owned_via_parent(Transaction, 999_999, "pay_period")
 
         assert result is None
@@ -212,7 +215,7 @@ class TestAccessDeniedLogging:
 
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_owned_via_parent(
                     Transaction, txn2.id, "pay_period",
                 )
@@ -256,7 +259,7 @@ class TestAccessDeniedLogging:
 
         with app.test_request_context("/owner-only", method="POST"):
             login_user(companion)
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 # require_owner aborts via abort(404) -- exercise that.
                 from werkzeug.exceptions import NotFound  # noqa: WPS433
                 with pytest.raises(NotFound):
@@ -284,7 +287,7 @@ class TestAccessDeniedLogging:
 
         with app.test_request_context("/owner-only"):
             login_user(seed_user["user"])
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = owner_only_view()
 
         assert result == "owner-ok"
@@ -329,7 +332,7 @@ class TestAccessDeniedLogging:
         """A missing-PK denial emits ``resource_not_found`` at INFO (deep-hunt #85)."""
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_accessible_transaction(999_999)
 
         assert result is None
@@ -382,7 +385,7 @@ class TestAccessDeniedLogging:
                 f"The ids the denial could name are not pairwise distinct: {ids}"
             )
 
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_accessible_transaction(txn.id)
 
         assert result is None
@@ -432,7 +435,7 @@ class TestAccessDeniedLogging:
                 f"The ids the denial could name are not pairwise distinct: {ids}"
             )
             login_user(companion)
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_accessible_transaction(txn.id)
 
         assert result is None
@@ -458,7 +461,7 @@ class TestAccessDeniedLogging:
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
             txn = self._make_owned_txn(db, seed_user, seed_periods[0])
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_accessible_transaction(txn.id)
 
         assert result is not None
@@ -490,7 +493,7 @@ class TestAccessDeniedLogging:
         with app.test_request_context("/some/path"):
             txn = self._make_owned_txn(db, seed_user, seed_periods[0])
             assert not current_user.is_authenticated
-            with _AuthHelpersLogCapture() as cap:
+            with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_accessible_transaction(txn.id)
 
         assert result is None
@@ -550,7 +553,7 @@ class TestAProbeOfAnotherOwnersDeletedRowIsADenial:
     def _probe(requester, row):
         """*requester* asks the door for *row*: ``(its answer, the auth_helpers capture)``."""
         login_user(requester)
-        with _AuthHelpersLogCapture() as cap:
+        with LogCapture("app.utils.auth_helpers") as cap:
             answer = get_accessible_transaction_or_deleted(row.id)
         return answer, cap
 
@@ -624,7 +627,7 @@ class TestAProbeOfAnotherOwnersDeletedRowIsADenial:
     def test_a_companions_probe_of_another_household(
         self, app, seed_user, seed_second_user, seed_companion,
     ):
-        """seed_user's companion names another owner's archived $45.00 Pool, shown to companions."""
+        """seed_user's companion names another owner's archived $45.00 Pool, seen by companions."""
         with app.test_request_context("/some/path"):
             # The probed row's id is set by a stated sequence restart, not left to the
             # order the fixtures build in (``_the_next_row_takes_id`` says why): until the

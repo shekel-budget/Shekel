@@ -8,8 +8,9 @@ from decimal import Decimal
 
 from app.enums import PaycheckLineKindEnum
 from app.services.tax_report_service import compute_tax_report
+from tests._test_helpers import make_full_year_periods, make_tax_profile
 
-from ._helpers import _committed_profile, _make_full_year_periods, _add_pretax_deduction
+from ._helpers import _add_pretax_deduction
 
 
 # ── Pre-tax deductions ────────────────────────────────────────────
@@ -28,9 +29,9 @@ class TestPreTaxDeductions:
         Marginal = 22% (100,900 in (50,400, 105,700]).
         Schedule A state component == the hybrid state withholding.
         """
-        profile = _committed_profile(seed_user)
+        profile = make_tax_profile(seed_user)
         _add_pretax_deduction(profile, "500.0000")
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -62,9 +63,9 @@ class TestPreTaxDeductions:
         gave -26,000.00).  The line is income-tax only, so box 5 stays at the
         gross, 130,000.00.  The effective rate stays None (box 1 not positive).
         """
-        profile = _committed_profile(seed_user)
+        profile = make_tax_profile(seed_user)
         _add_pretax_deduction(profile, "6000.0000")
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -102,12 +103,12 @@ class TestAllPayrollTaxesLines:
         Box 6 = 26 x (4,800.00 x 1.45% =  69.60) = 1,809.60 = 124,800 x 1.45%.
         The line leaves the liability's taxable base too: annual pre-tax 5,200.
         """
-        profile = _committed_profile(seed_user)
+        profile = make_tax_profile(seed_user)
         _add_pretax_deduction(
             profile, "200.0000", name="Health",
             kind=PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -132,13 +133,13 @@ class TestAllPayrollTaxesLines:
         Box 3 = box 5 = 130,000 - 5,200 = 124,800 (the 401k stays in).
         Box 4 = 7,737.60 and box 6 = 1,809.60: the 401k moves neither.
         """
-        profile = _committed_profile(seed_user)
+        profile = make_tax_profile(seed_user)
         _add_pretax_deduction(profile, "500.0000")
         _add_pretax_deduction(
             profile, "200.0000", name="Health",
             kind=PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -169,10 +170,10 @@ class TestSocialSecurityWageCap:
         Box 5 (Medicare wages) = 260,000 (raw gross, uncapped).
         Box 1 = 260,000 (no pre-tax).
         """
-        profile = _committed_profile(
+        profile = make_tax_profile(
             seed_user, name="High Earner", pay="10000.00",  # $260,000.00 a year / 26
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -200,14 +201,14 @@ class TestSocialSecurityWageCap:
         Box 4 = 26 x (7,000.00 x 6.2% = 434.00) = 11,284.00 = 182,000 x 6.2%:
         the year never reaches the base, so no paycheck is capped.
         """
-        profile = _committed_profile(
+        profile = make_tax_profile(
             seed_user, name="Near The Base", pay="7200.00",  # $187,200.00 a year / 26
         )
         _add_pretax_deduction(
             profile, "200.0000", name="Health",
             kind=PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -229,14 +230,14 @@ class TestSocialSecurityWageCap:
         wages), then the 19th taxed only to the base, 11,439.00 - 10,936.80 =
         502.20, then nothing.
         """
-        profile = _committed_profile(
+        profile = make_tax_profile(
             seed_user, name="High Earner", pay="10000.00",  # $260,000.00 a year / 26
         )
         _add_pretax_deduction(
             profile, "200.0000", name="Health",
             kind=PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(

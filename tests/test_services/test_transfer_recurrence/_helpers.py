@@ -1,13 +1,11 @@
 """The module-level helpers of ``tests/test_services/test_transfer_recurrence.py``, moved
 verbatim by ``tools/split``, and which part imports each: ``make_template_with_rule``
-(``test_generation``, ``test_regeneration``, ``test_resolve_conflicts``) and ``_LogCapture``
-(``test_maintain``, ``test_regeneration``, ``test_resolve_conflicts``); ``test_negative_paths``
-imports neither.  ``_assert_shadows_valid`` read a transfer's two twin rows and went at plan step
+(``test_generation``, ``test_regeneration``, ``test_resolve_conflicts``).
+``_assert_shadows_valid`` read a transfer's two twin rows and went at plan step
 ``balance:X-bi-6-4d-2`` (ruling **R-BAL167** class 4): a transfer stores no leg row since
 migration 82f7.
 """
 
-import logging
 from decimal import Decimal
 
 from app.extensions import db
@@ -61,44 +59,3 @@ def make_template_with_rule(seed_user, cadence, **rule_kwargs):
 
     db.session.refresh(template)
     return template
-
-
-class _LogCapture:
-    """Capture log records emitted by ``logger_name`` with propagation off.
-
-    Mirrors the helper in ``tests/test_services/test_service_log_events/_helpers.py``;
-    duplicated here rather than imported so the Commit 34 test class has
-    no cross-file dependency on another test module's private helper.
-    """
-
-    def __init__(self, logger_name: str, level: int = logging.DEBUG) -> None:
-        """Name the logger to capture and the lowest *level* to keep."""
-        self._logger = logging.getLogger(logger_name)
-        self._level = level
-        self.records: list[logging.LogRecord] = []
-        self._handler = logging.Handler()
-        self._handler.emit = lambda record: self.records.append(record)
-        self._prior_level: int | None = None
-        self._prior_propagate: bool | None = None
-
-    def __enter__(self) -> "_LogCapture":
-        """Start capturing, the logger's own level and propagation set aside."""
-        self._prior_level = self._logger.level
-        self._prior_propagate = self._logger.propagate
-        self._logger.addHandler(self._handler)
-        self._logger.setLevel(self._level)
-        self._logger.propagate = False
-        return self
-
-    def __exit__(self, *exc) -> None:
-        """Stop capturing, and put both back."""
-        self._logger.removeHandler(self._handler)
-        self._logger.setLevel(self._prior_level)
-        self._logger.propagate = self._prior_propagate
-
-    def find_all(self, event_name: str) -> list[logging.LogRecord]:
-        """Return every captured record whose ``event`` field matches."""
-        return [
-            r for r in self.records
-            if getattr(r, "event", None) == event_name
-        ]

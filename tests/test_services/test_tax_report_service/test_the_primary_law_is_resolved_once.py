@@ -20,9 +20,8 @@ from decimal import Decimal
 
 from app.services.tax_config_service import TaxLawBasis
 from app.services.tax_report_service import compute_tax_report
-from tests._test_helpers import counting_calls
+from tests._test_helpers import counting_calls, make_full_year_periods, make_tax_profile
 
-from ._helpers import _committed_profile, _make_full_year_periods
 
 #: The resolver's two steps: slicing the law to a profile, and resolving one
 #: year off the slice.  ``_configs_from_series`` is the one body every
@@ -45,8 +44,8 @@ class TestThePrimarysLawIsResolvedOnce:
         resolution in all is one resolution of 2026.  Before X-at-5 the
         same report counted 2 and 2.
         """
-        _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         with counting_calls(_SLICE, _RESOLVE) as counts:

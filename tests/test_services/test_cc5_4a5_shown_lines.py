@@ -20,7 +20,6 @@ act and the payment both still stand.
 
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -35,7 +34,6 @@ from app.services import (
     transfer_service,
 )
 from app.services.statement_match import accept_match, release_match
-from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import match_on, payment_of
 from tests._test_helpers import an_entered_day, create_account_of_type, create_transfer, typed
 
@@ -114,37 +112,6 @@ def _still_standing(hotel, line):
     db.session.rollback()
     assert match_on(line.id) is not None
     assert payment_of(hotel) is not None
-
-
-class _Events(logging.Handler):
-    """Collect the withdrawal module's structured events for one block."""
-
-    def __init__(self):
-        super().__init__(logging.INFO)
-        self.records = []
-        self._logger = logging.getLogger("app.services.money_writer._freeing")
-        self._prior_level = self._logger.level
-
-    def emit(self, record):
-        self.records.append(record)
-
-    def __enter__(self):
-        """Start collecting."""
-        self._logger.addHandler(self)
-        self._logger.setLevel(logging.INFO)
-        return self
-
-    def __exit__(self, *exc):
-        """Stop collecting, and put the logger's level back."""
-        self._logger.removeHandler(self)
-        self._logger.setLevel(self._prior_level)
-
-    def withdrawn(self):
-        """Return the withdrawal events this block logged."""
-        return [
-            record for record in self.records
-            if getattr(record, "event", None) == EVT_STATEMENT_MATCH_WITHDRAWN
-        ]
 
 
 class TestADoorThatSaysNothingFreesNothing:

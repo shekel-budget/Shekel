@@ -122,7 +122,6 @@ class TransferTemplate(
         cascade="all, delete-orphan",
         passive_deletes=True,
         lazy="joined",
-        order_by="DeletedOccurrence.id",
     )
     category = db.relationship("Category", lazy="joined")
     transfers = db.relationship(

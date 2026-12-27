@@ -188,7 +188,6 @@ class TransactionTemplate(
         cascade="all, delete-orphan",
         passive_deletes=True,
         lazy="joined",
-        order_by="DeletedOccurrence.id",
     )
     transaction_type = db.relationship("TransactionType", lazy="joined")
     transactions = db.relationship(

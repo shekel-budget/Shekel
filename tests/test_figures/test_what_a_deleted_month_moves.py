@@ -72,7 +72,7 @@ def test_each_deleted_month_is_on_its_items_page(auth_client, seed_user, kind, t
 
 
 def _as_the_version_before(rows, *, archived):
-    """Make the tables the version before's: *rows* hidden, and every item in use but *archived*."""
+    """Make the tables the version before's: *rows* hidden, every item in use but *archived*."""
     for row in rows:
         row.is_deleted = True
     for items in ("transaction_templates", "transfer_templates"):

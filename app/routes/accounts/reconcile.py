@@ -2,8 +2,8 @@
 Shekel Budget App -- The reconcile panel's routes
 
 The "which of these has your bank actually taken?" panel: its shared
-context builder, the two DOM-id helpers its two mounts share, and its
-GET / POST endpoints.
+context builder, the DOM ids of its two mounts, and its GET / POST
+endpoints.
 
 **The POST is ``record_reconciliation`` and the partial is
 ``_reconcile_panel.html``; both were named ``..._purchases`` until plan step
@@ -75,12 +75,14 @@ from app.utils.digit_strings import parse_row_id, parse_row_ids
 from app.utils.error_fragments import flatten_schema_errors
 
 
-def panel_id(account_id: int) -> str:
-    """Return the reconcile panel's DOM id for one account.
+#: The DOM id of the panel in the window that follows a typed balance.  Its own,
+#: because the window opens over the account's page too, which draws the list
+#: under :func:`panel_id`.
+_WINDOW_PANEL_ID = "reconcile-panel-modal"
 
-    Stated once so the POST's re-render lands on whichever copy of the panel
-    submitted it: the modal prompt roots at a fixed id, the detail page's
-    section at a per-account one, and both post to the same route.
+
+def panel_id(account_id: int) -> str:
+    """Return the DOM id of the reconcile panel an account's own page draws.
 
     PUBLIC because it has consumers in two modules -- this one and
     ``app.routes.accounts.detail``, which renders the detail page's copy of the
@@ -95,6 +97,28 @@ def panel_id(account_id: int) -> str:
         The DOM id string.
     """
     return f"reconcile-panel-{account_id}"
+
+
+def _submitted_panel_id(account_id: int) -> str:
+    """Return the DOM id of the panel a save was sent from, which its answer keeps.
+
+    The window and the account's own page draw the list under two ids and post it
+    to one route.  Answered under the page's id, the window's list took that id
+    too, so the next save in the same window was drawn in the page behind it and
+    the window went on offering what had just been saved (task#7189).
+
+    Asked of ``HX-Target``, the id htmx says the answer goes to, and only the
+    window's own is taken from it: anything else is the page's.
+
+    Args:
+        account_id: The account whose panel was posted.
+
+    Returns:
+        The DOM id string.
+    """
+    if request.headers.get("HX-Target") == _WINDOW_PANEL_ID:
+        return _WINDOW_PANEL_ID
+    return panel_id(account_id)
 
 
 def _submitted_corrections(
@@ -295,7 +319,7 @@ def _panel_after_the_save(
         The template context (:func:`reconcile_context`).
     """
     return reconcile_context(
-        account, panel=panel_id(account.id), statement=statement,
+        account, panel=_submitted_panel_id(account.id), statement=statement,
         ctx=BalanceContext.build(current_user.id),
     )
 
@@ -593,7 +617,7 @@ def prompt_fragment(
     # it happens, off a pass opened after that write.
     ctx = BalanceContext.build(current_user.id)
     context = reconcile_context(
-        account, panel="reconcile-panel-modal",
+        account, panel=_WINDOW_PANEL_ID,
         statement=reconcile_service.Statement(
             ctx.calendar(), account.id, governing, ctx.scenario_id,
         ),
@@ -689,8 +713,12 @@ def record_reconciliation(account_id):
     a statement is one act, so four purchases and their envelope's close mean
     all five or none.
 
-    Returns the refreshed panel plus ``HX-Trigger: balanceChanged`` so every
-    surface showing a projection recomputes.  A ``ValidationError`` from the
+    Returns the refreshed panel plus two events: ``balanceChanged``, so every
+    surface showing a projection recomputes, and ``itemsChanged``, so the budget
+    grid draws the items themselves again (step#7156), since this answer draws
+    none of them and a save can move one nobody ticked, such as a card's payment.
+    A save that landed on nothing says both: what it named was changed somewhere
+    else, and one that named nothing costs a read.  A ``ValidationError`` from the
     settle verb -- an illegal transition a stale panel can still submit -- is
     the designed 400 the app's error handlers already render; nothing is caught
     here, because a half-written reconciliation must not commit.
@@ -757,5 +785,5 @@ def record_reconciliation(account_id):
             **_panel_after_the_save(account, statement),
         ) + ticked_message(account, statement.anchor),
         200,
-        {"HX-Trigger": "balanceChanged"},
+        {"HX-Trigger": "balanceChanged, itemsChanged"},
     )

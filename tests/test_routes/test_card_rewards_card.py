@@ -262,7 +262,7 @@ class TestTheFiguresAreRedrawn:
         ticked = _tick_all(auth_client, card)
 
         assert ticked.status_code == 200
-        assert ticked.headers["HX-Trigger"] == "balanceChanged"
+        assert ticked.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
         redrawn = _figures(auth_client, card)
         assert 'id="card-rewards-balance">$18.00</dd>' in redrawn
         region = whole_div('<div id="card-rewards-region"', _page(auth_client, card))

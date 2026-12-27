@@ -373,7 +373,7 @@ class TestGridRowFlags:
     A conditional row renders for the whole visible window when at least ONE
     visible column carries a non-zero value.  Stated once here because the same
     rule governs three rows on four windows (the visible grid, the Plan tab, the
-    mobile This Period card, and the two self-refresh partials), and a template
+    mobile This Period card, and the table's read after a change), and a template
     deciding it per surface is how one form factor ends up rendering a balance
     its own figures cannot explain (ruling R-P).
     """

@@ -5,6 +5,7 @@ branches no other case reached.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import text
 
 from app import ref_cache
@@ -94,7 +95,8 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 data={"entry_ids": [str(ticked_id)]},
             )
             assert response.status_code == 200
-            assert response.headers.get("HX-Trigger") == "balanceChanged"
+            # The totals and the items: the grid draws both again (step#7156).
+            assert response.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
 
             by_id = {e.ref: e for e in self._entries_of(txn.id)}
             assert by_id[ticked_id].side.bank_day.day == display_today()
@@ -476,6 +478,7 @@ class TestTheReconcileRoutesUngradedBranches:
             assert response.status_code == 200
             assert b"had already been settled elsewhere" in response.data
             assert b"nothing was recorded" not in response.data
+            assert response.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
             by_id = {e.ref: e for e in self._entries_of(txn.id)}
             assert by_id[lands_id].side.bank_day.day == display_today()
 
@@ -508,6 +511,8 @@ class TestTheReconcileRoutesUngradedBranches:
             assert response.status_code == 200
             assert b"nothing was recorded" in response.data
             assert b"had already been settled elsewhere" not in response.data
+            # What was ticked was changed somewhere else, so the page is old too.
+            assert response.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
 
     def test_a_stale_settle_re_renders_the_panel_as_a_designed_400(
         self, app, auth_client, seed_user, seed_periods_today, monkeypatch,
@@ -562,6 +567,8 @@ class TestTheReconcileRoutesUngradedBranches:
             assert response.status_code == 400, response.data
             assert response.headers.get("Shekel-Designed-Fragment") == "1"
             assert b"changed while you were reconciling" in response.data
+            # Nothing was saved, so nothing on the page is told to draw itself again.
+            assert "HX-Trigger" not in response.headers
 
             db.session.expire_all()
             row = db.session.get(Transaction, bill_id)
@@ -733,3 +740,41 @@ class TestTheReconcileRoutesUngradedBranches:
                 assert row.closed_on is None
                 assert not events_of(row)
                 assert status_seam.recorded_settlement(row) is None
+
+    @pytest.mark.parametrize("refused", [False, True], ids=["saved", "refused"])
+    @pytest.mark.parametrize(("sent_from", "answered_as"), [
+        ("reconcile-panel-modal", "reconcile-panel-modal"),
+        ("reconcile-panel-{account}", "reconcile-panel-{account}"),
+        (None, "reconcile-panel-{account}"),
+        ('"><script>', "reconcile-panel-{account}"),
+    ], ids=["the window", "the account's page", "no target", "an id of neither"])
+    def test_the_answer_keeps_the_id_of_the_list_it_was_sent_from(
+        self, app, auth_client, seed_user, seed_periods_today,
+        sent_from, answered_as, refused,
+    ):
+        """task#7189: a second save in one window lands in it, over an account's own page too.
+
+        Both lists are on that page.  The window's answer used to take the page's id, so the
+        next one was drawn behind the window.
+        """
+        with app.app_context():
+            account_id = seed_user["account"].id
+            bill = self._bill(seed_user, seed_periods_today[0])
+            db.session.commit()
+            self._true_up(auth_client, account_id, "4537.66")
+            amount = "10000000000.00" if refused else "180.00"
+
+            answer = auth_client.post(
+                f"/accounts/{account_id}/reconcile",
+                data={
+                    "transaction_ids": [str(bill.id)],
+                    f"settled_amount-{bill.id}": amount,
+                },
+                headers=(
+                    {"HX-Target": sent_from.format(account=account_id)} if sent_from else {}
+                ),
+            )
+
+            assert answer.status_code == (400 if refused else 200)
+            root = f'<div id="{answered_as.format(account=account_id)}">'
+            assert answer.get_data(as_text=True).lstrip().startswith(root)

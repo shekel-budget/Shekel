@@ -10,6 +10,7 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 
 from tests._events import bought, paid
+from tests._grid_reads import grid_page, table_read
 from tests._test_helpers import (
     append_balance_assertion,
     current_pay_period,
@@ -141,17 +142,6 @@ class TestInlineSubtotalRows:
             # Only $1,000 counted (cancelled $500 excluded).
             assert "$1,000" in html
 
-    def test_balance_row_refresh_unaffected(self, app, auth_client, seed_user, seed_periods_today):
-        """The balance-row HTMX endpoint returns tfoot only, no subtotal rows."""
-        with app.app_context():
-            resp = auth_client.get(
-                f"/grid/balance-row?periods=6&offset=0&account_id={seed_user['account'].id}"
-            )
-            html = resp.data.decode()
-            assert "subtotal-row" not in html
-            assert "net-cash-flow-row" not in html
-            assert "<tfoot" in html
-
 
 # ── Net Cash Flow Row Tests ────────────────────────────────────────
 
@@ -221,17 +211,6 @@ class TestNetCashFlowRow:
             assert "net-cash-flow-row" in html
             # Net is zero -- cell should be empty (matching footer behavior).
 
-    def test_balance_row_refresh_excludes_net_cash_flow(
-        self, app, db, auth_client, seed_user, seed_periods_today
-    ):
-        """Balance-row HTMX endpoint does not include net-cash-flow-row."""
-        with app.app_context():
-            resp = auth_client.get(
-                f"/grid/balance-row?periods=6&offset=0&account_id={seed_user['account'].id}"
-            )
-            html = resp.data.decode()
-            assert "net-cash-flow-row" not in html
-
 
 # ── Footer Condensation Tests ──────────────────────────────────────
 
@@ -240,43 +219,16 @@ class TestFooterCondensation:
     """Tests verifying the footer contains only Projected End Balance."""
 
     def test_footer_single_row(self, app, db, auth_client, seed_user, seed_periods_today):
-        """Balance-row response has exactly 1 row: Projected End Balance."""
+        """The footer has exactly 1 row, Projected End Balance, on the page and drawn again."""
         with app.app_context():
-            resp = auth_client.get(
-                f"/grid/balance-row?periods=6&offset=0&account_id={seed_user['account'].id}"
-            )
-            html = resp.data.decode()
-            assert "Projected End Balance" in html
-            assert "Total Income" not in html
-            assert "Total Expenses" not in html
-            assert "Net (Income" not in html
-            assert html.count("<tr") == 1
-
-    def test_footer_htmx_attributes_preserved(self, app, db, auth_client, seed_user, seed_periods_today):
-        """The tfoot has all HTMX attributes for the self-referencing refresh."""
-        with app.app_context():
-            resp = auth_client.get(
-                f"/grid/balance-row?periods=6&offset=0&account_id={seed_user['account'].id}"
-            )
-            html = resp.data.decode()
-            assert 'id="grid-summary"' in html
-            assert "hx-get=" in html
-            assert 'hx-trigger="balanceChanged from:body"' in html
-            assert 'hx-swap="outerHTML"' in html
-
-    def test_footer_htmx_refresh_cycle(self, app, db, auth_client, seed_user, seed_periods_today):
-        """Initial page and balance-row both produce tfoot with HTMX attributes."""
-        with app.app_context():
-            page_resp = auth_client.get("/grid")
-            page_html = page_resp.data.decode()
-            assert 'id="grid-summary"' in page_html
-
-            balance_resp = auth_client.get(
-                f"/grid/balance-row?periods=6&offset=0&account_id={seed_user['account'].id}"
-            )
-            balance_html = balance_resp.data.decode()
-            assert 'id="grid-summary"' in balance_html
-            assert "hx-trigger" in balance_html
+            for html in (grid_page(auth_client), table_read(auth_client)):
+                footer = html[html.index("<tfoot"):html.index("</tfoot>")]
+                assert "Projected End Balance" in footer
+                assert "Total Income" not in footer
+                assert "Total Expenses" not in footer
+                assert "Net (Income" not in footer
+                assert "net-cash-flow-row" not in footer
+                assert footer.count("<tr") == 1
 
     def test_subtotals_still_present_in_tbody(self, app, db, auth_client, seed_user, seed_periods_today):
         """Tbody subtotal and net cash flow rows survive footer condensation."""

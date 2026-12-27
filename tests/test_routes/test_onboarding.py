@@ -8,6 +8,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.ref import FilingStatus, TransactionType
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
+from tests._grid_reads import grid_page, read_address, read_again
 from tests._test_helpers import counting_calls, start_test_pay_list, leftover_answer_for
 
 #: The one door every checklist fact queries through (ruling
@@ -318,8 +319,9 @@ class TestTheChecklistAsksOnlyWhatItDraws:
         self, auth_client, seed_user, seed_periods_today,
     ):
         """An HTMX fragment that draws no layout runs no checklist query."""
+        address = read_address(grid_page(auth_client))
         with counting_calls(_FACT_DOOR) as counts:
-            resp = auth_client.get("/grid/balance-row?periods=6&offset=0")
+            resp = read_again(auth_client, address)
 
         assert resp.status_code == 200
         assert b"Projected End Balance" in resp.data

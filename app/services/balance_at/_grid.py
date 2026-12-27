@@ -96,12 +96,10 @@ investment-params query, a deductions query and a raise-aware gross fetch, the
 same load ``/savings`` already pays for the same account -- measured
 best-of-five on both databases at ``2.7 -> 14.8 ms`` for an INVESTMENT and
 ``2.7 -> 3.7 ms`` for an APPRECIATING asset, with PLAIN and INTEREST inside
-run-to-run noise.  It is paid by EVERY grid render entry, including
-``subtotal_rows``, which reads only ``income`` / ``expense`` / ``net`` off the
-result; and the gross fetch loads the pay-period calendar a THIRD time in a
-render that has already loaded it twice (findings **N-89** and **N-92**, both
-recorded and both waiting on one context memo -- finding **N-93** records what
-this step added to them).
+run-to-run noise.  It is paid by EVERY grid render entry; and the gross fetch
+loads the pay-period calendar a THIRD time in a render that has already loaded
+it twice (findings **N-89** and **N-92**, both recorded and both waiting on one
+context memo -- finding **N-93** records what this step added to them).
 
 **The replay's one fail-loud is now reachable from this surface too.**  A
 modelled account carrying ZERO ``AccountAnchorHistory`` rows has no honest day
@@ -262,7 +260,7 @@ class GridRowFlags:
 
     The rule lives here rather than in each template because it is the same
     rule for three rows on four different windows (the visible grid, the Plan
-    tab, the mobile This Period card, and the two self-refresh partials), and a
+    tab, the mobile This Period card, and the table's read after a change), and a
     template that decided it per surface is how one form factor ends up
     rendering a balance its own figures cannot explain (ruling R-P).
 
@@ -589,10 +587,10 @@ def empty_grid_view() -> GridBalanceView:
     The grid renders for a user whose account set is empty (nothing to point
     ``resolve_grid_account`` at), and its templates then have no column to read.
     Returning the empty view from the SEAM rather than constructing one at each
-    of the grid's four render entries keeps the no-account shape a property of
+    of the grid's render entries keeps the no-account shape a property of
     this module -- a route that assembled its own would be a second definition
-    of what an absent projection looks like, and the three self-refresh
-    endpoints each had one.
+    of what an absent projection looks like, and each of the grid's reads after
+    a change once had one.
 
     Returns:
         A :class:`GridBalanceView` with no columns.

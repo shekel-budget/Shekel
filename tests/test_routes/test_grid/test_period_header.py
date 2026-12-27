@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models.ref import TransactionType
 
 from tests._events import paid
+from tests._grid_reads import table_read
 from tests._test_helpers import (
     current_pay_period,
     derived_span,
@@ -274,15 +275,13 @@ class TestPeriodHeaderDateFormat:
     def test_balance_row_still_works_after_format_change(
         self, app, auth_client, seed_user
     ):
-        """Balance row HTMX partial still renders after the thead date change."""
+        """The table's read still renders after the thead date change."""
         with app.app_context():
             today = date.today()
             start = today - timedelta(days=14)
             self._make_periods(db, seed_user, start)
 
-            resp = auth_client.get("/grid/balance-row?periods=6&offset=0")
-            assert resp.status_code == 200
-            assert b'id="grid-summary"' in resp.data
+            assert 'id="grid-summary"' in table_read(auth_client)
 
     def test_period_header_handles_january_1st(self, app, auth_client, seed_user):
         """A period starting January 1 of the current year uses compact format."""

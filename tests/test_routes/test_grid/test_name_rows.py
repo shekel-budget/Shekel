@@ -8,6 +8,7 @@ from app.models.category import Category
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import account_service
 
+from tests._grid_reads import table_read
 from tests._test_helpers import (
     current_pay_period,
     derived_span,
@@ -555,11 +556,7 @@ class TestTransactionNameRows:
             assert resp.status_code == 200
 
             # Verify balances.
-            resp = auth_client.get(
-                f"/grid/balance-row?periods=2&offset=0"
-                f"&account_id={account.id}"
-            )
-            assert resp.status_code == 200
+            read = table_read(auth_client, f"?periods=2&account_id={account.id}")
             # By hand (ruling#5020): checking opened with $1,000.00 and the
             # $5,000.00 typed is a check, which moves nothing.  The bank has the
             # paycheck and has taken the electric bill, 1,000 + 2,000 - 500 =
@@ -571,8 +568,8 @@ class TestTransactionNameRows:
             # 2,500 - 150 = $2,350.00, then the next period's payoff row pays
             # the $300.00 on the card: 2,350 - 300 = $2,050.00.  They read
             # $4,850 / $4,550 until step#1226, off the $5,000.00.
-            assert b"$2,350" in resp.data
-            assert b"$2,050" in resp.data
+            assert "$2,350" in read
+            assert "$2,050" in read
 
     def test_grid_row_ordering_is_deterministic(
         self, app, auth_client, seed_user, seed_periods_today,

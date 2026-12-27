@@ -1,0 +1,21 @@
+{# The table's totals and balances, drawn again after a change -- the HTMX
+   answer of ``grid.table_figures`` (step#7148).
+
+   The page (``grid.html``) and this answer draw each section by the same
+   partials, over the columns of one balance walk.  Each goes to its place by
+   its id, and nothing else is in the answer: the element that asks for it
+   (``#table-read``) takes no answer of its own.
+
+   ONLY WHOLE TABLE SECTIONS MAY STAND HERE.  htmx parses an answer inside a
+   <template>, where the first tag decides what the parser accepts next: a
+   <div> before them, or a bare <tr>, and the browser silently drops the
+   <tbody> and <tfoot> tags that follow.  Nothing then carries an id to go
+   to, and every total stays as it was.
+
+   Expected context: _subtotal_rows.html's and _balance_row.html's own.
+#}
+{% set oob = true %}
+{% for section in ("income", "expense") %}
+{% include "grid/_subtotal_rows.html" %}
+{% endfor %}
+{% include "grid/_balance_row.html" %}

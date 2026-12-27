@@ -203,6 +203,20 @@
     }
   });
 
+  // A change to a MATCH pane's search stops the read in flight for that card,
+  // whose answer was asked before it and would draw the box again without it
+  // (step#7148).  The pane asks again when the typing pauses, with every
+  // letter and every tick: its `hx-trigger` listens for this same event on
+  // this same box, so no read is stopped that is not asked for again.  The
+  // pane's `hx-sync` holds its reads on the card, so the card is what is told
+  // to stop.
+  document.addEventListener("input", function (event) {
+    const target = event.target;
+    if (target.matches?.('input[type="search"][data-reprices]')) {
+      htmx.trigger(target.closest("[data-rec-card]"), "htmx:abort");
+    }
+  });
+
   document.addEventListener("click", function (event) {
     const target = event.target;
     if (!target || !target.closest) {

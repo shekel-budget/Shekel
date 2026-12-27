@@ -3,8 +3,8 @@
 Revision ID: c5e08d3f6a41
 Revises: a7c41e9b5d20
 Create Date: 2026-12-27
-Review: asked of Josh with task#7262 (destructive: two CHECKs dropped and remade wider, one of
-them renamed, and the guessed day cleared on each record it names)
+Review: Josh, 2026-12-27 -- APPROVED (ruling#7315), destructive: two CHECKs dropped and remade
+wider, one of them renamed, and the guessed day cleared on each record it names
 
 Step#7250, task#7261 (its Decision on the day of a transfer's far side)::
 

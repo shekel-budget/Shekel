@@ -22,6 +22,7 @@ from app.models.user import User, UserSettings
 from app.models.ref import AccountType
 from app.services.auth_service import hash_password
 from app.services import transfer_service
+from app.utils.dates import display_today
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 
@@ -418,5 +419,5 @@ def _archive_by_hand(payment):
     """
     for row_id in _live_rows(payment.id):
         transfer_service.delete_transfer(row_id, payment.user_id, soft=True)
-    payment.is_active = False
+    payment.archive(display_today())
     db.session.commit()

@@ -95,7 +95,6 @@ def _create_profile(seed_user):
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
         name="Day Job",
-        is_active=True,
     )
     db.session.add(template)
     db.session.flush()

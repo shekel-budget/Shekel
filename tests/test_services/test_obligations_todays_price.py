@@ -42,6 +42,7 @@ from app.services import (
     template_amount_service,
 )
 from app.services.balance_at import BalanceContext
+from app.utils.dates import display_today
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
@@ -118,7 +119,7 @@ def _subscription(seed_user, *, is_active=True) -> TransactionTemplate:
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),
         name="Streaming",
-        is_active=is_active,
+        archived_on=None if is_active else display_today(),
     )
     db.session.add(template)
     db.session.flush()

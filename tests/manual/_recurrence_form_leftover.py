@@ -116,7 +116,7 @@ def _an_envelope_never_changed() -> list[str]:
         "SELECT d.id, a.name FROM budget.transaction_templates d "
         "JOIN ref.leftover_answers a ON a.id = d.leftover_answer_id "
         "JOIN budget.recurrence_rules r ON r.transaction_template_id = d.id "
-        "WHERE a.is_pooled AND d.is_active AND NOT EXISTS ("
+        "WHERE a.is_pooled AND d.archived_on IS NULL AND NOT EXISTS ("
         "  SELECT 1 FROM budget.leftover_answer_changes c "
         "  WHERE c.transaction_template_id = d.id) "
         "ORDER BY d.id LIMIT 1")
@@ -219,7 +219,7 @@ def _drive_leftover_back(page) -> None:
     income = _sql(
         "SELECT d.id FROM budget.transaction_templates d "
         "JOIN budget.recurrence_rules r ON r.transaction_template_id = d.id "
-        f"WHERE d.transaction_type_id = {types['Income']} AND d.is_active "
+        f"WHERE d.transaction_type_id = {types['Income']} AND d.archived_on IS NULL "
         "AND NOT EXISTS (SELECT 1 FROM salary.salary_profiles s WHERE s.template_id = d.id) "
         "ORDER BY d.id LIMIT 1")
     if not income:

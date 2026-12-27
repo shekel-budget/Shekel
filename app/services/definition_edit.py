@@ -51,10 +51,10 @@ from app.utils.balance_predicates import is_projected_clause
 # The definition's OWN fields an edit may write back via ``setattr``, scoped
 # to exactly the keys ``TemplateUpdateSchema`` can deserialize.
 #
-# ``is_active`` and ``sort_order`` are deliberately absent: neither is a field
+# ``archived_on`` and ``sort_order`` are deliberately absent: neither is a field
 # on the Template schema chain, so the schema's ``unknown = EXCLUDE`` can never
-# surface them here.  ``is_active`` is owned by the dedicated archive /
-# unarchive routes, which pair the flag flip with the projected-row
+# surface them here.  ``archived_on`` is owned by the dedicated archive /
+# unarchive routes, which pair the day with the projected-row
 # soft-delete an edit does not perform -- allowlisting it would invite a
 # future schema field to silently archive a definition without that cleanup.
 #

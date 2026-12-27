@@ -123,7 +123,7 @@ class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
 
     Pylint: ``too-many-instance-attributes`` (8/7) -- the eight ARE one
     fact, and there is one per column of ``budget.transaction_templates`` an
-    owner STATES about a plan item (``is_active`` and ``sort_order`` take
+    owner STATES about a plan item (``archived_on`` and ``sort_order`` take
     their defaults; a one-off is born live and unordered): what the owner (or
     the bank) said this plan item IS.  What is NOT here is where its row goes -- the paycheck,
     the scenario, the due date -- which :func:`place_one_off` takes as the

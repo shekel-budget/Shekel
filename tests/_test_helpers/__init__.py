@@ -72,6 +72,7 @@ from ._migrations import (
     run_migration_callable,
     bring_the_leftover_setting_up,
     put_the_envelope_flag_back,
+    with_the_archive_flag_back,
     with_the_envelope_flag_back,
     put_the_terms_back_on_the_rule,
     give_the_rules_their_sets_again,

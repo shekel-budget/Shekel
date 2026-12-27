@@ -7,6 +7,7 @@ from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
 from app.models.ref import Status
 from app.services import transfer_service
+from app.utils.dates import display_today
 from tests._events import event_of, events_of
 from tests._test_helpers import generate_transfer_of, state_template_price
 from tests._test_helpers import transfer_amount
@@ -186,7 +187,7 @@ class TestTransferTemplateHardDelete:
             transfer_service.settle_transfer(xfer_paid.id, seed_user["user"].id)
 
             # Pre-archive.
-            template.is_active = False
+            template.archive(display_today())
             db.session.commit()
 
             resp = auth_client.post(
@@ -427,7 +428,7 @@ class TestTransferTemplateHardDelete:
                 newest_from_account_id=seed_user["account"].id,
                 newest_to_account_id=savings.id,
                 name="Archived Transfer",
-                is_active=False,
+                archived_on=display_today(),
             )
             db.session.add_all([active, archived])
             db.session.flush()

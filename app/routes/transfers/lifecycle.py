@@ -141,7 +141,7 @@ def archive_transfer_template(template_id):
 
     Optimistic locking (commit C-18 / F-010): the template's
     ``version_id`` is enforced by SQLAlchemy on the
-    ``is_active = False`` flush; a concurrent edit raises
+    ``archived_on`` flush; a concurrent edit raises
     ``StaleDataError`` which the handler converts into a flash +
     redirect so the user retries against fresh state.
     """

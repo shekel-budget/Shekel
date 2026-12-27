@@ -11,7 +11,7 @@ templates to auto-generate Transfer rows into future pay periods.
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
 from app.models.mixins import (
-    IsActiveMixin,
+    ArchivedOnMixin,
     OptimisticLockMixin,
     SortOrderMixin,
     TimestampMixin,
@@ -20,7 +20,7 @@ from app.models.mixins import (
 
 
 class TransferTemplate(
-    UserScopedMixin, IsActiveMixin, SortOrderMixin, OptimisticLockMixin,
+    UserScopedMixin, ArchivedOnMixin, SortOrderMixin, OptimisticLockMixin,
     TimestampMixin, db.Model,
 ):
     """Blueprint for a recurring transfer between two accounts.
@@ -79,7 +79,7 @@ class TransferTemplate(
     # (``amount_versions``), or amount rule 4 for a loan payment that follows
     # its loan.  ``default_amount`` stored a copy until plan step X-bp
     # dropped it (rulings R-IY, R-BAL16).
-    # is_active + sort_order: from IsActiveMixin / SortOrderMixin.
+    # archived_on + sort_order: from ArchivedOnMixin / SortOrderMixin.
     category_id = db.Column(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
     )

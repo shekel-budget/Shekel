@@ -167,7 +167,6 @@ class TestDataConsistency:
             transaction_type_id=txn_type.id,
             leftover_answer_id=leftover_answer_for(),
             name="Active Template",
-            is_active=True,
         )
         db.session.add(template)
         db.session.flush()

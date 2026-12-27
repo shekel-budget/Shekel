@@ -114,9 +114,9 @@ class HiddenRow:
         the guard did the same (review 8); both are graded by
         ``test_cc5_4a4_hidden_row_doors.test_what_a_refusal_writes_and_says``
         ``.TestTheHiddenRowsWordsFlushNothing``.
-        What it reads is the loaded definition's ``is_active``, so a caller
+        What it reads is the loaded definition's ``archived_on``, so a caller
         that staged an archive would read the item archived.  None does: the
-        two route modules that write ``TransactionTemplate.is_active``
+        two route modules that write ``TransactionTemplate.archived_on``
         (``routes/templates/crud``, ``routes/salary/profiles``) reach no
         caller of this, directly or through the services they call, before
         their commit (a caller census, 2026-09-24).
@@ -134,7 +134,7 @@ class HiddenRow:
         ``transfer_service._side_days.pair_fallback_day`` reads the two
         sides, expense then income as its callers hand them, for one
         answer.  The
-        archive writes ``TransferTemplate.is_active`` and soft-deletes
+        archive writes ``TransferTemplate.archived_on`` and soft-deletes
         through ``transfer_service.delete_transfer``, which hands the status
         seam no record, so no caller of this sees an archive it staged
         itself.

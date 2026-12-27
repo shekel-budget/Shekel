@@ -355,7 +355,7 @@ class TestOneTimeTransfer:
                 .filter_by(user_id=seed_user["user"].id, name="Card Payment")
                 .one()
             )
-            held.is_active = False
+            held.archive(display_today())
             db.session.commit()
 
             response = auth_client.post("/transfers", data={

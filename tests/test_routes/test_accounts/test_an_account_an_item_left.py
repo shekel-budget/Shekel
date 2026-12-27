@@ -15,6 +15,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.ended_accounts import BillEndedAccount, TransferEndedAccounts
 from app.models.transfer_template import TransferTemplate
+from app.utils.dates import display_today
 from tests._test_helpers import (
     create_savings_account,
     make_expense_template,
@@ -122,7 +123,7 @@ class TestATransferWithOneStillToCome:
     ):
         """It writes nothing, wherever its occurrences are."""
         transfer = _a_transfer_that_left(old, seed_user, day_before(_LAST_ENDED + 1))
-        transfer.is_active = False
+        transfer.archive(display_today())
         db.session.commit()
 
         auth_client.post(f"/accounts/{old.id}/archive")

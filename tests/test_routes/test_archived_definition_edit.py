@@ -55,6 +55,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import definition_recurs
 from app.services.recurrence_engine import _plan as engine_plan
 from app.utils.balance_predicates import is_projected_clause
+from app.utils.dates import display_today
 from tests._test_helpers import (
     all_periods,
     cadence_payload,
@@ -159,7 +160,7 @@ def _archived_transfer_never_generated(seed_user, savings):
     db.session.flush()
     state_template_price(template, Decimal("200.00"))
     make_cadence_rule(template, EVERY_PERIOD)
-    template.is_active = False
+    template.archive(display_today())
     db.session.commit()
     return template
 
@@ -179,7 +180,7 @@ def _archived_transaction_never_generated(seed_user):
     db.session.flush()
     state_template_price(template, Decimal("15.99"))
     make_cadence_rule(template, EVERY_PERIOD)
-    template.is_active = False
+    template.archive(display_today())
     db.session.commit()
     return template
 
@@ -259,7 +260,7 @@ class TestDefinitionRecurs:
             template = _transfer_template_with_rows(
                 seed_user, _savings_account(seed_user),
             )
-            template.is_active = False
+            template.archive(display_today())
             db.session.flush()
             assert definition_recurs(template) is False
 
@@ -295,7 +296,7 @@ class TestDefinitionRecurs:
             assert recurrence_engine.resolve_generation_plan(
                 template, schedule, ctx.scenario_id, None, block_message="x",
             ) is not None
-            template.is_active = False
+            template.archive(display_today())
             db.session.flush()
             assert recurrence_engine.rows_to_generate_in_period(
                 template, period_id, ctx.scenario_id, schedule=schedule,
@@ -314,7 +315,7 @@ class TestDefinitionRecurs:
             assert recurrence_engine.resolve_generation_plan(
                 template, schedule, ctx.scenario_id, None, block_message="x",
             ) is not None
-            template.is_active = False
+            template.archive(display_today())
             db.session.flush()
             assert recurrence_engine.resolve_generation_plan(
                 template, schedule, ctx.scenario_id, None, block_message="x",

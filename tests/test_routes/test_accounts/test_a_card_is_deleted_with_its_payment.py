@@ -23,6 +23,7 @@ from app.models.card_payment_settings import CardPaymentSettings
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
+from app.utils.dates import display_today
 from tests._test_helpers import create_transfer, typed
 
 from ._helpers import (
@@ -158,7 +159,7 @@ class TestDeletingACardDeletesItsPayment:
                 newest_from_account_id=seed_user["account"].id,
                 newest_to_account_id=card.id,
                 name="Extra to Visa",
-                is_active=False,
+                archived_on=display_today(),
             ))
             db.session.commit()
             rows = _live_rows(payment.id)

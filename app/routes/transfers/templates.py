@@ -132,10 +132,10 @@ logger = logging.getLogger(__name__)
 # a definition's only price since X-bp dropped the column, and
 # ``template_amount_service.set_amount`` states a change to it.
 #
-# ``is_active`` is deliberately absent since plan step R7d-g-3 (plan ledger
+# ``archived_on`` is deliberately absent since plan step R7d-g-3 (plan ledger
 # row **REC-525**), for the reason the transaction twin
-# (``routes/templates/crud.py``) has always stated: the flag is owned by the
-# dedicated archive / unarchive routes, which pair the flip with the
+# (``routes/templates/crud.py``) has always stated: the day is owned by the
+# dedicated archive / unarchive routes, which pair it with the
 # projected-row cleanup this route does not perform and, since plan step
 # R7d-g-2, with the promotion of the loan's next standing payment (ruling
 # **R-R85**).  No update schema declares it (``BaseSchema`` drops unknown
@@ -780,7 +780,7 @@ def _apply_update_fields(template, data, calendar, *, begins):
 
     The update route's field loop, over :data:`_TEMPLATE_UPDATE_FIELDS` --
     the columns a submission may set directly; the amount, the rule and
-    ``is_active`` each have their own door.  The accounts have theirs too, since they are
+    ``archived_on`` each have their own door.  The accounts have theirs too, since they are
     dated (step#5218, :func:`~app.services.definition_accounts.write_accounts`), once each
     payment on the due dates of a card it leaves has its day written
     (:func:`~app.services.card_line_left.write_the_days_they_had`).  Its own

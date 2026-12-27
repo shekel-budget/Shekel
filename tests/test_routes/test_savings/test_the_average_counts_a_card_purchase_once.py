@@ -29,6 +29,7 @@ from app.models.transfer import Transfer
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.utils.money import round_money
+from app.utils.dates import display_today
 from tests import _money_moved as money_moved
 from tests._test_helpers import create_account_of_type
 
@@ -60,7 +61,7 @@ def _average(world) -> Decimal:
     """``avg_monthly_expenses`` on Jan 16 to the cent, every definition archived."""
     owner = world.seed_user["user"].id
     for template in db.session.query(TransactionTemplate).filter_by(user_id=owner):
-        template.is_active = False
+        template.archive(display_today())
     db.session.commit()
     db.session.expire_all()
     data = savings_dashboard_service.compute_dashboard_data(

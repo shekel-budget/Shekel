@@ -40,6 +40,7 @@ from tests._test_helpers import (
     create_account_via_service,
     create_transfer,
     run_migration_callable,
+    with_the_archive_flag_back,
 )
 from tests.test_services.test_statement_match._builders import (
     a_scope,
@@ -180,7 +181,7 @@ class TestWhatPasses:
         db.session.commit()
 
         with pytest.raises(RuntimeError, match=re.escape(_UNPAIRED)):
-            run_migration_callable(M.upgrade, db.session)
+            run_migration_callable(with_the_archive_flag_back(M.upgrade), db.session)
         db.session.rollback()
 
         assert transfers_into(card) == []

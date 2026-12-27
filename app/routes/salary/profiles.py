@@ -273,7 +273,6 @@ def _paycheck_template(
         leftover_answer_id=ref_cache.leftover_answer_id(
             LeftoverAnswerEnum.UNPAID_UNTIL_PAID,
         ),
-        is_active=True,
     )
     db.session.add(template)
     db.session.flush()
@@ -690,7 +689,7 @@ def delete_profile(profile_id):
 
     profile.is_active = False
     if profile.template:
-        profile.template.is_active = False
+        profile.template.archive(today)
         # The template's amount stops being DERIVED the moment the profile is
         # archived (plan step X-au-a): with no ACTIVE profile its rows are
         # priced by its own series rather than by the paycheck engine, so
@@ -732,7 +731,7 @@ def delete_profile(profile_id):
 def reactivate_profile(profile_id):
     """Reactivate a soft-deleted salary profile (inverse of delete_profile).
 
-    Restores ``is_active`` on the profile and its linked template, then
+    Makes the profile and its linked template active again, then
     regenerates the salary transactions so the grid picks the income back
     up.  An already-active profile is a no-op with an info flash rather
     than a 404 (it is owned and simply needs no action).
@@ -753,7 +752,7 @@ def reactivate_profile(profile_id):
 
     profile.is_active = True
     if profile.template:
-        profile.template.is_active = True
+        profile.template.bring_back()
 
     response = regenerate_commit_or_report(
         lambda: _regenerate_salary_transactions(BalanceContext.build(current_user.id), profile),

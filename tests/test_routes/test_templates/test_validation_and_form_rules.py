@@ -15,6 +15,7 @@ from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services.recurrence import recurrence_spec
 from app.utils.leftover import ONLY_AN_EXPENSE_HAS_LEFTOVERS
+from app.utils.dates import display_today
 from tests._test_helpers import (
     cadence_payload,
     end_bound_payload,
@@ -39,7 +40,7 @@ class TestTemplateNegativePaths:
         """Archiving an already-archived template is idempotent."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
-            template.is_active = False
+            template.archive(display_today())
             db.session.commit()
 
             resp = auth_client.post(

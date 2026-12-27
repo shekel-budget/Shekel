@@ -33,6 +33,7 @@ from tests._test_helpers import (
 from ._helpers import _create_profile, _create_other_user_profile, _respace_paydays
 from app.services.balance_at import BalanceContext
 from app.services.obligations_aggregator import todays_price
+from app.utils.dates import display_today
 
 
 # ── Profile CRUD ───────────────────────────────────────────────────
@@ -865,7 +866,7 @@ class TestReactivate:
             profile = _create_profile(seed_user)
             profile.is_active = False
             if profile.template:
-                profile.template.is_active = False
+                profile.template.archive(display_today())
             db.session.commit()
 
             # Force the regeneration flush to raise the concurrent-edit error

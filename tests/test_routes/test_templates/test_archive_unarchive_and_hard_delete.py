@@ -19,6 +19,7 @@ from app.services import transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.row_valuation import settled_figure
+from app.utils.dates import display_today
 from tests._events import paid
 from tests._test_helpers import (
     all_periods,
@@ -445,7 +446,7 @@ class TestTemplateHardDelete:
             paid(txn)
 
             # Pre-archive the template.
-            template.is_active = False
+            template.archive(display_today())
             db.session.commit()
 
             resp = auth_client.post(
@@ -681,7 +682,7 @@ class TestTemplateHardDelete:
             archived = _create_template(
                 seed_user, name="Archived One", amount="300.00", cadence=EVERY_PERIOD,
             )
-            archived.is_active = False
+            archived.archive(display_today())
             db.session.commit()
 
             resp = auth_client.get("/templates")

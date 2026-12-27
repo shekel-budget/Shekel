@@ -20,6 +20,7 @@ from app import ref_cache
 from app.services.auth_service import hash_password
 
 from app.services import account_service
+from app.utils.dates import display_today
 
 from tests._test_helpers import (
     rhythm_of,
@@ -54,7 +55,6 @@ def _create_profile(seed_user):
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
         name="Day Job",
-        is_active=True,
     )
     db.session.add(template)
     db.session.flush()
@@ -132,7 +132,6 @@ def _create_other_user_profile():
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
         name="Other Job",
-        is_active=True,
     )
     db.session.add(template)
     db.session.flush()
@@ -365,7 +364,6 @@ def _create_second_user_salary_profile(second_user_data):
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
         name="Other Job",
-        is_active=True,
     )
     db.session.add(template)
     db.session.flush()
@@ -417,7 +415,7 @@ def _create_inactive_profile(seed_user, name="Old Job"):
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
         name=name,
-        is_active=False,
+        archived_on=display_today(),
     )
     db.session.add(template)
     db.session.flush()

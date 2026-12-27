@@ -67,20 +67,13 @@ def definition_recurs(template) -> bool:
     template was archived writes nothing where it revived rows.
 
     Args:
-        template: A ``TransactionTemplate`` or ``TransferTemplate``.  Every
-            production door flushes before it regenerates, so ``is_active``
-            has been given its column default by the time this reads it; a
-            fixture asking about an UNFLUSHED template reads ``None`` there,
-            which is the default's value-to-be and not an archive, so it is
-            read as active rather than answered "does not recur" silently.
-            A loaded definition reads its stored flag, which is ``NOT
-            NULL``.
+        template: A ``TransactionTemplate`` or ``TransferTemplate``.
 
     Returns:
         ``True`` iff the definition is not archived and carries a recurrence
         rule.
     """
-    return template.is_active is not False and template.recurs
+    return template.is_active and template.recurs
 
 
 __all__ = ["definition_recurs"]

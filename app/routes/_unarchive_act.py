@@ -89,7 +89,7 @@ def unarchive_definition(
         ``None``.  Or a refusal :class:`Response` the caller returns verbatim, the session
         rolled back.
     """
-    template.is_active = True
+    template.bring_back()
     # The version-pinned write lands here, under the guard, before a row is read.
     stale = flush_or_handle_stale(ctx)
     if stale is not None:

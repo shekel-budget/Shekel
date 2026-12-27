@@ -62,6 +62,7 @@ from app.schemas.validation import SAME_ACCOUNT_TRANSFER_MESSAGE
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import reauthor_rule, recurrence_spec
+from app.utils.dates import display_today
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -339,7 +340,7 @@ class TestWhatTheEditFormEmits:
             loan = _mortgage(seed_user, "Paid")
             _mortgage(seed_user, "Unpaid")
             archived = _template_into(seed_user, loan, "Archived", repeats=True)
-            archived.is_active = False
+            archived.archive(display_today())
             db.session.commit()
 
             html = _edit_form(auth_client, archived)
@@ -369,7 +370,7 @@ class TestWhatTheEditFormEmits:
             paid = _mortgage(seed_user, "Paid")
             _mortgage(seed_user, "Unpaid")
             older = _template_into(seed_user, paid, "Older", repeats=True)
-            older.is_active = False
+            older.archive(display_today())
             db.session.flush()
             live = make_loan_payment_template(db.session, seed_user, paid)
             db.session.commit()
@@ -397,7 +398,7 @@ class TestWhatTheEditFormEmits:
             make_loan_payment_template(db.session, seed_user, paid)
             unpaid = _mortgage(seed_user, "Unpaid")
             archived = _template_into(seed_user, paid, "Archived", repeats=True)
-            archived.is_active = False
+            archived.archive(display_today())
             db.session.commit()
             unpaid_id = unpaid.id
 
@@ -619,7 +620,7 @@ class TestWhatTheArchivedFormPosts:
                 seed_user, loan, "Archived", repeats=True,
                 starts_on=date(2026, 5, 15),
             )
-            archived.is_active = False
+            archived.archive(display_today())
             db.session.commit()
             stored_start = archived.recurrence_rule.newest.starts_on
 
@@ -664,7 +665,7 @@ class TestWhatTheArchivedFormPosts:
                 seed_user, loan, "Archived", repeats=True,
                 starts_on=date(2026, 5, 15),
             )
-            archived.is_active = False
+            archived.archive(display_today())
             db.session.commit()
             stored_start = archived.recurrence_rule.newest.starts_on
 
@@ -729,7 +730,7 @@ class TestTheEditProducer:
             settings_carrying = make_loan_payment_template(db.session, seed_user, loan)
             empty_loan = _mortgage(seed_user, "Was Paid")
             archived = _template_into(seed_user, empty_loan, "Archived", repeats=True)
-            archived.is_active = False
+            archived.archive(display_today())
             db.session.commit()
             ctx = _pass(seed_user)
 
@@ -757,26 +758,26 @@ class TestTheEditProducer:
             archived_older = _template_into(
                 seed_user, paid, "Archived older", repeats=True,
             )
-            archived_older.is_active = False
+            archived_older.archive(display_today())
             standing = _template_into(seed_user, paid, "Standing", repeats=True)
             second = _template_into(seed_user, paid, "Second", repeats=True)
             archived_beside_live = _template_into(
                 seed_user, paid, "Archived beside live", repeats=True,
             )
-            archived_beside_live.is_active = False
+            archived_beside_live.archive(display_today())
             empty_loan = _mortgage(seed_user, "Was Paid")
             archived_into_empty = _template_into(
                 seed_user, empty_loan, "Archived into empty", repeats=True,
             )
-            archived_into_empty.is_active = False
+            archived_into_empty.archive(display_today())
             archived_one_off = _template_into(
                 seed_user, empty_loan, "Archived one-off", repeats=False,
             )
-            archived_one_off.is_active = False
+            archived_one_off.archive(display_today())
             archived_savings = _template_into(
                 seed_user, _savings(seed_user), "Archived savings", repeats=True,
             )
-            archived_savings.is_active = False
+            archived_savings.archive(display_today())
             db.session.commit()
             ctx = _pass(seed_user)
 

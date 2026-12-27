@@ -364,8 +364,11 @@ def update_template(template_id):
 def archive_template(template_id):
     """Archive a template (stops future generation, keeps history).
 
+    The day is kept (:meth:`~app.models.mixins.ArchivedOnMixin.archive`): what comes due
+    from then until the template is brought back is not owed (**ruling#5206**).
+
     Optimistic locking (commit C-18 / F-010): the
-    ``is_active = False`` flush is version-pinned by SQLAlchemy.
+    ``archived_on`` flush is version-pinned by SQLAlchemy.
     A concurrent edit raises ``StaleDataError`` which the handler
     converts to a flash + redirect so the user retries against
     fresh state.
@@ -377,7 +380,7 @@ def archive_template(template_id):
     if refused is not None:
         return refused
 
-    template.is_active = False
+    template.archive(display_today())
     deleted_count, kept = _soft_delete_projected_rows(template)
 
     conflict = commit_or_handle_stale(StaleConflictContext(
@@ -629,7 +632,7 @@ def hard_delete_template(template_id):
     if refusal is not None:
         flash(refusal, "warning")
         if template.is_active:
-            template.is_active = False
+            template.archive(display_today())
             # pylint: enable=duplicate-code
             # The archive's own write, so the fallback hides exactly the rows
             # the archive button would (:func:`_soft_delete_projected_rows`).

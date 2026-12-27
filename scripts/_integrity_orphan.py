@@ -82,7 +82,7 @@ def check_orphaned_records(session):
             SELECT tt.id, tt.name
             FROM budget.transfer_templates tt
             LEFT JOIN budget.transfers tr ON tr.transfer_template_id = tt.id
-            WHERE tt.is_active = TRUE
+            WHERE tt.archived_on IS NULL
               AND tr.id IS NULL
         """),
         ("OR-06", "Active savings goals for inactive accounts", """

@@ -87,7 +87,6 @@ class TestPaymentDrift:
             newest_from_account_id=seed_user["account"].id,
             newest_to_account_id=acct.id,
             name="Legacy Mortgage Payment",
-            is_active=True,
         )
         db_session.add(tpl)
         db_session.commit()

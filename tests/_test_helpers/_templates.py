@@ -247,6 +247,7 @@ def _priced_repeating_template(
     # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.models.transaction_template import TransactionTemplate
+    from app.utils.dates import display_today
 
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
@@ -257,7 +258,7 @@ def _priced_repeating_template(
         ).id,
         transaction_type_id=ref_cache.txn_type_id(txn_type),
         name=name,
-        is_active=is_active,
+        archived_on=None if is_active else display_today(),
         leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
         companion_visible=companion_visible,
     )

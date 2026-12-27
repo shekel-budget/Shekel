@@ -469,6 +469,35 @@ def run_migration_callable(callable_, db_session):
     db_session.commit()
 
 
+#: step#5217's revision, which stores the day a definition was archived in place of
+#: ``is_active``; its ``downgrade()`` is the one statement that puts that column back.
+_ARCHIVED_ON_REVISION_FILE = "fbd22e3dc59d_a_definition_keeps_the_day_it_was_archived.py"
+
+
+def with_the_archive_flag_back(step):
+    """Return an older revision's *step*, to be run where a definition stores ``is_active``.
+
+    ``fbd22e3dc59d`` (step#5217) dropped that column from both definition tables, and older
+    revisions' statements read and write it.  The returned callable puts it back, runs
+    *step*, and comes back up, all in the one transaction of :func:`run_migration_callable`,
+    so a *step* that refuses leaves the head's schema.
+
+    Args:
+        step: The older migration module's ``upgrade`` or ``downgrade``.
+
+    Returns:
+        A callable of no arguments, for :func:`run_migration_callable`.
+    """
+    def run():
+        """Down to the flag, *step*, and back up."""
+        archived_on = load_migration_module(_ARCHIVED_ON_REVISION_FILE)
+        archived_on.downgrade()
+        step()
+        archived_on.upgrade()
+
+    return run
+
+
 #: The three revisions of step#6530 that build the setting for money left over,
 #: oldest first: the answer that took ``is_envelope``'s place, the table of its
 #: dated changes, which stands on the first one's pairs, and the table of one
@@ -501,7 +530,7 @@ def with_the_envelope_flag_back(step):
     runs *step*, and comes back up, so a case goes on reading definitions through
     the mapped class.  All in the one transaction of
     :func:`run_migration_callable`, so a *step* that refuses leaves the head's
-    schema.
+    schema.  A *step* so old meets ``is_active`` too (:func:`with_the_archive_flag_back`).
 
     A pooled answer comes back as "Carries over", or "Back to checking" for a
     definition named Gas or Groceries (that revision's docstring).
@@ -518,7 +547,7 @@ def with_the_envelope_flag_back(step):
         step()
         bring_the_leftover_setting_up()
 
-    return run
+    return with_the_archive_flag_back(run)
 
 
 #: step#5218's revision, which moved a rule's terms into a table of their own; its

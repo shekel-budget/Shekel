@@ -19,6 +19,7 @@ from app.services.statement_match import (
 from app.services.statement_match._offerable import offerable_templates
 from app.services.statement_match._rules import rules_for
 from app.services.statement_match._stating import _refuse_unknown_merchants
+from app.utils.dates import display_today
 
 from tests._events import all_events
 from tests.test_services.test_statement_match._builders import (
@@ -417,7 +418,7 @@ class TestWhatTheWriteDoorRefuses:
         )
         db.session.query(TransactionTemplate).filter(
             TransactionTemplate.id == envelope.template_id,
-        ).update({"is_active": False})
+        ).update({"archived_on": display_today()})
         db.session.flush()
 
         recorded = self._state(

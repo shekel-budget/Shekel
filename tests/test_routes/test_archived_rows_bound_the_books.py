@@ -192,7 +192,7 @@ class TestATransactionDefinitionsHiddenRows:
 
             assert refusal is not None
             assert '"Recurring rent" is archived and still holds' in refusal
-            template.is_active = True
+            template.bring_back()
             _db.session.flush()
             active_ctx = BalanceContext.build(seed_user["user"].id)
             assert planned_rows_books.restorable_before_the_edit(

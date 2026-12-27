@@ -65,7 +65,7 @@ def _owner_ids() -> dict[str, str | None]:
         own payment; ``payment``, a card's own payment.
     """
     owner = _sql(
-        "SELECT user_id FROM budget.transfer_templates WHERE is_active "
+        "SELECT user_id FROM budget.transfer_templates WHERE archived_on IS NULL "
         "ORDER BY id LIMIT 1"
     )
     if not owner:
@@ -87,12 +87,12 @@ def _owner_ids() -> dict[str, str | None]:
         "JOIN budget.recurrence_rules r ON r.transfer_template_id = t.id "
         f"JOIN {NEWEST_TERMS} s ON s.rule_id = r.id "
         "JOIN ref.recurrence_units u ON u.id = s.unit_id "
-        f"WHERE t.user_id = {owner[0]} AND t.is_active AND u.name = 'due_date' "
+        f"WHERE t.user_id = {owner[0]} AND t.archived_on IS NULL AND u.name = 'due_date' "
         f"AND t.id NOT IN {CARD_PAYMENTS} ORDER BY t.id LIMIT 1"
     )
     payment = _sql(
         f"SELECT id FROM budget.transfer_templates WHERE user_id = {owner[0]} "
-        f"AND is_active AND id IN {CARD_PAYMENTS} ORDER BY id LIMIT 1"
+        f"AND archived_on IS NULL AND id IN {CARD_PAYMENTS} ORDER BY id LIMIT 1"
     )
     return {
         "card": card[0] if card else None,

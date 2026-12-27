@@ -35,6 +35,7 @@ import pytest
 from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 from app.services.cash_ledger._input_graph import DEFINITION, _relation_of
+from app.utils.dates import display_today
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
@@ -70,7 +71,7 @@ def _add_definitions(seed_user, savings, first, count):
             # The builder names every transfer "To Savings", which is unique
             # per owner, so each is renamed before the next is flushed.
             transfer.name = f"{prefix}To Savings {number}"
-            transfer.is_active = active
+            transfer.archived_on = None if active else display_today()
             db.session.flush()
     db.session.commit()
 

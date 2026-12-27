@@ -13,7 +13,8 @@ represent shared declarations, not concrete tables.
 
 from datetime import date, datetime
 
-from sqlalchemy import inspect
+from sqlalchemy import ColumnElement, inspect
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import declared_attr, validates
 
 from app.extensions import db
@@ -303,14 +304,17 @@ class IsActiveMixin:
 
       ``is_active`` -- BOOLEAN NOT NULL DEFAULT TRUE.  False archives the
                        row: it stops driving new work (an inactive
-                       template generates nothing; an inactive account is
-                       hidden) while its historical rows remain valid.
+                       account is hidden) while its historical rows remain
+                       valid.
 
     Distinct from :class:`SoftDeleteOverridableMixin`'s ``is_deleted``:
     ``is_active`` is a forward-looking enable switch the user toggles,
     whereas ``is_deleted`` is a soft-delete tombstone.  Applied to every
     table whose ``is_active`` is exactly this shape.  Same mid-table
     reorder + order-independence argument as :class:`UserScopedMixin`.
+
+    EXCLUDES the two definition tables, which store the day each was archived
+    (:class:`ArchivedOnMixin`).
 
     EXCLUDES :class:`~app.models.user.User`.  ``User`` inherits
     Flask-Login's ``UserMixin``, which defines ``is_active`` as a
@@ -325,6 +329,48 @@ class IsActiveMixin:
         db.Boolean, nullable=False, default=True,
         server_default=db.text("true"),
     )
+
+
+class ArchivedOnMixin:
+    """The day a bill's or a transfer's definition was archived, or no day (step#5217).
+
+    Adds one column:
+
+      ``archived_on`` -- DATE, NULL while the definition is not archived, which is what
+                         the NULL says.  The owner's own day (``display_today``), kept
+                         until the definition is brought back.
+
+    **The day is the fact, and :attr:`is_active` is read off it.**  A month due while its item
+    was archived is not owed once it comes back (**ruling#5206**), so bringing it back has
+    to know when it was put away; a yes or no beside the day would be one fact in two columns.
+    :attr:`is_active` has no setter, so no writer can archive a definition without its day.
+    """
+
+    archived_on = db.Column(db.Date)
+
+    @hybrid_property
+    def is_active(self) -> bool:
+        """Whether this definition is not archived.  A hybrid, so a query filters by it too."""
+        return self.archived_on is None
+
+    @is_active.inplace.expression
+    @classmethod
+    def _is_active_in_sql(cls) -> ColumnElement[bool]:
+        """:attr:`is_active` for a query."""
+        return cls.archived_on.is_(None)
+
+    def archive(self, on: date) -> None:
+        """Archive this definition on the day *on*; one already archived keeps its first day.
+
+        Archive pressed again, from a second tab, archived nothing: a gym put away Mar 15 and
+        pressed again Jun 1 has been away since Mar 15.
+        """
+        if self.archived_on is None:
+            self.archived_on = on
+
+    def bring_back(self) -> None:
+        """Say this definition is no longer archived."""
+        self.archived_on = None
 
 
 class TimestampMixin:
@@ -397,8 +443,8 @@ class SoftDeleteOverridableMixin:
     migrated schema must produce an empty diff.
 
     Do NOT apply this mixin to (Transaction|Transfer)Template -- the
-    template tables have ``is_active`` instead, with semantics that
-    differ from soft-delete (an inactive template stops generating
+    template tables have ``archived_on`` instead, with semantics that
+    differ from soft-delete (an archived template stops generating
     new rows but its historical rows remain valid).  Adding
     ``is_override`` / ``is_deleted`` to the template tables would be
     a schema change, not a refactor, and is out of scope for the

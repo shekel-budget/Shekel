@@ -48,6 +48,7 @@ from app.routes._loan_destination import (
 )
 from app.schemas.validation import RECURRENCE_NEEDS_A_START
 from app.services.recurrence import end_bound_before_start_message
+from app.utils.dates import display_today
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -386,7 +387,7 @@ class TestAStopStatedForANewLoanPayment:
         """
         loan = _mortgage(seed_user)
         archived = make_loan_payment_template(db.session, seed_user, loan)
-        archived.is_active = False
+        archived.archive(display_today())
         db.session.commit()
 
         resp = _post_monthly_transfer(
@@ -518,7 +519,7 @@ class TestTheCreateFormNamesTheDestinationsThatDeriveTheBounds:
             unpaid = _mortgage(seed_user, name="Unpaid")
             was_paid = _mortgage(seed_user, name="Was Paid")
             archived = make_loan_payment_template(db.session, seed_user, was_paid)
-            archived.is_active = False
+            archived.archive(display_today())
             db.session.commit()
 
             locks = loan_destination_locks(user_id)

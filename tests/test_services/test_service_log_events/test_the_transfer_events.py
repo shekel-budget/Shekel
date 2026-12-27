@@ -169,7 +169,6 @@ class TestTransferRecurrenceLogging:
             newest_to_account_id=td["savings"].id,
             category_id=td["category"].id,
             name="Recurring Transfer",
-            is_active=True,
         )
         db.session.add(template)
         db.session.commit()

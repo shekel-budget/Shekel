@@ -269,7 +269,7 @@ class TestCockpitContext:
             # constraint); reactivate the helper's inactive profile.
             second = _create_inactive_profile(seed_user, name="Side Gig")
             second.is_active = True
-            second.template.is_active = True
+            second.template.bring_back()
             db.session.commit()
 
             response, ctx = _capture_render(

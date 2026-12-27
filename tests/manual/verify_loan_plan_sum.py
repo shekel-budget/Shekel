@@ -496,7 +496,6 @@ def _door_1():
         newest_from_account_id=mortgage_payment.from_account_id,
         newest_to_account_id=MORTGAGE_ACCOUNT_ID,
         name="Sweep into the Mortgage (planted)",
-        is_active=True,
     )
     db.session.add(sweep)
     db.session.flush()

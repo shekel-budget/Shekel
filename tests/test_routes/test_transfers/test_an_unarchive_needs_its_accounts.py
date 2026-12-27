@@ -17,6 +17,7 @@ from app.models.account import Account
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
+from app.utils.dates import display_today
 
 from ._helpers import _create_savings_account, _create_template, _create_transfer
 
@@ -35,9 +36,12 @@ def _live_rows(template_id):
 
 
 def _archive(*rows):
-    """Set each row's ``is_active`` False and commit."""
+    """Archive each of *rows*, a transfer today and an account by its flag, and commit."""
     for row in rows:
-        row.is_active = False
+        if isinstance(row, TransferTemplate):
+            row.archive(display_today())
+        else:
+            row.is_active = False
     db.session.commit()
 
 

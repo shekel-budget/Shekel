@@ -464,7 +464,7 @@ class TestAHiddenTransferIsToldByItsName:
             savings = _account(seed_user, "Savings", "Cp2b Archive Savings")
             template = make_transfer_template(db.session, seed_user, savings)
             xfer = generate_transfer_of(template, seed_user["bootstrap_period"])
-            template.is_active = False
+            template.archive(display_today())
             xfer.is_deleted = True
             db.session.commit()
 

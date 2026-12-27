@@ -32,6 +32,7 @@ from sqlalchemy.exc import DBAPIError
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
+from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._explained import lines_explained_on
 from tests.test_models._default_amount_drop import take_the_first_prices_dates_away
@@ -46,7 +47,7 @@ from ._helpers import (
     a_twin,
     database_today,
     scalar,
-    the_flag_under_its_old_name,
+    the_columns_it_knew,
     transfers_into,
     upgrade,
 )
@@ -260,7 +261,8 @@ class TestTheFreeName:
         for name, is_active in (("Checking to Visa", False), ("Checking to Visa (2)", True)):
             db.session.add(TransferTemplate(
                 user_id=owner_id, newest_from_account_id=seed_user["account"].id,
-                newest_to_account_id=card.id, name=name, is_active=is_active,
+                newest_to_account_id=card.id, name=name,
+                archived_on=None if is_active else display_today(),
             ))
         statements = Statements.of(seed_user, card)
         statements.payment(
@@ -336,6 +338,7 @@ class TestTheProof:
         lines = statements.payment()
         upgrade()
         [converted] = transfers_into(card)
+        the_columns_it_knew()
         bind = db.session.connection()
         M.refuse_unless_recorded(
             bind, [_the_pair(seed_user, card, seed_periods[0], lines, converted)],
@@ -358,6 +361,7 @@ class TestTheProof:
         lines = Statements.of(seed_user, card).payment()
         upgrade()
         [converted] = transfers_into(card)
+        the_columns_it_knew()
         db.session.execute(text(
             "UPDATE budget.transfers SET settled_figure = 612.41 WHERE id = :id"
         ), {"id": converted})
@@ -486,7 +490,7 @@ class TestTheRulesEventsAreFired:
         """Converted and not yet committed, as a deploy's migrations run: the ALTER is legal."""
         card = add_card(seed_user)
         Statements.of(seed_user, card).payment()
-        the_flag_under_its_old_name()
+        the_columns_it_knew()
 
         _upgrade_uncommitted()
         db.session.execute(text(
@@ -499,7 +503,7 @@ class TestTheRulesEventsAreFired:
         """The control: the same writes, their events left queued: PostgreSQL refuses the ALTER."""
         card = add_card(seed_user)
         Statements.of(seed_user, card).payment()
-        the_flag_under_its_old_name()
+        the_columns_it_knew()
         bind = db.session.connection()
         M.refuse_unpairable(bind)
         M.record(bind, M.card_payments(bind))

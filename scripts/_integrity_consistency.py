@@ -85,7 +85,7 @@ def check_data_consistency(session):
         SELECT tt.id, tt.name, tt.account_id, a.name AS account_name
         FROM budget.transaction_templates tt
         JOIN budget.accounts a ON tt.account_id = a.id
-        WHERE tt.is_active = TRUE
+        WHERE tt.archived_on IS NULL
           AND a.is_active = FALSE
         """,
     )))

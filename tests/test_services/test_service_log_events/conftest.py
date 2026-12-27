@@ -137,7 +137,6 @@ def _recurrence_setup(app, db, seed_user, seed_periods):
         transaction_type_id=expense_type.id,
         leftover_answer_id=leftover_answer_for(),
         name="Recurring Test",
-        is_active=True,
     )
     db.session.add(template)
     db.session.commit()

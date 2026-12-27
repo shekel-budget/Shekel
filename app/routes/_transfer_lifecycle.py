@@ -95,7 +95,7 @@ def archive_transfer_definition(
     first made it one for the transfer doors' two arms; task#3697 for an
     account's archive too).  Three steps, in the one order they can run in:
 
-    1. ``is_active = False``, FLUSHED under the stale guard: the
+    1. The day it is archived, FLUSHED under the stale guard: the
        version-pinned ``UPDATE`` lands here, with any write the door made
        before calling (an account's own ``is_active``), before the service's
        soft-deletes flush and before anything reads the active set.
@@ -130,7 +130,7 @@ def archive_transfer_definition(
         :class:`Response` (the stale race, or the promotion's refusal) the
         caller returns verbatim, the session rolled back.
     """
-    template.is_active = False
+    template.archive(display_today())
     stale = flush_or_handle_stale(ctx)
     if stale is not None:
         return stale

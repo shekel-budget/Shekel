@@ -56,6 +56,7 @@ from app.services.recurrence import RecurrenceResolutionError
 from app.services.recurring_definition import resolved_rule_of
 from app.utils.books_boundary import BooksDay
 from app.utils.by_day import ByDay
+from app.utils.dates import display_today
 from tests.test_routes.test_a_revert_below_the_books import _projected
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
     _open_books_directly,
@@ -562,7 +563,7 @@ class TestEachArmOfTheDoors:
             ordered = _orphan_transfers(template.id)
             for row in ordered:
                 row.is_deleted = True
-            template.is_active = False
+            template.archive(display_today())
             _open_books_directly(savings, ordered[0].due_date)
 
             scope = unarchive_scope_on(

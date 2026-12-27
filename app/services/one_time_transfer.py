@@ -102,7 +102,7 @@ class OneTimeTransferToPlace:
     """What a one-time transfer's DEFINITION says, before it exists.
 
     One field per column of ``budget.transfer_templates`` the caller STATES
-    about the transfer (``is_active`` and ``sort_order`` take their
+    about the transfer (``archived_on`` and ``sort_order`` take their
     defaults: a one-time transfer is born live and unordered), plus its
     price.  What is NOT here is where the transfer goes -- the paycheck, the
     scenario, the due date -- which :func:`place_one_time_transfer` takes as

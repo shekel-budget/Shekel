@@ -42,6 +42,7 @@ from app.services.opening_service import (
 from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import definition_edit_refusal
 from app.utils.books_boundary import BooksDay
+from app.utils.dates import display_today
 from tests._test_helpers import (
     clear_the_schedule,
     make_cadence_rule,
@@ -493,7 +494,7 @@ def _rule_less_hidden_envelope(seed_user, seed_periods):
     template = rows[0].template
     for row in rows:
         row.is_deleted = True
-    template.is_active = False
+    template.archive(display_today())
     clear_the_schedule(template)
     assert not template.recurs, "precondition: the envelope no longer repeats"
     return account, template, min(rows, key=lambda row: row.due_date)

@@ -1,10 +1,9 @@
 """Consistency guard for the pylint hard-gate ``--fail-on`` symbol list.
 
 The project's custom financial-correctness checkers are enforced as pylint hard
-failures (``--fail-on=E,F,shekel-...``) in eight executable locations: the three
-``pylint`` floor steps in CI (``.github/workflows/ci.yml``: app/, scripts/, and
-the ``shekel_checkers`` package), the ``pylint-app`` / ``pylint-scripts`` /
-``pylint-checkers`` pre-commit hooks (``.pre-commit-config.yaml``), the
+failures (``--fail-on=E,F,shekel-...``) in every ``pylint`` floor step of CI
+(``.github/workflows/ci.yml``: app/, scripts/, tests/manual/ and each tools
+package), in the pre-commit hooks that mirror them (``.pre-commit-config.yaml``), the
 hard-block tier of the per-edit hook (``scripts/hooks/post-edit-python.sh``,
 which spells the same symbols as ``--enable``), and the ``/standards`` command
 spec (``.claude/commands/standards.md``, which instructs the same gate).
@@ -61,9 +60,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # The financial-correctness list as spelled in a gate file: the ``E,F`` prefix
 # followed by one or more comma-joined ``shekel-*`` symbols.  Matches the
-# full-list occurrences only -- NOT the single-symbol
-# ``--enable=shekel-decimal-from-float`` tests/ scan or the
-# ``--fail-on=duplicate-code`` cross-tree hook.
+# full-list occurrences only -- NOT the ``--fail-on=duplicate-code`` cross-tree
+# hook.
 _LIST_RE = re.compile(r"E,F,shekel-[a-z-]+(?:,shekel-[a-z-]+)*")
 
 # Every executable gate file and the minimum number of full-list occurrences it

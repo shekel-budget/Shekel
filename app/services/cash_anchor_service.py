@@ -224,12 +224,15 @@ class AnchorTrueUpReport:
         not_waiting: How many of a card's ticks were on something no longer waiting for
             one, ticked or matched elsewhere since the page was drawn: left as it is,
             and for the page to say.
+        items_changed: Whether a card's ticks or answers were recorded with the balance, so
+            a page that draws those purchases and payments must draw them again.
     """
 
     outcome: AnchorTrueUpOutcome
     governing_before: cash_ledger.AnchorPoint | None
     governing_after: cash_ledger.AnchorPoint
     not_waiting: int = 0
+    items_changed: bool = False
 
 
 def apply_anchor_true_up(
@@ -507,6 +510,7 @@ def apply_anchor_true_up(
         governing_before=governing_before,
         governing_after=governing_after,
         not_waiting=_ticks_of(told.ticked) - landed,
+        items_changed=recorded,
     )
 
 

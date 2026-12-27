@@ -16,6 +16,10 @@
  * by loading the page once the window is gone.  A narrow page shows cards, which
  * have no such read, and is loaded then too.
  *
+ * The window over a card's balance form (accounts/_card_window_modal.html, step#7183)
+ * raises it as well, where its save recorded a tick or an answer.  That save closes its
+ * window (balance_question.js), so the page is loaded.
+ *
  * The other pages that open the window have no `#items-read`: each redraws its own
  * figures on `balanceChanged`.  A change here runs
  * tests/manual/verify_a_save_in_the_window.py: pytest sees none of it.

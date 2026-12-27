@@ -339,7 +339,8 @@ def _true_up_success_response(
 
     Returns:
         The ``(body, status, headers)`` tuple Flask returns, carrying the
-        ``HX-Trigger: balanceChanged`` header.
+        ``HX-Trigger: balanceChanged`` header, and ``itemsChanged`` beside it where a
+        card's ticks or answers were recorded.
     """
     before, after = report.governing_before, report.governing_after
     # The screen's own draw, run AFTER the write: each builds its read pass as
@@ -402,7 +403,10 @@ def _true_up_success_response(
             "grid/_anchor_as_of_oob.html", observed_on=after.observed_on,
         )
     )
-    return html + as_of + feedback, 200, {"HX-Trigger": "balanceChanged"}
+    # As the list's own save says (step#7156): this answer draws none of the purchases and
+    # payments a card's window recorded, and the budget grid shows them.
+    changed = "balanceChanged, itemsChanged" if report.items_changed else "balanceChanged"
+    return html + as_of + feedback, 200, {"HX-Trigger": changed}
 
 
 def _anchor_day_bounds() -> dict[str, date]:

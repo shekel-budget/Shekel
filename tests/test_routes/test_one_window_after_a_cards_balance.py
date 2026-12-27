@@ -250,6 +250,8 @@ class TestTheExample:
 
         assert saved.status_code == 200
         assert "modal-mount" not in saved.get_data(as_text=True)
+        # The grid draws the purchases and the payment again (step#7156).
+        assert saved.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
         assert _stored(card)[-1] == (_JAN_28, Decimal("-250.00"))
         assert _ticked_on(card, bought) == dict.fromkeys(bought, _last_balance(card))
         assert is_projected(payment) is not already_in
@@ -300,8 +302,9 @@ class TestWhenItOpens:
 
     def test_nothing_ticked_is_an_answer(self, client, card, bought):
         """Saved as typed, its purchases still to tick on the card's own list."""
-        assert _answered(client, _window(client, card, "200.00")).status_code == 200
+        saved = _answered(client, _window(client, card, "200.00"))
 
+        assert (saved.status_code, saved.headers["HX-Trigger"]) == (200, "balanceChanged")
         assert _ticked_on(card, bought) == dict.fromkeys(bought)
         listed = client.get(f"/accounts/{card.id}/reconcile").get_data(as_text=True)
         assert {("entry_ids", str(purchase)) for purchase in bought} <= reconcile_offerable(listed)

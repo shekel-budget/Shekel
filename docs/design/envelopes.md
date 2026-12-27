@@ -366,8 +366,8 @@ the Jan 30 payoff asks for. He sends all of it on Jan 27 and types $0.00 for Jan
 | No: a refund brought it down | $0.00 | $1,000.00 |
 
 The balance's own save asks and records (`app/services/transfer_service/_typed_balance.py`), its
-window is drawn by `app/routes/accounts/_payment_questions.py`, and the payment's popup asks the
-same of the card's last balance (`_balance_question.py`).
+window is drawn by `app/routes/accounts/payment_questions.py`, and the payment's popup asks the same
+of the card's last balance (`_balance_question.py`).
 **Which payments a balance could hold is one test** (`_could_hold.py`), and every door that marks
 one paid asks by it where nobody has said yet: the popup, Paid, a bank line's match, and a tick on
 checking's list. The popup asks as soon as another amount is typed over a payment planned that far

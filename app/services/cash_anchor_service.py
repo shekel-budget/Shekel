@@ -16,7 +16,9 @@ not ticked is on top of the balance typed, and can hide a payment sent.  So the 
 and the ticks are staged first, and the question is read from what then stands.
 :func:`what_a_card_is_asked` stages and reads the same, for a page to show before he
 saves, and takes it all back; :func:`what_a_card_has_to_tell` does so for the window the
-form opens, with what there is to tick.
+form opens, with what there is to tick.  A tick or an import made after the balance was
+saved can bring up a payment too, and :func:`answer_for_the_last_balance` records what he
+then says of it on the card's page.
 
 **Split from :mod:`app.services.anchor_service` at task#6703**, as
 :mod:`app.services.loan_anchor_service` was at plan step ``recurrence:R20``.  A
@@ -62,6 +64,7 @@ from app.services.transfer_service import (
     BalanceAnswer,
     PaymentAnswer,
     PaymentsAsked,
+    PaymentsUnanswered,
 )
 
 logger = logging.getLogger(__name__)
@@ -512,6 +515,39 @@ def apply_anchor_true_up(
         not_waiting=_ticks_of(told.ticked) - landed,
         items_changed=recorded,
     )
+
+
+def answer_for_the_last_balance(
+    card: Account, balance_id: int | None, answers: Mapping[int, PaymentAnswer],
+) -> None:
+    """Record what he said of the payments *card*'s last balance still asks about, and commit.
+
+    The answers of the balance's own save (:func:`apply_anchor_true_up`), given after it.
+    **It types no balance**: saving the page's figure again would put an old one back over
+    another typed since for the same day.
+
+    Args:
+        card: The card.  Caller owns the ownership check.
+        balance_id: The balance the page asked about, or ``None`` where it named none.
+        answers: What he said, by transfer id.  Sent twice, the second records nothing.
+
+    Raises:
+        PaymentsUnanswered: As
+            :func:`app.services.transfer_service.record_answers_left`.  Rolled back first.
+    """
+    account_id = card.id
+    try:
+        transfer_service.record_answers_left(
+            card, balance_id, answers, BalanceContext.build(card.user_id),
+        )
+    except PaymentsUnanswered:
+        db.session.rollback()
+        logger.info(
+            "Answers about account %d's last balance were refused; nothing written",
+            account_id,
+        )
+        raise
+    db.session.commit()
 
 
 def what_a_card_is_asked(

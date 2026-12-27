@@ -238,7 +238,7 @@ class BalanceQuestion:
 
 
 #: What an answer about a balance that is no longer the card's last is told.
-_ANOTHER_BALANCE = (
+ANOTHER_BALANCE = (
     "Nothing was saved: this page was out of date. The balance it asked about is no "
     "longer the last one typed for this card."
 )
@@ -780,7 +780,7 @@ def _heard(
         AnswerRefused: As :func:`key_after`.
     """
     if question is None or question.balance.anchor_id != answer.balance_id:
-        raise PageOutOfDate(_ANOTHER_BALANCE)
+        raise PageOutOfDate(ANOTHER_BALANCE)
     return key_after(transfer, question.balance, answer)
 
 

@@ -24,6 +24,9 @@
  * its save's answer lands on the page behind it, before that answer is swapped in.  What it
  * asks as he ticks, and a save it refuses, are drawn again inside it, so it stays.  Closed
  * with nothing saved, the cursor goes back to the box the balance was typed in.
+ *
+ * The card's own page asks of its last balance too (templates/card/_band_question.html), and
+ * the window can open over it, so each names its own controls and neither shows the other's.
  */
 (function() {
   function asks(question) {

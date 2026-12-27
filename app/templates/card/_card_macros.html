@@ -2,17 +2,33 @@
 {# A card's page's shared sentences.
 
    Usage:
-     {% from "card/_card_macros.html" import true_up_drop %}
+     {% from "card/_card_macros.html" import already_counted, true_up_drop %}
 
-   true_up_drop(drop): what true-ups since a statement's balance was taken
-   lowered the card by, with no payment recorded, asking that the payment be
-   recorded if it was one (ruling#4159's words; ruling#4178 adds the true-ups
-   up).  A short statement's warning states it beside its shortfall
-   (accounts/_card_statements_due.html), and the band states it of the latest
-   statement whenever it is set (card/_band.html, ruling#5786), so the one
-   sentence is spelled here and each caller wraps it in its own element.
-   drop is a balance_at.TrueUpDrop. #}
-{% macro true_up_drop(drop) -%}
-The balance went down <span class="font-mono">{{ money(drop.by) }}</span> by {{ drop.on.strftime('%b %-d') }}
+   already_counted(counted): each payment the card's balances hold already, said
+   before he answers about another or records one: what they are lower by can be
+   the rest of it, and one payment would then be recorded as two (step#7183).
+   Beside the band's line, the band's question and the window's
+   (accounts/_payment_questions.html).  counted is pairs of a
+   transfer_service.PaymentCounted and the address of its paycheck, or none.
+
+   true_up_drop(by, on): what typed balances lowered the card by, and the day
+   of the last, with no payment recorded, asking that the payment be recorded if
+   it was one (ruling#4159's words).  A short statement's warning states what
+   true-ups since its balance was taken come to, beside its shortfall
+   (accounts/_card_statements_due.html, ruling#4178); the band states what the
+   card's balances leave unexplained, where no payment planned could be it
+   (card/_band.html, ruling#5786).  So the one sentence is spelled here and each
+   caller wraps it in its own element. #}
+{% macro already_counted(counted) %}
+{% for payment, address in counted %}
+{% set which %}<span class="font-mono">{{ money(payment.amount) }}</span> sent {{ payment.sent_on.strftime('%b %-d') }}{% endset %}
+<p class="text-body-secondary mb-2">
+  {% if address is none %}{{ which }}{% else %}<a href="{{ address }}">{{ which }}</a>{% endif %}
+  is already counted. If you sent more than that, change that payment instead.
+</p>
+{% endfor %}
+{% endmacro %}
+{% macro true_up_drop(by, on) -%}
+The balance went down <span class="font-mono">{{ money(by) }}</span> by {{ on.strftime('%b %-d') }}
         with no payment recorded. If that was a payment, record it.
 {%- endmacro %}

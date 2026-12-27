@@ -3,8 +3,9 @@ Shekel Budget App -- the questions about a card's unpaid payments
 
 A card's balance is saved with an answer for each unpaid payment it could already hold
 (**ruling#6503**, **ruling#6516**, **ruling#7165**).  This draws those questions, each box
-as he left it or filled in, and reads the answers a page posts.  The window they stand in is
-:mod:`app.routes.accounts._card_window`'s.
+as he left it or filled in, and reads the answers a page posts.  They stand in the window
+over the balance's form (:mod:`app.routes.accounts._card_window`), and on the card's own page
+where one comes up once the balance is saved (:mod:`app.routes.card.balance_question`).
 """
 
 from collections.abc import Mapping
@@ -31,8 +32,27 @@ _PAYING_PREFIX = "payment_paying-"
 
 
 @dataclass(frozen=True)
+class Place:
+    """Where on a page the questions stand.
+
+    Attributes:
+        control: What the ids of their controls begin with.  Each place's own, since the
+            window opens over the card's page, which can be asking about the same payment.
+        opens_on_it: Whether the cursor starts on the first question as they are drawn, and
+            not only once a save is refused.
+    """
+
+    control: str
+    opens_on_it: bool
+
+
+#: The window over a card's balance form, with no list to tick above them.
+IN_THE_WINDOW = Place(control="payment-question", opens_on_it=True)
+
+
+@dataclass(frozen=True)
 class AmountBox:
-    """How much was sent of a payment the card works out, as the window's box holds it.
+    """How much was sent of a payment the card works out, as the page's box holds it.
 
     Attributes:
         value: The amount given, else the one it is filled in with
@@ -45,28 +65,40 @@ class AmountBox:
 
 
 @dataclass(frozen=True)
+class YesBoxes:
+    """What stands in the boxes a Yes about one payment opens.
+
+    Attributes:
+        sent_on: The day: the one given, else the one filled in for him.
+        amount: How much was sent; ``None`` where the payment has an amount of its own.
+        paying_chosen: What was said already of the paying account's balance; ``None`` until
+            there is an answer, and for one said of a balance typed since.
+    """
+
+    sent_on: date
+    amount: AmountBox | None
+    paying_chosen: bool | None
+
+
+@dataclass(frozen=True)
 class PaymentQuestion:
-    """One payment as the window asks about it.
+    """One payment as the page asks about it.
 
     Attributes:
         payment: The payment.
-        chosen: The answer given already, where the window is drawn again; ``None`` until
+        control: The prefix of its controls' ids.
+        chosen: The answer given already, where the question is drawn again; ``None`` until
             there is one, and for one given before the payment last changed.
-        sent_on: The day in the Yes's box: the one given, else the one filled in for him.
-        amount: The Yes's box for how much was sent; ``None`` where the payment has an
-            amount of its own.
-        paying_chosen: What was said already of the paying account's balance, as
-            :attr:`chosen` is; ``None`` too for one said of a balance typed since.
+        yes: What stands in the boxes its Yes opens.
         error: Why the answer was refused, or ``None``.
         starts_here: Whether the cursor starts on it: the one the refusal is about, else
             the first still to be answered.
     """
 
     payment: PaymentAsked
+    control: str
     chosen: bool | None
-    sent_on: date
-    amount: AmountBox | None
-    paying_chosen: bool | None
+    yes: YesBoxes
     error: str | None
     starts_here: bool
 
@@ -90,11 +122,6 @@ class PaymentQuestion:
         """Return the name the answer about the paying account posts under."""
         return f"{_PAYING_PREFIX}{self.payment.transfer_id}"
 
-    @property
-    def control(self) -> str:
-        """Return the prefix of its controls' ids."""
-        return f"payment-question-{self.payment.transfer_id}"
-
 
 def submitted_answers(form: Mapping[str, str]) -> dict[int, PaymentAnswer]:
     """Return what *form* says of each payment, by transfer id.
@@ -102,7 +129,7 @@ def submitted_answers(form: Mapping[str, str]) -> dict[int, PaymentAnswer]:
     A value that spells no answer is left out, and the save then asks again.
 
     Args:
-        form: The window's form.
+        form: The submitted form.
     """
     answers = {}
     for field, posted in form.items():
@@ -124,21 +151,24 @@ def submitted_answers(form: Mapping[str, str]) -> dict[int, PaymentAnswer]:
 
 def questions_context(
     asked: PaymentsAsked, told: Told, refused: PaymentsUnanswered | None = None,
+    place: Place = IN_THE_WINDOW,
 ) -> dict:
     """Return what ``accounts/_payment_questions.html`` draws once *told* is said.
 
-    **The cursor starts on the first left to answer** where nothing stands before it, and
-    after a refusal.  Under a list it stays where he is ticking.
+    **The cursor starts on the first left to answer** after a refusal, and as the window
+    opens with nothing to tick.  Under a list it stays where he is ticking.
 
     Args:
         asked: What the save asks, what *told* ticks counted in.
         told: What was said so far.  Its ticks are ``None`` where no list stands above.
         refused: The save's refusal, where that is what draws them, or ``None``.
+        place: Where they stand.
 
     Returns:
         The template context.
     """
     given, listed = told.answers, told.ticked is not None
+    takes_the_cursor = refused is not None or (place.opens_on_it and not listed)
     payments = asked.asks(given)
     about = None if refused is None else refused.about
     needs_him = about or next(
@@ -148,15 +178,16 @@ def questions_context(
         "questions": [
             _question(
                 payment, payment.heard(given),
+                control=f"{place.control}-{payment.transfer_id}",
                 error=refused.facts if about == payment.transfer_id else None,
-                starts_here=(refused is not None or not listed)
-                and payment.transfer_id == needs_him,
+                starts_here=takes_the_cursor and payment.transfer_id == needs_him,
             )
             for payment in payments
         ],
         "read_on": asked.read_on,
         "lower_by": asked.lower_by if asked.lower_by > ZERO else None,
         "carried": asked.carried,
+        "counted": [(payment, None) for payment in asked.counted],
         "listed": listed,
         "ticked": listed and told.ticked.ticks.count > 0,
         "questions_error": refused.facts if refused is not None and about is None else None,
@@ -165,13 +196,14 @@ def questions_context(
 
 def _question(
     payment: PaymentAsked, answer: PaymentAnswer | None, *,
-    error: str | None, starts_here: bool,
+    control: str, error: str | None, starts_here: bool,
 ) -> PaymentQuestion:
-    """Return one payment as the window draws it, each box as he left it or filled in.
+    """Return one payment as the page draws it, each box as he left it or filled in.
 
     Args:
         payment: The payment.
         answer: What was said of it, or ``None``.
+        control: The prefix of its controls' ids.
         error: Why that was refused, or ``None``.
         starts_here: Whether the cursor starts on it.
     """
@@ -185,7 +217,10 @@ def _question(
         if payment.yes.paying is not None:
             paying_chosen = payment.yes.paying.heard(answer.paying)
     return PaymentQuestion(
-        payment=payment, chosen=chosen, sent_on=sent_on,
-        amount=AmountBox(sent, is_wrong) if payment.yes.asks_amount else None,
-        paying_chosen=paying_chosen, error=error, starts_here=starts_here,
+        payment=payment, control=control, chosen=chosen,
+        yes=YesBoxes(
+            sent_on, AmountBox(sent, is_wrong) if payment.yes.asks_amount else None,
+            paying_chosen,
+        ),
+        error=error, starts_here=starts_here,
     )

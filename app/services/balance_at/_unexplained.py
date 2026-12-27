@@ -70,6 +70,7 @@ class UnexplainedDrop:
         by: How much, above zero, cent-quantized.
         carried: Whether the last balance alone does not say it: it is lower or higher than
             its records by another figure, and the ones before it make up the rest.
+        balances: The balances it stands on, by id, from the one it began at to the last.
         asked_before: What each unpaid payment the card works out asked with the balances
             since the drop began left out, by transfer id: the most that payment can
             explain of it.  ``0.00`` for one that had nothing to send.
@@ -78,6 +79,7 @@ class UnexplainedDrop:
     on: date
     by: Decimal
     carried: bool
+    balances: "tuple[int, ...]"
     asked_before: dict[int, Decimal]
 
 
@@ -106,9 +108,10 @@ def unexplained_drop(
     lower_by = [correction.delta for correction in folded.corrections]
     began, _by = _drop_since(folded, lower_by, _first_after(folded, answered))
     while began is not None:
-        before = fold_as_the_records_say(account, ctx, {
+        balances = tuple(
             correction.anchor.anchor_id for correction in folded.corrections[began:]
-        })
+        )
+        before = fold_as_the_records_say(account, ctx, set(balances))
         lower_by[began:] = _lower_than(before, folded, began)
         stands_from, by = _drop_since(folded, lower_by, began)
         if stands_from == began:
@@ -116,6 +119,7 @@ def unexplained_drop(
                 on=folded.corrections[-1].observed_on.civil,
                 by=round_money(by),
                 carried=lower_by[-1] != by,
+                balances=balances,
                 asked_before={
                     row.credit.transfer_id: row.credit.amount
                     for row in before.card_payments.priced_rows

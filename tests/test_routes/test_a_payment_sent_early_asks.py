@@ -565,11 +565,11 @@ class TestThePopupAsks:
         $850.00 typed for Jan 28 is no less than the $800.00 the records come to, so the save
         asks nothing.  By hand checking ends at 1,000 - 800 - 850 = -$650.00; until he says so
         it reads 1,000 - 850 = $150.00, the whole payment too high, and only the ticks bring
-        up a word of it.
+        up a word of it, on the card's page (ruling#7208).
         """
         assert _save(card, "850.00").outcome is AnchorTrueUpOutcome.COMMITTED
         page = f"/accounts/{card.id}/card"
-        unexplained = "The balance went down $800.00 by Jan 28 with no payment recorded."
+        unexplained = "That is $800.00 less than your records come to"
         assert unexplained not in _says(client.get(page).get_data(as_text=True))
 
         assert bought_since() == 1

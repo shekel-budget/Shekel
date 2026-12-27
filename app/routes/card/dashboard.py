@@ -40,6 +40,7 @@ from app.routes.card._bp import card_bp
 from app.routes.card._helpers import load_card_or_404, load_configured_card_or_404
 from app.routes.card._page import card_page_context, interest_context
 from app.routes.card._terms_form import RefusedSave, form_sent_back
+from app.routes.card.balance_question import question_on_the_band
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.card_page import (
@@ -172,7 +173,10 @@ def card_band_context(
         owes in the page's words (ruling#5542); ``owed_today``, whether that
         figure is as of the pass's day itself rather than the end of a later
         day in its paycheck, which the caption says; ``today``, the pass's
-        day, which a payment line dated then names as today's; ``statement``, the
+        day, which a payment line dated then names as today's; ``asking``, what
+        its balances leave unexplained and the payments asked about for it
+        (:func:`~.balance_question.question_on_the_band`), ``None`` with nothing;
+        ``statement``, the
         :class:`StatementOnBand`, and ``chart_json``, its day path's data,
         both ``None`` for a dormant card, which has no statement.
     """
@@ -184,6 +188,10 @@ def card_band_context(
         "hero": worded_owed(figures.owed),
         "owed_today": figures.owed_on == ctx.as_of,
         "today": ctx.as_of,
+        "asking": (
+            None if figures.unexplained is None
+            else question_on_the_band(account, figures.unexplained, ctx)
+        ),
         "statement": None if statement is None else _statement_on_band(statement),
         "chart_json": (
             None if statement is None

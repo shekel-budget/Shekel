@@ -1,0 +1,47 @@
+{% from "_money_macros.html" import money, worded %}
+{# The question a card's last balance leaves open, on the band of the card's page
+   (ruling#7208, "The question itself"; step#7183).
+
+   It stands under the chips until it is answered, whatever day he opens the page: the
+   balance is lower than the records come to, and a payment sent early could be why.  The
+   questions are the ones the window over the balance's form asks
+   (accounts/_payment_questions.html), so the lead here says which balance it is.
+
+   The form names the balance and types none, so an answer to an older page is refused.
+   Saved, the page's parts draw themselves again on balanceChanged; refused, this box is
+   drawn again in its place.  ``novalidate``, so the save says in its own words that an
+   answer is missing.
+
+   Expected context:
+     account -- the card.
+     asking  -- ``routes.card.balance_question.question_on_the_band``'s answer.  With no
+                question in it, an answer was refused and nothing is left to ask. #}
+<form class="cardp-band-ask" id="card-band-ask" novalidate
+      hx-post="{{ url_for('card.answer_balance_question', account_id=account.id) }}"
+      hx-swap="none"
+      hx-disabled-elt="find button[type=submit]">
+  <input type="hidden" name="balance_id" value="{{ asking.balance_id }}">
+  {% if asking.questions %}
+  <p class="mb-2">
+    <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+    You typed <strong>{{ worded(asking.typed) }}</strong> for
+    <strong>{{ asking.read_on.strftime('%b %-d') }}</strong>.
+    {% if asking.carried -%}
+    Counting the balances you typed before it, the card has come down
+    <strong class="font-mono">{{ money(asking.lower_by) }}</strong> more than your records
+    explain, and no payment is recorded for it.
+    {%- else -%}
+    That is <strong class="font-mono">{{ money(asking.lower_by) }}</strong> less than your
+    records come to, and no payment is recorded for it.
+    {%- endif %}
+  </p>
+  {% endif %}
+  {% with questions=asking.questions, questions_error=asking.questions_error,
+          read_on=asking.read_on, carried=asking.carried, counted=asking.counted,
+          lower_by=none, listed=false, ticked=false %}
+  {% include "accounts/_payment_questions.html" %}
+  {% endwith %}
+  {% if asking.questions %}
+  <button type="submit" class="btn btn-sm btn-primary mt-2">Save answer</button>
+  {% endif %}
+</form>

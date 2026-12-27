@@ -1,11 +1,11 @@
 {% from "_money_macros.html" import money %}
 {# "Is this payment already in the balance you typed?", and what each answer does.
 
-   ``balance_answers`` draws the two answers, one rendering for the four places that ask
-   (ruling#5127, ruling#6503, ruling#6760): the payment's popup, the paying account's
-   reconcile list, the window a card's balance opens before it is saved
-   (accounts/_payment_questions.html), and a bank line's match
-   (accounts/_statement_reconcile_match.html).  So the four cannot ask it differently.
+   ``balance_answers`` draws the two answers, one rendering for every place that asks
+   (ruling#5127, ruling#6503, ruling#6760, ruling#7208): the payment's popup, the paying
+   account's reconcile list, the window a card's balance opens before it is saved and the
+   card's own page after it (both through accounts/_payment_questions.html), and a bank
+   line's match (accounts/_statement_reconcile_match.html).  So no two ask it differently.
 
    What each answer does is said under it (ruling#6698): Yes marks the payment Paid on
    the day given, a box of its own, and No leaves it unpaid.  Each is shown while its

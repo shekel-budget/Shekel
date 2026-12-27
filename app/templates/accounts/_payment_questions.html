@@ -1,20 +1,28 @@
 {% from "_balance_question.html" import balance_answers %}
 {% from "_money_macros.html" import money %}
+{% from "card/_card_macros.html" import already_counted %}
 {# Is each unpaid payment already in the balance typed?  (ruling#6503, ruling#6516,
    ruling#7208)
 
    What the window over a card's balance form asks under its list, drawn again as he ticks
-   and when a save is refused over an answer, the answers that still count kept.  Nothing at
-   all where there is no payment to ask about.
+   and when a save is refused over an answer, the answers that still count kept; and what
+   the card's page asks of its last balance (card/_band_question.html).  Nothing at all where
+   there is no payment to ask about.
 
    **One the card works out has no amount of its own**, so its question names none: how much
    was sent is the Yes's box, filled in, with what it was set to pay said beside it.
 
-   Expected context (``_payment_questions.questions_context``):
+   **A payment counted already is named first** (``already_counted``): a Yes about the next
+   one would mark two Paid for one sent.
+
+   Expected context (``payment_questions.questions_context``):
      questions -- one ``PaymentQuestion`` a payment, in the order they are asked.
      read_on   -- the day the balance was typed for.
-     lower_by  -- how much lower the card's balances are than the records explain, or none.
+     lower_by  -- how much lower the card's balances are than the records explain, or none,
+                  as where the page has said it above.
      carried   -- whether balances typed before this one are part of that.
+     counted   -- each payment those balances hold already, a ``PaymentCounted``, beside
+                  the address its paycheck is at, or none.
      listed    -- whether a list to tick stands above.
      ticked    -- whether anything on it is ticked, which is counted in it.
      questions_error -- why the save was refused, where that is of them all; else none. #}
@@ -35,29 +43,30 @@
   {%- endif %}
 </p>
 {% endif %}
+{{ already_counted(counted) }}
 {% endif %}
 {% for question in questions %}
 {% set payment = question.payment %}
 <fieldset class="{% if not loop.first %}border-top pt-3 mt-3{% endif %}">
   <legend class="fs-6 mb-2">
-    Is the {% if question.amount is none %}<strong class="font-mono">{{ money(payment.amount) }}</strong> {% endif %}payment
+    Is the {% if question.yes.amount is none %}<strong class="font-mono">{{ money(payment.amount) }}</strong> {% endif %}payment
     &ldquo;{{ payment.name }}&rdquo; ({{ payment.dated.strftime('%b %-d') }}) already
     in this balance?
   </legend>
   {{ balance_answers(
        payment, question.field, question.control, question.chosen,
-       {'field': question.day_field, 'value': question.sent_on, 'max': read_on},
+       {'field': question.day_field, 'value': question.yes.sent_on, 'max': read_on},
        'It stays unpaid, still to leave ' ~ payment.paid_from ~ '. '
-         ~ ('Cancel it if you never sent it.' if question.amount is none
+         ~ ('Cancel it if you never sent it.' if question.yes.amount is none
             else 'If a refund brought the card down, add it to the card.'),
        question.starts_here,
        none if payment.yes.paying is none else {
          'question': payment.yes.paying, 'field': question.paying_field,
-         'chosen': question.paying_chosen,
+         'chosen': question.yes.paying_chosen,
        },
-       amount=none if question.amount is none else {
-         'field': question.amount_field, 'value': question.amount.value,
-         'is_wrong': question.amount.is_wrong, 'set_to_pay': payment.amount,
+       amount=none if question.yes.amount is none else {
+         'field': question.amount_field, 'value': question.yes.amount.value,
+         'is_wrong': question.yes.amount.is_wrong, 'set_to_pay': payment.amount,
          'before': 'those balances' if carried else 'you typed this balance',
        },
      ) }}

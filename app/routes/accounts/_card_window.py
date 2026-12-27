@@ -34,7 +34,7 @@ from app.exceptions import ValidationError
 from app.models.account import Account
 from app.routes.accounts._anchor_surfaces import normalize_revert_context
 from app.routes.accounts._bp import accounts_bp
-from app.routes.accounts._payment_questions import (
+from app.routes.accounts.payment_questions import (
     questions_context,
     submitted_answers,
 )

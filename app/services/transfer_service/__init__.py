@@ -88,6 +88,7 @@ Architecture:
     database transaction boundary.
 """
 
+from app.services.transfer_service._already_counted import PaymentCounted
 from app.services.transfer_service._balance_question import (
     AnswerRefused,
     AskedBeforePaid,
@@ -145,7 +146,9 @@ from app.services.transfer_service._typed_balance import (
     PaymentsUnanswered,
     YesAsks,
     payments_asked,
+    record_answers_left,
     record_payment_answers,
+    still_asked,
 )
 from app.services.transfer_service._undo import undo_transfer
 from app.services.transfer_service._update import (
@@ -166,6 +169,7 @@ __all__ = [
     "LineAsks",
     "PaymentAnswer",
     "PaymentAsked",
+    "PaymentCounted",
     "PaymentsAsked",
     "PaymentsUnanswered",
     "PayingQuestion",
@@ -191,6 +195,7 @@ __all__ = [
     "payoff_moves",
     "put_a_deleted_one_on",
     "re_date",
+    "record_answers_left",
     "record_balance_answer",
     "record_payment_answers",
     "record_yes",
@@ -199,6 +204,7 @@ __all__ = [
     "reject_unmodeled_source",
     "settle_as_said",
     "settle_transfer",
+    "still_asked",
     "take_into_the_line",
     "take_out_of_the_line",
     "take_the_places_away",

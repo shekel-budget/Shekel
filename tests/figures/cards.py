@@ -1,6 +1,8 @@
 """Every figure of each credit card's own page: ``card/<account>/...``.
 
 * ``owed`` and ``owed_on``, and the payments stated under them, ``pays_it`` and ``taken_off``;
+* ``unexplained``: what its typed balances are lower by that its records do not explain, the
+  day of the last, and what each payment asked about for it would be filled in with;
 * ``latest``: the last statement, what pays it and what is left of it;
 * ``credit_used``, and ``cycle``, the open cycle's first day and its last;
 * ``charged/<day>/<recorded or planned>``: every charge of the cycle on that day, smallest first;
@@ -38,11 +40,19 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[int | str | date, ...], Decimal 
 
 def _figures(page: CardPageFigures) -> "Iterator[_Figure]":
     """Yield what a card owes, its payments, and what its terms decide."""
-    yield from facts_in(page, "payments", "statement")
+    yield from facts_in(page, "payments", "unexplained", "statement")
     yield from facts_in(page.payments, "taken_off")
     for payment in page.payments.taken_off:
         for parts, value in facts_in(payment, "dated_on"):
             yield ("taken_off", payment.dated_on, *parts), value
+    if page.unexplained is None:
+        yield ("unexplained",), fact(None)
+    else:
+        yield ("unexplained", "by"), page.unexplained.lower_by
+        yield ("unexplained", "on"), fact(page.unexplained.read_on)
+        for payment in page.unexplained.asks({}):
+            asks = payment.amount if payment.yes.sent is None else payment.yes.sent
+            yield ("unexplained", "asks", payment.dated), asks
     if page.statement is None:
         yield ("statement",), fact(None)
     else:

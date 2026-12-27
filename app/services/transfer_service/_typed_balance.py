@@ -51,7 +51,8 @@ $600.00 is filled in.
 
 **Such a payment is asked about on the card's last balance alone.**  A balance typed for an
 earlier day may be taken back by a later one, and what is left to ask about waits on the card's
-page.
+page (:func:`still_asked`): an import, or a tick saved there, can bring up a payment after the
+balance it is in was saved.
 
 The one question the payment's popup also asks is worded and stored by
 :mod:`._balance_question`, whose parts this composes.  That module asks about the card's
@@ -76,7 +77,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import transaction_service
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, UnexplainedDrop
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
 from app.services.money_moved import payment_of
 from app.services.stated_figure import StatedFigure
@@ -86,7 +87,12 @@ from app.services.transfer_legs import (
     leg_of,
     planned_transfer_legs,
 )
+from app.services.transfer_service._already_counted import (
+    PaymentCounted,
+    already_counted,
+)
 from app.services.transfer_service._balance_question import (
+    ANOTHER_BALANCE,
     AnswerRefused,
     BalanceAnswer,
     days_it_was_sent,
@@ -292,12 +298,15 @@ class PaymentsAsked:
         carried: Whether the balances typed before this one are part of that
             (:attr:`~app.services.balance_at.UnexplainedDrop.carried`), so this balance is
             not that much lower by itself.
+        counted: The payments already marked Paid that those balances hold
+            (:mod:`._already_counted`): the rest of one can be what they are lower by.
     """
 
     read_on: date
     in_turn: "tuple[PaymentAsked, ...]"
     lower_by: Decimal
     carried: bool
+    counted: "tuple[PaymentCounted, ...]"
 
     def asks(self, answers: Mapping[int, PaymentAnswer]) -> "tuple[PaymentAsked, ...]":
         """Return the payments asked about once *answers* are given.
@@ -366,19 +375,58 @@ def payments_asked(card: Account, read_on: date, ctx: BalanceContext) -> Payment
     facts = cash_anchor_facts(card.id)
     since = [fact for fact in facts if fact.observed_on.civil > read_on]
     typed = facts[len(facts) - len(since) - 1]
-    legs = _unanswered(card, [typed, *since], ctx)
+    return _asked_of([typed, *since], card, ctx, None if since else open_drop(card, ctx))
+
+
+def still_asked(card: Account, ctx: BalanceContext) -> PaymentsAsked | None:
+    """Return what *card*'s last balance still leaves to ask, for a page to ask any day.
+
+    The save's own question (:func:`payments_asked`), where something the balances are lower
+    by is still unexplained.  A tick saved on the card's own page, or an imported line, can
+    bring that up once the balance is saved.
+
+    Args:
+        card: The card.
+        ctx: The read pass.
+
+    Returns:
+        The :class:`PaymentsAsked`, its :meth:`~PaymentsAsked.asks` empty where no payment
+        planned could explain it; ``None`` where the records explain every balance.
+    """
+    drop = open_drop(card, ctx)
+    if drop is None:
+        return None
+    return _asked_of([cash_anchor_facts(card.id)[-1]], card, ctx, drop)
+
+
+def _asked_of(
+    since: Sequence[CashAnchorFact], card: Account, ctx: BalanceContext,
+    drop: UnexplainedDrop | None,
+) -> PaymentsAsked:
+    """Return what is asked of a balance typed for *card*.
+
+    Args:
+        since: The balance and every one after it, in their one order.
+        card: The card.
+        ctx: The read pass.
+        drop: What the card's balances leave unexplained, ``None`` with nothing, and for a
+            balance that is not the last.
+    """
+    legs = _unanswered(card, since, ctx)
     of_their_own = [leg for leg in legs if has_an_amount_of_its_own(leg.transfer)]
     worth = transaction_service.settle_amounts_by_key(of_their_own, ctx.amounts())
     asked = [(leg, worth[cell_key(leg)]) for leg in of_their_own]
-    drop = None if since else open_drop(card, ctx)
     if drop is not None:
         before = [(leg, drop.asked_before.get(leg.transfer.id, ZERO)) for leg in legs]
         # One that asked $0.00 had nothing to send.
         asked += [(leg, amount) for leg, amount in before if amount > ZERO]
     return PaymentsAsked(
-        read_on, _as_asked(typed, asked, ctx),
+        since[0].observed_on.civil, _as_asked(since[0], asked, ctx),
         lower_by=ZERO if drop is None else drop.by,
         carried=drop is not None and drop.carried,
+        counted=() if drop is None else already_counted(
+            card, ctx.scenario_id, drop.balances,
+        ),
     )
 
 
@@ -458,6 +506,38 @@ def record_payment_answers(
                 asked, payments, about=payment.transfer_id,
             ) from refused
     return bool(payments)
+
+
+def record_answers_left(
+    card: Account, balance_id: int | None, answers: Mapping[int, PaymentAnswer],
+    ctx: BalanceContext,
+) -> bool:
+    """Record what was said of the payments *card*'s last balance still leaves to ask.
+
+    :func:`record_payment_answers`, of a balance saved before.  The page names the balance it
+    asked about, and an answer about another is refused: he may have typed one since, for the
+    same day.
+
+    Args:
+        card: The card.
+        balance_id: The balance the page asked about, or ``None`` where it named none.
+        answers: What was said, by transfer id.
+        ctx: The read pass.
+
+    Returns:
+        As :func:`record_payment_answers`.
+
+    Raises:
+        PaymentsUnanswered: As :func:`record_payment_answers`, and where *balance_id* is not
+            the card's last balance.
+    """
+    last = cash_anchor_facts(card.id)[-1]
+    asked = still_asked(card, ctx) or PaymentsAsked(
+        last.observed_on.civil, (), lower_by=ZERO, carried=False, counted=(),
+    )
+    if last.anchor_id != balance_id:
+        raise PaymentsUnanswered(ANOTHER_BALANCE, asked, asked.asks({}))
+    return record_payment_answers(card, asked, answers)
 
 
 def _unanswered(

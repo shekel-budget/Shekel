@@ -31,6 +31,8 @@ Module map:
   card's cash back by hand, an entry under its Cash back item (step#1038,
   task#5577); and the door that records the cash back as the card company's
   site showed it, a check beside the walk's figure (task#5578).
+* :mod:`app.routes.card.balance_question` -- the question a card's last balance
+  leaves open about a payment sent early, on the band, and its answer (step#7183).
 * :mod:`app.routes.card._terms_follow` -- the unpaid payments keep their
   statements through the terms doors' change of the due dates.
 * :mod:`app.routes.card._payments_follow` -- the unpaid payments follow the
@@ -54,6 +56,7 @@ from app.routes.card._bp import card_bp
 # a deferred-import side-effect registration.
 from app.routes.card import (  # noqa: F401, E402
     apr,
+    balance_question,
     cash_back,
     dashboard,
     payment,

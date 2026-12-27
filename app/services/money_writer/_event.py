@@ -22,6 +22,7 @@ from app.services.settle_day import SettleDay
 from app.services.transfer_legs import leg_label
 
 from ._bank_day import owner_denies
+from ._matched import BanksWord, reject_unsaying_the_bank
 from ._records import raise_plans_version, records, transfer_of, which_payment
 
 
@@ -195,9 +196,15 @@ def edit(
 
     Returns:
         Whether anything was written.
+
+    Raises:
+        ValidationError: When *figure* is another amount and a bank line is matched to the
+            record, or to a transfer's other side.  Nothing is written.
     """
     (row,) = records([side_id])
     transfer = transfer_of(row)
+    if figure is not None:
+        _reject_another_amount_while_matched(row, transfer, figure.amount)
     if transfer is not None:
         changed = _name_the_sides(transfer)
         changed = (figure is not None and _state_figure(transfer, figure)) or changed
@@ -216,6 +223,30 @@ def edit(
     if changed:
         raise_plans_version(row)
     return changed
+
+
+def _reject_another_amount_while_matched(
+    row: TransactionEntry, transfer: Transfer | None, amount: Decimal,
+) -> None:
+    """Refuse an amount other than the one recorded where the bank's line gives it.
+
+    A transfer moved one amount, so a line matched on either of its accounts gives it.
+
+    Args:
+        row: The record.
+        transfer: The transfer it is a side of, or ``None``.
+        amount: The amount stated.
+
+    Raises:
+        ValidationError: As :func:`~._matched.reject_unsaying_the_bank`.
+    """
+    if transfer is None:
+        recorded, sides = row.amount, [row]
+    else:
+        recorded = transfer.settled_figure
+        sides = [*transfer.expense_movements, *transfer.income_movements]
+    if amount != recorded:
+        reject_unsaying_the_bank([side.id for side in sides], BanksWord.AMOUNT)
 
 
 def _assign(row: TransactionEntry, stated: dict[str, object]) -> bool:

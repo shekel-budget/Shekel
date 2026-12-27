@@ -19,10 +19,9 @@ calendar and no candidate derivation of its own.
 
 **Agreement is DERIVED, never stored** (:mod:`app.models.statement_match`).
 Nothing records the day a match asserted -- that is ``max(posted_on)`` over its
-bank lines, and each record it names carries it as its own bank day.  So an
-owner who later moves a day by hand puts the group out of agreement with the
-bank, and :attr:`AcceptedGroup.agrees` SHOWS it rather than a release nobody
-can see: the repair door finding **N-302** says a refusal owes.
+bank lines, and each record it names carries it as its own bank day.  No door
+moves that day, or an amount, while the match stands (**ruling#563**, step#7250),
+and :attr:`AcceptedGroup.agrees` shows one that parted from the bank all the same.
 
 Services-boundary discipline: reads only, plain data in, frozen dataclasses
 out, no Flask import.

@@ -1,9 +1,9 @@
 """A record and the bank lines that show it: joining them, and letting them go.
 
-**One function joins and one frees** (step#6235's Decision).  A match goes when its last
-record does.  Undoing a match is the case where every record of it leaves at once, a removal
-or a move is the case where one does, and the database holds both to the same end: a match
-naming no record is unrepresentable (ruling **R-CC54**).
+**One function joins and one frees** (step#6235's Decision).  A match goes whole: undoing it
+takes every record it names, and a removal or a move of one frees the line only where it is
+the line's one record (**ruling#563**).  The database holds both to the same end: a match naming
+no record is unrepresentable (ruling **R-CC54**).
 
 **Neither checks what a page showed.**  Undo is asked of the bank line itself, so its page
 names no line to compare; removing a record and moving one do, and each checks before it
@@ -27,6 +27,8 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.match_withdrawal import matches_split
+
+from ._matched import reject_leaving_others
 
 
 @dataclass(frozen=True)
@@ -185,11 +187,10 @@ def _creation(match_id: int, joined: Joined, made: Made) -> StatementMatchCreati
 def release(
     side_ids: Collection[int], *, hand_on: Mapping[int, int] | None = None,
 ) -> None:
-    """Take these records out of whatever matches hold them; a match left with none goes.
+    """Let go of whatever matches hold these records: each goes, and its lines are free.
 
-    A match that keeps another record keeps its lines, which are then explained by less
-    than they were, and the match page says so.  Where the record leaving took the rest of
-    the lines, the newest one left takes it.
+    A match goes whole.  Where it names another record too, taking these out would leave
+    that one explaining more than it moved, so it is refused (**ruling#563**).
 
     What would come free is asked first, by the caller that must check it or say it
     (:mod:`app.services.match_withdrawal`, which splits the matches by the same rule).
@@ -203,26 +204,19 @@ def release(
             takes, so a match naming two of them goes once.
         hand_on: ``{a record of what a match made: the match that takes it over}``, for a
             transfer whose other side another match names (ruling#5259).
+
+    Raises:
+        ValidationError: When a match names one of them and another record.  Nothing is
+            written.
     """
     going = set(side_ids)
     emptied, surviving = matches_split(going)
+    reject_leaving_others(surviving, going)
     if hand_on:
         _pass_on(emptied, hand_on)
     for match in emptied:
         db.session.delete(match)
-    for match in surviving:
-        # Out of the loaded list, so the session and the table agree: ``delete-orphan``
-        # issues the DELETE.
-        for member in [
-            one for one in match.members if one.transaction_entry_id in going
-        ]:
-            match.members.remove(member)
-        if match.rest_entry_id in going:
-            match.rest_entry_id = max(
-                one.transaction_entry_id for one in match.members
-                if one.transaction_entry_id is not None
-            )
-    if emptied or surviving:
+    if emptied:
         db.session.flush()
 
 

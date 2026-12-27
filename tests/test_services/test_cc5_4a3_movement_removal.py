@@ -32,7 +32,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.exceptions import PageOutOfDate
+from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
@@ -234,33 +234,26 @@ class TestAZeroFigureTakesThePaymentOutOfItsMatch:
             assert record.transaction_entry_ids == [payment_ref]
             assert record.freed_line_ids == [line.id]
 
-    def test_a_group_act_keeps_standing_and_loses_only_that_member(
+    def test_a_payment_that_shares_its_line_is_not_made_nothing(
         self, app, seed_user,
     ):
         """One -$120 line against Hotel $70 + Parking $50; Hotel re-recorded at $0.00.
 
-        The act keeps Parking's payment, so it is NOT withdrawn -- it reads
-        amber on the register -- and only Hotel's member goes.  A REGRESSION
-        pin rather than a firing control: the old seam reached the same end
-        state through the member key's cascade, which the act now does by
-        hand so that plan step ``credit_card:CC-5-4a-4`` can stop the key
-        cascading (ruling **R-CC54**) without this door changing.
+        Parking's $50 alone is not the $120, so it is refused and both stand
+        (ruling#563).  Hotel's payment left and Parking's match stood until step#7250.
         """
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "70.00")
             parking = _settled(seed_user, "Parking", "50.00")
             line = _line(seed_user, "-120.00", "HOTEL AND PARKING")
-            _match(line, hotel, parking)
-            parking_payment_ref = payment_of(parking).ref
+            match = _match(line, hotel, parking)
 
-            _record_zero(hotel)
+            with pytest.raises(ValidationError, match="with 1 other item[.]"):
+                _record_zero(hotel)
+            db.session.rollback()
 
-            db.session.expire_all()
-            (act,) = matches()
-            assert (act.line_ids, act.event_refs, act.transfer_ids) == (
-                {line.id}, {parking_payment_ref}, set(),
-            )
-            assert line.id in _claimed_lines(seed_user)
+            assert matches() == (match,)
+            assert payment_of(hotel).amount == Decimal("70.00")
 
 
 class TestAnUndoTakesThePaymentOutOfItsMatch:
@@ -335,23 +328,23 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             )
             assert line.id in _claimed_lines(seed_user)
 
-    def test_a_group_act_keeps_the_other_rows_payment(self, app, seed_user):
-        """One -$120 line against Hotel $70 + Parking $50, Hotel undone: Parking's match stands."""
+    def test_a_payment_that_shares_its_line_is_not_undone(self, app, seed_user):
+        """One -$120 line against Hotel $70 + Parking $50: Hotel's undo is refused, both stand.
+
+        Hotel was undone and Parking's match stood until step#7250 (ruling#563).
+        """
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "70.00")
             parking = _settled(seed_user, "Parking", "50.00")
             line = _line(seed_user, "-120.00", "HOTEL AND PARKING")
-            _match(line, hotel, parking)
-            parking_payment_ref = payment_of(parking).ref
+            match = _match(line, hotel, parking)
 
-            _undo(hotel, _what_its_page_names(hotel))
+            with pytest.raises(ValidationError, match="with 1 other item[.]"):
+                _undo(hotel, _what_its_page_names(hotel))
+            db.session.rollback()
 
-            db.session.expire_all()
-            (act,) = matches()
-            assert (act.line_ids, act.event_refs, act.transfer_ids) == (
-                {line.id}, {parking_payment_ref}, set(),
-            )
-            assert not events_of(hotel)
+            assert matches() == (match,)
+            assert payment_of(hotel).amount == Decimal("70.00")
 
     def test_a_transfers_undo_frees_the_line_its_page_named(self, app, seed_user):
         """$200 to Savings, its checking side matched: undone, both records and the figure go.
@@ -400,17 +393,13 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
 class TestTheActWithdrawsWhatItsReadPrinted:
     """The disclosure and the press are one derivation."""
 
-    def test_a_surviving_act_loses_the_member_from_its_loaded_collection(
+    def test_a_refused_removal_leaves_the_loaded_match_whole(
         self, app, seed_user,
     ):
-        """The session and the table agree with no re-read in between.
+        """Refused before anything is written, so nothing waits for the door's rollback.
 
-        ``money_writer.release`` takes a surviving act's member out of the
-        collection the act was loaded with, so a reader later in the SAME
-        request -- nothing is committed or expired here -- does not see a
-        member the table no longer holds.  The re-point spelled this as a
-        bulk ``DELETE`` with ``synchronize_session=False`` until this step,
-        which leaves that collection holding the stale member.
+        Nothing is committed, rolled back or expired here: the match in the session
+        still holds its line and both payments, and neither payment is on its way out.
         """
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "70.00")
@@ -421,16 +410,15 @@ class TestTheActWithdrawsWhatItsReadPrinted:
             assert len(act.members) == 3
             payment = hotel.covering_movements[0]
 
-            money_writer.remove(
-                [payment.id], seed_user["user"].id,
-                because=money_writer.RE_RECORDED,
-                press=None,
-            )
+            with pytest.raises(ValidationError, match="with 1 other item[.]"):
+                money_writer.remove(
+                    [payment.id], seed_user["user"].id,
+                    because=money_writer.RE_RECORDED,
+                    press=None,
+                )
 
-            assert len(act.members) == 2
-            assert payment.id not in {
-                member.transaction_entry_id for member in act.members
-            }
+            assert len(act.members) == 3
+            assert not db.session.deleted and not db.session.dirty
 
     def test_the_read_and_the_act_agree_on_a_matched_payment(
         self, app, seed_user,

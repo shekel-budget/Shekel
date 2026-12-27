@@ -779,21 +779,18 @@ under <strong>{{ add.income_category }}</strong>.
   </div>
 
   {% if not card.act.agrees %}
-  {# WHAT CAN UNMAKE AN ACT WITHOUT TOUCHING IT (finding N-349).  Four doors
-     elsewhere in the app delete a row a match names -- deleting a recurring
-     definition's rows, archiving statements in bulk, retiring paydays, and the
-     recurrence retire sweep -- and each leaves the act standing with one fewer
-     row and no word said.  The act is not corrupt: it explains less than it
-     claims, and the honest answer is to re-review it.  `accepted_register`
-     sorts these to the TOP of the tab whatever their age, and this band is
-     what says why they are there.
+  {# AN ACT THAT NO LONGER HOLDS (finding N-349).  No door makes one since
+     step#7250: a matched row's amount and day are refused another value, and
+     a row is not taken out of an act that names others (ruling#563).  What is
+     stored could still say otherwise until its amount and day are read from
+     the bank line itself, so `accepted_register` sorts such an act to the TOP
+     of the tab whatever its age, and this band says why it is there.
 
      THE SENTENCE ALREADY CARRIES "this no longer holds" (`for_accepted`).
      What this adds is the per-ROW detail for the ONE of `_still_holds`'s two
      reasons that is per-row and visible: a member whose day has moved off the
-     one the act asserted.  The other -- a sum that no longer matches the bank
-     because a member's figure was corrected or a group lost one -- leaves every
-     surviving row's `agrees` True, so the loop prints nothing and the
+     one the act asserted.  The other -- a sum that no longer matches the
+     bank -- leaves every row's `agrees` True, so the loop prints nothing and the
      paragraph above stands alone.  (An act that lost every row was a third
      until plan step credit_card:CC-5-4a-4 made it unrepresentable.)  That is the honest state: the app knows
      the act has stopped holding and cannot say which row did it, and Undo

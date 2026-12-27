@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.exceptions import ValidationError
 from app.services import money_writer
 from app.services.money_writer import Joined
 
@@ -86,30 +87,20 @@ class TestWhichOneItIs:
 class TestAMatchAlwaysNamesItsOwnRecord:
     """No match is left naming a record it does not hold."""
 
-    def test_the_newest_left_takes_it_when_it_goes(self, app, db, seed_user):
-        """The first bill took the rest; out of the match, the newest of the other two does."""
+    @pytest.mark.parametrize("leaving", [0, 1], ids=["the_one_that_takes_it", "another"])
+    def test_no_bill_leaves_the_others_behind(self, app, db, seed_user, leaving):
+        """$300.05 less two $100.00 bills is not what the first one was (ruling#563)."""
         line, bills = _bills_on_one_line(
             seed_user, "-300.05", 3, difference="-0.05", lands_on=0,
         )
-        first, *others = _refs(bills)
-
-        money_writer.release((first,))
         db.session.commit()
+        refs = _refs(bills)
 
-        assert match_on(line.id).event_refs == set(others)
-        assert takes_the_rest(line.id).ref == max(others)
+        with pytest.raises(ValidationError, match="with 2 other items"):
+            money_writer.release((refs[leaving],))
 
-    def test_one_that_did_not_take_it_leaves_it_where_it_was(self, app, db, seed_user):
-        """The second bill goes, and the first still takes the rest."""
-        line, bills = _bills_on_one_line(
-            seed_user, "-300.05", 3, difference="-0.05", lands_on=0,
-        )
-        first, second, _third = _refs(bills)
-
-        money_writer.release((second,))
-        db.session.commit()
-
-        assert takes_the_rest(line.id).ref == first
+        assert match_on(line.id).event_refs == set(refs)
+        assert takes_the_rest(line.id).ref == refs[0]
 
     def test_a_match_naming_another_record_is_never_begun(self):
         """The writer's own refusal, which says which records the match does name."""

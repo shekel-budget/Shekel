@@ -159,8 +159,10 @@ class TestTheAmountBoxSaysWhatAZeroWouldFree:
     def test_it_says_what_unmatches_the_line_and_what_does_not(
         self, app, auth_client, seed_user, box, matched_after,
     ):
-        """Its two acts are the whole of it: another amount or another day keeps the match.
+        """Its two acts are the whole of it: another amount or another day is refused.
 
+        Both are the bank's while the match stands (ruling#563, step#7250); each was saved
+        until then, and the match kept.
         A second bank account stands beside checking, so the caption names both.
         Each case changes one box of the page's own form and saves it.
         """
@@ -175,6 +177,7 @@ class TestTheAmountBoxSaysWhatAZeroWouldFree:
                 "Another account, or $0.00, unmatches it."
             )
             fields = _form_fields(html)
+            before = fields[box]
             fields[box] = {
                 "settled_amount": "121.00",
                 "settled_on": (_day(seed_user) + timedelta(days=1)).isoformat(),
@@ -183,15 +186,15 @@ class TestTheAmountBoxSaysWhatAZeroWouldFree:
 
             assert auth_client.patch(
                 f"/transactions/{txn.id}", data=fields,
-            ).status_code == 200
+            ).status_code == (400 if matched_after else 200)
 
             db.session.expire_all()
             payment = payment_of(db.session.get(Transaction, txn.id))
             assert str({
                 "settled_amount": lambda: payment.amount,
-                "settled_on": lambda: payment.happened_on,
+                "settled_on": lambda: payment.side.bank_day.day,
                 "tender_account_id": lambda: payment.side.account_id,
-            }[box]()) == fields[box], "CONTROL: the box was saved"
+            }[box]()) == (before if matched_after else fields[box])
             assert _claimed(seed_user, line) is matched_after
 
     def test_saving_zero_from_the_popover_withdraws_the_match(

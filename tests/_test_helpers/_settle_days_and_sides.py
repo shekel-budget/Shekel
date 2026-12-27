@@ -570,3 +570,34 @@ def leave_a_kept_payment(item):
         {"id": item.id, "projected": ref_cache.status_id(StatusEnum.PROJECTED)},
     )
     db.session.expire_all()
+
+
+def drift_off_its_line(movement_id, day):
+    """Move a matched movement's bank day off its line's, or clear it, as no door does.
+
+    The match page still says when a match no longer agrees with its line, and since step#7250
+    every door refuses the change that made one so (**ruling#563**), so a test of what the page
+    says plants it by SQL.  Flushes; the caller commits.
+
+    Args:
+        movement_id: The movement's id.
+        day: The day to say, or ``None`` for none.
+    """
+    # pylint: disable=import-outside-toplevel -- same lazy-app-import
+    # convention every helper in this module follows.
+    from sqlalchemy import text
+
+    from app.extensions import db
+
+    db.session.flush()
+    db.session.execute(
+        text(
+            "UPDATE budget.transaction_entries SET settled_on = :day, "
+            "settled_day_basis_id = CASE WHEN CAST(:day AS date) IS NULL THEN NULL "
+            "ELSE settled_day_basis_id END, "
+            "purchased_on = CASE WHEN covers_settlement THEN :day ELSE purchased_on END "
+            "WHERE id = :id"
+        ),
+        {"day": day, "id": movement_id},
+    )
+    db.session.expire_all()

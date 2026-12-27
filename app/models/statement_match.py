@@ -52,12 +52,11 @@ on the first three paydays he typed, so no reason is stated here.*
 
 **Agreement is DERIVED, never stored, and a stale match is not a corrupt one.**
 Nothing here records the day the match asserted: that is ``max(posted_on)`` over
-the member lines, and each member row carries it in its own ``settled_on``.  A
-user who later moves a day by hand puts the group out of agreement with the
-bank, and the review screen's own
+the member lines, and each member row carries it in its own ``settled_on``.  No
+door moves that day, or an amount, while the match stands (**ruling#563**, step#7250);
+should one ever part from the bank, the review screen's own
 :class:`~app.services.statement_match.AcceptedGroup` carries an ``agrees`` flag
-that SHOWS it rather than a release nobody can see -- the repair door finding
-**N-302** says a refusal owes.
+that shows it.
 """
 
 from app.extensions import db
@@ -274,10 +273,9 @@ class StatementMatchMember(db.Model):
     (finding **CC-363**).  Both ends are closed now, so there is nothing for
     that predicate to catch and it is deleted: an ordinary delete never
     reaches this key, because the ONE act that takes a movement off the books
-    (:func:`app.services.money_writer.remove`) takes it out of every match first
-    -- withdrawing an act left naming no app row and saying which line it
-    freed, or leaving a group smaller for its ``agrees`` flag
-    (:class:`~app.services.statement_match.AcceptedGroup`) to report -- and
+    (:func:`app.services.money_writer.remove`) first withdraws an act that
+    names no other app row, saying which line it freed, and refuses to take
+    one of several out of an act (**ruling#563**) -- and
     the doors that deleted rows as a side effect keep a row holding a
     movement instead.  So an act naming only lines is unrepresentable rather
     than filtered, and the key refusing is a defect's loud failure, never a

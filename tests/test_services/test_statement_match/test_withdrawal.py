@@ -153,8 +153,8 @@ def _a_transfer(seed_user):
     return xfer
 
 
-def _delete(seed_user, txn):
-    """Delete *txn* through the verb every delete door shares.
+def _delete(seed_user, txn, purchases_named=frozenset()):
+    """Delete *txn* through the verb every delete door shares, its dialog naming those purchases.
 
     Posting back the lines its confirm dialog names, as the delete door does
     since plan step ``credit_card:CC-5-4a-5`` (ruling **R-CC127**: the act
@@ -166,6 +166,7 @@ def _delete(seed_user, txn):
     with match_press.Press(shown) as press:
         outcome = transaction_service.delete_transaction(
             txn, seed_user["user"].id, press=press,
+            purchases_named=frozenset(purchases_named),
         )
     db.session.flush()
     return outcome
@@ -389,12 +390,11 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
 
 
 class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
-    """The narrowing two adversarial reviews forced (2026-08-25).
+    """An act goes with its last row; taking out one of several is refused (ruling#563).
 
-    A first build withdrew on the loss of ANY member, which destroyed an act
-    that was still two-thirds true and silently un-matched the survivors.
-    Partial loss is what ``AcceptedGroup.agrees`` is for; this writer fires
-    only where that flag has nothing left to re-review.
+    A first build withdrew on the loss of ANY member, which silently un-matched the others
+    (two adversarial reviews, 2026-08-25).  Until step#7250 the act was then kept on the
+    others, explaining less than its line.
     """
 
     @staticmethod
@@ -414,34 +414,54 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         _submit(seed_user, lines=[line], transactions=rows)
         return line, rows
 
-    def test_losing_ONE_row_of_a_group_keeps_the_act(
+    def test_one_row_of_a_group_is_not_deleted_from_under_it(
         self, app, db, seed_user,
     ):
-        """The other two rows still explain part of the movement."""
+        """$300.00 for three $100.00 rows: the other two alone are not the line (ruling#563)."""
         line, rows = self._group_of_three(seed_user)
+        db.session.commit()
+        refs = {payment_of(row).ref for row in rows}
+
+        with pytest.raises(ValidationError, match="with 2 other items"):
+            _delete(seed_user, rows[0])
+        db.session.rollback()
+
+        assert match_on(line.id).event_refs == refs
+        (group,) = accepted_acts(seed_user)
+        assert group.agrees is True
+
+    def test_once_the_match_is_undone_each_row_goes(self, app, db, seed_user):
+        """What the refusal asks for: the line is free, and a row is deleted as any other."""
+        line, rows = self._group_of_three(seed_user)
+        (act,) = accepted_acts(seed_user)
+        statement_match.release_match(
+            act.match_id, seed_user["user"].id, seed_user["account"].id,
+        )
 
         outcome = _delete(seed_user, rows[0])
 
         assert outcome.withdrawn.matches == 0
-        assert line.id in _matched_line_ids(seed_user), (
-            "two rows still name it; the amber flag is what re-reviews this"
-        )
-        groups = accepted_acts(seed_user)
-        assert len(groups) == 1
-        assert groups[0].agrees is False, (
-            "the sides no longer sum, which is what the flag is for"
-        )
+        assert events_of(rows[1]) and events_of(rows[2])
+        assert line.id not in _matched_line_ids(seed_user)
 
-    def test_losing_the_LAST_row_withdraws_the_act(
+    def test_losing_EVERY_row_at_once_withdraws_the_act(
         self, app, db, seed_user,
     ):
-        """Now there is nothing left to re-review, so the line comes back."""
-        line, rows = self._group_of_three(seed_user)
-        _delete(seed_user, rows[0])
-        _delete(seed_user, rows[1])
-        assert line.id in _matched_line_ids(seed_user)
+        """One envelope's two purchases were the whole line, and the envelope is deleted."""
+        day = seed_user["bootstrap_period"].start_date
+        envelope = a_transaction(
+            seed_user, name="Groceries", amount="100.00", is_envelope=True,
+        )
+        purchases = [
+            a_purchase(seed_user, envelope, amount=amount, settled_on=day)
+            for amount in ("30.00", "20.00")
+        ]
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-50.00", posted_on=day,
+        )
+        _submit(seed_user, lines=[line], entries=purchases)
 
-        outcome = _delete(seed_user, rows[2])
+        outcome = _delete(seed_user, envelope, {one.ref for one in purchases})
 
         assert outcome.withdrawn.matches == 1
         assert line.id not in _matched_line_ids(seed_user)

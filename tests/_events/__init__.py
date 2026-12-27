@@ -18,6 +18,7 @@ from ._acts import (
     reopened,
     shown,
     transferred,
+    unmatched,
 )
 from ._read import (
     all_events,
@@ -84,4 +85,5 @@ __all__ = [
     "side_on",
     "takes_the_rest",
     "transferred",
+    "unmatched",
 ]

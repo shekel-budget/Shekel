@@ -31,7 +31,7 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
-from tests._events import WhoSaid, bought, event, share_for, shown
+from tests._events import WhoSaid, bought, event, matches, share_for, shown, unmatched
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -188,9 +188,11 @@ class TestASaveThatLeavesTheAmountAlone:
     def test_a_changed_amount_is_the_owners(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The control: a figure the owner did type says so."""
+        """The control: a figure the owner did type says so, its match undone (ruling#563)."""
         with app.app_context():
             source, purchase = self._stated_by_the_bank(seed_user, seed_periods)
+            unmatched(matches()[0])
+            db.session.commit()
 
             _save(auth_client, source, purchase, amount="67.96")
 

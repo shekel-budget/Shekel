@@ -14,6 +14,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
 
+from ._matched import BanksWord, reject_unsaying_the_bank
 from ._records import raise_plans_version, records, transfer_of, which_payment
 
 
@@ -36,7 +37,8 @@ def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
         The records written.
 
     Raises:
-        ValidationError: When a day is on or before its account's opening, naming the
+        ValidationError: When another day, or none, is stated for a record a bank line is
+            matched to; or a day is on or before its account's opening, naming the
             earliest such day of the first such account, and a transfer's payment.
             Nothing is written.
     """
@@ -45,6 +47,13 @@ def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
         for record, day in zip(records(days), days.values(), strict=True)
         if _says_more(record, day)
     ]
+    reject_unsaying_the_bank(
+        [
+            record.id for record, day in changed
+            if day is None or day.day != record.settled_on
+        ],
+        BanksWord.DAY,
+    )
     for record, day in _earliest_of_each_account(changed):
         reject_movement_before_books_open(
             record.account_id, day.day, about=which_payment(transfer_of(record)),

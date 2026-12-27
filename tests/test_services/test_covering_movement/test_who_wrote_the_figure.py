@@ -30,10 +30,12 @@ from tests._events import (
     event,
     event_of,
     in_balance,
+    matches,
     paid,
     purchases_of,
     reopened,
     shown,
+    unmatched,
 )
 from tests._test_helpers import (
     an_entered_day,
@@ -77,6 +79,28 @@ def _born_from_a_line(seed_user, envelope, day):
     return db.session.get(TransactionEntry, born.ref)
 
 
+def _left_with_the_banks_word(seed_user, envelope, day):
+    """A purchase in *envelope* holding the bank's $12.79 and *day*, its match undone.
+
+    It was typed at $12.75.  While the match stands neither can be changed (ruling#563), and
+    undoing it leaves both.
+    """
+    bought_it = entry_service.create_entry(
+        envelope.id, seed_user["user"].id,
+        EntryDetails(
+            figure=typed(Decimal("12.75")), description="Kroger", purchased_on=day,
+        ),
+    )
+    unmatched(shown(
+        event(bought_it.side.id), Decimal("-12.79"), day, difference=Decimal("-0.04"),
+    ))
+    entry = db.session.get(TransactionEntry, bought_it.side.id)
+    assert (entry.amount, entry.figure_source_id) == (
+        Decimal("12.79"), _source(MovementFigureSourceEnum.OBSERVED),
+    )
+    return entry
+
+
 class TestTheSourceFollowsWhoStatedTheFigure:
     """A corrected figure is labelled by WHO STATED it, never by the day.
 
@@ -116,7 +140,8 @@ class TestTheSourceFollowsWhoStatedTheFigure:
 
         The reconcile-then-correct shape ruling R-BAL61 measured (5 settled
         rows on the 2026-09-18 restore): the matcher confirmed the DAY, and
-        a person later typed the figure through the popover.  The old
+        a person later typed the figure through the popover, once the match is
+        undone (ruling#563), which leaves the bank's day.  The old
         inference (``_source_of`` over the day's basis) labelled that figure
         the bank's; delete this leaf's change and this fails.
         """
@@ -126,6 +151,7 @@ class TestTheSourceFollowsWhoStatedTheFigure:
             assert _only_movement(txn).figure_source_id == _source(
                 MovementFigureSourceEnum.RESOLVED,
             )
+            unmatched(matches()[0])
             transaction_service.apply_requested_status(
                 txn, txn.status_id,
                 stated=transaction_service.StatedRecord(figure=typed(Decimal("148.40"))),
@@ -328,8 +354,9 @@ class TestThePurchaseDoorsStateTheSource:
     ):
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
-            db.session.flush()
+            entry = _left_with_the_banks_word(
+                seed_user, envelope, seed_periods[0].start_date,
+            )
             entry_service.update_entry(
                 entry.id, seed_user["user"].id, figure=typed(Decimal("12.97")),
             )
@@ -376,8 +403,9 @@ class TestThePurchaseDoorsStateTheSource:
         """
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
-            db.session.flush()
+            entry = _left_with_the_banks_word(
+                seed_user, envelope, seed_periods[0].start_date,
+            )
             entry_service.update_entry(
                 entry.id, seed_user["user"].id,
                 figure=typed(Decimal("13.00")),
@@ -416,8 +444,9 @@ class TestThePurchaseDoorsStateTheSource:
     ):
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
-            db.session.flush()
+            entry = _left_with_the_banks_word(
+                seed_user, envelope, seed_periods[0].start_date,
+            )
             entry_service.update_entry(
                 entry.id, seed_user["user"].id,
                 settle_day=an_entered_day(seed_periods[0].start_date + timedelta(days=1)),

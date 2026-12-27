@@ -22,13 +22,14 @@ from decimal import Decimal
 import pytest
 
 from app.enums import CardPaymentModeEnum, StatementSourceEnum
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import transfer_service
 from app.services.money_moved import moved_on, payment_of, share_of
 from app.services.statement_match import accept_match, release_match
 from app.services.transfer_legs import leg_of
 from tests._cards import add_savings
-from tests._events import matched
+from tests._events import match_on, matched, unmatched
 from tests._test_helpers import (
     an_entered_day,
     append_balance_assertion,
@@ -164,13 +165,20 @@ class TestAPaymentAlreadyPaid:
         assert _owes(seed_user, card, 19, 20, 22) == ["800.00", "800.00", "800.00"]
 
     def test_a_day_he_types_himself_wins(self, seed_user, card, paid):
-        """Moved to Jan 19 by hand after the match: the line is not asked over him."""
+        """Jan 19 typed for the card once the match is undone: the day is his.
+
+        While the match stands the day is the line's, and his is refused (ruling#563).
+        """
         _true_up(card, "800.00", _JAN[17])
-        _matched(_line(seed_user, card, sent=17), paid)
-        transfer_service.update_transfer(
-            paid.id, paid.user_id,
-            side_days=(transfer_service.SideDay(card.id, an_entered_day(_JAN[19])),),
-        )
+        line = _line(seed_user, card, sent=17)
+        _matched(line, paid)
+        his = {"side_days": (transfer_service.SideDay(card.id, an_entered_day(_JAN[19])),)}
+        with pytest.raises(ValidationError, match="undo the match first"):
+            transfer_service.update_transfer(paid.id, paid.user_id, **his)
+        db.session.rollback()
+        unmatched(match_on(line.id))
+
+        transfer_service.update_transfer(paid.id, paid.user_id, **his)
         db.session.commit()
 
         assert _owes(seed_user, card, 17, 18, 19, 22) == [

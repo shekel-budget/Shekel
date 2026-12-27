@@ -26,7 +26,15 @@ from app.services.balance_at import (
 )
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._events import all_events, events_of, in_balance, payment_of, shown
+from tests._events import (
+    all_events,
+    events_of,
+    in_balance,
+    matches,
+    payment_of,
+    shown,
+    unmatched,
+)
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -64,6 +72,13 @@ def _ticked(seed_user, periods, *, name="Electric", amount="40.00", typed="960.0
     db.session.commit()
     assert payment_of(row).side.in_balance_id == balance.id, "fixture: the line left the tick"
     return row.id
+
+
+def _undo_its_match():
+    """Undo the match :func:`_ticked` made: the payment keeps the line's day, and its tick."""
+    (match,) = matches()
+    unmatched(match)
+    db.session.commit()
 
 
 def _on_the_page(seed_user):
@@ -138,8 +153,9 @@ def test_an_account_its_typed_balance_sets_keeps_its_balance(
 def test_any_other_figure_is_saved_and_stays_ticked(
     auth_client, seed_user, seed_periods_today, figure,
 ):
-    """What it cost is corrected in place, and the balance still has it."""
+    """What it cost is corrected in place once its match is undone, and the balance has it."""
     row_id = _ticked(seed_user, seed_periods_today)
+    _undo_its_match()
     ticked_in = payment_of(_fresh(row_id)).side.in_balance_id
 
     assert _saved_at(auth_client, row_id, figure).status_code == 200
@@ -183,8 +199,10 @@ def test_a_later_day_he_gives_ends_the_tick_and_the_refusal(
     """Paid today, he says, so the balance of three days ago had not had it: $0.00 is saved then.
 
     Both typed in one Save are refused, since the payment is still ticked when it is asked.
+    Its match is undone first: until then its day is the bank's (ruling#563).
     """
     row_id = _ticked(seed_user, seed_periods_today)
+    _undo_its_match()
     before, today = events_of(_fresh(row_id)), display_today().isoformat()
 
     together = _saved_at(auth_client, row_id, "0.00", settled_on=today)

@@ -18,6 +18,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.statement_import import BankStatementLine
+from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
@@ -34,7 +35,7 @@ from app.services.reconcile_service import (
     record_reconciliation,
 )
 from app.services.scenario_resolver import require_baseline_scenario
-from app.services.statement_match import ReviewScope, accept_match
+from app.services.statement_match import ReviewScope, accept_match, release_match
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
@@ -237,6 +238,20 @@ def shown(  # pylint: disable=too-many-arguments
         owner, an_import(owner), amount=amount, posted_on=on, description="THE BANK'S WORDS",
     )
     return matched(line, what, difference=difference, already_in=already_in)
+
+
+def unmatched(match: Match) -> None:
+    """Press Undo on *match* on the match page: its bank line is free again.
+
+    Args:
+        match: The match, as :func:`matched` and :func:`~._read.match_on` say it.
+    """
+    named = db.session.query(StatementMatchMember).filter(
+        StatementMatchMember.bank_statement_line_id.in_(match.line_ids),
+    ).first()
+    account = db.session.get(Account, named.account_id)
+    release_match(named.match_id, account.user_id, account.id)
+    db.session.flush()
 
 
 def in_balance(

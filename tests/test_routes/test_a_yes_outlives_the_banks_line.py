@@ -40,7 +40,7 @@ from app.services import cash_ledger, transfer_service
 from app.services.balance_at import BalanceContext, records_balance_at
 from app.services.statement_match import release_match
 from app.services.transfer_service import SideDay
-from tests._events import entered_at, event_of, matched
+from tests._events import entered_at, event_of, matched, matches, unmatched
 from tests._test_helpers import an_observed_day, left_unexplained, restate_opening_equity
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
@@ -457,11 +457,24 @@ class TestTheCardsFileAgainstANo:
         ) in response.get_data(as_text=True)
         assert owner.owes(17, 18, 22) == _IN_IT
 
-    def test_a_no_beside_a_day_he_types_is_not(self, owner, said_no):
-        """Jan 19 typed for the card answers the file: 800 - 200 = $600.00 from then."""
-        owner.presses(
-            "Save", settled_on_to="2026-01-19", balance_answer=_said(said_no, False),
+    def test_a_day_he_types_beside_it_waits_for_the_match_to_be_undone(self, owner, said_no):
+        """Jan 19 typed for the card answers the file: 800 - 200 = $600.00 from then.
+
+        While the match stands the card's day is its line's (ruling#563), so nothing is
+        saved, his No among it.  It was saved until step#7250.
+        """
+        refused = _pressed(
+            owner.client, owner.payment, "Save",
+            settled_on_to="2026-01-19", balance_answer=_said(said_no, False),
         )
+        assert refused.status_code == 400
+        assert "undo the match first" in refused.get_data(as_text=True)
+        assert owner.owes(17, 18, 22) == _IN_IT
+        (match,) = matches()
+        unmatched(match)
+        db.session.commit()
+
+        owner.presses("Save", settled_on_to="2026-01-19")
 
         assert owner.owes(17, 18, 19, 22) == ["800.00", "800.00", "600.00", "600.00"]
 

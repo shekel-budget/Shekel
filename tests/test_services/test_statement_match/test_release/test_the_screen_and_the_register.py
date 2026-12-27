@@ -18,9 +18,9 @@ from app.services.statement_match import RowKind, accept_match
 
 from tests._events import event, payment_of
 from tests._test_helpers import (
-    an_entered_day,
     create_savings_account,
     create_settled_transfer,
+    drift_off_its_line,
     leftover_answer_for,
     typed,
 )
@@ -538,7 +538,7 @@ class TestTheRegisterBoundsWhatItRenders:
     def test_a_purchase_whose_bank_day_was_cleared_no_longer_agrees(
         self, app, db, seed_user,
     ):
-        """Matched to a line and then saved with no bank day: the list says it is off.
+        """Matched to a line, and its bank day gone since: the list says it is off.
 
         The amount still equals the line's, so the missing day is the one thing wrong.
         """
@@ -554,7 +554,7 @@ class TestTheRegisterBoundsWhatItRenders:
         (before,) = accepted_acts(seed_user)
         assert before.agrees is True
 
-        entry_service.update_entry(purchase.ref, seed_user["user"].id, settle_day=None)
+        drift_off_its_line(purchase.ref, None)
         db.session.commit()
 
         (after,) = accepted_acts(seed_user)
@@ -588,21 +588,11 @@ class TestTheRegisterBoundsWhatItRenders:
         doomed, bill = self._an_act(seed_user, 0)
         for ordinal in (1, 2):
             self._an_act(seed_user, ordinal)
-        # ...and the OLDEST act stops holding, by the hand edit the accepted
-        # list is re-reviewable for -- through the row's own door, which
-        # mirrors the day onto the covering movement the act names (plan
-        # step ``credit_card:CC-5-4a-1``, ruling **R-CC43**; through
-        # ``CC-5-3`` the act named the row and this wrote its column).
-        # Developer confirmation 2026-09-21 (rule 5): "Confirm A, B and C as rule-5 re-expressions
-        # under R-CC43 -- the member names the payment; a day moves through the seam that mirrors
-        # it; a settled row is ticked as its payment."
-        transaction_service.apply_requested_status(
-            bill, bill.status_id,
-            settle_day=an_entered_day(
-                seed_user["bootstrap_period"].start_date + timedelta(days=4),
-            ),
+        # ...and the OLDEST act stops holding, which no door makes it do now.
+        drift_off_its_line(
+            payment_of(bill).ref,
+            seed_user["bootstrap_period"].start_date + timedelta(days=4),
         )
-        db.session.flush()
 
         register = statement_match.accepted_register(
             seed_user["user"].id, seed_user["account"].id, 1,

@@ -1,14 +1,12 @@
 """step#6229: a payment that shares its bank line with other items says so before it is undone.
 
-One bank line can be several payments.  Undoing one takes it out of the match
-and leaves the match on the rest (ruling **R-CC135**), so the line stays
-claimed by less than it was for.  The paid item's page names that line under
-the payment's boxes, and its Undo question says what becomes of it; both said
-nothing until this card's review.
+One bank line can be several payments.  The paid item's page names that line under
+the payment's boxes, and its Undo question too; both said nothing until this card's
+review.  **No press takes one of them out** (ruling#563, step#7250): the line would be
+left claimed by less than it is, which it was until then.
 
-The line is not one the undo frees, so the page posts nothing for it, and the
-press compares what it always did.  A payment matched alone is
-``test_an_undo_names_the_line_it_frees``'s.
+The line is not one the undo frees, so the page posts nothing for it.  A payment
+matched alone is ``test_an_undo_names_the_line_it_frees``'s.
 
 **The figures**: Checking's -$150.00 line is Hotel, $120.00, and Parking,
 $30.00, or Parking, $20.00, and Coffee, $10.00.
@@ -25,11 +23,13 @@ from tests._cards import add_savings
 from tests._events import (
     all_events,
     events_of,
+    match_on,
     matched,
     matches,
     paid,
     payment_of,
     reopened,
+    unmatched,
 )
 from tests.test_routes._undo_button import undo_button
 from tests.test_routes.test_cc5_4a3_captions import (
@@ -72,9 +72,17 @@ def _on(line):
     return f"{line.posted_on.month}/{line.posted_on.day}"
 
 
-def _refs(*rows):
-    """What a match holds for the payments of *rows*."""
-    return frozenset(payment_of(row).ref for row in rows)
+def _refused(response):
+    """Assert *response* says the line is shared, then forget every loaded row.
+
+    The whole answer is read, tags too: a grid cell says why in its title.
+    """
+    assert response.status_code == 400
+    assert (
+        "Nothing was saved: this shares a line on the bank statement with 1 other item. "
+        "To take it out, undo the match first."
+    ) in " ".join(response.get_data(as_text=True).split())
+    _committed()
 
 
 class TestABill:
@@ -105,27 +113,37 @@ class TestABill:
             assert "unexplained" not in button.question
             assert button.values["shown_lines"] == ""
 
-    def test_the_undo_does_what_its_question_says(self, app, auth_client, seed_user):
-        """Hotel's payment goes; the match keeps its line and Parking's payment."""
+    def test_the_undo_is_refused(self, app, auth_client, seed_user):
+        """Hotel is still paid, and the line is still both of theirs."""
+        with app.app_context():
+            (hotel, _parking), _line = _one_line_for(seed_user, _TWO)
+            before = all_events(), matches()
+
+            _refused(undo_button(_popover(auth_client, hotel.id)).press(auth_client))
+
+            assert (all_events(), matches()) == before
+
+    def test_once_the_match_is_undone_it_goes_through(self, app, auth_client, seed_user):
+        """What the refusal says to do works: Hotel's payment goes, and Parking's stays."""
         with app.app_context():
             (hotel, parking), line = _one_line_for(seed_user, _TWO)
+            unmatched(match_on(line.id))
+            db.session.commit()
 
             response = undo_button(_popover(auth_client, hotel.id)).press(auth_client)
 
             assert response.status_code == 200
             _committed()
             assert not events_of(db.session.get(Transaction, hotel.id))
-            (left,) = matches()
-            assert left.line_ids == {line.id}
-            assert left.event_refs == _refs(db.session.get(Transaction, parking.id))
+            assert payment_of(db.session.get(Transaction, parking.id)) is not None
 
     @pytest.mark.parametrize("box", ["settled_amount", "tender_account_id"])
-    def test_each_change_the_caption_names_takes_it_out(
+    def test_each_change_the_caption_names_is_refused(
         self, app, auth_client, seed_user, box,
     ):
-        """$0.00, or another account, saved from the page's own form: the match is Parking's."""
+        """$0.00, or another account, saved from the page's own form: nothing is saved."""
         with app.app_context():
-            (hotel, parking), line = _one_line_for(seed_user, _TWO)
+            (hotel, _parking), _line = _one_line_for(seed_user, _TWO)
             savings = add_savings(
                 seed_user, observed_on=seed_user["bootstrap_period"].start_date,
             )
@@ -139,27 +157,31 @@ class TestABill:
                 "settled_amount": "0.00", "tender_account_id": str(savings.id),
             }[box]
 
-            assert auth_client.patch(
-                f"/transactions/{hotel.id}", data=fields,
-            ).status_code == 200
+            before = all_events(), matches()
 
-            _committed()
-            (left,) = matches()
-            assert left.line_ids == {line.id}
-            assert left.event_refs == _refs(db.session.get(Transaction, parking.id))
+            _refused(auth_client.patch(f"/transactions/{hotel.id}", data=fields))
 
-    def test_the_other_item_gone_first_draws_the_page_again(
+            assert (all_events(), matches()) == before
+
+    def test_matched_again_alone_first_draws_the_page_again(
         self, app, auth_client, seed_user,
     ):
-        """Parking undone in another tab: Hotel is now alone, so the line would be freed.
+        """In another tab the match is undone, Parking too, and Hotel matched to its own line.
 
-        The page said it stays matched.  Refused with the page drawn as it is,
-        naming the line as one the undo frees, and the second press goes ahead.
+        The page said the line is shared.  Refused with the page drawn as it is,
+        naming the new line as one the undo frees, and the second press goes ahead.
         """
         with app.app_context():
-            (hotel, parking), line = _one_line_for(seed_user, _TWO)
+            (hotel, parking), shared = _one_line_for(seed_user, _TWO)
             button = undo_button(_popover(auth_client, hotel.id))
+            unmatched(match_on(shared.id))
             reopened(parking)
+            line = a_bank_line(
+                seed_user, an_import(seed_user), amount="-120.00", posted_on=_day(seed_user),
+                description="HOTEL",
+            )
+            db.session.commit()
+            matched(line, payment_of(hotel))
             db.session.commit()
 
             redrawn = undo_button(
@@ -169,7 +191,7 @@ class TestABill:
             _committed()
             assert payment_of(db.session.get(Transaction, hotel.id)) is not None
             assert redrawn.question.endswith(
-                f"The bank's {_on(line)} $150.00 line will be unexplained again on your "
+                f"The bank's {_on(line)} $120.00 line will be unexplained again on your "
                 "statement screen."
             )
             assert redrawn.values["shown_lines"] == str(line.id)
@@ -186,8 +208,7 @@ class TestATransfer:
     ):
         """Checking's -$500.00 line is the transfer; Savings' +$530.00 one is it and a deposit.
 
-        The undo frees the first and posts it.  The second stays, on the $30.00
-        Gift alone.
+        The undo posts the first, which it would free, and is refused for the second.
         """
         with app.app_context():
             xfer, (out,) = _matched_transfer(seed_user)
@@ -218,11 +239,8 @@ class TestATransfer:
             )
             assert button.values["shown_lines"] == str(out.id)
 
-            assert button.press(auth_client).status_code == 200
+            before = all_events(), matches()
 
-            _committed()
-            assert not events_of(db.session.get(Transfer, xfer.id))
-            (left,) = matches()
-            assert left.line_ids == {into.id}
-            assert left.event_refs == _refs(db.session.get(Transaction, gift.id))
-            assert left.transfer_ids == frozenset()
+            _refused(button.press(auth_client))
+
+            assert (all_events(), matches()) == before

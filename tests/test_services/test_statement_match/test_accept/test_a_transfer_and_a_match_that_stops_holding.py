@@ -268,19 +268,14 @@ class TestATransferIsMatchedThroughItsService:
 class TestAnAcceptedMatchStopsAgreeingWhenItStopsHolding:
     """``AcceptedGroup.agrees`` asks three questions, and a first draft asked one.
 
-    **A CASCADE can falsify a match without touching a single day**, which is
-    what an adversarial design review measured on 2026-08-17: deleting a
-    purchase or destroying a pay period removes that member silently, and a
-    day-only test then reports a group explaining less than it claims -- or,
-    when every row goes, nothing at all -- as still agreeing with the bank.
-    A SOFT delete was worse, because it does not cascade at all: the row kept
-    its ``settled_on`` and contributed zero to every balance, so only the SUM
-    could see it had gone.  No item can be hidden holding its payment since
-    plan step ``balance:X-bi-6-4d-2`` (ruling **credit_card:R-CC75**, "Same
-    as a one-off", for transfers too: the delete takes the payments off and
-    withdraws the match it empties), so that case's test was retired
-    (developer, rule 5, 2026-10-09); the SUM still answers for a purchase
-    moved to a card (``TestAMatchStopsHoldingWhenAPURCHASELEAVESTHEACCOUNT``).
+    No door makes a match stop holding since step#7250: a matched day or amount is refused
+    another, and an item is not taken out of a line it shares (**ruling#563**).  What the
+    flag says of a stored day that parted from its line is held here with one planted.
+
+    It asked the day alone until an adversarial design review (2026-08-17) measured that a
+    member can go without touching a day, which only the SUM sees.  No item can be hidden
+    holding its payment since plan step ``balance:X-bi-6-4d-2`` (ruling **R-CC75**), so that
+    case's test was retired (developer, rule 5, 2026-10-09).
     """
 
     @staticmethod
@@ -337,24 +332,21 @@ class TestAnAcceptedMatchStopsAgreeingWhenItStopsHolding:
         assert len(groups) == 1
         assert groups[0].agrees is True
 
-    def test_a_hand_moved_day_stops_it_agreeing(self, app, db, seed_user):
-        """The owner contradicted the bank, and the screen says so.
+    def test_a_hand_moved_day_is_refused_and_it_still_agrees(
+        self, app, db, seed_user,
+    ):
+        """The day is the bank's while the match stands, so no hand moves it off (ruling#563).
 
-        Moved through the row's own door, which mirrors the day onto the
-        covering movement the act names (plan step ``credit_card:CC-5-4a-1``,
-        ruling **R-CC43**); this wrote the row's day pair directly through
-        ``CC-5-3``, when the act named the row.
-        Developer confirmation 2026-09-21 (rule 5): "Confirm A, B and C as rule-5 re-expressions
-        under R-CC43 -- the member names the payment; a day moves through the seam that mirrors it;
-        a settled row is ticked as its payment."
+        It was saved and the screen then said the match no longer held, until step#7250.
         """
         salary, _ = self._accepted_pair(db, seed_user)
-        transaction_service.apply_requested_status(
-            salary, salary.status_id,
-            settle_day=an_entered_day(
-                payment_of(salary).side.bank_day.day + timedelta(days=1),
-            ),
-        )
-        db.session.flush()
+        bank_day = payment_of(salary).side.bank_day
 
-        assert self._groups(seed_user)[0].agrees is False
+        with pytest.raises(ValidationError, match="undo the match first"):
+            transaction_service.apply_requested_status(
+                salary, salary.status_id,
+                settle_day=an_entered_day(bank_day.day + timedelta(days=1)),
+            )
+
+        assert payment_of(salary).side.bank_day == bank_day
+        assert self._groups(seed_user)[0].agrees is True

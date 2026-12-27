@@ -17,10 +17,8 @@ constraint, and each says so in its own docstring: the settled-status
 questions need ``ref.statuses.is_settled``, which a constraint on
 ``budget.transactions`` cannot see, and the ref convention keeps status ids out
 of a schema; the stated-figure-over-purchases question is a count over
-another table (:func:`reject_stated_figure_over_purchases`), the $0.00
-correction's is what the row's payment says of itself
-(:func:`reject_nothing_moved`), and the spent carry's is ANOTHER
-row's status (:func:`reject_revert_of_a_spent_carry`).
+another table (:func:`reject_stated_figure_over_purchases`), and the spent
+carry's is ANOTHER row's status (:func:`reject_revert_of_a_spent_carry`).
 **One stands for no invariant**: :func:`reject_cancelling_held_purchases` helps
 the owner, and the balance is right without it.
 One is the WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says what
@@ -34,11 +32,9 @@ No mutation and no Flask.  Some read the session as well: the two that ask
 for the row's purchases load its entries, where the caller has not; the
 deleted-row refusal's words ask whether the row's recurring item is archived
 (:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
-it is refusing; :func:`reject_revert_of_a_spent_carry` reads the row a
+it is refusing; and :func:`reject_revert_of_a_spent_carry` reads the row a
 carry landed in, only for a row that has a link, then prices the carried
-envelope and reads that row's paycheck, only where that row is paid; and
-:func:`reject_nothing_moved` reads the row's payment and its account, where the
-caller has not loaded them, only for a record of $0.00.
+envelope and reads that row's paycheck, only where that row is paid.
 """
 
 from datetime import date
@@ -51,18 +47,16 @@ from app.services.cash_ledger import (
     amounts_by_key,
     derived_amount_basis,
 )
-from app.services.money_moved import payment_of, purchases_of, spent_on
+from app.services.money_moved import purchases_of, spent_on
 from app.services.planned_and_spent import planned_and_spent
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
-    card_paid_on,
-    is_put_on_a_card,
 )
 from app.utils.balance_predicates import enters_cancelled, settled_status_ids
 from app.utils.dates import display_today
 from app.utils.hidden_row import HiddenRow
-from app.utils.money import ZERO, money_text
+from app.utils.money import money_text
 
 
 #: The rows this seam accepts.  A ``Transfer`` says no day of its own --
@@ -221,77 +215,6 @@ def reject_tender_without_settled_status(
         f"{row.name} is not settling, so a 'Paid from' account has "
         "nothing to record: it states which account the money MOVED through. "
         "Mark it paid to record the payment, or leave the account as it was."
-    )
-
-
-def reject_nothing_moved(row: Transaction, settlement: Optional[Settlement]) -> None:
-    """Refuse a record of $0.00 where it would take away what the row's payment alone says.
-
-    A $0.00 record books no payment (ruling **R-CC54**), so correcting a paid row to it
-    deletes the payment it holds; :func:`nothing_moved_refusal` says where that is refused.
-
-    Args:
-        row: The row being written, its status not yet changed, with
-            ``entries`` loaded or loadable.
-        settlement: The record this call writes, or ``None``.
-
-    Raises:
-        ValidationError: When *settlement* states $0.00 and
-            :func:`nothing_moved_refusal` answers.  A 400: reachable from the
-            popover's "Amount paid" box.
-    """
-    if settlement is None or settlement.amount != ZERO:
-        return
-    refusal = nothing_moved_refusal(row)
-    if refusal is not None:
-        raise ValidationError(refusal)
-
-
-def nothing_moved_refusal(row: Transaction) -> Optional[str]:
-    """Return why what moved on *row* cannot be corrected to $0.00, or ``None``.
-
-    Two facts are the payment's alone, and are gone with it.  Each case names the undo: a
-    payment that did not happen is taken back by the act that says so.
-
-    **The row is on a card from another account** (task#5095): with its payment gone the
-    row's money is its own account's again.  Worked, checking at $1,000.00: an $80.00 row
-    put on the Visa, corrected to $0.00 and then to $80.00, left checking $920.00 and the
-    Visa owing $0.00, where the money went on the Visa (checking $1,000.00, the Visa owing
-    $80.00).  A bill that lives on the card may still record $0.00: its next figure is the
-    card's as before.
-
-    **The payment is ticked in a balance he typed** (step#6236's Decision): money that
-    balance already had cannot have been nothing.  Worked, checking opened with $1,000.00
-    and $960.00 typed for Jan 5 with a $40.00 bill ticked in it, its bank line on Jan 7:
-    corrected to $0.00 and then to $40.00, the bill was ticked in nothing, and the page said
-    the bank had $40.00 less than the records.
-
-    The popover asks it too, so that its caption offers no $0.00 the save would refuse.
-    step#1041 refuses $0.00 for every payment, and ends this.
-
-    Args:
-        row: The transaction, with ``entries`` loaded or loadable.
-
-    Returns:
-        The refusal, naming the row, or ``None``: a row holding no payment has none to lose.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two payments.
-    """
-    if is_put_on_a_card(row):
-        return (
-            f"{row.name} is on {card_paid_on(row).name}, so its amount cannot be $0.00. "
-            "If nothing went on the card, undo the payment; if something did, type what "
-            "it cost."
-        )
-    payment = payment_of(row)
-    if payment is None or payment.side.balance_id is None:
-        return None
-    return (
-        f"{row.name} is ticked in a balance you typed, so its amount cannot be $0.00. If "
-        f"no money moved, undo the {'deposit' if row.is_income else 'payment'}; if it did, "
-        "type what it was."
     )
 
 

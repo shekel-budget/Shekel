@@ -422,7 +422,8 @@ payment under another name.
   `settled_day_basis_id`: how a day is known is which column holds it.
 - `budget.transactions`: `settled_on`, `settled_day_basis_id` and `reconciled_by_id`, already gone
   (step#6236). The day a plan was closed is its payment's. A plan with no payment says it in
-  `closed_on`: an envelope closed on its purchases, and a plan closed for nothing.
+  `closed_on`: an envelope closed on its purchases, and a plan closed for nothing. It names no
+  balance: closing a plan is not a sighting of money, so a payment made on it later is in none.
 - `budget.transfers`: `settled_figure` and its source, which become the share, one for one
   (R-BAL383). `after_balance_id` moves to the to side of a paid transfer. An unpaid one keeps its
   own, since no side exists yet to hold it.

@@ -115,7 +115,6 @@ from app.services.status_seam._refusals import (
     StatusBearingRow,
     day_is_in_the_future,
     deleted_row_payment_refusal,
-    nothing_moved_refusal,
     reject_figure_without_settled_status,
     reject_future_settle_day,
     reject_settle_day_without_settled_status,
@@ -138,6 +137,7 @@ from app.services.status_seam._way_back import (
     reject_an_undo_of_nothing,
     undo_act,
     undo_refusal,
+    zero_is_refused,
 )
 from app.services.status_seam._seam import (
     apply_status_change,
@@ -170,8 +170,8 @@ __all__ = [
     "reject_an_undo_of_nothing",
     "undo_act",
     "undo_refusal",
+    "zero_is_refused",
     "deleted_row_payment_refusal",
-    "nothing_moved_refusal",
     "reject_figure_without_settled_status",
     "reject_tender_without_settled_status",
     "day_is_in_the_future",

@@ -11,18 +11,21 @@ saved, $40.00 typed again made a payment ticked in nothing, and the page said th
 $40.00 less than the records.
 """
 
+import html as html_lib
 from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
 from app.extensions import db
+from app.services import transaction_service
 from app.services.balance_at import (
     BalanceContext,
     cash_balance_at,
     cash_outstanding_difference,
 )
 from app.utils.dates import display_today
+from tests._cards import add_card
 from tests._events import events_of, in_balance, payment_of, shown
 from tests._test_helpers import (
     add_txn,
@@ -31,12 +34,14 @@ from tests._test_helpers import (
     settle_instant_on,
 )
 from tests.test_routes._undo_button import said, undo_button
+from tests.test_routes.test_a_revert_below_the_books import _first_rent_row
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _TODAY_PERIOD,
     _fresh,
     _popover,
     _the_save,
 )
+from tests.test_routes.test_archived_rows_bound_the_books import _restate_directly
 
 _AGREES = (Decimal("960.00"), Decimal("0.00"))
 
@@ -70,10 +75,12 @@ def _on_the_page(seed_user):
     return read.books, read.amount
 
 
-def _saved_at(auth_client, row_id, figure):
-    """The page's own Save, with *figure* typed as what was paid."""
+def _saved_at(auth_client, row_id, figure, **also):
+    """The page's own Save, with *figure* typed as what was paid, and *also* in other boxes."""
     save = _the_save(_popover(auth_client, row_id))
-    save["settled_amount"] = figure
+    assert {"settled_amount", *also} <= set(save), "precondition: the page draws each box"
+    for box, typed in {"settled_amount": figure, **also}.items():
+        save[box] = typed
     return auth_client.patch(f"/transactions/{row_id}", data=save)
 
 
@@ -168,3 +175,88 @@ def test_the_line_under_the_boxes_does_not_offer_it(auth_client, seed_user, seed
     assert said(under[under.index(">") + 1:under.index("</div>")]) == (
         f"Matched to the bank's {yesterday.month}/{yesterday.day} $40.00 line."
     )
+
+
+def test_a_later_day_he_gives_ends_the_tick_and_the_refusal(
+    auth_client, seed_user, seed_periods_today,
+):
+    """Paid today, he says, so the balance of three days ago had not had it: $0.00 is saved then.
+
+    Both typed in one Save are refused, since the payment is still ticked when it is asked.
+    """
+    row_id = _ticked(seed_user, seed_periods_today)
+    before, today = events_of(_fresh(row_id)), display_today().isoformat()
+
+    together = _saved_at(auth_client, row_id, "0.00", settled_on=today)
+
+    assert (together.status_code, events_of(_fresh(row_id))) == (400, before)
+    assert _saved_at(auth_client, row_id, "40.00", settled_on=today).status_code == 200
+    assert payment_of(_fresh(row_id)).side.in_balance_id is None
+    assert _saved_at(auth_client, row_id, "0.00").status_code == 200
+    assert events_of(_fresh(row_id)) == ()
+
+
+class TestWhereTheUndoIsNotOpen:
+    """The page draws no Undo button for these, so the refusal sends him to none.
+
+    A repeating $10.00 rent, paid after its account opened, whose due day the opening is then
+    moved to: unpaid again, no one could plan it (ruling R-PC97).
+    """
+
+    def _due_on_its_books(self, seed_user, seed_periods, pay):
+        """The rent *pay* paid, then due on the day its account opens: ``(its id, that day)``."""
+        account, row_id, due = _first_rent_row(seed_user, seed_periods)
+        pay(account, _fresh(row_id), due)
+        db.session.commit()
+        _restate_directly(account, due)
+        return row_id, due
+
+    def _told(self, auth_client, row_id):
+        """What a $0.00 is told, as he reads it, with nothing written and no Undo drawn."""
+        before = events_of(_fresh(row_id))
+        assert undo_button(_popover(auth_client, row_id)) is None, "precondition: it is not open"
+
+        response = _saved_at(auth_client, row_id, "0.00")
+
+        assert (response.status_code, events_of(_fresh(row_id))) == (400, before)
+        return html_lib.unescape(response.get_data(as_text=True))
+
+    def test_a_ticked_bill_names_the_delete_and_it_works(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """400, why it cannot be undone, and the delete: pressed, no money is left."""
+        def ticked_the_day_after(account, row, due):
+            balance = append_balance_assertion(
+                db.session, account, Decimal("-10.00"), settle_instant_on(due + timedelta(days=1)),
+            )
+            db.session.commit()
+            assert in_balance(balance, row).side.in_balance_id == balance.id
+
+        row_id, due = self._due_on_its_books(seed_user, seed_periods, ticked_the_day_after)
+
+        assert (
+            "Recurring rent is ticked in a balance you typed, so its amount cannot be $0.00. If "
+            "no money moved, delete the item; if it did, type what it was. It cannot be undone "
+            f'now. "Recurring rent" is due {due}, on or before Planned-rows account\'s books, '
+            f"which open {due}, so it cannot be planned as unpaid."
+        ) in self._told(auth_client, row_id)
+
+        assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+        row = _fresh(row_id)
+        assert (row.is_deleted, events_of(row)) == (True, ())
+
+    def test_a_bill_on_a_card_names_the_delete_too(self, auth_client, seed_user, seed_periods):
+        """The refusal of a row put on a card is the same sentence in its own words."""
+        card = add_card(seed_user)
+
+        def on_the_card(_account, row, _due):
+            transaction_service.mark_as_credit(row)
+            assert payment_of(row).side.account_id == card.id
+
+        row_id, _due = self._due_on_its_books(seed_user, seed_periods, on_the_card)
+
+        assert (
+            f"Recurring rent is on {card.name}, so its amount cannot be $0.00. If nothing went on "
+            "the card, delete the item; if something did, type what it cost. It cannot be undone "
+            'now. "Recurring rent" is due '
+        ) in self._told(auth_client, row_id)

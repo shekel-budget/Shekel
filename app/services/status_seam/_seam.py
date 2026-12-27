@@ -49,7 +49,6 @@ from app.services.status_seam._refusals import (
     reject_cancelling_held_purchases,
     reject_figure_without_settled_status,
     reject_future_settle_day,
-    reject_nothing_moved,
     reject_revert_of_a_spent_carry,
     reject_settle_day_without_settled_status,
     reject_settlement_on_a_deleted_row,
@@ -57,7 +56,10 @@ from app.services.status_seam._refusals import (
     reject_stated_figure_over_purchases,
     reject_tender_without_settled_status,
 )
-from app.services.status_seam._way_back import reject_reopening_a_card_item
+from app.services.status_seam._way_back import (
+    reject_nothing_moved,
+    reject_reopening_a_card_item,
+)
 from app.utils.balance_predicates import (
     enters_settled_band,
     settled_status_ids,
@@ -551,7 +553,7 @@ def apply_status_change(
             it (:func:`reject_settlement_on_a_deleted_row`, ruling
             **R-CC89**), if *settlement* states $0.00 on a row put on a card
             from another account, or one whose payment is ticked in a typed
-            balance (:func:`~._refusals.reject_nothing_moved`, task#5095 and
+            balance (:func:`~._way_back.reject_nothing_moved`, task#5095 and
             step#6236), or if a ``Transaction``'s revert to Projected lands
             inside its books (propagated from
             :func:`~app.services.planned_rows_books.reject_revert_below_the_books`,

@@ -203,10 +203,15 @@ def _cover(
     AND the card is not refused for the day it is leaving (the review of plan step
     ``CC-5-3``).
 
-    **A payment made on a row closed at ``$0.00`` starts clean** (step#6236): it is
+    **A payment made on a row that was paid with none starts clean** (step#6236): it is
     dated the day the act gives it and no typed balance is said to have it, as after
-    an undo and a new Paid.  No tick is lost on the way: a payment ticked in a
-    balance is not corrected to ``$0.00`` (:func:`~._refusals.nothing_moved_refusal`).
+    an undo and a new Paid.  A bill's own tick is never lost so: a payment ticked in a
+    balance is not corrected to ``$0.00`` (:func:`~._way_back.reject_nothing_moved`).
+    **An envelope ticked closed on its purchases hands nothing on**, since closing it did
+    not say the balance had its money: each purchase is ticked by itself.  Worked, a
+    high-yield account opened with $1,000.00: an envelope closed on the $1,000.00 typed for
+    Jan 5, its $40.00 purchase left unticked, then emptied and given $40.00, the bank's line
+    Jan 7.  $960.00 from Jan 7; handed the tick, it read $1,000.00.
 
     Args:
         row: The row, its status already written.

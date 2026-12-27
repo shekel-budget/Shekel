@@ -258,7 +258,7 @@ def render_full_edit(txn, *, page_refusal):
         # Whether a $0.00 amount would be refused, as it is on a row put on a card
         # (task#5095) or ticked in a typed balance (step#6236), so the caption does
         # not offer one.
-        zero_is_refused=status_seam.nothing_moved_refusal(txn) is not None,
+        zero_is_refused=status_seam.zero_is_refused(txn),
         # **What the card holds once the payment has left it, when that is in
         # credit** (task#3095, ruling#3955): the card's balance today with the
         # payment left out, so a payoff already marked Paid shows as money the

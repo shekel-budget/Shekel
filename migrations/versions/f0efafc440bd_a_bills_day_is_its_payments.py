@@ -19,7 +19,8 @@ at $0.00) the one day nothing else says, ``closed_on``:
   2. ``closed_on`` takes the day of each settled row that holds no payment.
   3. ``settled_on``, ``settled_day_basis_id`` and ``reconciled_by_id`` go, with their three
      CHECKs, two keys and index.  **What goes with them for good**: how a closed day was known,
-     and the balance a row holding no payment was ticked in.  No balance reads either.  A row
+     and the balance a row holding no payment was ticked in.  No balance reads either; the
+     older code handed them to a payment made on the row later, which now starts clean.  A row
      may differ from its payment in those two alone, since the older code gave a payment a
      day's basis only where it was better evidence: the payment's are kept.  The upgrade
      prints how many there were of each.

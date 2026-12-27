@@ -584,7 +584,7 @@ class TestALoansPayment:
     """Its start is its loan's, worked out again before the months are judged."""
 
     def test_back_on_jul_20(self, auth_client, seed_user):
-        """Due the 18th: March's was not due yet on Mar 15, so August's is next and none is owed."""
+        """Due the 18th: March's came due after Mar 15, so none is owed and August's is next."""
         rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
         payment = _own_payment(seed_user, _loan(seed_user, date(2025, 12, 10), 18))
         with _later(auth_client, _MAR_15):

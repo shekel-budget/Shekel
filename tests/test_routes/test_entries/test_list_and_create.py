@@ -677,6 +677,7 @@ class TestTheAddFormNamesAnAccount:
 
     @staticmethod
     def _card(seed_user):
+        """A credit card that owes ``$500.00``."""
         return create_account_of_type(
             seed_user, db.session, "Credit Card", "Rewards Card",
             anchor_balance=Decimal("-500.00"),

@@ -31,6 +31,7 @@ class TestTheAccessors:
     def test_the_transfer_twin_answers_by_its_definitions_rule(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """A one-time transfer does not recur and is placed; a recurring one is the reverse."""
         with app.app_context():
             savings = _savings(seed_user)
             one_time = _one_time(
@@ -45,6 +46,7 @@ class TestTheAccessors:
     def test_an_ad_hoc_transfer_is_neither(
         self, app, seed_user, seed_periods_today,
     ):
+        """A transfer with no definition does not recur and is not placed."""
         with app.app_context():
             savings = _savings(seed_user)
             xfer = Transfer(
@@ -58,6 +60,7 @@ class TestTheAccessors:
             assert (xfer.recurs, xfer.is_placed) == (False, False)
 
     def test_a_paycheck_line_answers_by_its_rule(self, app):
+        """A paycheck line with no rule does not recur."""
         with app.app_context():
             line = PaycheckLine()
             assert line.recurs is False
@@ -78,6 +81,7 @@ class TestBirth:
     def test_a_one_time_transfer_given_no_day_states_none(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Made with no day, it states none and is due on its payday at ``$500.00``."""
         with app.app_context():
             savings = _savings(seed_user)
             period = _future(seed_periods_today)[0]
@@ -138,6 +142,7 @@ class TestCarryForward:
     def test_a_one_time_transfer_is_carried_whole_and_follows_its_paycheck(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Carried forward, it is due on the next payday and is not marked changed."""
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
@@ -170,11 +175,13 @@ class TestAOneTimePaymentIntoALoan:
 
     @pytest.fixture(autouse=True)
     def _frozen(self, monkeypatch):
+        """Hold today at 2026-03-01."""
         freeze_today(monkeypatch, date(2026, 3, 1))
 
     def test_a_move_whose_re_placed_date_precedes_origination_is_refused(
         self, app, auth_client, seed_user, seed_periods,
     ):
+        """A loan from 2026-04-15 refuses a move due 2026-04-10; it stays due 2026-05-08."""
         with app.app_context():
             mortgage = create_loan_account(
                 seed_user, db.session, name="Mortgage",
@@ -208,6 +215,7 @@ class TestTheDoorsKeepTheAdHocShape:
     def test_an_ad_hoc_transfers_typed_figure_is_its_own_and_unflagged(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Its ``$75.00`` retyped as ``$80.00`` is its own figure, with no source and no mark."""
         with app.app_context():
             savings = _savings(seed_user)
             xfer = transfer_service.create_transfer(

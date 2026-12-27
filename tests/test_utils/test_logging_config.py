@@ -386,17 +386,20 @@ class _capture_log:
     """Context manager that captures log records on a named logger."""
 
     def __init__(self, logger_name):
+        """Name the logger to capture."""
         self._logger = logging.getLogger(logger_name)
         self.records = []
         self._handler = logging.Handler()
         self._handler.emit = lambda record: self.records.append(record)
 
     def __enter__(self):
+        """Start capturing every level, and hand over the list that fills."""
         self._logger.addHandler(self._handler)
         self._orig_level = self._logger.level
         self._logger.setLevel(logging.DEBUG)
         return self.records
 
     def __exit__(self, *exc):
+        """Stop capturing, and put the logger's level back."""
         self._logger.removeHandler(self._handler)
         self._logger.setLevel(self._orig_level)

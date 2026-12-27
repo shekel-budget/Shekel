@@ -48,18 +48,22 @@ class _FlushRecorder:
     """Record what each flush of the test's session would write, while open."""
 
     def __init__(self):
+        """Start with nothing flushed."""
         self.flushed = []
         self._session = None
 
     def _record(self, flushing, _context, _instances):
+        """Keep the class names of the rows this flush would update."""
         self.flushed.append(sorted(type(o).__name__ for o in flushing.dirty))
 
     def __enter__(self):
+        """Listen to the test's session."""
         self._session = db.session()
         event.listen(self._session, "before_flush", self._record)
         return self
 
     def __exit__(self, *_exc):
+        """Stop listening."""
         event.remove(self._session, "before_flush", self._record)
 
 

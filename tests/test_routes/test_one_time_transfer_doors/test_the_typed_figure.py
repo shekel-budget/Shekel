@@ -34,6 +34,7 @@ class TestTheOverrideFlip:
     def test_a_period_move_does_not_flip_a_one_time_transfer(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Moved to the next paycheck, it is there and not marked as changed by hand."""
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
@@ -62,6 +63,7 @@ class TestTheOverrideFlip:
     def test_a_typed_figure_does_not_flip_a_one_time_transfer(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Its ``$500.00`` retyped as ``$525.00`` leaves it not marked as changed by hand."""
         with app.app_context():
             savings = _savings(seed_user)
             xfer = _one_time(

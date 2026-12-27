@@ -14,6 +14,7 @@ class _LogCapture:
     """
 
     def __init__(self, logger_name: str, level: int = logging.DEBUG):
+        """Name the logger to capture and the lowest *level* to keep."""
         self._logger = logging.getLogger(logger_name)
         self._level = level
         self.records: list[logging.LogRecord] = []
@@ -23,6 +24,7 @@ class _LogCapture:
         self._prior_propagate = None
 
     def __enter__(self):
+        """Start capturing, the logger's own level and propagation set aside."""
         self._prior_level = self._logger.level
         self._prior_propagate = self._logger.propagate
         self._logger.addHandler(self._handler)
@@ -31,6 +33,7 @@ class _LogCapture:
         return self
 
     def __exit__(self, *exc):
+        """Stop capturing, and put both back."""
         self._logger.removeHandler(self._handler)
         self._logger.setLevel(self._prior_level)
         self._logger.propagate = self._prior_propagate

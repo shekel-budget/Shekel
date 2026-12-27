@@ -120,6 +120,7 @@ class TestARecordedPaydayStandsForItsNearestPlannedOne:
     """
 
     def test_a_payday_on_the_grid_is_its_own_step(self):
+        """The third payday from 2026-01-02, every 14 days, is 2026-01-30: step 2."""
         assert matched_step(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 30)) == 2
 
     def test_a_payday_paid_EARLY_stands_for_the_planned_one_it_precedes(self):
@@ -127,6 +128,7 @@ class TestARecordedPaydayStandsForItsNearestPlannedOne:
         assert matched_step(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 15)) == 1
 
     def test_a_payday_paid_LATE_stands_for_the_planned_one_it_follows(self):
+        """Paid on 2026-01-20, four days after 2026-01-16, it is that payday: step 1."""
         assert matched_step(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 20)) == 1
 
     def test_a_tie_goes_to_the_LATER_planned_payday(self):
@@ -189,6 +191,7 @@ class TestTheStepAfterADerivedDay:
     """``step_after``: the first grid step PAID strictly after a day."""
 
     def test_it_answers_the_step_whose_payday_clears_the_day(self):
+        """The day before the 2026-01-16 payday, that one is next; on it, the one after."""
         assert step_after(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 15)) == 1
         assert step_after(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 16)) == 2
 
@@ -218,9 +221,11 @@ class TestWhichEraCoversADay:
     """``era_index_at`` reads the rule in CASH days; ``era_covering`` in nominal."""
 
     def test_a_day_before_every_era_is_the_earliest_eras(self):
+        """A day before the first era is read by the first era."""
         assert era_index_at((ERA_A, ERA_B), date(2025, 6, 1)) == 0
 
     def test_a_day_between_two_eras_belongs_to_the_earlier(self):
+        """2026-06-30 is the first era's, and 2026-07-01, the second's first day, the second's."""
         assert era_index_at((ERA_A, ERA_B), date(2026, 6, 30)) == 0
         assert era_index_at((ERA_A, ERA_B), date(2026, 7, 1)) == 1
 
@@ -241,6 +246,7 @@ class TestWhichEraCoversADay:
         assert era_covering((old, new), date(2030, 11, 27)) is old
 
     def test_the_two_readings_agree_wherever_no_first_payday_is_displaced(self):
+        """Both readings name the same era on days inside one and on the seam."""
         for day in (date(2026, 3, 1), date(2026, 6, 30), date(2026, 7, 1),
                     date(2027, 1, 1)):
             assert (ERA_A, ERA_B)[era_index_at((ERA_A, ERA_B), day)] is (
@@ -312,6 +318,7 @@ class TestTheNextPaydayAfterTheRecord:
         assert payday_after((ERA_A, ERA_B), date(2026, 6, 19)) == date(2026, 7, 8)
 
     def test_it_stays_on_the_covering_eras_grid_while_that_grid_reaches(self):
+        """After 2026-03-13 comes 2026-03-27, step 6 of the era that covers it."""
         assert horizon_step((ERA_A, ERA_B), date(2026, 3, 13)) == (0, 6)
         assert payday_after((ERA_A, ERA_B), date(2026, 3, 13)) == date(2026, 3, 27)
 
@@ -393,14 +400,17 @@ class TestTheEraSequenceIsValidated:
     """``validate_eras``, through the derivation: what no calendar can be derived from."""
 
     def test_no_era_is_refused(self):
+        """A calendar with no era is refused."""
         with pytest.raises(PayCalendarError, match="at least one era"):
             derive_periods([], ())
 
     def test_eras_out_of_order_are_refused(self):
+        """Eras given latest first are refused."""
         with pytest.raises(PayCalendarError, match="strictly ascending"):
             derive_periods([], (ERA_B, ERA_A))
 
     def test_a_repeated_effective_from_is_refused(self):
+        """Two eras starting on one day are refused."""
         with pytest.raises(PayCalendarError, match="strictly ascending"):
             derive_periods([], (ERA_A, era_of(ERA_A.effective_from, 7)))
 
@@ -441,6 +451,7 @@ class TestTheEraSequenceIsValidated:
         assert last_step_of(legal, 0) == 0
 
     def test_every_eras_cadence_is_validated(self):
+        """A second era paying every 0 days is refused."""
         with pytest.raises(PayCalendarError, match="at least 1 day"):
             derive_periods([], (ERA_A, era_of(date(2027, 1, 1), 0)))
 
@@ -460,6 +471,7 @@ class TestTheProjectionIsPiecewise:
         assert calendar.periods[-1].end_is_projected is True
 
     def test_april_to_june_project_on_A_and_july_onward_on_B(self):
+        """Every 14 days from 2026-03-27 to 2026-06-05, then every 7 from 2026-07-01."""
         calendar = _calendar(TRUNCATED_RECORD, (ERA_A, ERA_B))
         projected = list(
             period for period in projected_paychecks(calendar.periods, calendar.eras)
@@ -486,6 +498,7 @@ class TestTheProjectionIsPiecewise:
         )
 
     def test_the_ordinal_continues_across_the_seam(self):
+        """The count runs on: 2026-06-05 is the 7th after the first payday, 2026-07-01 the 8th."""
         calendar = _calendar(TRUNCATED_RECORD, (ERA_A, ERA_B))
         assert calendar.periods[-1].period_index == 1
         assert calendar.span_containing(date(2026, 3, 27)).period_index == 2

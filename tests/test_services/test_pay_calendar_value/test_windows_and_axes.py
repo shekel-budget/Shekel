@@ -493,6 +493,7 @@ class TestTheWindowIsASequence:
     """
 
     def test_an_integer_index_returns_that_period(self):
+        """The first and the last period are found by 0 and -1."""
         cal = calendar()
         window = cal.saved()
         assert window[0] is window.periods[0]
@@ -504,6 +505,7 @@ class TestTheWindowIsASequence:
         assert window[0].period_index == 2
 
     def test_an_index_past_the_end_raises(self):
+        """The 100th period of a shorter window raises IndexError."""
         with pytest.raises(IndexError):
             calendar().saved()[99]  # pylint: disable=expression-not-assigned
 

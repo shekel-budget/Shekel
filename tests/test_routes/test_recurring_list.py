@@ -84,6 +84,7 @@ def _txn(user, account, category, cadence, amount, *, type_enum, name,
 
 
 def _savings(user, name="Test Savings"):
+    """A savings account holding ``$5,000.00``."""
     savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
     account = account_service.create_account(
         account_service.AccountSpec(

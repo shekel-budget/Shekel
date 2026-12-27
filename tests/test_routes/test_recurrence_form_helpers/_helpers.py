@@ -28,6 +28,7 @@ class _Definition(SimpleNamespace):
 
     @property
     def recurs(self):
+        """Whether the definition holds a rule."""
         return self.recurrence_rule is not None
 
 

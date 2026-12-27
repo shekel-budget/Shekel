@@ -317,6 +317,7 @@ class TestTheSectionsAndTheOrder:
 
     @staticmethod
     def _resolved(seed_user):
+        """What is outstanding against the balance the owner entered."""
         return outstanding_set_of(_reconciled(seed_user))
 
     def test_each_arm_TAGS_its_kind_and_income_is_a_DEPOSIT(

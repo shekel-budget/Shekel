@@ -93,6 +93,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
     def test_a_purchase_with_a_bank_observed_day_is_OBSERVED(
         self, app, db, seed_user, seed_periods,
     ):
+        """A purchase whose day the bank observed was written by the bank: ``observed``."""
         with app.app_context():
             self._unrequire(db)
             envelope = _envelope(seed_user, seed_periods[0])
@@ -119,6 +120,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             db.session.rollback()
 
     def test_an_entered_day_is_TYPED(self, app, db, seed_user, seed_periods):
+        """A purchase whose day a person entered was typed: ``typed``."""
         with app.app_context():
             self._unrequire(db)
             envelope = _envelope(seed_user, seed_periods[0])
@@ -131,6 +133,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             db.session.rollback()
 
     def test_an_undated_purchase_is_TYPED(self, app, db, seed_user, seed_periods):
+        """A purchase with no day at all was typed too: ``typed``."""
         with app.app_context():
             self._unrequire(db)
             envelope = _envelope(seed_user, seed_periods[0])

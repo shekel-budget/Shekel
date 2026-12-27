@@ -398,6 +398,8 @@ class TestTheFiledRowCannotBeMispaired:
         imports.
         """
         class _Row:  # pylint: disable=too-few-public-methods  # a stand-in row
+            """A mapped row's three attributes: a transfer, its id and its period's."""
+
             __table__ = SimpleNamespace(fullname="budget.transfers")
             id = 501
             pay_period_id = 88

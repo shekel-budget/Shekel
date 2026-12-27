@@ -93,9 +93,13 @@ def _forged_integrity_error(constraint_name: str) -> IntegrityError:
     forged error exactly as they would a live unique violation.
     """
     class _FakeDiag:  # pylint: disable=too-few-public-methods
+        """The driver's diagnostics, whose constraint name is the one asked for."""
+
         constraint_name = None
 
     class _FakeOrig(Exception):
+        """The driver's own error, carrying those diagnostics."""
+
         diag = _FakeDiag()
 
     _FakeDiag.constraint_name = constraint_name

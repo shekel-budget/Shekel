@@ -52,6 +52,7 @@ class _Acts:
     """The service's four acts, each run with its clock at a named moment."""
 
     def __init__(self, monkeypatch):
+        """Set the clock through *monkeypatch*."""
         self._monkeypatch = monkeypatch
 
     def _at(self, moment):

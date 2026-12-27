@@ -47,6 +47,7 @@ class _FakeAccount:
     """An account the blended-return fold can key on: an id and nothing else."""
 
     def __init__(self, account_id):
+        """Hold *account_id*."""
         self.id = account_id
 
 
@@ -54,6 +55,7 @@ class _FakeParams:
     """An ``InvestmentParams`` stand-in carrying only the stored return."""
 
     def __init__(self, assumed_annual_return):
+        """Hold *assumed_annual_return*."""
         self.assumed_annual_return = assumed_annual_return
 
 

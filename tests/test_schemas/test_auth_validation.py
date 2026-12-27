@@ -396,6 +396,7 @@ class TestChangePasswordSchema:
     """Tests for ChangePasswordSchema (commit C-26 / F-041)."""
 
     def _valid_payload(self):
+        """A password change the schema accepts."""
         return {
             "current_password": "anylengthcurrent",
             "new_password": "anewpassword12",

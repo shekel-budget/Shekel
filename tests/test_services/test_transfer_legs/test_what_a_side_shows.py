@@ -38,6 +38,7 @@ class TestLegOf:
     """Which side of a transfer an account is on decides the leg's direction."""
 
     def test_the_to_side_is_income_and_the_from_side_is_expense(self):
+        """The account paid into has the money in, and the one paid from the money out."""
         transfer = Transfer(id=7, from_account_id=1, to_account_id=2)
 
         income = leg_of(transfer, 2)
@@ -53,6 +54,7 @@ class TestLegOf:
         assert expense.is_expense is True
 
     def test_an_account_on_neither_side_is_refused(self):
+        """An account on neither side is refused, naming the transfer."""
         transfer = Transfer(id=7, from_account_id=1, to_account_id=2)
 
         with pytest.raises(ValueError, match="neither side of transfer 7"):

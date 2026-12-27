@@ -34,6 +34,7 @@ class TestCalendarDailyView:
     """
 
     def _seed_april(self, db, seed_user, seed_periods):
+        """April: ``$500.00`` and ``$800.00`` out, on the 5th and 20th, ``$2,000.00`` in twice."""
         p6, p7 = seed_periods[6], seed_periods[7]
         add_txn(db.session, seed_user, p6, "Rent", "500.00", due_date=date(2026, 4, 5))
         add_txn(

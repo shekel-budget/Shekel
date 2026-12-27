@@ -129,11 +129,13 @@ class _Events(logging.Handler):
         self.records.append(record)
 
     def __enter__(self):
+        """Start collecting."""
         self._logger.addHandler(self)
         self._logger.setLevel(logging.INFO)
         return self
 
     def __exit__(self, *exc):
+        """Stop collecting, and put the logger's level back."""
         self._logger.removeHandler(self)
         self._logger.setLevel(self._prior_level)
 

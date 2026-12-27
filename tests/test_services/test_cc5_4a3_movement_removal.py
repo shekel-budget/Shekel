@@ -92,6 +92,7 @@ def _settled(seed_user, name, amount):
 
 
 def _line(seed_user, amount, description):
+    """One bank line of *amount* on checking, as an import saved it."""
     line = a_bank_line(
         seed_user, an_import(seed_user), amount=amount,
         posted_on=_day(seed_user), description=description,
@@ -149,6 +150,7 @@ def _undo(txn, shown):
 
 
 def _claimed_lines(seed_user):
+    """The bank lines of checking that something recorded explains."""
     return lines_explained_on(seed_user["account"].id)
 
 
@@ -165,15 +167,18 @@ class _Events(logging.Handler):
         self.records.append(record)
 
     def __enter__(self):
+        """Start collecting."""
         self._logger.addHandler(self)
         self._logger.setLevel(logging.INFO)
         return self
 
     def __exit__(self, *exc):
+        """Stop collecting, and put the logger's level back."""
         self._logger.removeHandler(self)
         self._logger.setLevel(self._prior_level)
 
     def withdrawn(self):
+        """The records that say a match was withdrawn."""
         return [
             record for record in self.records
             if getattr(record, "event", None) == EVT_STATEMENT_MATCH_WITHDRAWN

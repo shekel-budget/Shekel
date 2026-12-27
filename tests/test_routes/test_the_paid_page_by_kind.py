@@ -157,6 +157,17 @@ class TestEachKindsPage:
             assert f'name="{other}"' not in page
         assert 'name="status_id"' not in page
 
+    @pytest.mark.parametrize("kind", [kind for kind in KINDS if kind != "transfer"])
+    def test_the_day_box_holds_the_day_it_was_paid(
+        self, auth_client, seed_user, seed_periods_today, kind,
+    ):
+        """The day its money moved, or for an envelope the day it was closed: never empty."""
+        item = one_paid(kind, seed_user, seed_periods_today)
+
+        save = press(page_of(auth_client, item), "Save")
+
+        assert save.posted["settled_on"] == [payday_of(seed_periods_today).isoformat()]
+
     @pytest.mark.parametrize("kind", KINDS)
     def test_its_plan_is_text_and_says_how_to_change_it(
         self, auth_client, seed_user, seed_periods_today, kind,
@@ -312,6 +323,9 @@ class TestACloseAtNothing:
 
         assert "Closed on" in said(page)
         assert "Money moved on" not in said(page)
+        assert press(page, "Save").posted["settled_on"] == [
+            payday_of(seed_periods_today).isoformat(),
+        ]
         assert button.words == "Undo payment"
         assert button.question == (
             "Undo this payment? Electric was closed at $0.00, and it is waiting to be "

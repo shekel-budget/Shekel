@@ -37,7 +37,6 @@ from app.services import (
     transaction_service,
 )
 from app.services.match_press import Press
-from app.services.settle_day import recorded_settle_day
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import starts_or_stops_a_cancel
@@ -421,7 +420,7 @@ def _apply_status(txn, data, new_status_id, press: Press):
     # is finding **N-332**'s own laundering arriving through the edit door.
     settle_day = status_seam.settle_day_for_status(
         current_user.id, new_status_id, data.get("settled_on"),
-        recorded_settle_day(txn),
+        status_seam.day_on_record(txn),
     )
     # **A submitted FIGURE is a third reason to enter the status arm**, and
     # without it the door never saw one (found by two independent

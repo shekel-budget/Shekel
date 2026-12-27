@@ -55,6 +55,11 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
 from app.services.money_moved import payment_of
+from app.services.settle_day import (
+    SettleDay,
+    recorded_settle_day,
+    settle_day_of,
+)
 from app.services.stated_figure import StatedFigure
 from app.utils.balance_predicates import is_done, settled_status_ids
 
@@ -417,6 +422,30 @@ def _payment_row(row: Transaction) -> Optional[TransactionEntry]:
             "have reached the table around the status seam."
         )
     return movement
+
+
+def day_on_record(row: Transaction) -> Optional[SettleDay]:
+    """Return the day *row* was settled on and how it is known, or ``None`` while it is open.
+
+    **The one answer for "what day is this paid item's"**, whichever kind it is: the day its
+    payment moved, or the day it was closed where it holds no payment (an envelope closed
+    from its purchases, or anything closed at ``$0.00``).  The popover's day box shows it, and
+    a save compares what the box posted with it, so an untouched box is read as untouched.
+
+    Args:
+        row: The transaction, with ``entries`` loaded or loadable.
+
+    Returns:
+        The payment's own day, else the day the row was closed, else ``None``.
+
+    Raises:
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two.
+    """
+    payment = payment_of(row)
+    if payment is None:
+        return recorded_settle_day(row)
+    return settle_day_of(payment.side.bank_day)
 
 
 def tender_account_id_of(row: Transaction) -> int:

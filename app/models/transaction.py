@@ -718,8 +718,8 @@ class Transaction(
         closed on Oct 9, and no money moved that day.  A bill's payment moved the day the
         bill was closed.  What moved, and when, is :mod:`app.services.money_moved`'s.
 
-        A name over the column until step#6236 decides whether that day is kept.  On the
-        class it is the column, so a query can filter by it.
+        A page shows ``status_seam.day_on_record``, which answers the payment's day where the
+        row holds one.  On the class this is the column, so a query can filter by it.
 
         Returns:
             The civil day, or ``None``.

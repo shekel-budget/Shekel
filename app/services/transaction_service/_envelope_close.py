@@ -247,5 +247,5 @@ def settle_from_entries(
         # ``spent_on`` answers ``Decimal("0")`` where nothing is recorded, which
         # is the carry-forward "no spend, full rollover" case.
         settled_amount=str(spent_on(txn)),
-        settled_on=txn.settled_on.isoformat(),
+        settled_on=txn.closed_on.isoformat(),
     )

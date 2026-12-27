@@ -34,6 +34,12 @@ def _settle(row, day):
     db.session.commit()
 
 
+def _archived(auth_client, template):
+    """Archive *template* by its button, which hides its unpaid rows."""
+    assert auth_client.post(f"/templates/{template.id}/archive").status_code == 302
+    db.session.expire_all()
+
+
 def _popover_form(auth_client, row_id):
     """The fields the full-edit popover's PATCH form submits for *row_id*."""
     html = auth_client.get(f"/transactions/{row_id}/full-edit").data.decode()
@@ -43,10 +49,22 @@ def _popover_form(auth_client, row_id):
     return dict(reader.fields)
 
 
+def _is_gone_and_locks_nothing(row_id, period, user_id):
+    """Assert a deleted month's state: *row_id* gone, its period free, Reset open."""
+    db.session.expire_all()
+    assert db.session.get(Transaction, row_id) is None
+    _locks_nothing(row_id, period, user_id)
+
+
 def _holds_nothing_and_locks_nothing(row_id, period, user_id):
     """Assert R-CC75's state: *row_id* hidden, empty, its period free, Reset open."""
     db.session.expire_all()
     assert db.session.get(Transaction, row_id).is_deleted is True
+    _locks_nothing(row_id, period, user_id)
+
+
+def _locks_nothing(row_id, period, user_id):
+    """Assert no money is under *row_id*, its period is free and Reset is open."""
     assert not events_of(Plan(row_id))
     locks = classify_schedule_locks(
         calendar_for(user_id), as_of=period.start_date,

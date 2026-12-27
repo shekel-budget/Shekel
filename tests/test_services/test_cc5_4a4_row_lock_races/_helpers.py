@@ -26,13 +26,16 @@ _WAIT = RACE_WAIT_SECONDS
 def _state(row_id):
     """Return ``(is_deleted, purchases and payments held)`` for *row_id*, read fresh.
 
+    ``None`` for the first where the row is gone, as a deleted one is (step#5217); a row its
+    item's archive hides is there and reads ``True``.
+
     Asked once a race has ended: its reads take part in none.
     """
     return (
         _db.session.execute(
             text("SELECT is_deleted FROM budget.transactions WHERE id = :i"),
             {"i": row_id},
-        ).scalar_one(),
+        ).scalar_one_or_none(),
         len(events_of(Plan(row_id))),
     )
 

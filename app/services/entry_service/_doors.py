@@ -175,9 +175,9 @@ def create_entry(
     txn = load_owned_transaction(transaction_id, owner_id)
 
     # **A DELETED row takes no purchase** (plan step ``credit_card:CC-5-4a-4``,
-    # its second review, H1).  Deleting a recurring occurrence empties it and
-    # keeps it as a tombstone (ruling **R-CC75**: "A hidden row then never
-    # holds money"), and ``get_accessible_transaction`` did not filter
+    # its second review, H1).  Archiving an item hides its empty rows (ruling
+    # **R-CC75**: "A hidden row then never holds money"; a deleted occurrence was
+    # hidden too until step#5217), and ``get_accessible_transaction`` did not filter
     # ``is_deleted`` -- so a stale grid (a companion's open page) posting here
     # put a purchase back under a row no screen shows, which locked its pay
     # period with no row to delete it from.  The settle doors' own refusal of

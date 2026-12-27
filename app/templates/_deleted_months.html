@@ -1,0 +1,40 @@
+{# The months deleted from a recurring definition that can come back (ruling#7230, design A),
+   under "Due next" on its edit page: the day each was due, what it comes back at, and the one
+   control that brings it back.  Drawn with the page and again by each press, which swaps this
+   whole element.  Nothing is drawn where nothing is deleted.
+
+   ``deleted`` is app.routes._deleted_months.DeletedMonths.  A card works out its own payment from
+   what it owes, so one not planned has no figure to show.
+
+   What a press says takes the keyboard (htmx focuses ``autofocus`` in what it swaps in), since the
+   button pressed is gone with its line. #}
+{% from "_money_macros.html" import money %}
+{% if deleted.months or deleted.says is not none %}
+<div id="deleted-months" class="deleted-months">
+  {% if deleted.says is not none %}
+  <div class="small mb-2{{ ' deleted-months__refusal' if deleted.is_refusal }}" role="status" tabindex="-1" autofocus>{{ deleted.says }}</div>
+  {% endif %}
+  {% if deleted.months %}
+  <div class="coming-dates__title">You deleted:</div>
+  {% for month in deleted.months %}
+  {% set day = month.was_due.strftime('%b %-d, %Y') %}
+  <div class="coming-dates__row">
+    <div class="d-flex flex-wrap align-items-center column-gap-2">
+      <span class="coming-dates__after">{{ day }}</span>
+      {% if month.amount is none %}
+      <span class="coming-dates__quiet">Your card works it out</span>
+      {% else %}
+      <span class="font-mono small">{{ money(month.amount) }}</span>
+      {% endif %}
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap"
+            hx-post="{{ url_for(deleted.endpoint, template_id=deleted.template_id, record_id=month.id) }}"
+            hx-params="none"
+            hx-target="#deleted-months"
+            hx-swap="outerHTML"
+            hx-disabled-elt="this">Bring it back<span class="visually-hidden">, {{ day }}</span></button>
+  </div>
+  {% endfor %}
+  {% endif %}
+</div>
+{% endif %}

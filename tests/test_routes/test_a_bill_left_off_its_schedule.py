@@ -21,7 +21,7 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.services.recurrence import recurrence_spec
-from tests._test_helpers import rebuild_calendar
+from tests._test_helpers import months_deleted, rebuild_calendar
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes._notices import LEFT_IN_PLACE
@@ -360,15 +360,13 @@ class TestWithAnotherChange:
         assert '<span class="font-mono">$1,200.00</span> once saved' in page
         assert _reads(_row_of(rent, _MAR_1), _DEC_10) == Decimal("1200.00")
 
-    def test_one_typed_over_then_deleted_is_called_deleted(self, auth_client, rent):
-        """A new price on the same schedule: "Keep deleted", where it said "Keep $1,250.00"."""
+    def test_one_typed_over_then_deleted_is_asked_nothing(self, auth_client, rent):
+        """A new price on the same schedule saves at once, where it asked "Keep $1,250.00"."""
         _delete(auth_client, _row_of(rent, _FEB_1))
 
-        page = _page(_edit(auth_client, rent, amount="1300.00"))
+        assert "$1,250.00" not in _saved(auth_client, rent, amount="1300.00")
 
-        assert "you deleted this" in page
-        assert "Keep deleted" in page
-        assert "$1,250.00" not in page
+        assert months_deleted(rent) == [(3, None)]
 
     @pytest.mark.parametrize("kind", ["bill"], indirect=True)
     @pytest.mark.parametrize("answer, left", [("keep", True), ("use", False)])

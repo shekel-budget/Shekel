@@ -47,6 +47,7 @@ from app.services._line_dates import (
 )
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
+from app.services.deleted_occurrences import dates_deleted, places_deleted
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import payday_covering
 from app.services.recurrence import (
@@ -60,6 +61,7 @@ from app.services.recurrence import (
     stored_cadence,
     where_its_repeat_began,
 )
+from app.services.time_archived import GivenUp, TimeArchived
 from app.utils.dates import (
     CALENDAR_DATE_MAX,
     DAYS_PER_WEEK,
@@ -73,13 +75,16 @@ class PlaceRow(NamedTuple):
 
     Attributes:
         row_id: The row's.
-        is_live: Whether it is not deleted.
+        is_live: Whether it is not one an archive hid.
         pay_period_id: The paycheck it sits in.
         due: The day it is due (:func:`~app.services._line_dates.day_due`): the date it
             answers, but for one its owner gave a date or its card dated later.
         put_on: The day it is due where its owner put it on another date or in another
             paycheck (:func:`~app.services._line_dates.day_put_by_hand`), which is the date it
             answers for one put in another paycheck alone; else ``None``.
+        is_left_over: Whether it is from a paycheck that has ended, so an edit keeps it while
+            it is unpaid (**ruling#4960**,
+            :meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`).
     """
 
     row_id: int
@@ -87,6 +92,7 @@ class PlaceRow(NamedTuple):
     pay_period_id: int
     due: date
     put_on: date | None
+    is_left_over: bool
 
 
 @dataclass(frozen=True)
@@ -100,7 +106,7 @@ class LinePlace:
         is_unpaid: Whether it is still to be paid.
         scheduled: The date the schedule's current terms give this place, or ``None`` for
             one its older terms plan, or none do (**ruling#5685**).
-        row: The row that holds it, a deleted one where no live one does, or ``None``.
+        row: The row that holds it, a hidden one where no live one does, or ``None``.
     """
 
     number: int
@@ -149,15 +155,18 @@ class DefinitionLine:
         resolved: The rule's meaning.  Its end stops none of the line's places
             (:meth:`places`): which of them it admits is asked where it matters, because the
             save may change the end too.
-        rows: The definition's rows by place, a live one ahead of a deleted one; none for
-            an owner with no baseline scenario, whose form renders all the same.
+        rows: The definition's rows by place, an archived one's hidden rows among them; none
+            for an owner with no baseline scenario, whose form renders all the same.  **A month
+            its owner deleted has none** (:attr:`ResolvedRecurrence.deleted
+            <app.services.recurrence.ResolvedRecurrence.deleted>`).
         ctx: The caller's read pass.
         today: The owner's day.
         rhythm_starts_at: The first place of the rhythm the definition has now.  One before
             it is an older rhythm's, and no date of this one is its.
-        left_over: The places whose row is from a paycheck that has ended, so
-            an edit keeps it while it is unpaid (**ruling#4960**,
-            :meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`).
+        given_up: The places that came due while the definition was archived, for one that
+            still is (:class:`~app.services.time_archived.TimeArchived`).  **They are none of
+            the line's**, so its edit page reads as if it were brought back today: a gym
+            archived Mar 15 with March's paid is next due Aug 10 on Jul 20.
     """
 
     template: TransactionTemplate | TransferTemplate
@@ -166,7 +175,7 @@ class DefinitionLine:
     ctx: BalanceContext
     today: date
     rhythm_starts_at: int
-    left_over: frozenset[int] = frozenset()
+    given_up: frozenset[int] = frozenset()
 
     @classmethod
     def of(
@@ -192,21 +201,21 @@ class DefinitionLine:
         if resolved is None:
             return None
         rows = {} if ctx.scenario is None else rows_by_place(template, ctx)
+        archived = TimeArchived.of(template, resolved, ctx.calendar(), today)
+        given_up = GivenUp() if archived is None else archived.given_up(rows.values())
+        rows = {number: row for number, row in rows.items() if row.id not in given_up.rows}
         schedule = GenerationSchedule.for_pass(ctx)
         return cls(
             template=template,
             resolved=resolved,
             rows={
-                number: _place_held_by(row, number, template, ctx)
+                number: _place_held_by(row, number, schedule, today)
                 for number, row in rows.items()
             },
             ctx=ctx,
             today=today,
             rhythm_starts_at=where_its_repeat_began(rule),
-            left_over=frozenset(
-                number for number, row in rows.items()
-                if schedule.is_left_over(row, today)
-            ),
+            given_up=given_up.places,
         )
 
     @property
@@ -218,8 +227,11 @@ class DefinitionLine:
         """Yield the line's places in order, without end: each row's, else its own terms'.
 
         One no row holds is still to be paid until its date has passed
-        (:func:`~app.services._line_dates.has_passed`).  One no terms name is its row's alone
-        (:meth:`~app.services.recurrence.ResolvedRecurrence.names`).
+        (:func:`~app.services._line_dates.has_passed`), unless its owner deleted it: it keeps
+        its number and takes a date with the others, and is never owed.  One no terms name is
+        its row's alone
+        (:meth:`~app.services.recurrence.ResolvedRecurrence.names`).  One given up
+        (:attr:`given_up`) is not among them.
         """
         unnamed = sorted(
             number for number in self.rows if not self.resolved.names(number)
@@ -229,6 +241,8 @@ class DefinitionLine:
         ):
             while unnamed and unnamed[0] < occurrence.place_in_line:
                 yield self.rows[unnamed.pop(0)]
+            if occurrence.place_in_line in self.given_up:
+                continue
             row = self.rows.get(occurrence.place_in_line)
             scheduled = (
                 occurrence.day
@@ -236,8 +250,11 @@ class DefinitionLine:
             )
             yield LinePlace(
                 number=occurrence.place_in_line, day=occurrence.day,
-                is_unpaid=not has_passed(
-                    self.resolved, self.ctx.calendar(), occurrence, self.today,
+                is_unpaid=not (
+                    occurrence.place_in_line in self.resolved.deleted
+                    or has_passed(
+                        self.resolved, self.ctx.calendar(), occurrence, self.today,
+                    )
                 ),
                 scheduled=scheduled,
             ) if row is None else replace(row, scheduled=scheduled)
@@ -286,7 +303,9 @@ class DefinitionLine:
         Returns:
             The :class:`LinePlace`, on the row's own date.
         """
-        return _place_held_by(row, number, self.template, self.ctx)
+        return _place_held_by(
+            row, number, GenerationSchedule.for_pass(self.ctx), self.today,
+        )
 
     def older_ones_are_due(self) -> bool:
         """Whether a bill of an older rhythm is still to be paid."""
@@ -394,14 +413,14 @@ class DefinitionLine:
 
         Returns:
             The first place whose paycheck has not ended: its row's
-            (:attr:`left_over`), or, where no row holds it, the one its own terms fund it
-            from.
+            (:attr:`PlaceRow.is_left_over`), or, where no row holds it, the one its own terms
+            fund it from.
         """
         return next(
             place.number for place in self.places()
             if (
-                place.number not in self.left_over if place.number in self.rows
-                else not self._its_paycheck_has_ended(place)
+                not self._its_paycheck_has_ended(place) if place.row is None
+                else not place.row.is_left_over
             )
         )
 
@@ -531,7 +550,7 @@ def rows_by_place(
         ctx: The caller's read pass, whose scenario's rows are read.
 
     Returns:
-        ``{place: row}``, a live row ahead of a deleted one.
+        ``{place: row}``, a live row ahead of a hidden one.
     """
     rows = row_selector_for(template, ctx.scenario_id)
     return {
@@ -567,6 +586,39 @@ def dated_rows(
     ).order_by(model.id).all()
 
 
+def dates_of_the_deleted(
+    template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
+) -> dict[int, date]:
+    """Return the date *template*'s schedule gives each of its deleted places.
+
+    **Asked before a save writes the schedule**: the one it leaves can give the place another
+    date, or belong to a line that has no such place.
+
+    Args:
+        template: The definition, owner-checked by the caller.
+        ctx: The caller's read pass.
+
+    Returns:
+        ``{place: date}``.  A place its terms no longer name, given up since it was deleted, is
+        not among them; nor is any of a definition whose dates cannot be worked out
+        (:meth:`DefinitionLine.of`).
+    """
+    deleted, rule = places_deleted(template), template.recurrence_rule
+    if not deleted or rule is None or stored_cadence(rule) is None:
+        return {}
+    resolved = ctx.resolved_recurrence_of(rule)
+    if resolved is None:
+        return {}
+    last = max(deleted)
+    return {
+        one.place_in_line: one.day for one in takewhile(
+            lambda one: one.place_in_line <= last,
+            occurrences(endless(resolved), ctx.calendar(), through=CALENDAR_DATE_MAX),
+        )
+        if one.place_in_line in deleted
+    }
+
+
 def days_deleted(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> frozenset[date]:
@@ -574,43 +626,31 @@ def days_deleted(
 
     Args:
         template: The definition, owner-checked by the caller.
-        ctx: The caller's read pass, whose scenario's rows are read.
+        ctx: The caller's read pass.
 
     Returns:
-        The days, whatever place the deleted row has, or none.  None at all for an archived
-        definition, whose archive hides its rows by the flag that deletes one, and for an
-        owner with no baseline scenario.
+        The days, whether or not its line has a place for the one deleted.
     """
-    if ctx.scenario is None or not template.is_active:
+    deleted = dates_deleted(template).union(dates_of_the_deleted(template, ctx).values())
+    if not deleted:
         return frozenset()
-    rows = row_selector_for(template, ctx.scenario_id)
-    deleted, live = set(), set()
-    for day, is_deleted in db.session.query(
-        rows.model.occurs_on, rows.model.is_deleted,
-    ).filter(
-        rows.template_fk_col == template.id,
-        rows.model.scenario_id == ctx.scenario_id,
-        rows.model.occurs_on.isnot(None),
-    ):
-        (deleted if is_deleted else live).add(day)
-    return frozenset(deleted - live)
+    return deleted.difference(row.occurs_on for row in dated_rows(template))
 
 
 def _place_held_by(
-    row: Transaction | Transfer, number: int,
-    template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
+    row: Transaction | Transfer, number: int, schedule: GenerationSchedule, today: date,
 ) -> LinePlace:
     """Return place *number* as *row* holds it, on the row's own dates.
 
-    **A deleted row's place is not owed, except on an archived definition**: archiving
-    hides every unpaid row by the same flag, and unarchiving brings them back
-    (:mod:`app.services.definition_unarchive`).
+    **A hidden row's place is owed as any other's**: archiving hid it, and unarchiving brings it
+    back (:mod:`app.services.definition_unarchive`).  A month its owner deleted has no row
+    (:mod:`app.services.deleted_occurrences`).
 
     Args:
-        row: One of *template*'s rows.
+        row: One of the definition's rows.
         number: Its place, or the one a save is about to give it.
-        template: The definition.
-        ctx: The caller's read pass.
+        schedule: The caller's whole pay schedule.
+        today: The owner's day.
 
     Returns:
         The :class:`LinePlace`.
@@ -618,13 +658,12 @@ def _place_held_by(
     return LinePlace(
         number=number,
         day=row.occurs_on,
-        is_unpaid=not row.status.is_immutable and not (
-            row.is_deleted and template.is_active
-        ),
+        is_unpaid=not row.status.is_immutable,
         scheduled=None,
         row=PlaceRow(
             row_id=row.id, is_live=not row.is_deleted, pay_period_id=row.pay_period_id,
-            due=day_due(row), put_on=day_put_by_hand(row, ctx.calendar()),
+            due=day_due(row), put_on=day_put_by_hand(row, schedule.calendar),
+            is_left_over=schedule.is_left_over(row, today),
         ),
     )
 
@@ -707,6 +746,7 @@ __all__ = [
     "PlaceRow",
     "apart",
     "dated_rows",
+    "dates_of_the_deleted",
     "day_nearest",
     "days_deleted",
     "reading_on",

@@ -96,27 +96,25 @@ class TestTransferServiceLogging:
         # was actually stated.
         assert record.fields_changed == ["amount_ownership", "notes"]
 
-    def test_soft_delete_transfer_emits_event(self, app, db, _transfer_setup):
-        """delete_transfer(soft=True) emits ``transfer_soft_deleted``."""
+    def test_hide_transfer_emits_event(self, app, db, _transfer_setup):
+        """hide_transfer emits ``transfer_soft_deleted``."""
         td = _transfer_setup
         with app.app_context():
             xfer = _make_transfer(td)
             with _LogCapture("app.services.transfer_service") as cap:
-                transfer_service.delete_transfer(
-                    xfer.id, td["user"].id, soft=True,
-                )
+                transfer_service.hide_transfer(xfer.id, td["user"].id)
 
         record = cap.find(EVT_TRANSFER_SOFT_DELETED)
         assert record is not None
         assert record.user_id == td["user"].id
         assert record.transfer_id == xfer.id
-        # The event no longer carries the count of shadows the delete hid,
+        # The event no longer carries the count of shadows the hide reached,
         # which it carried until plan step ``balance:X-bi-6-4d-2``: there is
         # none to hide.  The read pins that field's absence only.
         assert not hasattr(record, "shadow_count")
 
-    def test_hard_delete_transfer_emits_event(self, app, db, _transfer_setup):
-        """delete_transfer(soft=False) emits ``transfer_hard_deleted``."""
+    def test_delete_transfer_emits_event(self, app, db, _transfer_setup):
+        """delete_transfer emits ``transfer_hard_deleted``."""
         td = _transfer_setup
         with app.app_context():
             xfer = _make_transfer(td)
@@ -134,9 +132,7 @@ class TestTransferServiceLogging:
         td = _transfer_setup
         with app.app_context():
             xfer = _make_transfer(td)
-            transfer_service.delete_transfer(
-                xfer.id, td["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer.id, td["user"].id)
             with _LogCapture("app.services.transfer_service") as cap:
                 transfer_service.restore_transfer(xfer.id, td["user"].id)
 
@@ -169,7 +165,6 @@ class TestTransferRecurrenceLogging:
             newest_to_account_id=td["savings"].id,
             category_id=td["category"].id,
             name="Recurring Transfer",
-            is_active=True,
         )
         db.session.add(template)
         db.session.commit()

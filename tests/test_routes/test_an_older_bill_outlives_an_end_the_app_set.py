@@ -19,7 +19,7 @@ from app.enums import RecurrenceUnitEnum, StatusEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services.balance_at import BalanceContext, balance_at
-from tests._test_helpers import create_transfer
+from tests._test_helpers import create_transfer, months_deleted
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_bill_left_off_its_schedule import _note
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats, _starts
@@ -276,15 +276,16 @@ class TestOneAnEndLeaves:
             assert _to_pay(gym, _FEB_3) == [*_WEEKS[:2], _WEEKS[3]]
 
     def test_one_its_owner_deleted(self, auth_client, seed_user, kind):
-        """Feb 28's deleted by hand and then "ends Feb 20": it is still there, deleted."""
+        """Feb 28's deleted by hand and then "ends Feb 20": its month stays deleted."""
         gym = _put_on_paychecks(auth_client, seed_user, kind)
         with _later(auth_client, _FEB_3):
             last = _row_of(gym, _FEB_28)
+            place = last.place_in_line
             _delete(auth_client, last)
 
             assert _ended(auth_client, gym, _FEB_3, **_ends(date(2026, 2, 20))) == _WEEKS[:2]
 
-            assert db.session.get(type(last), last.id).is_deleted is True
+            assert months_deleted(gym) == [(place, None)]
 
     @pytest.mark.parametrize("answer, left", [
         ("use", _WEEKS[:2]), ("keep", [*_WEEKS[:2], (_FEB_28, Decimal("45.00"))]),

@@ -57,6 +57,7 @@ from app.routes._commit_helpers import (
 from app.routes._form_errors import load_form_or_redirect
 from app.routes._recurrence_form_render import new_definition_starts_on
 from app.routes._redirect_target import RedirectTarget
+from app.routes._unarchive_act import UnarchiveActs, unarchive_definition
 from app.routes.salary._bp import salary_bp
 from app.routes.salary._helpers import (
     _PROFILE_UPDATE_FIELDS,
@@ -273,7 +274,6 @@ def _paycheck_template(
         leftover_answer_id=ref_cache.leftover_answer_id(
             LeftoverAnswerEnum.UNPAID_UNTIL_PAID,
         ),
-        is_active=True,
     )
     db.session.add(template)
     db.session.flush()
@@ -690,7 +690,7 @@ def delete_profile(profile_id):
 
     profile.is_active = False
     if profile.template:
-        profile.template.is_active = False
+        profile.template.archive(today)
         # The template's amount stops being DERIVED the moment the profile is
         # archived (plan step X-au-a): with no ACTIVE profile its rows are
         # priced by its own series rather than by the paycheck engine, so
@@ -732,16 +732,18 @@ def delete_profile(profile_id):
 def reactivate_profile(profile_id):
     """Reactivate a soft-deleted salary profile (inverse of delete_profile).
 
-    Restores ``is_active`` on the profile and its linked template, then
+    Makes the profile and its linked template active again, then
     regenerates the salary transactions so the grid picks the income back
-    up.  An already-active profile is a no-op with an info flash rather
-    than a 404 (it is owned and simply needs no action).
+    up from today: a payday that came while it was deactivated and holds no
+    paycheck is given up (**ruling#5206**), and said so.  An already-active profile is a no-op
+    with an info flash rather than a 404 (it is owned and simply needs no action).
 
-    Optimistic locking (commit C-18 / F-010): the reactivation flushes
-    (regeneration) then commits under the canonical
-    :func:`regenerate_commit_or_report` guard, so a concurrent edit's
-    ``StaleDataError`` converts to a flash + redirect like the sibling
-    mutation routes.
+    **Its item comes back as Unarchive brings one back** (step#5217's Decision,
+    :func:`~app.routes._unarchive_act.unarchive_definition`): the Recurring page may have
+    archived it too, which hides its paychecks where a deactivation leaves them showing.
+
+    Optimistic locking (commit C-18 / F-010): a concurrent edit's ``StaleDataError`` converts to
+    a flash + redirect like the sibling mutation routes, and so does any other database failure.
     """
     profile = get_or_404(SalaryProfile, profile_id)
     if profile is None:
@@ -752,32 +754,60 @@ def reactivate_profile(profile_id):
         return _edit_page(profile_id).to_response()
 
     profile.is_active = True
-    if profile.template:
-        profile.template.is_active = True
-
-    response = regenerate_commit_or_report(
-        lambda: _regenerate_salary_transactions(BalanceContext.build(current_user.id), profile),
-        stale_ctx=StaleConflictContext(
-            logger=logger,
-            log_label="reactivate_profile",
-            log_id=profile_id,
-            flash_message=(
-                "This salary profile was changed by another action.  "
-                "Please reload and try again."
-            ),
-            redirect=_edit_page(profile_id),
-        ),
-        error_ctx=DbErrorContext(
-            logger=logger,
-            log_message="user_id=%d failed to reactivate salary profile %d",
-            log_args=(current_user.id, profile_id),
-            flash_message="Failed to reactivate salary profile. Please try again.",
-            redirect=_edit_page(profile_id),
-        ),
-    )
-    if response is not None:
-        return response
+    back = _bring_the_paychecks_back(profile)
+    if isinstance(back, Response):
+        return back
 
     logger.info("user_id=%d reactivated salary profile %d", current_user.id, profile_id)
-    flash(f"Salary profile '{profile.name}' reactivated.", "success")
+    flash(
+        f"Salary profile '{profile.name}' reactivated." + (f" {back}" if back else ""),
+        "success",
+    )
     return _edit_page(profile_id).to_response()
+
+
+def _bring_the_paychecks_back(profile: SalaryProfile) -> str | None | Response:
+    """Bring *profile*'s item back from the archive, its paychecks priced by it again, and commit.
+
+    Args:
+        profile: The owner-checked profile, set active.
+
+    Returns:
+        What its owner is told of the paydays it was away for, or ``None``; or the refusal
+        :class:`Response`, the session rolled back.
+    """
+    profile_id = profile.id
+    stale_ctx = StaleConflictContext(
+        logger=logger,
+        log_label="reactivate_profile",
+        log_id=profile_id,
+        flash_message=(
+            "This salary profile was changed by another action.  "
+            "Please reload and try again."
+        ),
+        redirect=_edit_page(profile_id),
+    )
+    error_ctx = DbErrorContext(
+        logger=logger,
+        log_message="user_id=%d failed to reactivate salary profile %d",
+        log_args=(current_user.id, profile_id),
+        flash_message="Failed to reactivate salary profile. Please try again.",
+        redirect=_edit_page(profile_id),
+    )
+
+    def price_the_paychecks() -> None:
+        """Run the salary's own pass, over what is stored by then."""
+        _regenerate_salary_transactions(BalanceContext.build(current_user.id), profile)
+
+    if profile.template is None or profile.template.is_active:
+        # Deleted for good, or brought back on the Recurring page already.
+        return regenerate_commit_or_report(
+            price_the_paychecks, stale_ctx=stale_ctx, error_ctx=error_ctx,
+        )
+    try:
+        back = unarchive_definition(
+            profile.template, stale_ctx, UnarchiveActs.of_a_bill(price_the_paychecks),
+        )
+    except SQLAlchemyError:
+        return handle_db_error(error_ctx)
+    return back[1] if isinstance(back, tuple) else back

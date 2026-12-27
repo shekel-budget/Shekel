@@ -26,7 +26,7 @@ from app.services.balance_at import (
 )
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._events import events_of, in_balance, payment_of, shown
+from tests._events import all_events, events_of, in_balance, payment_of, shown
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -242,8 +242,7 @@ class TestWhereTheUndoIsNotOpen:
         ) in self._told(auth_client, row_id)
 
         assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
-        row = _fresh(row_id)
-        assert (row.is_deleted, events_of(row)) == (True, ())
+        assert (_fresh(row_id), all_events()) == (None, ())
 
     def test_a_bill_on_a_card_names_the_delete_too(self, auth_client, seed_user, seed_periods):
         """The refusal of a row put on a card is the same sentence in its own words."""

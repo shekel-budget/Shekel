@@ -416,15 +416,15 @@ class TestARebuildKeepsWhatWasChosen:
     a rebuild from Mar 30 replaces Mar 27's paycheck and every later one.
     """
 
-    @pytest.mark.parametrize("is_deleted", [False, True])
-    def test_a_payday_three_days_later(self, seed_user, seed_periods, is_deleted):
+    @pytest.mark.parametrize("is_hidden", [False, True])
+    def test_a_payday_three_days_later(self, seed_user, seed_periods, is_hidden):
         """Mar 27's goes back and is Mar 30's now; Apr 10's, as usual, is Apr 13's.
 
-        A deleted one keeps its choice too, for the day it is brought back.
+        One its item's archive hid keeps its choice too, for the day it comes back.
         """
         template, rows = _gas(seed_user, seed_periods[6:8])
         _choose(rows[0], _BACK)
-        rows[0].is_deleted = is_deleted
+        rows[0].is_deleted = is_hidden
         db.session.commit()
 
         _rebuild_from(seed_user, date(2026, 3, 30))

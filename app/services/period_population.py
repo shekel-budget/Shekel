@@ -184,7 +184,7 @@ def add_rows_of_an_account(
     checking opened Jan 20 has no Jan 18 bill, and opened Jan 10 it owes one.
 
     **It only adds.**  An earlier opening admits dates and drops none, so no row that
-    exists has anything to change: one paid, cancelled, deleted or moved by hand answers
+    exists has anything to change: one paid, cancelled, hidden or moved by hand answers
     its date as it stands.  A paycheck that has ended gets nothing.  A transfer whose
     other account opens later still is bounded by that one.  An item moved off the account
     from a day still to come is one of its items (step#5218): its earlier bills are on it.

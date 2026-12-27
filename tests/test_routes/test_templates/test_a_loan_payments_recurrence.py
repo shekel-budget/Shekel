@@ -65,7 +65,6 @@ def _loan_payment_template(seed_user):
         newest_from_account_id=seed_user["account"].id,
         newest_to_account_id=loan_account.id,
         name="Loan Payment",
-        is_active=True,
     )
     db.session.add(template)
     db.session.flush()

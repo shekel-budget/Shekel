@@ -399,44 +399,10 @@ class TestATransferIsCoveredOnBothLegs:
 class TestATransfersMovementsFollowItsLifecycle:
     """Soft delete, restore and hard delete (R-BAL46)."""
 
-    def test_a_soft_delete_takes_both_movements_off_and_restore_brings_back_a_plan(
+    def test_an_undone_transfer_hidden_and_restored_is_a_plan(
         self, app, seed_user, seed_periods,
     ):
-        """A soft delete takes both $500.00 movements off; a restore brings back a plan.
-
-        It kept both movements worth nothing while hidden and revived them on
-        the restore until plan step ``balance:X-bi-6-4d-2``, whose soft
-        delete takes both sides' records off the books (ruling
-        **credit_card:R-CC75**) and sets the Paid transfer back to Projected
-        (ruling **R-BAL246**, "Back as a plan, now", developer 2026-10-09).
-        So the restore returns a plan holding no movement, and neither
-        account reads a settled fact either side of it.
-        """
-        with app.app_context():
-            xfer, expense, income = _settled_pair(seed_user, seed_periods[0])
-            user_id = seed_user["user"].id
-            transfer_service.delete_transfer(xfer.id, user_id, soft=True)
-            db.session.flush()
-            assert not events_of(xfer)
-            for leg in (expense, income):
-                assert moved_on(leg.account_id, leg.scenario_id) == []
-            transfer_service.restore_transfer(xfer.id, user_id)
-            db.session.flush()
-            assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            for leg in _legs_of(xfer):
-                assert leg.record is None
-                assert moved_on(leg.account_id, leg.scenario_id) == []
-
-    def test_an_undone_transfer_deleted_and_restored_is_a_plan(
-        self, app, seed_user, seed_periods,
-    ):
-        """The undo took both sides' records, so the delete has none to take.
-
-        The transfer is Projected already, so it stays Projected (ruling
-        **R-BAL246** sets back only a settled one) and the restore returns a
-        plan holding no record.  The delete took the two records a revert had
-        kept until step#6229.
-        """
+        """The undo took both sides' records: hidden with its item and restored, it holds none."""
         with app.app_context():
             xfer, _, _ = _settled_pair(seed_user, seed_periods[0])
             user_id = seed_user["user"].id
@@ -446,7 +412,7 @@ class TestATransfersMovementsFollowItsLifecycle:
             )
             db.session.flush()
             assert not events_of(xfer)
-            transfer_service.delete_transfer(xfer.id, user_id, soft=True)
+            transfer_service.hide_transfer(xfer.id, user_id)
             db.session.flush()
             transfer_service.restore_transfer(xfer.id, user_id)
             db.session.flush()
@@ -461,7 +427,7 @@ class TestATransfersMovementsFollowItsLifecycle:
         with app.app_context():
             xfer, _, _ = _settled_pair(seed_user, seed_periods[0])
             db.session.commit()
-            transfer_service.delete_transfer(xfer.id, seed_user["user"].id, soft=False)
+            transfer_service.delete_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
             assert not all_events()
 

@@ -221,7 +221,9 @@ def _author(
     Mar 10 keeps the 25th for its first two.  An edit that starts at the newest terms' own
     place writes over those alone.  Which are kept, and how far, is
     :func:`~._stored.kept_terms`' answer, the one every preview of this write shows; the
-    last place of one is stored only where the next set's first does not say it.
+    last place of one is stored only where the next set's first does not say it.  A spec
+    that goes on over a break is a set of terms for each run of its places
+    (:class:`~._spec.LineBreak`), as every reader of it has it.
 
     **Resolved BEFORE the write, and ONE call does every job.**  A recurrence
     that cannot be resolved must not reach the table, and ``resolve`` is where
@@ -264,21 +266,29 @@ def _author(
             above, so a caller catching the base catches it too).  Nothing is
             written.
     """
-    resolved = resolve(spec, calendar).newest
+    stated = resolve(spec, calendar).stretches
+    first = stated[0]
     # The pair this call would STORE, graded before the first assignment
     # below so a refusal leaves the row exactly as it was: see
     # :class:`EmptyAuthoredWindowError` for why this is the one comparison and
     # why it is here and not in ``resolve``.
     stop = spec.end_bound.columns().end_date
     if ends_before_its_first(
-        stop, starts_on=resolved.starts_on, starts_at_place=resolved.from_place,
+        stop, starts_on=first.starts_on, starts_at_place=first.from_place,
     ):
-        raise EmptyAuthoredWindowError(starts_on=resolved.starts_on, end_date=stop)
+        raise EmptyAuthoredWindowError(starts_on=first.starts_on, end_date=stop)
 
     kept = kept_terms(rule, spec)
     _hold(
-        rule, [*(terms for terms, _ in kept), _terms_from(rule, resolved)],
-        [through_place for _, through_place in kept],
+        rule,
+        [
+            *(terms for terms, _ in kept),
+            *[_terms_from(rule, resolved) for resolved in stated],
+        ],
+        [
+            *(through_place for _, through_place in kept),
+            *(resolved.through_place for resolved in stated[:-1]),
+        ],
     )
     _write_end(rule, spec)
 

@@ -62,7 +62,6 @@ class TestReferentialIntegrity:
                 newest_from_account_id=checking_id,
                 newest_to_account_id=savings.id,
                 name="Monthly Savings",
-                is_active=True,
             )
             db.session.add(template)
             db.session.commit()

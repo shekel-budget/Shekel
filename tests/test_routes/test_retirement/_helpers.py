@@ -66,7 +66,6 @@ def _create_salary_profile(seed_user, db_session, name="Main Job"):
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
         name=name,
-        is_active=True,
     )
     db_session.add(template)
     db_session.flush()

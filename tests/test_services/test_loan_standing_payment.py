@@ -52,6 +52,7 @@ from app.services.recurring_transfer_query import (
     loan_payment_config,
 )
 from app.services.template_amount_service import owns_its_amount
+from app.utils.dates import display_today
 from tests._test_helpers import (
     bind_rule_to_loan,
     record_paydays_across_a_hole,
@@ -265,7 +266,7 @@ class TestEveryDefinitionIntoAnAccount:
         archived = _recurring_payment(
             seed_user, account, Decimal("300.00"), stated=True, name="Old",
         )
-        archived.is_active = False
+        archived.archive(display_today())
         unruled = TransferTemplate(
             user_id=seed_user["user"].id,
             newest_from_account_id=seed_user["account"].id,

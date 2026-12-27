@@ -22,9 +22,11 @@ import pytest
 
 from app.enums import StatusEnum
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.services import pay_period_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
+from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from tests._cards import add_card, add_savings
 from tests._events import events_of, payment_of
 from tests._form_controls import BrowserHoldsThePress, press
@@ -287,10 +289,10 @@ class TestARefusedPressSavesNothing:
 
 
 class TestARowDeletedInAnotherTab:
-    """An Undo records no payment, so it says what Save says (ruling R-CC105)."""
+    """An Undo says what Save says (ruling R-CC105): the bill is not there."""
 
-    def test_it_is_named_by_the_press(self, auth_client, seed_user, seed_periods_today):
-        """A repeating bill deleted is kept hidden, and can still be named."""
+    def test_the_press_says_it_is_gone(self, auth_client, seed_user, seed_periods_today):
+        """A repeating bill's month, deleted, has no row, and a press writes none."""
         row = mark_paid(
             generate_row_of(
                 make_expense_template(db.session, seed_user, amount="50.00", name="Phone"),
@@ -304,7 +306,5 @@ class TestARowDeletedInAnotherTab:
         response = button.press(auth_client)
 
         assert response.status_code == 404
-        assert "Phone was deleted: this change cannot be saved." in html.unescape(
-            response.get_data(as_text=True),
-        )
-        assert fresh(row).is_deleted
+        assert ROW_NO_LONGER_EXISTS_MSG in html.unescape(response.get_data(as_text=True))
+        assert not db.session.query(Transaction).filter_by(name="Phone").all()

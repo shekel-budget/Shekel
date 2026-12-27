@@ -148,7 +148,7 @@ def regenerate_salary_transactions(
         )
     except RecurrenceConflict as e:
         logger.warning("Recurrence conflict during salary regeneration: %s", e)
-        # The override / soft-delete halves of this conflict are deliberately
+        # The override half of this conflict is deliberately
         # swallowed here -- a salary regeneration preserves them and there is
         # nothing for the operator to decide -- but a retained row means this
         # pass declined to apply the profile's change to a row carrying their

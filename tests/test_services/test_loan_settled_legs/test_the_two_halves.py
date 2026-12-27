@@ -93,13 +93,11 @@ class TestTheSettledHalfComplementsThePlanHalf:
         **A soft-deleted transfer is in NEITHER half, by design**, whatever
         its status: each half filters ``Transfer.is_deleted``.  It is no
         member here, because "neither" is a different claim than "exactly
-        one".  A soft delete through the door takes a Paid payment's records
-        off and returns it as a plan (ruling **R-BAL246**), so the PLAN
-        half's filter is what drops a deleted Projected or Paid payment,
-        graded by ``test_what_neither_half_holds.py``'s
-        ``test_a_soft_deleted_payment_is_in_neither_half`` (both its cases); a ``$0.00``
-        close held nothing and stays Paid (measured 2026-10-15), so the
-        SETTLED half's filter is what drops that one, graded by
+        one".  An archive hides unpaid payments alone (step#5217), so the PLAN
+        half's filter is what drops one, graded by
+        ``test_what_neither_half_holds.py``'s
+        ``test_a_hidden_payment_is_in_neither_half``; the SETTLED half's filter is graded
+        on a ``$0.00`` close, the one settled payment the database lets be hidden, by
         :meth:`test_a_soft_deleted_zero_dollar_close_is_in_neither_half`.
 
         The old partition keyed the settled half on the TWIN's status, so a
@@ -221,49 +219,32 @@ class TestTheSettledHalfComplementsThePlanHalf:
     def test_a_soft_deleted_zero_dollar_close_is_in_neither_half(
         self, app, seed_user, seed_periods,
     ):
-        """A $0.00 close deleted through the door: in NEITHER half, and the walk books no split.
+        """A $0.00 close hidden: in NEITHER half, and the walk books no split.
 
         Not a member of the partition above: "neither half" is its own claim.
-        The door's soft delete takes a Paid payment's records off and returns
-        it as a plan (ruling **R-BAL246**), so a deleted payment that held
-        records is the PLAN half's filter's to drop
-        (``test_what_neither_half_holds.py``'s
-        ``test_a_soft_deleted_payment_is_in_neither_half``).  A ``$0.00`` close holds no
-        record (ruling **R-BAL141**: ``$0.00`` is the absence of one), so the
-        delete takes nothing off and keeps it Paid
-        (:func:`~app.utils.balance_predicates.delete_returns_to_plan`), and
-        only the SETTLED half's own ``Transfer.is_deleted`` filter drops it.
+        No door hides a settled payment since step#5217, and the database refuses to hide
+        one holding a side record
+        (``budget.refuse_hiding_a_transfer_holding_money`` in
+        ``app/deleted_row_infrastructure.py``, ruling **R-CC92**).  A ``$0.00`` close
+        holds none (ruling **R-BAL141**: ``$0.00`` is the absence of one), so it is the
+        one the settled half's own ``Transfer.is_deleted`` filter can be asked of.
         That half is the view the loan walk and the escrow guard read
         (:func:`~app.services.loan_loaders.settled_payments` names them), so a
-        deleted close it kept would still book the 03-01 installment's whole
+        hidden close it kept would still book the 03-01 installment's whole
         charge as unpaid -- the split
         :class:`TestAZeroDollarCloseIsDatedByTheInstallmentItSkips` reads on
-        a live close -- for a payment its owner deleted.
+        a live close.
 
-        The close is read before the delete too: in the settled half, with
-        one split on the installment, so the delete is what moves it.  The
-        guards: before the delete the close holds no side record (why the
-        door keeps it Paid); after it, it is hidden and still settled.  A
-        side record is not read AFTER the delete, because that read could not
-        fail: the door takes every side record off before it hides the
-        transfer (``money_writer.remove``, then ``is_deleted``,
-        in ``transfer_service._delete``), so no transfer it deletes holds
-        one, and the database makes that unbreakable -- it refuses to hide a
-        transfer still holding one
-        (``budget.refuse_hiding_a_transfer_holding_money`` in
-        ``app/deleted_row_infrastructure.py``, ruling **R-CC92**).  Measured
-        2026-10-15 on this case with the close settled at its plan and a
-        delete that took nothing off: the commit was refused, "transfer 1
-        was deleted while it still holds a recorded payment: take it off the
-        books first".
+        The close is read before the hide too: in the settled half, with
+        one split on the installment, so the hide is what moves it.
 
         **The plan-half read is DOMINATED** (its empty list).  The
-        deleted close is hidden AND Paid, so either of the plan half's two
+        hidden close is hidden AND Paid, so either of the plan half's two
         clauses drops it alone: it survived each dropped by itself, and
         failed first with both dropped at once (measured 2026-10-15).  Each
         clause is graded where it fails first -- ``Transfer.is_deleted`` by
         ``test_what_neither_half_holds.py``'s
-        ``test_a_soft_deleted_payment_is_in_neither_half``, the Projected test by
+        ``test_a_hidden_payment_is_in_neither_half``, the Projected test by
         :meth:`test_every_transfer_state_lands_in_exactly_one_half` and by the
         two ``$0.00``-close dating cases in ``test_the_zero_dollar_close.py``,
         ``test_the_close_is_visible_from_its_installment_not_its_settle_day``
@@ -294,9 +275,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 for outcome in walk_loan_ledger(loan.id, scenario_id).settled_splits
             ] == [_DUE]
 
-            transfer_service.delete_transfer(
-                transfer_id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(transfer_id, seed_user["user"].id)
             db.session.commit()
             db.session.expire_all()
             deleted = db.session.get(Transfer, transfer_id)

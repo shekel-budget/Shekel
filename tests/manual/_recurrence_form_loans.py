@@ -337,7 +337,7 @@ def _edit_form_ids() -> dict[str, str | None]:
         the copy holds no such definition.
     """
     owner = _sql(
-        "SELECT user_id FROM budget.transfer_templates WHERE is_active "
+        "SELECT user_id FROM budget.transfer_templates WHERE archived_on IS NULL "
         "ORDER BY id LIMIT 1"
     )
     if not owner:
@@ -348,7 +348,7 @@ def _edit_form_ids() -> dict[str, str | None]:
     # arm SKIPPED on a copy that held its definition (found by running this).
     rules = ("(SELECT transfer_template_id FROM budget.recurrence_rules "
              "WHERE transfer_template_id IS NOT NULL)")
-    base = (f"SELECT id FROM budget.transfer_templates WHERE is_active "
+    base = (f"SELECT id FROM budget.transfer_templates WHERE archived_on IS NULL "
             f"AND user_id = {owner[0]} ")
     pinned = _sql(base + f"AND to_account_id IN {loans} AND id IN {rules} "
                   "ORDER BY id LIMIT 1")

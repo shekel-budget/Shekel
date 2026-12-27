@@ -33,6 +33,7 @@ from app.routes._next_due import settle_next_due_for_update
 from app.routes._redirect_target import RedirectTarget
 from app.routes._refused_press import (
     CHANGED_ELSEWHERE_MSG,
+    answer_a_vanished_row,
     not_found,
     said_in_the_popup,
 )
@@ -40,6 +41,7 @@ from app.routes._render_helpers import (
     render_transaction_cell,
     render_transfer_cell,
 )
+from app.routes.transfers._bp import transfers_bp
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.cash_ledger import is_card_payment_definition
@@ -60,6 +62,8 @@ from app.utils.error_fragments import (
 )
 
 logger = logging.getLogger(__name__)
+
+answer_a_vanished_row(transfers_bp, TRANSFER_NO_LONGER_EXISTS_MSG)
 
 # Marshmallow schema instances (one per process; Marshmallow contract).
 _create_schema = TransferTemplateCreateSchema()
@@ -504,11 +508,13 @@ def card_payment_lock(
 
 
 def _get_owned_transfer(xfer_id):
-    """Fetch a transfer and verify it belongs to the current user."""
+    """Return the current user's live transfer *xfer_id*, or ``None`` for "not found".
+
+    One its item's archive hid is on no page, so a page left open since then is answered as
+    one naming no transfer (finding#1457).
+    """
     xfer = db.session.get(Transfer, xfer_id)
-    if xfer is None:
-        return None
-    if xfer.user_id != current_user.id:
+    if xfer is None or xfer.user_id != current_user.id or xfer.is_deleted:
         return None
     return xfer
 

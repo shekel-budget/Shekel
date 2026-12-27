@@ -29,6 +29,7 @@ from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from app.utils.dates import display_today
 from tests._test_helpers import (
     create_savings_account,
     freeze_today,
@@ -127,7 +128,7 @@ def test_an_archived_cards_bills_are_not_counted(seed_user, monkeypatch):
 
     assert _floor(seed_user) == _FIFTY_A_PAYCHECK + _HUNDRED_A_PAYCHECK
 
-    payment.is_active = False
+    payment.archive(display_today())
     db.session.commit()
 
     assert _floor(seed_user) == _FIFTY_A_PAYCHECK

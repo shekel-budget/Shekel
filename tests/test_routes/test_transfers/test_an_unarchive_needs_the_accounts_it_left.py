@@ -145,7 +145,10 @@ def test_one_changed_by_hand_that_stays_there(auth_client, joint, transfer):
 
 
 def test_one_that_has_left_it_for_good(auth_client, joint, transfer):
-    """Savings' payments are all over and paid or gone, so it holds nothing up."""
+    """Savings' payments are all over and paid or gone, so it holds nothing up.
+
+    Archived Dec 10 and back Jan 20, so Jan 5's is not owed (ruling#5206) and Feb 5's is next.
+    """
     _saved(
         auth_client, transfer, to_account_id=str(joint.id), effective_from="2026-01-01",
     )
@@ -159,4 +162,4 @@ def test_one_that_has_left_it_for_good(auth_client, joint, transfer):
         assert _REFUSED not in _press(auth_client, f"/transfers/{transfer_id}/unarchive")
 
     assert db.session.get(TransferTemplate, transfer_id).is_active is True
-    assert _live(transfer_id)[0] == (date(2026, 1, 5), "Joint")
+    assert _live(transfer_id)[0] == (date(2026, 2, 5), "Joint")

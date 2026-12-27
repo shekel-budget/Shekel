@@ -12,9 +12,10 @@ whose books open Jan 20 is due Jan 22, outside them, where its repeat says Jan 1
 So the rule and the days it needs are stated here, below the walk and the writers both:
 
 * :class:`RowsComeOn` -- what a SAVE says of the rows it adds: the day they come on, and
-  which occurrences its definition already named, whose rows a save does not date.
+  which occurrences its definition already named, whose rows a save does not date.  The act
+  that brings a deleted month back says it of that month's row alone.
 * :class:`CardDays` -- the days one definition's rows came onto its card, which the read
-  pass reads from the rows and lays on the resolved recurrence
+  pass reads from the rows, and from its deleted months, and lays on the resolved recurrence
   (``balance_at.definition_card_days``), as it lays the books floor and the due dates.
 
 **Which day a STORED row came on** is a fact about the row and its accounts, so it is
@@ -52,12 +53,17 @@ class RowsComeOn:
             that says where each belongs (step#5216, its task#6408); carried here as
             :attr:`typed_place` is.  ``None`` where there was no schedule to ask, or nobody
             asked it.
+        is_a_month_back: Whether the pass is the act that brings one deleted month back
+            (step#5217), which writes that month's row alone
+            (:meth:`~app.services.recurrence_engine._plan.GenerationPlan.at`).  It comes on from
+            :attr:`day`, its paycheck ended or not.
     """
 
     day: date
     named_before: frozenset[date] = frozenset()
     typed_place: int | None = None
     put_by_hand: frozenset[tuple[int, date]] | None = None
+    is_a_month_back: bool = False
 
     def of(self, occurrence: date, period: DerivedPeriod) -> date | None:
         """Return the day a row this save adds for *occurrence* comes on, or ``None``.
@@ -80,6 +86,8 @@ class RowsComeOn:
         Returns:
             :attr:`day`, or ``None``.
         """
+        if self.is_a_month_back:
+            return self.day
         if occurrence in self.named_before or period.end_date < self.day:
             return None
         return self.day
@@ -100,7 +108,8 @@ class CardDays:
             for a row no line has taken in: a change of dates can leave two rows on one
             date, each a different place's.  **No later row is held**: a row is never due
             before its occurrence, so the books hold no later row whatever day it came
-            on, and the walk asks nothing else of the day.
+            on, and the walk asks nothing else of the day.  And for every month deleted from
+            it, the day its row would come on were it brought back (step#5217).
         added: The save this pass is, or the save a form's preview shows, for the
             occurrences no row answers; ``None`` on every other pass and screen, where
             such an occurrence keeps its repeat's own day and so is never named by the

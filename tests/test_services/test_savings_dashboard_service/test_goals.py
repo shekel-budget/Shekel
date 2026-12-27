@@ -603,7 +603,6 @@ class TestGoalTrajectoryDashboard:
                 newest_from_account_id=seed_user["account"].id,
                 newest_to_account_id=savings.id,
                 name="Monthly Savings",
-                is_active=True,
             )
             db.session.add(template)
             db.session.flush()

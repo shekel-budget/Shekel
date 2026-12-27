@@ -55,6 +55,7 @@ from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import (
     BankDay,
     HowKnown,
+    Plan,
     event_of,
     events_of,
     matched,
@@ -464,7 +465,7 @@ class TestAHiddenTransferIsToldByItsName:
             savings = _account(seed_user, "Savings", "Cp2b Archive Savings")
             template = make_transfer_template(db.session, seed_user, savings)
             xfer = generate_transfer_of(template, seed_user["bootstrap_period"])
-            template.is_active = False
+            template.archive(display_today())
             xfer.is_deleted = True
             db.session.commit()
 
@@ -480,21 +481,20 @@ class TestAPageThatNamesTheLineFreesIt:
     def test_the_occurrence_delete_frees_the_named_line(
         self, app, seed_user, caplog,
     ):
-        """The soft delete takes both records off and the named match with them."""
+        """The delete takes both records off and the named match with them."""
         with app.app_context():
             xfer = _transfer(seed_user)
             match = _matched(seed_user, xfer)
 
             caplog.set_level(logging.INFO)
             with _naming_the_line_of(match) as press:
-                transfer_service.delete_transfer(
-                    xfer.id, _owner(seed_user), soft=True, press=press,
-                )
+                xfer_id = xfer.id
+                transfer_service.delete_transfer(xfer_id, _owner(seed_user), press=press)
             db.session.commit()
 
-            assert not events_of(xfer)
+            assert not events_of(Plan(xfer_id, is_transfer=True))
             assert not matches()
-            assert db.session.get(Transfer, xfer.id).is_deleted is True
+            assert db.session.get(Transfer, xfer_id) is None
             assert len(_withdrawals(caplog)) == 1
 
 

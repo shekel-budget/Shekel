@@ -79,8 +79,8 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
          definition has moved past a row it cannot place (finding
          **REC-516**).
 
-    Overridden and soft-deleted rows are conflicts wherever they sit, as
-    before; immutable rows are never touched.
+    Overridden rows are conflicts wherever they sit; immutable rows are never touched,
+    and one hidden with its archived item is never read.
 
     **Until plan step R10-a this deleted every auto-generated row in the window
     and generated replacements**, which was safe only while a generated row was
@@ -314,8 +314,8 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # derived a row this pass can reach.
     #
     # The rows it can reach are narrower than the fetch:
-    # ``_recurrence_maintain.classify_maintain_work`` routes an IMMUTABLE, an
-    # OVERRIDDEN and a soft-DELETED row away from ``work.update`` before this
+    # ``_recurrence_maintain.classify_maintain_work`` routes an IMMUTABLE and an
+    # OVERRIDDEN row away from ``work.update`` before this
     # loop sees them, so a figure a human authored is never overwritten here.
     #
     # A row that holds no place is given one where its schedule's line begins
@@ -424,7 +424,7 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
         template: The updated rule-less TransactionTemplate, its new field
             values already applied.
         rows: Its live, rule-owned rows -- Projected, not overridden and not
-            soft-deleted, which the caller selects
+            hidden, which the caller selects
             (``definition_edit.unruled_live_rows``).
 
     Returns:

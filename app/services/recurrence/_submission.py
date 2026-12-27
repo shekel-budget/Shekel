@@ -37,6 +37,7 @@ from app.services.recurrence._stored import recurrence_spec_with_cadence
 from app.services.recurrence._spec import (
     FIRST_PLACE_IN_LINE,
     DueOn,
+    LineBreak,
     RecurrenceSpec,
 )
 
@@ -132,11 +133,14 @@ class SettledPlaces:
             ones (:attr:`~app.services.recurrence.RecurrenceSpec.kept_through`).
         end_from: The first place the submission's ``end_bound`` may stop
             (:attr:`~app.services.recurrence.RecurrenceSpec.end_from_place`).
+        breaks: The breaks the new terms go on over
+            (:attr:`~app.services.recurrence.RecurrenceSpec.breaks`), none until settled.
     """
 
     starts_at: int | Unset = UNSET
     kept_through: int | None | Unset = UNSET
     end_from: int | Unset = UNSET
+    breaks: tuple[LineBreak, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -169,7 +173,8 @@ class RecurrenceSubmission:
             controls composed, or :data:`UNSET`.  ``NEVER_ENDS`` is a stated
             bound, not the absence of one.
         places: Where it stands in the schedule's line, once settled
-            (:class:`SettledPlaces`).  The first two are applied only with a stated start.
+            (:class:`SettledPlaces`).  All but where the end may stop are applied only with a
+            stated start.
         opened_on: The place an edit form's "Next due" box opened on, or :data:`UNSET`.
             What tells a date left alone from one typed, read by that function and by
             nothing after it.
@@ -192,6 +197,11 @@ class RecurrenceSubmission:
     def starts_at_place(self) -> int | Unset:
         """The place that takes :attr:`starts_on` once settled, or :data:`UNSET`."""
         return self.places.starts_at
+
+    @property
+    def begins_at(self) -> int | None:
+        """The place this save's own terms start at, or ``None`` where it dates nothing."""
+        return None if self.places.starts_at is UNSET else self.places.starts_at
 
     @property
     def typed_place(self) -> int | None:
@@ -358,6 +368,7 @@ class RecurrenceSubmission:
                 weekday_reading=reading.weekday_reading,
                 starts_at_place=_over(self.places.starts_at, current.starts_at_place),
                 kept_through=_over(self.places.kept_through, None),
+                breaks=self.places.breaks,
             )
         end = self.end_bound_over(current.end_bound)
         # An end stated for a definition with no bills to settle it by, a payroll line's,

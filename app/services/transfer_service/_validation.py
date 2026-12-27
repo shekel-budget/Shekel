@@ -519,25 +519,25 @@ def _get_transfer_or_raise(transfer_id, user_id, allow_deleted=False):
     Args:
         transfer_id:   The primary key.
         user_id:       The expected owner.
-        allow_deleted: If False (default), soft-deleted transfers are
+        allow_deleted: If False (default), hidden transfers are
                        treated as non-existent and raise NotFoundError.
                        Set to True for operations that legitimately need
-                       to act on deleted transfers (e.g. delete_transfer
-                       for idempotent soft-delete, restore_transfer).
+                       to act on hidden transfers (delete_transfer,
+                       restore_transfer).
 
     Returns:
         The Transfer object.
 
     Raises:
         NotFoundError: If the transfer does not exist, belongs to
-            another user, or is soft-deleted (when allow_deleted is
+            another user, or is hidden (when allow_deleted is
             False).  The message is identical in all cases (security
             response rule -- do not reveal existence to wrong user).
     """
     xfer = db.session.get(Transfer, transfer_id)
     if xfer is None or xfer.user_id != user_id:
         raise NotFoundError(f"Transfer {transfer_id} not found.")
-    # Soft-deleted transfers are invisible to normal operations: a deleted
+    # Hidden transfers are invisible to normal operations: a hidden
     # transfer takes no money (ruling R-CC89).
     if not allow_deleted and xfer.is_deleted:
         raise NotFoundError(f"Transfer {transfer_id} not found.")
@@ -573,7 +573,7 @@ def assert_restorable(xfer, user_id):
     **R-BAL258**).
 
     Args:
-        xfer: The soft-deleted :class:`~app.models.transfer.Transfer` being
+        xfer: The hidden :class:`~app.models.transfer.Transfer` being
             restored.  NOT mutated here.
         user_id: The owner, for the archived-endpoint refusal's structured log.
 

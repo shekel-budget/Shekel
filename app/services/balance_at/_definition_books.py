@@ -16,7 +16,8 @@ about the DEFINITION that walk also asks, whether it is an envelope, whose
 row the books compare on its paycheck's last day rather than its due day
 (ruling **R-PC89**).  :func:`definition_books` reads both as ONE value, so
 the pass's memo keys on the pair and cannot serve an envelope's walk to a
-bill stating the same cadence over the same accounts.
+bill stating the same cadence over the same accounts.  It reads the months
+its owner deleted beside them (step#5217), which no walk may keep either.
 
 **Why this is a fact about ACCOUNTS and never about the rule.**  A rule's
 ``starts_on`` is its first occurrence (ruling **R-R16**) -- the rhythm's
@@ -62,18 +63,19 @@ from app.services.recurrence import (
     ResolvedRecurrence,
     resolved_line,
 )
+from app.services.deleted_occurrences import places_deleted
 from app.utils.by_day import ByDay
 from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
 
 
 @dataclass(frozen=True)
 class DefinitionBooks:
-    """Where a definition's books bound its rows, and which row day they compare.
+    """Where a definition's books bound its rows, by which row day, and what was deleted.
 
-    The two facts :meth:`~app.services.balance_at.BalanceContext.resolved_for`
+    The facts of its own :meth:`~app.services.balance_at.BalanceContext.resolved_for`
     attaches to a resolved recurrence (plan step ``pay_calendar:C18-a``), held
     as one hashable value because the pass memoises by it: two definitions
-    stating one cadence share a resolution only when BOTH agree.
+    stating one cadence share a resolution only when ALL agree.
 
     Attributes:
         opened: The latest books start among the accounts the definition
@@ -84,10 +86,16 @@ class DefinitionBooks:
             is compared on its paycheck's LAST day (ruling **R-PC89**).  Never
             for anything that says nothing of it, a transfer template or a
             payroll line's rule.
+        deleted: The places of the months its owner deleted (step#5217,
+            :func:`~app.services.deleted_occurrences.places_deleted`).  **An edit form's
+            preview has none**: its list reads its line's own
+            (:mod:`app.services.coming_dates`), since a change of how often it repeats moves
+            them.
     """
 
     opened: ByDay[date | None]
     envelopes: EnvelopePaychecks
+    deleted: frozenset[int] = frozenset()
 
 
 def resolved_with_books(
@@ -98,9 +106,10 @@ def resolved_with_books(
 
     **The ONE composition of a recurrence with what its DEFINITION decides**
     (plan step ``pay_calendar:C18-a``): the pure resolution
-    (:func:`~app.services.recurrence.resolved_line`) with the books floor and
-    the envelope paychecks laid on it, and since plan step ``credit_card:CC-6``
-    (task#2787) the card's due dates a repeat on each statement's due date
+    (:func:`~app.services.recurrence.resolved_line`) with the books floor,
+    the envelope paychecks and what was deleted laid on it, and since plan
+    step ``credit_card:CC-6`` (task#2787) the card's due dates a repeat on each
+    statement's due date
     walks (:func:`~._definition_due_dates.definition_due_dates`), and since
     its task#4849 the days its rows came onto their card, which the
     books compare (:func:`~._definition_card_days.definition_card_days`).  Two
@@ -131,7 +140,7 @@ def resolved_with_books(
             over *books*).
 
     Returns:
-        The resolved value with ``books_opened``, ``envelopes``,
+        The resolved value with ``books_opened``, ``envelopes``, ``deleted``,
         ``due_dates`` and ``card_days`` set, or ``None`` when the owner has no
         pay periods.
 
@@ -144,7 +153,8 @@ def resolved_with_books(
         return None
     return replace(
         resolved.as_envelopes_in(books.envelopes, calendar),
-        books_opened=books.opened, due_dates=due_dates, card_days=card_days,
+        books_opened=books.opened, deleted=books.deleted, due_dates=due_dates,
+        card_days=card_days,
     )
 
 
@@ -162,15 +172,16 @@ def definition_books(
         memo: The pass's ``account_id -> opened_on`` memo.
 
     Returns:
-        The floor and the envelope paychecks, whose setting is read by name as
+        The floor, the envelope paychecks, whose setting is read by name as
         the accounts are
-        (:func:`~app.utils.leftover.leftover_setting_of`).
+        (:func:`~app.utils.leftover.leftover_setting_of`), and what was deleted.
     """
     return DefinitionBooks(
         opened=accounts_of(definition).map(
             lambda accounts: definition_books_opened_on(accounts.ids, memo),
         ),
         envelopes=leftover_setting_of(definition).envelope_paychecks(),
+        deleted=places_deleted(definition),
     )
 
 

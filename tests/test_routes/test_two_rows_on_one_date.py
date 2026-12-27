@@ -28,7 +28,8 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import RecurrenceUnitEnum
+from app import ref_cache
+from app.enums import RecurrenceUnitEnum, StatusEnum
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.models.transfer_template import TransferTemplate
@@ -424,36 +425,40 @@ def test_an_end_taken_away_later_finds_the_row_that_was_there(auth_client, bill)
 
 
 def test_the_one_with_a_note_is_the_months(auth_client, seed_user):
-    """Two on Mar 6, one untouched and one with a note, then $250.00 a month from Mar 6.
+    """Two on Mar 20, one untouched and one with a note, then $250.00 a month from Mar 20.
 
-    Mar 6's was deleted and the next one dated Mar 6 in its place, with a note.  Stopping
-    keeps the noted one, and archiving and unarchiving brings the deleted one back beside
-    it.  The noted one is March's, so March is due once: the untouched one is the older, and
-    taking it would leave the noted one due as well.
+    Mar 6's was deleted and Mar 20's paid early, so with the next one dated Mar 6 the one after
+    it is due Mar 20 too, and has a note.  Stopping keeps both, and the paid one is then set
+    back to unpaid.  The noted one is March's, so March is due once: the untouched one is the
+    older, and taking it would leave the noted one due as well.
     """
     paying = _made(seed_user, "transfer", EVERY_PERIOD, _JAN_9, "100.00")
     for day in (_JAN_9, date(2026, 1, 23), date(2026, 2, 6), date(2026, 2, 20)):
         _pay(auth_client, _row_of(paying, day))
-    gone = _row_of(paying, _MAR_6)
-    _delete(auth_client, gone)
-    _saved(auth_client, paying, starts_on="2026-03-06", next_due_taken_by="6")
-    noted = _row_of(paying, _MAR_6)
+    _delete(auth_client, _row_of(paying, _MAR_6))
+    untouched = _row_of(paying, _MAR_20)
+    _pay(auth_client, untouched)
+    _saved(auth_client, paying, starts_on="2026-03-06", next_due_taken_by="7")
+    (noted,) = (row for row in _rows(paying).values() if row.place_in_line == 8)
+    assert noted.occurs_on == _MAR_20
     assert _save(auth_client, noted, notes="Ask Ann").status_code == 200
     db.session.refresh(noted)
     assert (noted.notes, noted.is_override) == ("Ask Ann", False)
     _saved(auth_client, paying, recurrence_unit="")
-    for act in ("archive", "unarchive"):
-        response = auth_client.post(f"{_url(paying)}/{act}", follow_redirects=True)
-        assert response.status_code == 200, response.data[:400]
-    assert [row.id for row in _live(paying)] == [gone.id, noted.id]
+    db.session.refresh(untouched)
+    assert _save(
+        auth_client, untouched, status_id=str(ref_cache.status_id(StatusEnum.PROJECTED)),
+    ).status_code == 200
+    db.session.expire_all()
+    assert [row.id for row in _live(paying)] == [untouched.id, noted.id]
 
     _saved(
-        auth_client, paying, amount="250.00", starts_on="2026-03-06",
+        auth_client, paying, amount="250.00", starts_on="2026-03-20",
         **_repeats(_EVERY_MONTH),
     )
 
-    assert _owed(paying) == _at("250.00", *(date(2026, month, 6) for month in range(3, 9)))
-    assert _row_of(paying, _MAR_6).id == noted.id
+    assert _owed(paying) == _at("250.00", *(date(2026, month, 20) for month in range(3, 8)))
+    assert _row_of(paying, _MAR_20).id == noted.id
 
 
 @pytest.mark.parametrize("goes", ["use", "keep"])

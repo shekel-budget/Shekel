@@ -350,12 +350,14 @@ class TestTemplateUpdate:
             db.session.refresh(template)
             assert is_salary_linked_template(template) is True
 
-    def test_chooser_use_on_deleted_conflict_restores_with_current_name(
+    def test_a_row_hidden_through_an_edit_comes_back_with_the_current_name(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Apply 'use' on a soft-deleted conflict restores it at the new
-        amount AND with the edit's new name.  The rename now reaches
-        soft-deleted rows, so a restored instance is never stale-named."""
+        """Archived, renamed and repriced, then un-archived: its row reads both.
+
+        The rename reaches hidden rows, so one brought back is never
+        stale-named.  Until step#5217 the conflict chooser's "use" brought one
+        back too, with these same two answers."""
         with app.app_context():
             from app.services import recurrence_engine
             template = _create_template(
@@ -374,18 +376,20 @@ class TestTemplateUpdate:
                 .order_by(Transaction.due_date.desc())
                 .first()
             )
-            txn.is_deleted = True  # a soft-deleted conflict in the window
             db.session.commit()
             tid, txn_id = template.id, txn.id
+            auth_client.post(f"/templates/{tid}/archive")
+            db.session.expire_all()
+            assert db.session.get(Transaction, txn_id).is_deleted is True
 
             resp = auth_client.post(f"/templates/{tid}", data={
                 "name": "Apartment Rent",
                 "amount": "1400.00",
                 **cadence_payload(),
-                "conflict_apply": "1",
-                f"conflict_decision_{txn_id}": "use",
             }, follow_redirects=True)
             assert resp.status_code == 200
+            assert b"Apartment Rent" in resp.data
+            auth_client.post(f"/templates/{tid}/unarchive")
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn_id)
             assert reloaded.is_deleted is False

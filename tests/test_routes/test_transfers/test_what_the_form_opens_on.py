@@ -14,6 +14,7 @@ import pytest
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.services.definition_accounts import accounts_of
+from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
 from tests._dropdowns import read_dropdowns
 from tests._form_controls import enabled_form_controls
@@ -247,7 +248,7 @@ class TestAnEditForm:
         the transfer there.  Only an archived transfer can hold an archived account.
         """
         template = _savings_to_checking(seed_user, accounts)
-        template.is_active = False
+        template.archive(display_today())
         for name in archived:
             accounts[name].is_active = False
         db.session.commit()

@@ -55,12 +55,15 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import definition_recurs
 from app.services.recurrence_engine import _plan as engine_plan
 from app.utils.balance_predicates import is_projected_clause
+from app.utils.dates import display_today
 from tests._test_helpers import (
     all_periods,
     cadence_payload,
     make_cadence_rule,
+    resolved_amount,
     state_template_price,
     leftover_answer_for,
+    transfer_amount,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
@@ -159,7 +162,7 @@ def _archived_transfer_never_generated(seed_user, savings):
     db.session.flush()
     state_template_price(template, Decimal("200.00"))
     make_cadence_rule(template, EVERY_PERIOD)
-    template.is_active = False
+    template.archive(display_today())
     db.session.commit()
     return template
 
@@ -179,7 +182,7 @@ def _archived_transaction_never_generated(seed_user):
     db.session.flush()
     state_template_price(template, Decimal("15.99"))
     make_cadence_rule(template, EVERY_PERIOD)
-    template.is_active = False
+    template.archive(display_today())
     db.session.commit()
     return template
 
@@ -208,6 +211,18 @@ def _live_transactions(template_id):
         )
         .all()
     )
+
+
+def _rows_as_stored(model, template_key, template_id):
+    """``(id, hidden, date, paycheck, version)`` of each of the item's rows, by id."""
+    return [tuple(row) for row in (
+        db.session.query(
+            model.id, model.is_deleted, model.occurs_on, model.pay_period_id,
+            model.version_id,
+        )
+        .filter(template_key == template_id)
+        .order_by(model.id)
+    )]
 
 
 def _reload(model, template_id):
@@ -259,7 +274,7 @@ class TestDefinitionRecurs:
             template = _transfer_template_with_rows(
                 seed_user, _savings_account(seed_user),
             )
-            template.is_active = False
+            template.archive(display_today())
             db.session.flush()
             assert definition_recurs(template) is False
 
@@ -295,7 +310,7 @@ class TestDefinitionRecurs:
             assert recurrence_engine.resolve_generation_plan(
                 template, schedule, ctx.scenario_id, None, block_message="x",
             ) is not None
-            template.is_active = False
+            template.archive(display_today())
             db.session.flush()
             assert recurrence_engine.rows_to_generate_in_period(
                 template, period_id, ctx.scenario_id, schedule=schedule,
@@ -314,7 +329,7 @@ class TestDefinitionRecurs:
             assert recurrence_engine.resolve_generation_plan(
                 template, schedule, ctx.scenario_id, None, block_message="x",
             ) is not None
-            template.is_active = False
+            template.archive(display_today())
             db.session.flush()
             assert recurrence_engine.resolve_generation_plan(
                 template, schedule, ctx.scenario_id, None, block_message="x",
@@ -387,17 +402,19 @@ class TestAnArchivedTransferTemplatesEdit:
                 "is not what stops the revival"
             )
 
-    def test_an_amount_edit_asks_no_chooser_and_revives_no_row(
+    def test_an_amount_edit_asks_nothing_and_leaves_its_hidden_rows(
         self, app, auth_client, seed_user,
     ):
-        """The archived rows are soft-deleted conflicts; the chooser stays silent.
+        """The rows the archive hid wait as they are, and come back at the new price.
 
-        A definition that does not recur will regenerate nothing at the new
-        amount, so the chooser has no question to ask -- the same reading it
-        gives a CLEARED recurrence.  The edit saves and the list renders.
+        step#5217's Decision: a save of an archived item reads none of its hidden rows, so
+        it asks about none and deletes none, though the item plans nothing for a row to
+        answer.  The un-archive brings the same rows back, each at the $250.00 saved.
         """
         with app.app_context():
             template = self._archived_with_history(auth_client, seed_user)
+            hidden = _rows_as_stored(Transfer, Transfer.transfer_template_id, template.id)
+            assert hidden, "precondition: the archive hid rows"
 
             resp = auth_client.post(
                 f"/transfers/{template.id}",
@@ -409,7 +426,17 @@ class TestAnArchivedTransferTemplatesEdit:
             saved = _reload(TransferTemplate, template.id)
             assert newest_price(saved) == Decimal("250.00")
             assert saved.is_active is False
-            assert _live_transfers(saved.id) == []
+            assert _rows_as_stored(
+                Transfer, Transfer.transfer_template_id, saved.id,
+            ) == hidden
+
+            assert auth_client.post(
+                f"/transfers/{saved.id}/unarchive",
+            ).status_code == 302
+            db.session.expire_all()
+            back = _live_transfers(saved.id)
+            assert {row.id for row in back} == {row_id for row_id, *_ in hidden}
+            assert {transfer_amount(row) for row in back} == {Decimal("250.00")}
 
     def test_unarchive_still_brings_the_rows_back(
         self, app, auth_client, seed_user,
@@ -473,6 +500,42 @@ class TestAnArchivedTransactionTemplatesEdit:
             assert len(_live_transactions(saved.id)) > 0, (
                 "the control did not reproduce REC-524 on the transaction kind"
             )
+
+
+    def test_an_amount_edit_asks_nothing_and_leaves_its_hidden_rows(
+        self, app, auth_client, seed_user,
+    ):
+        """The bill twin of the transfer's case: $15.99 archived, saved at $18.99, un-archived."""
+        with app.app_context():
+            template = _transaction_template_with_rows(seed_user)
+            assert auth_client.post(
+                f"/templates/{template.id}/archive",
+            ).status_code == 302
+            db.session.expire_all()
+            assert _live_transactions(template.id) == []
+            hidden = _rows_as_stored(Transaction, Transaction.template_id, template.id)
+            assert hidden, "precondition: the archive hid rows"
+
+            resp = auth_client.post(f"/templates/{template.id}", data={
+                "name": template.name, "amount": "18.99",
+                **cadence_payload(
+                    unit=RecurrenceUnitEnum.PERIOD, states_a_start=False,
+                ),
+            })
+
+            assert resp.status_code == 302, resp.data
+            db.session.expire_all()
+            assert _rows_as_stored(
+                Transaction, Transaction.template_id, template.id,
+            ) == hidden
+
+            assert auth_client.post(
+                f"/templates/{template.id}/unarchive",
+            ).status_code == 302
+            db.session.expire_all()
+            back = _live_transactions(template.id)
+            assert {row.id for row in back} == {row_id for row_id, *_ in hidden}
+            assert {resolved_amount(row) for row in back} == {Decimal("18.99")}
 
 
 @pytest.mark.usefixtures("seed_periods_today")

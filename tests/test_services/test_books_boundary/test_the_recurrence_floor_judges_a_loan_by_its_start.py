@@ -38,6 +38,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_loan_with_a_late_opening_record,
     loan_params_for,
+    months_deleted,
 )
 from tests.test_routes.test_archived_rows_bound_the_books import (
     _flashed,
@@ -235,6 +236,5 @@ class TestALoanStartingAfterEveryRecord:
                 "inside Test Loan's books, which open 2026-03-27."
             ) in resp.data
             db.session.expire_all()
-            assert held <= {
-                row.id for row in _transfers(template.id, deleted=True)
-            }
+            assert not held & {row.id for row in _transfers(template.id)}
+            assert months_deleted(template) == [(place, None) for place in range(1, 8)]

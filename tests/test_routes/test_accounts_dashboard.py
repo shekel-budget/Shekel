@@ -665,7 +665,7 @@ class TestAccountHardDelete:
                 newest_from_account_id=seed_user["account"].id,
                 newest_to_account_id=savings.id,
                 name="Archived Xfer Template",
-                is_active=False,
+                archived_on=display_today(),
             )
             db.session.add(xfer_template)
             db.session.commit()

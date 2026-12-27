@@ -19,6 +19,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
+from app.routes._refused_press import answer_a_vanished_row
 from app.routes._shown_lines import read_posted
 from app.routes._typed_figure import typed_figure
 from app.enums import CardItemKindEnum
@@ -51,6 +52,7 @@ from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
 from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
+    ROW_NO_LONGER_EXISTS_MSG,
     designed_error,
     flatten_schema_errors,
     refusal_for_a_gone_row,
@@ -59,6 +61,7 @@ from app.utils.error_fragments import (
 logger = logging.getLogger(__name__)
 
 entries_bp = Blueprint("entries", __name__)
+answer_a_vanished_row(entries_bp, ROW_NO_LONGER_EXISTS_MSG)
 
 # Marshmallow schema instances -- reused across requests.
 _create_schema = EntryCreateSchema()

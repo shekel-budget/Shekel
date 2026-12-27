@@ -155,7 +155,7 @@ def _cancel(payment):
 
 def _delete(payment):
     """Take *payment* off the grid."""
-    transfer_service.delete_transfer(payment.id, payment.user_id, soft=True)
+    transfer_service.hide_transfer(payment.id, payment.user_id)
     db.session.commit()
 
 

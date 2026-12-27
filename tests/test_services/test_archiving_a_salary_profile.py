@@ -231,7 +231,7 @@ class TestArchivingFreezesWhatItWasPricing:
             db.session.flush()
 
             profile.is_active = False
-            template.is_active = False
+            template.archive(display_today())
             db.session.flush()
             # Wrong order two: between the flag and the series.
             assert salary_profile_service.archive_profile(profile) == 0

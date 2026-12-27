@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from app.extensions import db as _db
 from app.services.ledger_lines import linked_key
 from app.services.transaction_service import delete_transaction
-from tests._events import events_of, paid
+from tests._events import all_events, paid
 from tests._ledger_reads import lines_net, unbudgeted_lines
 from tests._test_helpers import (
     create_account_of_type,
@@ -98,10 +98,10 @@ def _linked_ledger_total(scenario_id, account, entry_date):
 def _paid_and_deleted(seed_user, period, account):
     """A repeating $25.00 bill of *account*, paid on *period*'s first day and then deleted.
 
-    Its row stays in the table, hidden, and says the day it was paid; the payment goes.
+    Its row and its payment are gone, and its item remembers the month (step#5217).
 
     Returns:
-        The hidden row, holding nothing.
+        The day it was paid.
     """
     bill = generate_row_of(
         make_expense_template(
@@ -112,6 +112,5 @@ def _paid_and_deleted(seed_user, period, account):
     paid(bill, on=period.start_date)
     delete_transaction(bill, seed_user["user"].id)
     _db.session.flush()
-    assert bill.is_deleted and not events_of(bill)
-    assert bill.closed_on == period.start_date
-    return bill
+    assert not all_events()
+    return period.start_date

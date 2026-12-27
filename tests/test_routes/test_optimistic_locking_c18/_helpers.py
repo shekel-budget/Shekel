@@ -91,7 +91,6 @@ def _make_template(user_id, account_id, category_id):
         transaction_type_id=expense_type.id,
         leftover_answer_id=leftover_answer_for(),
         name="Optimistic-Lock Test",
-        is_active=True,
     )
     db.session.add(template)
     db.session.commit()
@@ -272,7 +271,6 @@ def _make_transfer_template(user_id, from_acct_id, to_acct_id, category_id):
         newest_to_account_id=to_acct_id,
         category_id=category_id,
         name="Monthly Savings",
-        is_active=True,
     )
     db.session.add(tmpl)
     db.session.commit()

@@ -223,7 +223,6 @@ def _create_expense(seed_user, cadence, amount, *, name="Expense",
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),
         name=name,
-        is_active=True,
     )
     db.session.add(tmpl)
     db.session.flush()

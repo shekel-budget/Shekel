@@ -204,7 +204,7 @@ class OccurrenceClaims(NamedTuple):
     soft-deleted rows, all NULL because the backfill does not walk archived
     templates), a NULL-claims-nothing rule creates **52 rows / ``$26,000``**
     where today's period rule creates 11 / ``$5,500`` -- 41 phantom transfers
-    worth ``$20,500``, every one of them beside a row the owner had deleted.
+    worth ``$20,500``, every one of them beside a row the archive had hidden.
     Claiming the period creates exactly the 11, which is today's answer.
 
     Attributes:
@@ -220,12 +220,13 @@ class OccurrenceClaims(NamedTuple):
 
         Args:
             rows: The (Transaction|Transfer) rows to read.  EVERY state counts
-                -- immutable, overridden and soft-deleted alike -- which is the
+                -- immutable, overridden and hidden alike -- which is the
                 long-standing rule ``_recurrence_maintain.owner_hold_on`` states
                 for the maintain pass and which this predicate has always
-                applied on the generate path: a row the owner removed must not
-                be resurrected, and a row they overrode must not be written
-                beside.
+                applied on the generate path: a row an archive hid comes back,
+                and a row its owner overrode stays, so neither may be written
+                beside.  A month its owner deleted has no row: the walk leaves
+                it out (:mod:`app.services.deleted_occurrences`).
 
         Returns:
             The claims those rows make.
@@ -536,8 +537,8 @@ def occurrences_to_write_each(asks: "list[ClaimAsk]") -> "list[list]":
     does, because it is the same answer.
 
     A row is created for an occurrence NOTHING already answers
-    (:class:`OccurrenceClaims`): not a live row, not an overridden one, not a
-    soft-deleted tombstone, and in whatever paycheck that row now sits in.  A
+    (:class:`OccurrenceClaims`): not a live row, not an overridden one, not one
+    an archive hid, and in whatever paycheck that row now sits in.  A
     row that answers no occurrence at all holds its whole paycheck instead,
     unless it states `$0.00` of its own (:class:`OccurrenceClaims`).
 

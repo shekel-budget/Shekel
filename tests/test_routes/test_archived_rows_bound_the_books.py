@@ -40,7 +40,12 @@ from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceResolutionError
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
-from tests._test_helpers import make_cadence_rule, state_template_price
+from tests._test_helpers import (
+    make_cadence_rule,
+    months_deleted,
+    restate_account_opening,
+    state_template_price,
+)
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes.test_definition_edit_strands_no_row import (
     _a_save_made_today,
@@ -118,58 +123,45 @@ class TestATransactionDefinitionsHiddenRows:
             assert {row.id for row in _live_rows(template_id)} == hidden
             assert planned_rows_books.first_row_an_opening_strands(
                 account.id, first_due - _ONE_DAY,
-                calendar_for(seed_user["user"].id),
+                calendar_for(seed_user["user"].id), display_today(),
             ) is None
 
-    def test_a_row_deleted_by_hand_ABOVE_the_books_counts_because_it_comes_back(
+    def test_a_month_deleted_by_hand_does_not_count_because_it_does_not_come_back(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A hand-deleted row the books have NOT passed is restorable, so it counts.
+        """The first month deleted, then the rent archived: the books may open on its day.
 
-        A hand delete is a soft delete no row column tells from the
-        archive's, so an unarchive still restores a row its owner deleted
-        while the definition was active whenever the books have not passed
-        it (ledger row REC-536, the recurrence arc's) -- and the refusal,
-        counting exactly what the unarchive restores, counts it.  Refused
-        while archived, then unarchived: the row IS restored.  The rows the
-        two leave OUT together are graded by
-        :class:`TestARowTheBooksHavePassedStaysDeleted`.
+        Until step#5217 a hand delete was a hidden row no column told from the archive's, so
+        an unarchive brought the month back (finding#1567) and this move was refused over it.
+        It is a record on the rent now, which neither the unarchive nor the move asks about.
         """
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
-            first = min(rows, key=lambda row: row.due_date)
-            template_id, first_id, first_due = (
-                first.template_id, first.id, first.due_date,
+            account, template_id, first_due, others = _rent_with_its_first_month_deleted(
+                auth_client, seed_user, seed_periods,
             )
-            assert auth_client.delete(
-                f"/transactions/{first_id}",
-            ).status_code == 200
             assert auth_client.post(
                 f"/templates/{template_id}/archive",
             ).status_code == 302
 
-            with pytest.raises(ValidationError, match=r"is archived"):
-                apply_opening_restatement(
-                    account=_fresh(account),
-                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
-                )
-            _db.session.rollback()
+            assert apply_opening_restatement(
+                account=_fresh(account),
+                opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
+            ) is OpeningRestatementOutcome.RESTATED
+            _db.session.commit()
             assert auth_client.post(
                 f"/templates/{template_id}/unarchive",
             ).status_code == 302
 
             _db.session.expire_all()
-            assert first_id in {row.id for row in _live_rows(template_id)}
+            assert {row.id for row in _live_rows(template_id)} == others
 
-    def test_the_edit_door_counts_them_and_an_ACTIVE_definitions_deletions_do_not(
+    def test_the_edit_door_counts_them_for_an_archived_definition_alone(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """R-PC93 at the edit doors: an archived definition's account move is refused.
 
-        The control is the same move on an ACTIVE definition whose rows its
-        owner deleted by hand: nothing restores those but the conflict
-        chooser (ledger row REC-535), so they are not planned rows.
+        The control is the same move on the same definition, active: what an
+        unarchive would restore is asked of an archived one alone.
         """
         with app.app_context():
             _account, template_id, first_due = _archived_rent(
@@ -182,7 +174,7 @@ class TestATransactionDefinitionsHiddenRows:
             ).template
             ctx = BalanceContext.build(seed_user["user"].id)
             restorable = planned_rows_books.restorable_before_the_edit(
-                template, ctx,
+                template, ctx, display_today(),
             )
             template.newest_account_id = later.id
 
@@ -192,15 +184,15 @@ class TestATransactionDefinitionsHiddenRows:
 
             assert refusal is not None
             assert '"Recurring rent" is archived and still holds' in refusal
-            template.is_active = True
+            template.bring_back()
             _db.session.flush()
             active_ctx = BalanceContext.build(seed_user["user"].id)
             assert planned_rows_books.restorable_before_the_edit(
-                template, active_ctx,
+                template, active_ctx, display_today(),
             ) is None
             assert planned_rows_books.definition_edit_refusal(
                 template, active_ctx, None, _a_save_made_today(),
-            ) is None, "an active definition's deleted rows are not planned"
+            ) is None, "an active definition's hidden rows are not planned"
 
     def test_the_cards_ceiling_stops_before_the_hidden_row(
         self, app, auth_client, seed_user, seed_periods,
@@ -261,25 +253,27 @@ class TestATransferDefinitionsHiddenRows:
 class TestARowTheBooksHavePassedStaysDeleted:
     """Ruling R-PC95 (the round-3 review's H-C): an unarchive never restores a row below the books.
 
-    A hand delete of a recurring row is a SOFT delete, which no row column
-    tells from the archive's hide.  Deleted while the definition was
-    active, the row is not planned, so the books may move past it; an
-    unarchive that restored every soft-deleted row then brought it back
-    INSIDE the opening -- measured on dev and on C18 alike, its amount
-    counted a second time.  It stays deleted, the unarchive says so, and
-    the refusals, counting exactly what the unarchive restores, never name
-    it.
+    Brought back INSIDE the opening, its amount would be counted a second time.  It stays
+    deleted, the unarchive says so, and the refusals, counting exactly what the unarchive
+    restores, never name it.  Its month is then a record on the item, as one its owner deleted
+    is, and its hidden row goes (step#5217).
+
+    No door moves an archived definition's books past a row it hides (R-PC93), so a case that
+    needs one there records the opening directly.
     """
 
-    def test_the_unarchive_leaves_it_deleted_and_names_it(
+    def test_a_month_deleted_by_hand_stays_deleted_and_is_not_named(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """H-C's path 1, through the routes: the forecast the move left is the one after."""
+        """H-C's path 1, through the routes: the forecast the move left is the one after.
+
+        The owner deleted that month and the item says so: the unarchive has no news of it.
+        """
         with app.app_context():
-            account, first_id, first_due, others = _rent_with_a_row_deleted_below_the_books(
+            account, template_id, first_due, others = _rent_with_its_first_month_deleted(
                 auth_client, seed_user, seed_periods,
             )
-            template_id = _db.session.get(Transaction, first_id).template_id
+            _restate_directly(account, first_due)
             forecast = _forecast(seed_user, account)
             assert auth_client.post(
                 f"/templates/{template_id}/archive",
@@ -291,35 +285,56 @@ class TestARowTheBooksHavePassedStaysDeleted:
 
             assert resp.status_code == 200
             assert _flashed(
+                f"{len(others)} projected transaction(s) restored.",
+            ) in resp.data
+            assert b"stays deleted" not in resp.data
+            _db.session.expire_all()
+            assert months_deleted(_db.session.get(TransactionTemplate, template_id)) == [
+                (1, None),
+            ]
+            assert {row.id for row in _live_rows(template_id)} == others
+            assert _forecast(seed_user, account) == forecast
+
+    def test_the_unarchive_leaves_a_hidden_one_deleted_and_names_it(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The rent archived and its books then opened on its first day."""
+        with app.app_context():
+            account, template_id, first_due = _archived_rent(
+                auth_client, seed_user, seed_periods,
+            )
+            first, *others = (row.id for row in _hidden_rows(template_id))
+            restate_account_opening(_db.session, account, first_due)
+            _db.session.commit()
+
+            resp = auth_client.post(
+                f"/templates/{template_id}/unarchive", follow_redirects=True,
+            )
+
+            assert _flashed(
                 f"{len(others)} projected transaction(s) restored. 1 item due "
                 f"{first_due.isoformat()} stays deleted: it falls inside "
                 f"Planned-rows account's books, which open "
                 f"{first_due.isoformat()}."
             ) in resp.data
             _db.session.expire_all()
-            assert _db.session.get(Transaction, first_id).is_deleted
-            assert {row.id for row in _live_rows(template_id)} == others
-            assert _forecast(seed_user, account) == forecast
+            assert _db.session.get(Transaction, first) is None
+            assert months_deleted(_db.session.get(TransactionTemplate, template_id)) == [
+                (1, None),
+            ]
+            assert {row.id for row in _live_rows(template_id)} == set(others)
 
     def test_two_such_rows_are_named_as_one_span(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The notice counts every row it leaves and spans their days."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
-            first, second = sorted(rows, key=lambda row: row.due_date)[:2]
-            template_id, first_due, second_due = (
-                first.template_id, first.due_date, second.due_date,
+            account, template_id, first_due = _archived_rent(
+                auth_client, seed_user, seed_periods,
             )
-            for row_id in (first.id, second.id):
-                assert auth_client.delete(
-                    f"/transactions/{row_id}",
-                ).status_code == 200
-            _restate_directly(account, second_due)
-            assert auth_client.post(
-                f"/templates/{template_id}/archive",
-            ).status_code == 302
+            second_due = _hidden_rows(template_id)[1].due_date
+            restate_account_opening(_db.session, account, second_due)
+            _db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -331,33 +346,25 @@ class TestARowTheBooksHavePassedStaysDeleted:
                 f"which open {second_due.isoformat()}."
             ) in resp.data
             _db.session.expire_all()
-            assert all(
-                _db.session.get(Transaction, row_id).is_deleted
-                for row_id in (first.id, second.id)
-            )
+            assert months_deleted(_db.session.get(TransactionTemplate, template_id)) == [
+                (1, None), (2, None),
+            ]
+            assert not _hidden_rows(template_id)
 
     def test_a_transfer_stays_deleted_and_the_notice_names_the_books_that_bind(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The transfer twin: the later of its two books binds, and the notice names it.
-
-        The transfer's own flag is what stays deleted.  It also read both of
-        the transfer's shadow rows deleted until plan step balance:X-bi-6-4d-2
-        made a transfer one row.
-        """
+        """The transfer twin: the later of its two books binds, and the notice names it."""
         with app.app_context():
             savings = _account_opened_early(seed_user, name="Hidden savings")
             template_id = _monthly_save_into(seed_user, seed_periods, savings).id
             first = min(_transfers(template_id), key=lambda row: row.due_date)
             first_id, first_due = first.id, first.due_date
-            assert auth_client.delete(
-                f"/transfers/instance/{first_id}",
-            ).status_code == 200
-            _restate_directly(savings, first_due)
-            forecast = _forecast(seed_user, savings)
             assert auth_client.post(
                 f"/transfers/{template_id}/archive",
             ).status_code == 302
+            restate_account_opening(_db.session, savings, first_due)
+            _db.session.commit()
 
             resp = auth_client.post(
                 f"/transfers/{template_id}/unarchive", follow_redirects=True,
@@ -369,13 +376,15 @@ class TestARowTheBooksHavePassedStaysDeleted:
                 f"{first_due.isoformat()}."
             ) in resp.data
             _db.session.expire_all()
-            assert _db.session.get(Transfer, first_id).is_deleted
-            assert _forecast(seed_user, savings) == forecast
+            assert _db.session.get(Transfer, first_id) is None
+            assert months_deleted(_db.session.get(TransferTemplate, template_id)) == [
+                (1, None),
+            ]
 
     def test_a_later_books_move_while_archived_is_not_refused_over_it(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The opening door leaves it out: the unarchive would not bring it back.
+        """The opening door leaves out a month deleted by hand: the unarchive does too.
 
         Counted, the refusal would say the archived rent "still holds an
         unpaid item ... that unarchiving would bring back" -- false, and
@@ -383,10 +392,10 @@ class TestARowTheBooksHavePassedStaysDeleted:
         the day before the first row the unarchive WOULD restore.
         """
         with app.app_context():
-            account, first_id, _first_due, others = _rent_with_a_row_deleted_below_the_books(
+            account, template_id, first_due, others = _rent_with_its_first_month_deleted(
                 auth_client, seed_user, seed_periods,
             )
-            template_id = _db.session.get(Transaction, first_id).template_id
+            _restate_directly(account, first_due)
             assert auth_client.post(
                 f"/templates/{template_id}/archive",
             ).status_code == 302
@@ -411,17 +420,18 @@ class TestARowTheBooksHavePassedStaysDeleted:
     ):
         """The edit door leaves it out too: a rename of the archived rent saves."""
         with app.app_context():
-            _account, first_id, _first_due, _others = _rent_with_a_row_deleted_below_the_books(
+            account, template_id, first_due, _others = _rent_with_its_first_month_deleted(
                 auth_client, seed_user, seed_periods,
             )
-            template = _db.session.get(Transaction, first_id).template
+            _restate_directly(account, first_due)
             assert auth_client.post(
-                f"/templates/{template.id}/archive",
+                f"/templates/{template_id}/archive",
             ).status_code == 302
             _db.session.expire_all()
+            template = _db.session.get(TransactionTemplate, template_id)
 
             resp = auth_client.post(
-                f"/templates/{template.id}",
+                f"/templates/{template_id}",
                 data=_transaction_update_payload(template, name="Rent, renamed"),
             )
 
@@ -429,7 +439,7 @@ class TestARowTheBooksHavePassedStaysDeleted:
             assert resp.headers["Location"].endswith("/templates")
             _db.session.expire_all()
             assert _db.session.get(
-                TransactionTemplate, template.id,
+                TransactionTemplate, template_id,
             ).name == "Rent, renamed"
 
 
@@ -510,8 +520,8 @@ class TestTheEditDoorsAskBeforeTheEdit:
 class TestAnUnarchiveOfAnActiveDefinitionRestoresNothing:
     """R-PC95's second clause (H-C's path 2): a stale tab's Unarchive on an active definition.
 
-    Its soft-deleted rows are its owner's own deletions; the unarchive
-    brought them back, below the books or not, with only "unarchived".
+    It restores nothing and writes nothing, and the month its owner deleted stays deleted; the
+    unarchive once brought it back, below the books or not, with only "unarchived".
     """
 
     def test_the_transaction_door(
@@ -519,10 +529,10 @@ class TestAnUnarchiveOfAnActiveDefinitionRestoresNothing:
     ):
         """Nothing restored, nothing written, and the flash says why."""
         with app.app_context():
-            account, first_id, _first_due, others = _rent_with_a_row_deleted_below_the_books(
+            account, template_id, first_due, others = _rent_with_its_first_month_deleted(
                 auth_client, seed_user, seed_periods,
             )
-            template_id = _db.session.get(Transaction, first_id).template_id
+            _restate_directly(account, first_due)
             template = _db.session.get(TransactionTemplate, template_id)
             version = template.version_id
             forecast = _forecast(seed_user, account)
@@ -536,10 +546,10 @@ class TestAnUnarchiveOfAnActiveDefinitionRestoresNothing:
                 "nothing was restored."
             ) in resp.data
             _db.session.expire_all()
-            assert _db.session.get(Transaction, first_id).is_deleted
             assert {row.id for row in _live_rows(template_id)} == others
             assert _forecast(seed_user, account) == forecast
             template = _db.session.get(TransactionTemplate, template_id)
+            assert months_deleted(template) == [(1, None)]
             assert template.is_active
             assert template.version_id == version, "the definition was not written"
 
@@ -569,11 +579,11 @@ class TestAnUnarchiveOfAnActiveDefinitionRestoresNothing:
                 "was restored."
             ) in resp.data
             _db.session.expire_all()
-            assert _db.session.get(Transfer, first_id).is_deleted
             assert {
                 row.id for row in _transfers(template_id, deleted=False)
             } == live
             template = _db.session.get(TransferTemplate, template_id)
+            assert months_deleted(template) == [(1, None)]
             assert template.is_active
             assert template.version_id == version, "the definition was not written"
             assert _forecast(seed_user, savings) == forecast
@@ -627,7 +637,10 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
                 f"Unrepeat savings's books, which open {first_due.isoformat()}."
             ) in resp.data
             _db.session.expire_all()
-            assert _db.session.get(Transfer, first_id).is_deleted
+            assert _db.session.get(Transfer, first_id) is None
+            assert months_deleted(_db.session.get(TransferTemplate, template_id)) == [
+                (None, first_due),
+            ]
             assert {
                 row.id for row in _transfers(template_id, deleted=False)
             } == hidden - {first_id}
@@ -641,8 +654,8 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
         """The round-4 review's M2: the undated arm was untested, and a mutation survived.
 
         The books must drop SOME occurrence for the arm to be asked at all, so
-        the first row is deleted by hand and the books moved onto its day;
-        the undated row is a later one, above them.
+        they are opened on the first row's day; the undated row is a later one,
+        above them.
         """
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -654,13 +667,11 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
             template_id, first_id, first_due, undated_id = (
                 first.template_id, first.id, first.due_date, third.id,
             )
-            assert auth_client.delete(
-                f"/transactions/{first_id}",
-            ).status_code == 200
-            _restate_directly(account, first_due)
             assert auth_client.post(
                 f"/templates/{template_id}/archive",
             ).status_code == 302
+            restate_account_opening(_db.session, account, first_due)
+            _db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -671,12 +682,15 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
             ) in resp.data, "precondition: the books drop an occurrence"
             _db.session.expire_all()
             assert not _db.session.get(Transaction, undated_id).is_deleted
-            assert _db.session.get(Transaction, first_id).is_deleted
+            assert _db.session.get(Transaction, first_id) is None
 
     def test_an_undated_hidden_row_on_its_books_stays_deleted_and_is_named(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """No occurrence to match, so its own due day: on the books, it stays."""
+        """No occurrence to match, so its own due day: on the books, it does not come back.
+
+        It is no month of the schedule, so the item has none to remember.
+        """
         with app.app_context():
             account, template_id, undated_id, due = _rent_with_an_undated_row(
                 seed_user, seed_periods,
@@ -697,7 +711,8 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
                 f"Planned-rows account's books, which open {due.isoformat()}."
             ) in resp.data
             _db.session.expire_all()
-            assert _db.session.get(Transaction, undated_id).is_deleted
+            assert _db.session.get(Transaction, undated_id) is None
+            assert not months_deleted(_db.session.get(TransactionTemplate, template_id))
 
 
 class TestAnArchivedDefinitionsLIVERowCounts:
@@ -736,7 +751,7 @@ class TestAnArchivedDefinitionsLIVERowCounts:
 
 
 class TestAnUnwalkableRuleCountsEveryHiddenRow:
-    """The round-4 review's L1: the edit door's fallback was reached by no test and logged nothing."""
+    """The round-4 review's L1: no test reached the edit door's fallback, and it logged nothing."""
 
     def test_the_edit_doors_capture_holds_nothing_back_and_logs_why(
         self, app, auth_client, seed_user, seed_periods, monkeypatch, caplog,
@@ -755,7 +770,7 @@ class TestAnUnwalkableRuleCountsEveryHiddenRow:
             template = _db.session.get(TransactionTemplate, template_id)
 
             scope = planned_rows_books.restorable_before_the_edit(
-                template, BalanceContext.build(seed_user["user"].id),
+                template, BalanceContext.build(seed_user["user"].id), display_today(),
             )
 
             assert {
@@ -812,25 +827,20 @@ def _archived_rent(auth_client, seed_user, seed_periods):
     return account, template_id, first_due
 
 
-def _rent_with_a_row_deleted_below_the_books(auth_client, seed_user, seed_periods):
-    """H-C's setup: the first rent row deleted by hand, then the books moved onto its day.
-
-    Both through their own doors while the rent is ACTIVE, which is why the
-    move commits: a deleted row is not planned.
+def _rent_with_its_first_month_deleted(auth_client, seed_user, seed_periods):
+    """An every-paycheck rent on an early-opened account, its first row deleted by its door.
 
     Returns:
-        ``(account, first_id, first_due, others)`` -- the account, the deleted
-        row and its due day (also the books' new opening day), and the ids of
-        the rent's other rows, all still live.
+        ``(account, template_id, first_due, others)`` -- ``first_due`` is the day the deleted
+        month fell on, and ``others`` the ids of the rent's other rows, all still live.
     """
     account, rows = _account_with_projected_rows(seed_user, seed_periods)
     _db.session.commit()
     first = min(rows, key=lambda row: row.due_date)
-    first_id, first_due = first.id, first.due_date
-    others = {row.id for row in rows} - {first_id}
-    assert auth_client.delete(f"/transactions/{first_id}").status_code == 200
-    _restate_directly(account, first_due)
-    return account, first_id, first_due, others
+    template_id, first_due = first.template_id, first.due_date
+    others = {row.id for row in rows} - {first.id}
+    assert auth_client.delete(f"/transactions/{first.id}").status_code == 200
+    return account, template_id, first_due, others
 
 
 def _rent_with_an_undated_row(seed_user, seed_periods):

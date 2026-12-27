@@ -137,6 +137,7 @@ class GenerationPlan(NamedTuple):
             move to their place's new date and which keep their own (step#5216).
             ``None`` for an owner with no pay periods, who has no rows.
         projected_id: The ``Projected`` status id every generated row carries.
+        only_place: The one place :meth:`at` narrowed it to, or ``None`` for a pass over all.
 
     **It carried a fourth field until plan step C2-b2**, ``gaps`` -- the
     occurrence dates the owner's schedule had no pay period for, which the
@@ -158,6 +159,42 @@ class GenerationPlan(NamedTuple):
     line: tuple[OccurrencePlacement, ...]
     dates: LineDates | None
     projected_id: int
+    only_place: int | None = None
+
+    def at(self, only_place: int | None) -> "GenerationPlan":
+        """Return this plan, to write *only_place* alone, or every occurrence for ``None``.
+
+        For the owner's act on one month, a deleted one brought back
+        (:func:`~app.services.deleted_month_return.bring_back`): a paycheck can hold another
+        occurrence with no row, one before the item was set up, which that act is not about.
+        **Nor is any other row of that paycheck** (:meth:`answering`).
+        """
+        if only_place is None:
+            return self
+        return self._replace(only_place=only_place, placements=tuple(
+            placement for placement in self.placements
+            if placement.place_in_line == only_place
+        ))
+
+    def answering(self, claimants: list) -> list:
+        """Return those of *claimants* that stand for an occurrence this plan writes.
+
+        **A row with no place holds its paycheck against a pass, never against its owner's act on
+        one month** (step#5217's Decision): the pass cannot tell whether that row is the
+        paycheck's own, and the owner has said this month is to be planned.  $500.00 of groceries
+        deleted and brought back is planned beside $40.00 carried into its paycheck, whatever has
+        been typed on that row.
+
+        Args:
+            claimants: The item's rows holding a place or a paycheck of :attr:`placements`
+                (:func:`~app.services._occurrence_claims.rows_claiming`).
+
+        Returns:
+            All of them for a pass over every occurrence, else those at :attr:`only_place`.
+        """
+        if self.only_place is None:
+            return claimants
+        return [row for row in claimants if row.place_in_line == self.only_place]
 
 
 def _named_out_of_reach(

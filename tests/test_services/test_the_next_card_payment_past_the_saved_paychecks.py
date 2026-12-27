@@ -34,6 +34,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext, card_payments_through
 from app.services.card_page import card_page_figures
 from app.services.card_terms import load_card_term_versions
+from app.utils.dates import display_today
 from tests._test_helpers import freeze_today, rebuild_calendar
 from tests.test_routes.test_card_repeating_row_moved import _bill, _standing
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -252,7 +253,7 @@ def test_an_archived_payment_has_none_to_come(seed_user, seed_periods):
     card = _card(seed_user)
     _spend(seed_user, card, seed_periods[_LAST_OF_TEN], "800.00", _MAY_9)
     payment = _payoff(seed_user, card)
-    payment.is_active = False
+    payment.archive(display_today())
     db.session.commit()
 
     [row] = recurring_view.build_archived_rows([payment], _pass(seed_user, _MAY_25))

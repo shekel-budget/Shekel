@@ -87,6 +87,7 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("budget", "categories"),
     ("budget", "coverage_withdrawals"),
     ("budget", "credit_card_params"),
+    ("budget", "deleted_occurrences"),
     ("budget", "escrow_component_versions"),
     ("budget", "escrow_lines"),
     ("budget", "interest_params"),

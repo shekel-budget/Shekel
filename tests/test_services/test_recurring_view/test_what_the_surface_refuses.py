@@ -15,6 +15,7 @@ from app.services import recurring_view
 from app.services.obligations_aggregator import TodaysPrice
 from app.services.pay_calendar import PayCalendar, PayCalendarError
 from app.services.recurrence import RecurrenceResolutionError, read_rule
+from app.utils.dates import display_today
 
 from ._helpers import _calendar, _ctx, _create_expense
 
@@ -84,7 +85,7 @@ class TestNoneMeansDoesNotRepeat:
     def test_the_archived_drawer_refuses_it_too(self, seed_user):
         """Both row kinds reach the same discriminator."""
         tmpl = _create_expense(seed_user, MONTHLY, Decimal("25.00"), day_of_month=9)
-        tmpl.is_active = False
+        tmpl.archive(display_today())
         db.session.flush()
         ctx = _empty_schedule(seed_user)
 
@@ -172,7 +173,7 @@ class TestAnAbsentCadenceIsRefused:
         would pass if the property were removed from the value entirely.
         """
         tmpl = _create_expense(seed_user, MONTHLY, Decimal("25.00"), day_of_month=9)
-        tmpl.is_active = False
+        tmpl.archive(display_today())
         db.session.flush()
         ctx = _ctx(seed_user)
 
@@ -189,7 +190,7 @@ class TestAnAbsentCadenceIsRefused:
         # The control on the control: the active sections DO convert, so the
         # same planted refusal must reach them.  Without this half, deleting
         # ``PayCalendar.cadence`` outright would pass the assertion above.
-        tmpl.is_active = True
+        tmpl.bring_back()
         db.session.flush()
         with pytest.raises(PayCalendarError, match="the cadence was read"):
             recurring_view.build_view([], [tmpl], [], ctx)

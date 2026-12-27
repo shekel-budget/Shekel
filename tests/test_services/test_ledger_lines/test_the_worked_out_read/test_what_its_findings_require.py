@@ -103,9 +103,9 @@ def _delete(txn):
     transaction_service.delete_transaction(txn, txn.user_id)
 
 
-def _soft_delete_transfer(xfer):
-    """Soft-delete *xfer* through the transfer door."""
-    transfer_service.delete_transfer(xfer.id, xfer.user_id, soft=True)
+def _delete_transfer(xfer):
+    """Delete *xfer* through the transfer door."""
+    transfer_service.delete_transfer(xfer.id, xfer.user_id)
 
 
 def _revert_transfer(xfer):
@@ -197,15 +197,15 @@ class TestASourceThatLeftHasNoLine:
             assert _read(seed_user) == before
 
     @pytest.mark.parametrize(
-        "leave", [_soft_delete_transfer, _revert_transfer],
-        ids=["soft-delete", "revert"],
+        "leave", [_delete_transfer, _revert_transfer],
+        ids=["delete", "revert"],
     )
     def test_a_transfer_that_left_reads_as_if_it_never_settled(
         self, app, db, seed_user, seed_periods, leave,
     ):
-        """A settled $250.00 transfer soft-deleted or reverted: the read is as before it.
+        """A settled $250.00 transfer deleted or reverted: the read is as before it.
 
-        A soft delete takes both sides' records with it, and so does a revert
+        A delete takes both sides' records with it, and so does a revert
         (step#6229), the most common way a transfer leaves.  Either
         way neither side's two lines stay, and the read is the one taken
         before the transfer.

@@ -50,8 +50,8 @@ caller): a rule-less definition with no row defines nothing (**R-BAL27**), so
 ``transaction_service.delete_transaction`` asks
 :func:`is_last_row_of_its_definition` and disposes of the definition through
 the same act.  A definition holding OTHER rows -- a bank-born envelope's
-paycheck rows (**R-BAL24**), a cleared cadence's survivors, a soft-deleted
-one-off (still the definition's, 10.8) -- keeps them and stays.
+paycheck rows (**R-BAL24**), a cleared cadence's survivors, one hidden while it is
+archived (still the definition's, 10.8) -- keeps them and stays.
 
 Boundary discipline (``CLAUDE.md`` Architecture): an ORM row in, no Flask
 import.  It MUTATES and does NOT commit -- the caller owns the unit of work.
@@ -68,13 +68,13 @@ def is_last_row_of_its_definition(txn) -> bool:
     The predicate the row's delete door and its dialog share (plan step
     ``balance:X-bi-7b``): TRUE for a one-off's only row, FALSE for a row that
     is not PLACED (``Transaction.is_placed``: a recurring definition's rows
-    are the RULE's, soft-deleted as tombstones), and for a row of a rule-less
+    are the RULE's), and for a row of a rule-less
     definition that holds any
-    OTHER row.  **Soft-deleted rows
-    count as rows**: a soft-deleted one-off is still its definition's (10.8),
-    and disposing of the definition under it would leave a TEMPLATE-priced
-    tombstone with ``template_id NULL`` -- ruling **R-JE**'s state, one door
-    over.
+    OTHER row.  **Hidden rows
+    count as rows**: one hidden while its one-off is archived is still its
+    definition's (10.8), and disposing of the definition under it would leave a
+    TEMPLATE-priced row with ``template_id NULL`` -- ruling **R-JE**'s state, one
+    door over.
 
     One indexed read (``idx_transactions_template``; the partial undated
     index cannot serve a predicate that must see soft-deleted and dated

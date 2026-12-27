@@ -8,8 +8,7 @@ written by the status seam's Transfer arm alone.  These cases grade the
 figure's lifetime at the stored columns, through the service doors: stated by
 a settle and a correction, ``0.00`` for a close of nothing, and released when
 the payment is undone (step#6229; R-BAL365 for a close of nothing: "Reverting a
-$0.00 close clears it, so a re-settle re-prices") and by the delete that takes
-the records off.
+$0.00 close clears it, so a re-settle re-prices").
 """
 
 from decimal import Decimal
@@ -152,47 +151,4 @@ class TestAnUndo:
             _move(xfer_id, user_id, StatusEnum.DONE)
             assert _stored(xfer_id) == (
                 Decimal("120.00"), MovementFigureSourceEnum.RESOLVED,
-            )
-
-
-class TestTheDeleteReleasesTheFigure:
-    """The soft delete takes the records off, and the figure goes with them."""
-
-    def test_a_settled_transfer(self, app, seed_user, seed_periods):
-        """Settled, soft-deleted: back to plan (R-BAL246) holding no figure."""
-        with app.app_context():
-            xfer_id = _settled(seed_user, seed_periods)
-            transfer_service.delete_transfer(
-                xfer_id, seed_user["user"].id, soft=True,
-            )
-            db.session.commit()
-            assert _stored(xfer_id) == (None, None)
-
-    def test_an_undone_transfer(
-        self, app, seed_user, seed_periods,
-    ):
-        """Undone, it holds no record and no figure, and the delete leaves it so."""
-        with app.app_context():
-            user_id = seed_user["user"].id
-            xfer_id = _settled(seed_user, seed_periods)
-            _move(xfer_id, user_id, StatusEnum.PROJECTED)
-            assert not _moved(xfer_id)
-            transfer_service.delete_transfer(xfer_id, user_id, soft=True)
-            db.session.commit()
-            assert _stored(xfer_id) == (None, None)
-            assert not _moved(xfer_id)
-
-    def test_a_close_of_nothing_keeps_its_zero(self, app, seed_user, seed_periods):
-        """A ``$0.00`` close held nothing: it stays Paid at ``0.00`` (R-BAL246's exception)."""
-        with app.app_context():
-            user_id = seed_user["user"].id
-            xfer_id = _settled(seed_user, seed_periods)
-            transfer_service.update_transfer(
-                xfer_id, user_id, figure=typed(Decimal("0")),
-            )
-            db.session.commit()
-            transfer_service.delete_transfer(xfer_id, user_id, soft=True)
-            db.session.commit()
-            assert _stored(xfer_id) == (
-                Decimal("0.00"), MovementFigureSourceEnum.TYPED,
             )

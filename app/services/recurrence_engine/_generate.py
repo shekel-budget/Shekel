@@ -40,14 +40,16 @@ logger = logging.getLogger(__name__)
 
 
 
-def generate_for_template(template, schedule, scenario_id, effective_from=None):
+def generate_for_template(
+    template, schedule, scenario_id, effective_from=None, *, only_place=None,
+):
     """Generate transactions for a template across a pay-period window.
 
     This is the main entry point.  It:
       1. Determines which occurrences the rule names and which pay period each
          lands in, resolved against the OWNER's whole schedule and narrowed to
          the pass's window.
-      2. Skips periods that already have an overridden, deleted, or immutable entry.
+      2. Skips each occurrence a row already answers, whatever that row's state.
       3. Moves a row waiting for one of those paychecks into it, and creates new
          auto-generated transactions for the rest.
 
@@ -58,6 +60,8 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         scenario_id:    The scenario to generate into.
         effective_from: Optional date -- only generate for periods ending on or
                         after this date.  ``None`` applies no lower bound.
+        only_place:     The one place in the line to write
+                        (:meth:`~._plan.GenerationPlan.at`); ``None`` for all.
 
     Returns:
         List of newly created Transaction objects.
@@ -72,6 +76,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     )
     if plan is None:
         return []
+    plan = plan.at(only_place)
 
     # WHICH occurrences still need a row is the shared decision
     # (``recurrence_engine._pass.fill_the_line``); what a row IS
@@ -164,8 +169,9 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
       3. The period must be one the rule fires in.
       4. At least one occurrence the rule names in that period must be
          UNANSWERED -- by any row, in any state, in whatever paycheck that
-         row now sits in.  A soft-deleted or overridden row answering the
-         occurrence blocks it exactly as a live one does.
+         row now sits in.  An overridden row answering the occurrence
+         blocks it exactly as any other does, and one its owner deleted is
+         no occurrence the rule names here at all (step 3).
 
     **The write path's decisions, called rather than restated.**  Steps 1-3
     are ``resolve_generation_plan``, narrowed to this period's placements

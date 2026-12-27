@@ -36,8 +36,9 @@ cell, which a phone hides, so the popup closed and the press said nothing.
 
 from typing import Callable, NamedTuple
 
-from flask import render_template, request
+from flask import Blueprint, render_template, request
 from flask.typing import ResponseReturnValue
+from sqlalchemy.orm.exc import ObjectDeletedError
 
 from app.exceptions import PageOutOfDate, ShekelError
 from app.extensions import db
@@ -106,6 +107,24 @@ def not_found(message: str) -> ResponseReturnValue:
     """
     in_popup = said_in_the_popup(message, 404)
     return ("Not found", 404) if in_popup is None else in_popup
+
+
+def answer_a_vanished_row(blueprint: Blueprint, gone_says: str) -> None:
+    """Have *blueprint*'s doors answer "not found" when a save's own row is gone by its answer.
+
+    Another tab's Delete waits for a save's commit, and the answer is drawn after it, in a
+    transaction of its own (finding BAL-565).  When the Delete commits between the two,
+    SQLAlchemy raises ``ObjectDeletedError`` at the first read of the row.  The save was
+    recorded and the Delete took it off again, so the row no longer exists.  It answers for a
+    repeating item's month as for a one-time row: since step#5217 a deleted month has no row.
+
+    Args:
+        blueprint: The blueprint whose doors draw the row they saved.
+        gone_says: What a phone's popup says.
+    """
+    @blueprint.errorhandler(ObjectDeletedError)
+    def gone_by_its_answer(_exc: ObjectDeletedError) -> ResponseReturnValue:
+        return not_found(gone_says)
 
 
 class RedrawnCard(NamedTuple):

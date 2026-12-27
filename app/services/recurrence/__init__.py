@@ -322,6 +322,7 @@ from app.services.recurrence._spec import (
     AuthoredLine,
     DueOn,
     EarlierTerms,
+    LineBreak,
     RecurrenceSpec,
 )
 from app.services.recurrence._stretch import ResolvedStretch
@@ -404,6 +405,7 @@ __all__ = [
     "EndsOnDate",
     "Indefinite",
     "LastWeekday",
+    "LineBreak",
     "MonthCoordinate",
     "MonthReading",
     "NeverEnds",

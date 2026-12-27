@@ -118,25 +118,15 @@ def moved_by_the_owner(row, *, into):
     return row
 
 
-def a_deleted_occurrence(db_session, owner, period, **definition):
-    """*owner*'s every-period expense, its row in *period* DELETED the way the delete door does.
+def an_archived_occurrence(db_session, owner, period, **definition):
+    """*owner*'s every-period expense, ARCHIVED, its row in *period* hidden with it.
 
-    A row the owner deleted, built and deleted as the application does both:
-    :func:`make_expense_template` given *definition* (only the keywords a
-    caller passes, so every other default stays that builder's own), its row
-    from :func:`generate_row_of`, committed, then
-    ``transaction_service.delete_transaction`` and a second commit.  A
-    recurring row's delete HIDES it rather than removing it
-    (``transaction_service._delete._leaves_the_books``: ``soft = txn.recurs``,
-    ``app/services/transaction_service/_delete.py:237``; the soft arm sets
-    ``is_deleted`` at ``:446-447``), so the row stays in the table, deleted and
-    carrying its name: the row a transaction door names only to a requester
-    who may reach it (ruling **R-CC104**).  Added at plan step
-    ``balance:X-bi-6-4d-2`` for the stranger's and the companion's probes of
-    such a row, and the two route cases that built it by hand.
+    The one hidden row there is (step#5217): an archive hides the item's unpaid rows
+    (``routes/templates/crud._soft_delete_projected_rows``), and a month its owner deletes has no
+    row.  Its name reaches only a requester who may reach the row (ruling **R-CC104**).
 
     Args:
-        db_session: The test's SQLAlchemy session; committed twice.
+        db_session: The test's SQLAlchemy session; committed.
         owner: The owning user's fixture dict (``seed_user``'s shape).
         period: The owner's :class:`~app.models.pay_period.PayPeriod` the row
             is generated in.
@@ -144,19 +134,68 @@ def a_deleted_occurrence(db_session, owner, period, **definition):
             ``amount``, ``category_key``, ``companion_visible``, ...).
 
     Returns:
-        The deleted :class:`~app.models.transaction.Transaction`, committed.
+        The hidden :class:`~app.models.transaction.Transaction`, committed.
     """
     # Pylint: ``import-outside-toplevel`` -- the lazy-app-import convention, as
     # :func:`settlement_if_settling` imports the transaction service.
     # pylint: disable=import-outside-toplevel
-    from app.services import transaction_service
+    from app.utils.dates import display_today
 
     template = make_expense_template(db_session, owner, **definition)
     row = generate_row_of(template, period)
-    db_session.commit()
-    transaction_service.delete_transaction(row, owner["user"].id)
+    template.archive(display_today())
+    row.is_deleted = True
     db_session.commit()
     return row
+
+
+def months_deleted(definition):
+    """``[(place, date)]`` of the months its owner deleted from *definition* (step#5217).
+
+    Each is known by one of the two and the other is ``None``: its place in the item's line, or
+    its date where the line has no place for it
+    (:class:`~app.models.deleted_occurrence.DeletedOccurrence`).
+    """
+    return sorted(
+        (
+            (month.place_in_line, month.occurs_on)
+            for month in definition.deleted_occurrences
+        ),
+        key=lambda month: (month[0] is None, month),
+    )
+
+
+def months_offered(definition):
+    """``{date: the record's id}`` of the months of *definition* that can be brought back."""
+    # Pylint: ``import-outside-toplevel`` -- the lazy-app-import convention, as
+    # :func:`an_archived_occurrence`.
+    # pylint: disable=import-outside-toplevel
+    from app.extensions import db
+    from app.services.balance_at import BalanceContext
+    from app.services.deleted_month_return import months_to_bring_back
+
+    db.session.expire_all()
+    return {
+        month.placement.occurrence: month.id
+        for month in months_to_bring_back(
+            definition, BalanceContext.build(definition.user_id),
+        )
+    }
+
+
+def month_brought_back(definition, day):
+    """Bring back the month on *day* its owner deleted from *definition*, which must be offered."""
+    # Pylint: ``import-outside-toplevel`` -- as above.
+    # pylint: disable=import-outside-toplevel
+    from app.extensions import db
+    from app.services.balance_at import BalanceContext
+    from app.services.deleted_month_return import bring_back
+
+    bring_back(
+        definition, months_offered(definition)[day], BalanceContext.build(definition.user_id),
+    )
+    db.session.commit()
+    db.session.expire_all()
 
 
 def clear_the_schedule(template):
@@ -190,7 +229,8 @@ def clear_the_schedule(template):
       writes with no place, and migration ``6b51949c2c1b`` gave none to the
       rows of a definition with no schedule.  So the rule goes and every row
       of the definition loses its place, whatever its state and in every
-      scenario, as the transfer act does for its table.
+      scenario, as the transfer act does for its table; and each month deleted
+      from it is known by its date from then on, as a transfer's is.
 
     Two live rows of one definition may share a date when their places go:
     each was written by the schedule, and the bills' date index
@@ -220,6 +260,9 @@ def clear_the_schedule(template):
     from app.models.transaction import Transaction
     from app.models.transfer_template import TransferTemplate
     from app.routes._recurrence_form_helpers import _clear_recurrence_rule
+    from app.services.balance_at import BalanceContext
+    from app.services.deleted_occurrences import leave_the_line
+    from app.services.line_places import dates_of_the_deleted
     from app.services.transfer_service import undate_transfers_of_a_stopped_repeat
 
     if template.recurrence_rule is None:
@@ -227,11 +270,13 @@ def clear_the_schedule(template):
             f"template {template.id} ({template.name!r}) has no schedule to "
             "clear: a fixture wanting a definition with none builds it without one"
         )
+    ctx = BalanceContext.build(template.user_id)
     if isinstance(template, TransferTemplate):
-        _clear_recurrence_rule(template)
+        _clear_recurrence_rule(template, ctx)
         undate_transfers_of_a_stopped_repeat(template)
         db.session.flush()
         return template
+    leave_the_line(template, dates_of_the_deleted(template, ctx))
     template.recurrence_rule = None
     for row in db.session.query(Transaction).filter(
         Transaction.template_id == template.id,

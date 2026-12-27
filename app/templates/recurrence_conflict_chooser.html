@@ -13,7 +13,7 @@
    Context (routes/_recurrence_conflict_chooser.render_recurrence_conflict_chooser):
      choices          -- list[ConflictChoice] (row_id, due_date,
                          period_label, amount, asks_follow,
-                         is_deleted_conflict, is_off_schedule, account).
+                         is_off_schedule, account).
                          ``amount`` (ShownAmount) is what the row comes to once
                          saved: named on "Keep" only where it is the row's own,
                          and beside the row where its owner typed none
@@ -221,15 +221,12 @@
                 </span>
                 <span class="text-muted small">{{ choice.period_label }}</span>
                 {% block choice_name scoped %}{% endblock choice_name %}
-                {% if choice.is_deleted_conflict %}
-                <span class="badge bg-secondary-subtle text-secondary ms-1">you deleted this</span>
-                {% endif %}
                 {% block choice_mark scoped %}
                 {% if choice.is_off_schedule %}
                 <span class="badge bg-secondary-subtle text-secondary ms-1">not on the schedule</span>
                 {% endif %}
                 {% endblock choice_mark %}
-                {% if choice.asks_follow and not choice.is_deleted_conflict and not choice.amount.is_its_own %}
+                {% if choice.asks_follow and not choice.amount.is_its_own %}
                 <span class="small ms-1"><span class="font-mono">{{ money(choice.amount.figure) }}</span> once saved</span>
                 {% endif %}
                 {% if carried is not none %}
@@ -247,9 +244,7 @@
                        name="{{ decision_prefix }}{{ choice.row_id }}"
                        id="keep-{{ choice.row_id }}" value="{{ decision_keep }}" checked>
                 <label class="btn btn-outline-secondary" for="keep-{{ choice.row_id }}">
-                  {% if choice.is_deleted_conflict %}
-                  Keep deleted
-                  {% elif choice.amount.is_its_own %}
+                  {% if choice.amount.is_its_own %}
                   Keep <span class="font-mono">{{ money(choice.amount.figure) }}</span>
                   {% else %}
                   Keep it
@@ -309,11 +304,10 @@
             {% endif %}
             {% if repeats and moved_to is not none %}
             {% if takes_effect.account_from is none %}
-            They move to {{ moved_to }} with it. Any overdue one does too{% if new_amount is not none %}, and
-            a deleted one you bring back returns there{% endif %}.
+            They move to {{ moved_to }} with it. Any overdue one does too.
             {% else %}
             Those due from {{ takes_effect.account_from.strftime('%b %d, %Y') }} on move to
-            {{ moved_to }} with it{% if new_amount is not none %}, a deleted one you bring back among them{% endif %}.
+            {{ moved_to }} with it.
             {% endif %}
             {% endif %}
             Settled history is never touched.

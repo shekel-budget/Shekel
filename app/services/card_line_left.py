@@ -51,7 +51,7 @@ from app.utils.by_day import ByDay
 
 def on_the_days_they_had(
     line: AuthoredLine, before: ByDay[MoneyAccounts], after: ByDay[MoneyAccounts],
-    calendar: PayCalendar,
+    calendar: PayCalendar, *, begins: int | None,
 ) -> AuthoredLine:
     """Return *line* with each earlier payment on the day it had before the accounts change.
 
@@ -60,6 +60,9 @@ def on_the_days_they_had(
         before: The accounts of the payment as they stand.
         after: Those the save leaves.
         calendar: The owner's pay calendar.
+        begins: The place the save's own terms start at, ``None`` where it states none.  A
+            set from there on is this save's, on the dates of the card it sends them to: it
+            is an earlier one only where a break comes after it (step#5217).
 
     Returns:
         The line to store: *line* itself where no earlier payment follows a card's due dates,
@@ -72,7 +75,9 @@ def on_the_days_they_had(
     had, has = (accounts.map(_due_dates_of) for accounts in (before, after))
     earlier: list[EarlierTerms] = []
     for terms in line.earlier:
-        if not follows_card_due_dates(terms.spec.unit):
+        if not follows_card_due_dates(terms.spec.unit) or (
+            begins is not None and terms.spec.starts_at_place >= begins
+        ):
             earlier.append(terms)
             continue
         days, stays = _days_of(terms, had), _days_of(terms, has)
@@ -174,7 +179,8 @@ def _names_through(
 
 
 def write_the_days_they_had(
-    template: TransferTemplate, after: ByDay[MoneyAccounts], calendar: PayCalendar,
+    template: TransferTemplate, after: ByDay[MoneyAccounts], calendar: PayCalendar, *,
+    begins: int | None,
 ) -> None:
     """Write *template*'s line as :func:`on_the_days_they_had` leaves it.
 
@@ -185,12 +191,15 @@ def write_the_days_they_had(
         template: The transfer.  Its rule is written through the ORM and not flushed.
         after: The accounts the save leaves it.
         calendar: The owner's pay calendar.
+        begins: See :func:`on_the_days_they_had`.
     """
     rule = template.recurrence_rule
     if rule is None or stored_cadence(rule) is None:
         return
     line = authored_line(rule)
-    kept = on_the_days_they_had(line, accounts_of(template), after, calendar)
+    kept = on_the_days_they_had(
+        line, accounts_of(template), after, calendar, begins=begins,
+    )
     if kept != line:
         restate_line(rule, kept, calendar)
 

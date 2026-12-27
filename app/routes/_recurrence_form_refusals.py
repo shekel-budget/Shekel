@@ -76,6 +76,7 @@ from app.services.definition_unarchive import UnarchiveScope
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_templates,
 )
+from app.utils.dates import display_today
 
 LOAN_PAYMENT_CANNOT_BE_ONE_TIME: str = (
     "A loan payment repeats for the life of the loan, so it cannot be made "
@@ -788,7 +789,7 @@ class StrandingCheck:
         """
         return cls(
             restorable=planned_rows_books.restorable_before_the_edit(
-                template, pass_ctx,
+                template, pass_ctx, display_today(),
             ),
             comes_on=comes_on,
             destination_id=accounts_of(template).newest.destination_id,

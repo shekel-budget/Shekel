@@ -9,11 +9,6 @@
    It asks about the payments the switch moves: those in today's paycheck and
    later ones whose date the new repeat does not name.
 
-   A DELETED payment gets no choice, only a sentence: its date is not one of
-   the payment's dates any more, so the new date gets a payment whichever way
-   it could be answered, and two buttons with one outcome would be a question
-   that decides nothing.  Apply and Cancel are the owner's answer to it.
-
    Context (routes/card/_payments_follow): choices, change_sentence (the
    change in the owner's terms: what they just did), page_title, new_dates
    and new_date (where the payments go, in the plural and for one payment),
@@ -31,10 +26,6 @@
 </p>
 {% endblock chooser_lead %}
 
-{% block bulk_actions %}
-{% if choices | rejectattr("is_deleted_conflict") | list %}{{ super() }}{% endif %}
-{% endblock bulk_actions %}
-
 {% block follow_all_label %}Move all to {{ new_dates }}{% endblock follow_all_label %}
 
 {# Every payment asked about is off the new repeat's dates, which is what the page is
@@ -43,21 +34,12 @@
 
 {% block choice_name %}<span class="small ms-1">{{ choice.name }}</span>{% endblock choice_name %}
 
-{% block choice_decision %}
-{% if choice.is_deleted_conflict %}
-<span class="text-muted small">Stays deleted</span>
-{% else %}
-{{ super() }}
-{% endif %}
-{% endblock choice_decision %}
-
 {% block follow_label %}Move to {{ new_date }}{% endblock follow_label %}
 
 {% block chooser_note %}
 <ul class="text-muted small">
   {#- Each one asked about has an amount its owner typed: one with none is
       never asked about (routes/card/_payments_follow). #}
-  {% if choices | rejectattr("is_deleted_conflict") | list %}
   <li>
     Keep: this payment stays on its date for the amount you typed, and
     {{ new_date }} gets a payment of its own as well.
@@ -66,14 +48,6 @@
     Move: the amount you typed is dropped, and the payment on {{ new_date }}
     takes this one's place.
   </li>
-  {% endif %}
-  {% if choices | selectattr("is_deleted_conflict") | list %}
-  <li>
-    A payment you deleted stays deleted, but {{ new_date }} still gets a
-    payment. If you do not want that one, delete it on the grid after you
-    apply.
-  </li>
-  {% endif %}
   <li>Payments you have already paid never move.</li>
 </ul>
 {% endblock chooser_note %}

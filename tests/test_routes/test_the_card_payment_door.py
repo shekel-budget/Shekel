@@ -46,7 +46,7 @@ from app.services import card_payoff
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
-from tests._test_helpers import create_account_of_type, freeze_today
+from tests._test_helpers import create_account_of_type, freeze_today, months_deleted
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_a_line_re_dated import _pay
@@ -262,6 +262,8 @@ class TestTheSwitch:
     ):
         """Jan 2's deleted, then statement and back: payoff rows start Jan 2 and owe it no more.
 
+        Nothing is asked either way: a deleted month has no row to ask about (step#5217).
+
         The application dates a card's payment, so nobody typed Jan 2 (step#5216's Decision
         for its task#6408).
         """
@@ -269,7 +271,7 @@ class TestTheSwitch:
             card = _card(seed_user)
             template = _with_its_payoff(seed_user, seed_periods, card)
             _deleted(seed_user, template, date(2026, 1, 2))
-            _apply(auth_client, _read_chooser(_switch(auth_client, card, "statement")))
+            assert _switch(auth_client, card, "statement").status_code == 302
             assert _live_dates(template) == _DUE_ON_27
 
             resp = _switch(auth_client, card, "payoff")
@@ -570,10 +572,10 @@ class TestATypedOverPaymentIsAskedAbout:
             assert _live_dates(template) == sorted([date(2026, 1, 16), *_DUE_ON_27])
             assert _figure(typed, seed_user) == Decimal("300.00")
 
-    def test_a_deleted_one_is_shown_and_offered_no_decision(
+    def test_a_deleted_one_is_not_asked_about(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The deleted Jan 16 payment is listed as staying deleted, with no radio."""
+        """Jan 16's deleted: the switch asks nothing of it (step#5217), and it stays deleted."""
         with app.app_context():
             card = _card(seed_user)
             template = _with_its_payoff(seed_user, seed_periods, card)
@@ -581,11 +583,9 @@ class TestATypedOverPaymentIsAskedAbout:
 
             resp = _switch(auth_client, card, "statement")
 
-            page = _read_chooser(resp)
-            assert "Stays deleted" in resp.get_data(as_text=True)
-            assert page.radio_names == set()
-            _apply(auth_client, page)
+            assert resp.status_code == 302
             assert _live_dates(template) == _DUE_ON_27
+            assert months_deleted(template) == [(None, date(2026, 1, 16))]
 
 
 class TestAPaymentTheTermsLeftOnItsOwnDay:

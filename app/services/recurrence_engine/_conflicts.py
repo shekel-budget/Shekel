@@ -13,8 +13,10 @@ how a row is put on its definition's accounts, and how it is handed back.  A
 transfer's go through ``transfer_service``, as every write of one does.  The two
 engines had a body each until a transfer's save asked about its accounts too.
 
-**Nothing here deletes.**  "Keep" leaves the row untouched, "use" clears the
-override / soft-delete flags and hands the row back to its definition, and
+**Nothing here deletes, and nothing brings a deleted month back** (step#5217): one its
+owner deleted has no row, and its item's page is where it comes back
+(:mod:`app.services.deleted_month_return`).  "Keep" leaves the row untouched, "use" clears
+the override and hands the row back to its definition, and
 "move" puts a row changed by hand on its definition's accounts and keeps
 everything else about it.  **The edit's regeneration runs next and treats a row
 handed back as any other of its definition's** (finding#2849): it takes the
@@ -22,13 +24,8 @@ new name, category and accounts, and one whose date the edit took away goes,
 since the new date has a row.  The answers ran after it until task#4809, so
 the pass skipped the row while it was held and both dates stood.
 
-**"Use" un-deletes only what the definition's unarchive would restore** (ruling
-**R-BAL253**, developer 2026-10-09): a deleted row its books hold is left
-deleted and untouched, and named
-(:func:`~app.services.use_the_template.restored_by_use`).
-
 **A row a move left on a card takes its figure back and keeps its hold**
-(**ruling#2991**; :attr:`~app.services.use_the_template.UseRestore.keep_their_hold`),
+(**ruling#2991**; :attr:`~app.services.use_the_template.HandedBack.keep_their_hold`),
 **and so does a row the owner kept on other accounts than its definition's**
 (**ruling#3230**): "use" answers the price, and the row stays where he put
 it, so no later pass moves it unasked, while its date stands.
@@ -39,12 +36,8 @@ transfer moves money asks, for each unpaid row changed by hand, whether it moves
 too, and a row he moves takes the definition's accounts, a transfer's both, and
 keeps its hand change -- its figure, its paycheck, its hold.  The accounts are
 the DEFINITION's, read off the row's own template, never a value from the form.
-**A deleted row "use" brings back returns on its definition's accounts** for the
-same reason: it comes back as the definition's
-row, so it is asked the books question where it will sit (R-BAL253) and no
-later pass moves it.  Before this a row the chooser handed back kept the
-account it had, and took the new price on the old account (task#2931's review,
-L1).
+**A row its item's archive hid goes on them too, before the unarchive brings it back**
+(:func:`put_hidden_rows_on`), so the books are asked about the account it will sit on.
 
 **"Use" WRITES NO FIGURE, and that is plan step X-au-e** (ruling **R-JD**; a
 transfer's, X-au-f).  Every generated row is derived now, so "move this instance to the
@@ -60,35 +53,19 @@ figure it does not write is a figure it cannot back-date.
 occur** (ruling **R-JD**, developer 2026-09-03).  X-au-e's specification had it
 deleted outright, on the ground that a hand-edited month owns its figure and a
 regeneration that writes no figure cannot overwrite one.  Both halves of that
-are true and neither reaches the offer: ``txn.is_override = False`` below is the
-only writer in ``app/`` that clears that flag on a TEMPLATE-LINKED transaction,
-and likewise its only per-row un-delete outside archiving and unarchiving the
-whole template.
-
-*The qualifier is load-bearing and a first draft omitted it.*  An AST census of
-every writer of the two flags found nine that clear one, not six: besides the
-create paths, ``transfer_service._update`` and ``._restore``
-cleared ``is_override`` on a shadow through a VARIABLE
-(``shadow.is_override = flag``), which a grep for the literal cannot see, and
-``._restore`` un-deleted both legs.
-Those doors reached SHADOWS only, and ``ck_transactions_one_pricing_link`` made
-``transfer_id`` exclusive with ``template_id`` -- so the conclusion held by the
-schema rather than by the count, which is the stronger ground anyway.  Since
-plan step ``balance:X-bi-6-4d-2`` no transaction row names a transfer (plan
-step ``balance:X-bi-6-5`` dropped the column), and those two doors write the flags
-on the transfer itself, so they reach no transaction row at all.
-
-Deleting the decision would have stranded every
+are true and neither reaches the offer: :func:`_hand_a_row_back` is the
+only writer in ``app/`` that clears ``is_override`` on a TEMPLATE-LINKED
+transaction.  Deleting the decision would have stranded every
 overridden row permanently OWN, 40 of them on the 2026-09-03 production clone,
 with no route back to the definition until plan step X-au-h reworks the flag.
 
-**It answers the OVERRIDDEN and SOFT-DELETED conflicts only, never a RETAINED
-one.**  ``RecurrenceConflict.retained`` (plan step R10-a) names rows a maintain
+**It answers the OVERRIDDEN conflicts only, never a RETAINED one.**
+``RecurrenceConflict.retained`` (plan step R10-a) names rows a maintain
 pass left untouched because the owner has records against them, and there is no
 keep-vs-use question to put to the owner about such a row: the pass already
 took the only safe outcome.  The route reports them with
 ``flash_retained_notice`` and does not render the chooser for them, and
-``apply_conflict_decisions`` allow-lists ``overridden | deleted``, so a
+``apply_conflict_decisions`` allow-lists the rows the page asked about, so a
 retained id cannot reach this module even from a crafted form.
 """
 import logging
@@ -109,7 +86,7 @@ from app.services._recurrence_maintain import BLOCK_OVERRIDE, owner_hold_on
 from app.services.definition_accounts import accounts_of
 from app.services.use_the_template import (
     PassAhead,
-    restored_by_use,
+    handed_back_by_use,
     sits_off_its_definitions_accounts,
     takes_its_definitions_price,
 )
@@ -153,12 +130,12 @@ class AnswerActs(NamedTuple):
     Attributes:
         reporting: The engine's :class:`ConflictReporting`.
         model: Its row model, whose ids the answers name.
-        put_on_its_accounts: ``(row, due) -> None``: put an unpaid row, live or deleted, on
-            the accounts its definition gives one due *due*, dated for a card it arrives on,
-            everything else about it kept.  *due* is the day it is due once the save's pass
-            has run (:meth:`~app.services.use_the_template.PassAhead.day_of`).
-        hand_back: ``(row, keeps_its_hold) -> None``: bring it back if it is deleted, make
-            its definition price it, and clear its hold unless it keeps it.
+        put_on_its_accounts: ``(row, due) -> None``: put an unpaid row, showing or hidden with
+            its archived item, on the accounts its definition gives one due *due*, dated for a
+            card it arrives on, everything else about it kept.  *due* is the day it is due
+            once the save's pass has run (:meth:`~app.services.use_the_template.PassAhead.day_of`).
+        hand_back: ``(row, keeps_its_hold) -> None``: make its definition price it, and
+            clear its hold unless it keeps it.
     """
 
     reporting: ConflictReporting
@@ -170,7 +147,7 @@ class AnswerActs(NamedTuple):
 def apply_the_answers(
     acts: AnswerActs, row_ids: Sequence[int], action: str, ctx: BalanceContext,
     ahead: PassAhead = PassAhead(),
-) -> str | None:
+) -> None:
     """Resolve the rows a regeneration would hold back, by the owner's answers.
 
     Called by the route layer after the user responds to the conflict prompt,
@@ -185,22 +162,19 @@ def apply_the_answers(
     ``new_amount`` until plan steps X-au-e and X-au-f, which would now declare
     the row its owner's.
 
-    **It takes the edit's READ PASS rather than an owner id** (ruling
-    **R-BAL253**): a deleted row is un-deleted only where its definition's
-    unarchive would restore it, which is asked of the books, the rule and the
-    calendar the save leaves -- the pass its regeneration resolved against
-    (:func:`~app.services.use_the_template.restored_by_use`) -- and the
+    **It takes the edit's READ PASS rather than an owner id**: which rows keep
+    their hold is asked of the rule and the calendar the save leaves -- the pass its
+    regeneration resolves against
+    (:func:`~app.services.use_the_template.handed_back_by_use`) -- and the
     owner is that pass's, never an id beside it (developer ruling
-    2026-08-16).  Every picked row is checked before any is changed, so the
-    books are asked once, of rows as they stand.
+    2026-08-16).
 
     Args:
         acts: The engine's :class:`AnswerActs`.
         row_ids: The ids of its rows to resolve.
-        action:          'update' -- clear override/delete and hand the row
-                         back to its definition; a deleted row its books
-                         hold stays deleted, untouched, and so does the line
-                         where money left over waits beside a bill.
+        action:          'update' -- clear the override and hand the row
+                         back to its definition; the line where money left
+                         over waits beside a bill is left as it is.
                          'keep' -- leave the row unchanged.
                          'move' -- put a live, unpaid row changed by hand on
                          its definition's accounts, keeping its hand change
@@ -214,12 +188,7 @@ def apply_the_answers(
                          leaves it on, and "use" leaves a
                          row its owner put somewhere held there only where
                          that pass would keep it
-                         (:func:`~app.services.use_the_template.restored_by_use`).
-
-    Returns:
-        The sentence naming the picked rows left deleted
-        (:attr:`~app.services.use_the_template.UseRestore.notice`), or
-        ``None`` when none is -- always ``None`` for "keep" and "move".
+                         (:func:`~app.services.use_the_template.handed_back_by_use`).
     """
     if action == "keep":
         # Nothing to do -- the user wants to keep their overrides.
@@ -227,14 +196,14 @@ def apply_the_answers(
             acts, ctx, action, "kept (no mutation)",
             **{acts.reporting.kept_count: len(row_ids)},
         )
-        return None
+        return
     if action not in ("move", "update"):
-        return None
+        return
     picked, skipped_count = _owned(acts, row_ids, ctx)
     if action == "move":
         _move(acts, picked, ctx, skipped_count, ahead)
-        return None
-    return _hand_back(acts, picked, ctx, skipped_count, ahead)
+    else:
+        _hand_back(acts, picked, ctx, skipped_count, ahead)
 
 
 def _log(
@@ -300,8 +269,8 @@ def _owned(
 def _hand_back(
     acts: AnswerActs, picked: Sequence[Any], ctx: BalanceContext, skipped_count: int,
     ahead: PassAhead,
-) -> str | None:
-    """Hand the owner's "use" picks back to their definition, less those left deleted.
+) -> None:
+    """Hand the owner's "use" picks back to their definition.
 
     Args:
         acts: The engine's :class:`AnswerActs`.
@@ -309,59 +278,34 @@ def _hand_back(
         ctx: The edit's read pass.
         skipped_count: The ids :func:`_owned` skipped.
         ahead: See :func:`apply_the_answers`.
-
-    Returns:
-        The sentence naming the rows left deleted, or ``None``.
     """
     # **Money waiting beside a bill takes nothing from the bill** (step#6530's
     # Decision).  The page asks no price of it, so only a crafted answer names it.
     picked = [row for row in picked if takes_its_definitions_price(row)]
-    # **A deleted row brought back returns on its definition's accounts**
-    # (**ruling#3230**): it comes back as the definition's row, and the books question
-    # below is asked where it will sit.  Moved and flushed BEFORE that question, which
-    # reads the stored accounts; a row the books then hold stays deleted there, which no
-    # balance counts.  **One re-priced and then deleted is one too**: a delete keeps
-    # ``is_override``, so the regeneration files it under its overridden conflicts, and
-    # the account question, which asks nothing of a deleted row, never reaches it.  Left
-    # out here it came back on the account it was deleted from and was held there for
-    # good (the adversarial review of task#3237, H1).
-    put_deleted_rows_on_their_accounts(acts, picked, ahead)
-
-    # **What the unarchive would leave deleted, "use" leaves deleted** (ruling
-    # **R-BAL253**), and a row that names no definition is left as it is (ledger row
-    # **N-440**): asked once, of every picked row as it stands.
-    use = restored_by_use(picked, ctx, ahead)
-    for row in use.handed_back:
+    # A row that names no definition is left as it is (ledger row **N-440**).
+    use = handed_back_by_use(picked, ctx, ahead)
+    for row in use.rows:
         acts.hand_back(row, row.id in use.keep_their_hold)
     db.session.flush()
-    # The three sum to the ids handed in: handed back, skipped (gone, not the owner's, or
-    # naming no definition) and left deleted.
     _log(
         acts, ctx, "update", "resolved (update)",
-        resolved_count=len(use.handed_back),
-        skipped_count=skipped_count + len(use.orphaned),
-        kept_deleted_count=len(use.left_deleted),
+        resolved_count=len(use.rows), skipped_count=skipped_count + len(use.orphaned),
     )
-    return use.notice
 
 
-def put_deleted_rows_on_their_accounts(
-    acts: AnswerActs, rows: Sequence[Any], ahead: PassAhead = PassAhead(),
-) -> None:
-    """Put each soft-deleted row of *rows* on its definition's accounts, still deleted.
+def put_hidden_rows_on(acts: AnswerActs, rows: Sequence[Any]) -> None:
+    """Put each of an archived definition's hidden *rows* on its accounts, still hidden.
 
-    What an answer that brings a row back does first (:func:`_hand_back`), and so does an
-    unarchive (``routes._unarchive_act``): the books are then asked about the account the
-    row comes back on.  A live row is left alone.
+    What an unarchive does first (``routes._unarchive_act``): the books are then asked about
+    the account the row comes back on.
 
     Args:
         acts: The engine's :class:`AnswerActs`.
-        rows: The rows that would come back, less any that keeps its own accounts.
-        ahead: See :func:`apply_the_answers`.
+        rows: The hidden rows that would come back, less any that keeps its own accounts.
     """
     for row in rows:
-        due = ahead.day_of(row)
-        if row.is_deleted and sits_off_its_definitions_accounts(row, due):
+        due = row.day_off_a_card
+        if sits_off_its_definitions_accounts(row, due):
             acts.put_on_its_accounts(row, due)
     db.session.flush()
 
@@ -370,7 +314,7 @@ def _move(
     acts: AnswerActs, rows: Sequence[Any], ctx: BalanceContext, skipped_count: int,
     ahead: PassAhead,
 ) -> None:
-    """Put each live, unpaid row changed by hand on its definition's accounts.
+    """Put each unpaid row changed by hand on its definition's accounts.
 
     **The account half of an edit** (**ruling#3230**, task#3237, task#6540): the
     owner answered "Move to <accounts>" for these rows, so each takes the ones its
@@ -379,11 +323,10 @@ def _move(
 
     **Only a row the question can be asked of moves**: one held by its owner's
     hand change (``_recurrence_maintain.owner_hold_on`` answers
-    ``BLOCK_OVERRIDE``), live, and on other accounts than its definition's
+    ``BLOCK_OVERRIDE``), and on other accounts than its definition's
     (:func:`~app.services.use_the_template.sits_off_its_definitions_accounts`).
-    A settled row is history and never moves ("Paid rows never move"), and a
-    soft-deleted one is on no balance; this refuses those whatever ids it is
-    handed.  **It does not ask the books question**: whether the new
+    A settled row is history and never moves ("Paid rows never move"); this refuses
+    one whatever ids it is handed.  **It does not ask the books question**: whether the new
     accounts' books would hold the row's day (ruling **R-PC99**) is the
     caller's, asked where the page is built
     (``routes._recurrence_account_question.AccountQuestion.movable``, which
@@ -403,7 +346,7 @@ def _move(
     """
     moved = [
         row for row in rows
-        if owner_hold_on(row) == BLOCK_OVERRIDE and not row.is_deleted
+        if owner_hold_on(row) == BLOCK_OVERRIDE
         and sits_off_its_definitions_accounts(row, ahead.day_of(row))
     ]
     for row in moved:
@@ -421,7 +364,7 @@ def _put_on_its_definitions_account(txn: Transaction, due: date) -> None:
     **The relationship is assigned, not only the column** (the adversarial
     review of task#3237, M1): a reader of ``txn.account`` later in the
     same request -- the card-move hold in
-    :func:`~app.services.use_the_template.restored_by_use` reads it -- would
+    :func:`~app.services.use_the_template.handed_back_by_use` reads it -- would
     otherwise see the account the row left until the session expired it.  The
     account is the one its definition is on the day it is due
     (:func:`~app.services.definition_accounts.accounts_of`).
@@ -445,7 +388,7 @@ def _put_on_its_definitions_account(txn: Transaction, due: date) -> None:
 
 
 def _hand_a_row_back(txn: Transaction, keeps_its_hold: bool) -> None:
-    """Hand *txn* back to its definition, live and priced by it.
+    """Hand *txn* back to its definition, priced by it.
 
     **The whole of "use the template's amount"** since plan step X-au-e: the row stops
     owning a figure and DECLARES the definition that prices it, which is the same statement
@@ -456,10 +399,9 @@ def _hand_a_row_back(txn: Transaction, keeps_its_hold: bool) -> None:
     Args:
         txn: The row.
         keeps_its_hold: Whether it stays its owner's
-            (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
+            (:attr:`~app.services.use_the_template.HandedBack.keep_their_hold`).
     """
     txn.is_override = keeps_its_hold
-    txn.is_deleted = False
     declare_derived(txn, AmountSourceEnum.TEMPLATE)
 
 
@@ -477,15 +419,15 @@ def put_hidden_rows_on_their_accounts(rows: Sequence[Transaction]) -> None:
     """Put a bill's hidden rows on its accounts, before an unarchive brings them back.
 
     Args:
-        rows: See :func:`put_deleted_rows_on_their_accounts`.
+        rows: See :func:`put_hidden_rows_on`.
     """
-    put_deleted_rows_on_their_accounts(_ACTS, rows)
+    put_hidden_rows_on(_ACTS, rows)
 
 
 def resolve_conflicts(
     transaction_ids: Sequence[int], action: str, ctx: BalanceContext,
     ahead: PassAhead = PassAhead(),
-) -> str | None:
+) -> None:
     """Resolve transactions a regeneration would hold back, by the owner's answers.
 
     Args:
@@ -493,8 +435,5 @@ def resolve_conflicts(
         action: See :func:`apply_the_answers`.
         ctx: See :func:`apply_the_answers`.
         ahead: See :func:`apply_the_answers`.
-
-    Returns:
-        :func:`apply_the_answers`' sentence, or ``None``.
     """
-    return apply_the_answers(_ACTS, transaction_ids, action, ctx, ahead)
+    apply_the_answers(_ACTS, transaction_ids, action, ctx, ahead)

@@ -25,6 +25,7 @@ from app.models.ref import Status
 from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._refused_press import (
     CHANGED_ELSEWHERE_MSG,
+    answer_a_vanished_row,
     not_found,
     said_in_the_popup,
 )
@@ -334,6 +335,9 @@ def _row_gone_is_not_found(_exc):
     return not_found(ROW_NO_LONGER_EXISTS_MSG)
 
 
+answer_a_vanished_row(transactions_bp, ROW_NO_LONGER_EXISTS_MSG)
+
+
 def _changed_day_records_nothing(txn):
     """Return the sentence for a day changed beside Credit that no payment takes.
 
@@ -452,9 +456,9 @@ def _door_naming_a_gone_row(refusal):
     waits for THAT TRANSACTION to end -- not the request's.  A view that
     commits and then draws its answer, or rolls back and then redraws its
     refusal, opens a second transaction, and a queued Delete commits between
-    the two (finding BAL-565): a one-off row's answer is then a server error,
-    a refusal's the bare "not found" of :class:`_RowGone`, and a recurring
-    row's successful save draws its cell as if the row were live.  The
+    the two (finding BAL-565): the answer is then "not found", a refusal's by
+    :class:`_RowGone` and a successful save's by
+    :func:`~app.routes._refused_press.answer_a_vanished_row`.  The
     answer this
     decorator gave that moment (ruling **R-CC96**'s row-lock race) was
     deleted with the row lock at that step and stays deleted (**R-BAL156**);

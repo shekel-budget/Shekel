@@ -16,6 +16,7 @@ import pytest
 from app import ref_cache
 from app.enums import FilingStatusEnum
 from app.models.category import Category
+from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
 from tests._dropdowns import read_dropdowns
 from tests._form_controls import rendered_form_controls
@@ -118,7 +119,7 @@ def test_a_merchants_answer_no_longer_offered_stands_among_the_names(auth_client
     }
     a_bank_line(seed_user, an_import(seed_user), amount="-54.12", merchant="Food Lion")
     rule = a_rule(seed_user, "Food Lion", template_id=rows["Groceries"].template_id)
-    rows["Groceries"].template.is_active = False
+    rows["Groceries"].template.archive(display_today())
     db.session.commit()
 
     (box,) = [

@@ -11,7 +11,7 @@ package re-exports :class:`RecurrenceSpec` as it did.
 this module imports nothing of it, as :mod:`._nominal_day` and
 :mod:`._month_coordinate` stand.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
@@ -59,6 +59,29 @@ class DueOn:
     """
 
     day: date
+
+
+@dataclass(frozen=True)
+class LineBreak:
+    """Places a spec's own terms leave out, and where they go on (step#5217).
+
+    **A save that dates a line again from before a break states the break too.**  The terms it
+    states take the place of every later set, and what lay between two of those was given up:
+    a gym of $50.00 on the 10th, ended Mar 15 with March's unpaid and started again Aug 10,
+    owes nothing for April to July.  Next due Aug 25 for March's, it goes on with August's on
+    Sep 25, and April to July are given up still (the card's Decision).
+
+    Attributes:
+        after_place: The last place before the break.
+        goes_on_at: The first after it.
+        day: The day that one is due.
+        nominal_day: :attr:`RecurrenceSpec.nominal_day`, of *day*.
+    """
+
+    after_place: int
+    goes_on_at: int
+    day: date
+    nominal_day: int | None = None
 
 
 def _require_month_ceiling_pair(
@@ -124,7 +147,7 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
     production clone, 18 of the 24 live multi-month rules would have fired in
     the wrong months forever under the reading it replaced.
 
-    Pylint: ``too-many-instance-attributes`` (12/7) -- these are the irreducible
+    Pylint: ``too-many-instance-attributes`` (13/7) -- these are the irreducible
     inputs of one authoring request, exactly the fields the recurrence form
     collects, read as a flat unit by the single consumer (:func:`~._resolution.resolve`);
     the eighth, ``max_per_month``, is the cadence's third value since plan
@@ -134,9 +157,10 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
     ``nominal_day`` for the reason :class:`~._stretch.ResolvedStretch` gives that
     pair.  The tenth, ``starts_at_place`` (step#5216), is the place in the
     line ``starts_on``'s occurrence holds, carried so that reading a rule back
-    and re-authoring it keeps where its current dates start; the last two
+    and re-authoring it keeps where its current dates start; the next two
     (step#5218) are the two other places a write can name, each beside the
-    fact it is said of.  Mirrors the ``TransferSpec`` precedent.  Frozen so a
+    fact it is said of, and the last (step#5217) the places its terms leave out.
+    Mirrors the ``TransferSpec`` precedent.  Frozen so a
     constructed spec is an immutable record of one request.
 
     Attributes:
@@ -229,6 +253,9 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             stopped, whatever its day or its number.  A bill already overdue when its owner
             types an end stays owed.  Says nothing beside a line that never ends, so there
             it is always :data:`FIRST_PLACE_IN_LINE` and two such specs are equal.
+        breaks: The breaks its terms go on over, ascending, or none, the default
+            (:class:`LineBreak`).  A line that holds the spec holds each run of its places as
+            a set of its own (:class:`AuthoredLine`), so a rule read back states none.
     """
 
     user_id: int
@@ -243,6 +270,7 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
     starts_at_place: int = FIRST_PLACE_IN_LINE
     kept_through: int | None = None
     end_from_place: int = FIRST_PLACE_IN_LINE
+    breaks: tuple[LineBreak, ...] = ()
 
     @property
     def stated_day(self) -> date:
@@ -337,6 +365,28 @@ class AuthoredLine:
 
     newest: RecurrenceSpec
     earlier: tuple[EarlierTerms, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Hold each run of *newest*'s places as a set of its own (:class:`LineBreak`).
+
+        One form for a line whoever states it, so no reader asks a set whether it has breaks:
+        the last run is the newest terms, and each one before it is an earlier set.  Terms
+        that state none are held as they were handed in.
+        """
+        spec = self.newest
+        if not spec.breaks:
+            return
+        runs, terms = [], spec
+        for gap in spec.breaks:
+            runs.append(EarlierTerms(
+                replace(terms, end_bound=NEVER_ENDS, breaks=()), gap.after_place,
+            ))
+            terms = replace(
+                terms, starts_on=DueOn(gap.day), starts_at_place=gap.goes_on_at,
+                nominal_day=gap.nominal_day,
+            )
+        object.__setattr__(self, "newest", replace(terms, breaks=()))
+        object.__setattr__(self, "earlier", (*self.earlier, *runs))
 
     @property
     def specs(self) -> tuple[RecurrenceSpec, ...]:

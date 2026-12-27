@@ -261,7 +261,7 @@ class TestUpdateTransfer:
             xfer = _create_basic_transfer(td)
             xfer_id = xfer.id
 
-            transfer_service.delete_transfer(xfer_id, td["user"].id, soft=True)
+            transfer_service.hide_transfer(xfer_id, td["user"].id)
             db.session.flush()
 
             with pytest.raises(NotFoundError, match="not found"):

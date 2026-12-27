@@ -516,7 +516,7 @@ def _first_row_a_books_start_strands(
     """
     try:
         return planned_rows_books.first_row_an_opening_strands(
-            account_id, day, calendar_for(user_id),
+            account_id, day, calendar_for(user_id), display_today(),
         )
     except (RecurrenceResolutionError, RecurrenceGenerationError) as exc:
         logger.warning(

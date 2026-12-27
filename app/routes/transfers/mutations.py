@@ -36,6 +36,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.match_press import Press
+from app.services.one_time_transfer import remove_one_time_transfer
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import is_identity_move
@@ -434,13 +435,15 @@ def create_ad_hoc():
 @transfers_bp.route("/transfers/instance/<int:xfer_id>", methods=["DELETE"])
 @require_owner
 def delete_transfer(xfer_id):
-    """Soft-delete a template transfer or hard-delete an ad-hoc transfer.
+    """Delete one transfer: a month of a repeating one, or a one-time one.
 
-    Routes through ``transfer_service`` so the delete meets the service's
+    A repeating transfer's item remembers the month
+    (:func:`app.services.transfer_service.delete_a_month`), and a one-time transfer's item
+    goes with it (:func:`~app.services.one_time_transfer.remove_one_time_transfer`).  Both go
+    through ``transfer_service``, so the delete meets its
     refusals (the matched bank line's, answered below, among them).
 
-    Optimistic locking (commit C-18 / F-010): the soft-delete UPDATE
-    and hard-delete DELETE are both version-pinned by SQLAlchemy.
+    Optimistic locking (commit C-18 / F-010): the DELETE is version-pinned by SQLAlchemy.
     A concurrent commit that bumped the row's version raises
     ``StaleDataError`` which the handler converts into a 409 +
     conflict cell.
@@ -449,9 +452,11 @@ def delete_transfer(xfer_id):
     if xfer is None:
         return "Not found", 404
 
-    soft = bool(xfer.transfer_template_id)
     try:
-        transfer_service.delete_transfer(xfer.id, current_user.id, soft=soft)
+        if xfer.recurs:
+            transfer_service.delete_a_month(xfer.id, current_user.id)
+        else:
+            remove_one_time_transfer(xfer, current_user.id)
         db.session.commit()
     except StaleDataError:
         logger.info(
@@ -460,9 +465,8 @@ def delete_transfer(xfer_id):
         return _stale_transfer_response(xfer_id)
     except ShekelValidationError as exc:
         # **No page names what this door frees** -- no template renders it --
-        # so the service is told nothing was shown, and a delete -- hard, or
-        # since plan step ``balance:X-bi-6-4d-2`` an occurrence's soft one,
-        # which takes its sides' records off too (ruling **R-BAL229**) -- that
+        # so the service is told nothing was shown, and a delete (ruling
+        # **R-BAL229**) that
         # would leave a matched bank line unexplained again is refused (plan
         # step ``credit_card:CC-5-4a-5``, ruling **R-CC127**: "A button with
         # no warning sends nothing").  Uncaught until then, it was a 500 with

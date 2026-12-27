@@ -587,9 +587,7 @@ class TestClearingATransferTemplatesRecurrence:
         )
         assert [xfer.place_in_line for xfer in line] == list(range(1, 11))
         deleted, paid = line[1], line[6]
-        transfer_service.delete_transfer(
-            deleted.id, seed_user["user"].id, soft=True,
-        )
+        transfer_service.hide_transfer(deleted.id, seed_user["user"].id)
         transfer_service.settle_transfer(paid.id, seed_user["user"].id)
         db.session.commit()
         dates_before = {xfer.id: xfer.occurs_on for xfer in line}
@@ -647,9 +645,7 @@ class TestClearingATransferTemplatesRecurrence:
             ),
             key=lambda xfer: xfer.occurs_on,
         )
-        transfer_service.delete_transfer(
-            line[1].id, seed_user["user"].id, soft=True,
-        )
+        transfer_service.hide_transfer(line[1].id, seed_user["user"].id)
         transfer_service.settle_transfer(line[6].id, seed_user["user"].id)
         db.session.commit()
         edit_page = f"/transfers/{template.id}/edit"

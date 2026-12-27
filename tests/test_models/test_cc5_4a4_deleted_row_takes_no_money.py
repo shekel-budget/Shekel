@@ -19,8 +19,8 @@ Four things are graded, each against its control:
 * **a movement cannot ARRIVE under a deleted row** -- an ``INSERT`` (raw, and
   through the ORM) or an ``UPDATE`` re-pointing one there is refused, and the
   same statement against a live row lands;
-* **a row cannot be HIDDEN holding one** -- refused at COMMIT, so the delete
-  door's own shape (the money off and the row hidden in one save) commits and
+* **a row cannot be HIDDEN holding one** -- refused at COMMIT, so a
+  save that takes the money off and hides the row commits and
   an empty row hides; a transfer's twin was excepted until plan step
   ``balance:X-bi-6-4d-2``, which retired the exception (design D7) and gave
   the TRANSFER the same rule, so neither a twin nor a transfer can be hidden
@@ -41,6 +41,7 @@ from sqlalchemy import text
 from app.deleted_row_infrastructure import DELETED_ROW_TRIGGERS
 from app.extensions import db as _db
 from app.models.transaction_entry import TransactionEntry
+from app.models.transaction import Transaction
 from app.services import transaction_service
 from tests._events import bought, planted
 from tests._test_helpers import (
@@ -117,7 +118,7 @@ def _paid_transfer(seed_user):
 def _hiding_a_paid_transfer(seed_user):
     """BAL-532's state, STAGED and not committed: a paid transfer hidden holding its payments.
 
-    Hidden the way ``transfer_service.delete_transfer(..., soft=True)`` left it
+    Hidden the way the transfer's soft delete left it
     until plan step ``balance:X-bi-6-4d-2`` -- the transfer flagged, the
     payments in place.  It flagged both twins too until plan step
     ``balance:X-bi-6-4d-2``, where no twin is born: that statement reached 0
@@ -321,14 +322,14 @@ class TestARowCannotBeHiddenHoldingMoney:
             db.session.commit()
             assert (_is_hidden(row.id), _held_by(row.id)) == (True, 0)
 
-    def test_the_delete_door_still_hides_a_holding_occurrence(
+    def test_the_delete_door_takes_the_purchase_and_the_row(
         self, app, db, seed_user,
     ):
         """End to end: a recurring $300 Groceries occurrence holding a $40 purchase, deleted.
 
         ``transaction_service.delete_transaction`` takes the purchase off
-        through the one removal act and hides the row in one save (ruling
-        **R-CC75**); the hiding arm lets it commit.
+        through the one removal act (ruling **R-CC75**) and removes the row in the
+        same save, its item remembering the month (step#5217).
         """
         with app.app_context():
             template = make_expense_template(
@@ -338,6 +339,7 @@ class TestARowCannotBeHiddenHoldingMoney:
             row = generate_row_of(template, seed_user["bootstrap_period"])
             bought(row, Decimal("40.00"), _day(seed_user))
             db.session.commit()
+            row_id = row.id
             assert row.recurs is True
 
             outcome = transaction_service.delete_transaction(
@@ -350,8 +352,10 @@ class TestARowCannotBeHiddenHoldingMoney:
             )
             db.session.commit()
 
-            assert outcome.soft is True
-            assert (_is_hidden(row.id), _held_by(row.id)) == (True, 0)
+            assert outcome.is_remembered is True
+            assert db.session.get(Transaction, row_id) is None
+            assert _held_by(row_id) == 0
+            assert len(template.deleted_occurrences) == 1
 
     def test_hiding_a_transfer_holding_its_payment_records_is_refused_at_commit(
         self, app, db, seed_user,

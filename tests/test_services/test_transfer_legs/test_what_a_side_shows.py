@@ -385,13 +385,13 @@ class TestALegsDisplayProjections:
         generated = Transfer(
             from_account=checking, to_account=savings, name="Mortgage Payment",
             template=TransferTemplate(
-                id=5, name="Mortgage", is_active=True,
+                id=5, name="Mortgage",
                 recurrence_rule=RecurrenceRule(),
             ),
         )
         placed = Transfer(
             from_account=checking, to_account=savings, name="Car Down Payment",
-            template=TransferTemplate(id=6, name="Down Payment", is_active=True),
+            template=TransferTemplate(id=6, name="Down Payment"),
         )
         ad_hoc = Transfer(
             from_account=checking, to_account=savings, name="Rent Share",

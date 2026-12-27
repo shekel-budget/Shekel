@@ -31,7 +31,7 @@ from app.utils.log_events import (
 )
 from tests._test_helpers import rhythm_of, one_off_row_of
 from tests._test_helpers import record_paydays_across_a_hole
-from tests._test_helpers import a_deleted_occurrence
+from tests._test_helpers import an_archived_occurrence
 from tests._test_helpers import create_account_of_type
 
 from ._helpers import _AuthHelpersLogCapture
@@ -584,13 +584,13 @@ class TestAProbeOfAnotherOwnersDeletedRowIsADenial:
         return denials[0]
 
     def test_a_strangers_probe(self, app, seed_user, seed_second_user):
-        """seed_user names another user's deleted $45.00 Pool: one WARNING, no "not found"."""
+        """seed_user names another user's archived $45.00 Pool: one WARNING, no "not found"."""
         with app.test_request_context("/some/path"):
-            theirs = a_deleted_occurrence(
+            theirs = an_archived_occurrence(
                 db.session, seed_second_user, seed_second_user["bootstrap_period"],
                 amount="45.00", name="Pool",
             )
-            # Precondition, read back after the builder's commit: a DELETED
+            # Precondition, read back after the builder's commit: a HIDDEN
             # row of another user's, and a requester that is not a companion
             # (its ``role_id``, the one read the door branches on; the owner
             # check is the other branch), so the probe below is a stranger's.
@@ -603,16 +603,16 @@ class TestAProbeOfAnotherOwnersDeletedRowIsADenial:
         self._is_the_denial_alone(seed_user["user"], answer, cap)
 
     def test_a_companions_probe(self, app, seed_user, seed_companion):
-        """The owner's deleted $70.00 Massage, never shown to the companion: the same denial."""
+        """The owner's archived $70.00 Massage, never shown to the companion: the same denial."""
         with app.test_request_context("/some/path"):
-            row = a_deleted_occurrence(
+            row = an_archived_occurrence(
                 db.session, seed_user, seed_user["bootstrap_period"],
                 amount="70.00", name="Massage", companion_visible=False,
             )
             companion = seed_companion["user"]
             # Precondition, read back after the builder's commit: the requester
             # is the owner's COMPANION (not the owner, yet acting on the owner's
-            # data, ``User.data_owner_id``), and the row is hidden from it and DELETED.
+            # data, ``User.data_owner_id``), and the row is kept from it and HIDDEN.
             assert companion.id != row.user_id
             assert companion.data_owner_id == row.user_id == seed_user["user"].id
             assert row.visible_to_companion is False
@@ -624,7 +624,7 @@ class TestAProbeOfAnotherOwnersDeletedRowIsADenial:
     def test_a_companions_probe_of_another_household(
         self, app, seed_user, seed_second_user, seed_companion,
     ):
-        """seed_user's companion names another owner's deleted $45.00 Pool, shown to companions."""
+        """seed_user's companion names another owner's archived $45.00 Pool, shown to companions."""
         with app.test_request_context("/some/path"):
             # The probed row's id is set by a stated sequence restart, not left to the
             # order the fixtures build in (``_the_next_row_takes_id`` says why): until the
@@ -632,14 +632,14 @@ class TestAProbeOfAnotherOwnersDeletedRowIsADenial:
             # companion acts for were both id 1.
             probed_row_id = 9_001
             _the_next_row_takes_id("budget.transactions_id_seq", probed_row_id)
-            theirs = a_deleted_occurrence(
+            theirs = an_archived_occurrence(
                 db.session, seed_second_user, seed_second_user["bootstrap_period"],
                 amount="45.00", name="Pool", companion_visible=True,
             )
             companion = seed_companion["user"]
             # Precondition, read back after the builder's commit: the requester is a
             # COMPANION (its ``role_id``, the one read the door branches on), the row is
-            # companion-VISIBLE and DELETED, and its owner is not the owner this
+            # companion-VISIBLE and HIDDEN, and its owner is not the owner this
             # companion acts for (``User.data_owner_id``), so only the companion check's
             # owner arm refuses it.
             assert companion.role_id == ref_cache.role_id(RoleEnum.COMPANION)

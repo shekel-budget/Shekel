@@ -31,6 +31,7 @@ import pytest
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from app.services import transaction_service
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._definition_walk import (
@@ -38,7 +39,6 @@ from app.services.balance_at._definition_walk import (
     unwritten_occurrences_each,
 )
 from tests._test_helpers import (
-    a_deleted_occurrence,
     bare_expense_template,
     capture_sql_statements,
     create_loan_with_a_late_opening_record,
@@ -136,27 +136,33 @@ class TestWhichPaychecksTheWalkPlacesOn:
         ] == [(date(2026, 6, 15), date(2026, 6, 5), True)]
 
 
+def _a_bill_with_a_month_deleted(seed_user, period):
+    """A $100.00 bill every paycheck, its row in *period* deleted by its owner."""
+    template = make_expense_template(db.session, seed_user, amount="100.00")
+    row = generate_row_of(template, period)
+    db.session.commit()
+    transaction_service.delete_transaction(row, seed_user["user"].id)
+    db.session.commit()
+    return template
+
+
 class TestARowOfTheDefinitionAnswersItsOccurrence:
     """Every state of a row answers its occurrence, in the definition's own table."""
 
     def test_a_transaction_templates_rows_answer_in_the_transactions_table(
         self, seed_user, seed_periods,
     ):
-        """A deleted row and a live row each take their occurrence out of the walk.
+        """A deleted month and a live row each take their occurrence out of the walk.
 
         The every-paycheck bill's row in period 3 (payday 02-13) is generated
         and then DELETED through the delete door, and its row in period 5
-        (03-13) is generated and left.  Both answer their occurrence: the
-        deleted one because a row the owner removed must not be resurrected
-        by an estimate any more than by a pass.  Hand count: the thirteen
+        (03-13) is generated and left.  The deleted month is a record on the bill (step#5217),
+        which an estimate must not plan again any more than a pass.  Hand count: the thirteen
         paydays less 02-13 and 03-13 is eleven.  A walk that asked the
-        transfers table for a transaction template's rows would find neither
-        and read all thirteen.
+        transfers table for a transaction template's rows would not find the live one
+        and read twelve.
         """
-        deleted = a_deleted_occurrence(
-            db.session, seed_user, seed_periods[3], amount="100.00",
-        )
-        template = deleted.template
+        template = _a_bill_with_a_month_deleted(seed_user, seed_periods[3])
         generate_row_of(template, seed_periods[5])
         db.session.commit()
 
@@ -202,7 +208,7 @@ class TestABatchOfDefinitions:
         Hand count over the thirteen paydays (ten saved, three projected),
         each definition by what is its own:
 
-        * Rent, every paycheck, its 02-13 row deleted: twelve saved and
+        * Rent, every paycheck, its 02-13 month deleted: twelve saved and
           projected paydays, 02-13 not among them.
         * Gym, monthly on the 15th, no rows: 01-15 .. 06-15, six, of which
           only 06-15 is past the horizon (2026-05-21).
@@ -218,9 +224,7 @@ class TestABatchOfDefinitions:
         read one definition's claims for another would misplace either.  The
         projected walk keeps each list's days past the horizon.
         """
-        rent = a_deleted_occurrence(
-            db.session, seed_user, seed_periods[3], amount="100.00",
-        ).template
+        rent = _a_bill_with_a_month_deleted(seed_user, seed_periods[3])
         gym = bare_expense_template(db.session, seed_user, name="Gym")
         make_cadence_rule(gym, MONTHLY, fires_on_day=15)
         savings = create_savings_account(

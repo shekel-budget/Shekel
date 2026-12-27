@@ -53,10 +53,7 @@ unarchive routes restore by), and name such a row as the archived
 definition's, with the remedy that reaches it.  The unarchive leaves
 deleted, and names, a row the books already drop or hold (ruling
 **R-PC95**), so the refusal names none it would not restore -- save where
-the rule cannot be walked, and every hidden row is counted.  **Not covered**: an
-unarchive still restores a row deleted by hand ABOVE the books, and so does
-the chooser's "use the template" (R-BAL253), whether or not the rule names it
-(ledger rows **REC-536** and **REC-535**, which step#5217 owns);
+the rule cannot be walked, and every hidden row is counted.  **Not covered**:
 a rule-less row, hand-added or left by a cleared rule,
 is bounded by the books at no door but the unarchive (ledger row **PC-519**).
 
@@ -116,7 +113,7 @@ left over from an ended paycheck and sends it wherever the save sends its defini
 so with no walk left to drop anything, where each row it leaves sits still refuses.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data and ORM
-reads in, a row or a sentence out; no Flask symbol, no writes, no clock.
+reads in, a row or a sentence out; no Flask symbol, no writes, and today is handed in.
 """
 
 import logging
@@ -469,10 +466,9 @@ def _planned_rows(model, template_fk, walk: DefinitionWalk) -> tuple:
     the definition as it stands -- the scope both unarchive routes restore
     by, so this counts exactly what an unarchive could put back below the
     books, and never a row the unarchive would leave deleted (ruling
-    **R-PC95**).  An ACTIVE definition's soft-deleted rows are its owner's
-    own deletions, which no unarchive of it restores (the unarchive routes
-    refuse an active definition) and only the conflict chooser revives,
-    never one its books hold (ruling **R-BAL253**, ledger row **REC-535**).
+    **R-PC95**).  A month its owner deleted is none of these: it has no row
+    (:mod:`app.services.deleted_occurrences`), and its restore asks the books itself
+    (:mod:`app.services.deleted_month_return`).
 
     Args:
         model: ``Transaction`` or ``Transfer``.
@@ -494,7 +490,7 @@ def _planned_rows(model, template_fk, walk: DefinitionWalk) -> tuple:
 
 
 def restorable_before_the_edit(
-    template, ctx: BalanceContext,
+    template, ctx: BalanceContext, today: date,
 ) -> UnarchiveScope | None:
     """Return the rows *template*'s unarchive would restore, asked BEFORE its edit.
 
@@ -521,6 +517,7 @@ def restorable_before_the_edit(
         ctx: The edit door's PRE-WRITE read pass.  Its resolution memo is
             keyed by the rule's spec and the definition's books, so the
             edited rule resolves afresh afterwards.
+        today: The owner's day.
 
     Returns:
         The :class:`~app.services.definition_unarchive.UnarchiveScope`, or
@@ -529,7 +526,7 @@ def restorable_before_the_edit(
     if template.is_active:
         return None
     return _scope_or_every_hidden_row(
-        template, lambda: unarchive_scope_on(template, ctx),
+        template, lambda: unarchive_scope_on(template, ctx, today),
     )
 
 
@@ -555,7 +552,7 @@ def _scope_or_every_hidden_row(definition, scope_of) -> UnarchiveScope:
 
 
 def first_row_an_opening_strands(
-    account_id: int, opened_on: date, calendar: PayCalendar,
+    account_id: int, opened_on: date, calendar: PayCalendar, today: date,
 ) -> StrandedRow | None:
     """Return the earliest row books opening on *opened_on* would strand, or ``None``.
 
@@ -591,6 +588,7 @@ def first_row_an_opening_strands(
             Assumed the owner's; the definitions referring to it are too.
         opened_on: The candidate opening day.
         calendar: The owner's pay calendar.
+        today: The owner's day.
 
     Returns:
         The earliest stranded row, or ``None``.
@@ -629,7 +627,7 @@ def first_row_an_opening_strands(
                     _resolved_over(
                         held, calendar, standing_memo, due_dates, card_rows,
                     ),
-                    calendar,
+                    calendar, today,
                 ),
             )
         walks.append(DefinitionWalk(resolved, definition, restorable))
@@ -733,9 +731,9 @@ def reject_revert_below_the_books(row, new_status_id: int) -> None:
     round-4 review's H2), asked by each row type's one status door ahead of
     any write -- ``status_seam.apply_status_change`` for a transaction,
     ``transfer_service.apply_status_to_all_three`` for a transfer, before
-    either shadow is written -- and acting only on a REVERT of a LIVE row (a hidden one is no
-    plan, ruling **balance:R-BAL248**): a paid, received, credited or cancelled row about to go
-    back to Projected.  A row whose occurrence its definition's books drop may not: unpaid, it
+    either shadow is written -- and acting only on a REVERT: a paid, received,
+    credited or cancelled row about to go back to Projected.  A row whose occurrence its
+    definition's books drop may not: unpaid, it
     would sit inside the opening balance, and the maintain pass
     deletes a still-Projected row its rule no longer names without a word
     once a pass reaches its paycheck (plan step R10-a).  The questions are
@@ -792,7 +790,7 @@ def reject_revert_below_the_books(row, new_status_id: int) -> None:
             names no definition: ledger row **PC-519**'s, bounded at no door
             but the unarchive), for an
             undated row (``occurs_on`` ``NULL``, which ruling **R-PC96**
-            judges at the unarchive alone), for a HIDDEN row (R-BAL248), for an owner
+            judges at the unarchive alone), for an owner
             with no pay periods, or for a row the books do not hold.
     """
     if not reverts_to_projected(row, new_status_id):
@@ -825,14 +823,10 @@ def revert_refusal(row) -> str | None:
 def _refused_by_the_books(row) -> str | None:
     """Return :func:`revert_refusal`'s answer for a *row* its accounts' books decide."""
     definition = row.template
-    if (
-        row.is_deleted or definition is None or not definition.recurs
-        or row.occurs_on is None
-    ):
-        # A hidden row is no plan (R-BAL248).  A rule-less item's row, an
-        # ad-hoc transfer, which names no definition (PC-519's), and an
-        # undated row (R-PC96's): bounded at no door but the unarchive, so
-        # not here.
+    if definition is None or not definition.recurs or row.occurs_on is None:
+        # A rule-less item's row, an ad-hoc transfer, which names no definition
+        # (PC-519's), and an undated row (R-PC96's): bounded at no door but the
+        # unarchive, so not here.
         return None
     calendar = calendar_for(definition.user_id)
     books = definition_books(definition, {})

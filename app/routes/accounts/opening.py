@@ -375,7 +375,7 @@ def books_opening_context(account: Account) -> "dict | None":
     # the account, archived ones included.
     try:
         first_planned = first_row_an_opening_strands(
-            account.id, display_today(), calendar_for(account.user_id),
+            account.id, display_today(), calendar_for(account.user_id), display_today(),
         )
     except (RecurrenceResolutionError, RecurrenceGenerationError):
         logger.warning(

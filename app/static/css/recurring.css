@@ -330,6 +330,33 @@
   justify-self: end;
 }
 
+/* The months deleted from it, below them (ruling#7230): the day, what it comes back at (under the
+   day where a phone has no room beside it), and the button. */
+.deleted-months {
+  margin-top: 1rem;
+}
+
+.deleted-months .coming-dates__row {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.deleted-months .coming-dates__after {
+  min-width: 8.5rem;
+}
+
+.deleted-months .btn {
+  --bs-btn-color: var(--shekel-text-primary);
+}
+
+.deleted-months__refusal {
+  color: var(--shekel-danger);
+}
+
+.deleted-months .coming-dates__title + .coming-dates__row {
+  border-top: 0;
+}
+
 .coming-dates__fold > summary {
   padding: 0.4rem 0.5rem;
   border-top: 1px solid var(--shekel-border-subtle);
@@ -363,5 +390,9 @@
 
   .coming-dates--plain .coming-dates__paycheck {
     grid-column: 1 / -1;
+  }
+
+  .deleted-months .coming-dates__after {
+    min-width: 6.25rem;
   }
 }

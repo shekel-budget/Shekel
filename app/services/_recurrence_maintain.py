@@ -7,9 +7,9 @@ ruling#3544): a transaction pass and a transfer pass classify their existing row
 by these functions, so the two cannot drift.
 
   - the regenerate pass's whole DECISION -- which rows are the rule's to
-    rewrite (:func:`owner_hold_on` / :func:`is_maintainable`), what one pass
-    must do to each (:func:`classify_maintain_work` into
-    :class:`MaintainWork`) and what it then did (:class:`MaintainOutcome`),
+    rewrite (:func:`owner_hold_on`), what one pass must do to each
+    (:func:`classify_maintain_work` into :class:`MaintainWork`) and what it then did
+    (:class:`MaintainOutcome`),
   - the row fetch (:func:`rows_this_pass_may_maintain`),
   - the period-set query under it (:func:`_rows_in_periods`).
 
@@ -54,74 +54,42 @@ from app.services.definition_accounts import accounts_of, accounts_on, keeps_its
 from app.utils.balance_predicates import is_projected_clause
 
 
-# What the owner can own about a generated row, and therefore the three ways a
-# row stops being the rule's to rewrite: its PERMANENCE (an immutable status),
+# What the owner can own about a generated row, and so the two ways a row that is
+# showing stops being the rule's to rewrite: its PERMANENCE (an immutable status), and
 # its AMOUNT or its paycheck (``is_override``, which either sets, so it never says
-# which: ``amount_ownership.owns_its_amount`` answers for the amount) and its
-# EXISTENCE (``is_deleted``).  Named
-# because :func:`classify_maintain_work` must tell them apart -- each routes to
-# a different conflict list -- while :func:`is_maintainable` only asks whether
-# there is one.
+# which: ``amount_ownership.owns_its_amount`` answers for the amount).  Its existence is
+# not a third: a month its owner deleted has no row (:mod:`app.services
+# .deleted_occurrences`), and a pass reads none its item's archive hides.
 #
-# Both engines' rows carry all three facts under the same names (a status with
-# ``is_immutable``, ``is_override``, ``is_deleted``), which is why this reads
+# Both engines' rows carry both facts under the same names, which is why this reads
 # neither model and lives here rather than in either engine (plan step R10-b).
 BLOCK_IMMUTABLE = "immutable"
 BLOCK_OVERRIDE = "override"
-BLOCK_DELETED = "deleted"
 
 
-def owner_hold_on(row) -> "str | None":
+def owner_hold_on(row: Transaction | Transfer) -> str | None:
     """Return which owner-held fact stops *row* being the rule's to rewrite.
 
-    **The one statement of the three FOR THE MAINTAIN PASS, so its two readers
-    cannot drift.**  The classifier needs to tell them apart (each is a
-    different conflict list) and the repeat refusal only needs to know whether
-    there is one, so a bare boolean could not serve both, and two copies of the
-    chain is what an adversarial review of plan step R10-a actually found here.
-    The order is load-bearing: an immutable row is never touched whatever else
-    is true of it, which is what keeps a settled row out of every list.
+    **The one statement of the two FOR THE MAINTAIN PASS.**  The order is load-bearing:
+    an immutable row is never touched whatever else is true of it, which is what keeps a
+    settled row out of every list.
 
-    **It IS the only place the three conditions appear, since plan step R17.**
-    ``should_skip_period`` spelled all three out again a hundred lines up, and
-    its own docstring explained why the duplication was deliberate: every
-    branch returned the same answer, so the enumeration was commentary on a
-    predicate that degenerated to ``bool(existing_rows)``.  That predicate is
-    gone.  :class:`OccurrenceClaims` replaced it and asks nothing about a row's
-    STATE at all -- every row claims what it answers, whatever status it is in
-    -- so the three conditions now have exactly one statement, which is this
-    one.
+    What a row CLAIMS is another question, which reads neither
+    (:class:`~app.services._occurrence_claims.OccurrenceClaims`): every row claims what it
+    answers, whatever status it is in.
 
     Args:
         row: The Transaction or Transfer to classify.
 
     Returns:
-        :data:`BLOCK_IMMUTABLE`, :data:`BLOCK_OVERRIDE` or
-        :data:`BLOCK_DELETED`, or ``None`` when the row is the rule's own --
-        auto-generated, live and still mutable.
+        :data:`BLOCK_IMMUTABLE` or :data:`BLOCK_OVERRIDE`, or ``None`` when the row is
+        the rule's own: auto-generated and still mutable.
     """
     if row.status and row.status.is_immutable:
         return BLOCK_IMMUTABLE
     if row.is_override:
         return BLOCK_OVERRIDE
-    if row.is_deleted:
-        return BLOCK_DELETED
     return None
-
-
-def is_maintainable(row) -> bool:
-    """Return True when *row* is the RULE's own row, free to be maintained.
-
-    The boolean face of :func:`owner_hold_on`, for the callers that do not care
-    WHICH hold applies.
-
-    Args:
-        row: The Transaction or Transfer to classify.
-
-    Returns:
-        True when the row is auto-generated, live and still mutable.
-    """
-    return owner_hold_on(row) is None
 
 
 class PlacedRow(NamedTuple):
@@ -245,7 +213,7 @@ class MaintainWork(NamedTuple):
         create_in: One :class:`PlacedRow` per row to write -- one per
             occurrence the rule names that NOTHING already answers, each with
             the occurrence it answers.  An occurrence answered by any row --
-            immutable, overridden or soft-deleted, in whatever paycheck that
+            immutable, overridden or hidden, in whatever paycheck that
             row now sits in -- is absent (:class:`OccurrenceClaims`).  **Two
             entries may share a ``period_id``** since plan step R17: a cadence
             that names one paycheck twice writes both rows, which the re-keyed
@@ -260,13 +228,12 @@ class MaintainWork(NamedTuple):
             a row its owner priced by hand moves and keeps its price, and is still
             asked about when the price it would follow changed.
         overridden_ids: Conflicts -- the owner set this row's amount by hand.
-        deleted_ids: Conflicts -- the owner removed this row.
         retained_ids: Conflicts -- the row carries the owner's own records, and
             applying the definition change would have destroyed or
-            re-attributed them (finding **N-292**).  A live row changed by hand is
+            re-attributed them (finding **N-292**).  A row changed by hand is
             here too when it is in *off_schedule_ids*: its records keep it whatever
             its owner answers, so it is reported.
-        off_schedule_ids: Those of *overridden_ids* and *deleted_ids* the schedule has
+        off_schedule_ids: Those of *overridden_ids* the schedule has
             no occurrence for any more
             (:meth:`~app.services._line_dates.LineDates.names`, task#6204).  Handed back
             to its definition, one with no records would be retired.
@@ -277,7 +244,6 @@ class MaintainWork(NamedTuple):
     retire: list
     re_dated: "list[ReDatedRow]"
     overridden_ids: "list[int]"
-    deleted_ids: "list[int]"
     retained_ids: "list[int]"
     off_schedule_ids: "list[int]"
 
@@ -319,7 +285,7 @@ def classify_unruled_work(rows) -> UnruledWork:
 
     Args:
         rows: The definition's live, rule-owned rows, as the route selected
-            them (Projected, not overridden, not soft-deleted).
+            them (Projected, not overridden, not hidden).
 
     Returns:
         The :class:`UnruledWork`, rows in the order given.
@@ -348,7 +314,6 @@ class MaintainOutcome(NamedTuple):
             *created*.
         removed: Rows the rule no longer names that carried nothing.
         overridden_ids: See :class:`MaintainWork`.
-        deleted_ids: See :class:`MaintainWork`.
         retained_ids: See :class:`MaintainWork`.
     """
 
@@ -356,16 +321,15 @@ class MaintainOutcome(NamedTuple):
     updated: list
     removed: list
     overridden_ids: "list[int]"
-    deleted_ids: "list[int]"
     retained_ids: "list[int]"
 
     @classmethod
     def after(cls, work: "MaintainWork", created: list, updated: list):
         """Return the outcome of applying *work*, given what the write did.
 
-        **Four of the six fields are the DECISION read back**, and only
+        **Three of the five fields are the DECISION read back**, and only
         *created* and *updated* are news: a row the pass retired is
-        ``work.retire``, and the three conflict lists were settled before
+        ``work.retire``, and the two conflict lists were settled before
         anything was written.  Stating that mapping once is what stops the two
         engines each spelling it out -- pylint's ``duplicate-code`` measured
         exactly this ten-line tail the moment the transfer engine grew its
@@ -385,7 +349,6 @@ class MaintainOutcome(NamedTuple):
             updated=updated,
             removed=work.retire,
             overridden_ids=work.overridden_ids,
-            deleted_ids=work.deleted_ids,
             retained_ids=work.retained_ids,
         )
 
@@ -548,7 +511,7 @@ def classify_maintain_work(selector, existing, named, *, with_records) -> Mainta
             it is what keeps this domain a superset of the plan's, and so
             what makes the RETIRE branch reachable.  It decides CLASSIFICATION
             -- update, retire, retain, and retain-as-undated -- and
-            deliberately not creation.  One its owner changed by hand or deleted
+            deliberately not creation.  One its owner changed by hand
             is held back, and said to be off the schedule where it is
             (:func:`_hold_back`).
         named: The pass's :class:`NamedOccurrences`.  A template whose recurrence
@@ -566,14 +529,14 @@ def classify_maintain_work(selector, existing, named, *, with_records) -> Mainta
     """
     work = MaintainWork(
         update=[], create_in=[], retire=[], re_dated=[],
-        overridden_ids=[], deleted_ids=[], retained_ids=[], off_schedule_ids=[],
+        overridden_ids=[], retained_ids=[], off_schedule_ids=[],
     )
     for row in existing:
         hold = owner_hold_on(row)
         if hold == BLOCK_IMMUTABLE:
             continue
         if hold is not None:
-            _hold_back(work, row, hold, named, with_records)
+            _hold_back(work, row, named, with_records)
             continue
         # An UNDATED row is RETAINED, never retired (finding **REC-516**,
         # developer ruling 2026-09-08).  It answers no occurrence, so it is
@@ -630,31 +593,28 @@ def classify_maintain_work(selector, existing, named, *, with_records) -> Mainta
 
 
 def _hold_back(
-    work: MaintainWork, row: Transaction | Transfer, hold: str,
+    work: MaintainWork, row: Transaction | Transfer,
     named: NamedOccurrences, with_records: Collection[int],
 ) -> None:
-    """File *row*, one its owner changed by hand or deleted, under what the owner is told of it.
+    """File *row*, one its owner changed by hand, under what the owner is told of it.
 
     Args:
         work: The pass's :class:`MaintainWork`, appended to.
         row: The row.
-        hold: :func:`owner_hold_on`'s answer, :data:`BLOCK_OVERRIDE` or
-            :data:`BLOCK_DELETED`.
         named: The pass's :class:`NamedOccurrences`.  One of a definition that repeats no
             more has no schedule for a row to be off.  A row it keeps as left over from an
             ended paycheck stays whatever the schedule names (**ruling#4960**), and one
             answering no date was never on it.
         with_records: See :func:`classify_maintain_work`.
     """
-    held = work.overridden_ids if hold == BLOCK_OVERRIDE else work.deleted_ids
-    held.append(row.id)
+    work.overridden_ids.append(row.id)
     if (
         named.dates is None or row.occurs_on is None or row.id in named.kept
         or named.dates.names(row)
     ):
         return
     work.off_schedule_ids.append(row.id)
-    if row.id in with_records and not row.is_deleted:
+    if row.id in with_records:
         work.retained_ids.append(row.id)
 
 
@@ -734,8 +694,13 @@ def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:
     once again plainly means "no lower bound".
 
     **An owner's save reads the unpaid rows of the earlier paychecks too** (step#5218,
-    **ruling#5375**): the account it gives the item reaches every unpaid one.  A paid or
-    deleted row there is nothing a save could change, so neither is read.
+    **ruling#5375**): the account it gives the item reaches every unpaid one.  A paid row
+    there is nothing a save could change, so none is read.
+
+    **It reads no row its item's archive hid** (step#5217's Decision).  A save of an
+    archived item, which plans nothing, would delete each as one its rule no longer names.
+    They wait as they are, and the un-archive brings them into line
+    (:mod:`app.routes._unarchive_act`).
 
     Args:
         selector: This pass's :class:`TemplateRowSelector`.
@@ -743,12 +708,12 @@ def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:
             :class:`~app.services.generation_schedule.GenerationSchedule` --
             the owner's calendar plus the periods this pass may write into.
         effective_from: Only rows whose pay period ends on or after this date
-            are returned whatever state they are in, so the current period is included when
+            are returned whatever their status, so the current period is included when
             the date falls mid-period.  ``None`` applies no lower bound.
 
     Returns:
-        A list of matching model instances, including soft-deleted and
-        immutable rows -- the caller classifies them.
+        A list of matching model instances that are showing, immutable ones
+        among them -- the caller classifies them.
     """
     reached, before = [], []
     for period in schedule.calendar.saved():
@@ -759,13 +724,12 @@ def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:
     if schedule.takes_effect is None:
         return rows
     return _rows_in_periods(
-        selector, before,
-        is_projected_clause(selector.model), selector.model.is_deleted.is_(False),
+        selector, before, is_projected_clause(selector.model),
     ) + rows
 
 
 def _rows_in_periods(selector, period_ids, *criteria) -> list:
-    """Return this template's rows, in this scenario, in *period_ids*.
+    """Return this template's rows that are showing, in this scenario, in *period_ids*.
 
     **THE statement of the query both fetches run.**
     :func:`rows_this_pass_may_maintain` is its only caller since plan step
@@ -794,6 +758,7 @@ def _rows_in_periods(selector, period_ids, *criteria) -> list:
             selector.template_fk_col == selector.template.id,
             selector.model.scenario_id == selector.scenario_id,
             selector.model.pay_period_id.in_(ids),
+            selector.model.is_deleted.is_(False),
             *criteria,
         )
         .all()

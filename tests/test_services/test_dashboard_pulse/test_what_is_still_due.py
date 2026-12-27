@@ -555,9 +555,7 @@ class TestTheBillsAreLegsReadOffTheParent:
                 amount=Decimal("400.00"), due_date=date(2026, 3, 24),
             )
             db.session.commit()
-            transfer_service.delete_transfer(
-                deleted.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(deleted.id, seed_user["user"].id)
             db.session.commit()
             section = dashboard_section(seed_user["user"].id)
 

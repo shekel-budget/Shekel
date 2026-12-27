@@ -251,12 +251,9 @@ class TestTheAccountDoor:
         (ruling **R-CC92**): this was a one-off envelope on Savings,
         soft-deleted with its purchase inside, the state an archive left
         before this step.  Re-expressed under rule 5, developer-confirmed
-        2026-09-23.  **Re-expressed again under rule 5, developer-confirmed
-        2026-10-09** ("Change it"): since plan step ``balance:X-bi-6-4d-2``
-        a transfer's soft delete takes both sides' payments off the books
-        too (ruling **credit_card:R-CC75**, "Same as a one-off"; finding
-        **balance:BAL-532** closed), so the hidden transfer holds 0 payments
-        where it held 2.  **Re-expressed a third time under rule 5,
+        2026-09-23, and again 2026-10-09 ("Change it"): the hidden transfer holds 0
+        payments where it held 2.  Its payment is undone before it is hidden since
+        step#5217, as no act hides a paid one.  **Re-expressed a third time under rule 5,
         ruling#2784**: Savings archived on the settle's stored entries until that
         ruling deleted the guard, since the worked-out ledger holds no line for
         a payment that left the books.  An ad-hoc transfer, because a recurring
@@ -274,9 +271,8 @@ class TestTheAccountDoor:
                 settled_on=_day(seed_user),
             )
             db.session.commit()
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.undo_transfer(xfer.id, seed_user["user"].id)
+            transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
 
             auth_client.post(f"/accounts/{savings.id}/hard-delete")
@@ -498,7 +494,7 @@ def _recurring_groceries_holding_kroger(seed_user):
     return template, row, created, line
 
 
-class TestTheRowDoorsSoftArm:
+class TestTheRowDoorsDeleteOfAMonth:
     """Ruling **R-CC75**: deleting a recurring occurrence empties it as a one-off's delete does.
 
     "Deleting the occurrence takes its payments and purchases off the books
@@ -514,11 +510,12 @@ class TestTheRowDoorsSoftArm:
     def test_the_occurrence_is_emptied_and_its_line_freed(
         self, app, db, seed_user,
     ):
-        """The press withdraws what the dialog said, and the tombstone holds nothing."""
+        """The press withdraws what the dialog said, and the row goes, remembered on its item."""
         with app.app_context():
-            _template, row, created, line = _recurring_groceries_holding_kroger(
+            template, row, created, line = _recurring_groceries_holding_kroger(
                 seed_user,
             )
+            row_id = row.id
             assert row.recurs
             cash_with_purchase = _settled_cash(seed_user)
             preview = transaction_service.preview_deletion(row)
@@ -534,12 +531,13 @@ class TestTheRowDoorsSoftArm:
             db.session.commit()
             db.session.expire_all()
 
-            assert outcome.soft is True
+            assert outcome.is_remembered is True
             assert outcome.withdrawn == preview.withdrawn, (
                 "the dialog and the press are one derivation"
             )
             assert [freed.line_id for freed in outcome.withdrawn.lines] == [line.id]
-            assert db.session.get(Transaction, row.id).is_deleted is True
+            assert db.session.get(Transaction, row_id) is None
+            assert len(template.deleted_occurrences) == 1
             assert event(created.entry_id) is None
             assert not matches()
             assert line.id not in lines_explained_on(seed_user["account"].id)
@@ -551,10 +549,10 @@ class TestTheRowDoorsSoftArm:
         """R-CC75's dialog half, graded on the card the owner reads (review 1, L5).
 
         The delete button's ``hx-confirm`` on the recurring occurrence's card
-        names the KROGER line the press frees, beside R-CC83's sentence.
+        names the KROGER line the press frees, beside ruling#7231's sentence.
         """
         with app.app_context():
-            _template, row, _created, line = _recurring_groceries_holding_kroger(
+            template, row, _created, line = _recurring_groceries_holding_kroger(
                 seed_user,
             )
             html = auth_client.get(f"/transactions/{row.id}/full-edit").data.decode()
@@ -568,7 +566,10 @@ class TestTheRowDoorsSoftArm:
             freed = (
                 f"{line.posted_on.month}/{line.posted_on.day} KROGER -$40.00"
             )
-            assert "This occurrence stays deleted" in question
+            assert (
+                f"Only the one due {row.due_date:%b %-d, %Y} is deleted. The others stay. "
+                f"To bring it back, open {template.name} from the Recurring page."
+            ) in question
             assert (
                 "withdraws 1 accepted match, so 1 bank line is unexplained "
                 f"again on your statement screen: {freed}"

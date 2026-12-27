@@ -375,13 +375,10 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         **credit_card:R-CC75**).
 
         **The Paid transfer is a ``$0.00`` close**, a typed ``$0.00`` taking
-        both payments off before the delete: a delete that takes a Paid
-        transfer's payments off sets it back to Projected (ruling
-        **R-BAL246**; :meth:`test_a_deleted_transfer_that_held_payments_is_no_history`
-        grades that), and a ``$0.00`` close held none, so it stays hidden in
-        its Paid status -- the soft-deleted settled transfer this predicate
-        counts.  A setup change only, every assertion unchanged (a rule-5
-        re-expression the developer approved 2026-10-09, "Approve both").
+        both payments off before the hide: the database hides no transfer holding one.
+        No door hides a Paid transfer since step#5217, whose control is
+        :meth:`test_a_hidden_plan_is_no_history`.  A setup change only, every
+        assertion unchanged (a rule-5 re-expression the developer approved 2026-10-09, "Approve both").
         """
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
@@ -390,35 +387,22 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, figure=typed(Decimal("0")),
             )
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
             assert xfer.is_deleted is True and xfer.status.is_settled
             assert transfer_template_has_paid_history(xfer_template.id) is True
 
-    def test_a_deleted_transfer_that_held_payments_is_no_history(
+    def test_a_hidden_plan_is_no_history(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """A deleted Paid transfer whose payments came off is a PLAN, not history.
-
-        Ruling **R-BAL246** ("Back as a plan, now", developer 2026-10-09):
-        the delete that takes a Paid transfer's ``$100.00`` payments off sets
-        it back to Projected, so nothing settled is left against the
-        definition and its permanent delete is no longer turned into an
-        archive.  The control for the ``$0.00`` close above, which held
-        nothing and keeps Paid.
-        """
+        """An unpaid transfer its item's archive hid is no history: the item may go for good."""
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
-                app, db, seed_user, seed_periods_today[0], "Paid",
+                app, db, seed_user, seed_periods_today[0], "Projected",
             )
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
-            assert xfer.is_deleted is True
-            assert not xfer.status.is_settled
+            assert xfer.is_deleted is True and not xfer.status.is_settled
             assert transfer_template_has_paid_history(xfer_template.id) is False
 
     def test_soft_deleted_PROJECTED_still_does_not_block(

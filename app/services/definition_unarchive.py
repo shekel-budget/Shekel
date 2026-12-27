@@ -20,25 +20,18 @@ while the refusal counts EXACTLY the rows the unarchive restores, which is why
 both read :class:`UnarchiveScope`: two spellings of one scope are two homes
 that have to agree (``CLAUDE.md`` rule 14).
 
-**A row its definition's books already drop STAYS DELETED** (ruling
-**R-PC95**, the C18-a round-3 review's H-C).  The archive's hide and the
-owner's own delete of one occurrence write the same flag -- a hand delete of
-a recurring row is a SOFT delete, whose tombstone keeps the maintain pass from
-re-creating the occurrence -- and nothing on the row tells the two apart.  So
-an unarchive that restored every soft-deleted row also restored one its owner
-deleted while the definition was active, below the books when those had
-since moved past it (allowed: a deleted row is not planned), inside the
-opening balance: measured through the real routes, on dev and on this step
-alike, the row's $10.00 counted a second time.  Now the rows answering an
-occurrence the books drop, as they stand when the definition is unarchived,
-are left deleted, and the unarchive says so (:func:`stays_deleted_notice`),
-naming every one.  **The scope judges each hidden row as it stands and never
-asks how the row got there.**  A hand delete made before a books move is one
-way; the C18-a round-4 review measured another -- an unpaid copy revived by a
-status revert (refused since ruling **R-PC97**) and then hidden by the
-archive -- and it refuted the sentence this paragraph used to end on, that
-such a row "can only be one its owner deleted by hand".  So no argument about
-which writers can leave one is made here.
+**A month its definition's books already drop STAYS DELETED** (ruling
+**R-PC95**, the C18-a round-3 review's H-C): brought back, its money would be
+counted a second time, inside the opening balance.  The unarchive says so
+(:func:`stays_deleted_notice`), naming every one, and the item remembers it as
+a month its owner deleted (:mod:`app.services.deleted_occurrences`,
+step#5217's Decision), so its hidden row goes.  **The scope judges each hidden
+row as it stands and never asks how the row got there.**
+
+**Every hidden row is the archive's** (step#5217).  A month its owner deletes
+by hand is a record on the item and leaves no row, so none is here to bring
+back.  The two wrote one flag until then, and an unarchive restored the
+owner's own deletions with the rows the archive had hidden (finding#1567).
 
 **A row a walk names is judged by the WALK for what its schedule drops**
 (the round-1 review's finding H1): :func:`dropped_by_the_books` asks
@@ -79,34 +72,23 @@ not, and the walk's judgment above asks the named ones as well.  Every door
 that bounds a planned row by the books asks the same two questions, not only
 here (``app.services.planned_rows_books``).
 
+**A row that came due while its item was archived does not come back** (**ruling#5206**,
+:class:`~app.services.time_archived.TimeArchived`), so a door that moves the books of an item
+still archived counts none (:attr:`UnarchiveScope.given_up`).  $50.00 on the 10th archived Mar
+15 holds back no opening moved to Jun 30 on Jul 20: April's to June's are owed by nobody.  The
+unarchive has removed them by the time it asks (:mod:`app.services.definition_return`).
+
 **A hidden row is on the account it comes back on when it is asked** (step#5218's
-Decision, from **ruling#5375**): the unarchive and the chooser's "use" first put each one
-that follows its definition on the account that gives its day
-(:func:`hidden_rows_that_follow`), as a save does a row it can see.  A door that refuses a
-move of the books asks of it where it was hidden.
+Decision, from **ruling#5375**): the unarchive first puts each one that follows its
+definition on the account that gives its day (:func:`hidden_rows_that_follow`), as a save
+does a row it can see.  A door that refuses a move of the books asks of it where it was
+hidden.
 
-**The conflict chooser's "use the template" restores by this scope too**
-(ruling **R-BAL253**, developer 2026-10-09, "Leave it deleted, both kinds"):
-both engines' ``resolve_conflicts`` ask
-:func:`~app.services.use_the_template.restored_by_use`, which
-narrows a definition's scope to the deleted rows the owner picked
-(:attr:`UnarchiveScope.among`), so a row its books hold stays deleted and is
-named in this module's sentence.  Measured before it, through the edit route
-and the chooser's Apply: a deleted ex-Paid transfer due on Savings' opening
-day, its definition re-priced to $60.00, came back as a live plan inside the
-books, Savings $600.00 where the books give $540.00.
-
-**The root is not fixed here.**  An unarchive still restores a row its owner
-deleted by hand ABOVE the books, and so does the conflict chooser, which never
-asks whether the rule still names the row's occurrence (ledger row
-**REC-535**): both follow from the shared flag, which ledger row
-**REC-536** holds.  step#5217 stores the two facts apart, so an unarchive
-leaves a hand delete alone; and under ruling#5205's model, which step#5221
-builds, an unpaid occurrence is worked out from its schedule and never stored,
-so no hidden copy exists for an unarchive to bring back.
+**No hidden copy exists at all under ruling#5205's model**, which step#5221
+builds: an unpaid occurrence is worked out from its schedule and never stored.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): ORM reads in, SQL
-criteria and a sentence out; no Flask symbol, no write, no clock.
+criteria and a sentence out; no Flask symbol, no write, and today is handed in.
 """
 
 from dataclasses import dataclass, replace
@@ -132,6 +114,7 @@ from app.services.definition_accounts import accounts_of, accounts_on, keeps_its
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.recurrence import ResolvedRecurrence, occurrence_walk
 from app.services.recurring_definition import resolved_rule_of
+from app.services.time_archived import TimeArchived
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.books_boundary import BooksDay, books_hold, row_books_day
 from app.utils.leftover import EnvelopePaychecks
@@ -143,11 +126,7 @@ class UnarchiveScope:
 
     Read off the definition AS IT STANDS on the reader's pass: before any
     save the caller is grading at the unarchive, the edit doors and the
-    opening restatement, because that is what an unarchive would act on;
-    and AFTER the edit's staged write at the conflict
-    chooser (:func:`~app.services.use_the_template.restored_by_use`,
-    ruling **R-BAL253**), because the rows
-    "use" hands back go to the definition the save leaves.
+    opening restatement, because that is what an unarchive would act on.
 
     Attributes:
         definition: The
@@ -163,28 +142,24 @@ class UnarchiveScope:
         held_by: The same rows' ids mapped to the opening day of the books
             holding each -- the books the notice names for it, which after
             its definition's account move are not the definition's.
-        among: The ids of the hidden rows the scope speaks for, or ``None``
-            for every one.  The conflict chooser asks about the rows its
-            owner picked alone
-            (:func:`~app.services.use_the_template.restored_by_use`, ruling
-            **R-BAL253**), and narrowing HERE narrows :meth:`restores`,
-            :meth:`stays_deleted` and :func:`stays_deleted_notice` at once,
-            so the sentence counts only those rows.
+        given_up: The ids of the hidden rows that came due while the definition
+            was archived, for one that still is: an unarchive removes them, so
+            the scope speaks for none of them.
     """
 
     definition: TransactionTemplate | TransferTemplate
     inside_the_books: "dict[date, DroppedByBooks]"
     own_day_inside: dict
     held_by: dict
-    among: frozenset | None = None
+    given_up: frozenset[int] = frozenset()
 
     def _hidden(self) -> tuple:
-        """Return the criteria for the definition's soft-deleted, still-Projected rows."""
+        """Return the criteria for the hidden rows the scope speaks for."""
         hidden = _hidden_rows(self.definition)
-        if self.among is None:
+        if not self.given_up:
             return hidden
         _table_order, model, _template_fk = rows_of(self.definition)
-        return (*hidden, model.id.in_(sorted(self.among)))
+        return (*hidden, model.id.notin_(sorted(self.given_up)))
 
     def restores(self) -> tuple:
         """Return the SQL criteria selecting the rows the unarchive restores.
@@ -256,8 +231,7 @@ def _hidden_rows(definition) -> tuple:
         definition: A transaction or transfer template.
 
     Returns:
-        The criteria, for ``query.filter(*criteria)``: the rows its archive
-        hid, and any its owner deleted by hand (ruling **R-PC95**).
+        The criteria, for ``query.filter(*criteria)``: the rows its archive hid.
     """
     _table_order, model, template_fk = rows_of(definition)
     return (
@@ -536,7 +510,7 @@ def _could_be_held(model, user_id: int, memo: dict):
 
 
 def unarchive_scope(
-    definition, resolved: ResolvedRecurrence | None, calendar: PayCalendar,
+    definition, resolved: ResolvedRecurrence | None, calendar: PayCalendar, today: date,
 ) -> UnarchiveScope:
     """Return what unarchiving *definition* would restore and leave deleted.
 
@@ -554,6 +528,7 @@ def unarchive_scope(
             governing books at a restatement -- or ``None`` when it has no
             rule or the owner no pay periods (who then has no rows).
         calendar: The owner's pay calendar.
+        today: The owner's day, the one an unarchive would be made on.
 
     Returns:
         The :class:`UnarchiveScope`.
@@ -562,11 +537,16 @@ def unarchive_scope(
         RecurrenceGenerationError: See :func:`dropped_by_the_books`.
     """
     own_day_inside, held_by = _own_day_inside(definition, calendar)
+    archived = TimeArchived.of(definition, resolved, calendar, today)
+    _table_order, model, template_fk = rows_of(definition)
     return UnarchiveScope(
         definition=definition,
         inside_the_books=dropped_by_the_books(definition, resolved, calendar),
         own_day_inside=own_day_inside,
         held_by=held_by,
+        given_up=frozenset() if archived is None else archived.given_up(
+            db.session.query(model).filter(template_fk == definition.id),
+        ).rows,
     )
 
 
@@ -641,11 +621,11 @@ def hidden_rows_that_follow(definition) -> "list[Transaction] | list[Transfer]":
     ]
 
 
-def unarchive_scope_on(definition, ctx: BalanceContext) -> UnarchiveScope:
+def unarchive_scope_on(definition, ctx: BalanceContext, today: date) -> UnarchiveScope:
     """Return :func:`unarchive_scope` for *definition* as it stands on a read pass.
 
-    The unarchive routes', the edit doors' and the conflict chooser's
-    reading: the pass's memoised resolution of the stored rule, books attached
+    The unarchive routes' and the edit doors' reading: the pass's memoised
+    resolution of the stored rule, books attached
     (:func:`~app.services.recurring_definition.resolved_rule_of`), walked on
     the pass's calendar.
 
@@ -653,9 +633,8 @@ def unarchive_scope_on(definition, ctx: BalanceContext) -> UnarchiveScope:
         definition: The owner-checked transaction or transfer template.
         ctx: A PRE-WRITE read pass for its owner at the edit doors; at the
             unarchive, one built once its hidden rows are on the accounts they come
-            back on; at the conflict chooser, a pass of the edit's own,
-            built after its staged write
-            (:func:`~app.services.use_the_template.restored_by_use`).
+            back on.
+        today: See :func:`unarchive_scope`.
 
     Returns:
         The :class:`UnarchiveScope`.
@@ -666,7 +645,7 @@ def unarchive_scope_on(definition, ctx: BalanceContext) -> UnarchiveScope:
         RecurrenceGenerationError: See :func:`dropped_by_the_books`.
     """
     return unarchive_scope(
-        definition, resolved_rule_of(definition, ctx), ctx.calendar(),
+        definition, resolved_rule_of(definition, ctx), ctx.calendar(), today,
     )
 
 

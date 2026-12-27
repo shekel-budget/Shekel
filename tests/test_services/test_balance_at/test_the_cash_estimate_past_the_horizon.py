@@ -29,6 +29,7 @@ from app.services.balance_at import (
     loan_closing_date,
 )
 from app.services.balance_at import _owner_definitions
+from app.utils.dates import display_today
 from tests._test_helpers import (
     bare_expense_template,
     create_loan_account,
@@ -178,7 +179,7 @@ class TestAnArchivedDefinitionIsNotEstimated:
         rent = bare_expense_template(db.session, seed_user, name="Rent")
         state_template_price(rent, Decimal("1500.00"))
         make_cadence_rule(rent, MONTHLY, fires_on_day=1)
-        rent.is_active = False
+        rent.archive(display_today())
         db.session.commit()
         checking = seed_user["account"]
 

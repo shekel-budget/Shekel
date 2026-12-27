@@ -26,6 +26,7 @@ from tests._test_helpers import (
 from app.services.investment_dashboard_service._context import _ProjectionContext
 from tests._test_helpers import open_books_before_the_first_assertion, read_pass_over_paydays
 from app.models.amount_ownership import AmountOwnership
+from app.utils.dates import display_today
 
 
 def _cards_context(*, limit, ytd, paydays, current_index, as_of, cadence=14,
@@ -243,7 +244,7 @@ def _create_transfer_template(db_session, user_id, from_id, to_id,
         newest_from_account_id=from_id,
         newest_to_account_id=to_id,
         name=f"Contribution {from_id}->{to_id}",
-        is_active=is_active,
+        archived_on=None if is_active else display_today(),
     )
     db_session.add(tpl)
     db_session.flush()

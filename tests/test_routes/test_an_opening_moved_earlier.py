@@ -24,7 +24,7 @@ from app.models.transaction import Transaction
 from app.routes.accounts import opening as opening_routes
 from app.services import cash_ledger
 from app.services.balance_at import BalanceContext, cash_balance_at
-from tests._test_helpers import create_account_of_type, restate_account_opening
+from tests._test_helpers import create_account_of_type, months_deleted, restate_account_opening
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_books_open_inside_a_paycheck import (
     _card_opened,
@@ -172,19 +172,21 @@ def test_moved_earlier_again_it_adds_nothing(auth_client, seed_user, checking):
 
 
 def test_rows_already_there_are_left_as_they_are(auth_client, seed_user, checking):
-    """A row priced by hand, one deleted, one cancelled and one paid: each is as it was."""
+    """A row priced by hand, one cancelled and one paid are as they were, and one deleted is gone.
+    """
     bill = _billed(auth_client, seed_user, checking)
     rows = db.session.query(Transaction).filter_by(
         template_id=bill.id,
     ).order_by(Transaction.occurs_on).all()
     priced, deleted, cancelled, paid = (row.id for row in rows[:4])
+    place = rows[1].place_in_line
     _price_by_hand(auth_client, rows[0], "123.45")
     assert auth_client.delete(f"/transactions/{deleted}").status_code == 200
     assert auth_client.post(f"/transactions/{cancelled}/cancel").status_code == 200
     assert auth_client.post(f"/transactions/{paid}/mark-done").status_code == 200
 
     def _rows():
-        """Every row of the bill, live or deleted, with each fact a pass could rewrite."""
+        """Every row of the bill, with each fact a pass could rewrite."""
         db.session.expire_all()
         return {
             row.id: (
@@ -195,7 +197,8 @@ def test_rows_already_there_are_left_as_they_are(auth_client, seed_user, checkin
         }
 
     before = _rows()
-    assert len({before[one][3:6] for one in (priced, deleted, cancelled, paid)}) == 4
+    assert len({before[one][3:6] for one in (priced, cancelled, paid)}) == 3
+    assert deleted not in before and months_deleted(bill) == [(place, None)]
 
     page = _restated_by_its_form(auth_client, checking, _JAN_10)
 
@@ -203,6 +206,7 @@ def test_rows_already_there_are_left_as_they_are(auth_client, seed_user, checkin
     assert _ONE_ADDED in page
     assert {one: facts for one, facts in after.items() if one in before} == before
     assert [after[one][0] for one in after.keys() - before.keys()] == [_JAN_18]
+    assert len(months_deleted(bill)) == 1
 
 
 def test_a_paycheck_that_has_ended_gets_nothing(auth_client, seed_user, checking):

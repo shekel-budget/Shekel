@@ -2,6 +2,7 @@
 
 import ast
 import inspect
+import textwrap
 from dataclasses import fields
 from datetime import date
 from decimal import Decimal
@@ -14,7 +15,13 @@ from app.models.recurrence_rule import RecurrenceRule
 from app.models.recurrence_stretch import RecurrenceStretch
 from app.services.pay_calendar import calendar_for
 from tests.oracles.recurrence_baseline import BASELINE_CADENCES, EVERY_PERIOD
-from app.services.recurrence import RecurrenceSpec, author_rule, recurrence_spec, resolve
+from app.services.recurrence import (
+    AuthoredLine,
+    RecurrenceSpec,
+    author_rule,
+    recurrence_spec,
+    resolve,
+)
 from app.services.recurrence import _authoring, _stored
 from tests._test_helpers import (
     bare_expense_template,
@@ -337,12 +344,17 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         is handed is graded separately, by
         ``test_recurrence_resolution.TestTotality``.
 
-        **And one function beside the door, since step#5218**: what a spec says of the
+        **And two functions beside the door**: what a spec says of the
         OLDER terms (``starts_at_place``, ``kept_through``) reaches the table through
         ``_stored.kept_terms``, the one answer to which of them a line keeps, which the door
-        stores as it is.
+        stores as it is (step#5218).  The breaks its own terms go on over reach it through
+        ``AuthoredLine``, which holds each run of places as a set, and the door stores each
+        (step#5217, ``test_a_date_carried_over_a_break``).
         """
-        source = inspect.getsource(_authoring) + inspect.getsource(_stored.kept_terms)
+        source = "\n".join((
+            inspect.getsource(_authoring), inspect.getsource(_stored.kept_terms),
+            textwrap.dedent(inspect.getsource(AuthoredLine.__post_init__)),
+        ))
         carriers = {"spec", "resolved"}
         read_from_spec = {
             node.attr

@@ -23,7 +23,7 @@ row is due.
 
 **So a row's ``occurs_on`` is its date and not its name.**  It equals the walk's date for
 the row's place while the row moves with its line, and parts from it for a row that kept
-its old day, a settled one and a deleted one, none of which a re-dating writes.
+its old day and a settled one, neither of which a re-dating writes.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): rows and plain values in, an
 answer out; no Flask symbol, no query, no write, and today is handed in.
@@ -168,8 +168,7 @@ class LineDates:
 
         Returns:
             The placement whose date and paycheck it takes.  ``None`` for a row with no
-            place, one already on its place's date, a settled or deleted one (a deleted
-            one moves when it is restored), one whose new date has passed
+            place, one already on its place's date, a settled one, one whose new date has passed
             (:func:`has_passed`) or is in no saved paycheck, one kept on a card the rest have
             left (:func:`keeps_its_cards_day`), and one whose owner put it on
             another date or in another paycheck
@@ -181,7 +180,7 @@ class LineDates:
         placement = self.dates.get(row.place_in_line)
         if placement is None:
             return None
-        if row.is_deleted or (row.status is not None and row.status.is_immutable):
+        if row.status is not None and row.status.is_immutable:
             return None
         put_on = self._day_put_by_hand(row)
         if not takes_its_new_day(
@@ -189,10 +188,8 @@ class LineDates:
             is_there_now=row.occurs_on == placement.occurrence and (
                 put_on is None or put_on == placement.occurrence
             ),
-            by_hand=put_on is not None or keeps_its_cards_day(
-                row, accounts_of(row.template),
-                self.resolved.terms_at(placement.place_in_line).unit,
-                placement.occurrence,
+            by_hand=put_on is not None or self._keeps_its_cards_day(
+                row, placement.occurrence,
             ),
             is_typed=(
                 self.comes_on is not None
@@ -201,6 +198,46 @@ class LineDates:
         ):
             return None
         return placement
+
+    def _keeps_its_cards_day(self, row: Transaction | Transfer, day: date) -> bool:
+        """Whether *day*, the date *row*'s place has, is another card's than its own.
+
+        See :func:`keeps_its_cards_day`.
+        """
+        return keeps_its_cards_day(
+            row, accounts_of(row.template),
+            self.resolved.terms_at(row.place_in_line).unit, day,
+        )
+
+    def comes_due_later(self, row: Transaction | Transfer) -> bool:
+        """Whether *row*'s place now has a date still to come that an unpaid row there goes to.
+
+        **Asked of a hidden row, before it is back** (step#5217): July's $50.00, hidden with
+        its item and due Jul 10, is September's once the item is made to repeat every 3
+        months, next due Sep 10.  :meth:`moves` answers for a row that is showing, and only
+        once a saved paycheck holds the date.
+
+        Args:
+            row: An unpaid row of the definition, hidden or not.
+
+        Returns:
+            ``False`` for a row that keeps the day it has: one with no place, one whose place
+            no terms name, or whose date has passed or is past the end, and one its owner put
+            where it is.
+        """
+        place = row.place_in_line
+        if place is None or place in self.gone_by or not self.resolved.names(place):
+            return False
+        day = next(
+            occurrence.day for occurrence in occurrences(
+                endless(self.resolved), self.calendar, through=CALENDAR_DATE_MAX,
+            ) if occurrence.place_in_line == place
+        )
+        return self.resolved.closing.end_admits(
+            place_in_line=place, occurrence=day,
+        ) and not (
+            put_by_hand(row, self.calendar) or self._keeps_its_cards_day(row, day)
+        )
 
     def _day_put_by_hand(self, row: Transaction | Transfer) -> date | None:
         """Return the day *row* is due where its owner put it there, else ``None``.

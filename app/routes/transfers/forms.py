@@ -124,17 +124,10 @@ def _drawable_card(xfer_id, leg_account_id):
     **ONE rule for the popover's GET and its REDRAW** (ruling **R-CC128**;
     review finding L8: the redraw fell back to the transfers page's
     ``#xfer-cell-`` target, absent on the grid, for the stale leg the GET
-    refuses).  Three states have no card:
+    refuses).  Two states have no card:
 
-    * a transfer that is not the requester's, or missing -- one "not found";
-    * a SOFT-DELETED transfer, which has no edit surface: "not found" per
-      the project security response rule, a deleted row being invisible to
-      normal operations (``transfer_service._validation._get_transfer_or_raise``).
-      The refusal dates from plan step X-au-c3, when the card's figures came
-      through a pair loader that refused a deleted parent and the request
-      500'd.  The OTHER transfer routes still admit a deleted parent --
-      notably the idempotent DELETE, which needs to -- so the refusal is
-      scoped to the edit doors rather than pushed into ``_get_owned_transfer``;
+    * a transfer that is not the requester's, is missing, or was hidden by its item's
+      archive -- one "not found" (:func:`~app.routes.transfers._helpers._get_owned_transfer`);
     * a ``leg_account_id`` that is neither endpoint, which names a leg that
       does not exist (a stale page whose transfer was re-pointed meanwhile).
 
@@ -148,7 +141,7 @@ def _drawable_card(xfer_id, leg_account_id):
         arguments -- or ``None`` when there is no card to draw.
     """
     xfer = _get_owned_transfer(xfer_id)
-    if xfer is None or xfer.is_deleted:
+    if xfer is None:
         return None
     if leg_account_id is not None and leg_account_id not in (
         xfer.from_account_id, xfer.to_account_id,

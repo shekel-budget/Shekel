@@ -50,6 +50,7 @@ from app.services.one_time_transfer import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.template_amount_service import series_image, set_amount
+from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -292,7 +293,7 @@ class TestTheName:
                 seed_user, _spec(seed_user, savings),
                 _period(seed_user, seed_periods_today, 5),
             )
-            xfer.template.is_active = False
+            xfer.template.archive(display_today())
             db.session.commit()
 
             with pytest.raises(ConflictError):

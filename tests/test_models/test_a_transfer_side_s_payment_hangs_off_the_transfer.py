@@ -94,12 +94,14 @@ _COLUMN_DROP = load_migration_module(
 
 #: A twin row's columns less its key and its soft-delete flag, so a raw
 #: statement can copy one the way a writer nobody enumerated would.  The
-#: model's columns and ``transfer_id``, which every twin holds and the model
-#: lost at :data:`_COLUMN_DROP`: without it a copy would name no transfer.
+#: model's columns and the four every twin holds that the model has since lost:
+#: ``transfer_id`` at :data:`_COLUMN_DROP`, without which a copy would name no
+#: transfer, and the row's own day, its basis and its balance at step#6236.  Not
+#: ``needs_settled``, which the database works out at head and no revision here has.
 _TWIN_COLUMNS = ", ".join([
     *(column.name for column in Transaction.__table__.columns
-      if column.name not in ("id", "is_deleted")),
-    "transfer_id",
+      if column.name not in ("id", "is_deleted", "needs_settled")),
+    "transfer_id", "settled_on", "settled_day_basis_id", "reconciled_by_id",
 ])
 
 #: A record's columns in the PRE-STEP table: less its key, its row and the two

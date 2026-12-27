@@ -1,7 +1,7 @@
 """a No is kept with the balance it is about
 
 Revision ID: f2d8b6a4c935
-Revises: e4a9c1f7b360
+Revises: f0efafc440bd
 Create Date: 2026-12-26
 
 Step#7183::
@@ -35,7 +35,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = "f2d8b6a4c935"
-down_revision = "e4a9c1f7b360"
+down_revision = "f0efafc440bd"
 branch_labels = None
 depends_on = None
 

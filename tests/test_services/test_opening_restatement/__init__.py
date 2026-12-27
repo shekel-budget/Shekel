@@ -20,12 +20,10 @@ stacked on the figure it names.
   surface can render.
 * ``test_the_two_tiers.py``'s :class:`TestTheTwoTiersAgree` -- that equality,
   graded rather than asserted in prose.  Both tiers read ONE SQL statement
-  (:data:`app.opening_infrastructure.SETTLED_MOVEMENTS_SQL`); these cases plant
+  (:data:`app.opening_infrastructure.RECORDED_DAYS_SQL`); these cases plant
   the rows the two could most plausibly disagree about -- a SOFT-DELETED
-  row, its payment taken off and its own settled day kept (which the balance
-  fold does not see and the constraint counts), and a
-  posted PURCHASE (the other half of the movement UNION) -- and pin that
-  they do not.
+  row, its payment taken off and the day it was paid kept (which neither
+  counts), and a posted PURCHASE -- and pin that they do not.
 * ``test_the_ledger_and_the_door.py``'s :class:`TestThePostedLedgerFollows` --
   the half a reader would assume and should not.  The opening's ledger line is
   DATED on ``opened_on``, so moving the day moves it: the ledger holds it on

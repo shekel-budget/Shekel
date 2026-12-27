@@ -367,7 +367,7 @@ class TestTheUndoPress:
         assert response.status_code == 200
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
-        assert after.settled_on is None
+        assert after.closed_on is None
         assert not events_of(after)
         body = response.get_data(as_text=True)
         assert "st-credit" not in body
@@ -472,6 +472,6 @@ class TestAPageDrawnBeforeTheButton:
         assert response.status_code == 200
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
-        assert after.settled_on is None
+        assert after.closed_on is None
         assert not events_of(after)
         assert lines_explained_on(card.id) == set()

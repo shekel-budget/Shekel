@@ -33,6 +33,7 @@ from app.services import cash_ledger, reconcile_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at, cash_balance_at
 from app.services.pay_calendar import calendar_for
 from app.services.settle_day import recorded_settle_day
+from app.services.status_seam import day_on_record
 from app.services.transfer_legs import transfer_sides
 from tests._events import (
     BankDay,
@@ -274,7 +275,7 @@ class TestABillOnTheCard:
             _JAN_20, HowKnown.BALANCE,
         )
         # The stored word, for the reason :func:`_stored_kind` gives.
-        assert recorded_settle_day(row) == an_asserted_day(_JAN_20)
+        assert day_on_record(row) == an_asserted_day(_JAN_20)
 
     def test_a_bill_inside_the_opening_keeps_the_statements_day(
         self, seed_user, seed_periods,
@@ -295,7 +296,7 @@ class TestABillOnTheCard:
             _JAN_20, HowKnown.BALANCE,
         )
         # The stored word, for the reason :func:`_stored_kind` gives.
-        assert recorded_settle_day(row) == an_asserted_day(_JAN_20)
+        assert day_on_record(row) == an_asserted_day(_JAN_20)
 
 
 def _sides(transfer):

@@ -30,10 +30,13 @@ What each refusal would cost if it were writable:
   none: no row exists to carry the link, and its migration ``b7bf7238c785``
   made ``template_id`` NOT NULL and dropped the CHECK, which then bound
   nothing.  The round trips step down below that drop
-  (``below_the_old_credit_drop``), where this revision's six constraints are
-  all still standing;
-* **with no settle day**: a carry is the settle's own act, and a link left on a
-  reverted row would keep carrying money its row no longer settled;
+  (``step_down_through_the_old_credit_drop``), where this revision's six
+  constraints are all still standing;
+* **on a row that is not settled**: a carry is the settle's own act, and a link
+  left on a reverted row would keep carrying money its row no longer settled.
+  The key ``fk_transactions_closed_is_settled`` asks the row's status since
+  step#6236; this revision's CHECK asked for its settle day, a column that
+  step deleted;
 * **into itself**: a row would count its own unspent budget twice;
 * **on a deleted row**: the next paycheck would keep money whose envelope is
   gone, unless every reader asked;
@@ -41,6 +44,8 @@ What each refusal would cost if it were writable:
   source; ``RESTRICT``, never ``CASCADE`` or ``SET NULL``.
 """
 from __future__ import annotations
+
+from decimal import Decimal
 
 import pytest
 import sqlalchemy.exc
@@ -50,15 +55,14 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
-from app.services.settle_day_writer import record_settle_day
 from tests._events import paid
 from tests._test_helpers import (
-    an_entered_day,
     constraint_name_from,
     generate_row_of,
     load_migration_module,
     make_expense_template,
     run_migration_callable as _run,
+    step_down_through_the_old_credit_drop,
 )
 
 #: This task's own revision, loaded so its SHIPPED callables are what runs.
@@ -127,6 +131,16 @@ def _settled_source(db_session, seed, periods, template=None):
     source = generate_row_of(template, periods[0])
     paid(source)
     db_session.flush()
+    return source
+
+
+def _closed_with_no_payment(template, period):
+    """Return *template*'s row in *period*, closed at ``$0.00``: settled, and holding nothing.
+
+    For a case about the row alone: a payment would meet a rule of its own first.
+    """
+    source = generate_row_of(template, period)
+    paid(source, amount=Decimal("0.00"))
     return source
 
 
@@ -323,15 +337,12 @@ class TestTheKeyHoldsTheTargetToTheSource:
         (``definition_delete``'s shape) takes a source and its target together,
         and nothing is left naming anything.  Measured rather than assumed:
         a key that checked each row as it went would refuse whichever of the
-        two the statement reached first.  The source's settle day is written
-        by the app's own pair writer rather than a settle, because a settle's
-        covering movement would refuse the delete by its own key first, and
-        that movement is not this test's subject.
+        two the statement reached first.  The source holds no payment, whose
+        own key would refuse the delete first.
         """
         template = _envelope(db.session, seed_user)
-        source = generate_row_of(template, seed_periods[0])
+        source = _closed_with_no_payment(template, seed_periods[0])
         target = generate_row_of(template, seed_periods[1])
-        record_settle_day(source, an_entered_day(seed_periods[0].start_date))
         source.rolled_into = target
         db.session.commit()
 
@@ -343,19 +354,32 @@ class TestTheKeyHoldsTheTargetToTheSource:
         assert deleted == 2
 
 
-class TestTheChecks:
-    """Three of the four CHECKs, each the one a case breaks."""
+class TestWhatTheSourceMustBe:
+    """Settled, another row than its target, and not hidden: each the one a case breaks."""
 
-    def test_a_link_on_a_row_with_no_settle_day_is_refused(
+    def test_a_link_on_a_row_that_is_not_settled_is_refused(
         self, db, seed_user, seed_periods,
     ):
-        """A Projected envelope carries nothing: the link needs the settle day."""
+        """A Projected envelope carries nothing: only a settled one rolled its budget on."""
         template = _envelope(db.session, seed_user)
         source = generate_row_of(template, seed_periods[0])
         target = generate_row_of(template, seed_periods[1])
-        assert source.settled_on is None
+        assert source.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
         source.rolled_into = target
-        _refused_by(db.session, "ck_transactions_carry_needs_settle_day")
+        _refused_by(db.session, "fk_transactions_closed_is_settled")
+
+    def test_a_row_that_carries_cannot_leave_the_settled_statuses(
+        self, db, seed_user, seed_periods,
+    ):
+        """The other way in: a status set back by itself, the link left standing."""
+        template = _envelope(db.session, seed_user)
+        source = _closed_with_no_payment(template, seed_periods[0])
+        source.rolled_into = generate_row_of(template, seed_periods[1])
+        source.closed_on = None
+        db.session.commit()
+
+        source.status_id = ref_cache.status_id(StatusEnum.PROJECTED)
+        _refused_by(db.session, "fk_transactions_closed_is_settled")
 
     def test_a_row_carried_into_itself_is_refused(
         self, db, seed_user, seed_periods,
@@ -377,9 +401,8 @@ class TestTheChecks:
         a hidden row holds no money is not the one that fires.
         """
         template = _envelope(db.session, seed_user)
-        source = generate_row_of(template, seed_periods[0])
+        source = _closed_with_no_payment(template, seed_periods[0])
         target = generate_row_of(template, seed_periods[1])
-        record_settle_day(source, an_entered_day(seed_periods[0].start_date))
         source.rolled_into = target
         target.is_deleted = True
         db.session.commit()
@@ -388,9 +411,12 @@ class TestTheChecks:
         _refused_by(db.session, "ck_transactions_carry_not_from_a_deleted_row")
 
 
-@pytest.mark.usefixtures("below_the_old_credit_drop")
 class TestTheRevisionRoundTrips:
-    """``downgrade`` then ``upgrade``, and the downgrade's one refusal, below step#1034's drop."""
+    """``downgrade`` then ``upgrade``, and the downgrade's one refusal, below step#1034's drop.
+
+    Each case settles and links at head and steps down after: a row settled through the app
+    down there would have no ``settled_on``, which head's code does not write.
+    """
 
     def test_downgrade_removes_exactly_what_upgrade_added(
         self, db, seed_user, seed_periods,
@@ -404,6 +430,7 @@ class TestTheRevisionRoundTrips:
         _settled_source(db.session, seed_user, seed_periods, template)
         generate_row_of(template, seed_periods[1])
         db.session.commit()
+        step_down_through_the_old_credit_drop(db.session)
         before = db.session.execute(
             text("SELECT count(*) FROM budget.transactions"),
         ).scalar()
@@ -430,6 +457,7 @@ class TestTheRevisionRoundTrips:
         source = _settled_source(db.session, seed_user, seed_periods, template)
         source.rolled_into = generate_row_of(template, seed_periods[1])
         db.session.commit()
+        step_down_through_the_old_credit_drop(db.session)
 
         with pytest.raises(RuntimeError) as excinfo:
             _run(_MIGRATION.downgrade, db.session)
@@ -454,6 +482,7 @@ class TestTheRevisionRoundTrips:
         db.session.commit()
         source.rolled_into = None
         db.session.commit()
+        step_down_through_the_old_credit_drop(db.session)
 
         _run(_MIGRATION.downgrade, db.session)
         assert _installed(db.session) == _DOWNGRADED

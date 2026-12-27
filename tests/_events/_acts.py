@@ -384,7 +384,7 @@ def _closed_as_asked(
     closing = _what_closed(plan)
     if closing is None:
         # A bill or an envelope closed with no payment keeps the day on its own row.
-        day = None if isinstance(plan, Transfer) else plan.settled_on
+        day = None if isinstance(plan, Transfer) else plan.closed_on
         moved, through = Decimal("0.00"), None
     else:
         day, moved = closing.held_happened_on, closing.amount

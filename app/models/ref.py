@@ -346,7 +346,12 @@ class Status(db.Model):
     """
 
     __tablename__ = "statuses"
-    __table_args__ = {"schema": "ref"}
+    __table_args__ = (
+        # ``id`` is unique alone: this is the pair ``fk_transactions_closed_is_settled``
+        # names, by which a row closed with no payment is held to a settled status.
+        db.UniqueConstraint("id", "is_settled", name="uq_statuses_id_is_settled"),
+        {"schema": "ref"},
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(15), unique=True, nullable=False)
@@ -682,15 +687,8 @@ class StatementSource(db.Model):
 class SettledDayBasis(db.Model):
     """HOW a settled row's settle DAY is known (plan step **X-az**).
 
-    The catalogue behind ``budget.transactions.settled_day_basis_id`` and
-    ``budget.transaction_entries.settled_day_basis_id`` -- BOTH tables, because
-    both carry ``settled_on`` and all three kinds of day are written to each.
-    That is the difference from :class:`MovementFigureSource` below it, which
-    needs only the entries table: a figure and who wrote it live on the
-    movement, a day on the row it dates as well.  (``SettlementBasis``, the
-    row's own figure catalogue behind ``transactions.settled_basis_id``, was
-    deleted with that column at plan step ``balance:X-bi-4b-2``, migration
-    ``45f10b870c8b``.)
+    The catalogue behind ``budget.transaction_entries.settled_day_basis_id``.
+    (``budget.transactions`` had a copy of its payment's until step#6236.)
 
     A row that has not settled carries NULL here and no settle day; a row that
     HAS one carries both, and this column says which of three ways the day was

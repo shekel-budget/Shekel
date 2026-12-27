@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.scenario import Scenario
@@ -23,7 +23,6 @@ from tests._test_helpers import (
     generate_row_of,
     one_off_row_of,
     resolved_amount,
-    settled_day_basis_id,
     leftover_answer_for,
 )
 from tests._test_helpers import clear_the_schedule
@@ -425,37 +424,20 @@ class TestCarryForwardStatusRecheck:
                 # version_id mirrors the optimistic-lock contract a
                 # real concurrent commit would honor.
                 #
-                # It writes the status and the settle DAY pair in the SAME
-                # statement because that is what the seam does (plan steps
-                # X-f1 / X-az); the record the seam would also write -- the
-                # covering movement -- is not laid, so the loser is a
-                # ``$0.00`` close (ruling R-BAL82): this case grades the
-                # STATUS precondition, and a figure would change nothing it
-                # asserts.  (The row's own figure columns rode in this
-                # statement through plan step balance:X-bi-4b-1, because a
-                # CHECK paired the day with them.)  ``CURRENT_DATE`` rather
-                # than an instant: the column is a civil DAY.
+                # It closes the loser at ``$0.00``, which holds no payment
+                # and says the day it was closed itself (ruling R-BAL82,
+                # step#6236): this case grades the STATUS precondition, and
+                # a payment would change nothing it asserts.
                 db.session.execute(
                     text(
                         "UPDATE budget.transactions "
                         "SET status_id = :paid, "
-                        "    settled_on = CURRENT_DATE, "
-                        "    settled_day_basis_id = :day_basis, "
+                        "    closed_on = CURRENT_DATE, "
                         "    version_id = version_id + 1 "
                         "WHERE id = :tid"
                     ),
                     {
                         "paid": paid_status_id,
-                        # WHICH KIND of day the race stamped (plan step X-az):
-                        # ``entered``, because a concurrent mark-done is a door
-                        # supplying the owner's today with no bank document
-                        # behind it -- the same basis the seam's own default
-                        # arm writes.  It is in the SAME statement for the same
-                        # reason the figure is: the pair is welded by
-                        # ``ck_transactions_settle_day_basis_pairing``.
-                        "day_basis": settled_day_basis_id(
-                            SettledDayBasisEnum.ENTERED,
-                        ),
                         "tid": loser_id,
                     },
                 )
@@ -484,7 +466,7 @@ class TestCarryForwardStatusRecheck:
                 "the F-049 status precondition is not effective."
             )
             assert loser.status.name == "Paid"
-            assert loser.settled_on is not None
+            assert loser.closed_on is not None
 
             # Race-winner moved normally.
             assert winner.pay_period_id == seed_periods[1].id

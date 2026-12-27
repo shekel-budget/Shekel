@@ -31,7 +31,7 @@ from app.services.money_moved import (
 )
 from app.services.old_card_payment import what_an_undo_leaves
 from app.services.planned_and_spent import PlannedAndSpent
-from app.services.status_seam import UndoAct, undo_act, undo_refusal
+from app.services.status_seam import UndoAct, day_on_record, undo_act, undo_refusal
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,8 @@ class RowUndo:
         payment: The payment it takes away, or ``None`` for a row that holds
             none: an envelope closed from its purchases, or anything closed at
             ``$0.00``.
+        day: The day the payment moved, or the day the row was closed where it
+            holds none (``status_seam.day_on_record``).
         purchases: How many purchases the row keeps.
         held_back: What the row holds back again for an envelope once it is
             open: its budget less its purchases, never below zero, which is
@@ -70,6 +72,7 @@ class RowUndo:
     act: UndoAct
     refusal: str | None
     payment: RowPayment | None
+    day: date | None
     purchases: int
     held_back: Decimal
 
@@ -132,6 +135,7 @@ def row_undo(txn: Transaction, budget: Decimal) -> RowUndo | None:
     if not txn.status.is_settled:
         return None
     payment = payment_of(txn)
+    settled = day_on_record(txn)
     paid = (
         Decimal("0") if payment is None
         else movement_figure_for(txn, payment.amount)
@@ -144,6 +148,7 @@ def row_undo(txn: Transaction, budget: Decimal) -> RowUndo | None:
             moved_on=payment.side.bank_day.civil,
             account_name=db.session.get(Account, payment.side.account_id).name,
         ),
+        day=None if settled is None else settled.day,
         purchases=len(purchases_of(txn)),
         # The undo takes the payment and keeps the purchases.
         held_back=PlannedAndSpent(budget, spent_on(txn) - paid).left,

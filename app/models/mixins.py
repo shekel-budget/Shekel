@@ -14,7 +14,7 @@ represent shared declarations, not concrete tables.
 from datetime import date, datetime
 
 from sqlalchemy import inspect
-from sqlalchemy.orm import declared_attr, validates
+from sqlalchemy.orm import declared_attr
 
 from app.extensions import db
 from app.utils.bearer_tokens import TOKEN_HASH_LENGTH
@@ -129,11 +129,10 @@ class BrowserTokenMixin:
     cookie's), the two rows a browser names by a token.  It exists because
     adding ``auth.sign_ins`` (ruling#3925) made the two tables'
     identical declarations of these columns a pylint ``duplicate-code``
-    finding, the same cleanup :class:`SettleDatedMixin` is.
+    finding, the same cleanup :class:`SoftDeleteOverridableMixin` is.
 
     ``user_id`` is declared through ``@declared_attr`` because its foreign key
-    carries a per-table NAME, as :meth:`SettleDatedMixin.settled_day_basis_id`
-    does: a shared ``ForeignKey`` object would give both tables one constraint
+    carries a per-table NAME: a shared ``ForeignKey`` object would give both tables one constraint
     name.  The hash's UNIQUE and CHECK stay in each table's
     ``__table_args__``, whose names are per table too.  Same mid-table reorder
     and order-independence argument as :class:`UserScopedMixin`.
@@ -148,7 +147,7 @@ class BrowserTokenMixin:
         Pylint: ``no-self-argument`` -- ``declared_attr`` passes the mapped
         CLASS, not an instance, and SQLAlchemy's own documented signature for
         the decorator names that parameter ``cls``.  The same disable
-        :meth:`SettleDatedMixin.settled_day_basis_id` carries for the same
+        :meth:`OptimisticLockMixin.__mapper_args__` carries for the same
         reason.
 
         Args:
@@ -446,8 +445,8 @@ class OptimisticLockMixin:
 
     A model that needs its own ``__mapper_args__`` keys (e.g. polymorphic
     config) cannot use this mixin as-is -- it would have to merge the
-    ``version_id_col`` entry into its own declared-attr.  None of the
-    current optimistic-locked tables do.
+    ``version_id_col`` entry into its own declared-attr, as
+    :class:`~app.models.transaction.Transaction` does.
     """
 
     version_id = db.Column(
@@ -528,128 +527,3 @@ def reject_settle_instant(value: date | None) -> date | None:
             "the day the bank showed."
         )
     return value
-
-
-class SettleDatedMixin:
-    """The day a row's money moved, and HOW that day is known.
-
-    Adds three NULLABLE columns, and they are ONE fact in three parts -- the
-    ASSERTION that this money moved, on this day, that is what kind of day it
-    is, and that statement showed it:
-
-      ``settled_on``           -- DATE.  The civil day the money moved.  NULL is
-                                  the row's own invariant rather than a gap; see
-                                  each model for which one (a transaction is
-                                  dated exactly while it is in a settled status;
-                                  a purchase is dated exactly when the bank has
-                                  been seen to take it).
-      ``settled_day_basis_id`` -- INTEGER, ``FK ref.settled_day_bases.id ON
-                                  DELETE RESTRICT``.  WHICH KIND of day that is:
-                                  ``observed`` / ``asserted`` / ``entered``
-                                  (:class:`app.enums.SettledDayBasisEnum`).
-                                  Paired to the day above by each table's own
-                                  BICONDITIONAL check constraint, so a day with
-                                  no basis and a basis with no day are both
-                                  unstorable.
-      ``reconciled_by_id``     -- INTEGER.  WHICH statement was seen to show this
-                                  money -- an ``account_anchor_history`` row.
-                                  Declared bare here because its foreign key is
-                                  COMPOSITE over the table's own ``account_id``
-                                  (ruling **R-FL**) and lives in each model's
-                                  ``__table_args__`` beside the rest of that
-                                  table's constraints.
-
-    Used by :class:`~app.models.transaction.Transaction` and
-    :class:`~app.models.transaction_entry.TransactionEntry`.
-
-    **It exists because plan step X-az made the duplication a gate finding.**
-    The two tables carried ``settled_on`` and ``reconciled_by_id`` separately for
-    as long as both have existed; adding the basis column to each pushed the
-    block past pylint's ``duplicate-code`` threshold, which is the gate saying
-    what was already true -- these are the same three columns recording the same
-    fact about two kinds of row.  Extracting them is the same cleanup
-    :class:`SoftDeleteOverridableMixin` is.  (``TrackingVisibilityMixin`` was
-    another until plan steps ``balance:X-bi-1`` and ``X-bi-1b`` sealed both of
-    its columns on ``Transaction``: the two tables stopped treating them alike,
-    so each declares its own, and a mixin with one consumer dissolved.)
-
-    **The ``datetime`` refusal is now on BOTH tables, and that is a widening
-    rather than a move** (finding **N-179**).  It was a ``@validates`` on
-    ``Transaction`` alone, and ``TransactionEntry.settled_on`` had the identical
-    exposure with no guard: ``datetime`` subclasses ``date``, so a type
-    annotation catches nothing and PostgreSQL truncates the instant on the UTC
-    session clock, filing an evening-Eastern purchase under the following day.
-    A rule stated for one table and enforced on one table is a rule the second
-    table does not have.
-
-    ``settled_day_basis_id`` is the one column declared through
-    ``@declared_attr``, because its foreign key carries a per-table NAME
-    (``fk_transactions_settled_day_basis_id`` /
-    ``fk_transaction_entries_settled_day_basis_id``) and a shared
-    ``ForeignKey`` object would give both tables one constraint name.  The other
-    two are class-level, so their DDL is byte-identical to the prior inline
-    declarations and ``flask db migrate --autogenerate`` against a migrated
-    schema produces an empty diff.
-    """
-
-    settled_on = db.Column(db.Date)
-
-    @declared_attr
-    def settled_day_basis_id(cls):  # pylint: disable=no-self-argument
-        """Map the day's basis so each table names its own foreign key.
-
-        Pylint: ``no-self-argument`` -- ``declared_attr`` passes the mapped
-        CLASS, not an instance, and SQLAlchemy's own documented signature for
-        the decorator names that parameter ``cls``.  The same disable
-        :meth:`OptimisticLockMixin.__mapper_args__` carries for the same reason.
-
-        Args:
-            cls: The mapped class, supplied by ``declared_attr``.  Its
-                ``__tablename__`` is what makes the constraint name per-table.
-
-        Returns:
-            The ``settled_day_basis_id`` :class:`sqlalchemy.Column` for *cls*.
-        """
-        return db.Column(
-            db.Integer,
-            db.ForeignKey(
-                "ref.settled_day_bases.id",
-                name=f"fk_{cls.__tablename__}_settled_day_basis_id",
-                ondelete="RESTRICT",
-            ),
-        )
-
-    reconciled_by_id = db.Column(db.Integer)
-
-    @validates("settled_on")
-    def _refuse_a_settle_instant(self, _key, value):
-        """Refuse a ``datetime`` written to :attr:`settled_on`, on ANY path.
-
-        The type guard lives on the COLUMN rather than only at the write door,
-        and that placement is the point (finding **N-179**).  The seam refuses
-        an instant it is handed, but nothing stopped a caller -- or a fixture --
-        assigning the attribute directly, and PostgreSQL then truncates the
-        instant on the UTC session clock in silence.  A validator fires for the
-        constructor, for a plain ``txn.settled_on = ...``, and for every ORM
-        write path, so the wrong type is a loud ``TypeError`` wherever it is
-        written instead of a day that is wrong by one.
-
-        It is not a fence with an allowlist and it hunts no call sites: the
-        column simply does not accept the type.  The residual, stated because
-        an unstated limit reads as stronger than it is: a bulk
-        ``query.update({"settled_on": ...})`` bypasses the ORM attribute layer
-        and is not seen here, the same boundary
-        ``LoanAnchorEvent``'s append-only guard states for itself.
-
-        Args:
-            value: The candidate settle day.  (SQLAlchemy also passes the
-            attribute name, always ``settled_on``, which this ignores.)
-
-        Returns:
-            *value* unchanged when it is a civil ``date`` or ``None``.
-
-        Raises:
-            TypeError: When *value* is a ``datetime`` (from
-                :func:`reject_settle_instant`).
-        """
-        return reject_settle_instant(value)

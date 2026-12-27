@@ -382,7 +382,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             db.session.expire_all()
             assert self._entries_of(txn.id)[0].side.bank_day.day == display_today()
             settled = db.session.get(Transaction, txn.id)
-            assert settled.settled_on == display_today()
+            assert settled.closed_on == display_today()
             # A ``purchases`` record stores no figure: the row's own entries
             # state it (plan step X-au-c3).
             assert settled_figure(settled) == Decimal("106.86")
@@ -456,7 +456,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert response.headers["Shekel-Designed-Fragment"] == "1"
             db.session.expire_all()
             assert self._entries_of(txn.id)[0].side.bank_day is None
-            assert db.session.get(Transaction, txn.id).settled_on is None
+            assert db.session.get(Transaction, txn.id).closed_on is None
 
     def test_a_tick_that_landed_on_nothing_SAYS_so(
         self, app, auth_client, seed_user, seed_periods_today,

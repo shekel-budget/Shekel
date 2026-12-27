@@ -1,4 +1,4 @@
-"""The books boundary itself, the two writers of a day that ask it, and Reconcile asking first."""
+"""The books boundary itself, the writer of a day that asks it, and Reconcile asking first."""
 
 from datetime import date
 from decimal import Decimal
@@ -17,8 +17,7 @@ from app.services.cash_ledger import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import Statement, record_settled_days
-from app.services.settle_day_writer import record_settle_day
-from tests._events import bought, event, purchases_of
+from tests._events import bought, event, paid, payment_of, purchases_of, reopened
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
@@ -114,17 +113,17 @@ class TestTheBoundaryItself:
                 reject_movement_before_books_open(account.id, date(2030, 1, 1))
 
 
-class TestTheWritersOfADay:
-    """Each writer asks it before it writes, so every door inherits the refusal.
+class TestTheWriterOfADay:
+    """It asks before it writes, so every door inherits the refusal.
 
-    ``record_settle_day`` writes a plan row's own day and ``money_writer`` the day on
-    money that moved, which is why the rule is asked there and not at each door.
+    ``money_writer`` writes the day on all money that moved, which is why the rule is asked
+    there and not at each door.
     """
 
-    def test_a_transaction_cannot_be_settled_on_the_opening_day(
+    def test_a_payment_cannot_be_moved_to_the_opening_day(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """And the row is left UNTOUCHED, both columns."""
+        """And the payment is left UNTOUCHED: the day, and how it is known."""
         with app.app_context():
             account = seed_user["account"]
             opened_on = _books_open_on(account)
@@ -132,18 +131,16 @@ class TestTheWritersOfADay:
                 seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=opened_on + _ONE_DAY, name="dated-probe",
             )
-            before = (row.settled_on, row.settled_day_basis_id)
+            payment = payment_of(row)
             with pytest.raises(ValidationError, match=r"books open on"):
-                record_settle_day(row, an_entered_day(opened_on))
-            assert (row.settled_on, row.settled_day_basis_id) == before
+                money_writer.state_bank_day({payment.ref: an_entered_day(opened_on)})
+            assert payment_of(row) == payment
 
     def test_a_purchase_cannot_be_settled_on_the_opening_day(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """Money that moved carries the same rule, asked by its own writer.
-
-        The fold reads a posted purchase as a movement exactly as it reads a
-        settled transaction (ruling **R-FM**).
+        """A purchase carries the same rule: the balance reads it as it reads a payment
+        (ruling **R-FM**).
         """
         with app.app_context():
             opened_on = _books_open_on(seed_user["account"])
@@ -156,15 +153,13 @@ class TestTheWritersOfADay:
                 money_writer.state_bank_day({purchase.ref: an_entered_day(opened_on)})
             assert purchases_of(envelope) == (purchase,)
 
-    def test_CLEARING_a_settle_day_is_never_bounded(
+    def test_taking_a_payment_back_is_never_bounded(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """A revert withdraws an assertion and states nothing about when.
+        """An undo withdraws an assertion and states nothing about when.
 
         The same carve-out ``settle_day_for_status`` makes for the schedule
-        floor (ruling **R-EG**'s unlock path): bounding the clear arm would
-        strand a legacy row whose stored day precedes its own books, which is
-        the one row that most needs to be revertible.
+        floor (ruling **R-EG**'s unlock path).
         """
         with app.app_context():
             account = seed_user["account"]
@@ -172,9 +167,25 @@ class TestTheWritersOfADay:
                 seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=_books_open_on(account) + _ONE_DAY, name="revert-probe",
             )
-            record_settle_day(row, None)
-            assert row.settled_on is None
-            assert row.settled_day_basis_id is None
+            reopened(row)
+            assert payment_of(row) is None
+            assert row.closed_on is None
+
+    def test_a_plan_closed_at_nothing_may_close_on_any_day(
+        self, app, db, seed_user, seed_periods,
+    ):  # pylint: disable=unused-argument
+        """No money moved, so the opening has nothing of it inside (step#6236's Decision).
+
+        Its day was refused too while the row's own column carried it.
+        """
+        with app.app_context():
+            opened_on = _books_open_on(seed_user["account"])
+            row = add_txn(
+                db.session, seed_user, seed_periods[0], "Never came", "40.00",
+            )
+            paid(row, on=opened_on, amount=Decimal("0.00"))
+            db.session.commit()
+            assert row.closed_on == opened_on
 
     def test_the_seam_refuses_it_for_every_caller(
         self, app, db, seed_user, seed_periods,

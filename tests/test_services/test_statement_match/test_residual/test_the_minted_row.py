@@ -14,7 +14,6 @@ from app.enums import (
     AmountSourceEnum,
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
-    SettledDayBasisEnum,
     StatusEnum,
     TxnTypeEnum,
 )
@@ -79,10 +78,6 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
             TxnTypeEnum.INCOME,
         )
         assert row.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
-        assert row.settled_on == line.posted_on
-        assert row.settled_day_basis_id == ref_cache.settled_day_basis_id(
-            SettledDayBasisEnum.OBSERVED,
-        )
         assert payment_of(row).side.bank_day == BankDay(
             line.posted_on, HowKnown.BANK,
         )

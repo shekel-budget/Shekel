@@ -400,9 +400,8 @@ class StatementCoverage:
         if side.balance_id not in self.anchor_ids:
             raise RuntimeError(
                 f"clearing link {side.balance_id} names an assertion "
-                f"this account has not made.  The composite foreign keys "
-                f"fk_transactions_reconciled_by / "
-                f"fk_transaction_entries_reconciled_by make a cross-account "
+                f"this account has not made.  The composite foreign key "
+                f"fk_transaction_entries_reconciled_by makes a cross-account "
                 f"link unwritable, so this is a coverage built for a DIFFERENT "
                 f"account than the line it was asked about."
             )

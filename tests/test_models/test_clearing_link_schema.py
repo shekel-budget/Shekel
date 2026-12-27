@@ -2,9 +2,10 @@
 
 Plan step **X-f3a-1**, ruling **R-FL**: *whether a line is INSIDE a declared
 balance is a RECORDED FACT, not a comparison of two dates.*  Migration
-``d5b8e2c74a19`` gives ``budget.transactions`` and
+``d5b8e2c74a19`` gave ``budget.transactions`` and
 ``budget.transaction_entries`` a ``reconciled_by_id`` naming the
-``account_anchor_history`` row whose statement showed the line.
+``account_anchor_history`` row whose statement showed the line.  A bill's was a
+copy of its payment's and went at step#6236, so the entry's is the one graded.
 
 **Every test here is a FIRING CONTROL** (``docs/plans/verification.md`` standard
 4).  No production row carries a link as of this step -- nothing is backfilled,
@@ -59,7 +60,7 @@ from app.models.ref import TransactionType
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import entry_service, status_seam
+from app.services import entry_service
 from tests._test_helpers import (
     typed,
     an_entered_day,
@@ -67,10 +68,8 @@ from tests._test_helpers import (
     bare_expense_template,
     figure_source_columns,
     settle_day_columns,
-    settlement_if_settling,
 )
 from tests._test_helpers import load_migration_module
-from app.services.settle_day_writer import record_settle_day
 
 _MIGRATION = load_migration_module("d5b8e2c74a19_clearing_is_a_recorded_fact.py")
 
@@ -113,7 +112,7 @@ def _cleared_by(assertion: AccountAnchorHistory) -> dict:
 
     Returns:
         ``{"reconciled_by_id": ..., "settled_on": ...}``, to splat into
-        :func:`_make_transaction` or :func:`_make_entry`.
+        :func:`_make_entry`.
     """
     return {
         "reconciled_by_id": assertion.id,
@@ -126,8 +125,7 @@ def _make_transaction(data, **overrides) -> Transaction:
 
     Args:
         data: The ``seed_full_user_data`` fixture payload.
-        **overrides: Column values to set or replace -- notably
-            ``reconciled_by_id``, the column under test.
+        **overrides: Column values to set or replace.
 
     Returns:
         The unflushed :class:`~app.models.transaction.Transaction`.
@@ -166,15 +164,6 @@ def _make_transaction(data, **overrides) -> Transaction:
         "occurs_on": data["periods"][0].start_date,
     }
     fields.update(overrides)
-    # **The settle DAY carries its basis unless the caller states one** (plan
-    # step **X-az**).  These builders write bare columns on purpose -- a control
-    # routed through a door would grade the door -- but a row is only bare on
-    # the axis its test is ABOUT: a day with no basis violates
-    # ``ck_*_settle_day_basis_pairing`` before it can reach the constraint the
-    # test is grading, so the pair is completed here and a test that means to
-    # break it says ``settled_day_basis_id`` outright.
-    if "settled_day_basis_id" not in overrides:
-        fields.update(settle_day_columns(fields.get("settled_on")))
     # The row's settlement RECORD is its covering movement, a row of the
     # entries table (plan step ``balance:X-bi-4b-2``); nothing of this table
     # carries it, so a bare row built here records nothing -- the ``$0.00``
@@ -225,81 +214,24 @@ def _make_entry(data, parent: Transaction, **overrides) -> TransactionEntry:
     return TransactionEntry(**fields)
 
 
-class TestATransactionsClearingLinkIsScopedByAccount:
-    """``fk_transactions_reconciled_by`` admits only this account's statements."""
-
-    def test_another_accounts_statement_is_refused(
-        self, app, db, seed_full_user_data,
-    ):
-        """A checking row may not name the savings account's assertion.
-
-        The defect the composite key exists for.  A single-column FK to
-        ``account_anchor_history (id)`` accepts this write, and nothing later
-        could tell the resulting link from one the user made: the line would
-        claim a statement showed it that was never about this account.
-        """
-        with app.app_context():
-            savings_opening = _opening_of(
-                seed_full_user_data["savings_account"].id,
-            )
-            txn = _make_transaction(
-                seed_full_user_data, **_cleared_by(savings_opening),
-            )
-            db.session.add(txn)
-            with pytest.raises(
-                sqlalchemy.exc.IntegrityError,
-                match="fk_transactions_reconciled_by",
-            ):
-                db.session.flush()
-            db.session.rollback()
-
-    def test_its_own_accounts_statement_is_accepted(
-        self, app, db, seed_full_user_data,
-    ):
-        """The legitimate link -- this account's own assertion -- is allowed.
-
-        Without this the suite could not tell a correct key from one that
-        refuses every link, which would make the panel's write door a 500.
-        """
-        with app.app_context():
-            opening = _opening_of(seed_full_user_data["account"].id)
-            txn = _make_transaction(
-                seed_full_user_data, **_cleared_by(opening),
-            )
-            db.session.add(txn)
-            db.session.flush()
-
-            assert txn.reconciled_by_id == opening.id
-            db.session.rollback()
-
-    def test_no_link_at_all_is_accepted(self, app, db, seed_full_user_data):
-        """An unlinked row is unaffected by the composite key.
-
-        ``MATCH SIMPLE`` is what makes a composite foreign key legal beside a
-        nullable column, and it is not a detail: EVERY row in the database is in
-        this state the moment the migration lands, because nothing is
-        backfilled.  A key that refused them would be a failed deploy.
-        """
-        with app.app_context():
-            txn = _make_transaction(seed_full_user_data)
-            db.session.add(txn)
-            db.session.flush()
-
-            assert txn.reconciled_by_id is None
-            db.session.rollback()
+def _date(entry, day):
+    """Put *day* on *entry*, known as entered, with no door asked."""
+    for column, value in settle_day_columns(day).items():
+        setattr(entry, column, value)
 
 
 class TestAPurchasesClearingLinkIsScopedByAccount:
-    """``fk_transaction_entries_reconciled_by``, the purchase twin."""
+    """``fk_transaction_entries_reconciled_by`` admits only its account's statements."""
 
     def test_another_accounts_statement_is_refused(
         self, app, db, seed_full_user_data,
     ):
         """A purchase against a checking envelope may not name savings'.
 
-        The same defect one table down, and it is the one that would bite
-        first: the reconcile panel's purchase arm is a bulk ``UPDATE``, so a
-        scope it lost would stamp every matching row at once.
+        The defect the composite key exists for: a single-column FK to
+        ``account_anchor_history (id)`` accepts this write.  The reconcile panel's
+        purchase arm is a bulk ``UPDATE``, so a scope it lost would stamp every
+        matching row at once.
         """
         with app.app_context():
             parent = _make_transaction(seed_full_user_data)
@@ -344,6 +276,20 @@ class TestAPurchasesClearingLinkIsScopedByAccount:
             db.session.flush()
 
             assert entry.reconciled_by_id == opening.id
+            db.session.rollback()
+
+
+    def test_no_link_at_all_is_accepted(self, app, db, seed_full_user_data):
+        """An unlinked purchase is unaffected by the composite key: ``MATCH SIMPLE``."""
+        with app.app_context():
+            parent = _make_transaction(seed_full_user_data)
+            db.session.add(parent)
+            db.session.flush()
+            entry = _make_entry(seed_full_user_data, parent)
+            db.session.add(entry)
+            db.session.flush()
+
+            assert entry.reconciled_by_id is None
             db.session.rollback()
 
 
@@ -529,7 +475,7 @@ class TestAMovementsAccountIsItsOwnAndItsOwnerIsItsRows:
 
 
 class TestALinkCannotOutliveItsSettleDay:
-    """``ck_*_cleared_needs_settle_day``, and the two doors that back it up.
+    """``ck_transaction_entries_cleared_needs_settle_day``, and the door that backs it up.
 
     A statement cannot have shown money that never moved.  The columns record
     different facts -- WHEN the cash moved and WHICH statement was seen to show
@@ -537,34 +483,16 @@ class TestALinkCannotOutliveItsSettleDay:
     both that a statement showed this line and that nothing has been observed to
     leave the account.
 
-    The constraint matters because both doors that CLEAR a settle day would
-    otherwise leave the link behind, and for a PURCHASE that is not inert: the
+    The constraint matters because the door that CLEARS a settle day would
+    otherwise leave the link behind, and that is not inert: the
     entry reservation reads ``is_cleared``, so a released purchase would go on
     reading as cleared and the envelope would go on not holding its budget back.
     """
 
-    def test_a_transaction_may_not_name_a_statement_with_no_settle_day(
-        self, app, db, seed_full_user_data,
-    ):
-        """A link on an undated row is refused at the database."""
-        with app.app_context():
-            opening = _opening_of(seed_full_user_data["account"].id)
-            txn = _make_transaction(
-                seed_full_user_data,
-                reconciled_by_id=opening.id, settled_on=None,
-            )
-            db.session.add(txn)
-            with pytest.raises(
-                sqlalchemy.exc.IntegrityError,
-                match="ck_transactions_cleared_needs_settle_day",
-            ):
-                db.session.flush()
-            db.session.rollback()
-
     def test_a_purchase_may_not_name_a_statement_with_no_settle_day(
         self, app, db, seed_full_user_data,
     ):
-        """The purchase twin, and the one with a figure behind it."""
+        """A link on an undated purchase is refused at the database."""
         with app.app_context():
             parent = _make_transaction(seed_full_user_data)
             db.session.add(parent)
@@ -583,45 +511,12 @@ class TestALinkCannotOutliveItsSettleDay:
                 db.session.flush()
             db.session.rollback()
 
-    def test_leaving_the_settled_band_releases_a_transactions_link(
-        self, app, db, seed_full_user_data,
-    ):
-        """``status_seam`` releases the link where it releases the day.
-
-        The door half, so the CHECK above is a backstop rather than a reachable
-        500 on an ordinary revert.  A revert is the user saying the money did
-        NOT move; an observation that it appeared on a statement cannot survive
-        that.
-        """
-        with app.app_context():
-            opening = _opening_of(seed_full_user_data["account"].id)
-            txn = _make_transaction(
-                seed_full_user_data,
-                # Settled, because that is the only state a linked transaction
-                # can legitimately be in: the CHECK pairs the link with a day
-                # and the seam pairs the day with the settled band.
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                **_cleared_by(opening),
-            )
-            db.session.add(txn)
-            db.session.flush()
-
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.PROJECTED)),
-            )
-            db.session.flush()
-
-            assert txn.settled_on is None
-            assert txn.reconciled_by_id is None
-            db.session.rollback()
-
     def test_clearing_a_purchases_posting_day_releases_its_link(
         self, app, db, seed_user, seed_entry_template,
     ):
         """``entry_service.update_entry`` releases the link with the day.
 
-        The purchase twin of the door above, and the one that moves a figure:
+        The door half, so the CHECK above is a backstop.  It moves a figure:
         the reservation reads the link, so an entry that kept it would go on
         being subtracted from its envelope's held-back budget after the user
         said the bank had not been seen to take it.
@@ -639,7 +534,7 @@ class TestALinkCannotOutliveItsSettleDay:
                 ),
             )
             entry = db.session.get(TransactionEntry, entry.side.id)
-            record_settle_day(entry, an_entered_day(date(2026, 1, 6)))
+            _date(entry, date(2026, 1, 6))
             entry.reconciled_by_id = opening.id
             db.session.flush()
 
@@ -673,7 +568,7 @@ class TestALinkCannotOutliveItsSettleDay:
                 ),
             )
             entry = db.session.get(TransactionEntry, entry.side.id)
-            record_settle_day(entry, an_entered_day(opening.observed_on))
+            _date(entry, opening.observed_on)
             entry.reconciled_by_id = opening.id
             db.session.flush()
 
@@ -708,7 +603,7 @@ class TestALinkCannotOutliveItsSettleDay:
                 ),
             )
             entry = db.session.get(TransactionEntry, entry.side.id)
-            record_settle_day(entry, an_entered_day(opening.observed_on))
+            _date(entry, opening.observed_on)
             entry.reconciled_by_id = opening.id
             db.session.flush()
 
@@ -719,36 +614,6 @@ class TestALinkCannotOutliveItsSettleDay:
             assert entry.amount == Decimal("13.75")
             assert entry.reconciled_by_id == opening.id
             db.session.rollback()
-
-    def test_correcting_a_transactions_settle_day_releases_its_link(
-        self, app, db, seed_full_user_data,
-    ):
-        """``status_seam`` releases it on a day after the balance's own, not just a revert.
-
-        The transaction twin, and the door is the grid's correction box: a settled row
-        re-submitted with a later day runs the seam's explicit arm.
-        """
-        with app.app_context():
-            opening = _opening_of(seed_full_user_data["account"].id)
-            txn = _make_transaction(
-                seed_full_user_data,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                **_cleared_by(opening),
-            )
-            db.session.add(txn)
-            db.session.flush()
-
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                settle_day=an_entered_day(opening.observed_on + timedelta(days=2)),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
-            )
-            db.session.flush()
-
-            assert txn.settled_on == opening.observed_on + timedelta(days=2)
-            assert txn.reconciled_by_id is None
-            db.session.rollback()
-
 
 class TestAnAssertionAlineNamesCannotBeDeleted:
     """``ON DELETE RESTRICT`` refuses rather than un-clearing the line."""
@@ -768,10 +633,13 @@ class TestAnAssertionAlineNamesCannotBeDeleted:
         """
         with app.app_context():
             opening = _opening_of(seed_full_user_data["account"].id)
-            txn = _make_transaction(
-                seed_full_user_data, **_cleared_by(opening),
-            )
-            db.session.add(txn)
+            parent = _make_transaction(seed_full_user_data)
+            db.session.add(parent)
+            db.session.flush()
+            db.session.add(_make_entry(
+                seed_full_user_data, parent,
+                purchased_on=opening.observed_on, **_cleared_by(opening),
+            ))
             db.session.flush()
 
             # **Two controls now stand here, and this case grades the
@@ -791,7 +659,7 @@ class TestAnAssertionAlineNamesCannotBeDeleted:
                 # asking the ORM would grade the listener, not the FK.
                 with pytest.raises(
                     sqlalchemy.exc.IntegrityError,
-                    match="fk_transactions_reconciled_by",
+                    match="fk_transaction_entries_reconciled_by",
                 ):
                     db.session.execute(sa.text(
                         "DELETE FROM budget.account_anchor_history "

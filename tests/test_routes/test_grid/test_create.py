@@ -156,7 +156,7 @@ class TestBornProjected:
                 name="Crafted Settled"
             ).one()
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert txn.settled_on is None
+            assert txn.closed_on is None
             assert not events_of(txn)
 
     def test_inline_create_with_settled_status_yields_projected(

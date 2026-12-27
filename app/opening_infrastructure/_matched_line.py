@@ -46,7 +46,7 @@ _BANK_LINES_TABLE = "budget.bank_statement_lines"
 
 #: Every MATCHED bank line's posting day, by account, as ONE SQL expression.
 #:
-#: **PUBLIC for the reason** :data:`SETTLED_MOVEMENTS_SQL` **is**: the Python
+#: **PUBLIC for the reason** :data:`RECORDED_DAYS_SQL` **is**: the Python
 #: reader (``cash_ledger.earliest_matched_line_day``) interpolates it too, so
 #: the service refuses exactly what the trigger refuses rather than two authors
 #: agreeing to keep two queries in step.
@@ -54,7 +54,7 @@ _BANK_LINES_TABLE = "budget.bank_statement_lines"
 #: **A member row names exactly ONE subject**
 #: (``ck_statement_match_members_one_subject``), so the ``IS NOT NULL`` narrows
 #: to the LINE members and skips the ones that name an app row -- those are
-#: money, and :data:`SETTLED_MOVEMENTS_SQL` already bounds them from the other
+#: money, and :data:`RECORDED_DAYS_SQL` already bounds them from the other
 #: side.  **About HALF the table, measured**: 226 of 447 member rows name an
 #: app row on the developer's dev database, 2026-08-31.  (This said "two in
 #: three" until that count was taken; a match must balance and names at least

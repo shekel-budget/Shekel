@@ -94,11 +94,12 @@ def settle_from_entries(
       - ``status_id`` is set to the settled status of the row's type
         (:func:`~._status_rules.settled_status_id`): ``DONE``, or
         ``RECEIVED`` for income.
-      - ``settled_on`` is *settle_day*'s day when the caller supplied one, else the
+      - ``closed_on`` is *settle_day*'s day when the caller supplied one, else the
         status seam's own rule: the user's today on the first entry into a
-        settled status, preserved on a re-settle.
+        settled status, preserved on a re-settle.  The row says it itself, since
+        an envelope closed on its purchases holds no payment to.
       - ``rolled_into`` is *rolled_into* when the caller named one, written
-        beside the settle day.
+        beside that day.
 
     **The day parameter is BACK, and this time it has a caller** -- the
     reconcile panel's envelope close, which knows the statement's date and must
@@ -247,5 +248,5 @@ def settle_from_entries(
         # ``spent_on`` answers ``Decimal("0")`` where nothing is recorded, which
         # is the carry-forward "no spend, full rollover" case.
         settled_amount=str(spent_on(txn)),
-        settled_on=txn.settled_on.isoformat(),
+        settled_on=txn.closed_on.isoformat(),
     )

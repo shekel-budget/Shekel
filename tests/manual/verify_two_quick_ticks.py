@@ -23,11 +23,8 @@ from playwright.sync_api import sync_playwright
 
 from app.extensions import db
 from tests.manual._app_window import COMPUTER, AppWindow
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
-)
+from tests._statement_rows import a_bank_line, an_import
+from tests._test_helpers import add_txn
 
 #: Longer than a press takes to be sent.
 PRESSED_MS = 300
@@ -90,8 +87,10 @@ def _pane(auth_client, seed_user) -> Iterator[MatchPane]:
         seed_user, an_import(seed_user), amount="2573.42",
         posted_on=seed_user["bootstrap_period"].start_date, description="ACH DEPOSIT PAYROLL",
     )
-    a_transaction(seed_user, name=_PAY, amount="2473.38", income=True)
-    a_transaction(seed_user, name=_ALLOWANCE, amount="100.00", income=True)
+    for name, amount in ((_PAY, "2473.38"), (_ALLOWANCE, "100.00")):
+        add_txn(
+            db.session, seed_user, seed_user["bootstrap_period"], name, amount, is_income=True,
+        )
     db.session.commit()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)

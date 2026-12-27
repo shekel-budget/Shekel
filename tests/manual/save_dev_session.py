@@ -1,7 +1,7 @@
 """Save a logged-in Playwright session for the dev Flask server.
 
-Run this once before invoking ``verify_mobile_grid_commit6.py`` (or any
-future mobile verification script).  The script prompts for the dev
+Run this once before a script that drives the dev app with a saved session,
+such as ``verify_recurrence_form.py``.  The script prompts for the dev
 user's password via ``getpass`` -- the value is read directly from the
 TTY, never echoed, never stored in shell history or this script's
 output.  It drives a headless Chromium against the local dev Flask
@@ -100,9 +100,6 @@ def main() -> int:
         browser.close()
 
     print(f"Saved session to {STATE_FILE}")
-    print(
-        "Next: .venv/bin/python tests/manual/verify_mobile_grid_commit6.py",
-    )
     return 0
 
 

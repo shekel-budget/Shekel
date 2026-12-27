@@ -30,24 +30,12 @@ are not met.  Paced to the dev app's real Valkey limiter (30/minute on each
 page per signed-in browser):
 every field change fires one readiness GET after the 500 ms debounce.
 """
-import os
-import subprocess
 import sys
 import time
-from pathlib import Path
 
-from playwright.sync_api import Error as PlaywrightError, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
 
-#: Where the dev app answers -- the bridge-gateway bind ``save_dev_session.py``
-#: scopes its cookie to.
-DEV_BASE_URL = "http://172.32.0.1:5000"
-
-#: The database THE APP IS POINTED AT (see ``_recurrence_form_kit.py`` for
-#: why this must not be hard-coded to ``shekel``).
-DEV_DATABASE = os.environ.get("VERIFY_DEV_DATABASE", "shekel")
-
-#: The storage state ``save_dev_session.py`` writes.
-SESSION_STATE = Path(__file__).resolve().parent / ".dev_session_state.json"
+from _recurrence_form_kit import DEV_BASE_URL, _check, _signed_in, _sql, _verdict
 
 #: The debounce is 500 ms and the readiness GET derives several pictures;
 #: this is the wait for one change to be answered and swapped, and the run's
@@ -84,27 +72,6 @@ DESIGNED_422_LINES = (
 #: What htmx logs for ONE aborted request (both through its error logger):
 #: the request's own afterRequest, raised as an error, and sendAbort.
 DESIGNED_ABORT_LINES = ("htmx:afterRequest", "htmx:sendAbort")
-
-_failures: list[str] = []
-
-
-def _sql(query: str) -> list[str]:
-    """Return the rows of one query against the dev database, pipe-separated."""
-    completed = subprocess.run(
-        ["docker", "exec", "shekel-dev-db", "psql", "-U", "shekel_user",
-         "-d", DEV_DATABASE, "-tAF|", "-c", query],
-        capture_output=True, text=True, check=True,
-    )
-    return [line for line in completed.stdout.strip().split("\n") if line]
-
-
-def _check(label: str, passed: bool, detail: str = "") -> None:
-    """Record one assertion and print it."""
-    print(f"   {'PASS' if passed else 'FAIL'}  {label}"
-          + ("" if passed else f" -- {detail}"))
-    if not passed:
-        _failures.append(f"{label}: {detail}")
-
 
 def _row_state(page, raise_id: str) -> dict:
     """What the browser shows on one raise row: classes, message, values."""
@@ -333,26 +300,7 @@ def _drive(page) -> tuple[int, int]:
 
 def main() -> int:
     """Drive the rail and report."""
-    if not SESSION_STATE.exists():
-        print(f"No saved session at {SESSION_STATE}.\n"
-              "Run: python tests/manual/save_dev_session.py", file=sys.stderr)
-        return 2
-
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        context = browser.new_context(storage_state=str(SESSION_STATE))
-        page = context.new_page()
-        console: list[str] = []
-        page.on("pageerror", lambda e: console.append(str(e)))
-        page.on("console",
-                lambda m: console.append(m.text) if m.type == "error" else None)
-
-        page.goto(f"{DEV_BASE_URL}/retirement", wait_until="domcontentloaded")
-        if "/login" in page.url:
-            print("Session expired. Re-run save_dev_session.py", file=sys.stderr)
-            browser.close()
-            return 2
-
+    with _signed_in("/retirement") as (_, page, console):
         provoked, aborts = _drive(page)
 
         # A designed 422 is reported by the browser and by htmx, two lines
@@ -360,9 +308,9 @@ def main() -> int:
         # counted, not excused.  Anything else -- a blocked inline style, a
         # script error, a 500, a 429 from the limiter -- fails the run.
         designed = [m for m in console if m.startswith(DESIGNED_422_LINES)]
-        aborted = [m for m in console if m in DESIGNED_ABORT_LINES]
+        aborted = [m for m in console if m.startswith(DESIGNED_ABORT_LINES)]
         other = [m for m in console
-                 if not m.startswith(DESIGNED_422_LINES) and m not in DESIGNED_ABORT_LINES]
+                 if not m.startswith(DESIGNED_422_LINES + DESIGNED_ABORT_LINES)]
         print(f"\n=== console: {len(designed)} designed-422 lines, "
               f"{len(aborted)} abort lines, {len(other)} other ===")
         for message in other:
@@ -372,16 +320,7 @@ def main() -> int:
         _check(f"the {aborts} abort is the only one reported",
                len(aborted) == 2 * aborts, f"{len(aborted)} lines")
         _check("no other console errors", not other, "; ".join(other[:2]))
-        browser.close()
-
-    print("\n" + "=" * 62)
-    if _failures:
-        print(f"FAILURES ({len(_failures)}):")
-        for failure in _failures:
-            print(f"  - {failure}")
-        return 1
-    print("ALL CHECKS PASSED")
-    return 0
+    return _verdict()
 
 
 if __name__ == "__main__":

@@ -219,17 +219,13 @@ def _line_amount_of_a_transfer() -> ScalarSelect:
 #
 # ``expire_on_flush=False``: a save of the row itself never changes what its line says.  With
 # the default, every record or transfer saved would be read again, one statement each.
-#
-# Pylint: ``protected-access`` -- each mangled attribute is its class's own, set here only
-# because the expression needs the match's tables; the property over it is its one reader.
-TransactionEntry._TransactionEntry__line_day = column_property(  # pylint: disable=protected-access
-    _line_day(), expire_on_flush=False,
+TransactionEntry.__mapper__.add_property(
+    "_TransactionEntry__line_day", column_property(_line_day(), expire_on_flush=False),
 )
-# Pylint: ``protected-access`` -- as above.
-TransactionEntry._TransactionEntry__line_amount = column_property(  # pylint: disable=protected-access
-    _line_amount(), expire_on_flush=False,
+TransactionEntry.__mapper__.add_property(
+    "_TransactionEntry__line_amount", column_property(_line_amount(), expire_on_flush=False),
 )
-# Pylint: ``protected-access`` -- as above.
-Transfer._Transfer__line_amount = column_property(  # pylint: disable=protected-access
-    _line_amount_of_a_transfer(), expire_on_flush=False,
+Transfer.__mapper__.add_property(
+    "_Transfer__line_amount",
+    column_property(_line_amount_of_a_transfer(), expire_on_flush=False),
 )

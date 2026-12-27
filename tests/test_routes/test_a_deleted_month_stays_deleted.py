@@ -45,7 +45,7 @@ from tests.test_routes.test_an_account_change_has_a_start import (
     _add_paychecks,
     _remove_the_later_paychecks,
 )
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _type_over
 from tests.test_routes.test_an_archived_item_brought_back import _press
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import _open_books_directly
@@ -405,3 +405,51 @@ class TestMoneyRolledIntoIt:
 
             assert resolved_amount(_row_of(groceries, date(2026, 3, 27))) == Decimal("500.00")
             assert settled_figure(_row_of(groceries, date(2026, 3, 13))) == Decimal("460.00")
+
+    @pytest.mark.parametrize("typed", ["nothing", "20.00", "500.00"])
+    def test_carried_beside_it_and_typed_over(self, auth_client, seed_user, typed):
+        """Mar 27's deleted first, so the $40.00 is on a row of its own: Mar 27's comes back beside it.
+
+        $500.00 is planned beside $40.00, $60.00 or $540.00, by what is typed on that row, and
+        still is once the item is archived and brought back.  Where anything had been typed,
+        Mar 27's was said to be back and was not planned, until the review of step#5217.
+        """
+        rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
+        groceries = _groceries(seed_user, date(2026, 3, 13))
+        with _later(auth_client, date(2026, 3, 28)):
+            spent, into = (
+                _row_of(groceries, date(2026, 3, day)) for day in (13, 27)
+            )
+            paycheck = into.pay_period_id
+            bought(spent, Decimal("460.00"), date(2026, 3, 14), description="Kroger")
+            db.session.commit()
+            _delete(auth_client, into)
+            carry_forward_service.carry_forward_unpaid(
+                spent.pay_period_id, paycheck, seed_user["scenario"].id,
+                balance_ctx=BalanceContext.build(seed_user["user"].id),
+            )
+            db.session.commit()
+            (carried,) = _planned_in(groceries, paycheck)
+            assert resolved_amount(carried) == Decimal("40.00")
+            if typed != "nothing":
+                _type_over(auth_client, carried, typed)
+            beside = Decimal("40.00") + (0 if typed == "nothing" else Decimal(typed))
+            assert resolved_amount(carried) == beside
+
+            month_brought_back(groceries, date(2026, 3, 27))
+
+            assert _amounts_in(groceries, paycheck) == sorted([beside, Decimal("500.00")])
+            for button in ("archive", "unarchive"):
+                _press(auth_client, groceries, button)
+            assert _amounts_in(groceries, paycheck) == sorted([beside, Decimal("500.00")])
+
+
+def _planned_in(definition, paycheck):
+    """The rows of *definition* in one paycheck."""
+    db.session.expire_all()
+    return [row for row in _rows(definition).values() if row.pay_period_id == paycheck]
+
+
+def _amounts_in(definition, paycheck):
+    """What each of them plans, the least first."""
+    return sorted(resolved_amount(row) for row in _planned_in(definition, paycheck))

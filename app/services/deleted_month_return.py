@@ -11,6 +11,10 @@ due Feb 1, typed as $170.00 and deleted, is $180.00 back once the item is $180.0
 One whose paycheck has ended comes back overdue, since it is owed.  One past the saved paychecks
 gets its row when that paycheck is added, as the months around it do.
 
+**It is planned whatever other row of the item is in its paycheck** (step#5217's Decision,
+:meth:`~app.services.recurrence_engine.GenerationPlan.answering`): $500.00 of groceries comes back
+beside $60.00 typed on the row that $40.00 left over was carried onto.
+
 **On a card it is due the day it was before it was deleted, or today where the card's balance was
 typed without it** (:func:`_comes_onto_its_card`, step#5217's Decision).  A card's balance holds
 every bill dated on or before the day it was typed for (ruling#2926), so one dated too early is

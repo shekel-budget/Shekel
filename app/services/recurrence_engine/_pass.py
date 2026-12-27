@@ -411,7 +411,7 @@ def fill_the_line(selector, plan, dating: RowDating, build, re_date) -> list:
     Returns:
         The rows *build* created, in occurrence order.
     """
-    claimants = rows_claiming(selector, plan.placements)
+    claimants = plan.answering(rows_claiming(selector, plan.placements))
     for row, new in rows_re_dated(claimants, plan.dates):
         re_date(
             row, new.occurrence, new.period.period_id,

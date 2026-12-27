@@ -276,6 +276,47 @@ class TestThePopup:
         (kept,) = db.session.query(UnexplainedDropAnswer).all()
         assert kept.anchor_id == _last_balance(card)
 
+    def test_a_note_saves_while_it_waits(self, client, card, payment, ends_at):
+        """Only Paid waits (**ruling#7208**, 4A): the note is kept, and the page still asks."""
+        assert _sent(
+            client, press(_popup(client, payment), "Save", notes="Sent from my phone"),
+        ).status_code == 200
+
+        assert payment.notes == "Sent from my phone"
+        assert is_projected(payment) and payment.after_balance_id is None
+        assert _ASKS in _says(_popup(client, payment))
+        assert _box(_page(client, card)) is not None
+        assert ends_at() == Decimal("750.00")
+
+    def test_paid_waits_for_the_answer(self, client, payment):
+        """Paid with neither chosen: nothing is saved, and the popup it draws holds the save."""
+        before = all_events()
+
+        response = _sent(client, press(_popup(client, payment), "Paid"))
+
+        assert response.status_code == 400
+        assert all_events() == before and is_projected(payment)
+        drawn = response.get_data(as_text=True)
+        assert _WAITS in _says(drawn) and _ASKS in _says(drawn)
+        with pytest.raises(BrowserHoldsThePress, match="balance_answer"):
+            press(drawn, "Save")
+
+    def test_an_amount_typed_over_it_waits_too(self, client, payment):
+        """$300.00 typed over what the card works out (**ruling#7164**), with neither chosen.
+
+        The browser holds it, and a post from anything else is refused.
+        """
+        popup = _popup(client, payment)
+        with pytest.raises(BrowserHoldsThePress, match="balance_answer"):
+            press(popup, "Save", amount="300.00")
+        crafted = press(popup, "Save")
+        crafted.posted["amount"] = ["300.00"]
+
+        assert "Nothing was saved. Say whether this payment is already in" in _refused(
+            client, crafted,
+        )
+        assert is_projected(payment) and payment.amount is None
+
     @pytest.mark.parametrize("sent", ["", "0.00"])
     def test_a_yes_with_no_amount(self, client, payment, sent):
         """The browser holds it, and a post from anything else is refused."""
@@ -522,7 +563,12 @@ class TestTheListOnChecking:
         assert ends_at() == Decimal("750.00")
 
     def test_ticked_and_not_answered(self, listed, payment):
-        """Refused whole."""
+        """The browser holds both choices once it is ticked, and a post without one is refused."""
+        choices = re.findall(
+            rf'<input[^>]*name="transfer_balance_answer-{payment.id}"[^>]*>', listed.html,
+        )
+        assert [" required" in choice for choice in choices] == [True, True]
+
         status, said = listed.saves(_tick(payment))
 
         assert status == 400

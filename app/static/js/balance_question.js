@@ -7,7 +7,10 @@
  * another control: the amount box it names in ``data-asks-of-amount``, until that holds
  * another amount than it was drawn with, and on the reconcile list the row's tick in
  * ``data-asks-of-tick``, until that is on.  An open one is ``required``, so the browser
- * holds the save until it is answered.  The save refuses an unanswered one too.
+ * holds the save until it is answered.  In the popup of a payment asked about for what the
+ * card's balance is lower by it is so only while the box ``data-held-by-amount`` names holds
+ * another amount: a note saves without an answer.  The save itself refuses Paid, or another
+ * amount, with none.
  *
  * What an answer does is drawn under it and shown while it is the one chosen
  * (``data-shown-by`` names its radio): the day a payment was sent is a box of the Yes,
@@ -33,7 +36,10 @@
     var amountId = question.dataset.asksOfAmount;
     var tickId = question.dataset.asksOfTick;
     if (tickId && !document.getElementById(tickId).checked) return false;
-    if (!amountId) return true;
+    return !amountId || holdsAnother(amountId);
+  }
+
+  function holdsAnother(amountId) {
     var amount = document.getElementById(amountId);
     return amount.value !== '' && Number(amount.value) !== Number(amount.defaultValue);
   }
@@ -52,6 +58,9 @@
   function sync() {
     document.querySelectorAll('[data-asks-of-amount], [data-asks-of-tick]')
       .forEach(function(question) { show(question, asks(question)); });
+    document.querySelectorAll('[data-held-by-amount]').forEach(function(answer) {
+      answer.required = holdsAnother(answer.dataset.heldByAmount);
+    });
     document.querySelectorAll('[data-shown-by]').forEach(function(part) {
       show(part, document.getElementById(part.dataset.shownBy).checked);
     });

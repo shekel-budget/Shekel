@@ -266,6 +266,7 @@ class _PopupControls(EnabledFormControls):
     opens and shuts: the question while the box it names holds another amount than
     it was drawn with, what a Yes gives while that Yes is chosen, and what is asked of
     the paying account while the day in the box it names is by that account's balance.
+    The script also makes an answer required while the box it names holds another amount.
     """
 
     def __init__(self, form_id, typed):
@@ -302,6 +303,8 @@ class _PopupControls(EnabledFormControls):
             self._inside = attributes["form"] == self.form["id"]
         if self._inside and attributes.get("name") and "disabled" not in attributes:
             self._boxes[attributes.get("id")] = (attributes["name"], attributes.get("value"))
+            if self._types_another(attributes.get("data-held-by-amount")):
+                attributes = {**attributes, "required": None}
             if attributes.keys() & {"required", "min", "max"}:
                 self.limits[attributes["name"]] = attributes
         super().handle_starttag(tag, attrs)
@@ -327,7 +330,13 @@ class _PopupControls(EnabledFormControls):
             name, drawn = self._boxes.get(attributes["data-shown-while-day"], (None, None))
             day = self.typed.get(name, drawn)
             return bool(day) and day <= attributes["data-is-by"]
-        name, drawn = self._boxes.get(attributes.get("data-asks-of-amount"), (None, None))
+        return self._types_another(attributes.get("data-asks-of-amount"))
+
+    def _types_another(self, amount_id):
+        """Whether what is typed in the box *amount_id* names is not what it was drawn with."""
+        if amount_id is None:
+            return False
+        name, drawn = self._boxes.get(amount_id, (None, None))
         return name in self.typed and Decimal(self.typed[name]) != Decimal(drawn)
 
     def with_typed(self):

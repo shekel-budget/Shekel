@@ -339,8 +339,9 @@ an import shows it:
   answered, on whatever day he opens the page. With no payment to ask about, the page says that the
   balance went down, until the next statement closes (ruling#5786).
 - **When he marks the payoff paid**, by Paid, its popup, checking's list or a bank line's match.
-  What is lower is asked about before anything is recorded, whatever that payoff now asks for. The
-  card's own list leaves the payoff out while the page asks about it.
+  What is lower is asked about before anything is recorded, whatever that payoff now asks for. A
+  note or a new date saves from the popup with the question unanswered. The card's own list leaves
+  the payoff out while the page asks about it.
 - **On the grid**, a line under the balance of the account the payment leaves says how much may
   already be sent, and goes to the card's page. Until he answers, that account reads too high by
   what he sent.
@@ -369,9 +370,9 @@ The answers:
   asked about again, whatever becomes of those payoffs. A Yes about that balance takes it back.
 - A save with a question unanswered saves nothing, and says so.
 
-The window opens over the form, which keeps what was typed (ruling#6697). "Your records" waits for
-the answers and then counts each Yes. The card's list, "Has your bank taken these yet?", leaves out
-a payment answered No and says so.
+The window opens over the form, which keeps what was typed (ruling#6697). The form says that "Your
+records" show once he answers, and the window makes no such comparison. The card's list, "Has your
+bank taken these yet?", leaves out a payment answered No and says so.
 
 Checking holds $2,000.00. The card is typed at $800.00 on Jan 10, and an unpaid $200.00 is dated Jan
 5:

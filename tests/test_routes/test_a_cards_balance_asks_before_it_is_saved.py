@@ -4,9 +4,9 @@ Shekel Budget App -- a card's balance opens a window that asks before it is save
 **ruling#6697** (developer 2026-12-24), task#6704.  Enter sends the balance form as it always
 has.  Where the balance could already hold an unpaid payment, the save stores nothing and answers
 with a window over the form: "Is the $200.00 payment already in this balance?", one question a
-payment.  "Your records" waits for the answers.  **ruling#7208** put what there is to tick above
-the questions, in the one window, so no list opens after the save
-(``test_one_window_after_a_cards_balance.py``).
+payment.  The form behind it says that "Your records" show once he answers, and the window makes
+no such comparison.  **ruling#7208** put what there is to tick above the questions, in the one
+window, so no list opens after the save (``test_one_window_after_a_cards_balance.py``).
 
 **The figures** are ruling#6503's and ruling#6516's, worked by hand in
 ``tests/test_services/test_typing_a_cards_balance_asks.py``, whose cases go straight to the save.

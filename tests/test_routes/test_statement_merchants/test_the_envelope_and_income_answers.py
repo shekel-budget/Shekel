@@ -3,10 +3,10 @@
 import re
 
 from app.models.category import Category
+from tests._statement_rows import a_merchant, a_rule
 from tests.test_routes._statement_forms import rule_form_controls
-from tests.test_services.test_statement_match._builders import a_merchant, a_rule
 
-from ._helpers import _page, _save_action, _rows, _rule_of
+from ._helpers import _page, _save_action, _rows, _rule_of, _opened
 
 
 class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
@@ -99,15 +99,10 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         ``tests/test_arch/test_a_control_rendered_invisible_has_a_rule_that_shows_it.py``.
         Measured by adversarial test-quality review 2026-08-31.
         """
-        merchant = a_merchant(seed_user, "Walmart")
-        db.session.commit()
-
-        page = _page(auth_client, seed_user["account"].id, edit=merchant.id)
+        merchant, page, payload = _opened(auth_client, db, seed_user)
         category_id, _ = self._category_offered(page, merchant.id)
-        payload = dict(rule_form_controls(page))
         payload[f"rule-{merchant.id}"] = "new"
         payload[f"rule_category-{merchant.id}"] = category_id
-        payload["csrf_token"] = "x"
 
         response = auth_client.post(_save_action(page), data=payload)
         rule = _rule_of(db, merchant.id)
@@ -157,13 +152,8 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         refused, because the row is unwritable
         (``ck_merchant_rules_one_answer``).
         """
-        merchant = a_merchant(seed_user, "Walmart")
-        db.session.commit()
-
-        page = _page(auth_client, seed_user["account"].id, edit=merchant.id)
-        payload = dict(rule_form_controls(page))
+        merchant, page, payload = _opened(auth_client, db, seed_user)
         payload[f"rule-{merchant.id}"] = "new"
-        payload["csrf_token"] = "x"
 
         response = auth_client.post(_save_action(page), data=payload)
 

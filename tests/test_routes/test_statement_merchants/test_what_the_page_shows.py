@@ -9,27 +9,12 @@ from app.models.user import User, UserSettings
 from app.services import auth_service
 from app.routes.accounts.statement_merchants import SEARCH_MAX_LENGTH
 from app.services.statement_match import DIRECTORY_LIMIT
-from app.services.statement_match._directory import NOT_SAID
+from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import, the_merchant_id
 from tests.test_routes._statement_forms import rule_form_controls
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_merchant,
-    a_rule,
-    a_transaction,
-    an_import,
-    the_merchant_id,
-)
 
 from ._helpers import (
-    _CARD_PAYMENT,
-    _url,
-    _page,
-    _filters,
-    _edit_links,
-    _save_action,
-    _search_url,
-    _rows,
-    _rule_of,
+    _CARD_PAYMENT, _url, _page, _filters, _edit_links, _save_action, _search_url, _rows, _rule_of,
+    _the_groceries,
 )
 
 
@@ -330,13 +315,13 @@ class TestWhatThePageStates:
 
         page = _page(auth_client, seed_user["account"].id)
 
-        # **ASSERTED ON THE ROW, NOT ON THE PAGE.**  `NOT_SAID` and the
-        # UNANSWERED filter's own label are the SAME STRING, and the filter bar
+        # **ASSERTED ON THE ROW, NOT ON THE PAGE.**  An unanswered row's words and
+        # the UNANSWERED filter's own label are the SAME STRING, and the filter bar
         # renders it on every page -- so `"You have not said" in page` was
         # satisfied by the tab whatever the row said.  Measured by an
         # adversarial mutation 2026-08-31: changing what `says_of` returns for
         # an unanswered merchant to nonsense left this case green.
-        assert _rows(page)["Duke Energy"].says == NOT_SAID
+        assert _rows(page)["Duke Energy"].says == "You have not said"
         assert "Duke Energy" in _edit_links(page)
         assert f"edit={merchant.id}" in _edit_links(page)["Duke Energy"]
 
@@ -344,9 +329,7 @@ class TestWhatThePageStates:
         self, auth_client, db, seed_user,
     ):
         """A closed answered row is a SENTENCE, not a select showing it."""
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="500.00", is_envelope=True,
-        )
+        envelope = _the_groceries(seed_user)
         a_rule(seed_user, "Walmart", template_id=envelope.template_id)
         db.session.commit()
 

@@ -1,15 +1,12 @@
 """Saving one merchant's answer: the door, the view it returns to, and what it refuses."""
 
 from app.models.account import Account
+from tests._statement_rows import a_merchant, a_rule, the_merchant_id
 from tests.test_routes._statement_forms import rule_form_controls
-from tests.test_services.test_statement_match._builders import (
-    a_merchant,
-    a_rule,
-    a_transaction,
-    the_merchant_id,
-)
 
-from ._helpers import _url, _page, _counts, _edit_links, _save_action, _rows, _rule_of
+from ._helpers import (
+    _url, _page, _counts, _edit_links, _save_action, _rows, _rule_of, _the_groceries, _opened,
+)
 
 
 class TestTheAnswerDoor:
@@ -19,16 +16,9 @@ class TestTheAnswerDoor:
         self, auth_client, db, seed_user,
     ):
         """The round trip: read the page, post its bytes, read the row."""
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="500.00", is_envelope=True,
-        )
-        merchant = a_merchant(seed_user, "Walmart")
-        db.session.commit()
-
-        page = _page(auth_client, seed_user["account"].id, edit=merchant.id)
-        payload = dict(rule_form_controls(page))
+        envelope = _the_groceries(seed_user)
+        merchant, page, payload = _opened(auth_client, db, seed_user)
         payload[f"rule-{merchant.id}"] = f"t:{envelope.template_id}"
-        payload["csrf_token"] = "x"
 
         response = auth_client.post(_save_action(page), data=payload)
 
@@ -39,16 +29,9 @@ class TestTheAnswerDoor:
         self, auth_client, db, seed_user,
     ):
         """The POST re-renders the body, so a swap cannot drift from a reload."""
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="500.00", is_envelope=True,
-        )
-        merchant = a_merchant(seed_user, "Walmart")
-        db.session.commit()
-
-        page = _page(auth_client, seed_user["account"].id, edit=merchant.id)
-        payload = dict(rule_form_controls(page))
+        envelope = _the_groceries(seed_user)
+        merchant, page, payload = _opened(auth_client, db, seed_user)
         payload[f"rule-{merchant.id}"] = f"t:{envelope.template_id}"
-        payload["csrf_token"] = "x"
 
         body = auth_client.post(
             _save_action(page), data=payload,
@@ -66,13 +49,8 @@ class TestTheAnswerDoor:
         pass's own BEFORE value would leave the row open showing the answer it
         had before the write.
         """
-        merchant = a_merchant(seed_user, "Walmart")
-        db.session.commit()
-
-        page = _page(auth_client, seed_user["account"].id, edit=merchant.id)
-        payload = dict(rule_form_controls(page))
+        merchant, page, payload = _opened(auth_client, db, seed_user)
         payload[f"rule-{merchant.id}"] = "never"
-        payload["csrf_token"] = "x"
 
         body = auth_client.post(
             _save_action(page), data=payload,
@@ -90,13 +68,8 @@ class TestTheAnswerDoor:
         answered with the state it replaced would leave the bar reading
         *You have not said 1* over a merchant that had just been answered for.
         """
-        merchant = a_merchant(seed_user, "Walmart")
-        db.session.commit()
-
-        page = _page(auth_client, seed_user["account"].id, edit=merchant.id)
-        payload = dict(rule_form_controls(page))
+        merchant, page, payload = _opened(auth_client, db, seed_user)
         payload[f"rule-{merchant.id}"] = "never"
-        payload["csrf_token"] = "x"
 
         before = _counts(_page(auth_client, seed_user["account"].id))
         after = _counts(
@@ -116,17 +89,12 @@ class TestTheAnswerDoor:
         refusal that renders NOTHING reads as a broken button -- so the body
         comes back carrying the sentence, with the control still there.
         """
-        merchant = a_merchant(seed_user, "Walmart")
-        db.session.commit()
-
-        page = _page(auth_client, seed_user["account"].id, edit=merchant.id)
-        payload = dict(rule_form_controls(page))
+        merchant, page, payload = _opened(auth_client, db, seed_user)
         # A NEW ENVELOPE stated by halves: a name with no category, which the
         # door refuses by its own rule.
         payload[f"rule-{merchant.id}"] = "new"
         payload[f"rule_name-{merchant.id}"] = "Fuel"
         payload[f"rule_category-{merchant.id}"] = ""
-        payload["csrf_token"] = "x"
 
         response = auth_client.post(_save_action(page), data=payload)
         body = response.get_data(as_text=True)
@@ -293,14 +261,10 @@ class TestTheSaveFormCarriesWhereItCameFrom:
         owner can correct -- rather than a sentence over a list they have to
         re-navigate.
         """
-        merchant = a_merchant(seed_user, "Walmart")
-        db.session.commit()
-        page = _page(auth_client, seed_user["account"].id, edit=merchant.id)
-        payload = dict(rule_form_controls(page))
+        merchant, page, payload = _opened(auth_client, db, seed_user)
         payload[f"rule-{merchant.id}"] = "new"
         payload[f"rule_name-{merchant.id}"] = "Fuel"
         payload[f"rule_category-{merchant.id}"] = ""
-        payload["csrf_token"] = "x"
 
         body = auth_client.post(
             _save_action(page), data=payload,

@@ -8,13 +8,14 @@ from app.services import status_seam
 from app.services.cash_ledger import walk_cash_ledger
 from app.services.money_moved import moved_on
 from tests._events import bought, paid
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     create_settled_cash_transaction,
     make_its_typed_balance_set_it,
     one_off_row_of,
 )
 
-from ._helpers import _instant, _opened_at, _assert_balance, _money_facts, _corrections, _fold_at
+from ._helpers import _opened_at, _assert_balance, _money_facts, _corrections, _fold_at
 
 
 class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
@@ -61,18 +62,18 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         txn = create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("100.00"),
             settled_on=date(2026, 2, 10), name="late-posting debit",
         )
-        first_at = _instant(2026, 2, 15, 9, 0, 0)
+        first_at = display_instant(2026, 2, 15, 9, 0, 0)
         _assert_balance(
             account, Decimal("2000.00"), first_at,
         )
         later = _assert_balance(
             account, Decimal("3000.00"),
-            _instant(2026, 2, 28, 9, 0, 0),
+            display_instant(2026, 2, 28, 9, 0, 0),
         )
         db.session.commit()
 
@@ -107,14 +108,14 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         txn = create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("100.00"),
             settled_on=date(2026, 2, 10), name="ticked on the 28th",
         )
         ticked = _assert_balance(
             account, Decimal("3000.00"),
-            _instant(2026, 2, 28, 9, 0, 0),
+            display_instant(2026, 2, 28, 9, 0, 0),
         )
         status_seam.record_clearing(txn, ticked.id)
         db.session.commit()
@@ -125,7 +126,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
 
         _assert_balance(
             account, Decimal("2500.00"),
-            _instant(2026, 2, 20, 9, 0, 0),
+            display_instant(2026, 2, 20, 9, 0, 0),
         )
         db.session.commit()
 
@@ -161,13 +162,13 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         txn = create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("100.00"),
             settled_on=date(2026, 2, 10), name="ticked on the second reading",
         )
-        first_at = _instant(2026, 2, 15, 9, 0, 0)
-        second_at = _instant(2026, 2, 15, 17, 0, 0)
+        first_at = display_instant(2026, 2, 15, 9, 0, 0)
+        second_at = display_instant(2026, 2, 15, 17, 0, 0)
         _assert_balance(
             account, Decimal("2000.00"), first_at,
         )
@@ -234,7 +235,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
 
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         txn = create_envelope_txn(
             seed_user, db.session, seed_periods[0], "Groceries",
             Decimal("500.00"),
@@ -243,8 +244,8 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             txn, Decimal("100.00"), date(2026, 2, 10),
             bank_day=date(2026, 2, 10), description="ticked on the second reading",
         )
-        first_at = _instant(2026, 2, 15, 9, 0, 0)
-        second_at = _instant(2026, 2, 15, 17, 0, 0)
+        first_at = display_instant(2026, 2, 15, 9, 0, 0)
+        second_at = display_instant(2026, 2, 15, 17, 0, 0)
         _assert_balance(
             account, Decimal("2000.00"), first_at,
         )
@@ -349,7 +350,7 @@ class TestTheSourceOrderIsLoadBearing:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("50.00"),
             settled_on=date(2026, 2, 20), name="recorded first",
@@ -358,7 +359,7 @@ class TestTheSourceOrderIsLoadBearing:
             seed_user, seed_periods[0], Decimal("100.00"),
             settled_on=date(2026, 2, 10), name="recorded second",
         )
-        asserted_at = _instant(2026, 2, 15, 9, 0, 0)
+        asserted_at = display_instant(2026, 2, 15, 9, 0, 0)
         _assert_balance(
             account, Decimal("2000.00"), asserted_at,
         )
@@ -401,7 +402,7 @@ class TestTheSameDayTieBreakIsTheMovementId:
         from app.enums import TxnTypeEnum
 
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         first_created = one_off_row_of(
             seed_periods[0], name="Electric", amount=Decimal("60.00"),
             user_id=seed_user["user"].id, account_id=account.id,

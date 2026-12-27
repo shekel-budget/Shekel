@@ -22,6 +22,7 @@ from decimal import Decimal
 from app.extensions import db as _db
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
 from tests._events import bought
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     add_txn,
     capture_sql_statements,
@@ -31,7 +32,7 @@ from tests._test_helpers import (
     without_parentheses,
 )
 
-from ._helpers import _instant, _opened_at
+from ._helpers import _opened_at
 
 #: The reader's now: the plan's every row is still to come or clamped to the
 #: day after it, which moves where a row lands and not what it loads.
@@ -112,7 +113,7 @@ class TestTheFoldPricesItsPlanInOneLoad:
         over one it never read.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
         )

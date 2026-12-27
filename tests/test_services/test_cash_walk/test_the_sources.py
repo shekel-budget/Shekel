@@ -15,6 +15,7 @@ from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
 from tests._events import bought, paid, payment_of
 from tests._ledger_reads import budgeted_nets_by_day
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     add_txn,
     create_savings_account,
@@ -24,7 +25,7 @@ from tests._test_helpers import (
     one_off_row_of,
 )
 
-from ._helpers import _instant, _opened_at, _money_facts, _running_balance
+from ._helpers import _opened_at, _money_facts, _running_balance
 
 
 class TestSourceFactValuation:
@@ -36,7 +37,7 @@ class TestSourceFactValuation:
         """+$250.00 income and -$75.00 expense: 1000 + 250 - 75 = 1175.00."""
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("250.00"),
             is_income=True, settled_on=date(2026, 2, 1), name="pay",
@@ -59,7 +60,7 @@ class TestSourceFactValuation:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("100.00"),
             settled_amount=Decimal("84.20"),
@@ -83,7 +84,7 @@ class TestSourceFactValuation:
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         one_off_row_of(
             period,
             name="unpaid bill",
@@ -132,7 +133,7 @@ class TestSourceFactValuation:
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa", Decimal("0.00"),
             observed_on=period.start_date,
@@ -189,7 +190,7 @@ class TestSourceFactValuation:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
@@ -235,7 +236,7 @@ class TestAttributionIsOneKey:
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[3]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         txn = add_txn(
             db.session, seed_user, period, "legacy settle", "12.34",
         )
@@ -272,7 +273,7 @@ class TestAttributionIsOneKey:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[2]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         # 01:00 UTC on the 4th is 20:00 Eastern on the 3rd.
         freeze_today(monkeypatch, date(2026, 3, 4), at_time=time(1, 0))
         assert display_today() == date(2026, 3, 3)
@@ -340,7 +341,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
@@ -401,7 +402,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         other = Scenario(
             user_id=seed_user["user"].id, name="What if", is_baseline=False,
         )
@@ -425,7 +426,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         """A settled row on a sibling account of the same user is excluded."""
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("50.00"),
         )
@@ -506,7 +507,7 @@ class TestASourceCannotPredateTheBooks:
         # The books' own day is the subject here, so the case names it rather
         # than inheriting the backward-only default (plan step X-f3c-2c).
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         db.session.flush()
         with pytest.raises(ValidationError) as exc:
@@ -548,7 +549,7 @@ class TestASourceCannotPredateTheBooks:
         # the sources are then dated after -- so the day is named rather than
         # inherited (plan step X-f3c-2c).
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         create_settled_cash_transaction(
             seed_user, period, Decimal("500.00"),

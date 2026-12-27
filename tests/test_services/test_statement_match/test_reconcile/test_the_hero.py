@@ -13,7 +13,7 @@ from app.services.statement_match._accepted_view import accepted_counts, accepte
 from app.services.bank_agreement import AgreementDay, BankAgreement, ComparedSpan
 from app.services.statement_import import RecordedRun
 from app.services.statement_match._release import acts_of
-from tests.test_services.test_outstanding_difference._helpers import _opened_on, _settle
+from tests._dated_books import a_row_settled_on, an_account_opened_on
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from tests.test_services.test_statement_match.test_reads_lineless import _planted_lineless
@@ -309,7 +309,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         balance:X-f3c-2b-2c gave this same hero and Done: the origination
         assertion made Feb 2 its first cash fact, so the day was compared.*
         """
-        account = _opened_on(seed_user, date(2026, 2, 2), typed)
+        account = an_account_opened_on(seed_user, date(2026, 2, 2), typed)
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 2, 2),
             proved=True,
@@ -350,7 +350,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         days after the hero would say ``2``, and a "priced through" note two
         days short.
         """
-        account = _opened_on(seed_user, date(2026, 2, 2))
+        account = an_account_opened_on(seed_user, date(2026, 2, 2))
         _seed_import(
             db, account, stated="460.00", effective_on=date(2026, 2, 3),
             proved=True,
@@ -364,7 +364,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         for amount, day in (("40.00", date(2026, 2, 3)),
                             ("5.00", date(2026, 2, 6)),
                             ("5.00", date(2026, 2, 7))):
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[2], amount, day, account=account,
             )
         db.session.commit()

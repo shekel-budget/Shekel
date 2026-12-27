@@ -32,10 +32,10 @@ from app.services.statement_match._vocabulary import FiledMerchants
 from app.services.bank_line_days import day_made
 from app.services.one_off import OneOffToPlace, place_one_off
 from app.services.pay_calendar import calendar_for
+from tests._ledger_rows import a_transaction
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import last_covered_day, leftover_answer_for
 
-from ._ledger_rows import a_transaction
 
 
 def a_one_off_envelope(

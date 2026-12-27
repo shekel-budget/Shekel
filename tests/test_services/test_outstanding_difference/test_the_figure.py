@@ -10,17 +10,11 @@ from app.models.account import Account
 from app.services import account_service, balance_at
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._cash_fold import assembled_fold
+from tests._dated_books import a_balance_typed_on, a_row_settled_on
 from tests._test_helpers import account_never_asserted, create_account_of_type
 
 from ._helpers import (
-    _SEED_OPENING,
-    _SEED_ASSERTED_ON,
-    _SEED_BOOKS_OPEN_ON,
-    _ZERO,
-    _difference,
-    _settle,
-    _card_owing,
-    _assert_balance,
+    _SEED_OPENING, _SEED_ASSERTED_ON, _SEED_BOOKS_OPEN_ON, _ZERO, _difference, _card_owing,
 )
 
 
@@ -98,8 +92,8 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
         recorded put there.
         """
         with app.app_context():
-            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
-            _assert_balance(
+            a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
+            a_balance_typed_on(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
@@ -122,7 +116,7 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
         is measured against.
         """
         with app.app_context():
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
@@ -145,11 +139,11 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
         difference stays ``$150.00`` rather than becoming ``-$150.00``.
         """
         with app.app_context():
-            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
-            _assert_balance(
+            a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
+            a_balance_typed_on(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[5], "300.00", date(2026, 3, 16),
                 is_income=True,
             )
@@ -192,17 +186,17 @@ class TestItIsOneFigureAndNotThePerAssertionPlug:
         """
         with app.app_context():
             card = _card_owing(seed_user, db, "0.00")
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "500.00", date(2026, 3, 2), account=card,
             )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "500.00", date(2026, 3, 2), account=card,
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "200.00", date(2026, 3, 4),
                 is_income=True, account=card,
             )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "-300.00", date(2026, 3, 4), account=card,
             )
             db.session.commit()
@@ -237,10 +231,10 @@ class TestTheBooksSideIsNotTheShippingFOLD:
         """
         with app.app_context():
             card = _card_owing(seed_user, db, "1000.00")
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "150.00", date(2026, 3, 3), account=card,
             )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "-1000.00", date(2026, 3, 3), account=card,
             )
             db.session.commit()
@@ -263,8 +257,8 @@ class TestTheBooksSideIsNotTheShippingFOLD:
         and the $150.00 between them and what he typed is what is left to explain.
         """
         with app.app_context():
-            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
-            _assert_balance(
+            a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
+            a_balance_typed_on(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
@@ -344,8 +338,8 @@ class TestTheFigureIsScopedToItsOwnAccount:
         foreign account where it memoizes.
         """
         with app.app_context():
-            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
-            _assert_balance(
+            a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
+            a_balance_typed_on(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
             other = create_account_of_type(

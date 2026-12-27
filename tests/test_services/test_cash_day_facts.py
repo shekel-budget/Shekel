@@ -50,7 +50,7 @@ from tests._test_helpers import (
     make_its_typed_balance_set_it,
     open_books_before_the_first_assertion,
 )
-from tests.test_services.test_cash_fold._helpers import _instant
+from tests._settle_days import display_instant
 
 _ZERO = Decimal("0.00")
 
@@ -160,7 +160,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
         with app.app_context():
             append_balance_assertion(
                 db.session, seed_user["account"],
-                Decimal("1300.00"), _instant(2026, 4, 6),
+                Decimal("1300.00"), display_instant(2026, 4, 6),
             )
             db.session.commit()
 
@@ -296,7 +296,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             )
             append_balance_assertion(
                 db.session, seed_user["account"],
-                Decimal("2600.00"), _instant(2026, 4, 10),
+                Decimal("2600.00"), display_instant(2026, 4, 10),
             )
             add_txn(
                 db.session, seed_user, seed_periods[7], "Car", "800.00",
@@ -381,9 +381,9 @@ class TestTheThreeTiersSumToTheDaysMovement:
             append_balance_assertion(
                 db.session, account,
                 Decimal("1750.00"),
-                _instant(opening_day.year, opening_day.month,
+                display_instant(opening_day.year, opening_day.month,
                          opening_day.day, 18),
-                recorded_at=_instant(2026, 3, 20, 18),
+                recorded_at=display_instant(2026, 3, 20, 18),
             )
             db.session.commit()
 
@@ -433,7 +433,7 @@ class TestItCannotDisagreeWithTheBalanceSeriesBesideIt:
             )
             append_balance_assertion(
                 db.session, seed_user["account"],
-                Decimal("1300.00"), _instant(2026, 4, 8),
+                Decimal("1300.00"), display_instant(2026, 4, 8),
             )
             add_txn(
                 db.session, seed_user, seed_periods[7], "Car", "800.00",

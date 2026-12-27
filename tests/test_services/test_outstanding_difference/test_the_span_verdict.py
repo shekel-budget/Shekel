@@ -5,10 +5,11 @@ from decimal import Decimal
 
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
+from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-from ._helpers import _ZERO, _difference, _settle, _resolved, _opened_on, _assert_balance
+from ._helpers import _ZERO, _difference, _resolved
 
 
 class TestWhetherAStatementReconcilesTheSPAN:
@@ -51,7 +52,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         records, and every residue is ``$0.00``.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 1))
+            account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
@@ -59,15 +60,15 @@ class TestWhetherAStatementReconcilesTheSPAN:
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "50.00", date(2026, 3, 2),
                 account=account,
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "25.00", date(2026, 3, 4),
                 account=account,
             )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "425.00", date(2026, 3, 4),
                 account=account,
             )
@@ -95,7 +96,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         the day it happened on.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 1))
+            account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
@@ -103,19 +104,19 @@ class TestWhetherAStatementReconcilesTheSPAN:
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "50.00", date(2026, 3, 2),
                 account=account,
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "10.00", date(2026, 3, 3),
                 account=account,
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "25.00", date(2026, 3, 4),
                 account=account,
             )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "415.00", date(2026, 3, 4),
                 account=account,
             )
@@ -153,7 +154,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         write until the card's (``test_bank_agreement/test_the_declared_days``).
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 2, 28))
+            account = an_account_opened_on(seed_user, date(2026, 2, 28))
             _seed_import(
                 db, account, stated="1000.00",
                 effective_on=date(2026, 3, 2), proved=True,
@@ -171,11 +172,11 @@ class TestWhetherAStatementReconcilesTheSPAN:
                 (date(2026, 3, 1), "50.00"), (date(2026, 3, 2), "20.00"),
                 (date(2026, 3, 5), "25.00"), (date(2026, 3, 6), "10.00"),
             ):
-                _settle(
+                a_row_settled_on(
                     seed_user, seed_periods[4], amount, day,
                     account=account,
                 )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "395.00", date(2026, 3, 6),
                 account=account,
             )
@@ -228,7 +229,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
                 lines=[(date(2026, 1, 2), "-40.00"),
                        (date(2026, 3, 19), "-15.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[5], "15.00", date(2026, 3, 19),
                 account=late,
             )
@@ -274,15 +275,15 @@ class TestWhetherAStatementReconcilesTheSPAN:
         statement past the bound, which is why the page draws one.
         """
         with app.app_context():
-            _assert_balance(seed_user, db, "925.00", date(2026, 3, 3))
+            a_balance_typed_on(seed_user, db, "925.00", date(2026, 3, 3))
             _seed_import(
                 db, seed_user["account"],
                 lines=[(date(2024, 1, 5), "-5.00"),
                        (date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
             )
-            _settle(seed_user, seed_periods[4], "50.00", date(2026, 3, 2))
-            _settle(seed_user, seed_periods[4], "25.00", date(2026, 3, 3))
+            a_row_settled_on(seed_user, seed_periods[4], "50.00", date(2026, 3, 2))
+            a_row_settled_on(seed_user, seed_periods[4], "25.00", date(2026, 3, 3))
             db.session.commit()
 
             over = _resolved(seed_user).reconciliation
@@ -322,7 +323,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         to check".
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 1))
+            account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
@@ -349,8 +350,8 @@ class TestWhetherAStatementReconcilesTheSPAN:
         the first would tell an owner their books had been checked.
         """
         with app.app_context():
-            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
-            _assert_balance(
+            a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
+            a_balance_typed_on(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
@@ -388,8 +389,8 @@ class TestTheStatesADVERSARIALReviewAskedFor:
         ``X-f3c-2b-3`` -- and not one about what this figure answers.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 10))
-            _assert_balance(
+            account = an_account_opened_on(seed_user, date(2026, 3, 10))
+            a_balance_typed_on(
                 seed_user, db, "600.00", date(2026, 3, 5),
                 account=account,
             )
@@ -425,11 +426,11 @@ class TestTheStatesADVERSARIALReviewAskedFor:
         not ``$50.00``.
         """
         with app.app_context():
-            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
-            _assert_balance(
+            a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
+            a_balance_typed_on(
                 seed_user, db, "900.00", date(2026, 3, 3),
             )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
@@ -468,11 +469,11 @@ class TestTheStatesADVERSARIALReviewAskedFor:
                 seed_user, db.session, "Credit Card", "Visa",
                 anchor_balance=Decimal("-200.00"),
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[5], "50.00", date(2026, 3, 20),
                 account=card,
             )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "-300.00", date(2026, 3, 20),
                 account=card,
             )
@@ -502,7 +503,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
         every render of this card.
         """
         with app.app_context():
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
             _seed_import(

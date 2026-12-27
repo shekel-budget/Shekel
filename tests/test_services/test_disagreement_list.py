@@ -39,15 +39,11 @@ import pytest
 from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from app.services.outstanding_difference import StretchKind
+from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
 from tests._test_helpers import (
     account_never_asserted,
     create_account_of_type,
     freeze_today,
-)
-from tests.test_services.test_outstanding_difference._helpers import (
-    _assert_balance,
-    _opened_on,
-    _settle,
 )
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
@@ -141,7 +137,7 @@ class TestTheRulingsWorkedExample:
         the paybacks, and the bill on the day the bank paid it.  The balance
         declared on Mar 31 is what the books then produce.
         """
-        account = _opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
+        account = an_account_opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
         _seed_import(
             db, account,
             lines=[(date(2026, 1, 1), "-10.00"),
@@ -158,8 +154,8 @@ class TestTheRulingsWorkedExample:
             rows.append((seed_periods[4], "120.00", date(2026, 3, 5)))
         rows.append((seed_periods[6], "5.00", date(2026, 3, 31)))
         for period, amount, day in rows:
-            _settle(seed_user, period, amount, day, account=account)
-        _assert_balance(
+            a_row_settled_on(seed_user, period, amount, day, account=account)
+        a_balance_typed_on(
             seed_user, db, "475.00" if reconciled else "480.00",
             date(2026, 3, 31), account=account,
         )
@@ -208,7 +204,7 @@ class TestTheRulingsWorkedExample:
         reconcile.*  Books: ``1000.00 - 395.00 - 120.00 = 485.00``.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
+            account = an_account_opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
             _seed_import(
                 db, account, period=(date(2026, 1, 1), date(2026, 3, 31)),
                 lines=[(date(2026, 2, 10), "-400.00"),
@@ -220,8 +216,8 @@ class TestTheRulingsWorkedExample:
                 (seed_periods[2], "150.00", date(2026, 2, 11)),
                 (seed_periods[4], "120.00", date(2026, 3, 5)),
             ):
-                _settle(seed_user, period, amount, day, account=account)
-            _assert_balance(
+                a_row_settled_on(seed_user, period, amount, day, account=account)
+            a_balance_typed_on(
                 seed_user, db, "485.00", date(2026, 3, 31), account=account,
             )
             db.session.commit()
@@ -381,7 +377,7 @@ class TestDaysNoStatementCovers:
         compared / 1 disagreeing.*
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 2, 28))
+            account = an_account_opened_on(seed_user, date(2026, 2, 28))
             _seed_import(
                 db, account,
                 lines=[(date(2026, 3, 1), "-50.00"),
@@ -399,11 +395,11 @@ class TestDaysNoStatementCovers:
                 (date(2026, 3, 3), "7.00"),
                 (date(2026, 3, 5), "25.00"), (date(2026, 3, 6), "10.00"),
             ):
-                _settle(
+                a_row_settled_on(
                     seed_user, seed_periods[4], amount, day,
                     account=account,
                 )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "388.00", date(2026, 3, 8), account=account,
             )
             db.session.commit()
@@ -472,7 +468,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
                 lines=[(date(2026, 1, 2), "-40.00"),
                        (date(2026, 3, 19), "-15.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[5], "15.00", date(2026, 3, 19),
                 account=late,
             )
@@ -525,11 +521,11 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
                        (date(2026, 1, 10), "-40.00"),
                        (date(2026, 3, 19), "-15.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[0], "40.00", date(2026, 1, 10),
                 account=late,
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[5], "15.00", date(2026, 3, 19),
                 account=late,
             )
@@ -567,17 +563,17 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
         the balance declared on Feb 5 is what the books then produce.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 2, 2))
+            account = an_account_opened_on(seed_user, date(2026, 2, 2))
             _seed_import(
                 db, account,
                 lines=[(date(2026, 2, 2), "-25.00"),
                        (date(2026, 2, 4), "-40.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[2], "40.00", date(2026, 2, 4),
                 account=account,
             )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "460.00", date(2026, 2, 5), account=account,
             )
             db.session.commit()
@@ -621,7 +617,7 @@ class TestDaysTheComparisonCannotTake:
         opening year from costing a list of every day since.
         """
         with app.app_context():
-            _assert_balance(seed_user, db, "1000.00", date(2026, 3, 3))
+            a_balance_typed_on(seed_user, db, "1000.00", date(2026, 3, 3))
             _seed_import(
                 db, seed_user["account"],
                 lines=[(date(2024, 2, 1), "-5.00"),
@@ -664,7 +660,7 @@ class TestDaysTheComparisonCannotTake:
         among undrawn days.
         """
         with app.app_context():
-            _assert_balance(seed_user, db, "1000.00", date(2026, 3, 3))
+            a_balance_typed_on(seed_user, db, "1000.00", date(2026, 3, 3))
             _seed_import(
                 db, seed_user["account"],
                 lines=[(date(2024, 1, 10), "-5.00"),
@@ -703,7 +699,7 @@ class TestTheDaysAfterTheLatestBalance:
         the span the reconcile is done against.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 1))
+            account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account,
                 lines=[(date(2026, 3, 2), "-50.00"),
@@ -735,8 +731,8 @@ class TestNoListWhereThereIsNoVerdict:
     ):
         """Nobody imported a statement: an absence, not an empty list."""
         with app.app_context():
-            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
-            _assert_balance(seed_user, db, "1000.00", date(2026, 3, 3))
+            a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
+            a_balance_typed_on(seed_user, db, "1000.00", date(2026, 3, 3))
             db.session.commit()
 
             assert _listed(seed_user) is None

@@ -6,6 +6,9 @@ import re
 from collections import namedtuple
 
 from app.models.merchant_rule import MerchantRule
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_merchant
+from tests.test_routes._statement_forms import rule_form_controls
 
 
 #: What SECU files a card payment under, which ruling **R-GJ** reads.
@@ -36,6 +39,26 @@ def _page(auth_client, account_id, **args):
         f"the page did not render: {response.status_code}"
     )
     return response.get_data(as_text=True)
+
+
+def _the_groceries(seed_user):
+    """A $500.00 Groceries envelope, for an answer to name."""
+    return a_transaction(
+        seed_user, name="Groceries", amount="500.00", is_envelope=True,
+    )
+
+
+def _opened(auth_client, db, seed_user, name="Walmart"):
+    """The merchant *name*, nothing said of it yet, its row opened for an answer.
+
+    Returns:
+        ``(merchant, page, form)``: *form* is what a browser would send from the page as it
+        stands, every control at the value it renders, and the token.
+    """
+    merchant = a_merchant(seed_user, name)
+    db.session.commit()
+    page = _page(auth_client, seed_user["account"].id, edit=merchant.id)
+    return merchant, page, {**rule_form_controls(page), "csrf_token": "x"}
 
 
 #: One anchor of the filter bar: its href, and the count it prints.

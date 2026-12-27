@@ -17,12 +17,20 @@ A row of a DEFINITION is the recurrence engine's (plan step balance:X-cf,
 ``Transaction(template_id=...)`` was a row the application cannot produce --
 undated, owning a figure with ``is_override=False``.
 
-The builders live in this package's modules, one subject each, and the statement's own
-rows and the page's submission, which :mod:`tests._events` is built on, in
-:mod:`tests._statement_rows` and :mod:`tests._match_submission`.  This module
+The builders live in this package's modules, one subject each, and what other suites build
+on too in modules of ``tests``: the statement's own rows and the page's submission, which
+:mod:`tests._events` is built on, in :mod:`tests._statement_rows` and
+:mod:`tests._match_submission`, and the ledger's rows in :mod:`tests._ledger_rows`.  This module
 imports every name they define, so a case imports any builder from here.
 """
 
+from tests._ledger_rows import (
+    a_transaction,
+    a_purchase,
+    an_assertion,
+    an_unpriced_bill,
+    the_bank_day,
+)
 from tests._match_submission import a_submission
 from tests._statement_rows import (
     an_import,
@@ -35,13 +43,6 @@ from tests._statement_rows import (
     an_account_whose_books_hide_a_line,
 )
 
-from ._ledger_rows import (
-    a_transaction,
-    a_purchase,
-    an_assertion,
-    an_unpriced_bill,
-    the_bank_day,
-)
 from ._adding import add_income, add_purchase, answered, redeemed_by_hand
 from ._transfers import shown_by_the_other_statement
 from ._filing_and_the_pass import (

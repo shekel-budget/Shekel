@@ -23,7 +23,30 @@ from app.services import (
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_service import SideDay
-from app.utils.dates import display_today
+from app.utils.dates import DISPLAY_TIMEZONE, display_today
+
+
+def display_instant(*moment):
+    """Return the aware-UTC instant of a wall-clock moment on the USER's day.
+
+    *moment* is the year, the month, the day, then the hour, the minute and the second where
+    the case names them, midnight where it does not.
+
+    The arguments are read as the DISPLAY timezone -- the clock the user is
+    actually looking at -- and converted to UTC for storage, which is the
+    direction production runs in: the settle day and ``created_at`` are stamped
+    when the user acts and stored UTC.
+
+    **It read them as UTC until ruling R-DH (b)** (2026-07-31), and the default
+    hour then meant midnight UTC -- 7pm or 8pm the PREVIOUS Eastern day.
+    So a fixture writing ``date(2026, 1, 15)`` to mean "this settled on the
+    15th" pinned an event the fold correctly places on the 14th, and five tests
+    in the cash fold's suite asserted figures for a day their own setup had not built.
+    Reading the arguments as Eastern makes the helper mean what every call site
+    already said it meant, and it preserves same-day ORDERING exactly: two
+    moments on one day shift by the same offset.
+    """
+    return _real_datetime(*moment, tzinfo=DISPLAY_TIMEZONE).astimezone(timezone.utc)
 
 
 def settle_instant_on(day):

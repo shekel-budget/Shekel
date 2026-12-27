@@ -2,9 +2,8 @@
 ``tests/test_services/test_cash_fold.py``, moved verbatim by ``tools/split``.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date
 
-from app.utils.dates import DISPLAY_TIMEZONE
 from app.extensions import db
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
 from tests._test_helpers import (
@@ -20,28 +19,6 @@ from tests._test_helpers import (
 # graded separately on purpose: a test that mixed them could pass with either
 # one wrong.
 _LATE_AS_OF = date(2026, 12, 31)
-
-
-def _instant(year, month, day, hour=0, minute=0, second=0):
-    """Return the aware-UTC instant of a wall-clock moment on the USER's day.
-
-    The arguments are read as the DISPLAY timezone -- the clock the user is
-    actually looking at -- and converted to UTC for storage, which is the
-    direction production runs in: the settle day and ``created_at`` are stamped
-    when the user acts and stored UTC.
-
-    **It read them as UTC until ruling R-DH (b)** (2026-07-31), and the default
-    ``hour=0`` then meant midnight UTC -- 7pm or 8pm the PREVIOUS Eastern day.
-    So a fixture writing ``date(2026, 1, 15)`` to mean "this settled on the
-    15th" pinned an event the fold correctly places on the 14th, and five tests
-    in this class asserted figures for a day their own setup had not built.
-    Reading the arguments as Eastern makes the helper mean what every call site
-    already said it meant, and it preserves same-day ORDERING exactly: two
-    moments on one day shift by the same offset.
-    """
-    return datetime(
-        year, month, day, hour, minute, second, tzinfo=DISPLAY_TIMEZONE,
-    ).astimezone(timezone.utc)
 
 
 def _fold(account, scenario, days, as_of=_LATE_AS_OF):
@@ -85,7 +62,7 @@ def _opened_at(account, at, books_open_on=None):
     helper did not.**  It restated them to the day before *at* unconditionally,
     which is right when *at* is the account's earliest assertion and wrong the
     moment it is not: the seeded account originates on the owner's bootstrap
-    day, so ``_opened_at(account, _instant(2026, 1, 1))`` shoved the books two
+    day, so ``_opened_at(account, display_instant(2026, 1, 1))`` shoved the books two
     years FORWARD, past an assertion that already stood.  Nothing in ``app/``
     can produce that -- ``account_service.create_account`` is the only
     ``AccountOpening`` writer and it dates books and assertion together, and

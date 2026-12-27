@@ -3,7 +3,8 @@ Shekel Budget App -- Bringing an Archived Definition Back, ONE Act for Both Kind
 
 :func:`unarchive_definition`: what the Unarchive button of a bill or income item, of a
 transfer, and of a card (which brings its one payment back) does to the definition and
-its rows (step#5216, its task#6143).
+its rows (step#5216, its task#6143), and what reactivating a salary does to its item (step#5217's
+Decision), which the Recurring page may have archived.
 
 It was written out twice until then.  The bill's copy restored its hidden rows and only
 filled in the missing ones, so a bill whose date was changed while it was archived came
@@ -24,18 +25,15 @@ from typing import NamedTuple
 from flask import Response, flash
 from flask_login import current_user
 from sqlalchemy import and_, or_
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.routes._commit_helpers import (
-    StaleConflictContext,
-    commit_or_handle_stale,
-    flush_or_handle_stale,
-)
-from app.services import definition_unarchive
+from app.routes._commit_helpers import StaleConflictContext, handle_stale_conflict
+from app.services import definition_unarchive, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.definition_return import give_up_the_time_archived
 from app.services.deleted_occurrences import remember
@@ -69,6 +67,32 @@ class UnarchiveActs(NamedTuple):
     put_on_its_accounts: Callable[[list[Transaction] | list[Transfer]], None]
     restore: Callable[[list[Transaction] | list[Transfer]], Response | None]
     bring_into_line: Callable[[], Response | None]
+
+    @classmethod
+    def of_a_bill(cls, bring_into_line: Callable[[], None]) -> "UnarchiveActs":
+        """Return a bill's or an income item's, whichever page brings it back.
+
+        Args:
+            bring_into_line: The page's own pass: a salary's prices each paycheck from the
+                salary, and the Recurring page's states no price.
+        """
+        return cls(
+            settle_its_start=lambda: None,
+            remove=db.session.delete,
+            put_on_its_accounts=recurrence_engine.put_hidden_rows_on_their_accounts,
+            restore=_show_again,
+            bring_into_line=bring_into_line,
+        )
+
+
+def _show_again(rows: list[Transaction]) -> None:
+    """Clear the deletion of the rows a bill's unarchive brings back.
+
+    Args:
+        rows: The hidden rows, each still Projected.
+    """
+    for row in rows:
+        row.is_deleted = False
 
 
 def unarchive_definition(
@@ -109,9 +133,27 @@ def unarchive_definition(
         and those inside an opening balance, or ``None``.  Or a refusal :class:`Response` the
         caller returns verbatim, the session rolled back.
     """
+    try:
+        back = _bring_back(template, ctx, acts)
+        if isinstance(back, tuple):
+            db.session.commit()
+        return back
+    except StaleDataError:
+        return handle_stale_conflict(ctx)
+
+
+def _bring_back(
+    template: TransactionTemplate | TransferTemplate, ctx: StaleConflictContext,
+    acts: UnarchiveActs,
+) -> tuple[int, str | None] | Response:
+    """Do what :func:`unarchive_definition` says, and leave the commit to it.
+
+    A save another request won is raised from here (``StaleDataError``), whichever write met it.
+    """
     since, today = template.bring_back(), display_today()
-    # The version-pinned write lands here, under the guard, before a row is read.
-    refused = flush_or_handle_stale(ctx) or acts.settle_its_start()
+    # The version-pinned write lands here, before a row is read.
+    db.session.flush()
+    refused = acts.settle_its_start()
     if refused is not None:
         return refused
 
@@ -133,9 +175,6 @@ def unarchive_definition(
     restored = _restore_and_bring_into_line(scope, acts)
     if not isinstance(restored, int):
         return restored
-    conflict = commit_or_handle_stale(ctx)
-    if conflict is not None:
-        return conflict
     return restored, " ".join(filter(None, (not_owed, stays_deleted))) or None
 
 

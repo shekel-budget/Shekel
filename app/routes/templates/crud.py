@@ -498,13 +498,7 @@ def unarchive_template(template_id):
             ),
             redirect=RedirectTarget("templates.list_templates"),
         ),
-        UnarchiveActs(
-            settle_its_start=lambda: None,
-            remove=db.session.delete,
-            put_on_its_accounts=recurrence_engine.put_hidden_rows_on_their_accounts,
-            restore=_restore_rows,
-            bring_into_line=lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND),
-        ),
+        UnarchiveActs.of_a_bill(lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND)),
     )
     if not isinstance(unarchived, tuple):
         return unarchived
@@ -516,16 +510,6 @@ def unarchive_template(template_id):
         "success",
     )
     return redirect(url_for("templates.list_templates"))
-
-
-def _restore_rows(rows: list[Transaction]) -> None:
-    """Clear the deletion of the rows a bill's unarchive brings back.
-
-    Args:
-        rows: The hidden rows, each still Projected.
-    """
-    for row in rows:
-        row.is_deleted = False
 
 
 @templates_bp.route("/templates/<int:template_id>/hard-delete", methods=["POST"])

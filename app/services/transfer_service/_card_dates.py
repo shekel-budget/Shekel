@@ -282,7 +282,7 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
 
     * **as it is marked paid**, from the plan (:meth:`DatedPayment.came_after`).  What a
       person says in the act itself, an answer or a day, the transfer already holds by now
-      (:func:`~._balance_question.said_of_the_card`), so nothing is worked out where they
+      (:func:`~._balance_answer.said_of_the_card`), so nothing is worked out where they
       said the balance holds it;
     * **as the card's own line is matched to one already paid**, from the books
       (:func:`_last_without_it`).

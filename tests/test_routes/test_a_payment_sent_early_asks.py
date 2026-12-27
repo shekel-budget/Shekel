@@ -178,6 +178,15 @@ def _not_in(asked):
     return {asked.transfer_id: PaymentAnswer(asked.shown, False)}
 
 
+#: What Jan 30's popup says once $500.00 is typed for Jan 28, $300.00 under the $800.00 the
+#: records come to (ruling#7208, 4A).
+_LOWER = (
+    "You typed $500.00 owed for Jan 28 . That is $300.00 less than your records come to, and "
+    "no payment is recorded for it. Is the payment “Pay the Visa” (Jan 30) already in this "
+    "balance?"
+)
+
+
 def _asks(owes):
     """What a page asks about the balance of Jan 28."""
     return f"Is this payment already in the ${owes} you typed for Jan 28?"
@@ -538,11 +547,12 @@ class TestThePopupAsks:
         """
         balance = _typed(card, typed, _JAN_28)
         row = _row_of(payoff, _JAN_30)
-        assert _asks(typed) in _words(_popup(client, row))
+        asks = _LOWER if already_in else _asks(typed)
+        assert asks in _says(_popup(client, row).get_data(as_text=True))
         with pytest.raises(BrowserHoldsThePress):
             _pressed(client, row, "Save", amount="300.00")
 
-        said = {"balance_answer": _said(balance, already_in)}
+        said = {"balance_answer": _said(balance, already_in, "300.00" if already_in else None)}
         if already_in:
             said["balance_sent_on"] = _JAN_27.isoformat()
         assert _pressed(client, row, "Save", amount="300.00", **said).status_code == 200
@@ -583,7 +593,8 @@ class TestThePopupAsks:
         with pytest.raises(BrowserHoldsThePress):
             _pressed(client, row, "Save", amount="800.00")
         assert _pressed(
-            client, row, "Save", amount="800.00", balance_answer=_said(balance, True),
+            client, row, "Save", amount="800.00",
+            balance_answer=_said(balance, True, "800.00"),
             balance_sent_on=_JAN_27.isoformat(),
         ).status_code == 200
 

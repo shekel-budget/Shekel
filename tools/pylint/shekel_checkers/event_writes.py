@@ -60,7 +60,7 @@ _PLAN_COLUMN_WRITERS = {
         "app.services.status_seam._seam",
     }),
     "after_balance_id": frozenset({
-        "app.services.transfer_service._balance_question",
+        "app.services.transfer_service._balance_answer",
         "app.services.transfer_service._card_dates",
         "app.services.transfer_service._endpoints",
         "app.services.transfer_service._typed_balance",

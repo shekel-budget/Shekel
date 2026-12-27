@@ -54,9 +54,9 @@ earlier day may be taken back by a later one, and what is left to ask about wait
 page (:func:`still_asked`): an import, or a tick saved there, can bring up a payment after the
 balance it is in was saved.
 
-The one question the payment's popup also asks is worded and stored by
-:mod:`._balance_question`, whose parts this composes.  That module asks about the card's
-LAST balance; this one about the balance being typed, which may be for an earlier day.
+The one question the payment's popup also asks is worded by :mod:`._balance_question` and
+its answer stored by :mod:`._balance_answer`, whose parts this composes.  Those are about the
+card's LAST balance; this is about the balance being typed, which may be for an earlier day.
 
 Flask-isolated; it flushes through the settle and does NOT commit.  The balance's save
 (:func:`app.services.cash_anchor_service.apply_anchor_true_up`) owns the transaction, and
@@ -69,8 +69,6 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy.orm import joinedload
-
 from app.enums import MovementFigureSourceEnum
 from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
@@ -81,34 +79,31 @@ from app.services.balance_at import BalanceContext, UnexplainedDrop
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
 from app.services.money_moved import payment_of
 from app.services.stated_figure import StatedFigure
-from app.services.transfer_legs import (
-    TransferLeg,
-    cell_key,
-    leg_of,
-    planned_transfer_legs,
-)
+from app.services.transfer_legs import TransferLeg, cell_key, leg_of
 from app.services.transfer_service._already_counted import (
     PaymentCounted,
     already_counted,
 )
-from app.services.transfer_service._balance_question import (
+from app.services.transfer_service._balance_answer import (
     ANOTHER_BALANCE,
-    AnswerRefused,
-    BalanceAnswer,
+    NO_AMOUNT,
     days_it_was_sent,
     key_after,
+    record_answer,
+)
+from app.services.transfer_service._balance_question import (
+    AnswerRefused,
+    BalanceAnswer,
     read_spelled,
-    record_yes,
-    records_reach,
     spelled,
 )
 from app.services.transfer_service._card_dates import dated_from
 from app.services.transfer_service._could_hold import (
     filled_in_day,
     has_an_amount_of_its_own,
-    may_be_in,
+    unanswered_payments,
 )
-from app.services.transfer_service._open_drop import no_payment_explains, open_drop
+from app.services.transfer_service._open_drop import open_drop
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     last_balance_of,
@@ -129,11 +124,6 @@ _UNANSWERED = (
 _CHANGED = (
     "Nothing was saved: this page was out of date. A payment it asked about has "
     "changed since."
-)
-
-#: What a Yes about a payment the card works out is told where it says no amount.
-_NO_AMOUNT = (
-    "Nothing was saved. Enter the amount you sent. It must be more than $0.00."
 )
 
 #: How :attr:`PaymentAsked.shown` spells a payment: its version, then its amount.
@@ -412,7 +402,7 @@ def _asked_of(
         drop: What the card's balances leave unexplained, ``None`` with nothing, and for a
             balance that is not the last.
     """
-    legs = _unanswered(card, since, ctx)
+    legs = unanswered_payments(card, since, ctx)
     of_their_own = [leg for leg in legs if has_an_amount_of_its_own(leg.transfer)]
     worth = transaction_service.settle_amounts_by_key(of_their_own, ctx.amounts())
     asked = [(leg, worth[cell_key(leg)]) for leg in of_their_own]
@@ -505,12 +495,6 @@ def record_payment_answers(
                 else f"Nothing was saved. {refused}",
                 asked, payments, about=payment.transfer_id,
             ) from refused
-    # Every payment that could explain it has been asked about, so a No leaves something else.
-    if asked.lower_by > _counted_in(payments, answers) and any(
-        payment.yes.asks_amount and not answers[payment.transfer_id].already_in
-        for payment in payments
-    ):
-        no_payment_explains(card, balance)
     return bool(payments)
 
 
@@ -544,36 +528,6 @@ def record_answers_left(
     if last.anchor_id != balance_id:
         raise PaymentsUnanswered(ANOTHER_BALANCE, asked, asked.asks({}))
     return record_payment_answers(card, asked, answers)
-
-
-def _unanswered(
-    card: Account, since: Sequence[CashAnchorFact], ctx: BalanceContext,
-) -> "list[TransferLeg]":
-    """Return the card's side of each payment a balance could hold, oldest first.
-
-    Args:
-        card: The card.
-        since: The balance and every one after it, in their one order.
-        ctx: The read pass.
-
-    Returns:
-        The legs; none where the card's records start on the balance's day or later,
-        since no Yes about it could be recorded.
-    """
-    balance = since[0]
-    if not records_reach(card, balance.observed_on.civil):
-        return []
-    answered = {fact.anchor_id for fact in since}
-    legs = [
-        leg
-        for leg in planned_transfer_legs(
-            card.id, ctx.scenario_id, options=(joinedload(Transfer.pay_period),),
-        )
-        if leg.is_income
-        and may_be_in(leg.transfer, balance.observed_on.civil, ctx.calendar())
-        and leg.transfer.after_balance_id not in answered
-    ]
-    return sorted(legs, key=lambda leg: (dated_from(leg.transfer), leg.transfer.id))
 
 
 def _as_asked(
@@ -665,26 +619,28 @@ def _record(
 
     Raises:
         AnswerRefused: No amount is given where there must be one, and as
-            :func:`~._balance_question.key_after`,
-            :func:`~._balance_question.days_it_was_sent` and
+            :func:`~._balance_answer.key_after`,
+            :func:`~._balance_answer.days_it_was_sent` and
             :func:`~._paying_balance.paying_answer`.
         PageOutOfDate: As :func:`~._paying_balance.paying_answer`.
-        ValidationError: As :func:`~._balance_question.days_it_was_sent`.
+        ValidationError: As :func:`~._balance_answer.days_it_was_sent`.
     """
     transfer = db.session.get_one(Transfer, payment.transfer_id)
     said = BalanceAnswer(
         balance_id=balance.anchor_id,
         already_in=answer.already_in,
+        filled_in=payment.yes.sent,
         sent_on=answer.sent_on,
         paying=answer.paying,
     )
     after_balance_id = key_after(transfer, balance, said)
     if not answer.already_in:
         transfer.after_balance_id = after_balance_id
+        record_answer(transfer, said)
         return
     amount = payment.sent(answer)
     if amount is None:
-        raise AnswerRefused(_NO_AMOUNT)
+        raise AnswerRefused(NO_AMOUNT)
     sent = days_it_was_sent(transfer, answer.sent_on)
     said_of_the_payer = paying_answer(transfer, said)
     transfer.after_balance_id = after_balance_id
@@ -695,5 +651,5 @@ def _record(
             if payment.yes.asks_amount else None
         ),
     )
-    record_yes(transfer, said)
+    record_answer(transfer, said)
     record_paying_answer(transfer, said_of_the_payer)

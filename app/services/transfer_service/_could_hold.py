@@ -19,15 +19,23 @@ list.
 Flask-isolated, and it writes nothing.
 """
 
+from collections.abc import Sequence
 from datetime import date
 
+from sqlalchemy.orm import joinedload
+
+from app.models.account import Account
 from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     AmountRule,
     CashAnchorFact,
+    books_hold,
+    required_books_start,
     transfer_amount_rule,
 )
 from app.services.pay_calendar import FiledRow, PayCalendar
+from app.services.transfer_legs import TransferLeg, planned_transfer_legs
 from app.services.transfer_service._card_dates import dated_from, named_balance
 from app.utils.balance_predicates import is_projected
 
@@ -108,3 +116,38 @@ def filled_in_day(
     if named is None or named.anchor_id == balance.anchor_id:
         return day
     return max(day, named.observed_on.civil)
+
+
+def records_reach(account: Account, day: date) -> bool:
+    """Return whether *account*'s records can hold money moved on *day*."""
+    return books_hold(required_books_start(account.id).opened_on, day)
+
+
+def unanswered_payments(
+    card: Account, since: Sequence[CashAnchorFact], ctx: BalanceContext,
+) -> "list[TransferLeg]":
+    """Return the card's side of each payment a balance could hold, oldest first.
+
+    Args:
+        card: The card.
+        since: The balance and every one after it, in their one order.
+        ctx: The read pass.
+
+    Returns:
+        The legs; none where the card's records start on the balance's day or later,
+        since no Yes about it could be recorded.
+    """
+    balance = since[0]
+    if not records_reach(card, balance.observed_on.civil):
+        return []
+    answered = {fact.anchor_id for fact in since}
+    legs = [
+        leg
+        for leg in planned_transfer_legs(
+            card.id, ctx.scenario_id, options=(joinedload(Transfer.pay_period),),
+        )
+        if leg.is_income
+        and may_be_in(leg.transfer, balance.observed_on.civil, ctx.calendar())
+        and leg.transfer.after_balance_id not in answered
+    ]
+    return sorted(legs, key=lambda leg: (dated_from(leg.transfer), leg.transfer.id))

@@ -33,10 +33,11 @@ from app.services.transfer_service._amount import (
     apply_amount_ownership,
     grade_amount_ownership,
 )
-from app.services.transfer_service._balance_question import (
+from app.services.transfer_service._balance_answer import (
     mark_as_sent,
-    record_yes,
+    record_answer,
     said_of_the_card,
+    save_asks,
 )
 from app.services.transfer_service._card_dates import (
     planned_day,
@@ -494,7 +495,8 @@ def _apply_transfer_updates(
     endpoints = _resolve_endpoints(transfer, user_id, updates)
     # A Yes about an unpaid payment IS its Paid, on the day given (ruling#6698), so it
     # is read before the days and the status are.
-    mark_as_sent(transfer, updates)
+    updates["save_asks"] = save_asks(transfer, updates)
+    mark_as_sent(transfer, updates, updates["save_asks"])
     # The days a door STATED, by side, against the endpoints this update leaves
     # (the transfer's own account columns name the OLD accounts until the
     # flush after the move below).  Before any write, like every refusal here.
@@ -571,7 +573,7 @@ def _apply_transfer_updates(
     # the one that had it: an unanswered question is refused here, before the first write.
     # A Paid nobody answered is judged on the day this save leaves the payment planned for.
     updates["said_of_the_card"] = said_of_the_card(
-        transfer, updates, stated, dated=planned_day(
+        transfer, updates, updates.pop("save_asks"), stated, dated=planned_day(
             day_left.shown,
             transfer.payday if period_after is None else period_after.start_date,
         ),
@@ -668,7 +670,7 @@ def _apply_transfer_updates(
     _apply_remaining_fields(
         transfer, remaining, stated=stated, press=press,
     )
-    record_yes(transfer, updates.pop("said_of_the_card").yes)
+    record_answer(transfer, updates.pop("said_of_the_card").told)
     record_paying_answer(transfer, updates.pop("paying_answer"))
     for row in put_off:
         apply_status_to_all_three(row, updates["status_id"], press=press)
@@ -901,9 +903,10 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           **ruling#5127**), or ``None`` for no answer, which is
                           refused where the question stands and the save types
                           another amount, or marks it Paid on a day that balance
-                          could hold.  A Yes about an
-                          unpaid payment marks it Paid on the day it gives
-                          (**ruling#6698**).  OMITTED by a door that asks nobody.
+                          could hold.  A Yes about an unpaid payment marks it
+                          Paid on the day it gives (**ruling#6698**), for the
+                          amount it gives where the card works the payment out
+                          (step#7183).  OMITTED by a door that asks nobody.
                           The card's own list sends it of any payment already paid
                           (**ruling#5128**).
         is_override    -- Override flag on the transfer.  It no

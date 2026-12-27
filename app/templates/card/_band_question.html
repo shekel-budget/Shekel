@@ -1,4 +1,4 @@
-{% from "_money_macros.html" import money, worded %}
+{% from "card/_card_macros.html" import lower_than_records %}
 {# The question a card's last balance leaves open, on the band of the card's page
    (ruling#7208, "The question itself"; step#7183).
 
@@ -24,16 +24,7 @@
   {% if asking.questions %}
   <p class="mb-2">
     <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
-    You typed <strong>{{ worded(asking.typed) }}</strong> for
-    <strong>{{ asking.read_on.strftime('%b %-d') }}</strong>.
-    {% if asking.carried -%}
-    Counting the balances you typed before it, the card has come down
-    <strong class="font-mono">{{ money(asking.lower_by) }}</strong> more than your records
-    explain, and no payment is recorded for it.
-    {%- else -%}
-    That is <strong class="font-mono">{{ money(asking.lower_by) }}</strong> less than your
-    records come to, and no payment is recorded for it.
-    {%- endif %}
+    {{ lower_than_records(asking.typed, asking.read_on, asking.lower_by, asking.carried) }}
   </p>
   {% endif %}
   {% with questions=asking.questions, questions_error=asking.questions_error,

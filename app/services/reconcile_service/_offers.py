@@ -287,6 +287,10 @@ class Section:
 #: account's list, :class:`~._marked.MarkedPayment`'s tick on the card's.
 BALANCE_ANSWER_PREFIX = "transfer_balance_answer-"
 
+#: The form field that says how much a Yes to :attr:`OutstandingTransaction.balance_question`
+#: says was sent, followed by the transfer's id (step#7183).
+SENT_AMOUNT_PREFIX = "transfer_sent_amount-"
+
 
 @dataclass(frozen=True)
 class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
@@ -364,9 +368,9 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             on every offer it makes (plan step X-f2-c3).
         balance_question: Whether the balance typed for the card already includes
             this payment, asked where another amount is typed in the box
-            (**ruling#5127**, ``transfer_service.balance_question``).  ``None`` for
+            (**ruling#5127**, ``transfer_service.balance_question``), and as the row is
+            ticked where the payment must be asked about.  ``None`` for
             every offer but a payoff's on the account that pays it.
-
     """
 
     key: "int | tuple[int, int]"
@@ -419,6 +423,15 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             :data:`BALANCE_ANSWER_PREFIX` followed by :attr:`tick_id`.
         """
         return f"{BALANCE_ANSWER_PREFIX}{self.tick_id}"
+
+    @property
+    def sent_amount_field(self) -> str:
+        """Return the form field name of the amount a Yes says was sent.
+
+        Returns:
+            :data:`SENT_AMOUNT_PREFIX` followed by :attr:`tick_id`.
+        """
+        return f"{SENT_AMOUNT_PREFIX}{self.tick_id}"
 
     @property
     def control_id(self) -> str:

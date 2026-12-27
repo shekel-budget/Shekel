@@ -1,8 +1,16 @@
-{% from "_money_macros.html" import money %}
+{% from "_money_macros.html" import money, worded %}
 {# A card's page's shared sentences.
 
    Usage:
-     {% from "card/_card_macros.html" import already_counted, true_up_drop %}
+     {% from "card/_card_macros.html" import already_counted, lower_than_records, true_up_drop %}
+
+   lower_than_records(stated, on, by, carried): what a card's last balance is
+   lower than the records by, as every place that asks about a payment outside
+   the window leads with (step#7183, ruling#7208): the band's question
+   (card/_band_question.html) and the payment's own, in its popup and on the
+   paying account's list (_balance_question.html).  stated is the balance as
+   the card's page words it, on its day, and carried whether balances typed
+   before it are part of by.
 
    already_counted(counted): each payment the card's balances hold already, said
    before he answers about another or records one: what they are lower by can be
@@ -28,6 +36,18 @@
 </p>
 {% endfor %}
 {% endmacro %}
+{% macro lower_than_records(stated, on, by, carried) -%}
+You typed <strong>{{ worded(stated) }}</strong> for
+<strong>{{ on.strftime('%b %-d') }}</strong>.
+{% if carried -%}
+Counting the balances you typed before it, the card has come down
+<strong class="font-mono">{{ money(by) }}</strong> more than your records
+explain, and no payment is recorded for it.
+{%- else -%}
+That is <strong class="font-mono">{{ money(by) }}</strong> less than your
+records come to, and no payment is recorded for it.
+{%- endif %}
+{%- endmacro %}
 {% macro true_up_drop(by, on) -%}
 The balance went down <span class="font-mono">{{ money(by) }}</span> by {{ on.strftime('%b %-d') }}
         with no payment recorded. If that was a payment, record it.

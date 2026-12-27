@@ -609,16 +609,17 @@ class TestAPageOutOfDate:
 def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
     """A payoff ticked as drawn beside a payment unticked is booked as worked out, not typed.
 
-    $200.00 paid Jan 16 that the website does not show, and $500.00 typed Jan 17, which it
-    does show the unmarked payoff in.  The payoff's box reads $500.00.  With the $200.00
-    taken out first it would ask 500 - 200 = $300.00 (measured 2026-12-21), and the $500.00
-    in its box would read as a figure he typed, which a later Paid never works out again.
+    $200.00 paid Jan 16 that the website does not show, and $600.00 typed Jan 17, which it
+    does show the unmarked payoff in.  The records come to 800 - 200 = $600.00, so nothing is
+    unexplained and the list offers the payoff (step#7183).  Its box reads $600.00.  With the
+    $200.00 taken out first it would ask 600 - 200 = $400.00, and the $600.00 in its box would
+    read as a figure he typed, which a later Paid never works out again.
 
-    By hand the card owes 500 - 200 = $300.00.
+    By hand the card owes 600 - 200 = $400.00.
     """
     extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_16)
     _pay(extra, _JAN_16)
-    balance = _typed(card, "500.00")
+    balance = _typed(card, "600.00")
     row = _row_of(payoff, _JAN_16)
     response = _save(client, card, _list(client, card), untick=(extra,), tick=(row,))
 
@@ -629,6 +630,6 @@ def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
     assert _not_yet_in(extra, card) == balance
     moved = event_of(row)
     assert (moved.amount, share_for(moved, row).said_by) == (
-        Decimal("500.00"), WhoSaid.PLAN,
+        Decimal("600.00"), WhoSaid.PLAN,
     )
-    assert _balances(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-300.00")
+    assert _balances(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-400.00")

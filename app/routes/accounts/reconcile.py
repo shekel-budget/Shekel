@@ -47,6 +47,7 @@ delegates every read and write to :mod:`app.services.reconcile_service` and
 :mod:`app.services.cash_ledger`.
 """
 
+from dataclasses import replace
 from decimal import Decimal
 
 from flask import render_template, request
@@ -121,10 +122,8 @@ def _submitted_panel_id(account_id: int) -> str:
     return panel_id(account_id)
 
 
-def _submitted_corrections(
-    form, tick_form: "reconcile_service.TickForm",
-) -> dict[int, Decimal]:
-    """Return ``{tick id: amount}`` for one tick form's amount boxes.
+def _submitted_amounts(form, prefix: str) -> dict[int, Decimal]:
+    """Return ``{tick id: amount}`` for the amount boxes one *prefix* names.
 
     Ruling **R-FB** gives a bill's tick a prefilled, editable figure, so the
     form carries one box per correctable offer, named by its own field rather
@@ -134,7 +133,8 @@ def _submitted_corrections(
     (:class:`~app.services.reconcile_service.TickForm`, ruling **R-BAL145**):
     a row's box is ``settled_amount-<row id>`` and a transfer's
     ``transfer_amount-<transfer id>``, and this parses each with the member the
-    offer rendered it from, so the name is spelled once.
+    offer rendered it from, so the name is spelled once.  How much a Yes says was sent
+    (:func:`submitted_balance_answers`) is the same kind of box under a third prefix.
 
     **Each value is validated by ``MarkDoneSchema`` -- the SAME schema the
     grid's Mark Paid loads** -- because it is the same question feeding the same
@@ -153,7 +153,7 @@ def _submitted_corrections(
 
     Args:
         form: The submitted ``request.form``.
-        tick_form: Which form's boxes to read.
+        prefix: What the boxes' names begin with, before the id.
 
     Returns:
         The corrections, keyed by the id the box names (a row id, or a
@@ -171,7 +171,6 @@ def _submitted_corrections(
     """
     corrections: dict[int, Decimal] = {}
     schema = MarkDoneSchema()
-    prefix = tick_form.amount_prefix
     for field, raw in form.items():
         if not field.startswith(prefix):
             continue
@@ -200,16 +199,16 @@ def submitted_ticks(form: MultiDict) -> "reconcile_service.Ticks":
         The :class:`~app.services.reconcile_service.Ticks`.
 
     Raises:
-        ValidationError: An amount box holds no amount (:func:`_submitted_corrections`).
+        ValidationError: An amount box holds no amount (:func:`_submitted_amounts`).
     """
     rows = reconcile_service.TickForm.ROW
     legs = reconcile_service.TickForm.LEG
     return reconcile_service.Ticks(
         entry_ids=parse_row_ids(form.getlist("entry_ids")),
         transaction_ids=parse_row_ids(form.getlist(rows.ids_field)),
-        corrections=_submitted_corrections(form, rows),
+        corrections=_submitted_amounts(form, rows.amount_prefix),
         transfer_ids=parse_row_ids(form.getlist(legs.ids_field)),
-        transfer_corrections=_submitted_corrections(form, legs),
+        transfer_corrections=_submitted_amounts(form, legs.amount_prefix),
     )
 
 
@@ -232,9 +231,14 @@ def submitted_balance_answers(
         form: The submitted ``request.form``.
 
     Returns:
-        The answers, those of unticked transfers among them, which no settle reads.
+        The answers, those of unticked transfers among them, which no settle reads.  A Yes
+        about a payment the card works out holds how much was sent (step#7183).
+
+    Raises:
+        ValidationError: The box of that amount holds none (:func:`_submitted_amounts`).
     """
     prefix = reconcile_service.BALANCE_ANSWER_PREFIX
+    sent = _submitted_amounts(form, reconcile_service.SENT_AMOUNT_PREFIX)
     answers = {}
     for field, raw in form.items(multi=True):
         if not field.startswith(prefix):
@@ -242,7 +246,9 @@ def submitted_balance_answers(
         transfer_id = parse_row_id(field[len(prefix):])
         answer = transfer_service.BalanceAnswer.read(raw)
         if transfer_id is not None and answer is not None:
-            answers[transfer_id] = answer
+            answers[transfer_id] = replace(
+                answer, amount=sent.get(transfer_id) if answer.already_in else None,
+            )
     return answers
 
 

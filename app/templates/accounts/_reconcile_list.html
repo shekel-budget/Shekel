@@ -132,7 +132,7 @@
     {% endif %}
   </div>
   {% if group.settle.balance_question %}
-  {{ balance_question_fields(group.settle.balance_question, group.settle.answer_field, control ~ "-amount", control) }}
+  {{ balance_question_fields(group.settle.balance_question, group.settle.answer_field, control ~ "-amount", control, sent_field=group.settle.sent_amount_field) }}
   {% endif %}
 </li>
 {% endmacro %}

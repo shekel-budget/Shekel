@@ -462,7 +462,7 @@ def outstanding_set(
     # The transfer arm's blocks are whole already -- childless, headed by
     # their own leg -- and keyed by a pair no row id can equal.
     groups.extend(_transfers.outstanding_transfers(
-        statement, basis, payments_in=payments_in,
+        statement, ctx, payments_in=payments_in,
     ))
     groups.sort(key=_block_order)
     on_a_card = statement.card_books_open_on is not None

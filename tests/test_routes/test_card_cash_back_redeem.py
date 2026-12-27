@@ -201,7 +201,6 @@ class TestARedemptionIsRecorded:
         assert share_for(redemption, row).said_by is WhoSaid.OWNER
         assert row.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert row.settled_on == today
         assert _cash_back(card) == Decimal("8.00")
         owed_after = balance_at.balance_at(
             card, BalanceContext.build(seed_user["user"].id), later,

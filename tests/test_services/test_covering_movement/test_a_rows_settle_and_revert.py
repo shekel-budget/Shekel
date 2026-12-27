@@ -18,6 +18,7 @@ from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.entry_service import EntryDetails
 from app.services.transaction_service._row_rules import settles_from_entries
 from app.services.transaction_service import settle_from_entries
+from app.utils.dates import display_today
 from tests._events import in_balance
 from tests._ledger_reads import (
     ledger_net,
@@ -57,9 +58,11 @@ class TestASettleWritesTheMovementItRecords:
                 MovementFigureSourceEnum.RESOLVED,
             )
             assert movement.description == txn.name
-            assert movement.purchased_on == txn.settled_on
-            assert movement.settled_on == txn.settled_on
-            assert movement.settled_day_basis_id == txn.settled_day_basis_id
+            assert movement.purchased_on == display_today()
+            assert movement.settled_on == display_today()
+            assert movement.settled_day_basis_id == ref_cache.settled_day_basis_id(
+                SettledDayBasisEnum.ENTERED,
+            )
             assert movement.reconciled_by_id is None
             assert movement.account_id == txn.account_id
             assert movement.user_id == txn.user_id
@@ -151,7 +154,7 @@ class TestTheMovementIsTheBalance:
             # reads that movement.
             assert paid_on(txn, txn.account_id) == Decimal("-148.32")
             with_movement = _per_day(moved_on(account_id, scenario_id))
-            assert with_movement[txn.settled_on] == Decimal("-148.32")
+            assert with_movement == {display_today(): Decimal("-148.32")}
 
             # The CONTROL: delete the movement around the seam.  The row is
             # worth nothing to the matcher and the fold reads none of it.
@@ -164,7 +167,6 @@ class TestTheMovementIsTheBalance:
             db.session.expire(txn)
             assert paid_on(txn, txn.account_id) == Decimal("0")
             without = _per_day(moved_on(account_id, scenario_id))
-            assert txn.settled_on not in without
             assert without == {}
 
     def test_the_ledgers_cash_net_moves_by_the_figure(
@@ -250,7 +252,6 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             _revert(txn)
             db.session.flush()
 
-            assert txn.reconciled_by_id is None
             assert txn.entries == []
 
     def test_an_undone_bill_is_worth_its_estimate(
@@ -290,10 +291,11 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             assert movement.id != first_id
             assert movement.amount == Decimal("148.32")
             assert movement.figure_source_id == _source(MovementFigureSourceEnum.RESOLVED)
-            assert movement.settled_on == txn.settled_on
-            assert movement.settled_on is not None
-            assert movement.purchased_on == txn.settled_on
-            assert movement.settled_day_basis_id == txn.settled_day_basis_id
+            assert movement.settled_on == display_today()
+            assert movement.purchased_on == display_today()
+            assert movement.settled_day_basis_id == ref_cache.settled_day_basis_id(
+                SettledDayBasisEnum.ENTERED,
+            )
             assert booked_a_human_figure is False
 
     def test_a_settle_after_an_undo_books_on_the_rows_own_account(
@@ -328,8 +330,8 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             assert _only_movement(txn).account_id == moved_to.id
             on_the_new = _per_day(moved_on(moved_to.id, scenario_id))
             on_the_old = _per_day(moved_on(old_account_id, scenario_id))
-            assert on_the_new[txn.settled_on] == Decimal("-148.32")
-            assert txn.settled_on not in on_the_old
+            assert on_the_new[display_today()] == Decimal("-148.32")
+            assert display_today() not in on_the_old
 
             _revert(txn)
             db.session.flush()
@@ -340,8 +342,8 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             assert _only_movement(txn).account_id == old_account_id
             on_the_new = _per_day(moved_on(moved_to.id, scenario_id))
             on_the_old = _per_day(moved_on(old_account_id, scenario_id))
-            assert on_the_old[txn.settled_on] == Decimal("-148.32")
-            assert txn.settled_on not in on_the_new
+            assert on_the_old[display_today()] == Decimal("-148.32")
+            assert display_today() not in on_the_new
 
     def test_a_settle_after_an_undo_takes_the_plans_new_price(
         self, app, seed_user, seed_periods,
@@ -366,7 +368,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             assert movement.figure_source_id == _source(
                 MovementFigureSourceEnum.RESOLVED,
             )
-            assert movement.settled_on == txn.settled_on
+            assert movement.settled_on == display_today()
 
     def test_a_settle_after_an_undo_is_dated_on_its_own_day(
         self, app, seed_user, seed_periods,

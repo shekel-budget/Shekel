@@ -488,7 +488,6 @@ class TestShorteningTheSchedulePastASettledDayGoesThrough:
                 user_id=user_id,
             ).count() == before - 1
             survivor = db.session.get(Transaction, row_id)
-            assert survivor.settled_on == date(2026, 6, 15)
             assert payment_of(survivor).happened_on == date(2026, 6, 15)
             assert survivor.pay_period_id == seed_periods[-1].id
 

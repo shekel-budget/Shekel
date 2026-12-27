@@ -216,7 +216,7 @@ class TestTheEditCardRedrawsTheNextPaycheck:
             assert "Spending Money: $100.00 -- Projected" in cells[target.id]
             db.session.expire_all()
             assert source.rolled_into is None
-            assert source.settled_on is None
+            assert source.closed_on is None
 
     def test_setting_it_back_is_refused_once_the_next_one_is_paid(
         self, app, auth_client, seed_user, seed_periods,
@@ -239,7 +239,7 @@ class TestTheEditCardRedrawsTheNextPaycheck:
             assert not _OOB_CELL.search(body)
             db.session.expire_all()
             assert source.rolled_into is target
-            assert source.settled_on is not None
+            assert source.closed_on is not None
 
 
 class TestOnlyTheOwnersDesktopGridGetsTheCells:

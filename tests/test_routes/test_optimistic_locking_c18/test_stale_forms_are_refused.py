@@ -239,7 +239,7 @@ class TestTransactionStaleFormPrevention:
             db.session.expire_all()
             persisted = db.session.get(Transaction, txn_id)
             assert persisted.status_id == status_before
-            assert persisted.settled_on is None
+            assert persisted.closed_on is None
 
 
 # ═════════════════════════════════════════════════════════════════════

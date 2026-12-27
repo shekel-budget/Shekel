@@ -112,7 +112,6 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             payment = _payment(db.session.get(Transaction, txn.id))
             assert payment.side.account_id == checking.id
             assert payment.side.in_balance_id == anchor_id
-            assert db.session.get(Transaction, txn.id).reconciled_by_id == anchor_id
 
     def test_a_day_move_and_a_tender_in_one_save_are_graded_on_the_day_the_payment_ends_with(
         self, app, seed_user, seed_periods,
@@ -143,7 +142,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             db.session.commit()
             payment = _payment(txn)
             assert payment.side.account_id == savings.id
-            assert txn.settled_on == payment.happened_on == the_day_after.day
+            assert payment.happened_on == the_day_after.day
 
             other = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(other, settle_day=the_day_after)
@@ -164,10 +163,9 @@ def _linked_here_and_paid_from_savings(seed_user, seed_periods):
     """A Checking bill Checking's statement showed, whose payment is Savings' now.
 
     Three ordinary saves (measured at step#6229's review): ticked on
-    Checking's statement, corrected to $0.00, which takes the payment and
-    keeps the row's link, since its day did not move, then given $50.00 and
-    Savings together.  The link on the row names Checking's statement; a link
-    on the payment would have to name one of Savings', and
+    Checking's statement, corrected to $0.00, which takes the payment and its
+    link, then given $50.00 and Savings together.  A link on the new payment
+    would have to name a statement of Savings', and
     ``fk_transaction_entries_reconciled_by`` refuses any other.
 
     Returns:
@@ -176,7 +174,6 @@ def _linked_here_and_paid_from_savings(seed_user, seed_periods):
     savings = add_savings(seed_user)
     txn = _hotel_bill(seed_user, seed_periods[0])
     balance = an_assertion(seed_user, observed_on=seed_periods[0].start_date)
-    anchor_id = balance.id
     in_balance(balance, txn)
     db.session.commit()
     for record in (
@@ -187,17 +184,15 @@ def _linked_here_and_paid_from_savings(seed_user, seed_periods):
     ):
         transaction_service.apply_requested_status(txn, txn.status_id, stated=record)
         db.session.commit()
-    assert txn.reconciled_by_id == anchor_id
     assert _payment(txn).side.account_id == savings.id
     return txn
 
 
-class TestTheRowsClearingLinkStaysOnTheRowsAccount:
-    """A movement on another account carries its own link; the row's never reaches it.
+class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
+    """What Checking's statement showed never reaches the payment on Savings.
 
-    The case is :func:`_linked_here_and_paid_from_savings`'s.  A payment moved
-    by "Paid from" while it stands releases the row's link with its own, so
-    only one recorded afresh meets a link already on its row.
+    The case is :func:`_linked_here_and_paid_from_savings`'s: a payment recorded
+    afresh, on another account than the one whose statement showed the bill.
     """
 
     def test_a_payment_recorded_elsewhere_takes_no_link_and_a_day_move_brings_none(
@@ -206,7 +201,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         """The mirror's differing-day arm, for a new payment and then a day later.
 
         Savings' $50.00 is born under a row Checking's statement showed, and
-        takes no link.  The day move releases the row's.
+        takes no link, then or when its day moves.
         """
         with app.app_context():
             txn = _linked_here_and_paid_from_savings(seed_user, seed_periods)
@@ -219,7 +214,6 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             )
             db.session.commit()
 
-            assert (txn.settled_on, txn.reconciled_by_id) == (moved_to, None)
             payment = _payment(txn)
             assert (payment.happened_on, payment.side.in_balance_id) == (moved_to, None)
 
@@ -228,24 +222,21 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
     ):
         """The mirror's EQUAL-days arm: Savings' bank confirms the day.
 
-        The row's basis rises to ``observed`` and its link STANDS (the day did
-        not move); the payment on Savings rises with it and takes NO link --
-        the row's names checking's statement, and the movement's own key
-        holds a link to the movement's account.  Under the copy this arm
+        The payment on Savings rises to ``observed`` and takes NO link: the
+        statement that showed the bill is Checking's, and the movement's own
+        key holds a link to the movement's account.  Under the copy this arm
         made through ``CC-5-2`` the flush would meet
         ``fk_transaction_entries_reconciled_by``.  The payment was on the
         card until ruling#3227 took the card out of "Paid from".
         """
         with app.app_context():
             txn = _linked_here_and_paid_from_savings(seed_user, seed_periods)
-            anchor_id = txn.reconciled_by_id
             payment = _payment(txn)
             assert payment.side.bank_day.known is not HowKnown.BANK
 
             shown(payment, Decimal("-50.00"), payment.side.bank_day.day)
             db.session.commit()
 
-            assert txn.reconciled_by_id == anchor_id
             payment = _payment(txn)
             assert payment.side.bank_day.known is HowKnown.BANK
             assert payment.side.in_balance_id is None
@@ -275,7 +266,6 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
 
             db.session.expire(txn)
             assert not events_of(txn)
-            assert txn.reconciled_by_id is None
 
     def test_an_echo_of_a_since_archived_tender_is_not_gated(
         self, app, seed_user, seed_periods,

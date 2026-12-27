@@ -25,6 +25,7 @@ from app.services.entry_service import EntryDetails
 from app.services.settle_day import recorded_settle_day
 from app.services.statement_match import PurchaseCreation
 from app.services.transfer_legs import parent_of
+from app.utils.dates import display_today
 from tests._events import (
     event,
     event_of,
@@ -254,13 +255,13 @@ class TestTheMirrorNeverLowersEvidence:
     def test_a_settle_day_correction_moves_the_movements_day(
         self, app, seed_user, seed_periods,
     ):
-        """The day before the balance's own: that balance had it, so both ticks stand."""
+        """The day before the balance's own: that balance had it, so the tick stands."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             day = seed_periods[0].start_date + timedelta(days=1)
             in_balance(an_assertion(seed_user, observed_on=day), txn)
             assert _only_movement(txn).reconciled_by_id is not None
-            moved_to = txn.settled_on - timedelta(days=1)
+            moved_to = day - timedelta(days=1)
 
             status_seam.apply_status_change(
                 txn, txn.status_id,
@@ -272,17 +273,16 @@ class TestTheMirrorNeverLowersEvidence:
             assert same.settled_on == moved_to
             assert same.purchased_on == moved_to
             assert same.reconciled_by_id is not None
-            assert txn.reconciled_by_id == same.reconciled_by_id
 
-    def test_a_settle_day_after_the_balance_ends_both_ticks(
+    def test_a_settle_day_after_the_balance_ends_the_tick(
         self, app, seed_user, seed_periods,
     ):
-        """The day after the balance's own: it had not got the money, on the row or its payment."""
+        """The day after the balance's own: it had not got the money."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             day = seed_periods[0].start_date + timedelta(days=1)
             in_balance(an_assertion(seed_user, observed_on=day), txn)
-            assert txn.reconciled_by_id is not None
+            assert _only_movement(txn).reconciled_by_id is not None
 
             status_seam.apply_status_change(
                 txn, txn.status_id,
@@ -291,7 +291,6 @@ class TestTheMirrorNeverLowersEvidence:
             db.session.flush()
 
             assert _only_movement(txn).reconciled_by_id is None
-            assert txn.reconciled_by_id is None
 
 
 class TestThePurchaseDoorsStateTheSource:
@@ -437,10 +436,10 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
             db.session.add(TransactionEntry(
                 transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
                 user_id=seed_user["user"].id, amount=Decimal("1.00"),
-                description="second record", purchased_on=txn.settled_on,
+                description="second record", purchased_on=movement.settled_on,
                 covers_settlement=True,
                 figure_source_id=_source(MovementFigureSourceEnum.TYPED),
-                **settle_day_columns(txn.settled_on),
+                **settle_day_columns(movement.settled_on),
             ))
             with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
                 db.session.flush()
@@ -458,7 +457,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
             with pytest.raises(ValidationError, match="payment record"):
                 entry_service.update_entry(
                     record.id, seed_user["user"].id,
-                    settle_day=an_entered_day(envelope.settled_on - timedelta(days=1)),
+                    settle_day=an_entered_day(record.settled_on - timedelta(days=1)),
                 )
             with pytest.raises(ValidationError, match="payment record"):
                 entry_service.delete_entry(record.id, seed_user["user"].id)
@@ -734,4 +733,4 @@ class TestABanksFigureGoesWithTheUndo:
             assert movement.figure_source_id == _source(
                 MovementFigureSourceEnum.RESOLVED,
             )
-            assert movement.settled_on == txn.settled_on
+            assert movement.settled_on == display_today()

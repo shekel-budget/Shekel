@@ -36,6 +36,7 @@ from app.models.account import AccountAnchorHistory
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import display_today
+from tests._events import payment_of
 from tests._test_helpers import (
     add_txn,
     figure_source_columns,
@@ -152,9 +153,9 @@ class TestTheDatabaseClockIsTheTestClock:
             db.session.commit()
 
             db.session.expire(txn)
-            assert txn.settled_on is not None
-            assert txn.settled_on == FROZEN_DATE, (
-                f"settled_on is {txn.settled_on!r}, not the frozen "
+            paid_on = payment_of(txn).happened_on
+            assert paid_on == FROZEN_DATE, (
+                f"it was paid on {paid_on!r}, not the frozen "
                 f"{FROZEN_DATE!r}"
             )
 

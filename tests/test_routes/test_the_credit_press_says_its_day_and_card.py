@@ -91,7 +91,6 @@ class TestWhatThePressPosts:
 
         assert response.status_code == 200
         row, payment = _read(row.id)
-        assert row.settled_on == _JAN_5
         assert (payment.side.account_id, payment.happened_on, payment.amount) == (
             visa.id, _JAN_5, _EIGHT_HUNDRED,
         )
@@ -106,8 +105,7 @@ class TestWhatThePressPosts:
         ).send(auth_client)
 
         assert response.status_code == 200
-        row, payment = _read(row.id)
-        assert row.settled_on == payment.happened_on == _JAN_3
+        assert _read(row.id)[1].happened_on == _JAN_3
 
     def test_the_card_picked_is_the_card(self, auth_client, seed_user, seed_periods):
         """The Visa and the Amex, the Amex picked: the $800.00 is on the Amex."""
@@ -141,7 +139,7 @@ class TestWhatThePressPosts:
         assert "Not a valid date" in response.get_data(as_text=True)
         row, payment = _read(row.id)
         assert payment is None
-        assert row.settled_on is None
+        assert row.closed_on is None
 
     def test_another_owner_s_card_is_not_found(
         self, auth_client, seed_user, seed_second_user, seed_periods,
@@ -272,7 +270,6 @@ class TestCreditsOwnDoorReadsNoBox:
 
         assert response.status_code == 200
         row, payment = _read(row.id)
-        assert row.settled_on == _JAN_3
         assert (payment.side.account_id, payment.happened_on) == (visa.id, _JAN_3)
 
     def test_a_card_sent_is_not_read(self, auth_client, seed_user, seed_periods):
@@ -313,6 +310,7 @@ class TestThePressMadeTwice:
         for _ in range(2):
             assert auth_client.post(f"/transactions/{row.id}/mark-credit").status_code == 200
 
-        row, payment = _read(row.id)
-        assert row.settled_on == payment.happened_on == _JAN_3
-        assert (payment.side.account_id, payment.amount) == (visa.id, _EIGHT_HUNDRED)
+        _row, payment = _read(row.id)
+        assert (payment.side.account_id, payment.happened_on, payment.amount) == (
+            visa.id, _JAN_3, _EIGHT_HUNDRED,
+        )

@@ -484,7 +484,7 @@ class TestCarryForwardStatusRecheck:
                 "the F-049 status precondition is not effective."
             )
             assert loser.status.name == "Paid"
-            assert loser.settled_on is not None
+            assert loser.closed_on is not None
 
             # Race-winner moved normally.
             assert winner.pay_period_id == seed_periods[1].id

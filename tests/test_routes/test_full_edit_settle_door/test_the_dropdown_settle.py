@@ -71,7 +71,7 @@ class TestTheDropdownBooksWhatTheRowCost:
                 amounts_by_key, reloaded, amount_basis_for(reloaded),
             ) == Decimal("80.00")
             assert settled_contribution(reloaded) == Decimal("48.98")
-            assert reloaded.settled_on == display_today()
+            assert reloaded.closed_on == display_today()
             # The ledger books nothing at the close -- neither the budget nor
             # the in-flight purchase -- and the purchase's own leg once dated.
             assert _cash_leg(txn_id, seed_user["account"].id) == Decimal("0")
@@ -188,7 +188,7 @@ class TestTheDropdownBooksWhatTheRowCost:
 
             db.session.expire_all()
             paid = db.session.get(Transaction, txn_id)
-            settled_day = paid.settled_on
+            settled_day = paid.closed_on
             paid_id = paid.status_id
 
             resp = _full_edit_save(
@@ -201,7 +201,7 @@ class TestTheDropdownBooksWhatTheRowCost:
             resaved = db.session.get(Transaction, txn_id)
             assert resaved.status_id == paid_id
             assert settled_figure(resaved) == Decimal("48.98")
-            assert resaved.settled_on == settled_day
+            assert resaved.closed_on == settled_day
 
 
 class TestTheFieldWritesFlushInsideTheExceptionNet:
@@ -369,7 +369,7 @@ class TestARevertTakesBackWhatTheSettleDerived:
             db.session.expire_all()
             reverted = db.session.get(Transaction, txn_id)
             assert status_seam.recorded_settlement(reverted) is None
-            assert reverted.settled_on is None
+            assert reverted.closed_on is None
             assert _plan_worth(reverted) == Decimal("80.00")
             # The settle's money leaves with it: nothing is left booked.
             assert _cash_leg(txn_id, seed_user["account"].id) == Decimal("0.00")
@@ -409,8 +409,7 @@ class TestARevertTakesBackWhatTheSettleDerived:
 
             db.session.expire_all()
             reverted = db.session.get(Transaction, txn_id)
-            assert reverted.settled_on is None
-            assert reverted.reconciled_by_id is None
+            assert reverted.closed_on is None
             assert not events_of(reverted)
             assert status_seam.recorded_settlement(reverted) is None
             assert settled_figure(reverted) is None

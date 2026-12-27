@@ -566,7 +566,7 @@ class TestTheReconcileRoutesUngradedBranches:
             db.session.expire_all()
             row = db.session.get(Transaction, bill_id)
             assert not row.status.is_settled
-            assert row.settled_on is None
+            assert row.closed_on is None
             assert not events_of(row)
 
     def test_an_amount_box_submitted_WITHOUT_its_checkbox_is_inert(
@@ -604,7 +604,7 @@ class TestTheReconcileRoutesUngradedBranches:
             left_alone = db.session.get(Transaction, unticked_id)
             assert settled_figure(settled) == Decimal("175.42")
             assert status_seam.recorded_settlement(left_alone) is None
-            assert left_alone.settled_on is None
+            assert left_alone.closed_on is None
             assert left_alone.status.name == "Projected"
 
     def test_a_forged_box_for_ANOTHER_accounts_row_changes_nothing(
@@ -654,7 +654,7 @@ class TestTheReconcileRoutesUngradedBranches:
             db.session.expire_all()
             untouched = db.session.get(Transaction, elsewhere_id)
             assert status_seam.recorded_settlement(untouched) is None
-            assert untouched.settled_on is None
+            assert untouched.closed_on is None
 
     def test_a_row_the_verb_would_not_read_a_box_for_renders_NONE(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -730,6 +730,6 @@ class TestTheReconcileRoutesUngradedBranches:
             for row_id in (ticked_id, alongside_id):
                 row = db.session.get(Transaction, row_id)
                 assert row.status_id == projected_id
-                assert row.settled_on is None
+                assert row.closed_on is None
                 assert not events_of(row)
                 assert status_seam.recorded_settlement(row) is None

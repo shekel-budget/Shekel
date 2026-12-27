@@ -543,11 +543,10 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             # Ticked by hand: the list a balance opens offers no bill whose paycheck
             # starts after its day, and a paid bill cannot be moved to a later one.
             (payment,) = txn.covering_movements
-            for row in (txn, payment):
-                row.settled_day_basis_id = settled_day_basis_id(
-                    SettledDayBasisEnum.ASSERTED,
-                )
-                row.reconciled_by_id = assertion.id
+            payment.settled_day_basis_id = settled_day_basis_id(
+                SettledDayBasisEnum.ASSERTED,
+            )
+            payment.reconciled_by_id = assertion.id
             db.session.commit()
 
             row = _settled_candidate(seed_user, txn)

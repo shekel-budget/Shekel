@@ -50,13 +50,9 @@ from app.models.category import Category
 from app.models.merchant_rule import MerchantRule
 from app.models.user import User, UserSettings
 from app.services import auth_service
-from app.routes.accounts.statement_merchants import (  # pylint: disable=protected-access
-    SEARCH_MAX_LENGTH,
-)
+from app.routes.accounts.statement_merchants import SEARCH_MAX_LENGTH
 from app.services.statement_match import DIRECTORY_LIMIT
-from app.services.statement_match._directory import (  # pylint: disable=protected-access
-    NOT_SAID,
-)
+from app.services.statement_match._directory import NOT_SAID
 from tests.test_routes._statement_forms import rule_form_controls
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,

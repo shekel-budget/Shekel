@@ -819,9 +819,9 @@ class TestMultiFernetKeyHandling:
         """get_encryption_key() raises RuntimeError when the primary
         key env var is unset.
 
-        The conftest autouse fixture sets ``TOTP_ENCRYPTION_KEY`` to a
-        random key for every test; this test deletes it explicitly so
-        we exercise the unset path.  The application must fail loudly
+        ``tests/conftest.py`` sets one fixed ``TOTP_ENCRYPTION_KEY`` before
+        the app is imported; this test deletes it explicitly so we
+        exercise the unset path.  The application must fail loudly
         rather than silently producing a Fernet over the empty string.
         """
         monkeypatch.delenv("TOTP_ENCRYPTION_KEY", raising=False)

@@ -3,9 +3,8 @@
 Revision ID: f0efafc440bd
 Revises: e4a9c1f7b360
 Create Date: 2026-12-26
-Review: PENDING
 
-step#6236, its five Decisions; it fixes finding#3058.
+step#6236, by its Decisions; it fixes finding#3058.
 
 **Why.**  A row of ``budget.transactions`` stored the day its money moved, how that day is
 known and the typed balance it was found in, and so did its payment in
@@ -37,6 +36,11 @@ where the payment is on the row's own account; for a row closed with none, ``clo
 day the owner entered.  It refuses while either day is on or before the one the row's OWN
 account's books open on, which the older code refuses whichever account paid: this revision
 allows it of a closed day, and of a payment on another account (finding#3058).
+
+**An image from before this revision reads the three columns**, so undoing the release that
+carries it is a restore of the dump its deploy took, never the older image on this database.
+
+Review: Josh, 2026-12-26 -- APPROVED: ruling#7218, his approval of deleting the three columns.
 """
 from alembic import op
 import sqlalchemy as sa

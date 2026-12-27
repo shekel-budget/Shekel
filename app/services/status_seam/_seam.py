@@ -41,6 +41,7 @@ from app.services.state_machine import verify_transition
 from app.services.stated_figure import StatedFigure
 from app.services.status_seam._record import (
     Settlement,
+    day_on_record,
     is_put_on_a_card,
 )
 from app.services.status_seam._covering import sync_covering_movement
@@ -329,6 +330,34 @@ def tender_for_status(
         return None
     reject_tender_without_settled_status(row, new_status_id)
     return submitted_account_id
+
+
+def _day_of(
+    row: Transaction, stated: Optional[SettleDay], entering: bool,
+) -> SettleDay:
+    """Return the one day an act leaves *row* settled on, whichever record keeps it.
+
+    The day a door stated.  Else the day already on record, so a save that says nothing of
+    the day never moves the money (finding **N-146**).  Else, on a row settling now, the
+    owner's today, ``entered``: nobody outside the app said anything, the owner marked it
+    paid.  What separates that from ``observed`` is who said it, and a day the owner stands
+    behind is a day exactly as the bank's is.
+
+    Args:
+        row: The row, before the act writes its day.
+        stated: The day a door stated, or ``None``.
+        entering: Whether the act settles it.  An open row has no day on record, so its
+            entries are not read for one.
+
+    Returns:
+        The day.
+    """
+    if stated is not None:
+        return stated
+    recorded = None if entering else day_on_record(row)
+    if recorded is not None:
+        return recorded
+    return SettleDay(day=display_today(), basis=SettledDayBasisEnum.ENTERED)
 
 
 def apply_status_change(
@@ -687,6 +716,10 @@ def apply_status_change(
     # with neither, which is what
     # ``ck_transactions_settle_day_basis_pairing`` refuses to store otherwise.
     if isinstance(row, Transaction):
+        day = (
+            _day_of(row, settle_day, entering)
+            if new_status_id in settled_status_ids() else None
+        )
         # **THE ROW'S OWN COPY OF ITS TICK, ended as its payment's is** (step#6891):
         # ``reconciled_by_id`` names the typed balance that already had this money, and only
         # the owner's word against that ends it, by the one rule the payment's writer asks
@@ -714,19 +747,7 @@ def apply_status_change(
             # in both.  Through the RELATIONSHIP, as it is written below.
             row.rolled_into = None
         elif row.settled_on is None:
-            # The band's first entry with no day stated.  ``entered`` is the
-            # basis because nothing outside the app said anything: the owner
-            # marked the row paid and the door supplied their today.  It is the
-            # honest answer rather than a weaker fourth member -- what separates
-            # it from ``observed`` is provenance, and a day the owner stands
-            # behind is a point exactly as a day the bank states is.
-            record_settle_day(
-                row,
-                SettleDay(
-                    day=display_today(),
-                    basis=SettledDayBasisEnum.ENTERED,
-                ),
-            )
+            record_settle_day(row, day)
         if released:
             row.reconciled_by_id = None
         # **THE CARRY IS THE SETTLE'S OWN ACT, so its link is written here,
@@ -761,8 +782,7 @@ def apply_status_change(
         # a settle on the manual branch is recorded as ONE covering movement,
         # the payment row that records a bill's money the way a purchase
         # records an envelope's, and leaving the band takes it off the books.
-        # Written LAST so every value it carries -- the day pair, the link,
-        # the figure and its source -- is the row's final one for this act.
+        # Written LAST, once the row says what it is after this act.
         # The rule and the lifecycle are
         # :mod:`app.services.status_seam._covering`'s; it covers every kind
         # of row (expense since 3a, income since 3b), and a transfer's sides
@@ -771,7 +791,7 @@ def apply_status_change(
         if touches_band:
             sync_covering_movement(
                 row,
-                now_settled=new_status_id in settled_status_ids(),
+                day=day,
                 settlement=settlement,
                 press=press,
                 off_the_card=off_the_card,

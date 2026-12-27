@@ -7,22 +7,15 @@ item that holds no payment moved no money of its own, so its day is the day it w
 Every day is counted from the first day of the paycheck, day 0.
 """
 
-from datetime import date
 from decimal import Decimal
 
-from app.enums import SettledDayBasisEnum
 from app.services import status_seam
-from app.services.settle_day import SettleDay
 from tests._events import bought, paid, reopened, shown
+from tests._test_helpers import an_entered_day, an_observed_day
 
 # Pylint: ``shekel-private-module-import`` -- the plans the event package's own tests are made on.
 # pylint: disable=shekel-private-module-import
 from tests.test_events._plans import a_plan, day_of, savings_of
-
-
-def _entered(day: date) -> SettleDay:
-    """The day *day*, as one the owner stated."""
-    return SettleDay(day, SettledDayBasisEnum.ENTERED)
 
 
 class TestTheDayOnRecord:
@@ -34,7 +27,7 @@ class TestTheDayOnRecord:
         electric = a_plan(seed_user, "Electric", "120.00")
         paid(electric, on=day_of(seed_user, 3))
 
-        assert status_seam.day_on_record(electric) == _entered(day_of(seed_user, 3))
+        assert status_seam.day_on_record(electric) == an_entered_day(day_of(seed_user, 3))
 
     def test_a_bill_the_bank_showed_answers_the_banks_day(self, app, db, seed_user):
         """Paid on day 3 by the owner's word, then matched to a line of day 5."""
@@ -43,9 +36,7 @@ class TestTheDayOnRecord:
         payment = paid(electric, on=day_of(seed_user, 3))
         shown(payment, Decimal("-120.00"), day_of(seed_user, 5))
 
-        assert status_seam.day_on_record(electric) == SettleDay(
-            day_of(seed_user, 5), SettledDayBasisEnum.OBSERVED,
-        )
+        assert status_seam.day_on_record(electric) == an_observed_day(day_of(seed_user, 5))
 
     def test_a_bill_paid_from_another_account_answers_its_payments_day(
         self, app, db, seed_user,
@@ -55,7 +46,7 @@ class TestTheDayOnRecord:
         electric = a_plan(seed_user, "Electric", "120.00")
         paid(electric, on=day_of(seed_user, 4), account=savings_of(seed_user))
 
-        assert status_seam.day_on_record(electric) == _entered(day_of(seed_user, 4))
+        assert status_seam.day_on_record(electric) == an_entered_day(day_of(seed_user, 4))
 
     def test_an_envelope_answers_the_day_it_was_closed(self, app, db, seed_user):
         """Its one purchase cleared on day 3 and it was closed on day 6: day 6.

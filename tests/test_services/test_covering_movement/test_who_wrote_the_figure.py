@@ -23,7 +23,6 @@ from app.services import (
 )
 from app.services.entry_service import EntryDetails
 from app.services.settle_day import recorded_settle_day
-from app.services.settle_day_writer import record_settle_day
 from app.services.statement_match import PurchaseCreation
 from app.services.transfer_legs import parent_of
 from tests._events import (
@@ -200,32 +199,57 @@ class TestTheMirrorNeverLowersEvidence:
             )
             assert same.reconciled_by_id == link_before
 
-    def test_an_identity_re_submit_keeps_the_movements_observed_day_and_link(
+    def test_a_save_that_says_nothing_of_the_day_keeps_what_the_bank_showed(
         self, app, seed_user, seed_periods,
     ):
+        """Ticked in a balance, then shown by the bank that same day: both stay.
+
+        The payment's day is its own, so a save naming no day has none to write over it.
+        """
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            # Ticked on a typed balance, and then the bank showed that same day.
             day = seed_periods[0].start_date + timedelta(days=1)
             in_balance(an_assertion(seed_user, observed_on=day), txn)
             shown(event_of(txn), Decimal("-148.32"), day)
-            # A STATE NO DOOR MAKES, kept because it is what the case is about: the
-            # payment knows more of its day than the bill's own copy does.  Only here
-            # do the seam's rule and a plain copy of the bill's day part
-            # (``money_writer.state_bank_day``).  It goes with the bill's copy, at step#6236.
-            record_settle_day(txn, an_entered_day(day))
-            txn.reconciled_by_id = None
-            db.session.flush()
+            link = _only_movement(txn).reconciled_by_id
+            assert link is not None
 
             status_seam.apply_status_change(txn, txn.status_id)
             db.session.flush()
 
             same = _only_movement(txn)
-            assert same.settled_on == txn.settled_on
+            assert same.settled_on == day
             assert same.settled_day_basis_id == ref_cache.settled_day_basis_id(
                 SettledDayBasisEnum.OBSERVED,
             )
-            assert same.reconciled_by_id is not None
+            assert same.reconciled_by_id == link
+
+    def test_an_amount_typed_on_a_close_at_nothing_makes_a_clean_payment(
+        self, app, seed_user, seed_periods,
+    ):
+        """Ticked in a balance, corrected to $0.00, then given $148.32 again.
+
+        $0.00 says there was no payment, so what the first was found in went with it.  The
+        second is on the day the bill was closed, and no balance is said to have it, as
+        after an undo and a new Paid (step#6236).
+        """
+        with app.app_context():
+            txn = _bill(seed_user, seed_periods[0])
+            day = seed_periods[0].start_date + timedelta(days=1)
+            in_balance(an_assertion(seed_user, observed_on=day), txn)
+            assert _only_movement(txn).reconciled_by_id is not None
+
+            for amount in ("0.00", "148.32"):
+                transaction_service.apply_requested_status(
+                    txn, txn.status_id,
+                    stated=transaction_service.StatedRecord(figure=typed(Decimal(amount))),
+                )
+                db.session.flush()
+
+            again = _only_movement(txn)
+            assert again.amount == Decimal("148.32")
+            assert again.settled_on == day
+            assert again.reconciled_by_id is None
 
     def test_a_settle_day_correction_moves_the_movements_day(
         self, app, seed_user, seed_periods,

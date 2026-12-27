@@ -768,12 +768,12 @@ class TestDataConsistency:
         # withdraw rather than re-cover.
         db.session.expire(txn)
         from app.enums import MovementFigureSourceEnum
-        from app.services.status_seam import Settlement
+        from app.services.status_seam import Settlement, day_on_record
         from app.services.status_seam._covering import (  # noqa: E402
             sync_covering_movement,
         )
         sync_covering_movement(
-            txn, now_settled=True,
+            txn, day=day_on_record(txn),
             settlement=Settlement(
                 amount=Decimal("148.32"),
                 source=MovementFigureSourceEnum.RESOLVED,

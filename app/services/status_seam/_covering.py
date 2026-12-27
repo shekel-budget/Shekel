@@ -129,8 +129,7 @@ one default, :func:`~._record.tender_account_id_of` (the row's own account,
 where it is EXPECTED to be paid from; for a correction of a settled row, the
 account its movement is on).  A named tender re-points a settled row's
 movement (:func:`_cover`: both clearing links released, the day re-graded
-against the new account's opening); the row's clearing link reaches only a movement on the row's
-account (:func:`_new_side`); and a settled row is worth its
+against the new account's opening); and a settled row is worth its
 covering movement's cash ON THE ACCOUNT ASKED ABOUT (ruling **R-CC40**).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
@@ -165,7 +164,7 @@ from app.models.transaction import Transaction
 from app.services import match_withdrawal, money_writer
 from app.services.match_press import Press
 from app.services.money_moved import payment_of
-from app.services.settle_day import recorded_settle_day
+from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
     booked_tender_id,
@@ -176,7 +175,7 @@ logger = logging.getLogger(__name__)
 
 
 def _cover(
-    row: Transaction, settlement: Settlement, press: Press | None,
+    row: Transaction, settlement: Settlement, day: SettleDay, press: Press | None,
 ) -> None:
     """Record *row*'s payment, correct the one it holds, or take it away at ``$0.00``.
 
@@ -198,11 +197,21 @@ def _cover(
     named one, else the seam's one default (:func:`~._record.booked_tender_id`
     over :func:`~._record.tender_account_id_of`) -- the row's own account for a
     settle, the movement's own for a correction naming none -- and only a
-    NAMED tender moves a payment.  **It moves first, checked against the ROW's
-    day**, which the seam has written by now and the payment is given last: a
-    payment dated before the card's opening is refused, and one corrected in one
-    Save to the day after AND the card is not refused for the day it is leaving
-    (the review of plan step ``CC-5-3``).
+    NAMED tender moves a payment.  **It moves first, checked against the day the
+    act leaves it with**, which the payment is given last: a payment dated before
+    the card's opening is refused, and one corrected in one Save to the day after
+    AND the card is not refused for the day it is leaving (the review of plan step
+    ``CC-5-3``).
+
+    **A payment made on a row closed at ``$0.00`` starts clean** (step#6236): it is
+    dated the day the act gives it and no typed balance is said to have it, as after
+    an undo and a new Paid.  What an earlier payment was found in went with it.
+
+    Args:
+        row: The row, its status already written.
+        settlement: What moved, who said so and where.
+        day: The day the act leaves the payment with.
+        press: The save's press, or ``None`` when its door named nothing.
     """
     if not settlement.amount:
         _withdraw(row, press)
@@ -212,38 +221,19 @@ def _cover(
     held = _payment_ids(row)
     if not held:
         money_writer.record(
-            row, [_new_side(row, account_id)],
+            row, [money_writer.NewSide(account_id, day)],
             # By the owner, whose row it is: the seam records it on their behalf.
             money_writer.NewEvent(figure, by_user_id=row.user_id, name=row.name),
         )
         return
     (payment_id,) = held
     if money_writer.move_account(
-        payment_id, account_id, day=row.settled_on, press=press,
+        payment_id, account_id, day=day.day, press=press,
     ):
         # The row's own link names a balance of the account the money was not on.
         row.reconciled_by_id = None
     money_writer.edit(payment_id, figure=figure, name=row.name)
-    money_writer.state_bank_day({payment_id: recorded_settle_day(row)})
-
-
-def _new_side(row: Transaction, account_id: int) -> money_writer.NewSide:
-    """Return where and when *row*'s new payment moved, and the balance the row was found in.
-
-    A bill ticked on Reconcile, corrected to ``$0.00`` and given an amount again takes
-    back the balance the tick named: the row kept it while it held no payment.  Only for a
-    payment on the ROW's account (ruling **R-CC15**): a checking statement never showed
-    money that moved on the card, and ``fk_transaction_entries_reconciled_by`` holds the
-    link to the payment's own account.
-
-    Args:
-        row: The row being paid, its day already written.
-        account_id: The account the money moved through.
-    """
-    return money_writer.NewSide(
-        account_id, recorded_settle_day(row),
-        balance_id=row.reconciled_by_id if account_id == row.account_id else None,
-    )
+    money_writer.state_bank_day({payment_id: day})
 
 
 def _withdraw(
@@ -413,17 +403,15 @@ def record_clearing(row: Transaction, anchor_id: int) -> None:
 def sync_covering_movement(
     row: Transaction,
     *,
-    now_settled: bool,
+    day: Optional[SettleDay],
     settlement: Optional[Settlement],
     press: Press | None = None,
     off_the_card: bool = False,
 ) -> None:
-    """Keep *row*'s covering movement in step with the record the seam wrote.
+    """Record what the act says of *row*'s payment.
 
-    Called by ``apply_status_change`` after it has written the row's status,
-    settle-day pair, clearing link and settlement record, so every value
-    mirrored here is the row's FINAL one for this act -- and only for a move
-    that starts or ends in the settled band
+    Called by ``apply_status_change`` after it has written the row's status, and
+    only for a move that starts or ends in the settled band
     (:func:`~app.utils.balance_predicates.touches_settled_band`, which the
     seam asks before it assigns the status).  Three cases, total over what the
     seam calls it for:
@@ -435,8 +423,13 @@ def sync_covering_movement(
       covers nothing: the row's purchases are the record, and only a settle
       states one, on a row that holds no payment yet (step#6229);
     * **in the band with none** -- a settle-day correction, whose day the
-      payment takes, or an identity re-submit, which moves nothing
-      (``money_writer.state_bank_day``).
+      payment takes, or an identity re-submit, whose day is the payment's own
+      and moves nothing (``money_writer.state_bank_day``).
+
+    **The day is the act's, never a copy the row holds** (step#6236, finding#1554):
+    what a door stated, else what the payment already says.  Until then this copied
+    the row's day over the payment's at every save, and a rule that only ever raised
+    how a day is known kept the copy from undoing what the bank had shown.
 
     **The seam does not call it for a row in the band neither before nor
     after the act**: such a row holds no movement, and reading it would cost a
@@ -449,11 +442,12 @@ def sync_covering_movement(
     computed until task#2139.
     The seam refuses a record beside a non-settled status before it gets here
     (``reject_settlement_without_settled_status``), so *settlement* is
-    ``None`` whenever *now_settled* is ``False``.
+    ``None`` whenever *day* is.
 
     Args:
         row: The transaction the seam just wrote.
-        now_settled: Whether the row is in the settled band after the act.
+        day: The day the act leaves the row settled on, or ``None`` when it
+            leaves the row out of the settled band.
         settlement: The record the seam was handed for this act, or ``None``.
         press: The save's :class:`~app.services.match_press.Press` (ruling
             **R-CC135**), over what the door's page named: every arm that takes
@@ -467,16 +461,14 @@ def sync_covering_movement(
             account (``status_seam.is_put_on_a_card``), which the seam reads
             before it assigns the status: what an undo logs.
     """
-    if not now_settled:
+    if day is None:
         _undo_payment(row, press, off_the_card=off_the_card)
         return
     if settlement is None:
-        money_writer.state_bank_day(
-            dict.fromkeys(_payment_ids(row), recorded_settle_day(row)),
-        )
+        money_writer.state_bank_day(dict.fromkeys(_payment_ids(row), day))
         return
     # A record that STATES a figure names who wrote it (``Settlement`` refuses
     # one without the other), and only such a record has anything to mirror: a
     # ``purchases`` record has neither.
     if settlement.source is not None:
-        _cover(row, settlement, press)
+        _cover(row, settlement, day, press)

@@ -121,8 +121,8 @@ class MatchWithdrawal:
         matches: How many accepted acts are withdrawn.
         lines: The bank lines that become unexplained again.
         kept_rows: How many rows those acts had CREATED that the owner still
-            has after the press (a deleted occurrence's hidden tombstone is not
-            one, ruling **R-CC84**) -- reported rather than silent, because a row the owner
+            has after the press (the plans the press deletes are not
+            among them, ruling **R-CC84**) -- reported rather than silent, because a row the owner
             did not ask for and was not told about is exactly what a receipt is
             for.  **A creation whose subject is in the going set is NOT counted
             here**, and a first build counted it: both 2026-08-25 reviews

@@ -34,6 +34,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_loan_with_trueup,
     create_settled_transfer,
+    create_transfer,
 )
 
 
@@ -268,8 +269,8 @@ class TestItDeletesALoan:
     ):
         """A hidden payment goes through the transfer door, and the loan after it.
 
-        The soft delete took the payment's records off the books, so guard 4 has
-        nothing to archive on, and step 1's hard delete takes the hidden transfer.
+        It is unpaid, as every hidden one is, so guard 4 has nothing to archive on, and
+        step 1's hard delete takes it.
         """
         with app.app_context():
             loan = create_loan_account(
@@ -278,14 +279,12 @@ class TestItDeletesALoan:
                 term=60, origination_date=date(2023, 1, 1), payment_day=1,
                 account_type=AcctTypeEnum.AUTO_LOAN,
             )
-            transfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
-                seed_user["bootstrap_period"], amount=Decimal("400.00"),
+            transfer = create_transfer(
+                seed_user, seed_user["account"], loan,
+                seed_user["bootstrap_period"], Decimal("400.00"),
             )
             _db.session.commit()
-            transfer_service.delete_transfer(
-                transfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(transfer.id, seed_user["user"].id)
             _db.session.commit()
             loan_id, transfer_id = loan.id, transfer.id
 
@@ -327,9 +326,7 @@ class TestASourceWhoseTransferWasDeleted:
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             _db.session.commit()
-            transfer_service.delete_transfer(
-                transfer.id, seed_user["user"].id, soft=False,
-            )
+            transfer_service.delete_transfer(transfer.id, seed_user["user"].id)
             _db.session.commit()
             source_id = source.id
             assert _sheet(seed_user).assets.total == Decimal("1500.00")

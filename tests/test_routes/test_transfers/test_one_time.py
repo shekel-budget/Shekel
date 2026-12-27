@@ -596,9 +596,7 @@ class TestOneTimeTransfer:
             for xfer in db.session.query(Transfer).filter_by(
                 transfer_template_id=tmpl.id,
             ).all():
-                transfer_service.delete_transfer(
-                    xfer.id, seed_user["user"].id, soft=False,
-                )
+                transfer_service.delete_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
 
             resp = auth_client.post(f"/transfers/{tmpl.id}", data={

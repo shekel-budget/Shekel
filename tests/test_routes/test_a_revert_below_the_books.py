@@ -373,7 +373,7 @@ def _locked_change_says_why(client, door, change):
 
 
 class TestADeletedTransferIsNotAPlan:
-    """A Paid transfer is deleted even on its books, and is brought back as a plan (R-BAL248).
+    """A Paid transfer is deleted even on its books, and its month comes back as a plan (R-BAL248).
 
     Developer 2026-10-09, narrowing R-PC97: the books' revert refusal does not reach a delete
     that takes a Paid transfer's payments off.  Measured before the ruling: the delete was
@@ -474,9 +474,7 @@ class TestADeletedTransferIsNotAPlan:
                 auth_client, seed_user, seed_periods,
             )
 
-            transfer_service.delete_transfer(
-                first_id, seed_user["user"].id, soft=False,
-            )
+            transfer_service.delete_transfer(first_id, seed_user["user"].id)
             _db.session.commit()
 
             assert _db.session.get(Transfer, first_id) is None

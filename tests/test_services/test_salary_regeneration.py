@@ -73,7 +73,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
     ):
         """A conflict's retained rows are the return value, in full.
 
-        The override / soft-delete halves of a ``RecurrenceConflict`` are
+        The override half of a ``RecurrenceConflict`` is
         deliberately absorbed -- a salary regeneration preserves them and
         there is nothing to decide -- but the RETAINED half is the owner's to
         hear, so every id is handed back for the route to flash.
@@ -85,9 +85,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
             def _conflict(template, schedule, scenario_id, *, effective_from):
                 seen["template"] = template
-                raise RecurrenceConflict(
-                    overridden=[1], deleted=[2], retained=[7, 9],
-                )
+                raise RecurrenceConflict(overridden=[1], retained=[7, 9])
 
             monkeypatch.setattr(
                 salary_regeneration.recurrence_engine,

@@ -1,21 +1,14 @@
 """
 Shekel Budget App -- A hidden row: what a refusal may say about a row no screen shows.
 
-Plan step ``credit_card:CC-5-4a-4``.  A deleted row takes no money (ruling
+Plan step ``credit_card:CC-5-4a-4``.  A row that is hidden or gone takes no money (ruling
 **R-CC89**), and a stale page's Mark Paid, Save or add purchase on one is told
-so by name (rulings **R-CC101**, **R-CC104**; never by id, **R-CC98**).  Two
-acts hide a row -- the row's own delete, and its recurring item's archive,
-which hides the item's empty Projected rows
-(``routes/templates/crud._soft_delete_projected_rows``) and whose un-archive
-brings them back unless the books have moved over them (rulings **R-CC86**,
-**R-PC95**, **R-PC99**; the delete dialog says so, **R-CC112**) -- and the
-sentence says whether the
-row's recurring item is archived, whichever act hid it (ruling **R-CC107**,
-developer 2026-09-24, "Say archived": *"When the row's recurring item is
-archived, the sentence says 'Gym was archived: a payment cannot be recorded
-under it.  Reload the page.' (and the same for a Save or a purchase). A row you
-deleted still says 'was deleted'. If you deleted one row and later archived the
-whole item, it says 'archived', which is also true."*).
+so by name (rulings **R-CC101**, **R-CC104**; never by id, **R-CC98**).
+**One act hides a row**, its item's archive (step#5217), and its un-archive brings it
+back unless the books have moved over it (rulings **R-CC86**, **R-PC95**,
+**R-PC99**): the sentence then says the item "was archived" (ruling **R-CC107**,
+developer 2026-09-24, "Say archived").  A month its owner deleted has no row, and
+"was deleted" is said of it by the name the popup still holds.
 
 It lives in ``app/utils`` rather than beside the ownership door that first
 answered with a name (``auth_helpers``, which imports Flask) because the

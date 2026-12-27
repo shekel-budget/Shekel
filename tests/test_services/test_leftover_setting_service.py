@@ -25,6 +25,7 @@ from app.services.leftover_setting_service import (
     save_answer,
     what_only_an_envelope_holds,
 )
+from app.services.transaction_service import delete_transaction
 from app.utils.leftover import EnvelopePaychecks, EnvelopeTurn
 from tests import _events
 from tests._test_helpers import generate_row_of, make_expense_template
@@ -100,8 +101,46 @@ class TestWhatASaveStores:
 
             assert _stored(template) == (_BACK, [])
 
-    def test_a_deleted_earlier_row_counts(self, app, db, seed_user, seed_periods):  # pylint: disable=unused-argument
-        """Bringing Jan 2's row back reads the setting for Jan 2's paycheck."""
+    def test_a_deleted_earlier_month_counts(self, app, db, seed_user, seed_periods):  # pylint: disable=unused-argument
+        """Jan 2's groceries deleted: brought back, they carry over, as they did when deleted."""
+        with app.app_context():
+            template, rows = _groceries(seed_user, seed_periods[:3])
+            for row in rows[:2]:
+                delete_transaction(row, seed_user["user"].id)
+            _db.session.commit()
+
+            _save(template, _BACK, seed_periods[2])
+
+            assert _stored(template) == (_OVER, [(date(2026, 1, 30), _BACK)])
+
+    def test_a_later_deleted_month_does_not(self, app, db, seed_user, seed_periods):  # pylint: disable=unused-argument
+        """Its first row is Jan 30's and Feb 13's is deleted: nothing earlier to keep."""
+        with app.app_context():
+            template, rows = _groceries(seed_user, seed_periods[2:4])
+            delete_transaction(rows[1], seed_user["user"].id)
+            _db.session.commit()
+
+            _save(template, _BACK, seed_periods[2])
+
+            assert _stored(template) == (_BACK, [])
+
+    def test_a_month_deleted_off_its_schedule_counts_by_its_date(
+        self, app, db, seed_user, seed_periods,
+    ):  # pylint: disable=unused-argument
+        """Jan 2's deleted, then the repeat stopped: it is known by its date, Jan 2."""
+        with app.app_context():
+            template, rows = _groceries(seed_user, [seed_periods[0], seed_periods[2]])
+            delete_transaction(rows[0], seed_user["user"].id)
+            (month,) = template.deleted_occurrences
+            month.place_in_line, month.occurs_on = None, date(2026, 1, 2)
+            _db.session.commit()
+
+            _save(template, _BACK, seed_periods[2])
+
+            assert _stored(template) == (_OVER, [(date(2026, 1, 30), _BACK)])
+
+    def test_a_hidden_earlier_row_counts(self, app, db, seed_user, seed_periods):  # pylint: disable=unused-argument
+        """Archived with Jan 2's row unpaid: back from the archive, it reads Jan 2's answer."""
         with app.app_context():
             template, rows = _groceries(seed_user, [seed_periods[0], seed_periods[2]])
             rows[0].is_deleted = True

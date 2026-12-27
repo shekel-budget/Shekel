@@ -576,7 +576,7 @@ class TestTheTransfersPageCellShowsTheRecord:
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
             xfer_id = xfer.id
-            transfer_service.delete_transfer(xfer_id, seed_user["user"].id, soft=True)
+            transfer_service.hide_transfer(xfer_id, seed_user["user"].id)
             db.session.commit()
             resp = auth_client.patch(
                 f"/transfers/instance/{xfer_id}",

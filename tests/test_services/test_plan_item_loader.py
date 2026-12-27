@@ -192,9 +192,7 @@ class TestEveryScopePartOnBothTables:
                 amount=Decimal("108.00"),
             )
             db.session.commit()
-            transfer_service.delete_transfer(
-                deleted.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(deleted.id, seed_user["user"].id)
             db.session.commit()
             yield {
                 "rows": {name: row.id for name, row in rows.items()},

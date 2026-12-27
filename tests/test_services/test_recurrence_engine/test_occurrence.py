@@ -610,7 +610,7 @@ class TestARowRecordsItsOccurrence:
         and it hard-deleted it: ``classify_maintain_work`` read *answers no
         occurrence* as *the rule dropped this occurrence* and routed the row to
         ``work.retire``, which is ``db.session.delete`` at ``_maintain`` and
-        ``delete_transfer(soft=False)`` at ``transfer_recurrence``.
+        ``delete_transfer`` at ``transfer_recurrence``.
 
         **The row COUNT is deliberately not the assertion.**  Reproduced
         2026-09-08, the pass deleted the row and the create arm answered the

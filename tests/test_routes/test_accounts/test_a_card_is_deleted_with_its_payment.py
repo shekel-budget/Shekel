@@ -246,10 +246,10 @@ class TestACardWithHistoryIsArchivedWithItsPayment:
     def test_a_hidden_zero_close_is_settled_history(
         self, app, auth_client, seed_user,
     ):
-        """A $0.00 Paid payment row, then deleted, stays Paid: the card archives.
+        """A $0.00 Paid payment row, hidden, is still Paid: the card archives.
 
-        A $0.00 close holds no payment record, so its soft delete keeps it
-        Paid (ruling R-BAL246): a hidden settled transfer, the one the
+        A $0.00 close holds no payment record, so the database lets it be
+        hidden, though no door hides one: a hidden settled transfer, the one the
         settled-history question alone sees (ruling R-JE).  NEGATIVE CONTROL:
         without that question the delete went ahead; the transfer delete act
         keeps a settled transfer, and its definition's DELETE then nulled the
@@ -263,9 +263,7 @@ class TestACardWithHistoryIsArchivedWithItsPayment:
                 first, seed_user["user"].id, submitted=typed(Decimal("0.00")),
             )
             db.session.commit()
-            transfer_service.delete_transfer(
-                first, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(first, seed_user["user"].id)
             db.session.commit()
             stored = db.session.get(Transfer, first)
             assert (stored.is_deleted, stored.status_id) == (

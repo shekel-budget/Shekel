@@ -191,9 +191,7 @@ class TestLoanPaymentWindowResolver:
             )
             assert overdue, "precondition: the schedule reaches overdue installments"
             for row in overdue:
-                transfer_service.delete_transfer(
-                    row.id, seed_user["user"].id, soft=True,
-                )
+                transfer_service.hide_transfer(row.id, seed_user["user"].id)
             db.session.commit()
 
             window = _window(tpl, self._ctx(seed_user))

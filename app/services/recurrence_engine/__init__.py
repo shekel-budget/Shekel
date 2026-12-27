@@ -6,8 +6,9 @@ entries into the appropriate future pay periods, and MAINTAINS the ones it has
 already generated when the definition changes.
 
 Implements the full state machine from §4.8:
-  - Respects is_override and is_deleted flags.
-  - Returns conflicts (overridden, deleted, and -- since plan step R10-a --
+  - Leaves alone a row its owner changed by hand (``is_override``) and one hidden with
+    its archived item (``is_deleted``).
+  - Returns conflicts (overridden, and -- since plan step R10-a --
     retained) for the route layer to present to the user as prompts.
   - Never touches a Paid, Received or Cancelled transaction
     (``Status.is_immutable``).
@@ -83,7 +84,7 @@ from app.services.recurrence_engine._conflicts import (
     AnswerActs,
     ConflictReporting,
     apply_the_answers,
-    put_deleted_rows_on_their_accounts,
+    put_hidden_rows_on,
     put_hidden_rows_on_their_accounts,
     resolve_conflicts,
 )
@@ -130,7 +131,7 @@ __all__ = [
     "preview_regeneration",
     "preview_regeneration_for_template",
     "propagate_to_unruled_definition",
-    "put_deleted_rows_on_their_accounts",
+    "put_hidden_rows_on",
     "put_hidden_rows_on_their_accounts",
     "regenerate_definition",
     "regenerate_for_template",

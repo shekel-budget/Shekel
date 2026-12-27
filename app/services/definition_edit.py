@@ -15,7 +15,7 @@ delete, and this module is its twin for the edit.
 
 1. :func:`apply_fields` writes the allowlisted fields onto the definition
    and propagates a changed NAME onto EVERY row it names -- settled,
-   overridden and soft-deleted rows included.  Moved whole from
+   overridden and hidden rows included.  Moved whole from
    ``routes/templates/crud._apply_fields_and_propagate_rename``.
 2. :func:`propagate_to_unruled_rows` is how a RULE-LESS definition's other
    fields -- account, category, type, the TEMPLATE ownership declaration --
@@ -54,8 +54,8 @@ from app.utils.balance_predicates import is_projected_clause
 # ``archived_on`` and ``sort_order`` are deliberately absent: neither is a field
 # on the Template schema chain, so the schema's ``unknown = EXCLUDE`` can never
 # surface them here.  ``archived_on`` is owned by the dedicated archive /
-# unarchive routes, which pair the day with the projected-row
-# soft-delete an edit does not perform -- allowlisting it would invite a
+# unarchive routes, which pair the day with the hiding of the projected
+# rows, which an edit does not perform -- allowlisting it would invite a
 # future schema field to silently archive a definition without that cleanup.
 #
 # The amount (the form's ``amount``) is absent for the same shape of reason since plan step
@@ -84,16 +84,15 @@ def apply_fields(template, data) -> None:
     *template*, and the account *data* names for the days it says
     (:func:`~app.services.definition_accounts.left_by`), then propagates a changed name to
     EVERY existing :class:`~app.models.transaction.Transaction` that names this definition
-    -- including soft-deleted ones.
+    -- including those hidden while it is archived.
 
     The rename propagation is load-bearing: ``regenerate_for_template``
     only rewrites non-override rows on or after ``effective_from``, and
     :func:`propagate_to_unruled_rows` reaches only live ones, so historic
     rows, overrides and settled rows would otherwise keep the old label and
     desync every view that renders ``txn.name`` directly (calendar CSV
-    export, calendar, companion card, edit form header).  Soft-deleted rows
-    are renamed too, so a row later restored -- by the recurrence-conflict
-    chooser's "use" action or by carry-forward -- surfaces with the current
+    export, calendar, companion card, edit form header).  Hidden rows
+    are renamed too, so one its un-archive brings back has the current
     name rather than a stale one.  Neither partial unique generation index
     reads ``name``, so a bulk name update cannot trip a constraint.
     Definition ownership is verified by the caller, so ``template_id`` alone

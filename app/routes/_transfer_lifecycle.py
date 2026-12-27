@@ -25,7 +25,7 @@ module (leading underscore = route-internal) rather than a service, because
 both acts answer a refusal as a flash and a redirect, as
 :mod:`app.routes._standing_payment`, which they call, does; ``CLAUDE.md``
 (Architecture) keeps services isolated from Flask.  Nothing here writes a
-transfer row directly: every soft-delete and restore goes through
+transfer row directly: every hide, delete and restore goes through
 ``transfer_service``.
 
 **Each act takes the door's stale-race context and refuses through it**, its
@@ -98,13 +98,10 @@ def archive_transfer_definition(
     1. The day it is archived, FLUSHED under the stale guard: the
        version-pinned ``UPDATE`` lands here, with any write the door made
        before calling (an account's own ``is_active``), before the service's
-       soft-deletes flush and before anything reads the active set.
-    2. Every projected, non-deleted transfer of the template is
-       soft-deleted THROUGH the transfer service, which every write of a
-       transfer goes through (``CLAUDE.md``, Architecture).  Its
-       two shadow transactions went with it (a three-level cascade: template
-       archival -> transfer soft-delete -> shadow soft-delete) until plan
-       step ``balance:X-bi-6-4d-2`` deleted the shadows.  None holds a
+       hides flush and before anything reads the active set.
+    2. Every projected transfer of the template that is showing is
+       hidden THROUGH the transfer service, which every write of a
+       transfer goes through (``CLAUDE.md``, Architecture).  None holds a
        payment to keep it: only a settled transfer does (step#6229).  Routed
        through the centralized ``is_projected_clause`` (D6-09 / MED-02)
        parameterised on ``Transfer`` so the rule "what does a Projected filter look like in
@@ -135,7 +132,7 @@ def archive_transfer_definition(
     if stale is not None:
         return stale
 
-    transfers_to_delete = (
+    put_away = (
         db.session.query(Transfer)
         .filter(
             Transfer.transfer_template_id == template.id,
@@ -144,8 +141,8 @@ def archive_transfer_definition(
         )
         .all()
     )
-    for xfer in transfers_to_delete:
-        transfer_service.delete_transfer(xfer.id, current_user.id, soft=True)
+    for xfer in put_away:
+        transfer_service.hide_transfer(xfer.id, current_user.id)
 
     refused = sync_loan_payment_start_or_refuse(
         template.newest_to_account_id, redirect=ctx.redirect,
@@ -155,7 +152,7 @@ def archive_transfer_definition(
     conflict = commit_or_handle_stale(ctx)
     if conflict is not None:
         return conflict
-    return len(transfers_to_delete)
+    return len(put_away)
 
 
 def _archived_endpoint_refusal(
@@ -257,7 +254,7 @@ def unarchive_transfer_definition(
                 template.newest_to_account_id, redirect=ctx.redirect, rows_follow=False,
             ),
             remove=lambda xfer: transfer_service.delete_transfer(
-                xfer.id, current_user.id, soft=False,
+                xfer.id, current_user.id,
             ),
             put_on_its_accounts=transfer_recurrence.put_hidden_rows_on_their_accounts,
             restore=lambda transfers: _restore_through_the_service(template, transfers, ctx),
@@ -393,7 +390,7 @@ def remove_transfer_definition(
         .all()
     )
     for xfer in deletable_transfers:
-        transfer_service.delete_transfer(xfer.id, current_user.id, soft=False)
+        transfer_service.delete_transfer(xfer.id, current_user.id)
 
     # The settled transfers kept above outlive the template, which their key
     # lets go of (``transfers.transfer_template_id`` is ``ON DELETE SET NULL``),

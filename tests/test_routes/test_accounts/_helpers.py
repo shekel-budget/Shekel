@@ -418,6 +418,6 @@ def _archive_by_hand(payment):
     here), then the definition's flag.  Committed.
     """
     for row_id in _live_rows(payment.id):
-        transfer_service.delete_transfer(row_id, payment.user_id, soft=True)
+        transfer_service.hide_transfer(row_id, payment.user_id)
     payment.archive(display_today())
     db.session.commit()

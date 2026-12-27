@@ -285,9 +285,8 @@ class RecurrenceWindowError(ShekelError):
 class RecurrenceConflict(ShekelError):
     """Recurrence regeneration found rows it must not change unasked.
 
-    Three kinds, because the owner owns three different things about a
-    generated row: its AMOUNT or paycheck, its EXISTENCE, and the RECORDS kept
-    against it.
+    Two kinds, because the owner owns two different things about a generated
+    row: its AMOUNT or paycheck, and the RECORDS kept against it.
 
     Attributes:
         overridden:  List of row IDs with is_override = True -- the owner made this
@@ -295,8 +294,6 @@ class RecurrenceConflict(ShekelError):
                      PAYCHECK, so rewriting it from the template would discard
                      that.  Which of the two is not said here: whether a row has
                      an amount of its own is ``amount_ownership.owns_its_amount``.
-        deleted:     List of row IDs with is_deleted = True -- the owner removed
-                     this row, so recreating it would resurrect it.
         retained:    List of row IDs the pass LEFT ALONE because the owner has
                      records against them that applying the definition change
                      would have destroyed or re-attributed.  Added at plan step
@@ -315,21 +312,18 @@ class RecurrenceConflict(ShekelError):
                      abandoning the prompt is always the safe outcome.  A FOURTH
                      joined at task#6204: a live row in *overridden* too, whose
                      date the schedule dropped and whose records keep it.
-        off_schedule: List of row IDs, each in *overridden* or *deleted* too, the
+        off_schedule: List of row IDs, each in *overridden* too, the
                      definition's schedule has no occurrence for any more
                      (task#6204): it now repeats at another rhythm, or ends sooner.
     """
 
-    def __init__(
-        self, overridden=None, deleted=None, retained=None, off_schedule=None,
-    ):
+    def __init__(self, overridden=None, retained=None, off_schedule=None):
         self.overridden = overridden or []
-        self.deleted = deleted or []
         self.retained = retained or []
         self.off_schedule = off_schedule or []
         super().__init__(
             f"Recurrence conflict: {len(self.overridden)} overridden, "
-            f"{len(self.deleted)} deleted, {len(self.retained)} retained."
+            f"{len(self.retained)} retained."
         )
 
     @property

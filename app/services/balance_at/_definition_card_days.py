@@ -152,7 +152,7 @@ def _rows_of(
     each answers**: its place in the line, so two live rows a change of dates left on one
     date are both read (step#5216), or its date where it has no place.  **Where two rows
     answer one thing the live one speaks**, then the newest: a place holds one live row
-    and any number of deleted ones, and a date with no place can hold two live ones a
+    and any number of hidden ones, and a date with no place can hold two live ones a
     cleared transfer schedule left (ruling#5996).
 
     Args:

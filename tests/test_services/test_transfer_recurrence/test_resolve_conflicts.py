@@ -7,10 +7,9 @@ from sqlalchemy import text
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import transfer_recurrence, transfer_service
+from app.services import transfer_recurrence
 from app.utils.log_events import (
     EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
-    EVT_TRANSFER_RESTORED,
     EVT_TRANSFER_UPDATED,
 )
 from app.services.balance_at import BalanceContext
@@ -291,15 +290,14 @@ class TestTransferResolveConflicts:
     ):
         """A transfer naming no definition is never handed back (ledger row N-440).
 
-        Ad-hoc ones here: a transfer that never had a definition and one
+        An ad-hoc one here: a transfer that never had a definition and one
         whose definition is gone are the same state to the rule.
 
         The transaction twin's guard, which this resolver lacked until it
         moved into the one rule both ask
-        (``use_the_template.restored_by_use``, its ``orphaned``): a LIVE
-        one raised ``ck_transfers_adhoc_owns_amount`` on the TEMPLATE
-        declaration, and a DELETED one was counted as held by its books with
-        no notice.  Both are skipped, counted, and left exactly as found.
+        (``use_the_template.handed_back_by_use``, its ``orphaned``): it
+        raised ``ck_transfers_adhoc_owns_amount`` on the TEMPLATE
+        declaration.  It is skipped, counted, and left exactly as found.
         Unreachable from the route (the conflict set selects on the
         definition), so this drives the service entry directly.
         """
@@ -312,35 +310,24 @@ class TestTransferResolveConflicts:
                 seed_user, seed_user["account"], savings,
                 seed_periods[0],
             )
-            gone = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[1],
-            )
-            transfer_service.delete_transfer(gone.id, seed_user["user"].id, soft=True)
             db.session.commit()
-            ids = [live.id, gone.id]
-            assert all(
-                db.session.get(Transfer, xfer_id).transfer_template_id is None
-                for xfer_id in ids
-            )
-            before = [_transfer_as_stored(db, xfer_id) for xfer_id in ids]
+            live_id = live.id
+            assert db.session.get(Transfer, live_id).transfer_template_id is None
+            before = _transfer_as_stored(db, live_id)
 
             with _LogCapture("app.services.transfer_recurrence") as cap:
-                notice = transfer_recurrence.resolve_conflicts(
-                    ids, "update", BalanceContext.build(seed_user["user"].id),
+                transfer_recurrence.resolve_conflicts(
+                    [live_id], "update", BalanceContext.build(seed_user["user"].id),
                 )
             db.session.commit()
 
-            assert notice is None
-            assert [_transfer_as_stored(db, xfer_id) for xfer_id in ids] == before
+            assert _transfer_as_stored(db, live_id) == before
             (event,) = [
                 record for record in cap.records
                 if getattr(record, "event", None)
                 == EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED
             ]
-            assert (
-                event.resolved_count, event.skipped_count, event.kept_deleted_count,
-            ) == (0, 2, 0)
+            assert (event.resolved_count, event.skipped_count) == (0, 1)
 
 
 # ── Service Routing Tests (L1 fix) ──────────────────────────────
@@ -429,66 +416,6 @@ class TestResolveConflictsServiceRouting:
             assert transfer_amount(xfer) == Decimal("200.00")
             assert xfer.is_override is False
 
-    def test_update_restores_soft_deleted_transfer(
-        self, app, db, seed_user, seed_periods
-    ):
-        """Verify that resolve_conflicts with action='update' restores a
-        soft-deleted transfer by routing through restore_transfer, then
-        updates it through update_transfer.
-
-        Graded by the service's two audit events for this transfer, read
-        first and in order: ``EVT_TRANSFER_RESTORED``, then
-        ``EVT_TRANSFER_UPDATED``.  A direct write of ``is_deleted`` emits
-        neither.  It graded both shadow rows following the parent until plan
-        step ``balance:X-bi-6-4d-2`` (ruling **R-BAL167** class 1).
-        """
-        with app.app_context():
-            template = self._make_template_with_rule(
-                seed_user, EVERY_PERIOD
-            )
-            created = transfer_recurrence.generate_for_template(
-                template, GenerationSchedule.for_period_ids(
-                    BalanceContext.build(template.user_id), {p.id for p in seed_periods},
-                ), seed_user["scenario"].id,
-            )
-            db.session.flush()
-
-            xfer = created[0]
-            xfer_id = xfer.id
-            # Soft-delete the transfer.
-            from app.services import transfer_service as ts
-            ts.delete_transfer(xfer_id, seed_user["user"].id, soft=True)
-            db.session.flush()
-
-            # Confirm soft-deleted state.
-            db.session.refresh(xfer)
-            assert xfer.is_deleted is True
-
-            # **"Use" carries no figure of its own since ruling R-JD** (plan step
-            # X-au-f), so the DEFINITION states the price this case asserts and
-            # the row lands on it by reading its series.
-            state_template_price(template, Decimal("300.00"))
-            with _LogCapture("app.services.transfer_service") as cap:
-                transfer_recurrence.resolve_conflicts(
-                    [xfer_id], action="update",
-                    ctx=BalanceContext.build(seed_user["user"].id),
-                )
-            db.session.flush()
-
-            assert [
-                (record.event, record.transfer_id) for record in cap.records
-                if getattr(record, "event", None)
-                in (EVT_TRANSFER_RESTORED, EVT_TRANSFER_UPDATED)
-            ] == [
-                (EVT_TRANSFER_RESTORED, xfer_id),
-                (EVT_TRANSFER_UPDATED, xfer_id),
-            ], "the restore and the hand-back did not both go through the service"
-
-            db.session.refresh(xfer)
-            assert xfer.is_deleted is False
-            assert xfer.is_override is False
-            assert transfer_amount(xfer) == Decimal("300.00")
-
     def test_keep_action_preserves_user_override(
         self, app, db, seed_user, seed_periods
     ):
@@ -541,9 +468,7 @@ class TestResolveConflictsServiceRouting:
         service independently.
 
         Graded by the service's audit events, read first: one
-        ``EVT_TRANSFER_UPDATED`` per transfer and one ``EVT_TRANSFER_RESTORED``
-        for the soft-deleted one.  It graded each transfer's shadow rows until
-        plan step ``balance:X-bi-6-4d-2`` (ruling **R-BAL167** class 1).
+        ``EVT_TRANSFER_UPDATED`` per transfer.
         """
         with app.app_context():
             template = self._make_template_with_rule(
@@ -555,22 +480,16 @@ class TestResolveConflictsServiceRouting:
                 ), seed_user["scenario"].id,
             )
             db.session.flush()
-            assert len(created) >= 3
+            assert len(created) >= 2
 
-            # Override two transfers, soft-delete a third.
+            # Override two transfers.
             created[0].is_override = True
             state_own_amount(created[0], Decimal("999.99"))
             created[1].is_override = True
             state_own_amount(created[1], Decimal("888.88"))
             db.session.flush()
 
-            from app.services import transfer_service as ts
-            ts.delete_transfer(
-                created[2].id, seed_user["user"].id, soft=True
-            )
-            db.session.flush()
-
-            ids = [created[0].id, created[1].id, created[2].id]
+            ids = [created[0].id, created[1].id]
             # **"Use" carries no figure of its own since ruling R-JD** (plan step
             # X-au-f), so the DEFINITION states the price this case asserts and
             # the row lands on it by reading its series.
@@ -585,10 +504,6 @@ class TestResolveConflictsServiceRouting:
             assert sorted(
                 record.transfer_id for record in cap.find_all(EVT_TRANSFER_UPDATED)
             ) == sorted(ids), "a hand-back did not go through update_transfer"
-            assert [
-                record.transfer_id for record in cap.find_all(EVT_TRANSFER_RESTORED)
-            ] == [created[2].id], "the restore did not go through restore_transfer"
-
             for xfer_id in ids:
                 xfer = db.session.get(Transfer, xfer_id)
                 assert xfer.is_deleted is False

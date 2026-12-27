@@ -233,7 +233,7 @@ class TestADueDateRowPaysItsOwnStatement:
         """
         template = _due_dates_out_of_order(seed_user, seed_periods)
         row = _row(template, _MAR_6)
-        transfer_service.delete_transfer(row.id, row.user_id, soft=True)
+        transfer_service.hide_transfer(row.id, row.user_id)
         db.session.commit()
 
         assert _price(template, _MAR_19) == Decimal("1000.00")

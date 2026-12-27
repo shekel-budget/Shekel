@@ -65,17 +65,17 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
                 "a cross-user call retired this template's rows"
             )
 
-    def test_no_second_row_is_created_beside_an_overridden_or_deleted_one(
+    def test_no_second_row_is_created_beside_an_overridden_or_hidden_one(
         self, app, db, seed_user, seed_periods
     ):
         """The claim predicate is the maintain path's whole creation rule.
 
         ``OccurrenceClaims`` counts EVERY row's claim, whatever state it is in,
-        and this had no engine-level test: mutating it to ignore soft-deleted
+        and this had no engine-level test: mutating it to ignore hidden
         rows left this file green.  The database will NOT backstop a mistake
         here -- both generation indexes are PARTIAL
         (``WHERE is_deleted = FALSE AND is_override = FALSE``), so a duplicate
-        beside a soft-deleted or overridden row inserts silently and the owner
+        beside a hidden or overridden row inserts silently and the owner
         sees the same bill twice.
         """
         with app.app_context():
@@ -88,11 +88,11 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            softdeleted, overridden = created[0], created[1]
-            softdeleted.is_deleted = True
+            hidden, overridden = created[0], created[1]
+            hidden.is_deleted = True
             overridden.is_override = True
             db.session.flush()
-            period_ids = (softdeleted.pay_period_id, overridden.pay_period_id)
+            period_ids = (hidden.pay_period_id, overridden.pay_period_id)
 
             with pytest.raises(RecurrenceConflict):
                 recurrence_engine.regenerate_for_template(
@@ -115,13 +115,13 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
                     "was created beside the owner's"
                 )
 
-    def test_the_three_conflict_lists_are_reported_together(
+    def test_the_two_conflict_lists_are_reported_together(
         self, app, db, seed_user, seed_periods
     ):
-        """One pass can retain, override AND soft-delete at once.
+        """One pass can retain and override at once.
 
-        Each retention test asserts its own list and nothing about the other
-        two, so nothing pinned the shape the route actually branches on -- and
+        Each retention test asserts its own list and nothing about the other,
+        so nothing pinned the shape the route actually branches on -- and
         that is the shape that decides whether the chooser renders beside the
         retained notice.  It is the combination the H1 defect lived in.
         """
@@ -135,12 +135,10 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            spent_on, overridden, softdeleted = created[0], created[1], created[2]
-            spent_id = spent_on.id
-            overridden_id, softdeleted_id = overridden.id, softdeleted.id
+            spent_on, overridden = created[0], created[1]
+            spent_id, overridden_id = spent_on.id, overridden.id
             self._record_purchase(spent_on, seed_user)
             overridden.is_override = True
-            softdeleted.is_deleted = True
             db.session.flush()
 
             clear_the_schedule(template)
@@ -153,7 +151,6 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
 
             assert raised.value.retained == [spent_id]
             assert raised.value.overridden == [overridden_id]
-            assert raised.value.deleted == [softdeleted_id]
 
     def test_a_rule_row_survives_beside_a_carried_forward_override(
         self, app, db, seed_user, seed_periods
@@ -282,34 +279,3 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             assert sorted(txn.id for txn in surviving) == old_ids
             for txn in surviving:
                 assert resolved_amount(txn) == Decimal("200.00")
-
-    def test_regenerate_raises_conflict_for_deleted_entries(
-        self, app, db, seed_user, seed_periods
-    ):
-        """Regenerate with soft-deleted entry raises RecurrenceConflict."""
-        with app.app_context():
-            template = self._make_template_with_rule(
-                seed_user, EVERY_PERIOD
-            )
-
-            created = recurrence_engine.generate_for_template(
-                template, GenerationSchedule.for_period_ids(
-                    BalanceContext.build(template.user_id), {p.id for p in seed_periods},
-                ), seed_user["scenario"].id,
-            )
-            db.session.flush()
-
-            # Soft-delete one entry.
-            deleted_id = created[0].id
-            created[0].is_deleted = True
-            db.session.flush()
-
-            # Regenerate -- should raise with deleted list.
-            with pytest.raises(RecurrenceConflict) as exc_info:
-                recurrence_engine.regenerate_for_template(
-                    template, GenerationSchedule.for_period_ids(
-                        BalanceContext.build(template.user_id), {p.id for p in seed_periods},
-                    ), seed_user["scenario"].id,
-                )
-
-            assert deleted_id in exc_info.value.deleted

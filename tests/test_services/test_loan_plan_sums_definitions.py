@@ -331,9 +331,7 @@ class TestAnOccurrenceNoRowAnswers:
             )
             .one()
         )
-        transfer_service.delete_transfer(
-            march.id, seed_user["user"].id, soft=True,
-        )
+        transfer_service.hide_transfer(march.id, seed_user["user"].id)
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
 
@@ -591,7 +589,7 @@ class TestTheChargeCalendarIsTheContracts:
             )
             .one()
         )
-        transfer_service.delete_transfer(may.id, seed_user["user"].id, soft=True)
+        transfer_service.hide_transfer(may.id, seed_user["user"].id)
         db.session.commit()
 
         payoffs = {}

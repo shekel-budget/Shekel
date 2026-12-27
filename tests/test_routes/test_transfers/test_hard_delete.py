@@ -133,9 +133,9 @@ class TestTransferTemplateHardDelete:
     ):
         """Its only Paid transfer deleted, "Permanently delete" deletes the definition.
 
-        Ruling **R-BAL246** ("Back as a plan, now", developer 2026-10-09):
-        the delete that takes a Paid transfer's payments off sets it back to
-        Projected, so nothing settled is left against its recurring transfer
+        Its row goes with its payments (step#5217; ruling **R-BAL246**,
+        2026-10-09, set it back to a plan until then), so nothing settled is
+        left against its recurring transfer
         and the permanent delete is no longer turned into an archive -- the
         outcome Josh's answer 17 was promised a test of.  The ledger the
         transfer's own delete left is the ledger after: the permanent delete
@@ -486,7 +486,7 @@ class TestTransferTemplateHardDelete:
             xfer_id = xfer.id
 
             # Soft-delete the transfer via the service.
-            transfer_service.delete_transfer(xfer.id, seed_user["user"].id, soft=True)
+            transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
 
             db.session.refresh(xfer)

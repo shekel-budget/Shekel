@@ -816,7 +816,7 @@ class TestUnarchiveUsesService:
 
             # Hide the transfer through the service, then archive the
             # definition, the state the route's restore exists for.
-            transfer_service.delete_transfer(xfer_id, owner_id, soft=True)
+            transfer_service.hide_transfer(xfer_id, owner_id)
             template.archive(display_today())
             db.session.commit()
 

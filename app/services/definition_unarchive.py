@@ -79,21 +79,10 @@ still archived counts none (:attr:`UnarchiveScope.given_up`).  $50.00 on the 10t
 unarchive has removed them by the time it asks (:mod:`app.services.definition_return`).
 
 **A hidden row is on the account it comes back on when it is asked** (step#5218's
-Decision, from **ruling#5375**): the unarchive and the chooser's "use" first put each one
-that follows its definition on the account that gives its day
-(:func:`hidden_rows_that_follow`), as a save does a row it can see.  A door that refuses a
-move of the books asks of it where it was hidden.
-
-**The conflict chooser's "use the template" restores by this scope too**
-(ruling **R-BAL253**, developer 2026-10-09, "Leave it deleted, both kinds"):
-both engines' ``resolve_conflicts`` ask
-:func:`~app.services.use_the_template.restored_by_use`, which
-narrows a definition's scope to the deleted rows the owner picked
-(:attr:`UnarchiveScope.among`), so a row its books hold stays deleted and is
-named in this module's sentence.  Measured before it, through the edit route
-and the chooser's Apply: a deleted ex-Paid transfer due on Savings' opening
-day, its definition re-priced to $60.00, came back as a live plan inside the
-books, Savings $600.00 where the books give $540.00.
+Decision, from **ruling#5375**): the unarchive first puts each one that follows its
+definition on the account that gives its day (:func:`hidden_rows_that_follow`), as a save
+does a row it can see.  A door that refuses a move of the books asks of it where it was
+hidden.
 
 **No hidden copy exists at all under ruling#5205's model**, which step#5221
 builds: an unpaid occurrence is worked out from its schedule and never stored.
@@ -137,11 +126,7 @@ class UnarchiveScope:
 
     Read off the definition AS IT STANDS on the reader's pass: before any
     save the caller is grading at the unarchive, the edit doors and the
-    opening restatement, because that is what an unarchive would act on;
-    and AFTER the edit's staged write at the conflict
-    chooser (:func:`~app.services.use_the_template.restored_by_use`,
-    ruling **R-BAL253**), because the rows
-    "use" hands back go to the definition the save leaves.
+    opening restatement, because that is what an unarchive would act on.
 
     Attributes:
         definition: The
@@ -160,13 +145,6 @@ class UnarchiveScope:
         given_up: The ids of the hidden rows that came due while the definition
             was archived, for one that still is: an unarchive removes them, so
             the scope speaks for none of them.
-        among: The ids of the hidden rows the scope speaks for, or ``None``
-            for every one.  The conflict chooser asks about the rows its
-            owner picked alone
-            (:func:`~app.services.use_the_template.restored_by_use`, ruling
-            **R-BAL253**), and narrowing HERE narrows :meth:`restores`,
-            :meth:`stays_deleted` and :func:`stays_deleted_notice` at once,
-            so the sentence counts only those rows.
     """
 
     definition: TransactionTemplate | TransferTemplate
@@ -174,17 +152,14 @@ class UnarchiveScope:
     own_day_inside: dict
     held_by: dict
     given_up: frozenset[int] = frozenset()
-    among: frozenset | None = None
 
     def _hidden(self) -> tuple:
         """Return the criteria for the hidden rows the scope speaks for."""
         hidden = _hidden_rows(self.definition)
-        _table_order, model, _template_fk = rows_of(self.definition)
-        if self.given_up:
-            hidden = (*hidden, model.id.notin_(sorted(self.given_up)))
-        if self.among is None:
+        if not self.given_up:
             return hidden
-        return (*hidden, model.id.in_(sorted(self.among)))
+        _table_order, model, _template_fk = rows_of(self.definition)
+        return (*hidden, model.id.notin_(sorted(self.given_up)))
 
     def restores(self) -> tuple:
         """Return the SQL criteria selecting the rows the unarchive restores.
@@ -649,8 +624,8 @@ def hidden_rows_that_follow(definition) -> "list[Transaction] | list[Transfer]":
 def unarchive_scope_on(definition, ctx: BalanceContext, today: date) -> UnarchiveScope:
     """Return :func:`unarchive_scope` for *definition* as it stands on a read pass.
 
-    The unarchive routes', the edit doors' and the conflict chooser's
-    reading: the pass's memoised resolution of the stored rule, books attached
+    The unarchive routes' and the edit doors' reading: the pass's memoised
+    resolution of the stored rule, books attached
     (:func:`~app.services.recurring_definition.resolved_rule_of`), walked on
     the pass's calendar.
 
@@ -658,9 +633,7 @@ def unarchive_scope_on(definition, ctx: BalanceContext, today: date) -> Unarchiv
         definition: The owner-checked transaction or transfer template.
         ctx: A PRE-WRITE read pass for its owner at the edit doors; at the
             unarchive, one built once its hidden rows are on the accounts they come
-            back on; at the conflict chooser, a pass of the edit's own,
-            built after its staged write
-            (:func:`~app.services.use_the_template.restored_by_use`).
+            back on.
         today: See :func:`unarchive_scope`.
 
     Returns:

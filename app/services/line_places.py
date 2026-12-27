@@ -550,7 +550,7 @@ def rows_by_place(
         ctx: The caller's read pass, whose scenario's rows are read.
 
     Returns:
-        ``{place: row}``, a live row ahead of a deleted one.
+        ``{place: row}``, a live row ahead of a hidden one.
     """
     rows = row_selector_for(template, ctx.scenario_id)
     return {

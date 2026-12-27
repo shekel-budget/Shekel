@@ -61,9 +61,7 @@ class TestAnUnarchiveNeedsItsAccounts:
             savings = _create_savings_account(seed_user)
             template = _create_template(seed_user, savings)
             xfer = _create_transfer(seed_user, seed_periods_today, savings, template)
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             _archive(template, savings)
             template_id, xfer_id = template.id, xfer.id
 
@@ -137,9 +135,7 @@ class TestAnUnarchiveNeedsItsAccounts:
             savings = _create_savings_account(seed_user)
             template = _create_template(seed_user, savings)
             xfer = _create_transfer(seed_user, seed_periods_today, savings, template)
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             _archive(template)
             template_id, xfer_id = template.id, xfer.id
 

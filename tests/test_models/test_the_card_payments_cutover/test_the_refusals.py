@@ -584,7 +584,7 @@ class TestATransferHeldAlready:
             seed_user, card, seed_periods[0], name="Pay the Visa, what-if", scenario=what_if,
         )
         db.session.commit()
-        transfer_service.delete_transfer(held.id, held.user_id, soft=True)
+        transfer_service.hide_transfer(held.id, held.user_id)
         Statements.of(seed_user, card).payment()
 
         admitted()

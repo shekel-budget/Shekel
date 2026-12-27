@@ -493,7 +493,7 @@ def state_the_days_shown(rows: Iterable[Transaction | Transfer]) -> None:
     cost the item a row.  $50 paid in the paycheck starting Dec 18, no date, made to
     repeat from Dec 31: the paid row takes Dec 18, and Dec 31's $50 is planned.
 
-    **Every row, whatever its state**: a paid, cancelled, deleted or hand-edited row
+    **Every row, whatever its state**: a paid, cancelled, hidden or hand-edited row
     answers a date of the schedule as a planned one does.  What a row already states or
     answers stands.  **A live row never takes a day another live row of the item
     answers**, which the transactions' occurrence index holds one of: it states its day,

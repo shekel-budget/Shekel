@@ -308,7 +308,7 @@ class IsActiveMixin:
 
     Distinct from :class:`SoftDeleteOverridableMixin`'s ``is_deleted``:
     ``is_active`` is a forward-looking enable switch the user toggles,
-    whereas ``is_deleted`` is a soft-delete tombstone.  Applied to every
+    whereas ``is_deleted`` hides a row with its archived item.  Applied to every
     table whose ``is_active`` is exactly this shape.  Same mid-table
     reorder + order-independence argument as :class:`UserScopedMixin`.
 
@@ -426,19 +426,22 @@ class CreatedAtMixin:
 
 
 class SoftDeleteOverridableMixin:
-    """Override and soft-delete flags for canonical/shadow rows.
+    """The flags for a row its owner changed by hand, and one hidden with its item.
 
     Adds two columns -- both ``BOOLEAN NOT NULL DEFAULT FALSE``:
 
       ``is_override`` -- True when the row was manually edited and
                          must NOT be regenerated/overwritten by the
                          recurrence engine.
-      ``is_deleted``  -- True when the row was soft-deleted by the
-                         user; remains in the table so historical
-                         queries and audit triggers see the full
-                         lifecycle, but the cash valuation and
-                         balance-relevant queries treat it as
-                         absent.
+      ``is_deleted``  -- True while the row is hidden with its
+                         archived item, and nothing else: an
+                         un-archive brings it back, and the cash
+                         valuation and balance-relevant queries
+                         treat it as absent meanwhile.  A month its
+                         owner DELETED is no hidden row but a record
+                         on the item, and its row is gone
+                         (``app/models/deleted_occurrence.py``,
+                         step#5217).
 
     Used by :class:`Transaction` and :class:`Transfer`.  The columns
     are declared at class level (NOT via ``@declared_attr``) so the
@@ -447,9 +450,8 @@ class SoftDeleteOverridableMixin:
     migrated schema must produce an empty diff.
 
     Do NOT apply this mixin to (Transaction|Transfer)Template -- the
-    template tables have ``archived_on`` instead, with semantics that
-    differ from soft-delete (an archived template stops generating
-    new rows but its historical rows remain valid).  Adding
+    template tables have ``archived_on`` instead (an archived template
+    stops generating new rows but its historical rows remain valid).  Adding
     ``is_override`` / ``is_deleted`` to the template tables would be
     a schema change, not a refactor, and is out of scope for the
     duplicate-code cleanup the audit's Issue 1 names.

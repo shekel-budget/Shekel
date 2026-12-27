@@ -65,8 +65,9 @@ to delete the question rather than answer it (R-R35).
 **Why the fold prices an occurrence NO ROW answers, past or future** (ruling
 **R-R64**, finding **D46**).  Generation has been exhaustive over the
 schedule since R17, so "no row at all" for an occurrence the schedule places
-means "not generated yet" -- and a cancelled or deleted row still ANSWERS
-its occurrence (the owner un-planned it).  Before R-R64 an occurrence dated
+means "not generated yet" -- and a cancelled row still ANSWERS
+its occurrence, as a month its owner deleted is none of the schedule's (the
+owner un-planned it).  Before R-R64 an occurrence dated
 before ``as_of`` that no row answered when a pass read the loan was priced by
 neither tier (B-9's "the past is the ACTUAL fold's"), so the payoff read one
 installment late and generation bounded by that payoff wrote one installment
@@ -116,7 +117,7 @@ an overdue installment nobody paid still paid the loan down.  Here an installmen
 pays the loan down only where a payment RECORD stands behind it (PLANNED), where
 the owner's definitions say the loan will be paid (ESTIMATED), or, for a loan
 with no definition, where its contract bills it; an occurrence the
-owner UN-PLANNED -- a cancelled or deleted row -- pays nothing, and since R16-b-2
+owner UN-PLANNED -- cancelled, or deleted -- pays nothing, and since R16-b-2
 its month is CHARGED anyway (rulings **R-R37**, **R-R71**; finding **D53**), so
 a delinquent balance grows in the projection rather than holding flat.  A
 contract installment missed before the read is billed the day after it, as a

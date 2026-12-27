@@ -36,7 +36,7 @@ from app.services.recurrence import (
     reauthor_rule,
     recurrence_spec,
 )
-from app.services.use_the_template import PassAhead, restored_by_use
+from app.services.use_the_template import PassAhead, handed_back_by_use
 from app.utils.books_boundary import BooksDay
 from app.utils.leftover import EnvelopePaychecks
 from tests._test_helpers import months_deleted
@@ -397,11 +397,11 @@ def test_use_the_template_leaves_an_earlier_months_row_held(
         {} if ends is None else {"end_bound": EndsAfterOccurrences(ends)}
     ))
 
-    answer = restored_by_use(
+    answer = handed_back_by_use(
         [row], BalanceContext.build(bill.user_id), PassAhead(_FEB_16),
     )
 
-    assert answer.handed_back == (row,)
+    assert answer.rows == (row,)
     assert (row.id in answer.keep_their_hold) is held
 
 

@@ -19,6 +19,7 @@ from werkzeug.datastructures import MultiDict
 
 from app.enums import StatusEnum
 from app.extensions import db
+from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_service
 from app.services.row_valuation import settled_figure
 from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
@@ -597,17 +598,17 @@ class TestTheDoorsGrade:
     def test_a_deleted_transfer_is_not_there(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Deleted in another tab, kept as a hidden plan: 404, and it stays hidden."""
+        """Deleted in another tab: 404, and it stays gone."""
         xfer = one_paid("transfer", seed_user, seed_periods_today)
         button = undo_button(page_of(auth_client, xfer))
-        transfer_service.delete_transfer(xfer.id, xfer.user_id, soft=True)
+        xfer_id = xfer.id
+        transfer_service.delete_transfer(xfer_id, xfer.user_id)
         db.session.commit()
-        button.values["version_id"] = str(fresh(xfer).version_id)
 
         response = button.press(auth_client)
 
         assert (response.status_code, response.data) == (404, b"Not found")
-        assert fresh(xfer).is_deleted
+        assert db.session.get(Transfer, xfer_id) is None
 
     @pytest.mark.parametrize("kind", ["bill", "transfer"])
     def test_another_owner_is_told_it_is_not_there(

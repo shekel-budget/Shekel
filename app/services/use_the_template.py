@@ -1,25 +1,23 @@
 """
 Shekel Budget App -- What the Conflict Chooser's "Use the Template" Hands Back
 
-Which of the rows its owner picked "use" for go back to their definition, which stay
-deleted, and which keep their hold (:func:`restored_by_use`), asked by both engines'
-``resolve_conflicts``; and whether a row sits on other accounts than its definition
+Which of the rows its owner picked "use" for go back to their definition, and which keep
+their hold (:func:`handed_back_by_use`), asked by both engines' ``resolve_conflicts``;
+and whether a row sits on other accounts than its definition
 (:func:`sits_off_its_definitions_accounts`), which every reader of the account half of an
 edit asks (**ruling#3230**), with the ones a definition that does not repeat keeps for their
 owner (:func:`changed_by_hand`); and whether it takes its definition's price at all
 (:func:`takes_its_definitions_price`), which the price half asks (step#6530).
 
-Split from :mod:`app.services.definition_unarchive` when that reached the 1,000-line
-ceiling (task#4809, ruling#3544), at the seam between the two acts: which hidden
-rows a definition's unarchive restores is that module's, and "use" narrows its scope to
-the rows picked (ruling **R-BAL253**).
+**None of them is hidden** (step#5217): a month its owner deleted has no row and comes back
+from its item's page alone (:mod:`app.services.deleted_month_return`), and which rows an
+unarchive restores is :mod:`app.services.definition_unarchive`'s.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): ORM rows in, an answer out; no
 Flask symbol, no write.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from datetime import date
 from types import MappingProxyType
 from typing import NamedTuple
@@ -37,15 +35,9 @@ from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.card_today import date_left_by_a_move
 from app.services.definition_accounts import accounts_of, accounts_on
-from app.services.definition_unarchive import (
-    rows_of,
-    stays_deleted_notice,
-    unarchive_scope_on,
-)
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurring_definition import read_definition
 from app.utils.balance_predicates import is_projected_clause
-from app.utils.dates import display_today
 
 
 class PassAhead(NamedTuple):
@@ -68,25 +60,18 @@ class PassAhead(NamedTuple):
         return self.re_dated.get(row.id, row.day_off_a_card)
 
 
-class UseRestore(NamedTuple):
+class HandedBack(NamedTuple):
     """What the conflict chooser's "use the template" does with the rows it is handed.
 
     **The partition is stated HERE, once**, so neither engine's resolver
     spells "which picked rows go back to the definition" for itself.
 
     Attributes:
-        handed_back: The picked rows "use" hands back to their definition,
-            in the order given: every live one that names a definition, and
-            every deleted one the definition's unarchive would restore.
-        left_deleted: The ids of the picked deleted rows it leaves deleted
-            and untouched because the unarchive would not restore them --
-            through the chooser, which offers only Projected rows, because
-            their books hold them.
-        orphaned: The ids of the picked transfers that name NO definition,
-            live or deleted, left untouched (ledger row **N-440**): there is
-            no definition to hand them back to.
-        notice: :func:`~app.services.definition_unarchive.stays_deleted_notice`'s
-            sentence naming the rows left deleted, or ``None`` when there are none.
+        rows: The picked rows it hands back, in the order given: every one that names a
+            definition.
+        orphaned: The ids of the picked transfers that name NO definition, left
+            untouched (ledger row **N-440**): there is no definition to hand them
+            back to.
         keep_their_hold: The ids of the handed-back rows that take back their figure
             and keep their hold, because the owner put them where they are and the page
             asked about an amount: a row a move left on a card
@@ -99,30 +84,16 @@ class UseRestore(NamedTuple):
             beside the new date's row (finding#2849).  Decided under R-BAL207.
     """
 
-    handed_back: tuple
-    left_deleted: tuple
+    rows: tuple
     orphaned: tuple
-    notice: str | None
     keep_their_hold: frozenset = frozenset()
 
 
-def restored_by_use(
+def handed_back_by_use(
     rows: Sequence[Transaction | Transfer], ctx: BalanceContext,
     ahead: PassAhead = PassAhead(),
-) -> UseRestore:
-    """Return which of *rows* the conflict chooser's "use the template" may un-delete.
-
-    **Ruling R-BAL253** (developer 2026-10-09, "Leave it deleted, both
-    kinds": *"'Use the template' brings back only what un-archiving would: an
-    item whose due day sits inside its books stays deleted, and the page
-    names it the way un-archiving does"*).  The one rule both engines'
-    ``resolve_conflicts`` ask, so a transfer and a bill cannot come to
-    disagree: each picked deleted row is judged by its definition's
-    :class:`~app.services.definition_unarchive.UnarchiveScope` as it stands on
-    the edit's read pass, narrowed to the picked rows
-    (:attr:`~app.services.definition_unarchive.UnarchiveScope.among`) so the
-    sentence names only rows the owner asked back.  A live row naming a
-    definition is not asked about: "use" hands it back to its definition as before.
+) -> HandedBack:
+    """Return which of *rows* the conflict chooser's "use the template" hands back.
 
     **A transfer that names NO definition is never handed back** (ledger row
     **N-440**; the guard the transaction resolver spelled for itself until it
@@ -132,8 +103,7 @@ def restored_by_use(
     (``Transaction.recurs`` says why).  Declaring
     such a row derived would write the one state no rule can price --
     ``ck_transfers_adhoc_owns_amount`` refuses it outright -- so it keeps
-    what it owns, live or deleted, and is reported as
-    :attr:`UseRestore.orphaned`; no unarchive restores one either.
+    what it owns and is reported as :attr:`HandedBack.orphaned`.
     UNREACHABLE from the route -- the conflict set is built by selecting on
     the definition, and its hard delete 404s the Apply -- so this is defence
     in depth for a published service entry.
@@ -151,26 +121,17 @@ def restored_by_use(
         ahead: The pass that follows: which rows it would keep, and where it dates them.
 
     Returns:
-        The :class:`UseRestore`.
+        The :class:`HandedBack`.
 
     Raises:
-        RecurrenceResolutionError: See
-            :func:`~app.services.definition_unarchive.unarchive_scope_on`.
-        RecurrenceGenerationError: See
-            :func:`~app.services.definition_unarchive.unarchive_scope_on`.
+        RecurrenceResolutionError: From the definition's reading, for a stored rule the
+            recurrence package cannot resolve.
+        RecurrenceGenerationError: The same, for one it cannot walk.
     """
-    owned = [row for row in rows if row.template is not None]
-    restores, notice = _un_deleted(owned, ctx)
-    handed_back = tuple(
-        row for row in owned if not row.is_deleted or row.id in restores
-    )
-    return UseRestore(
-        handed_back=handed_back,
-        left_deleted=tuple(
-            row.id for row in owned if row.is_deleted and row.id not in restores
-        ),
+    handed_back = tuple(row for row in rows if row.template is not None)
+    return HandedBack(
+        rows=handed_back,
         orphaned=tuple(row.id for row in rows if row.template is None),
-        notice=notice,
         keep_their_hold=frozenset(
             row.id for row in handed_back
             if (
@@ -180,42 +141,6 @@ def restored_by_use(
             and _keeps_its_place(row, ctx, ahead.effective_from)
         ),
     )
-
-
-def _un_deleted(
-    owned: Sequence[Transaction | Transfer], ctx: BalanceContext,
-) -> tuple[set[int], str | None]:
-    """Return which deleted rows among *owned* come back, and the sentence naming the rest.
-
-    Args:
-        owned: The picked rows naming a definition; a live one is not asked about.
-        ctx: The edit's read pass.
-
-    Returns:
-        ``(ids, notice)``: the ids their definition's unarchive would restore, and
-        :func:`~app.services.definition_unarchive.stays_deleted_notice`'s sentences over
-        the others, ``None`` when there are none.
-    """
-    picked: dict = {}
-    for row in owned:
-        if row.is_deleted:
-            picked.setdefault(
-                (type(row.template), row.template.id), (row.template, set()),
-            )[1].add(row.id)
-    restores: set = set()
-    notices = []
-    for definition, row_ids in picked.values():
-        scope = replace(
-            unarchive_scope_on(definition, ctx, display_today()), among=frozenset(row_ids),
-        )
-        _table_order, model, _template_fk = rows_of(definition)
-        restores.update(
-            db.session.scalars(select(model.id).where(*scope.restores())),
-        )
-        notice = stays_deleted_notice(scope)
-        if notice is not None:
-            notices.append(notice)
-    return restores, " ".join(notices) or None
 
 
 def _keeps_its_place(
@@ -270,9 +195,9 @@ def sits_off_its_definitions_accounts(row: Transaction | Transfer, due: date) ->
     **The one statement of it, for a bill's one account and a transfer's two**
     (**ruling#3230**, task#3237, task#6540), read by every reader of the account half of an
     edit: the rows the chooser asks about (``routes._recurrence_account_question``), the
-    rows "move" moves and the deleted rows "use" brings back on the definition's accounts
+    rows "move" moves and the hidden ones an unarchive puts back on the definition's accounts
     (``recurrence_engine._conflicts``), and the rows "use" leaves held where the owner kept
-    them (:attr:`UseRestore.keep_their_hold`).  The accounts are those its item is on the
+    them (:attr:`HandedBack.keep_their_hold`).  The accounts are those its item is on the
     day the row is due, so one due before the item was moved is not off them where it stayed.
 
     Args:
@@ -331,7 +256,7 @@ def takes_its_definitions_price(row: Transaction | Transfer) -> bool:
     (ruling#3978).
 
     Args:
-        row: A row of the definition, live or deleted.
+        row: A row of the definition.
     """
     if isinstance(row, Transfer):
         return True
@@ -339,10 +264,10 @@ def takes_its_definitions_price(row: Transaction | Transfer) -> bool:
 
 
 __all__ = [
+    "HandedBack",
     "PassAhead",
-    "UseRestore",
     "changed_by_hand",
-    "restored_by_use",
+    "handed_back_by_use",
     "sits_off_its_definitions_accounts",
     "takes_its_definitions_price",
 ]

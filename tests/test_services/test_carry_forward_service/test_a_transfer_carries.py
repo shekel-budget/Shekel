@@ -126,9 +126,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
         """A soft-deleted transfer is not carried forward."""
         with app.app_context():
             xfer = _create_transfer_in_period(seed_user, seed_periods, 0)
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True
-            )
+            transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             db.session.flush()
 
             count = carry_forward_service.carry_forward_unpaid(

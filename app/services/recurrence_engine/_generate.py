@@ -49,7 +49,7 @@ def generate_for_template(
       1. Determines which occurrences the rule names and which pay period each
          lands in, resolved against the OWNER's whole schedule and narrowed to
          the pass's window.
-      2. Skips periods that already have an overridden, deleted, or immutable entry.
+      2. Skips each occurrence a row already answers, whatever that row's state.
       3. Moves a row waiting for one of those paychecks into it, and creates new
          auto-generated transactions for the rest.
 

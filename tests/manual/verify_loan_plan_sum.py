@@ -600,7 +600,7 @@ def _door_4():
     """DOOR 4: the Van's next projected installment soft-deleted (D53)."""
     next_row = _next_projected_van()
     print(f"# DOOR 4 soft-deleting the Van row due {next_row.due_date}")
-    transfer_service.delete_transfer(next_row.id, USER_ID, soft=True)
+    transfer_service.hide_transfer(next_row.id, USER_ID)
     db.session.flush()
     ctx4 = BalanceContext.build(USER_ID, AS_OF)
     _plan_lines("D4", _loan(VAN_ACCOUNT_ID), ctx4, months=12)

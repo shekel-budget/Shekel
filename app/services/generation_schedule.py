@@ -341,7 +341,7 @@ class GenerationSchedule:
         Asked by the pass of each row its rule does not account for
         (``recurrence_engine._pass``), by the conflict chooser's "use" of a row the
         owner put somewhere, which the pass must not then move
-        (:func:`~app.services.use_the_template.restored_by_use`), and by the edit page of
+        (:func:`~app.services.use_the_template.handed_back_by_use`), and by the edit page of
         the rows a save would keep (:mod:`app.services.off_schedule`,
         :attr:`~app.services.line_places.PlaceRow.is_left_over`).
 

@@ -597,7 +597,7 @@ def _plan_again(
     for row_id in taken_back:
         row = db.session.get(Transfer, row_id)
         if (
-            row.is_deleted or not is_cancelled(row)
+            not is_cancelled(row)
             or transfer_amount_rule(row) is not AmountRule.CARD_PAYMENT
             or revert_refusal(row) is not None
         ):

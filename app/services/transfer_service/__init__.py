@@ -136,7 +136,8 @@ from app.services.transfer_service._repeat import (
     undate_transfers_of_a_stopped_repeat,
 )
 from app.services.transfer_service._restore import (
-    put_a_deleted_one_on,
+    hide_transfer,
+    put_a_hidden_one_on,
     restore_transfer,
 )
 from app.services.transfer_service._side_days import SideDay
@@ -197,13 +198,14 @@ __all__ = [
     "delete_transfer",
     "file_every_transfer",
     "follow_its_paycheck",
+    "hide_transfer",
     "line_asks",
     "may_be_sent_from",
     "meets_an_undated_sibling",
     "paying_question",
     "payments_asked",
     "payoff_moves",
-    "put_a_deleted_one_on",
+    "put_a_hidden_one_on",
     "re_date",
     "record_answer",
     "record_answers_left",

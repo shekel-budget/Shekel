@@ -590,7 +590,7 @@ def hard_delete_account(account_id):
         .all()
     )
     for xfer in remaining_transfers:
-        transfer_service.delete_transfer(xfer.id, current_user.id, soft=False)
+        transfer_service.delete_transfer(xfer.id, current_user.id)
 
     # Step 2: delete remaining Transaction rows (soft-deleted ghosts
     # whose RESTRICT FK would block the account deletion).  An envelope on

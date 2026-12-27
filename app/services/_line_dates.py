@@ -23,7 +23,7 @@ row is due.
 
 **So a row's ``occurs_on`` is its date and not its name.**  It equals the walk's date for
 the row's place while the row moves with its line, and parts from it for a row that kept
-its old day, a settled one and a deleted one, none of which a re-dating writes.
+its old day and a settled one, neither of which a re-dating writes.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): rows and plain values in, an
 answer out; no Flask symbol, no query, no write, and today is handed in.
@@ -168,8 +168,7 @@ class LineDates:
 
         Returns:
             The placement whose date and paycheck it takes.  ``None`` for a row with no
-            place, one already on its place's date, a settled or deleted one (a deleted
-            one moves when it is restored), one whose new date has passed
+            place, one already on its place's date, a settled one, one whose new date has passed
             (:func:`has_passed`) or is in no saved paycheck, one kept on a card the rest have
             left (:func:`keeps_its_cards_day`), and one whose owner put it on
             another date or in another paycheck
@@ -181,7 +180,7 @@ class LineDates:
         placement = self.dates.get(row.place_in_line)
         if placement is None:
             return None
-        if row.is_deleted or (row.status is not None and row.status.is_immutable):
+        if row.status is not None and row.status.is_immutable:
             return None
         put_on = self._day_put_by_hand(row)
         if not takes_its_new_day(

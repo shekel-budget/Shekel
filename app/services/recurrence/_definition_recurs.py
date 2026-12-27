@@ -44,10 +44,10 @@ def definition_recurs(template) -> bool:
     Two arms.  A definition with NO rule does not recur, the one way it has
     said so since plan step R2e-3 retired the ``Once`` pattern.  **An
     ARCHIVED definition does not recur either, since plan step R7d-g-3**
-    (plan ledger row **REC-524**): the archive door soft-deletes every
+    (plan ledger row **REC-524**): the archive door hides every
     projected row and takes the definition out of every active set, and
     until this arm existed nothing on the regeneration path read the flag
-    -- the update doors reach an archived template by URL.  A soft-deleted
+    -- the update doors reach an archived template by URL.  A hidden
     row still CLAIMS its occurrence
     (:class:`~app.services._occurrence_claims.OccurrenceClaims`), so what a
     rename regenerated was a live row for every occurrence NO row answered:

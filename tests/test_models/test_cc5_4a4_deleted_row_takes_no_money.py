@@ -118,7 +118,7 @@ def _paid_transfer(seed_user):
 def _hiding_a_paid_transfer(seed_user):
     """BAL-532's state, STAGED and not committed: a paid transfer hidden holding its payments.
 
-    Hidden the way ``transfer_service.delete_transfer(..., soft=True)`` left it
+    Hidden the way the transfer's soft delete left it
     until plan step ``balance:X-bi-6-4d-2`` -- the transfer flagged, the
     payments in place.  It flagged both twins too until plan step
     ``balance:X-bi-6-4d-2``, where no twin is born: that statement reached 0

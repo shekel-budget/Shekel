@@ -269,9 +269,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
     def test_a_deleted_transfer_is_not_offered(self, app, db, seed_user):
         """The parent's soft delete takes both sides off every screen."""
         transfer = _a_transfer(seed_user)
-        transfer_service.delete_transfer(
-            transfer.id, seed_user["user"].id, soft=True,
-        )
+        transfer_service.hide_transfer(transfer.id, seed_user["user"].id)
         db.session.flush()
 
         rows = _offered(seed_user, seed_user["account"].id).rows

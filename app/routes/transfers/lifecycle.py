@@ -175,9 +175,8 @@ def unarchive_transfer_template(template_id):
     (task#3697): refused while either account is archived, then the transfers
     the archive hid restored, less any the books now drop (the flash names
     them), the loan's standing payment re-derived, and the rows maintained.
-    **An unarchive of a template that is not archived restores nothing**: its
-    soft-deleted transfers are its owner's own deletions, and a stale tab's
-    button is the only way to post here for one.
+    **An unarchive of a template that is not archived restores nothing**: it has no
+    hidden transfer, and a stale tab's button is the only way to post here for one.
 
     Optimistic locking: see :func:`archive_transfer_template`.
     """

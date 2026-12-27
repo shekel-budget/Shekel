@@ -251,12 +251,9 @@ class TestTheAccountDoor:
         (ruling **R-CC92**): this was a one-off envelope on Savings,
         soft-deleted with its purchase inside, the state an archive left
         before this step.  Re-expressed under rule 5, developer-confirmed
-        2026-09-23.  **Re-expressed again under rule 5, developer-confirmed
-        2026-10-09** ("Change it"): since plan step ``balance:X-bi-6-4d-2``
-        a transfer's soft delete takes both sides' payments off the books
-        too (ruling **credit_card:R-CC75**, "Same as a one-off"; finding
-        **balance:BAL-532** closed), so the hidden transfer holds 0 payments
-        where it held 2.  **Re-expressed a third time under rule 5,
+        2026-09-23, and again 2026-10-09 ("Change it"): the hidden transfer holds 0
+        payments where it held 2.  Its payment is undone before it is hidden since
+        step#5217, as no act hides a paid one.  **Re-expressed a third time under rule 5,
         ruling#2784**: Savings archived on the settle's stored entries until that
         ruling deleted the guard, since the worked-out ledger holds no line for
         a payment that left the books.  An ad-hoc transfer, because a recurring
@@ -274,9 +271,8 @@ class TestTheAccountDoor:
                 settled_on=_day(seed_user),
             )
             db.session.commit()
-            transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=True,
-            )
+            transfer_service.undo_transfer(xfer.id, seed_user["user"].id)
+            transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
 
             auth_client.post(f"/accounts/{savings.id}/hard-delete")

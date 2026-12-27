@@ -285,8 +285,7 @@ def _is_last_transfer_of_its_definition(transfer: Transfer) -> bool:
     nothing): ``False`` for a transfer that is not PLACED
     (``Transfer.is_placed``: a recurring definition's transfers are its
     rule's, and an ad-hoc transfer names none) and for one whose definition
-    holds any other transfer, a soft-deleted one included, since a
-    tombstone is still the definition's.
+    holds any other transfer, one hidden while it is archived included.
 
     Args:
         transfer: The transfer about to be deleted.
@@ -343,7 +342,7 @@ def remove_one_time_transfer(transfer: Transfer, user_id: int) -> None:
         transfer.template if _is_last_transfer_of_its_definition(transfer)
         else None
     )
-    transfer_service.delete_transfer(transfer.id, user_id, soft=False)
+    transfer_service.delete_transfer(transfer.id, user_id)
     if definition is not None:
         db.session.delete(definition)
         db.session.flush()

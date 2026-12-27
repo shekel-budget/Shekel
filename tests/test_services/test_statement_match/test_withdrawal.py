@@ -380,7 +380,7 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
 
         with match_press.Press(match_press.Shown(match.line_ids)) as press:
             transfer_service.delete_transfer(
-                xfer.id, seed_user["user"].id, soft=False,
+                xfer.id, seed_user["user"].id,
                 press=press,
             )
         db.session.flush()

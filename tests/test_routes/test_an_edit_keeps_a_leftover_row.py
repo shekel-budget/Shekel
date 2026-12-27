@@ -355,6 +355,27 @@ class TestTheBooksStillBoundIt:
         assert "would sit inside it.  Mark it paid or cancel it first" in page
 
     @pytest.mark.usefixtures("seed_periods")
+    def test_one_its_archive_hid_is_asked_about_too(self, auth_client, seed_user):
+        """The bill archived with Jan 30's unpaid, then moved to books opened Feb 10.
+
+        Un-archiving would bring Jan 30's back on the account the save gives it, inside its
+        opening balance (**ruling#528**), so the save is refused and the bill is as it was.
+        """
+        bill = _bill(seed_user, seed_user["account"], _JAN_30)
+        row_id = _row_of(bill, _JAN_30).id
+        assert auth_client.post(f"{_url(bill)}/archive").status_code == 302
+        later = _account_opened_on(seed_user, "Later", _FEB_10)
+
+        page = _edit(auth_client, bill, account_id=str(later.id)).data.decode()
+
+        assert "This change cannot be saved" in page
+        assert "is archived and still holds an unpaid item due 2026-01-30" in page
+        db.session.expire_all()
+        assert bill.newest_account_id == seed_user["account"].id
+        hidden = db.session.get(Transaction, row_id)
+        assert (hidden.is_deleted, hidden.account_id) == (True, seed_user["account"].id)
+
+    @pytest.mark.usefixtures("seed_periods")
     def test_its_new_date_is_the_one_the_books_are_asked_about(
         self, auth_client, seed_user,
     ):

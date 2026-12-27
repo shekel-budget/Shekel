@@ -496,10 +496,10 @@ class TestEveryDoorWithdrawsTheActItself:
 
             assert not matches()
 
-    def test_a_hard_transfer_delete_withdraws_the_act_naming_its_leg(
+    def test_a_transfer_delete_withdraws_the_act_naming_its_leg(
         self, app, seed_user,
     ):
-        """``transfer_service.delete_transfer(soft=False)``.
+        """``transfer_service.delete_transfer``.
 
         The page names the lines its transfer's match frees, where it
         read the Checking shadow's ``covering_movements`` until plan step
@@ -520,7 +520,7 @@ class TestEveryDoorWithdrawsTheActItself:
 
             with match_press.Press(match_press.Shown(match.line_ids)) as press:
                 transfer_service.delete_transfer(
-                    xfer.id, seed_user["user"].id, soft=False,
+                    xfer.id, seed_user["user"].id,
                     press=press,
                 )
             db.session.commit()
@@ -607,7 +607,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
             with _Events() as events:
                 with match_press.Press(match_press.Shown(match.line_ids)) as press:
                     transfer_service.delete_transfer(
-                        xfer.id, seed_user["user"].id, soft=False,
+                        xfer.id, seed_user["user"].id,
                         press=press,
                     )
                 db.session.commit()

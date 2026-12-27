@@ -1,15 +1,13 @@
 """
-Shekel Budget App -- Transfer Service: the RESTORE verb
+Shekel Budget App -- Transfer Service: the HIDE and RESTORE verbs
 
-The inverse of a soft delete.  It was also the one place the transfer
-invariants were REPAIRED rather than merely maintained -- a shadow that had
-drifted from its parent while hidden was re-synced on the way back -- until
-plan step ``balance:X-bi-6-4d-2`` deleted the shadows and its leaf 3b deleted
-the repairs: a transfer is one row, so nothing beside it can drift.
+What archiving a repeating transfer does to one of its unpaid transfers, and the inverse
+(step#5217).  **Neither moves money**: only a settled transfer holds a payment (step#6229),
+and an archive hides none of those.  A month its owner deletes is another act, which leaves
+a record on the item and no row (:func:`~app.services.transfer_service.delete_a_month`).
 
-It refuses before it moves (:func:`assert_restorable`, ruling **R-DR**), so a
-restore onto an archived account leaves the transfer untouched rather than
-half-restored.
+The restore refuses before it moves (:func:`assert_restorable`, ruling **R-DR**), so one
+onto an archived account leaves the transfer untouched rather than half-restored.
 
 Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 ``request`` / ``session`` imports.  Flushes; does NOT commit.
@@ -31,36 +29,45 @@ from app.services.transfer_service._validation import (
 from app.utils.log_events import (
     BUSINESS,
     EVT_TRANSFER_RESTORED,
+    EVT_TRANSFER_SOFT_DELETED,
     log_event,
 )
 
 logger = logging.getLogger(__name__)
 
 
+def hide_transfer(transfer_id: int, user_id: int) -> Transfer:
+    """Hide one unpaid transfer with its archived item: no balance or page reads it.
+
+    Args:
+        transfer_id: The transfer, unpaid and of a repeating transfer being archived.  The
+            database refuses to hide one that holds a payment
+            (:mod:`app.deleted_row_infrastructure`).
+        user_id: The expected owner (defense-in-depth).
+
+    Returns:
+        The hidden transfer, flushed.
+
+    Raises:
+        NotFoundError: The transfer does not exist, is hidden already, or is another
+            owner's.
+    """
+    xfer = _get_transfer_or_raise(transfer_id, user_id)
+    xfer.is_deleted = True
+    db.session.flush()
+    log_event(
+        logger, logging.INFO, EVT_TRANSFER_SOFT_DELETED, BUSINESS,
+        "Transfer hidden with its archived item",
+        user_id=user_id,
+        transfer_id=transfer_id,
+    )
+    return xfer
+
+
 def restore_transfer(transfer_id, user_id):
-    """Restore a soft-deleted transfer.
+    """Bring back a transfer its item's archive hid: the inverse of :func:`hide_transfer`.
 
-    This is the inverse of ``delete_transfer(soft=True)``: it sets
-    ``is_deleted=False`` on the transfer.  It un-deleted both shadows too and
-    re-synced their period, category, due date and override flag from the
-    parent until plan step ``balance:X-bi-6-4d-2`` deleted the shadows (its
-    leaf 3b deleted the loop).
-
-    **It repairs no STATUS and no day, since plan step
-    ``balance:X-bi-6-4d-2``.**  A shadow's status and day are no longer kept
-    or read: the transfer's status is one column, and each side's day is its
-    payment record's.  Nor is there a record to bring back: the soft delete
-    took each side's records off the books (ruling **R-CC75**, "un-archiving
-    brings a deleted occurrence back empty"), and the database refuses to
-    hide a transfer still holding one.  **What comes back is a plan, a
-    Cancelled transfer or a ``$0.00`` close**: the delete set a settled
-    transfer whose records it took off back to Projected (ruling
-    **R-BAL246**, "Back as a plan, now"), so a loan reads a planned payment
-    rather than a missed installment; a Projected or Cancelled transfer
-    keeps its status, and a ``$0.00`` close held nothing and comes back as
-    it was.  Until that step this verb re-applied
-    the pair's status through the seam, repairing a drifted shadow's status
-    and borrowing its day from the sibling (ruling **R-BAL142**).
+    It comes back as it was hidden, an unpaid plan on the accounts it is on.
 
     Idempotent: calling on an already-active transfer is a no-op.
 
@@ -76,13 +83,12 @@ def restore_transfer(transfer_id, user_id):
             belong to user_id.
         ValidationError: If either the source or destination account has
             been archived (``is_active = False``) since the transfer was
-            soft-deleted (F-164).  Reactivate the account before restoring.
+            hidden (F-164).  Reactivate the account before restoring.
     """
-    # Must allow deleted transfers since that is the expected input.
+    # Must allow a hidden transfer since that is the expected input.
     xfer = _get_transfer_or_raise(transfer_id, user_id, allow_deleted=True)
 
     # Idempotent: if the transfer is already active, return unchanged.
-    # Matches the idempotent pattern of delete_transfer(soft=True).
     if not xfer.is_deleted:
         logger.debug(
             "restore_transfer called on active transfer %d; no-op.",
@@ -105,33 +111,30 @@ def restore_transfer(transfer_id, user_id):
     # followed it went (task#3075): the module flushes, so the
     # un-delete's constraints raise inside this call rather than at whichever
     # later statement or commit happens to flush it.  The worked-out ledger
-    # reads the restored transfer as it stands, a ``$0.00`` loan payment's
-    # charge included, so nothing follows.
+    # reads the restored transfer as it stands, so nothing follows.
     db.session.flush()
 
     log_event(
         logger, logging.INFO, EVT_TRANSFER_RESTORED, BUSINESS,
-        "Transfer restored from soft-delete",
+        "Transfer restored with its item",
         user_id=user_id,
         transfer_id=transfer_id,
     )
     return xfer
 
 
-def put_a_deleted_one_on(xfer: Transfer, where: Mapping[str, object]) -> None:
-    """Put soft-deleted *xfer* where it will come back, before it is asked whether it does.
+def put_a_hidden_one_on(xfer: Transfer, where: Mapping[str, object]) -> None:
+    """Put hidden *xfer* where it will come back, before it is asked whether it does.
 
-    A deleted transfer its owner asks back with an edit of its accounts comes back on the
-    new ones (**ruling#3230**, task#6540), and whether it comes back at all is asked of the
-    books of the accounts it will sit on (ruling **R-BAL253**), which are read off the row.
-    :func:`~app.services.transfer_service.update_transfer` treats a deleted transfer as
+    A transfer its item's archive hid comes back on the accounts the item is on by then
+    (step#5218, **ruling#5375**), and whether it comes back at all is asked of the
+    books of the accounts it will sit on, which are read off the row.
+    :func:`~app.services.transfer_service.update_transfer` treats a hidden transfer as
     absent, so this is the one writer that moves one.  The move is refused for what any
-    other is (``_endpoints._resolve_endpoints``).  **It moves no money**: the soft delete
-    took each side's record off the books, and the database refuses to hide a transfer that
-    still holds one.
+    other is (``_endpoints._resolve_endpoints``).
 
     Args:
-        xfer: The deleted transfer, of a definition that repeats.  Written through the ORM
+        xfer: The hidden transfer, of a definition that repeats.  Written through the ORM
             under its version counter; nothing is flushed here.
         where: The columns to write, by name: the accounts it goes to
             (``from_account_id``, ``to_account_id``) and its days there (``due_date``,
@@ -140,9 +143,7 @@ def put_a_deleted_one_on(xfer: Transfer, where: Mapping[str, object]) -> None:
     Raises:
         NotFoundError: An account is not its owner's.
         ValidationError: See ``_endpoints._resolve_endpoints``.
-        ValueError: *xfer* is paid, as one closed at ``$0.00`` and then deleted is.  No page
-            offers one back: a paid row is in none of the lists an edit asks about
-            (``_recurrence_maintain.owner_hold_on``).
+        ValueError: *xfer* is paid.  An archive hides none.
     """
     _apply_endpoint_move(xfer, _resolve_endpoints(xfer, xfer.user_id, dict(where)))
     if "due_date" in where:

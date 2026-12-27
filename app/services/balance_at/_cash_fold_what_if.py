@@ -1,6 +1,8 @@
-"""Balance-at-T seam -- a cash fold as if one of its movements were not on it.
+"""Balance-at-T seam -- a cash fold as if something recorded on the account were not.
 
-task#3095, ruling#3955: the what-if read a paid bill's left-in-credit line asks.  **A module
+A movement left out (task#3095, ruling#3955: the what-if read a paid bill's left-in-credit
+line asks), or what the balances typed since a day corrected (step#7183: what a card's
+payoff asked for before a balance that already counts it).  **A module
 of its own since task#5579**, its code moved unchanged: :mod:`._cash_fold`
 stood at 991 lines against the 1,000-line ceiling, and a card's cash back
 joining its running total needed the room.  The dependency runs one way: this imports the
@@ -12,6 +14,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from dataclasses import replace
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
@@ -92,4 +95,61 @@ def fold_without_movement(
     )
 
 
-__all__ = ["fold_without_movement"]
+def fold_as_the_records_say(
+    account: Account, ctx: "BalanceContext", since: int,
+) -> AssembledCashFold:
+    """Return a card's fold as if each balance from one on had said what the records did.
+
+    **What a payoff asked before a balance that already counts it** (step#7183).  $600.00
+    owed and sent, $0.00 typed: every payoff asks $0.00 from then on, and the one he sent
+    asked $600.00.  With that balance reading $600.00, as the records did, it asks that
+    again.
+
+    **The balances stay, their figures restated.**  A tick names the balance it was made
+    on, so a walk with one taken out could not say what holds that purchase
+    (:meth:`~app.services.cash_ledger.StatementCoverage.named_anchor_id`).  Restated, each
+    corrects nothing and holds what it held.
+
+    **Each figure is the replay's own, moved by what the one before it moved.**  A
+    correction's :attr:`~._assertions.CashAnchorCorrection.balance_before` starts from the
+    balance before it, so restating one by ``$600.00`` moves what the next was measured
+    against by the same: ``restated = balance_before + (restated - typed) of the one
+    before``.
+
+    The plan and the ESTIMATED tier are the real fold's own, as in
+    :func:`fold_without_movement`: neither reads a balance's figure.  Never stored on the
+    pass, for that function's reason.
+
+    Args:
+        account: The card.  Must belong to ``ctx.user_id``.
+        ctx: The read pass.
+        since: The position, among the account's balances in their one order, of the first
+            restated.
+
+    Returns:
+        A fresh :class:`~._cash_fold.AssembledCashFold`, held by nothing on *ctx*.
+
+    Raises:
+        ForeignAccountError: From :func:`~._cash_fold.assembled_fold`.
+    """
+    real = assembled_fold(account, ctx)
+    first, *later = real.corrections[since:]
+    restated = [first.balance_before]
+    for before, correction in pairwise((first, *later)):
+        restated.append(
+            correction.balance_before + restated[-1] - before.anchor.anchor_balance
+        )
+    facts = [
+        *real.walk.anchor_facts[:since],
+        *(
+            replace(correction.anchor, anchor_balance=balance)
+            for correction, balance in zip((first, *later), restated, strict=True)
+        ),
+    ]
+    return _fold_walk(
+        account, replace(real.walk, anchor_facts=facts), real.plan, real.calendar,
+        real.estimate,
+    )
+
+
+__all__ = ["fold_as_the_records_say", "fold_without_movement"]

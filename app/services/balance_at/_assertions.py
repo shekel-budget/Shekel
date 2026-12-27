@@ -616,10 +616,57 @@ def on_top_by(
     Returns:
         The :class:`OnTop`, each sum signed into the account.
     """
-    typed_by_then = _typed_by(walk, day)
+    return _on_top(walk, card_lines, day, _typed_by(walk, day))
+
+
+def purchases_waiting_when_typed(
+    walk: CashLedgerWalk,
+    card_lines: Iterable[CardLine] | None,
+    anchor: CashAnchorFact,
+) -> Decimal:
+    """Return the purchases on a card that *anchor*'s balance left out when it was typed.
+
+    :func:`on_top_by`'s purchases, asked of one balance and not of a day (step#7183): a
+    purchase ticked on a later balance of the same day was still waiting when the first
+    was typed.  $250.00 typed twice for Jan 28 with $650.00 bought by then and ticked on
+    the second: the first left out ``-$650.00``, and the second ``$0.00``.
+
+    Args:
+        walk: The account's walk, carrying *anchor*.
+        card_lines: As :func:`assertion_corrections`.
+        anchor: The balance.
+
+    Returns:
+        Their sum, signed into the account: negative, or positive where refunds
+        outweigh the purchases.
+    """
+    position = walk.anchor_facts.index(anchor)
+    return _on_top(
+        walk, card_lines, anchor.observed_on.civil,
+        frozenset(fact.anchor_id for fact in walk.anchor_facts[:position + 1]),
+    ).purchases
+
+
+def _on_top(
+    walk: CashLedgerWalk,
+    card_lines: Iterable[CardLine] | None,
+    day: date,
+    typed: frozenset[int],
+) -> OnTop:
+    """Return what the books count by *day* that none of the balances *typed* holds.
+
+    Args:
+        walk: The account's walk.
+        card_lines: As :func:`assertion_corrections`.
+        day: The last day a line counts from.
+        typed: The ids of the balances typed by then.
+
+    Returns:
+        The :class:`OnTop`, each sum signed into the account.
+    """
     on_top = [
         line for line in _lines(walk, card_lines)
-        if line.day <= day and line.held_by not in typed_by_then
+        if line.day <= day and line.held_by not in typed
     ]
     purchases = [line for line in on_top if not line.came_after]
     return OnTop(

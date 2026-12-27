@@ -9,6 +9,7 @@ from shekel_checkers import (
     _FENCED_MODULE_RULINGS,
     _LEDGER_LINES_MODULES,
     _SEAM_PRIVATE_CONTEXT_MODULES,
+    _TYPED_BALANCES_MODULES,
     _KIND_CLASSIFIER_MODULES,
     _RECURRING_DEFINITION_MODULES,
     _MONEY_MOVED_MODULES,
@@ -319,6 +320,8 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
           ``owned_contribution``)
         * ``_MONEY_MOVED_MODULES`` (``money_moved``, step#6231 -- the loads
           of money that moved, taken BELOW ``cash_ledger`` for the same reason)
+        * ``_TYPED_BALANCES_MODULES`` (``typed_balances``, step#7250 -- the balances an
+          owner typed, taken BELOW ``money_moved``, which works a card's day out from them)
         * ``_PLANNED_AND_SPENT_MODULES`` (``planned_and_spent``, step#6232 --
           what one plan has left, taken out of ``cash_ledger``)
         * ``_KIND_CLASSIFIER_MODULES`` (``account_projection``, D1b)
@@ -354,6 +357,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
             "app.services.account_projection",
             "app.services.cash_ledger",
             "app.services.money_moved",
+            "app.services.typed_balances",
             "app.services.planned_and_spent",
             "app.services.row_valuation",
             "app.services.loan_ledger",
@@ -455,6 +459,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
             | _KIND_CLASSIFIER_MODULES
             | _ROW_VALUATION_MODULES
             | _MONEY_MOVED_MODULES
+            | _TYPED_BALANCES_MODULES
             | _PLANNED_AND_SPENT_MODULES
             | _RECURRING_DEFINITION_MODULES
             | _LEDGER_LINES_MODULES

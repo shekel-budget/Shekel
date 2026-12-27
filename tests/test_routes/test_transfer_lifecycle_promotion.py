@@ -612,7 +612,7 @@ class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
         ``transfer_service`` refused that row ("before it originates",
         ruling **R-C**), so the edit was refused whole.
 
-        NEGATIVE CONTROL: make ``cash_ledger._openings._books_start`` answer
+        NEGATIVE CONTROL: make ``cash_ledger._books_start._books_starts`` answer
         the opening record for a configured loan too, and the walk keeps the
         04-10 occurrence: the edit is refused back to its form, flashing the
         service's "before it originates" sentence for the 04-10 installment.

@@ -258,7 +258,7 @@ a typed balance does to it. They stop storing their answer, and the rule does no
 
 **The link to a balance is a fact of its own** and may stand beside a line or a stated day. Two
 balances can share a day, and the link says which of them holds the money
-(`app/services/cash_ledger/_clearing.py`).
+(`app/services/typed_balances/_holding.py`).
 
 **Which balance holds a side is asked apart from the bank's day** (step#6768). A bank can post money
 days after a typed balance already had it: $200.00 is sent to a card and $800.00 typed for it on Jan

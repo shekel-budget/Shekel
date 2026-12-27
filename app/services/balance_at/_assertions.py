@@ -784,7 +784,7 @@ def assertion_corrections(
     answers ``$2,932.41`` for 2026-06-03 while the period map omits those 8
     periods entirely).  Replaying all of them -- **61 on the real Checking
     account, measured on a production clone 2026-08-27** against the 52 over 119
-    days ``._events.cash_anchor_facts`` records for 2026-07-25 -- means the past
+    days ``typed_balances.cash_anchor_facts`` records for 2026-07-25 -- means the past
     is what the user recorded rather than a back-projection of the present.
 
     **A settled source attributed AFTER the latest assertion rides on top of it,

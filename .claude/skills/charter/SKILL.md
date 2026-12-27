@@ -15,8 +15,8 @@ session has not. Then hold the work to this brief:
 
 0. **Resume from the card.** A session whose prompt is `Resume task#T` or `Resume step#N`, as `lane`
    starts it, starts here. `quill show task#T` prints T and the stop's newest note in full, and its
-   card N is its `parent`. A prompt naming the card itself says that no build piece is filed under
-   it yet, or that none of its tasks is left: T is then N. When `pwd` is not the worktree holding
+   card N is its `parent`. A prompt naming the card itself says that no session has filed a build
+   piece under it yet, or that none of its tasks is left: T is then N. When `pwd` is not the worktree holding
    `card/N` (`git worktree list`), STOP and say so: `lane step#N`, typed in a terminal of its own,
    starts the session where it belongs. Never move to another worktree, since which card a session
    works on is read from the folder it was started in. Then `git rev-parse --abbrev-ref HEAD` prints
@@ -28,8 +28,9 @@ session has not. Then hold the work to this brief:
    tree; work an earlier claim left on a branch it names is read before anything is built. Then
    `quill show step#N`: its spec, its tasks in order (the plan, item 4), the record of its
    root-cause check (item 2) and Josh's comments (item 8). Then T: a task is begun with `quill start
-   task#T` unless `show task#T` said it is in progress; at the card itself, items 1 to 4 while no
-   build piece was ever filed under it, else its pull request (item 6).
+   task#T` unless `show task#T` said it is in progress; at the card itself, items 1 to 4 while none
+   of its tasks is done and it holds no build piece but those Josh added, which are part of what
+   the card must do and no plan of it, else its pull request (item 6).
 1. **Trace before you build.** Read and trace every code path you will change. Do NOT guess and do
    NOT assume: if you cannot cite the file and line, you cannot claim it.
    **A card Josh added himself** says "asked for by Josh" in `quill show`, above his own words, and

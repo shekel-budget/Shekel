@@ -248,9 +248,12 @@ class TestTheFiguresAreRedrawn:
             Decimal("200.00"), today - timedelta(days=1),
         )
         db.session.commit()
+        # As the window over the balance form saves it, nothing ticked there.
         stated = auth_client.patch(
             f"/accounts/{card.id}/true-up",
-            data=_editor(auth_client, card, today, "800.00"),
+            data={
+                **_editor(auth_client, card, today, "800.00"), "payments_shown": "true",
+            },
         )
         assert stated.status_code == 200
         assert 'id="card-rewards-balance">$15.00</dd>' in _page(auth_client, card)

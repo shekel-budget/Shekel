@@ -1,0 +1,79 @@
+{% from "_money_macros.html" import worded %}
+{# "What does this balance already include?": what to tick, then each unpaid payment
+   (ruling#7208, "One window")
+
+   The inside of the window (accounts/_card_window_modal.html), and what a save or a tick
+   it cannot take answers with, in place.
+
+   **The balance goes with what he says**, in the three hidden boxes: the figure as typed,
+   what it was asked as, and the day, which a blank box had left to the save.  The form
+   behind the window is not read again.
+
+   **The questions are drawn again as he ticks**: a purchase not ticked is on top of the
+   balance and can hide a payment sent.  The place they stand in stays and asks for them
+   (``hx-sync``: the last tick's answer is the one drawn), so what they say is read out.
+
+   ``novalidate``, so an answer left out is said by the save in its own words, where the
+   browser would say only that an option is to be picked.
+
+   Expected context, the questions' own (accounts/_payment_questions.html) and what
+   accounts/_reconcile_list.html draws beside:
+     account   -- the card.
+     typed     -- the balance typed, in the page's words (``liability_sign.WordedBalance``).
+     figure    -- the same as the box holds it: what is owed, positive.
+     list_shown -- the box that says a list was shown, or none where there is nothing to
+                  tick or untick.
+     save_url  -- the balance's save, with the screen that opened the form.
+     questions_url -- what answers with the questions as he ticks.
+     error     -- why the window was drawn again, over a tick; else none. #}
+<form class="modal-content" id="card-balance-window" novalidate
+      hx-patch="{{ save_url }}"
+      hx-target="#anchor-editor-{{ account.id }}"
+      hx-swap="outerHTML"
+      hx-disabled-elt="find button[type=submit]"
+      hx-disinherit="hx-target hx-swap hx-disabled-elt">
+  <input type="hidden" name="payments_shown" value="true">
+  <input type="hidden" name="asks_owed" value="true">
+  <input type="hidden" name="anchor_balance" value="{{ figure }}">
+  <input type="hidden" name="observed_on" value="{{ reconciled_through.isoformat() }}">
+  <div class="modal-header">
+    <h5 class="modal-title" id="cardWindowLabel">What does this balance already include?</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+  </div>
+  <div class="modal-body small">
+    {% if error %}
+    <div class="alert alert-danger py-2 px-3 mb-3" role="alert" tabindex="-1" autofocus>
+      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+      {{ error }}
+    </div>
+    {% endif %}
+    <p class="text-body-secondary mb-3">
+      You typed <strong>{{ worded(typed) }}</strong> for
+      <strong>{{ reconciled_through.strftime('%b %-d') }}</strong>. Nothing is saved yet.
+      {%- if outstanding.groups and ticks_open_on is none %}
+      First tick {{ 'everything' if outstanding.settles else 'every purchase' }} your
+      statement shows as posted.
+      {%- endif %}
+    </p>
+    {% if list_shown %}
+    <input type="hidden" name="{{ list_shown }}" value="true">
+    <div id="{{ panel_id }}">
+      {% include "accounts/_reconcile_list.html" %}
+    </div>
+    {% endif %}
+    <div id="payment-questions" aria-live="polite"
+         {%- if list_shown %}
+         hx-post="{{ questions_url }}"
+         hx-trigger="change from:#{{ panel_id }}"
+         hx-target="this"
+         hx-swap="innerHTML"
+         hx-sync="this:replace"
+         {%- endif %}>
+      {% include "accounts/_payment_questions.html" %}
+    </div>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Back</button>
+    <button type="submit" class="btn btn-primary">Save balance</button>
+  </div>
+</form>

@@ -20,8 +20,9 @@
      chosen  -- the answer drawn chosen: True, False, or none until somebody has said.
      day     -- the Yes's box: ``field``, and the days ``value`` and ``max``, or none.
      amount  -- the box before it, for a payment the card works out, which has no amount
-                of its own to say (ruling#7165): ``field``, ``value``, and ``is_wrong``,
-                whether the one given was refused; or none.
+                of its own to say (ruling#7165): ``field``, ``value``, ``is_wrong``,
+                whether the one given was refused, and what it was ``set_to_pay``,
+                ``before`` what; or none.
      paying  -- what a Yes goes on to ask of the paying account (ruling#6763), or none:
                 ``question``, a ``transfer_service.PayingQuestion``; ``field``; and
                 ``chosen``, as above.  With a day it is asked only while the day in the
@@ -73,6 +74,10 @@
          value="{{ day.value.isoformat() }}" max="{{ day.max.isoformat() }}"
          {%- if starts_here and is_chosen and not payer_first and not amount_first %} autofocus{% endif %}>
   {% if amount is not none %}
+  </div>
+  <div class="text-body-secondary mt-1">
+    Before {{ amount.before }}, it was set to pay
+    <span class="font-mono">{{ money(amount.set_to_pay) }}</span>.
   </div>
   {% endif %}
   {% endif %}

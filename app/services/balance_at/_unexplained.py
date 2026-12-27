@@ -68,6 +68,8 @@ class UnexplainedDrop:
     Attributes:
         on: The day of the last balance typed for the card, which the drop stands as of.
         by: How much, above zero, cent-quantized.
+        carried: Whether the last balance alone does not say it: it is lower or higher than
+            its records by another figure, and the ones before it make up the rest.
         asked_before: What each unpaid payment the card works out asked with the balances
             since the drop began left out, by transfer id: the most that payment can
             explain of it.  ``0.00`` for one that had nothing to send.
@@ -75,6 +77,7 @@ class UnexplainedDrop:
 
     on: date
     by: Decimal
+    carried: bool
     asked_before: dict[int, Decimal]
 
 
@@ -112,6 +115,7 @@ def unexplained_drop(
             return UnexplainedDrop(
                 on=folded.corrections[-1].observed_on.civil,
                 by=round_money(by),
+                carried=lower_by[-1] != by,
                 asked_before={
                     row.credit.transfer_id: row.credit.amount
                     for row in before.card_payments.priced_rows

@@ -144,7 +144,6 @@ from app.services.transfer_service._typed_balance import (
     PaymentsAsked,
     PaymentsUnanswered,
     YesAsks,
-    counted_in,
     payments_asked,
     record_payment_answers,
 )
@@ -177,7 +176,6 @@ __all__ = [
     "accounts_a_transfer_may_leave",
     "answers_none_once_moved",
     "balance_question",
-    "counted_in",
     "create_transfer",
     "date_transfers_of_a_new_repeat",
     "dated_from",

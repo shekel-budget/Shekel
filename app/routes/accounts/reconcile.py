@@ -189,7 +189,7 @@ def submitted_ticks(form: MultiDict) -> "reconcile_service.Ticks":
     )
 
 
-def _submitted_balance_answers(
+def submitted_balance_answers(
     form,
 ) -> "dict[int, transfer_service.BalanceAnswer]":
     """Return ``{transfer id: answer}`` for the answers the panel posted.
@@ -248,6 +248,32 @@ _PARTIAL_MESSAGE = (
     "Some of what you ticked had already been settled elsewhere, so it was "
     "left alone.  The list below is what is still outstanding."
 )
+
+
+def refusal_words(refused: "ValidationError | StaleDataError") -> str:
+    """Return what a list drawn again from current state says of a save it refused.
+
+    One spelling for the two lists: an account's own, and the one in the window over a
+    card's balance form (:mod:`app.routes.accounts._card_window`), whose ticks are saved
+    with the balance.
+
+    Args:
+        refused: The refusal.
+    """
+    if isinstance(refused, StaleDataError):
+        return _STALE_MESSAGE
+    if isinstance(refused, PageOutOfDate):
+        # What the page showed about a card's balance has changed: a payment
+        # unticked that the list no longer shows, or a payment ticked with
+        # nobody saying whether the balance includes it
+        # (**ruling#5127**, **ruling#5128**).  The list is drawn again, so the
+        # refusal's facts are followed by the list's own remedy rather than the
+        # reload a plain surface needs -- the shape a popover's redraw has
+        # (ruling R-CC128).
+        return f"{refused.facts} {_TICK_AGAIN}"
+    # One item refused refuses every tick beside it, which the item's own
+    # sentence cannot know to say (finding#3050).
+    return f"{refused}  {_NOTHING_SAVED}"
 
 
 def _panel_after_the_save(
@@ -502,7 +528,8 @@ def prompt_fragment(
 
     Appended to a successful true-up's body so the modal lands in
     ``#modal-mount`` (``base.html``) whichever of the six surfaces opened the
-    editor.  It is empty whenever the account has nothing outstanding.
+    editor.  It is empty whenever the account has nothing outstanding.  Its caller asks
+    for none on a card, whose window asks before the save (**ruling#7208**).
 
     **It reconciles against the assertion its caller HOLDS, and reads none**
     (ruling **R-CC79**).  The true-up's write door reports the assertion that
@@ -700,27 +727,12 @@ def record_reconciliation(account_id):
         ticks = submitted_ticks(request.form)
         recorded = reconcile_service.record_reconciliation(
             statement, ticks,
-            balance_answers=_submitted_balance_answers(request.form),
+            balance_answers=submitted_balance_answers(request.form),
         )
         db.session.commit()
-    except PageOutOfDate as exc:
-        # What the page showed about a card's balance has changed: a payment
-        # unticked that the list no longer shows, or a payment ticked with
-        # nobody saying whether the balance includes it
-        # (**ruling#5127**, **ruling#5128**).  The panel is drawn again from
-        # current state below, so the refusal's facts are followed by the
-        # panel's own remedy rather than the reload a plain surface needs --
-        # the shape a popover's redraw has (ruling R-CC128).
+    except (ValidationError, StaleDataError) as refused:
         db.session.rollback()
-        return _refusal(account, statement, f"{exc.facts} {_TICK_AGAIN}")
-    except ValidationError as exc:
-        # One item refused refuses every tick beside it, which the item's own
-        # sentence cannot know to say (finding#3050).
-        db.session.rollback()
-        return _refusal(account, statement, f"{exc}  {_NOTHING_SAVED}")
-    except StaleDataError:
-        db.session.rollback()
-        return _refusal(account, statement, _STALE_MESSAGE)
+        return _refusal(account, statement, refusal_words(refused))
 
     # A tick that did not all land is REPORTED rather than swallowed.  The
     # ordinary way to reach it is a second device settling the same rows while

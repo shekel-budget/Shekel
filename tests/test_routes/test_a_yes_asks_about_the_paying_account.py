@@ -33,7 +33,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import cash_ledger, transfer_service
 from app.services.anchor_service import AnchorTrueUpOutcome
-from app.services.cash_anchor_service import apply_anchor_true_up
+from app.services.cash_anchor_service import Told, apply_anchor_true_up
 from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer, PaymentsUnanswered, SideDay
 from app.utils.balance_predicates import is_projected
@@ -366,11 +366,12 @@ class TestAnsweredShort:
         """The second changes nothing; one that says otherwise of checking is refused."""
         def _saved_with(already_out):
             return apply_anchor_true_up(
-                account=card, new_balance=Decimal("-800.00"), observed_on=_JAN_13, answers={
+                account=card, new_balance=Decimal("-800.00"), observed_on=_JAN_13,
+                told=Told(answers={
                     sent.id: transfer_service.PaymentAnswer(
                         shown, True, _JAN_13, BalanceAnswer(checking, already_out),
                     ),
-                },
+                }),
             ).outcome
 
         _typed(card, "800.00", _JAN_13)

@@ -33,6 +33,7 @@ from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.balance_at import BalanceContext, records_balance_at
 from app.services.cash_anchor_service import (
     Ticked,
+    Told,
     apply_anchor_true_up,
     what_a_card_is_asked,
 )
@@ -144,7 +145,7 @@ def _save(card, owes, on=_JAN_28, *, ticked=None, answers=None):
     try:
         return apply_anchor_true_up(
             account=card, new_balance=-Decimal(owes), observed_on=on,
-            answers=answers or {}, ticked=ticked,
+            told=Told(ticked, answers or {}),
         )
     finally:
         db.session.expire_all()

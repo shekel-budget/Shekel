@@ -86,9 +86,8 @@ class AnchorUpdateSchema(BaseSchema):
     # also fails a pre-CC-5-5b card editor closed -- that page pre-filled the
     # held figure.
     asks_owed = fields.Boolean(load_default=False)
-    # Whether the window that asks about a card's unpaid payments sent this
-    # (task#6704): then an answer still missing is said in the window, where the
-    # form's own save opens it.
+    # Whether the window over a card's balance form sent this (task#6704): then an
+    # answer still missing is said in the window, where the form's own save opens it.
     payments_shown = fields.Boolean(load_default=False)
 
 

@@ -232,9 +232,12 @@ class PaymentAsked:
         Its version tells an edit of the payment itself, its day among them.  Its amount
         is said beside it: one kept on the payment's definition (a one-time payment made
         by the form, or a repeating one of a set price) changes there and leaves the
-        version as it was.
+        version as it was.  Of one the card works out it is the figure the page fills in,
+        so a tick made after he answered asks him again: $350.00 lower is not the question
+        $600.00 lower is.
         """
-        return f"{self.version_id}-{self.amount:.2f}"
+        shown = self.amount if self.yes.sent is None else self.yes.sent
+        return f"{self.version_id}-{shown:.2f}"
 
     def answer(self, already_in: bool) -> PaymentAnswer:
         """Return the answer the page posts for one of the two choices.
@@ -286,19 +289,22 @@ class PaymentsAsked:
         lower_by: How much lower the card's balances are than its records explain
             (:func:`~._open_drop.open_drop`), ``0.00`` where they are no lower, and for a day
             before the card's last balance.
+        carried: Whether the balances typed before this one are part of that
+            (:attr:`~app.services.balance_at.UnexplainedDrop.carried`), so this balance is
+            not that much lower by itself.
     """
 
     read_on: date
     in_turn: "tuple[PaymentAsked, ...]"
     lower_by: Decimal
+    carried: bool
 
     def asks(self, answers: Mapping[int, PaymentAnswer]) -> "tuple[PaymentAsked, ...]":
         """Return the payments asked about once *answers* are given.
 
         One the card works out is asked about only once every payment before it is
         answered, and while the Yeses leave the balances lower than the records, its box
-        filled in with what is left.  One already answered stays: what he said of it is
-        heard.
+        filled in with what is left.
 
         Args:
             answers: What was said so far, by transfer id.
@@ -310,14 +316,13 @@ class PaymentsAsked:
         asked = ()
         for payment in self.in_turn:
             if payment.yes.asks_amount:
-                told = counted_in(asked, answers)
+                told = _counted_in(asked, answers)
                 left = ZERO if told is None else self.lower_by - told
-                if left > ZERO:
-                    payment = replace(payment, yes=replace(
-                        payment.yes, sent=min(left, payment.amount),
-                    ))
-                elif payment.heard(answers) is None:
+                if left <= ZERO:
                     continue
+                payment = replace(payment, yes=replace(
+                    payment.yes, sent=min(left, payment.amount),
+                ))
             asked = (*asked, payment)
         return asked
 
@@ -371,19 +376,20 @@ def payments_asked(card: Account, read_on: date, ctx: BalanceContext) -> Payment
         # One that asked $0.00 had nothing to send.
         asked += [(leg, amount) for leg, amount in before if amount > ZERO]
     return PaymentsAsked(
-        read_on, _as_asked(typed, asked, ctx), ZERO if drop is None else drop.by,
+        read_on, _as_asked(typed, asked, ctx),
+        lower_by=ZERO if drop is None else drop.by,
+        carried=drop is not None and drop.carried,
     )
 
 
-def counted_in(
+def _counted_in(
     payments: "tuple[PaymentAsked, ...]", answers: Mapping[int, PaymentAnswer],
 ) -> Decimal | None:
     """Return what *answers* adds to a card's records, or ``None`` while one is missing.
 
     A Yes says the balance typed holds the payment and no earlier one does, so the
-    records come to that much more once it is saved.  $1,000.00 owed by the records and
-    $200.00 answered Yes is $800.00 owed, which is what the saved balance is measured
-    against.
+    records come to that much more once it is saved, and it explains that much of what the
+    balance is lower by: $1,000.00 owed by the records and $200.00 answered Yes is $800.00.
 
     Args:
         payments: The payments asked about (:meth:`PaymentsAsked.asks`).
@@ -418,7 +424,8 @@ def record_payment_answers(
 
     Raises:
         PaymentsUnanswered: A payment has no answer, one that has an answer changed since
-            the page was drawn, or an answer cannot be so: its day is missing, after the
+            the page was drawn, the figure filled in for it included, or an answer cannot
+            be so: its day is missing, after the
             balance's, or before what the owner's schedule or an account's records hold,
             it says no amount where it must, or a Yes says nothing of the paying account's
             last balance, which it must.
@@ -428,11 +435,12 @@ def record_payment_answers(
         if fact.observed_on.civil == asked.read_on
     ][-1]
     payments = asked.asks(answers)
+    heard = {
+        payment.transfer_id for payment in payments if payment.heard(answers) is not None
+    }
     ids = {payment.transfer_id for payment in asked.in_turn}
-    changed = any(
-        payment.transfer_id in answers and payment.heard(answers) is None
-        for payment in asked.in_turn
-    ) or not all(
+    # One no longer asked about is among them: what he answered before it explains it all.
+    changed = bool(answers.keys() & ids - heard) or not all(
         _already_recorded(card, balance, transfer_id, answer)
         for transfer_id, answer in answers.items() if transfer_id not in ids
     )

@@ -364,7 +364,7 @@ def arm_hearing(
 
 
 def outstanding_transfers(
-    statement: _rows.Statement, basis: "AmountBasis",
+    statement: _rows.Statement, basis: "AmountBasis", *, payments_in: bool = True,
 ) -> "list[OutstandingGroup]":
     """Return this arm's offers, one childless block per leg.
 
@@ -420,6 +420,7 @@ def outstanding_transfers(
             scenario-wide loan-config join, plus a full loan resolve for every
             derive-mode payment -- finding **N-269** reintroduced one tier up,
             exactly as N-295's impact column predicted.
+        payments_in: As :func:`~._assemble.outstanding_set`.
 
     **Every leg worth something is offered** (ruling **R-BAL235**, developer
     2026-10-08, "Offer and settle it", retiring **R-BAL148**'s warning): a leg
@@ -443,7 +444,10 @@ def outstanding_transfers(
         landing-day order, each keyed by its leg's ``(transfer id, account
         id)``; empty for an account holding no overdue transfer.
     """
-    legs = list(ARM.load(statement, None).values())
+    legs = [
+        leg for leg in ARM.load(statement, None).values()
+        if payments_in or not leg.is_income
+    ]
     # Every offered leg priced as ONE set (step#4093,
     # ruling#4123: callers price a set), which loads what pricing the legs'
     # transfers reads before it prices.

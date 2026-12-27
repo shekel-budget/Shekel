@@ -1,95 +1,72 @@
 {% from "_balance_question.html" import balance_answers %}
-{% from "_money_macros.html" import money, worded %}
-{# "Before this is saved": is each unpaid payment already in the balance typed?
-   (ruling#6503, ruling#6516, ruling#6697)
+{% from "_money_macros.html" import money %}
+{# Is each unpaid payment already in the balance typed?  (ruling#6503, ruling#6516,
+   ruling#7208)
 
-   The inside of the window (accounts/_payment_questions_modal.html), and what a save
-   refused from it answers with, in place, the answers given kept.
+   What the window over a card's balance form asks under its list, drawn again as he ticks
+   and when a save is refused over an answer, the answers that still count kept.  Nothing at
+   all where there is no payment to ask about.
 
-   **The balance goes with the answers**, in the three hidden boxes: the figure as typed,
-   what it was asked as, and the day, which a blank box had left to the save.  The form
-   behind the window is not read again.
+   **One the card works out has no amount of its own**, so its question names none: how much
+   was sent is the Yes's box, filled in, with what it was set to pay said beside it.
 
-   ``novalidate``, so an answer left out is said by the save in its own words, where the
-   browser would say only that an option is to be picked.
-
-   Expected context:
-     account   -- the card.
-     typed     -- the balance typed, in the page's words (``liability_sign.WordedBalance``).
-     figure    -- the same as the box holds it: what is owed, positive.
-     read_on   -- the day it was typed for.
-     lower_by  -- how much less it is than the records come to, or none where it is no
-                  less.
-     save_url  -- the balance's save, with the screen that opened the form.
-     questions -- one ``_payment_questions.PaymentQuestion`` a payment, in the order they
-                  are asked; none where the only one asked about has since been settled
-                  elsewhere.
-     error     -- why the save was refused, where that is of them all; else none. #}
-<form class="modal-content" id="payment-questions" novalidate
-      hx-patch="{{ save_url }}"
-      hx-target="#anchor-editor-{{ account.id }}"
-      hx-swap="outerHTML"
-      hx-disabled-elt="find button[type=submit]"
-      hx-disinherit="hx-target hx-swap hx-disabled-elt">
-  <input type="hidden" name="payments_shown" value="true">
-  <input type="hidden" name="asks_owed" value="true">
-  <input type="hidden" name="anchor_balance" value="{{ figure }}">
-  <input type="hidden" name="observed_on" value="{{ read_on.isoformat() }}">
-  <div class="modal-header">
-    <h5 class="modal-title" id="paymentQuestionsLabel">Before this is saved</h5>
-    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-  </div>
-  <div class="modal-body small">
-    <p class="text-body-secondary mb-3">
-      You typed <strong>{{ worded(typed) }}</strong> for
-      <strong>{{ read_on.strftime('%b %-d') }}</strong>.
-      {%- if lower_by is not none %}
-      That is <strong class="font-mono">{{ money(lower_by) }}</strong> less than your
-      records come to.
-      {%- endif %}
-    </p>
-    {% for question in questions %}
-    {% set payment = question.payment %}
-    <fieldset class="mb-3{% if not loop.first %} border-top pt-3{% endif %}">
-      <input type="hidden" name="{{ question.drawn_field }}" value="true">
-      <legend class="fs-6 mb-2">
-        Is the <strong class="font-mono">{{ money(payment.amount) }}</strong> payment
-        &ldquo;{{ payment.name }}&rdquo; ({{ payment.dated.strftime('%b %-d') }}) already
-        in this balance?
-      </legend>
-      {{ balance_answers(
-           payment, question.field, question.control, question.chosen,
-           {'field': question.day_field, 'value': question.sent_on, 'max': read_on},
-           'It stays unpaid, still to leave ' ~ payment.paid_from
-             ~ '. Cancel it if you never sent it.',
-           question.starts_here,
-           none if payment.yes.paying is none else {
-             'question': payment.yes.paying, 'field': question.paying_field,
-             'chosen': question.paying_chosen,
-           },
-           amount=none if question.amount is none else {
-             'field': question.amount_field, 'value': question.amount.value,
-             'is_wrong': question.amount.is_wrong,
-           },
-         ) }}
-      {% if question.error %}
-      <div class="text-danger mt-1" role="alert">{{ question.error }}</div>
-      {% endif %}
-    </fieldset>
-    {% endfor %}
-    <div role="status" aria-live="polite"
-         hx-get="{{ url_for('accounts.anchor_difference', account_id=account.id) }}"
-         hx-include="closest form"
-         hx-trigger="load, change from:closest form"
-         hx-target="this"
-         hx-swap="innerHTML"></div>
-    {% if error %}
-    <div class="text-danger mt-2" role="alert">{{ error }}</div>
-    {% endif %}
-  </div>
-  <div class="modal-footer">
-    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Back</button>
-    <button type="submit" class="btn btn-primary"
-            {%- if not questions %} autofocus{% endif %}>Save balance</button>
-  </div>
-</form>
+   Expected context (``_payment_questions.questions_context``):
+     questions -- one ``PaymentQuestion`` a payment, in the order they are asked.
+     read_on   -- the day the balance was typed for.
+     lower_by  -- how much lower the card's balances are than the records explain, or none.
+     carried   -- whether balances typed before this one are part of that.
+     listed    -- whether a list to tick stands above.
+     ticked    -- whether anything on it is ticked, which is counted in it.
+     questions_error -- why the save was refused, where that is of them all; else none. #}
+{% if questions %}
+{% if listed %}
+<h6 class="text-uppercase text-body-secondary fs-xs fw-semibold mt-3 mb-2">
+  Then {{ 'a payment' if questions | length == 1 else 'your payments' }}
+</h6>
+{% endif %}
+{% if lower_by is not none %}
+<p class="text-body-secondary mb-2">
+  {% if carried -%}
+  Counting the balances you typed before this one, the card has come down
+  <strong class="font-mono">{{ money(lower_by) }}</strong> more than your records explain.
+  {%- else -%}
+  {{ 'With those posted, this' if ticked else 'This' }} balance is
+  <strong class="font-mono">{{ money(lower_by) }}</strong> less than your records come to.
+  {%- endif %}
+</p>
+{% endif %}
+{% endif %}
+{% for question in questions %}
+{% set payment = question.payment %}
+<fieldset class="{% if not loop.first %}border-top pt-3 mt-3{% endif %}">
+  <legend class="fs-6 mb-2">
+    Is the {% if question.amount is none %}<strong class="font-mono">{{ money(payment.amount) }}</strong> {% endif %}payment
+    &ldquo;{{ payment.name }}&rdquo; ({{ payment.dated.strftime('%b %-d') }}) already
+    in this balance?
+  </legend>
+  {{ balance_answers(
+       payment, question.field, question.control, question.chosen,
+       {'field': question.day_field, 'value': question.sent_on, 'max': read_on},
+       'It stays unpaid, still to leave ' ~ payment.paid_from ~ '. '
+         ~ ('Cancel it if you never sent it.' if question.amount is none
+            else 'If a refund brought the card down, add it to the card.'),
+       question.starts_here,
+       none if payment.yes.paying is none else {
+         'question': payment.yes.paying, 'field': question.paying_field,
+         'chosen': question.paying_chosen,
+       },
+       amount=none if question.amount is none else {
+         'field': question.amount_field, 'value': question.amount.value,
+         'is_wrong': question.amount.is_wrong, 'set_to_pay': payment.amount,
+         'before': 'those balances' if carried else 'you typed this balance',
+       },
+     ) }}
+  {% if question.error %}
+  <div class="text-danger mt-1" role="alert">{{ question.error }}</div>
+  {% endif %}
+</fieldset>
+{% endfor %}
+{% if questions_error %}
+<div class="text-danger mt-2" role="alert"
+     {%- if not questions %} tabindex="-1" autofocus{% endif %}>{{ questions_error }}</div>
+{% endif %}

@@ -328,7 +328,7 @@ def _summarise(
 
 
 def outstanding_set(
-    statement: _rows.Statement, ctx: BalanceContext,
+    statement: _rows.Statement, ctx: BalanceContext, *, payments_in: bool = True,
 ) -> OutstandingSet:
     """Return what this account has not been seen to have paid for, grouped.
 
@@ -394,6 +394,9 @@ def outstanding_set(
         ctx: The route's read pass for the statement's owner, whose basis prices
             every offer (task#2859).  It holds a card's fold, so a route that
             has just written opens a fresh one.
+        payments_in: Whether the transfers planned INTO the account are offered.  The
+            window over a card's balance form asks about each of those itself, so its
+            list leaves them out (step#7183).
 
     Raises:
         BaselineMissingError: From
@@ -458,7 +461,9 @@ def outstanding_set(
     ]
     # The transfer arm's blocks are whole already -- childless, headed by
     # their own leg -- and keyed by a pair no row id can equal.
-    groups.extend(_transfers.outstanding_transfers(statement, basis))
+    groups.extend(_transfers.outstanding_transfers(
+        statement, basis, payments_in=payments_in,
+    ))
     groups.sort(key=_block_order)
     on_a_card = statement.card_books_open_on is not None
     return _summarise(

@@ -32,7 +32,7 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.anchor_service import AnchorTrueUpOutcome
-from app.services.cash_anchor_service import apply_anchor_true_up
+from app.services.cash_anchor_service import Told, apply_anchor_true_up
 from app.services.cash_ledger import cash_anchor_facts
 from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
@@ -40,8 +40,6 @@ from tests._events import event_of
 from tests._form_controls import BrowserHoldsThePress, press
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
-    _compared,
-    _enter,
     _no,
     _question,
     _refused,
@@ -152,7 +150,8 @@ def _save(card, owes, answers=None):
     """Save *owes* as the card's balance for Jan 28, as its form does, and re-read everything."""
     try:
         return apply_anchor_true_up(
-            account=card, new_balance=-Decimal(owes), observed_on=_JAN_28, answers=answers or {},
+            account=card, new_balance=-Decimal(owes), observed_on=_JAN_28,
+            told=Told(answers=answers or {}),
         )
     finally:
         db.session.expire_all()
@@ -435,23 +434,28 @@ class TestTheWindow:
     _LESS = "less than your records come to"
 
     @staticmethod
-    def _saved_in(client, window, row, **typed):
-        """Answer Yes of *row* in *window*, sent Jan 27, with *typed* over its boxes; Save."""
-        said = {f"payment_{box}-{row.id}": value for box, value in typed.items()}
-        response = _answered(client, window, **_yes(row, _JAN_27.isoformat()), **said)
+    def _saved_in(client, window, row, of=None):
+        """Answer Yes of *row* in *window*, sent Jan 27, *of* the figure filled in; Save."""
+        response = _answered(client, window, **_yes(row, _JAN_27.isoformat(), of))
         assert response.status_code == 200, response.data[:400]
 
     def test_the_whole_payoff(self, client, card, payoff, ends_right):
-        """$0.00 typed: named and filled in at the $800.00 it asked, for Jan 28."""
+        """$0.00 typed: filled in at the $800.00 it was set to pay, for Jan 28.
+
+        Its question names no amount: how much was sent is what the box asks (ruling#7208).
+        """
         row = _row_of(payoff, _JAN_30)
         window = _window(client, card, "0.00")
         asks = _says(_question(window, row))
 
         assert (
-            f"You typed $0.00 owed for Jan 28 . That is $800.00 {self._LESS}." in _says(window)
-        )
-        assert "Is the $800.00 payment" in asks
+            "You typed $0.00 owed for Jan 28 . Nothing is saved yet. First tick everything "
+            "your statement shows as posted."
+        ) in _says(window)
+        assert f"Then a payment This balance is $800.00 {self._LESS}." in _says(window)
+        assert "Is the payment “" in asks
         assert "(Jan 30) already in this balance?" in asks
+        assert "Before you typed this balance, it was set to pay $800.00 ." in asks
         assert "Yes, it is already in it Mark it Paid You sent $ on " in asks
         posted = press(window, "Save balance", **_yes(row)).posted
         assert posted[f"payment_amount-{row.id}"] == ["800.00"]
@@ -466,20 +470,15 @@ class TestTheWindow:
         """$500.00 typed: filled in with the 800 - 500 = $300.00 it is lower by.
 
         The decision on step#7183 that it is never more than that; it was the $800.00 the
-        payment asked.  The comparison counts what the box holds, and so does the save.
+        payment asked, which is said beside the box.
         """
         row = _row_of(payoff, _JAN_30)
         box = f"payment_amount-{row.id}"
         window = _window(client, card, "500.00")
-        assert press(window, "Save balance", **_yes(row)).posted[box] == ["300.00"]
-        assert _compared(client, window, **_yes(row)).startswith(
-            "Your records $500.00 You entered $500.00 Difference $0.00",
-        )
-        assert _compared(
-            client, window, **_yes(row), **{box: ""},
-        ) == "Your records show here once you have answered."
+        assert press(window, "Save balance", **_yes(row, of="300.00")).posted[box] == ["300.00"]
+        assert "it was set to pay $800.00 ." in _says(_question(window, row))
 
-        self._saved_in(client, window, row)
+        self._saved_in(client, window, row, of="300.00")
 
         assert event_of(db.session.get(Transfer, row.id)).amount == Decimal("300.00")
         ends_right()
@@ -491,7 +490,8 @@ class TestTheWindow:
 
         window = _window(client, card, typed)
 
-        assert (f"That is $300.00 {self._LESS}." in _says(window)) is says_less
+        assert (f"This balance is $300.00 {self._LESS}." in _says(window)) is says_less
+        assert "Is the $300.00 payment" in _says(_question(window, row))
         assert (self._LESS in _says(window)) is says_less
         assert "Mark it Paid, sent on" in _says(_question(window, row))
         assert "payment_amount" not in window
@@ -513,8 +513,10 @@ class TestTheWindow:
         _is_unpaid(row)
 
     def test_typed_higher(self, client, seed_user, card, today, payoff):
-        """$840.00: no window, as today.  Jan 30 pays it: 1,000 - 840 = $160.00."""
-        assert _enter(client, card, "840.00").status_code == 200
+        """$840.00: the window asks about no payment.  Jan 30 pays it: 1,000 - 840 = $160.00."""
+        window = _window(client, card, "840.00")
+        assert "payment_answer-" not in window and self._LESS not in _says(window)
+        assert _answered(client, window).status_code == 200
 
         _is_unpaid(_row_of(payoff, _JAN_30))
         assert _balances(seed_user, card, today, _FEB_13) == (

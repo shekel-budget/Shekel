@@ -15,7 +15,8 @@ or none (**ruling#7208**).
 not ticked is on top of the balance typed, and can hide a payment sent.  So the balance
 and the ticks are staged first, and the question is read from what then stands.
 :func:`what_a_card_is_asked` stages and reads the same, for a page to show before he
-saves, and takes it all back.
+saves, and takes it all back; :func:`what_a_card_has_to_tell` does so for the window the
+form opens, with what there is to tick.
 
 **Split from :mod:`app.services.anchor_service` at task#6703**, as
 :mod:`app.services.loan_anchor_service` was at plan step ``recurrence:R20``.  A
@@ -32,7 +33,8 @@ module returns an :class:`AnchorTrueUpReport` or raises.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -93,6 +95,59 @@ class Ticked:
 
     ticks: reconcile_service.Ticks
     left_out: frozenset[int] = frozenset()
+
+
+@dataclass(frozen=True)
+class Told:
+    """Everything he said about a balance typed for a card, as he saved it.
+
+    Attributes:
+        ticked: What he ticked and unticked on the card's list, or ``None`` where he was
+            shown none.
+        answers: What he said of each unpaid payment the save asks about, by transfer id.
+    """
+
+    ticked: Ticked | None = None
+    answers: Mapping[int, PaymentAnswer] = MappingProxyType({})
+
+
+@dataclass(frozen=True)
+class CardHasToTell:
+    """What there is to tick and answer about a balance typed for a card, none of it stored.
+
+    Attributes:
+        asked: What saving it would ask of the card's unpaid payments, nothing ticked.
+        to_tick: What the card's statement could show as posted by then, less the payments
+            planned into the card, which :attr:`asked` is about.  Empty on a balance for a
+            day before the card's last one, whose list is that later balance's.
+        marked: The payments into the card already marked Paid (**ruling#5128**), none on
+            such a balance.
+        ticks_open_on: The first day whose balance can be ticked, where this one's cannot
+            be (:attr:`~app.services.reconcile_service.Statement.ticks_open_on`).
+    """
+
+    asked: PaymentsAsked
+    to_tick: reconcile_service.OutstandingSet
+    marked: reconcile_service.MarkedPayments
+    ticks_open_on: date | None
+
+    @property
+    def lists_something(self) -> bool:
+        """Return whether there is anything to tick, or to untick."""
+        return not self.to_tick.is_empty or bool(self.marked.held)
+
+
+class CardNotToldYet(Exception):
+    """A card's balance was not saved: there is something to tick or answer about it first.
+
+    Attributes:
+        has_to_tell: What there is.
+    """
+
+    def __init__(self, has_to_tell: CardHasToTell) -> None:
+        """Keep what a page draws from."""
+        super().__init__("a card's balance has something to tick or answer first")
+        self.has_to_tell = has_to_tell
 
 
 @dataclass(frozen=True)
@@ -182,16 +237,16 @@ def apply_anchor_true_up(
     account: Account,
     new_balance: Decimal,
     observed_on: date | None = None,
-    answers: Mapping[int, PaymentAnswer] = MappingProxyType({}),
-    ticked: Ticked | None = None,
+    told: Told = Told(),
+    tell_first: bool = False,
 ) -> AnchorTrueUpReport:
     """Append a balance assertion for ``account`` and commit.
 
     **A card's balance asks about its unpaid payments in the same act**
     (ruling#6503, ruling#6516, task#6703): each one the balance could hold must
-    be in *answers*, or nothing is saved and the refusal names them
+    be answered in *told*, or nothing is saved and the refusal names them
     (:func:`app.services.transfer_service.record_payment_answers`).  Its answers
-    are stored with the balance or not at all, and so is what he *ticked*
+    are stored with the balance or not at all, and so is what he ticked
     (**ruling#7208**).  Typed again, the balance that
     stands takes the ticks and answers it lacks and is not stored twice.  **What must be
     asked is read once the balance and the ticks are staged** (step#7183,
@@ -325,11 +380,10 @@ def apply_anchor_true_up(
             moved out to the doors so the account factory, which must refuse
             before it creates a row, does not make it the second application of
             a clock-dependent rule.
-        answers: What the owner said of each unpaid payment the save asks about,
-            by transfer id.  Empty for the first save of a balance, which finds
-            out what must be asked, and for every account but a card.
-        ticked: What he ticked and unticked on a card's list, on this balance; ``None``
-            where he was shown none, and for every account but a card.
+        told: What the owner said about a card's balance.  Nothing for the first save of
+            one, which finds out what must be asked, and for every account but a card.
+        tell_first: Whether the balance comes from a form that has shown him nothing yet:
+            a card's is then saved only where there is nothing to tick or answer about it.
 
     Returns:
         The :class:`AnchorTrueUpReport`: the outcome -- ``UNCHANGED`` when the
@@ -340,6 +394,8 @@ def apply_anchor_true_up(
         the owner's lock.
 
     Raises:
+        CardNotToldYet: *tell_first*, and there is something to tick or answer.  Rolled back
+            first, as every refusal below is.
         ValidationError: A tick is refused, as
             :func:`app.services.reconcile_service.record_reconciliation` says, the save
             rolled back first.  And when *observed_on* is in the future or precedes the
@@ -398,10 +454,22 @@ def apply_anchor_true_up(
     # The balance stands in the session now, new or the one already there, so a tick
     # and an answer can name it.  A refusal is rolled back HERE: what the caller draws
     # next would otherwise read the refused balance as the one that stands.
+    # The id is read BEFORE any rollback: afterwards the instance is expired, and touching
+    # an attribute opens a fresh transaction, or raises where the write itself was refused.
+    account_id = account.id
     try:
-        landed, recorded = _record_what_he_said(account, day.civil_day, ticked, answers)
-    except (ValidationError, StaleDataError):
+        if tell_first and is_revolving(account):
+            has_to_tell = _has_to_tell(account, day.civil_day)
+            if has_to_tell.lists_something or has_to_tell.asked.asks({}):
+                raise CardNotToldYet(has_to_tell)
+            landed, recorded = 0, False
+        else:
+            landed, recorded = _record_what_he_said(account, day.civil_day, told)
+    except (CardNotToldYet, ValidationError, StaleDataError):
         db.session.rollback()
+        logger.info(
+            "Anchor true-up for account %d was refused; nothing written", account_id,
+        )
         raise
 
     if not (staging.staged or recorded):
@@ -411,10 +479,6 @@ def apply_anchor_true_up(
         # the owner's write lock (taken before it read any of the owner's data,
         # plan step ``balance:X-bn``), and only a commit or a rollback
         # releases it.
-        # Read the id BEFORE the rollback: afterwards the instance is expired
-        # and touching an attribute opens a fresh transaction purely to recover
-        # a value already in hand.
-        account_id = account.id
         db.session.rollback()
         logger.info(
             "Anchor true-up for account %d asserts the balance that already "
@@ -428,7 +492,7 @@ def apply_anchor_true_up(
             outcome=AnchorTrueUpOutcome.UNCHANGED,
             governing_before=governing_before,
             governing_after=governing_before,
-            not_waiting=_ticks_of(ticked) - landed,
+            not_waiting=_ticks_of(told.ticked) - landed,
         )
 
     # After the write and BEFORE the commit, because the commit releases the
@@ -442,7 +506,7 @@ def apply_anchor_true_up(
         outcome=AnchorTrueUpOutcome.COMMITTED,
         governing_before=governing_before,
         governing_after=governing_after,
-        not_waiting=_ticks_of(ticked) - landed,
+        not_waiting=_ticks_of(told.ticked) - landed,
     )
 
 
@@ -459,7 +523,7 @@ def what_a_card_is_asked(
         card: The card.  Caller owns the ownership check.
         balance: The held balance typed.
         read_on: The day it is typed for.
-        ticked: As :func:`apply_anchor_true_up`.
+        ticked: What he ticked and unticked so far, or ``None``.
 
     Returns:
         The :class:`CardAsked`.
@@ -468,31 +532,95 @@ def what_a_card_is_asked(
         ValidationError: A tick is refused.
         StaleDataError: As :func:`apply_anchor_true_up`.
     """
-    try:
-        anchor_service.stage_anchor_true_up(
-            account=card, new_balance=balance, observed_on=read_on,
-        )
+    with _taken_back(card, balance, read_on):
         _record_the_ticks(card, read_on.civil_day, ticked)
         ctx = BalanceContext.build(card.user_id)
         return CardAsked(
             asked=transfer_service.payments_asked(card, read_on.civil_day, ctx),
             records=records_balance_at(card, ctx, read_on.civil_day),
         )
+
+
+def what_a_card_has_to_tell(
+    card: Account, balance: Decimal, read_on: ObservationDay,
+) -> CardHasToTell:
+    """Return what there is to tick and answer about *balance*, storing nothing.
+
+    What a save told to ``tell_first`` refuses with (:class:`CardNotToldYet`), for a window
+    drawn again once a tick was refused.  It ends the session's transaction, as
+    :func:`what_a_card_is_asked` does.
+
+    Args:
+        card: The card.  Caller owns the ownership check.
+        balance: The held balance typed.
+        read_on: The day it is typed for.
+
+    Returns:
+        The :class:`CardHasToTell`.
+    """
+    with _taken_back(card, balance, read_on):
+        return _has_to_tell(card, read_on.civil_day)
+
+
+@contextmanager
+def _taken_back(card: Account, balance: Decimal, read_on: ObservationDay) -> Iterator[None]:
+    """Hold *balance* staged for *card* on *read_on* for the block, then roll it all back.
+
+    Args:
+        card: The card.
+        balance: The held balance typed.
+        read_on: The day it is typed for.
+    """
+    account_id = card.id
+    try:
+        anchor_service.stage_anchor_true_up(
+            account=card, new_balance=balance, observed_on=read_on,
+        )
+        yield
     finally:
         db.session.rollback()
+        # Said, because the staging and the ticks logged themselves as done.
+        logger.info(
+            "What saving a balance for account %d would ask was read; nothing written",
+            account_id,
+        )
+
+
+def _has_to_tell(card: Account, read_on: date) -> CardHasToTell:
+    """Return what there is to tick and answer about the balance staged for *read_on*.
+
+    Args:
+        card: The card, its balance staged.
+        read_on: The day the balance is typed for.
+    """
+    ctx = BalanceContext.build(card.user_id)
+    asked = transfer_service.payments_asked(card, read_on, ctx)
+    typed = cash_ledger.governing_anchor_on(card.id, read_on)
+    if typed != cash_ledger.governing_anchor(card.id):
+        return CardHasToTell(
+            asked=asked, to_tick=reconcile_service.OutstandingSet.empty(),
+            marked=reconcile_service.MarkedPayments(), ticks_open_on=None,
+        )
+    statement = reconcile_service.Statement(
+        ctx.calendar(), card.id, typed, ctx.scenario_id,
+    )
+    return CardHasToTell(
+        asked=asked,
+        to_tick=reconcile_service.outstanding_set(statement, ctx, payments_in=False),
+        marked=reconcile_service.marked_payments(statement),
+        ticks_open_on=statement.ticks_open_on,
+    )
 
 
 def _record_what_he_said(
-    account: Account, read_on: date, ticked: Ticked | None,
-    answers: Mapping[int, PaymentAnswer],
+    account: Account, read_on: date, told: Told,
 ) -> "tuple[int, bool]":
     """Record what was ticked and answered with a card's balance, once it is staged.
 
     Args:
         account: The account the balance is typed for.
         read_on: The day it is typed for.
-        ticked: As :func:`apply_anchor_true_up`.
-        answers: As :func:`apply_anchor_true_up`.
+        told: As :func:`apply_anchor_true_up`.
 
     Returns:
         How many ticks landed, and whether anything was recorded.  ``(0, False)`` for any
@@ -505,14 +633,14 @@ def _record_what_he_said(
     """
     if not is_revolving(account):
         return 0, False
-    landed = _record_the_ticks(account, read_on, ticked)
+    landed = _record_the_ticks(account, read_on, told.ticked)
     # A pass of its own, opened after the writes it reads (the developer's ruling of
     # 2026-08-16).
     asked = transfer_service.payments_asked(
         account, read_on, BalanceContext.build(account.user_id),
     )
-    answered = transfer_service.record_payment_answers(account, asked, answers)
-    left_out = ticked is not None and bool(ticked.left_out)
+    answered = transfer_service.record_payment_answers(account, asked, told.answers)
+    left_out = told.ticked is not None and bool(told.ticked.left_out)
     return landed, bool(landed) or left_out or answered
 
 

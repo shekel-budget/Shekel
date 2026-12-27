@@ -19,12 +19,11 @@
  * own page draws the reconcile list with it, so the questions are set at `pageshow` too:
  * the browser's Back puts a tick or an amount back with no event (step#4991).
  *
- * The window a card's balance opens before it is saved holds the same answers
- * (templates/accounts/_payment_questions_modal.html, ruling#6697).  It closes as its
- * save's answer lands on the page behind it, before that answer is swapped in, since the
- * list that may follow opens a window of its own in the same place.  A save it refuses is
- * drawn again inside it, so it stays.  Closed with nothing saved, the cursor goes back to
- * the box the balance was typed in.
+ * The window a card's balance opens before it is saved holds the same answers, under what
+ * there is to tick (templates/accounts/_card_window_modal.html, ruling#7208).  It closes as
+ * its save's answer lands on the page behind it, before that answer is swapped in.  What it
+ * asks as he ticks, and a save it refuses, are drawn again inside it, so it stays.  Closed
+ * with nothing saved, the cursor goes back to the box the balance was typed in.
  */
 (function() {
   function asks(question) {

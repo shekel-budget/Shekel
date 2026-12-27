@@ -29,7 +29,9 @@ Module map:
   transfer routes split theirs (ruling R-R84).
 * :mod:`app.routes.accounts.anchor` -- The grid and Net Worth Cockpit
   anchor true-up endpoints, consumers of
-  :func:`app.services.cash_anchor_service.apply_anchor_true_up`.
+  :func:`app.services.cash_anchor_service.apply_anchor_true_up`.  A card's
+  asks through the window ``_card_window`` draws, which also answers it as
+  he ticks (``balance_questions``, step#7183).
 * :mod:`app.routes.accounts.reconcile` -- The outstanding-purchase panel
   ("which of these has your bank taken?") its context builder and both
   mounts share.  Split out of ``anchor`` when that module reached the

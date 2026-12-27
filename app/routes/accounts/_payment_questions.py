@@ -1,15 +1,10 @@
 """
-Shekel Budget App -- the window that asks about a card's unpaid payments
+Shekel Budget App -- the questions about a card's unpaid payments
 
 A card's balance is saved with an answer for each unpaid payment it could already hold
-(**ruling#6503**, **ruling#6516**, **ruling#7165**).  The form asks nothing while it is
-typed in: Enter sends it, the save says what it needs to know
-(:class:`~app.services.transfer_service.PaymentsUnanswered`), and that is drawn here as a
-window over the form (**ruling#6697**).
-
-:mod:`app.routes.accounts.anchor` owns the save and :mod:`app.routes.accounts.difference`
-the comparison beneath the questions; both read the answers through
-:func:`submitted_answers`, so the comparison counts what the save would record.
+(**ruling#6503**, **ruling#6516**, **ruling#7165**).  This draws those questions, each box
+as he left it or filled in, and reads the answers a page posts.  The window they stand in is
+:mod:`app.routes.accounts._card_window`'s.
 """
 
 from collections.abc import Mapping
@@ -17,24 +12,19 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from flask import render_template, url_for
-from flask.typing import ResponseReturnValue
-
-from app.models.account import Account
-from app.services import liability_sign
+from app.services.cash_anchor_service import Told
 from app.services.transfer_service import (
     PaymentAnswer,
     PaymentAsked,
+    PaymentsAsked,
     PaymentsUnanswered,
 )
 from app.utils.account_validation import _payment_answer_schema
 from app.utils.digit_strings import parse_row_id
-from app.utils.error_fragments import designed_error
 from app.utils.money import ZERO
 
 #: What the controls of one payment are named by, before its transfer id.
 _ANSWER_PREFIX = "payment_answer-"
-_DRAWN_PREFIX = "payment_asked-"
 _DAY_PREFIX = "payment_sent_on-"
 _AMOUNT_PREFIX = "payment_amount-"
 _PAYING_PREFIX = "payment_paying-"
@@ -86,14 +76,6 @@ class PaymentQuestion:
         return f"{_ANSWER_PREFIX}{self.payment.transfer_id}"
 
     @property
-    def drawn_field(self) -> str:
-        """Return the name of the box that says the window asks about it.
-
-        Its answer cannot say so: a choice nobody has made posts nothing.
-        """
-        return f"{_DRAWN_PREFIX}{self.payment.transfer_id}"
-
-    @property
     def day_field(self) -> str:
         """Return the name the day it was sent posts under."""
         return f"{_DAY_PREFIX}{self.payment.transfer_id}"
@@ -120,7 +102,7 @@ def submitted_answers(form: Mapping[str, str]) -> dict[int, PaymentAnswer]:
     A value that spells no answer is left out, and the save then asks again.
 
     Args:
-        form: The window's form, or the query string its comparison is asked with.
+        form: The window's form.
     """
     answers = {}
     for field, posted in form.items():
@@ -140,83 +122,45 @@ def submitted_answers(form: Mapping[str, str]) -> dict[int, PaymentAnswer]:
     return answers
 
 
-def questions_drawn(form: Mapping[str, str]) -> frozenset[int]:
-    """Return the payments the window *form* came from asks about, by transfer id.
+def questions_context(
+    asked: PaymentsAsked, told: Told, refused: PaymentsUnanswered | None = None,
+) -> dict:
+    """Return what ``accounts/_payment_questions.html`` draws once *told* is said.
+
+    **The cursor starts on the first left to answer** where nothing stands before it, and
+    after a refusal.  Under a list it stays where he is ticking.
 
     Args:
-        form: The query string its comparison is asked with.
-    """
-    ids = (
-        parse_row_id(field.removeprefix(_DRAWN_PREFIX))
-        for field in form if field.startswith(_DRAWN_PREFIX)
-    )
-    return frozenset(transfer_id for transfer_id in ids if transfer_id is not None)
-
-
-def payment_questions_response(
-    account: Account, revert_context: str | None, balance: Decimal,
-    refused: PaymentsUnanswered, given: Mapping[int, PaymentAnswer] | None,
-) -> ResponseReturnValue:
-    """Answer a card's save with the window that asks what it needs to know.
-
-    The form's own save opens the window over the form, which is left as it was typed.
-    The window's save draws the window again, with the refusal and the answers given.
-
-    Args:
-        account: The card.
-        revert_context: The normalized token of the screen the form was opened from.
-        balance: The held balance typed.
-        refused: The save's refusal.
-        given: The answers the window sent, or ``None`` where the form sent the save,
-            which has asked nothing yet and so has nothing to be told.
+        asked: What the save asks, what *told* ticks counted in.
+        told: What was said so far.  Its ticks are ``None`` where no list stands above.
+        refused: The save's refusal, where that is what draws them, or ``None``.
 
     Returns:
-        The designed 400.
+        The template context.
     """
-    context = {
-        "account": account,
-        "typed": liability_sign.worded_balance(account.account_type, balance),
-        "figure": liability_sign.shown_figure(account.account_type, balance),
-        "read_on": refused.asked.read_on,
-        "lower_by": refused.asked.lower_by if refused.asked.lower_by > ZERO else None,
-        "save_url": url_for(
-            "accounts.true_up", account_id=account.id, revert=revert_context,
-        ),
-        "questions": _questions(refused, given or {}),
-        "error": refused.facts if given is not None and refused.about is None else None,
+    given, listed = told.answers, told.ticked is not None
+    payments = asked.asks(given)
+    about = None if refused is None else refused.about
+    needs_him = about or next(
+        (payment.transfer_id for payment in payments if payment.heard(given) is None), None,
+    )
+    return {
+        "questions": [
+            _question(
+                payment, payment.heard(given),
+                error=refused.facts if about == payment.transfer_id else None,
+                starts_here=(refused is not None or not listed)
+                and payment.transfer_id == needs_him,
+            )
+            for payment in payments
+        ],
+        "read_on": asked.read_on,
+        "lower_by": asked.lower_by if asked.lower_by > ZERO else None,
+        "carried": asked.carried,
+        "listed": listed,
+        "ticked": listed and told.ticked.ticks.count > 0,
+        "questions_error": refused.facts if refused is not None and about is None else None,
     }
-    if given is None:
-        return designed_error(
-            render_template("accounts/_payment_questions_modal.html", **context),
-            400, reswap="none",
-        )
-    return designed_error(
-        render_template("accounts/_payment_questions.html", **context),
-        400, retarget="#payment-questions",
-    )
-
-
-def _questions(
-    refused: PaymentsUnanswered, given: Mapping[int, PaymentAnswer],
-) -> list[PaymentQuestion]:
-    """Return each payment *refused* asks about as the window draws it.
-
-    Args:
-        refused: The save's refusal.
-        given: The answers sent, by transfer id.
-    """
-    heard = [(payment, payment.heard(given)) for payment in refused.payments]
-    needs_him = refused.about or next(
-        (payment.transfer_id for payment, answer in heard if answer is None), None,
-    )
-    return [
-        _question(
-            payment, answer,
-            error=refused.facts if refused.about == payment.transfer_id else None,
-            starts_here=payment.transfer_id == needs_him,
-        )
-        for payment, answer in heard
-    ]
 
 
 def _question(

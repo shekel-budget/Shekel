@@ -539,7 +539,7 @@ def leave_a_kept_payment(item):
     from app.enums import StatusEnum
     from app.extensions import db
     from app.models.transfer import Transfer
-    from tests._test_helpers._migrations import step_down_through_the_payment_rule
+    from tests._test_helpers._step_downs import step_down_through_the_payment_rule
 
     step_down_through_the_payment_rule(db.session)
     db.session.flush()

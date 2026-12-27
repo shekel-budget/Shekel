@@ -10,8 +10,8 @@ tests/_events/_read.py: the package itself, whose one reader this is
 tests/_legacy_credit.py: plants the old Credit shapes, which nothing in the app writes any more
 tests/_test_helpers/__init__.py: hands on the names of the column builders and row readers its modules define
 tests/_test_helpers/_amount_bases_and_stubs.py: matches two bank lines no act could, for the books rule's own tests
-tests/_test_helpers/_migrations.py: steps the schema down through a migration of the payments' rule
 tests/_test_helpers/_settle_days_and_sides.py: builds the settle-day columns for tests of those columns, and the payment an old undo left
+tests/_test_helpers/_step_downs.py: steps the schema down through a migration of the payments' rule
 tests/figures/cards.py: reads the purchases a card's statement charges, which the app works out
 tests/figures/controls/card_charge.py: adds a dollar straight to the tables, to show which figures move
 tests/figures/controls/loan_payment.py: adds a cent straight to the tables, to show which figures move

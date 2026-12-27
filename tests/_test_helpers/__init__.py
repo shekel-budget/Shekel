@@ -80,6 +80,9 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
+    load_init_database_module,
+)
+from ._step_downs import (
     let_a_due_date_be_empty,
     give_the_bill_row_its_day_back,
     with_the_bill_rows_day_back,
@@ -87,7 +90,6 @@ from ._migrations import (
     step_down_through_the_old_credit_drop,
     step_down_through_the_payment_rule,
     step_down_through_the_transfer_column_drop,
-    load_init_database_module,
 )
 from ._users_and_eras import (
     enable_mfa,

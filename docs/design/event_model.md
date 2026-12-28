@@ -256,7 +256,9 @@ account, and a day the owner stated for the other side is taken as it is. On eit
 transfer it is never before the day of a balance the money is known not to be in, nor, on every
 account but a loan, before the day the account opened (step#7251):
 $1,000.00 sent from checking on Oct 18 to savings opened with $25.81 on Oct 20 counts there from Oct
-20, whether that balance had it or not. `app/services/money_moved/_worked_out.py` is the whole of
+20, whether that balance had it or not. Nor is it after the day either account opened, where the
+balance it opened with had the money already (step#7251): in savings by Oct 20, it leaves checking
+by Oct 20, however late Paid was pressed. `app/services/money_moved/_worked_out.py` is the whole of
 row 6, with what a typed balance does to it, and it works the day out each time the money is read
 (step#7250). A payment said not to be in one balance is not in a later one typed for a day before
 Paid was pressed until the owner says so, and that balance's save asks him (ruling#7331):

@@ -210,11 +210,24 @@ def _kept_on_a_card(
     return max(left_on, after)
 
 
+def _opened_holding(row: Row) -> date | None:
+    """The day the account of *row* opened, where what it opened with had the money already."""
+    if row.reconciled_by_id is None or db.session.execute(
+        select(AccountOpening.balance_id)
+        .where(AccountOpening.account_id == row.account_id)
+        .order_by(AccountOpening.id.desc()).limit(1)
+    ).scalar_one() != row.reconciled_by_id:
+        return None
+    return _opened_on(row.account_id)
+
+
 def _day_nobody_said(silent: Row, other: Row, paid_on: date, due: date | None, not_in: int | None):
     """The day of a transfer's side that stores none, worked out from what does.
 
     Written from the rule and never from the app's reader of it, which it grades.  On every
     account but a loan it is never before the day the account opened (step#7251's Decision).
+    Money either account opened with had left the one and reached the other by that day
+    (step#7251's Decision, "the other account counts it from that day too").
 
     Args:
         silent: The side.
@@ -226,6 +239,9 @@ def _day_nobody_said(silent: Row, other: Row, paid_on: date, due: date | None, n
     """
     left_on = paid_on if other.settled_on is None else other.settled_on
     typed = other.basis == SettledDayBasisEnum.ENTERED.value
+    for held_from in map(_opened_holding, (silent, other)):
+        if held_from is not None:
+            left_on = min(left_on, held_from)
     if silent.on_a_card and not typed:
         left_on = _kept_on_a_card(silent.account_id, due, left_on, paid_on, not_in)
     if not silent.on_a_loan:

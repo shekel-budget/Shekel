@@ -58,6 +58,7 @@ def hear_the_answers(
     in_the_cards = of_the_card.told is not None and of_the_card.told.already_in
     return stated._replace(
         told_of=frozenset(answer.balance_id for answer in heard),
+        told_in=frozenset(answer.balance_id for answer in heard if answer.already_in),
         in_a_balance=stated.in_a_balance or in_the_cards,
     )
 

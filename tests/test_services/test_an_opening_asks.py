@@ -26,6 +26,7 @@ from app.extensions import db
 from app.services import opening_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.cash_ledger import account_opening_fact
+from app.services.money_moved import moved_on
 from app.services.opening_service import BooksOpening
 from app.services.pay_calendar import calendar_for
 from app.services.transfer_legs import transfer_sides
@@ -41,9 +42,11 @@ from tests._events import event_of, side_on
 from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
     an_entered_day,
+    an_observed_day,
     create_account_via_service,
     create_transfer,
     freeze_today,
+    restate_account_opening,
     restate_opening_equity,
     typed,
 )
@@ -144,6 +147,15 @@ class _Asked:
             act(*args, **changes)
         db.session.rollback()
         return refused.value.facts
+
+    def moves_on(self, account):
+        """The day the app has the money move on *account*."""
+        (share,) = [
+            share for share in moved_on(account.id, self.seed_user["scenario"].id)
+            if share.plan.transfer is not None
+            and share.plan.transfer.id == self.transfer.id
+        ]
+        return share.side.bank_day.civil
 
     def reads(self, account, *after):
         """What *account* reads at the end of each day."""
@@ -302,7 +314,8 @@ class TestWhatPaidDoesWithIt:
     def test_both_accounts_opened_that_day(self, asked):
         """Each is asked and each must be answered: savings had it, checking had not let it go.
 
-        Savings holds $1,000.00 throughout.  Checking opened with $1,000.00, less the $200.00.
+        Savings holds $1,000.00 throughout, so the $200.00 had left checking by the day both
+        opened: 1,000 - 200 = $800.00 from that day.
         """
         savings, checking = asked.open(), asked.open("Checking")
         asked.plan(savings, from_account=checking)
@@ -316,7 +329,7 @@ class TestWhatPaidDoesWithIt:
 
         asked.pay(3, (savings, True), (checking, False))
         assert asked.reads(savings, 0, 3) == [_THOUSAND, _THOUSAND]
-        assert asked.reads(checking, 0, 3) == [_THOUSAND, _LESS_IT]
+        assert asked.reads(checking, 0, 3) == [_LESS_IT, _LESS_IT]
 
     def test_undone_and_paid_again(self, asked):
         """A Yes goes with the payment it was said of, so the next Paid asks again."""
@@ -339,6 +352,116 @@ class TestWhatPaidDoesWithIt:
         )
 
         assert is_projected(asked.transfer)
+
+
+
+class TestTheOtherAccountAfterAYes:
+    """$200.00 already in the balance one account was opened with had left the other by then.
+
+    The control is the tree before the piece, which counted it on the other account from the
+    day Paid was pressed: checking read $1,000.00, $200.00 too much, until then.
+    """
+
+    @pytest.mark.parametrize("pressed", [0, 3, 9])
+    def test_it_left_checking_by_the_day_savings_opened(self, asked, pressed):
+        """Checking holds $1,000.00 the day before, and 1,000 - 200 = $800.00 from day 0."""
+        savings = asked.open()
+        asked.plan(savings, -1)
+
+        asked.pay(pressed, (savings, True))
+
+        assert asked.reads(asked.checking, -1, 0, 9) == [_THOUSAND, _LESS_IT, _LESS_IT]
+        assert asked.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
+
+    def test_it_reached_checking_by_the_day_savings_opened(self, asked):
+        """Already out of savings' $1,000.00: checking holds 1,000 + 200 from day 0."""
+        savings = asked.open()
+        asked.plan(asked.checking, from_account=savings)
+
+        asked.pay(3, (savings, True))
+
+        assert asked.reads(asked.checking, -1, 0, 3) == [_THOUSAND, _WITH_IT, _WITH_IT]
+        assert asked.reads(savings, 0, 3) == [_THOUSAND, _THOUSAND]
+
+    @pytest.mark.parametrize("day_of", [an_entered_day, an_observed_day])
+    def test_a_day_given_for_checking_stands(self, asked, day_of):
+        """He types day 2 for checking, or its bank shows it: $1,000.00 until then."""
+        savings = asked.open()
+        asked.plan(savings)
+
+        asked.pay(3, (savings, True), side_days=(
+            SideDay(asked.checking.id, day_of(asked.day(2))),
+        ))
+
+        assert asked.reads(asked.checking, 1, 2) == [_THOUSAND, _LESS_IT]
+
+    def test_a_bank_day_of_savings_says_nothing_of_checking(self, asked):
+        """Savings' bank posts it on day 2, and the $1,000.00 had it: gone by day 0."""
+        savings = asked.open()
+        asked.plan(savings)
+
+        asked.pay(3, (savings, True), side_days=(
+            SideDay(savings.id, an_observed_day(asked.day(2))),
+        ))
+
+        assert asked.reads(asked.checking, -1, 0) == [_THOUSAND, _LESS_IT]
+
+    def test_it_goes_with_the_answer(self, asked):
+        """Changed to No, checking counts it from the day Paid was pressed; and back again."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.pay(3, (savings, True))
+
+        asked.save(5, (savings, False))
+        assert asked.reads(asked.checking, 0, 2, 3) == [_THOUSAND, _THOUSAND, _LESS_IT]
+
+        asked.save(5, (savings, True))
+        assert asked.reads(asked.checking, 0, 2, 3) == [_LESS_IT] * 3
+
+    @pytest.mark.parametrize("had, left_on", [(True, 0), (False, 2)])
+    def test_two_opened_on_two_days(self, asked, had, left_on):
+        """Out of savings, opened day 0, into one opened day 2 that had it: gone by day 2.
+
+        Out of savings' $1,000.00 already, it had gone by day 0; the other counts it from
+        the day it opened all the same.
+        """
+        savings = asked.open()
+        asked.opened_on, first = asked.day(2), asked.opened_on
+        other = asked.open("HYSA")
+        asked.opened_on = first
+        asked.plan(other, from_account=savings)
+
+        asked.pay(5, (savings, had), (other, True))
+
+        event = event_of(asked.transfer)
+        for account, moved in ((savings, left_on), (other, 2)):
+            assert asked.moves_on(account) == asked.day(moved)
+            assert side_on(event, account).bank_day.day == asked.day(moved)
+        assert asked.reads(other, 2, 5) == [_THOUSAND, _THOUSAND]
+        assert asked.reads(savings, 1, 2, 5) == (
+            [_THOUSAND] * 3 if had else [_THOUSAND, _LESS_IT, _LESS_IT]
+        )
+
+    @pytest.mark.parametrize("said_first", [False, True])
+    def test_an_opening_nobody_typed_leaves_it_out_already(self, asked, said_first):
+        """Checking's first balance is worked out for day 1, after the $200.00 had gone.
+
+        In savings by day 0, it is in that balance already, so recording it takes it off a
+        second time.  Refused as he says so: with Paid, and of one already Paid.
+        """
+        savings, checking = asked.open(), asked.open("Checking")
+        restate_account_opening(db.session, checking, asked.day(1))
+        db.session.commit()
+        asked.plan(savings, from_account=checking)
+        if said_first:
+            asked.pay(3, (savings, False))
+
+        with pytest.raises(ValidationError) as refused:
+            (asked.save if said_first else asked.pay)(3, (savings, True))
+        db.session.rollback()
+
+        assert "The Checking's books open on" in str(refused.value)
+        assert "anything that moved by then is already inside it" in str(refused.value)
 
 
 class TestAnsweredBeforePaid:
@@ -387,7 +510,7 @@ class TestAnsweredBeforePaid:
         assert asked.transfer.after_balance_id is None
 
     def test_a_yes_for_one_account_asks_of_the_other(self, asked):
-        """It is Paid now, and Paid waits for both."""
+        """It is Paid now, and Paid waits for both.  In savings by day 0: 1,000 - 200 from then."""
         savings, checking = asked.open(), asked.open("Checking")
         asked.plan(savings, from_account=checking)
 
@@ -396,7 +519,7 @@ class TestAnsweredBeforePaid:
 
         asked.save(3, (savings, True), (checking, False))
         assert asked.reads(savings, 0, 3) == [_THOUSAND, _THOUSAND]
-        assert asked.reads(checking, 0, 3) == [_THOUSAND, _LESS_IT]
+        assert asked.reads(checking, 0, 3) == [_LESS_IT, _LESS_IT]
 
     @pytest.mark.parametrize("arrives, reads", [(True, _WITH_IT), (False, _LESS_IT)])
     def test_a_no_is_kept_until_paid_and_through_an_undo(self, asked, arrives, reads):

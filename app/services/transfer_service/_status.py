@@ -101,11 +101,13 @@ class _DaysLeft:
         paid_on: The day it was paid, which places a side nobody gave one.
         after: The last balance typed for the account the money reached that it is not in,
             or ``None``.
+        moved_by: The day of an opening he says had the money already, or ``None``.
     """
 
     given: PairDays
     paid_on: date
     after: CashAnchorFact | None
+    moved_by: date | None
 
 
 #: What a transfer the act leaves unpaid says of when it moved: nothing.
@@ -138,8 +140,9 @@ def _days_left(
     """
     held = _held_days(legs)
     given = given_days(held, stated)
-    said = _said_of(legs, given)
-    by_date = WorkingOut.over((said,)).days_of(said.by_its_dates)
+    said = _said_of(legs, given, stated)
+    working_out = WorkingOut.over((said,))
+    by_date = working_out.days_of(said.by_its_dates)
     after = balance_it_came_after(DatedPayment(
         transfer=said.transfer, settlement=settlement,
         recorded=legs[0].record is not None,
@@ -152,7 +155,7 @@ def _days_left(
             and stated.income.basis is not SettledDayBasisEnum.OBSERVED
         ),
     ))
-    return _DaysLeft(given, said.paid_on, after)
+    return _DaysLeft(given, said.paid_on, after, working_out.moved_by(said))
 
 
 def _held_days(legs: "tuple[TransferLeg, TransferLeg]") -> PairDays:
@@ -164,16 +167,18 @@ def _held_days(legs: "tuple[TransferLeg, TransferLeg]") -> PairDays:
 
 
 def _said_of(
-    legs: "tuple[TransferLeg, TransferLeg]", given: PairDays,
+    legs: "tuple[TransferLeg, TransferLeg]", given: PairDays, stated: PairDays = NO_DAYS,
 ) -> SaidOfATransfer:
     """Return what is said of a transfer that *given* leaves its sides dated by.
 
     The balances it names are those it holds already, which a save's answer is written to
-    before its days are worked out (``._balance_answer``).
+    before its days are worked out (``._balance_answer``), but for the ones its accounts were
+    opened with, whose answer is written after (:mod:`._opening_question`).
 
     Args:
         legs: The ``(expense, income)`` legs with their records.
         given: The day each side has been given.
+        stated: What the act states, with what it was told of the openings.
     """
     transfer, paying = legs[0].transfer, legs[0].record
     return SaidOfATransfer(
@@ -181,6 +186,9 @@ def _said_of(
         paid_on=_fallback_day(transfer) if paying is None else paying.purchased_on,
         paying_after_balance_id=legs[0].after_balance_id,
         after_balance_id=transfer.after_balance_id,
+        found_in=(
+            SaidOfATransfer.balances_with(legs) - stated.told_of
+        ) | stated.told_in,
     )
 
 
@@ -247,7 +255,11 @@ def _reject_a_day_inside_an_opening(
             continue
         if account_opening_fact(account.id).balance_id in stated.told_of:
             continue
+        # In what the other account opened with, it had left this one by that day, whenever
+        # Paid was pressed: an opening nobody typed for a later day leaves it out already.
         moved_on = days.paid_on if other is None else other.day
+        if days.moved_by is not None:
+            moved_on = min(moved_on, days.moved_by)
         reject_one_planned_later(transfer, account, moved_on)
         reject_movement_before_books_open(
             account.id, moved_on, about=money_writer.which_payment(transfer),

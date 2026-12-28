@@ -319,9 +319,12 @@ def test_both_accounts_opened_the_same_day(books, savings_had_it, checking_had_l
     """$200.00 between two accounts opened that day: each has its own answer.
 
     Savings held $1,000.00 with it and $800.00 without, checking $800.00 with it gone and
-    $1,000.00 before.  Each reads what was typed on the day, and from the next, when Paid was
-    pressed, $1,000.00 and $800.00: $1,800.00 in all.
+    $1,000.00 before.  Where either had it already the money had moved by that day, so the
+    other counts it from then too: savings 800 + 200 = $1,000.00 and checking 1,000 - 200 =
+    $800.00, $1,800.00 in all.  Where neither had, each reads what was typed until Paid is
+    pressed the day after.
     """
+    either_had_it = savings_had_it or checking_had_let_it_go
     typed = (
         "1000.00" if savings_had_it else "800.00",
         "800.00" if checking_had_let_it_go else "1000.00",
@@ -332,9 +335,12 @@ def test_both_accounts_opened_the_same_day(books, savings_had_it, checking_had_l
     for account, had in ((savings, savings_had_it), (checking, checking_had_let_it_go)):
         (moved.was_in if had else moved.came_after)(account)
 
-    assert books.reads(savings, 0, 1, 9) == [Decimal(typed[0]), _THOUSAND, _THOUSAND]
+    on_the_day = (_THOUSAND, Decimal("800.00")) if either_had_it else (
+        Decimal("800.00"), _THOUSAND,
+    )
+    assert books.reads(savings, 0, 1, 9) == [on_the_day[0], _THOUSAND, _THOUSAND]
     assert books.reads(checking, 0, 1, 9) == [
-        Decimal(typed[1]), Decimal("800.00"), Decimal("800.00"),
+        on_the_day[1], Decimal("800.00"), Decimal("800.00"),
     ]
 
 

@@ -82,12 +82,14 @@ class PairDays(NamedTuple):
             balance typed for the card already had it (:attr:`SideDay.in_a_balance`).
         told_of: For a stated pair, the balances its accounts were opened with that he says
             in the same act had this money or had not (:mod:`._opening_question`), by id.
+        told_in: Those of them he says had it.
     """
 
     expense: SettleDay | None
     income: SettleDay | None
     in_a_balance: bool = False
     told_of: frozenset[int] = frozenset()
+    told_in: frozenset[int] = frozenset()
 
     @property
     def states_a_day(self) -> bool:

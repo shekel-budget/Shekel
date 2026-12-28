@@ -43,7 +43,11 @@ from app.services.transfer_service import (
 )
 from app.utils.balance_predicates import is_projected
 from tests._events import HowKnown, event_of, side_on
-from tests._test_helpers import an_observed_day, restate_opening_equity
+from tests._test_helpers import (
+    an_observed_day,
+    create_transfer,
+    restate_opening_equity,
+)
 from tests.test_services.test_an_opening_asks import _Asked
 
 _THREE_HUNDRED = Decimal("300.00")
@@ -287,7 +291,11 @@ class TestTheAccountThatPays:
         assert paying.reads(checking, 3, 9) == [Decimal(reads)] * 2
 
     def test_it_is_asked_though_he_says_no_of_the_card(self, paying):
-        """The card had not got it, and checking's $700.00 had already let it go."""
+        """The card had not got it, and checking's $700.00 had already let it go.
+
+        It had left checking by the day both opened, so it comes off the $800.00 from that day:
+        800 - 300 = $500.00 owed.
+        """
         card, checking = paying.card(), paying.open("Checking", "700.00")
         paying.plan(card, -1, from_account=checking, amount=_THREE_HUNDRED)
         no = paying.says(3, False)
@@ -296,7 +304,29 @@ class TestTheAccountThatPays:
         paying.pay(3, (checking, True), balance_answer=no)
 
         assert paying.reads(checking, 0, 9) == [Decimal("700.00")] * 2
-        assert paying.reads(card, 0, 9) == [_OWES_800, _OWES_500]
+        assert paying.reads(card, 0, 9) == [_OWES_500, _OWES_500]
+
+    def test_the_card_keeps_the_payments_own_date(self, paying):
+        """Dated day -1, and out of checking by day 0: $500.00 owed from day -1 (ruling#4906)."""
+        card, checking = paying.card(-20), paying.open("Checking", "700.00")
+        paying.plan(card, -1, from_account=checking, amount=_THREE_HUNDRED)
+
+        paying.pay(3, (checking, True))
+
+        assert paying.reads(card, -2, -1, 0, 3) == [_OWES_800] + [_OWES_500] * 3
+
+    def test_a_card_payment_with_no_date_comes_off_when_checking_let_it_go(self, paying):
+        """No date of its own: 800 - 300 = $500.00 owed from day 0, not from the press."""
+        card, checking = paying.card(-20), paying.open("Checking", "700.00")
+        paying.transfer = create_transfer(
+            paying.seed_user, checking, card, paying.paychecks[2], amount=_THREE_HUNDRED,
+        )
+        db.session.commit()
+        assert paying.transfer.due_date is None
+
+        paying.pay(3, (checking, True))
+
+        assert paying.reads(card, -1, 0, 3) == [_OWES_800, _OWES_500, _OWES_500]
 
     def test_both_had_it(self, paying):
         """Sent before either opened, so neither side has a day: $700.00, and $800.00 owed."""

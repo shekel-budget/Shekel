@@ -79,12 +79,14 @@ Rules implemented:
   was in, and a bare write forgets all three (step#6235).  Structure will hold it once
   step#6237 replaces the tables; until then this name fence does.
 * ``shekel-private-module-import`` (W9910, :mod:`.package_privacy`): the
-  balance arc's Phase D gate (step D-gate) -- a package's private modules are
+  balance arc's Phase D gate (step D-gate) -- what a package keeps private is
   private. A module outside package ``P`` may not import ``P._x``, nor any
   name from it, in any spelling: ``from P._x import name`` (the form the stock
   ``import-private-name`` extension is fail-open for, finding N-26),
   ``from P import _x``, or ``import P._x``, aliased or not, relative or
-  absolute, TYPE_CHECKING included. Name-INDEPENDENT and fail-closed (no
+  absolute, TYPE_CHECKING included. In ``app`` a private name of a public file
+  is held the same way, and an owner's own tests, in ``tests/`` under its name,
+  are inside it. Name-INDEPENDENT and fail-closed (no
   allowlist, no producer list), it is the structural boundary that let the
   balance name fences DELETE instead of being maintained forever -- at plan
   step D3 down to one call surface, and at plan step E1e down to the W9909

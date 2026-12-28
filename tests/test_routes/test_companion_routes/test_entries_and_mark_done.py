@@ -264,7 +264,7 @@ class TestMarkDoneIntegration:
         card (settled badge, no Mark Paid, and -- because can_edit is
         false -- no owner-only Edit Amount / Open Full), and NO event
         (step#4866): the page shows none of the figures the owner's is told
-        to draw again, and on ``balanceChanged`` it loads itself again.
+        to draw again.
         """
         template = _make_template(
             seed_user, companion_visible=True, name="Groceries",

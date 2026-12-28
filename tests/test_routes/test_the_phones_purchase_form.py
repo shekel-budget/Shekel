@@ -157,9 +157,9 @@ class TestWhatItAsks:
 
     @staticmethod
     def _labels(card):
-        return [
-            label.strip() for label in re.findall(r"<label class=\"btn [^>]*><i [^>]*></i>([^<]*)", card)
-        ]
+        """What each "Paid with" button of *card* says, in order."""
+        buttons = re.findall(r"<label class=\"btn [^>]*><i [^>]*></i>([^<]*)", card)
+        return [label.strip() for label in buttons]
 
     def test_with_no_card_there_is_nothing_to_ask(self, her, seed_user, gas):
         """Checking alone: no button, and savings is not the companion's to pick."""
@@ -204,16 +204,20 @@ class TestTheCompanionsCardStaysOpen:
         assert f'aria-label="Gas: {figures}' in body, re.findall(r'aria-label="Gas[^"]*"', body)
 
     def test_an_add_a_change_and_a_delete(self, her, gas):
-        """$57.75 of $80.00 after the add, $60.00 after its change, $12.35 after its delete."""
-        self._is_their_open_card(_add(her, gas), gas, "$57.75 / $80.00")
+        """$22.25 left after the add, $20.00 after its change, $67.65 after its delete.
+
+        What is left of $80.00 with $57.75, $60.00 and $12.35 bought, in the words of
+        ruling#7349 (3A).
+        """
+        self._is_their_open_card(_add(her, gas), gas, "$22.25 left of $80.00")
         added = _newest(gas)
         address = f"/transactions/{gas.id}/entries/{added.ref}?host=tp"
 
         changed = her.patch(address, data={
             "amount": "47.65", "direction": "charge", "description": "Highway Stop",
         })
-        self._is_their_open_card(changed, gas, "$60.00 / $80.00")
-        self._is_their_open_card(her.delete(address), gas, "$12.35 / $80.00")
+        self._is_their_open_card(changed, gas, "$20.00 left of $80.00")
+        self._is_their_open_card(her.delete(address), gas, "$67.65 left of $80.00")
 
     def test_a_closed_envelope_keeps_its_form_one_tap_away(self, her, gas):
         """Closed, the form is folded; a purchase added there answers the closed card, open."""

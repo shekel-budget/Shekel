@@ -616,6 +616,16 @@
 }
 
 /* =============================================
+   A COMPANION'S PAGE (companion/, grid/_close_envelope.html)
+   Once the rest of the year or the close question is showing, the button
+   that opened it has nothing left to do.
+   ============================================= */
+.coming-up .collapse.show + .btn,
+.close-envelope > .btn:has(+ .collapse.show) {
+  display: none;
+}
+
+/* =============================================
    A PHONE'S ADD-PURCHASE FORM (grid/_phone_purchase_form.html)
    Its one button says what it will add, off the refund tick itself, so
    the words are right after a browser's Back too.  The account picked is

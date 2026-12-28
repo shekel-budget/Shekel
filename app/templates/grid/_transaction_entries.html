@@ -8,8 +8,8 @@
      purchase_list     -- the ``entry_service.PurchaseList``: the purchases as
                           whole lines, what remains, and what the forms may
                           offer.  Each part is described there, once.
-     today             -- the USER's today (display timezone): the add form's
-                          default purchased_on AND both pickers' ``max``.
+     today             -- the USER's today (display timezone): the pickers'
+                          ``max``, and the day the popup's add form begins with.
                           Must be the same clock entry_service refuses a future
                           purchase date on (ruling R-M), or the form could
                           offer a value the service rejects.
@@ -398,8 +398,8 @@
   <div class="text-muted small py-2 text-center">{{ "No " ~ card_item.entries ~ " recorded" if card_item else "No purchases recorded yet" }}</div>
   {% endif %}
 
-  {# Remaining balance #}
-  {% if not card_item %}
+  {# Remaining balance.  A companion's card says it in its heading (ruling#7349). #}
+  {% if not card_item and (owner_viewing or not on_phone) %}
   <div class="d-flex justify-content-between py-1 small fw-semibold">
     <span>Remaining</span>
     <span class="font-mono{% if purchase_list.remaining < 0 %} text-danger{% endif %}">

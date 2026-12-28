@@ -3,7 +3,8 @@ Shekel Budget App -- Companion Service
 
 Data access layer for the companion view.  Answers only the linked owner's
 transactions a companion may see -- those whose
-``Transaction.visible_to_companion`` is True -- for one pay period.
+``Transaction.visible_to_companion`` is True -- for one pay period, or for
+every paycheck of the year ahead.
 
 This is the security boundary for all companion data access.  Every
 function validates that the requesting user is a companion with a
@@ -35,11 +36,13 @@ from app.enums import RoleEnum
 from app.exceptions import NotFoundError
 from app.models.transaction import Transaction
 from app.models.user import User
+from app.services.calendar_infrequency import is_infrequent
 from app.services.money_moved import recorded_load
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.scenario_resolver import require_baseline_scenario
-from app.utils.balance_predicates import is_cancelled
+from app.utils.balance_predicates import is_cancelled, is_projected
 from app.utils.dates import display_today
+from app.utils.period_projections import ONE_YEAR_MONTHS
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +84,19 @@ class CompanionPageRead(NamedTuple):
     next_period: "DerivedPeriod | None"
 
 
+class PaycheckAhead(NamedTuple):
+    """One paycheck still to come, and what a companion will find in it.
+
+    Attributes:
+        period: The paycheck, saved, so its ``period_id`` is never ``None``.
+        rows: What is still to come in it, never empty, in the order it is read
+            (:func:`get_coming_up`).
+    """
+
+    period: DerivedPeriod
+    rows: list[Transaction]
+
+
 def _validate_companion(user_id: int) -> User:
     """Load and validate a companion user.
 
@@ -115,6 +131,48 @@ def _validate_companion(user_id: int) -> User:
     return user
 
 
+def _visible_rows(owner_id: int, period_ids: list[int]) -> list[Transaction]:
+    """Return the owner's rows a companion may see in *period_ids*, by name.
+
+    The ONE spelling of what a companion may see, asked of each row
+    (:attr:`Transaction.visible_to_companion`), for one paycheck's page and for
+    the list of what is coming.  A cancelled row is left out: only the owner can
+    undo a cancel, on the grid, which draws it (ruling#6683).
+
+    Args:
+        owner_id: The linked owner, already proven by :func:`_validate_companion`.
+        period_ids: The paychecks to read, each off the owner's own calendar.
+
+    Returns:
+        The rows by name, and by id within a name: two rows of one definition in
+        one paycheck (a carried leftover beside its canonical) were otherwise left
+        to the query plan, which flipped one production page at X-bi-1b.
+    """
+    rows = (
+        db.session.query(Transaction)
+        # The purchases for what is left, and the template for the visibility rule
+        # and the row's name, which would otherwise load one SELECT a row.
+        .options(
+            recorded_load(),
+            selectinload(Transaction.template),
+        )
+        .filter(
+            Transaction.pay_period_id.in_(period_ids),
+            # The owner's BASELINE scenario, and only it (plan step X-au-c2b): the
+            # companion reads the owner's plan, and the plan is one scenario.  The
+            # route prices these rows through that scenario's ONE basis.
+            Transaction.scenario_id == require_baseline_scenario(owner_id).id,
+            Transaction.is_deleted.is_(False),
+        )
+        .order_by(Transaction.name, Transaction.id)
+        .all()
+    )
+    return [
+        txn for txn in rows
+        if txn.visible_to_companion and not is_cancelled(txn)
+    ]
+
+
 def get_visible_transactions(
     companion_user_id: int,
     period_id: int | None = None,
@@ -145,15 +203,8 @@ def get_visible_transactions(
     Defense-in-depth: verifies the user is a companion with a valid
     ``linked_owner_id`` before querying.
 
-    **The period comes off the OWNER's pay calendar since plan step C2-f2b**,
-    which is what let the companion page and the owner's mobile grid keep
-    sharing ``grid/_mobile_this_period.html``: that partial reads a period's
-    identity, and once the grid's periods became
-    :class:`~app.services.pay_calendar.DerivedPeriod` values a partial serving
-    both an ORM row and a derived one would have been the two-types-in-one-
-    template shape the ``C2-f`` decomposition ruling exists to refuse.
-
-    **It also makes the cross-owner refusal STRUCTURAL.**  This function
+    **The period comes off the OWNER's pay calendar since plan step C2-f2b,
+    which makes the cross-owner refusal STRUCTURAL.**  This function
     resolved the submitted id with ``db.session.get(PayPeriod, ...)`` and then
     compared ``period.user_id`` against the linked owner -- the security
     boundary this module's docstring claims, written out by hand in one place.
@@ -215,49 +266,7 @@ def get_visible_transactions(
         if period is None:
             raise NotFoundError("Period not found.")
 
-    period_rows = (
-        db.session.query(Transaction)
-        # Eager-load both the entries (for progress / pct totals) and
-        # the template -- which the visibility filter below reads on every
-        # row, and which ``txn.template.name`` /
-        # ``txn.tracks_purchases`` read again from the shared
-        # ``render_row_card`` macro and ``grid_view_service.build_row_keys``
-        # (mobile-first v3 plan Commit 13).  Without it each such row would
-        # lazy-load its template individually, one SELECT per row.
-        .options(
-            recorded_load(),
-            selectinload(Transaction.template),
-        )
-        .filter(
-            Transaction.pay_period_id == period.period_id,
-            # The owner's BASELINE scenario, and only it (plan step X-au-c2b,
-            # after an adversarial review).  This filter was absent, so a
-            # what-if scenario's rows appeared on the companion's screen beside
-            # the real plan with nothing distinguishing them -- and the amount
-            # model made that worse than cosmetic: the route prices these rows
-            # through ONE basis, so a row from another scenario would be priced
-            # by the baseline's salary profile and the baseline's loans once a
-            # per-kind cutover declares its kind derived.  Scoping the QUERY is
-            # the fix rather than a guard at the pricing door: the companion is
-            # a read of the owner's plan, and the plan is one scenario.
-            Transaction.scenario_id == require_baseline_scenario(owner_id).id,
-            Transaction.is_deleted.is_(False),
-        )
-        # By name, and by id within a name: the cards render in this order,
-        # and ``ORDER BY name`` alone left two rows of one definition in one
-        # period (a carried leftover beside its canonical) to the query plan,
-        # which the join's removal at X-bi-1b flipped on one production page.
-        .order_by(Transaction.name, Transaction.id)
-        .all()
-    )
-    # The ONE spelling of what a companion may see, asked of each row (plan
-    # step balance:X-bi-1b).  The order is the query's: a filter keeps it.
-    # A cancelled row is left out: only the owner can undo a cancel, on the
-    # grid, which draws it (ruling#6683).
-    transactions = [
-        txn for txn in period_rows
-        if txn.visible_to_companion and not is_cancelled(txn)
-    ]
+    transactions = _visible_rows(owner_id, [period.period_id])
 
     # The two navigation searches, resolved HERE off the calendar this
     # function already derived rather than handed out for the route to search.
@@ -271,3 +280,51 @@ def get_visible_transactions(
         previous=calendar.period_starting_before(period.start_date),
         next_period=calendar.period_starting_after(period.start_date),
     )
+
+
+def get_coming_up(companion_user_id: int) -> list[PaycheckAhead]:
+    """Return what is still to come for a companion, by paycheck (ruling#7349).
+
+    Every paycheck after today's that holds something they may see, for the next
+    twelve months of the owner's own pay schedule or as far as paychecks are
+    saved.  A row already paid is not coming, so each is still Projected.
+
+    **What comes round less than once a month, or once only, is first in its
+    paycheck**, since that is what a list of what is coming is read for; the
+    calendar's own rule says which (:func:`~app.services.calendar_infrequency.
+    is_infrequent`).  The rest follow, and each part is by name.
+
+    Args:
+        companion_user_id: The companion user's ID.
+
+    Returns:
+        One :class:`PaycheckAhead` for each paycheck that holds a row, soonest
+        first.  Empty when nothing is planned after today's paycheck.
+
+    Raises:
+        NotFoundError: User is not a companion, has no linked owner, or the owner
+            has no paycheck holding today.
+        PayCalendarError: From :func:`~app.services.pay_calendar.calendar_for`.
+        RecurrenceResolutionError: From
+            :func:`~app.services.calendar_infrequency.is_infrequent`.
+    """
+    owner_id = _validate_companion(companion_user_id).data_owner_id
+    calendar = calendar_for(owner_id)
+    now = calendar.period_containing(display_today())
+    if now is None:
+        raise NotFoundError("No current pay period found for owner.")
+    ahead = calendar.window(
+        now.period_index + 1, calendar.cadence.paychecks_within(ONE_YEAR_MONTHS),
+    )
+    rows_of: dict[int, list[Transaction]] = {}
+    for row in _visible_rows(owner_id, [period.period_id for period in ahead]):
+        if is_projected(row):
+            rows_of.setdefault(row.pay_period_id, []).append(row)
+    return [
+        PaycheckAhead(period, sorted(
+            rows_of[period.period_id],
+            # False sorts first, and the sort keeps the query's order by name.
+            key=lambda row: row.recurs and not is_infrequent(row, calendar.cadence),
+        ))
+        for period in ahead if period.period_id in rows_of
+    ]

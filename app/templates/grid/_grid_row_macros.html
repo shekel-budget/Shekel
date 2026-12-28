@@ -299,7 +299,22 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 </span>
 {%- endmacro %}
 
-{% macro card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix='', oob=False, is_open=False) -%}
+{% macro what_is_left(es) -%}
+{#- An envelope's figure on a companion's page (ruling#7349): what is left of it,
+    over what it started with.  Whole dollars, as every phone card's figure is.
+    The card and the list of what is coming both draw it from here.
+
+    es: the envelope's `entry_sums` record.
+-#}
+<span class="text-end text-nowrap ms-2">
+  <span class="d-block font-mono fw-semibold{% if es.over_budget %} text-danger{% endif %}">
+    {%- if es.over_budget %}{{ money(es.over, cents=false) }} over{% else %}{{ money(es.left, cents=false) }} left{% endif -%}
+  </span>
+  <span class="d-block txn-card-meta">of {{ money(es.budget, cents=false) }}</span>
+</span>
+{%- endmacro %}
+
+{% macro card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
 {#- The line of a phone's card that shows before it is opened: its name, its
     marks and its figure.
 
@@ -312,6 +327,9 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     `aria-expanded` is drawn `false`, a closed card's, but for a card answered
     open (`is_open`, a companion's); `mobile_grid.js` keeps it to what the
     card is.
+
+    can_edit: False on a companion's page, whose envelope says what is left
+    where the owner's says what is spent (ruling#7349).
 
     oob: True in the phone's read alone.  The other parameters are
     `render_one_card`'s own.
@@ -356,7 +374,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
       role="button" tabindex="0"
       aria-expanded="{{ 'true' if is_open else 'false' }}"
       aria-controls="{{ _card_id | replace("card-", "card-expansion-", 1) }}"
-      aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
+      aria-label="{% if show_progress and not can_edit %}{{ txn.name }}: {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} left of{% endif %} {{ money(es.budget) }}{% elif show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
     <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
       {{ rk.display_name }}
       {% if drawn %}
@@ -375,6 +393,8 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     </span>
     {% if cancelled %}
     <span class="cancelled-word text-nowrap">{{ drawn.name }}</span>
+    {% elif show_progress and not can_edit %}
+    {{ what_is_left(es) }}
     {% else %}
     <span class="font-mono fw-semibold text-nowrap{% if show_progress and over_budget %} text-danger{% endif %}">
       {% if show_progress %}
@@ -387,7 +407,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
   </li>
 {%- endmacro %}
 
-{% macro card_detail(txn, entry_sums, payment_notes, id_prefix='', oob=False) -%}
+{% macro card_detail(txn, entry_sums, payment_notes, id_prefix='', oob=False, can_edit=True) -%}
 {#- What an opened card says first: why a card's payment asks what it does,
     and how much of an envelope is spent.
 
@@ -396,6 +416,9 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     progress bar the first purchase brings.  The purchase list below it is
     not in it: each save in that list redraws the list itself, and what is
     being typed there must stay.
+
+    can_edit: False on a companion's page, whose card says what is left in its
+    heading, so the line under the bar would say it twice (ruling#7349).
 
     oob: True in the phone's read alone.
 -#}
@@ -417,9 +440,8 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
        ``companion/_transaction_card.html`` for tracked envelope
        transactions with entries.  Appears only when
        ``show_progress`` is true (Projected status + entries
-       present).  The unified macro (mobile-first v3 plan Commit 13)
-       renders this for both owner mobile and companion mobile so
-       both surfaces share the same visual progress vocabulary.
+       present).  The bar is drawn on both phone pages, the line under
+       it on the owner's alone (`can_edit`, above).
        The ``data-progress-pct`` attribute is consumed by
        ``app/static/js/progress_bar.js`` to set the bar's width at
        runtime (CSP ``style-src 'self'`` forbids inline ``style="..."``,
@@ -439,6 +461,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
                aria-valuemin="0"
                aria-valuemax="100"></div>
         </div>
+        {% if can_edit %}
         <div class="d-flex justify-content-between small text-muted mt-1">
           <span>{{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}</span>
           <span class="font-mono{% if over_budget %} text-danger{% endif %}">
@@ -449,6 +472,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
             {% endif %}
           </span>
         </div>
+        {% endif %}
       </div>
     {% endif %}
   </div>
@@ -533,10 +557,9 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     can_edit=False: companion consumer (wired in Commit 13 of the
     mobile-first v3 implementation).  Drops the Edit Amount / Open Full
     buttons (the owner-only affordances) while keeping tap-to-expand,
-    the entries list, the add-purchase form, and Mark Paid.  (The
-    shadow-only `data-mobile-xfer-id` this branch also emitted had no
-    reader in any script; it left with the shadow at plan step
-    balance:X-bi-6-1.)
+    the entries list, the add-purchase form, and a bill's Mark Paid.  An
+    envelope says what is left of it, and is closed by "Close this
+    envelope", which asks first (ruling#7349).
 
     id_prefix (default ''): per-tab namespace for the wrapper id and
     the expansion id so the same txn can render in multiple visible
@@ -563,9 +586,9 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     never-resolving loading spinner.
 
     today (default none): a `datetime.date` (or ISO string) used
-    by `_transaction_entries.html` as the default value of the
-    add-entry form's `purchased_on` input and both date pickers'
-    `max`.  It MUST be the user's civil day (`display_today()`),
+    by `_transaction_entries.html` as the date pickers' `max` and the
+    popup form's default day (a phone's add form leaves the day empty,
+    ruling#7345).  It MUST be the user's civil day (`display_today()`),
     never `date.today()`: entry_service refuses a future purchase
     date on the display clock (ruling R-M), so a process not pinned
     to that zone would default the form to a value its own server
@@ -591,7 +614,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}
-    {{ card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix, is_open=is_open) }}
+    {{ card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix, is_open=is_open, can_edit=can_edit) }}
     {# Unified expansion -- one Bootstrap collapse holding every
        detail block (progress detail, envelope entries list, action
        button row).  Before this commit the progress and entries
@@ -611,7 +634,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
        (CSS `height: auto` when `.show` is applied) naturally
        reflows without recomputing the transition. #}
     <div class="collapse mobile-card-expansion{% if is_open %} show{% endif %}" id="{{ _aid }}">
-      {{ card_detail(txn, entry_sums, payment_notes, id_prefix) }}
+      {{ card_detail(txn, entry_sums, payment_notes, id_prefix, can_edit=can_edit) }}
       {# Inline entries list for envelope-template transactions.  Owner
          and companion both render this once the macro is the unified
          producer (mobile-first v3 plan Commit 13).  Server-side render

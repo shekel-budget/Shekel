@@ -41,6 +41,24 @@ Counted on the copy. The ratio is what the design has to answer:
 | 7 | The open card's purchases | fix | medium |
 | 8 | The add-purchase form | fix | high |
 
+## What was picked, and what is drawn since step#7082
+
+Picked from mockups on 2026-12-27 by the two people who use it (ruling#7345, ruling#7349):
+
+- **What is coming** is a page of its own, "Coming up", behind a button at the top of this one: a
+  heading for each paycheck, then every envelope in it, the occasional ones first, with the day one
+  is for where that is not the payday. Three paychecks show; the rest of the year is one tap away.
+- **A card says what is left**: "$22 left" over "of $80", or "$5 over" in red. The line under the
+  bar and the "Remaining" row said it again, so they went.
+- **"Close this envelope"** is a quiet link at the foot of an open card. It asks first, in place,
+  and says where the money left goes. An envelope with nothing bought says "All spent, nothing to
+  list" and asks whether to record all of it. A companion can undo either.
+- **The add form is first in the card**, large, with a refund and another day behind a link.
+- No heading is drawn over the envelopes, and no Income section unless an income item is visible.
+- A warning that an envelope is running low was offered and declined.
+
+The owner's phone page took the add form alone.
+
 ## Surface 1: What is coming
 
 - **Should show:** each envelope still to come, its amount and when.

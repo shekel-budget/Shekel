@@ -1,9 +1,7 @@
 {# Mobile "This Period" summary -- the paycheck's money totals.
 
-   Owner-only.  The companion route passes no ``columns`` (Q-2 (c) of the
-   mobile-first v3 plan), so the ``columns is defined`` guard makes this
-   partial render nothing on the companion page -- there the card swap alone
-   is the whole update.
+   The owner's alone: a companion's page shows no totals and does not include
+   it (``companion/_paycheck.html``).
 
    Drawn by the page, and drawn again after any change by the phone's
    read (``_phone_figures.html``), which puts it back in its place by its
@@ -22,10 +20,8 @@
    Expected context (* required):
      period *     -- the DerivedPeriod being summarised (its identity
                      is `period_id`; plan step C2-f2b).
-     columns      -- dict[period_id -> GridColumn].  Absent -> whole partial
-                     renders nothing (the companion page passes none).
-                     Missing this period's key -> the Projected Balance card
-                     is omitted.
+     columns *    -- dict[period_id -> GridColumn].  Missing this period's
+                     key -> the Projected Balance card is omitted.
      period_row_flags -- (optional) GridRowFlags for THIS period alone.
                      ``.period_timing`` / ``.book_vs_bank`` / ``.contribution`` / ``.accrual``
                      decide the four conditional bars.  Deliberately NOT the
@@ -38,17 +34,13 @@
                      the route from classify_account (ruling R-AI): "Interest"
                      on an HYSA, "Growth" on a 401(k), "Appreciation" on a
                      house.  REQUIRED wherever ``period_row_flags`` is -- the
-                     two arrive together (``routes/grid/_figures``), and
-                     the one include that supplies neither (the companion
-                     page) is already suppressed whole by the ``columns is
-                     defined`` guard above.  Deliberately NOT defaulted: a
+                     two arrive together (``routes/grid/_figures``).  Deliberately NOT defaulted: a
                      fallback word would let a fourth render entry ship a
                      silently wrong label, which is the shape ruling R-AI's
                      "no default-less ``.get``" reasoning rejects.
      oob          -- (optional) bool, default false.  True only in the
                      phone's read, where this finds its place by its id.
 #}
-{% if columns is defined %}
 {% set col = columns.get(period.period_id) %}
 <div id="mobile-tp-summary-{{ period.period_id }}"{% if oob %} hx-swap-oob="true"{% endif %}
      aria-live="polite"
@@ -142,4 +134,3 @@
   {% endif %}
 
 </div>
-{% endif %}

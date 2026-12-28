@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_money_macros.html" import money %}
+{% from "grid/_grid_row_macros.html" import what_is_left %}
+{% block title %}Coming up -- Shekel{% endblock title %}
+
+{# Everything still to come for a companion, by paycheck (ruling#7349, 1B).  A row
+   opens its own card on its paycheck's page, which draws the same figure.
+
+   soon      -- the `PaycheckAhead`s shown at once, or none where no paycheck holds today
+   later     -- the rest of the year, behind one tap
+   budgets   -- each row's planned amount, by `cell_key`
+   entry_sums -- what is left of an envelope already bought from
+#}
+{% macro paycheck(ahead) %}
+<h2 class="card-header d-flex justify-content-between align-items-baseline py-2 mb-0 small fw-bold">
+  {{ ahead.period.start_date.strftime("%a, %b %-d") }} <span class="txn-card-meta fw-normal">paycheck</span>
+</h2>
+<div class="list-group list-group-flush">
+  {% for txn in ahead.rows %}
+  {% set es = entry_sums.get(cell_key(txn)) %}
+  <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center btn-touch-44 py-2 px-3"
+     href="{{ url_for('companion.period_view', period_id=ahead.period.period_id, _anchor=card_dom_id(txn, 'tp')) }}">
+    <span class="text-break me-2">{{ txn.name }}
+      {%- if txn.due_date is not none and txn.due_date != ahead.period.start_date %}
+      <span class="d-block txn-card-meta">for {{ txn.due_date.strftime("%b %-d") }}</span>
+      {%- endif %}
+    </span>
+    {% if es is not none %}
+    {{ what_is_left(es) }}
+    {% else %}
+    <span class="font-mono fw-semibold text-nowrap">{{ money(budgets[cell_key(txn)], cents=false) }}</span>
+    {% endif %}
+  </a>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="container px-2 mw-px-600">
+  {% set on = "coming" %}
+  {% include "companion/_views.html" %}
+  {% if soon %}
+  <div class="card mb-3 overflow-hidden coming-up">
+    {% for ahead in soon %}{{ paycheck(ahead) }}{% endfor %}
+    {% if later %}
+    <div class="collapse" id="coming-later">
+      {% for ahead in later %}{{ paycheck(ahead) }}{% endfor %}
+    </div>
+    <button type="button" class="btn btn-link btn-touch-44" data-bs-toggle="collapse"
+            data-bs-target="#coming-later" aria-expanded="false" aria-controls="coming-later">Show the whole year</button>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="text-center text-muted py-5">
+    <i class="bi bi-calendar-check fs-display"></i>
+    <p class="mt-2">{{ "No pay periods available yet." if soon is none else "Nothing is planned after this paycheck." }}</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock content %}

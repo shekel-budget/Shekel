@@ -29,6 +29,9 @@
        ``htmx:configRequest`` handler in ``app/static/js/app.js`` which
        injects ``X-CSRFToken`` on every HTMX request -- matching the
        existing button pattern in ``_transaction_full_edit.html:91``.
+       **A companion's envelope has "Close this envelope" instead**, asked
+       first (``_close_envelope.html``, ruling#7349): this one-press button
+       was pressed by accident on the way to adding a purchase.
      - **Undo, open it again** -- a companion's, on an envelope closed the
        way their own Mark Paid closes one (step#7082): posts to
        ``transactions.reopen`` with the version the card was drawn at.  On
@@ -56,6 +59,9 @@
      reopen_refusals     -- a companion's closed rows alone (the macro's
                             own argument): the Undo, or why there is none.
 #}
+{% if not can_edit and txn.tracks_purchases and txn.status_id == STATUS_PROJECTED %}
+{% include "grid/_close_envelope.html" %}
+{% else %}
 <div class="d-flex gap-2 px-3 py-2 bg-surface-raised border-bottom">
   {# Mark Paid renders ONLY from Projected -- the exact precondition
      of the projected -> done|received transition (grid audit D2,
@@ -128,3 +134,4 @@
     </button>
   {% endif %}
 </div>
+{% endif %}

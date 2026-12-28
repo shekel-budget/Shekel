@@ -259,13 +259,12 @@ def render_mobile_card(
         can_edit=can_edit,
         id_prefix=card_prefix,
         # The USER's civil day, never the process's.  This reaches
-        # ``grid/_transaction_entries.html``'s add-purchase form as the
-        # ``purchased_on`` default and both pickers' ``max``, and
-        # ``entry_service._reject_future_purchase_date`` judges that field
-        # against ``display_today()`` (ruling R-M).  With ``date.today()`` here
-        # the two clocks disagree on any process not pinned to
+        # ``grid/_transaction_entries.html``'s date pickers as their ``max``,
+        # and ``entry_service._reject_future_purchase_date`` judges what they
+        # post against ``display_today()`` (ruling R-M).  With ``date.today()``
+        # here the two clocks disagree on any process not pinned to
         # ``America/New_York`` -- CI runs ``TZ=Pacific/Kiritimati`` precisely to
-        # catch this -- and the app's own form would default to a date its own
+        # catch this -- and the app's own form would offer a date its own
         # server rejects.  Prod pins the zone, so this was latent rather than
         # live; it is the same two-clock shape as finding N-133 / R2.
         today=display_today(),

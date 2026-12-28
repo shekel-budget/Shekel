@@ -46,7 +46,8 @@ def _add_sign_in(user, authenticator):
     )
 
 
-def test_the_keeping_refuses_a_registrations_state(user, clock):
+@pytest.mark.usefixtures("user", "clock")
+def test_the_keeping_refuses_a_registrations_state(user):
     """Two tabs: the session key holds the second add's registration when the first's sign-in posts."""
     authenticator = SoftwareAuthenticator()
     sign_in_options, _ = _add_sign_in(user, authenticator)
@@ -58,7 +59,8 @@ def test_the_keeping_refuses_a_registrations_state(user, clock):
     assert passkey_service.list_passkeys(user.id) == []
 
 
-def test_the_keeping_refuses_a_sign_ins_state(user, clock):
+@pytest.mark.usefixtures("user", "clock")
+def test_the_keeping_refuses_a_sign_ins_state(user):
     """A sign-in's state names no account and no new passkey."""
     authenticator = SoftwareAuthenticator()
     _add_sign_in(user, authenticator)
@@ -69,7 +71,8 @@ def test_the_keeping_refuses_a_sign_ins_state(user, clock):
     assert passkey_service.list_passkeys(user.id) == []
 
 
-def test_the_registration_refuses_the_keepings_state(user, clock):
+@pytest.mark.usefixtures("user", "clock")
+def test_the_registration_refuses_the_keepings_state(user):
     """The add's sign-in state completes no registration."""
     authenticator = SoftwareAuthenticator()
     _, sign_in_state = _add_sign_in(user, authenticator)

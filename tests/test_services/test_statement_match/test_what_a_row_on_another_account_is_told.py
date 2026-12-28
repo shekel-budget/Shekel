@@ -87,7 +87,7 @@ def _a_shop(seed_user, groceries, *, amount="50.00", account=None,
 class TestWhatToDoAboutIt:
     """The sentences the card's alert ends with, and a refusal repeats."""
 
-    def test_one_row_is_named_with_its_account(self, app, seed_user, card, groceries):
+    def test_one_row_is_named_with_its_account(self, seed_user, card, groceries):
         """$50.00 on Checking for the card's $54.12: the Decision's own words."""
         _a_shop(seed_user, groceries)
 
@@ -100,9 +100,7 @@ class TestWhatToDoAboutIt:
             f"that money, do not add it too.  {_CHANGE_IT}"
         )
 
-    def test_rows_on_BOTH_accounts_are_each_told_their_own_act(
-        self, app, seed_user, card, groceries,
-    ):
+    def test_rows_on_BOTH_accounts_are_each_told_their_own_act(self, seed_user, card, groceries):
         """$12.00 on the card can be matched; $50.00 on Checking cannot."""
         _a_shop(seed_user, groceries, amount="12.00", account=card)
         _a_shop(seed_user, groceries)
@@ -117,7 +115,7 @@ class TestWhatToDoAboutIt:
             f"line is that money, do not add it too.  {_CHANGE_IT}"
         )
 
-    def test_several_rows_are_named_account_by_account(self, app, seed_user, card, groceries):
+    def test_several_rows_are_named_account_by_account(self, seed_user, card, groceries):
         """Two shops on Checking, one on Rainy Day, and a bill only PLANNED on Checking."""
         savings = add_savings(seed_user, "Rainy Day")
         _a_shop(seed_user, groceries)
@@ -138,7 +136,7 @@ class TestWhatToDoAboutIt:
         )
         assert said.count("If this line is") == 1
 
-    def test_a_bill_paid_from_ANOTHER_account_is_on_that_account(self, app, seed_user, card):
+    def test_a_bill_paid_from_ANOTHER_account_is_on_that_account(self, seed_user, card):
         """Planned on Rainy Day, paid from Checking: its money is on Checking.
 
         "On Rainy Day" would name the wrong account for the money, and the
@@ -161,7 +159,7 @@ class TestWhatToDoAboutIt:
         )
 
     def test_a_row_here_SUGGESTED_for_another_line_still_says_which(
-        self, app, seed_user, card, groceries,
+        self, seed_user, card, groceries,
     ):
         """$50.00 on the card is suggested for Shell; $51.00 is on Checking."""
         _a_shop(seed_user, groceries, account=card)
@@ -194,9 +192,7 @@ class TestTheWarningMarksTitle:
         (False, True, "planned on Checking"),
         (True, False, "on Everyday Card or on Checking"),
     ])
-    def test_it_names_each_account_once(
-        self, app, seed_user, card, groceries, here, planned, where,
-    ):
+    def test_it_names_each_account_once(self, seed_user, card, groceries, here, planned, where):
         """Nothing named for the merchant or in its envelope is claimed."""
         if here:
             _a_shop(seed_user, groceries, amount="12.00", account=card)
@@ -217,7 +213,7 @@ class TestTheWarningMarksTitle:
 class TestARefusal:
     """ADD and TRANSFER: which row, on which account, and how to answer."""
 
-    def test_ADD_names_the_row_and_says_what_to_do(self, app, seed_user, card, groceries):
+    def test_ADD_names_the_row_and_says_what_to_do(self, seed_user, card, groceries):
         """The whole refusal, for the shop on Checking."""
         _a_shop(seed_user, groceries)
         line = a_line(seed_user, card)
@@ -234,7 +230,7 @@ class TestARefusal:
             "separate, say so, then add it again."
         )
 
-    def test_TRANSFER_says_not_to_make_a_transfer_of_it_too(self, app, seed_user, card):
+    def test_TRANSFER_says_not_to_make_a_transfer_of_it_too(self, seed_user, card):
         """$480.00 "Capital One payment" on Rainy Day, $500.00 leaving Checking."""
         a_transaction(
             seed_user, name="Capital One payment", amount="480.00",
@@ -280,7 +276,7 @@ class TestARuleThatWaits:
         assert item.line.line_id == line.id
         return file_new_swipes(a_scope(seed_user, card), statement.id), item
 
-    def test_the_note_leaves_what_to_do_to_the_cards_alert(self, app, seed_user, card, groceries):
+    def test_the_note_leaves_what_to_do_to_the_cards_alert(self, seed_user, card, groceries):
         """It says where the row is, and never to match it."""
         _a_shop(seed_user, groceries)
 
@@ -302,9 +298,7 @@ class TestARuleThatWaits:
             f"{_CHANGE_IT}  If a line is separate, say so when you add it.",
         )
 
-    def test_with_rows_on_both_accounts_the_receipt_says_both(
-        self, app, seed_user, card, groceries,
-    ):
+    def test_with_rows_on_both_accounts_the_receipt_says_both(self, seed_user, card, groceries):
         """The $12.00 on the card is matched; the $50.00 on Checking is not."""
         _a_shop(seed_user, groceries, amount="12.00", account=card)
         _a_shop(seed_user, groceries)
@@ -322,7 +316,7 @@ class TestARuleThatWaits:
         )
         assert second.startswith("If a line is money on another account, ")
 
-    def test_a_DEPOSITS_rule_hands_the_receipt_the_same_advice(self, app, seed_user):
+    def test_a_DEPOSITS_rule_hands_the_receipt_the_same_advice(self, seed_user):
         """$300.00 received on Checking, and Rainy Day's $312.00 from the same payer.
 
         A deposit's rule is answered by a function of its own, which could
@@ -353,7 +347,7 @@ class TestARuleThatWaits:
             "when you add it.",
         )
 
-    def test_with_every_row_here_the_receipt_adds_nothing(self, app, seed_user, card, groceries):
+    def test_with_every_row_here_the_receipt_adds_nothing(self, seed_user, card, groceries):
         """The control: today's note and today's receipt, word for word."""
         _a_shop(seed_user, groceries, amount="12.00", account=card)
 
@@ -377,7 +371,7 @@ class TestARowElsewhereThatNothingCanPrice:
     @pytest.mark.parametrize("ruled", [True, False])
     @pytest.mark.parametrize("written_on", ["Checking", "Everyday Card"])
     def test_what_to_do_first_depends_on_the_account_it_is_on(
-        self, app, seed_user, card, groceries, ruled, written_on,
+        self, seed_user, card, groceries, ruled, written_on,
     ):
         """A bill with no price on Checking, and the same on the card itself."""
         here = written_on == "Everyday Card"

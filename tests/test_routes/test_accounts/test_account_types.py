@@ -4,6 +4,8 @@ paths.
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import AcctCategoryEnum
 from app.extensions import db
@@ -220,7 +222,7 @@ class TestAccountTypes:
 class TestAccountTypeMetadataValidation:
     """Tests for cross-field validation on account type create/update schemas."""
 
-    def test_create_account_type_with_category(self, app, auth_client, seed_user):
+    def test_create_account_type_with_category(self, app, auth_client):
         """POST with category and flags creates a type with correct metadata."""
         with app.app_context():
             liability_id = ref_cache.acct_category_id(AcctCategoryEnum.LIABILITY)
@@ -248,9 +250,7 @@ class TestAccountTypeMetadataValidation:
             assert acct_type.max_term_months == 240
             assert acct_type.icon_class == "bi-cash-coin"
 
-    def test_create_account_type_invalid_flag_combo(
-        self, app, auth_client, seed_user,
-    ):
+    def test_create_account_type_invalid_flag_combo(self, app, auth_client):
         """has_amortization=True with Asset category is rejected."""
         with app.app_context():
             asset_id = ref_cache.acct_category_id(AcctCategoryEnum.ASSET)
@@ -271,9 +271,7 @@ class TestAccountTypeMetadataValidation:
                 name="Bad Combo",
             ).first() is None
 
-    def test_create_account_type_mutual_exclusion(
-        self, app, auth_client, seed_user,
-    ):
+    def test_create_account_type_mutual_exclusion(self, app, auth_client):
         """has_amortization and has_interest together is rejected."""
         with app.app_context():
             liability_id = ref_cache.acct_category_id(AcctCategoryEnum.LIABILITY)
@@ -290,7 +288,7 @@ class TestAccountTypeMetadataValidation:
             assert resp.status_code == 200
             assert b"correct the highlighted errors" in resp.data
 
-    def test_max_term_without_amortization(self, app, auth_client, seed_user):
+    def test_max_term_without_amortization(self, app, auth_client):
         """max_term_months without has_amortization is rejected."""
         with app.app_context():
             asset_id = ref_cache.acct_category_id(AcctCategoryEnum.ASSET)
@@ -445,7 +443,8 @@ class TestAccountTypeMetadataColumns:
     """Verify the has_interest, is_pretax, and is_liquid metadata columns
     are seeded correctly on ref.account_types."""
 
-    def test_account_type_has_interest_column(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_account_type_has_interest_column(self, app):
         """HYSA and HSA have has_interest=True; other types do not."""
         with app.app_context():
             hysa = db.session.query(AccountType).filter_by(name="HYSA").one()
@@ -462,7 +461,8 @@ class TestAccountTypeMetadataColumns:
             col = AccountType.__table__.columns["has_interest"]
             assert col.nullable is False
 
-    def test_account_type_is_pretax_column(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_account_type_is_pretax_column(self, app):
         """401(k) and Traditional IRA have is_pretax=True; Roth types do not."""
         with app.app_context():
             k401 = db.session.query(AccountType).filter_by(name="401(k)").one()
@@ -487,7 +487,8 @@ class TestAccountTypeMetadataColumns:
             col = AccountType.__table__.columns["is_pretax"]
             assert col.nullable is False
 
-    def test_account_type_is_liquid_column(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_account_type_is_liquid_column(self, app):
         """Checking, Savings, HYSA, Money Market have is_liquid=True."""
         with app.app_context():
             checking = db.session.query(AccountType).filter_by(
@@ -518,7 +519,8 @@ class TestAccountTypeMetadataColumns:
             col = AccountType.__table__.columns["is_liquid"]
             assert col.nullable is False
 
-    def test_hsa_has_parameters_true(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_hsa_has_parameters_true(self, app):
         """HSA now has has_parameters=True (changed from False)."""
         with app.app_context():
             hsa = db.session.query(AccountType).filter_by(name="HSA").one()
@@ -532,14 +534,14 @@ class TestAccountTypeMetadataColumns:
 class TestAccountNegativePaths:
     """Negative-path tests: nonexistent IDs, IDOR, idempotent ops, validation, XSS."""
 
-    def test_edit_nonexistent_account(self, app, auth_client, seed_user):
+    def test_edit_nonexistent_account(self, app, auth_client):
         """GET /accounts/999999/edit for a nonexistent account returns 404 (security)."""
         with app.app_context():
             resp = auth_client.get("/accounts/999999/edit", follow_redirects=True)
 
             assert resp.status_code == 404
 
-    def test_update_nonexistent_account(self, app, auth_client, seed_user):
+    def test_update_nonexistent_account(self, app, auth_client):
         """POST /accounts/999999 for a nonexistent account returns 404 (security)."""
         with app.app_context():
             checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
@@ -551,7 +553,7 @@ class TestAccountNegativePaths:
 
             assert resp.status_code == 404
 
-    def test_archive_nonexistent_account(self, app, auth_client, seed_user):
+    def test_archive_nonexistent_account(self, app, auth_client):
         """POST /accounts/999999/archive for a nonexistent account returns 404 (security)."""
         with app.app_context():
             resp = auth_client.post(
@@ -560,9 +562,7 @@ class TestAccountNegativePaths:
 
             assert resp.status_code == 404
 
-    def test_unarchive_other_users_account_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_unarchive_other_users_account_idor(self, app, auth_client, second_user):
         """POST /accounts/<id>/unarchive for another user's archived account returns 404 (security)."""
         with app.app_context():
             # Re-query to ensure the object is in the current session.

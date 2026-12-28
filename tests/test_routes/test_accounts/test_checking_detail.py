@@ -219,9 +219,7 @@ class TestCheckingDetail:
             # Plain cash: no interest parameters card (no APY input).
             assert b'name="apy"' not in resp.data
 
-    def test_cash_detail_rejects_other_users_account(
-        self, app, auth_client, seed_user, second_user,
-    ):
+    def test_cash_detail_rejects_other_users_account(self, app, auth_client, second_user):
         """GET /accounts/<id>/details returns 404 for another user's account (IDOR)."""
         with app.app_context():
             resp = auth_client.get(
@@ -369,7 +367,8 @@ class TestCheckingDetailCanonicalProducer:
     verification gates listed in the Commit 7 spec.
     """
 
-    def test_accounts_checking_equals_grid(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_accounts_checking_equals_grid(self, app, auth_client, seed_user):
         """C7-1: /accounts checking detail current balance == grid balance.
 
         Reproduction of symptom #5 / F-009 worked example
@@ -511,9 +510,8 @@ class TestCheckingDetailCanonicalProducer:
                 f"app/routes/accounts/{name}"
             )
 
-    def test_accounts_multi_account_each_correct(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_accounts_multi_account_each_correct(self, app, auth_client, seed_user):
         """C7-3: two checking accounts with entries each project correctly.
 
         Pins that the entries-aware reduction applies per-account:

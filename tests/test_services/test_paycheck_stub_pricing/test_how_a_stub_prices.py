@@ -95,7 +95,7 @@ class TestTheFederalLineTakesTheFormulasDifferenceToo:
     77.00``.
     """
 
-    @pytest.mark.usefixtures("app", "seed_periods")
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_federal_figure_moves_by_the_formulas_difference(self, seed_user, tax_law):
         """107.00 federal and 77.00 state on 02-13, priced from the 01-16 stub."""
         tax_law(TaxLaw(years=(made_up_year(
@@ -142,7 +142,7 @@ class TestEveryPricedTaxStopsAtZero:
 class TestEveryLineFloorsOnItsOwn:
     """R-SAL55 on each of the four lines: "Every priced tax, all four, stops at $0.00"."""
 
-    @pytest.mark.usefixtures("app", "seed_periods")
+    @pytest.mark.usefixtures("seed_periods")
     def test_four_negative_differences_each_floor_at_zero(self, seed_user, tax_law):
         """A stub printing $0.00 for all four taxes on a larger paycheck than this one.
 
@@ -191,7 +191,7 @@ class TestTheSocialSecurityCapThroughAStub:
     the stub-priced figure ``145.00 + 235.00 - 145.00 = 235.00``.
     """
 
-    @pytest.mark.usefixtures("app", "seed_periods")
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_crossing_paycheck_and_the_next_are_capped(self, seed_user, tax_law):
         """378.20 on 08-28, 0.00 on 09-11; Medicare is never capped."""
         tax_law(_law())
@@ -236,9 +236,7 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
         assert breakdown.taxes.stub_payday == date(2026, 12, 18)
         assert breakdown.taxes.state == Decimal("114.00")
 
-    def test_a_2025_stub_prices_a_2026_paycheck_on_each_years_withholding_figures(
-        self, app, seed_user,
-    ):
+    def test_a_2025_stub_prices_a_2026_paycheck_on_each_years_withholding_figures(self, seed_user):
         """The shipped law: 2025's stub side withholds on Pub 15-T's and the W-4's figures.
 
         ruling#3213.  Married filing jointly, one child, 4,000.00 a
@@ -275,9 +273,7 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
         assert breakdown.taxes.stub_payday == date(2025, 12, 19)
         assert breakdown.taxes.federal == Decimal("231.42")
 
-    def test_a_december_stub_prices_a_january_paycheck_across_nc30s_rate_change(
-        self, app, seed_user,
-    ):
+    def test_a_december_stub_prices_a_january_paycheck_across_nc30s_rate_change(self, seed_user):
         """The shipped law: NC-30's allowances do not cancel across a rate change (step#2682).
 
         Married filing jointly, 4 NC-4 allowances, 3,000.00 a paycheck, no
@@ -387,7 +383,7 @@ class TestTheStubSideTakesTheRhythmOnItsOwnPayday:
     ``64.00``.
     """
 
-    def test_a_monthly_stub_prices_a_biweekly_paycheck_at_twelve_a_year(self, app):
+    def test_a_monthly_stub_prices_a_biweekly_paycheck_at_twelve_a_year(self):
         """State $88.00: the stub's side annualised over 12, the paycheck's over 26."""
         none = BusinessDayShiftEnum.NONE
         calendar = PayCalendar.from_paydays(

@@ -171,7 +171,8 @@ class TestHowTheLastCheckCameOut:
         assert check.shows == Decimal("735.00")
 
     @pytest.mark.parametrize(("typed", "side"), [("-120.00", "more owed"), ("-90.00", "less owed")])
-    def test_a_debt_says_what_is_owed(self, seed_user, seed_periods, typed, side):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_debt_says_what_is_owed(self, seed_user, typed, side):
         """$100.00 owed by the records: $120.00 typed is more owed, $90.00 is less."""
         tab = _own_debt(seed_user, "100.00")
         _typed(tab, typed, _TODAY)
@@ -186,7 +187,8 @@ class TestAFileAnswersIt:
         """A file of the account's whose lines run from *first* to *last*."""
         return [(first, "-5.00"), (last, "-9.00")]
 
-    def test_one_that_covers_its_day_ends_the_question(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_that_covers_its_day_ends_the_question(self, seed_user):
         """Mar 1 to Mar 18, imported since: the last check is the file's, on Mar 18."""
         checking = seed_user["account"]
         _typed(checking, "975.00", _MAR_6)
@@ -200,7 +202,8 @@ class TestAFileAnswersIt:
         assert not check.apart
         assert not check.warns
 
-    def test_one_that_stops_short_does_not(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_that_stops_short_does_not(self, seed_user):
         """Mar 1 to Mar 5 says nothing of Mar 6, so the $25.00 stands."""
         checking = seed_user["account"]
         _typed(checking, "975.00", _MAR_6)
@@ -211,7 +214,8 @@ class TestAFileAnswersIt:
         assert check.read_through is None
         assert check.apart
 
-    def test_the_last_day_is_any_files(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_last_day_is_any_files(self, seed_user):
         """One file answers Mar 6, and a second goes on to Mar 18: read through Mar 18."""
         checking = seed_user["account"]
         _typed(checking, "975.00", _MAR_6)
@@ -222,7 +226,8 @@ class TestAFileAnswersIt:
 
         assert _check(seed_user).read_through == _MAR_18
 
-    def test_a_balance_typed_after_it_asks_again(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_balance_typed_after_it_asks_again(self, seed_user):
         """The file is in, and $980.00 is typed for Mar 6 after it: $20.00 less."""
         checking = seed_user["account"]
         _seed_import(checking, lines=self._lines(_MAR_1, _MAR_18))
@@ -257,7 +262,8 @@ class TestAnOldCheck:
         """Mar 6 is 14 days before Mar 20, and Mar 5 is 15."""
         assert is_old(day, None, _TODAY) is old
 
-    def test_a_match_grows_old(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_match_grows_old(self, seed_user):
         """$1,000.00 matched on Mar 5, 15 days ago: nothing apart, and a warning."""
         _typed(seed_user["account"], "1000.00", _MAR_5)
 
@@ -267,7 +273,8 @@ class TestAnOldCheck:
         assert check.warns
         assert not check.apart
 
-    def test_a_file_grows_old_by_its_own_last_day(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_file_grows_old_by_its_own_last_day(self, seed_user):
         """It answered a balance for Mar 1 and stops at Mar 5: 15 days ago, so a warning."""
         checking = seed_user["account"]
         _typed(checking, "1000.00", _MAR_1)
@@ -283,7 +290,8 @@ class TestWhereThereIsNoCheck:
     """A balance typed there is the balance, or nobody has typed one."""
 
     @pytest.mark.parametrize("kind", ["Credit Card", "HYSA", "Money Market"])
-    def test_the_accounts_a_typed_balance_sets(self, seed_user, seed_periods, kind):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_accounts_a_typed_balance_sets(self, seed_user, kind):
         """Neither what the bank should show nor a comparison: ``None`` from each."""
         account = create_account_of_type(
             seed_user, db.session, kind, f"{kind} here",
@@ -295,7 +303,8 @@ class TestWhereThereIsNoCheck:
             account, BalanceContext.build(seed_user["user"].id), Decimal("-90.00"), _TODAY,
         ) is None
 
-    def test_one_nobody_has_typed_for(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_nobody_has_typed_for(self, seed_user):
         """No balance was ever typed, so there is no check to speak of."""
         account = account_never_asserted(
             seed_user, db.session, opening_equity=Decimal("500.00"),

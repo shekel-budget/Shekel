@@ -84,7 +84,7 @@ def _stored_ids(facts):
 class TestTheWalkReadsOnlyStandingStatements:
     """``load_loan_anchor_facts`` and the producer beneath it."""
 
-    def test_a_withdrawn_statement_is_not_a_fact(self, app, seed_user, seed_periods_today):
+    def test_a_withdrawn_statement_is_not_a_fact(self, seed_user, seed_periods_today):
         """Withdraw one of two statements: only the other remains, in order.
 
         The control is the same loan read BEFORE the withdrawal, which holds
@@ -111,9 +111,7 @@ class TestTheWalkReadsOnlyStandingStatements:
             for fact in loan_loaders.load_standing_loan_assertions(loan.id)
         ] == [kept]
 
-    def test_the_facts_are_the_origination_plus_the_producer(
-        self, app, seed_user, seed_periods_today,
-    ):
+    def test_the_facts_are_the_origination_plus_the_producer(self, seed_user, seed_periods_today):
         """One producer: the loader adds the origination and nothing else."""
         assert seed_periods_today
         loan = _loan(seed_user)
@@ -136,7 +134,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
     """Ruling R-EQ's duplicate rule, read through the same producer."""
 
     def test_a_statement_identical_to_a_WITHDRAWN_one_is_recorded(
-        self, app, seed_user, seed_periods_today,
+        self, seed_user, seed_periods_today,
     ):
         """The correction a withdrawal makes room for.
 
@@ -170,7 +168,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
         )) == [rows[1].id]
 
     def test_withdrawing_the_latest_makes_the_earlier_one_govern(
-        self, app, seed_user, seed_periods_today,
+        self, seed_user, seed_periods_today,
     ):
         """The ``anchor_date <=`` horizon, over standing statements only.
 
@@ -193,7 +191,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
             anchor_date=_LATER,
         ) is AnchorTrueUpOutcome.COMMITTED
 
-    def test_a_same_instant_tie_governs_by_the_HIGHER_id(self, app, seed_user, seed_periods_today):
+    def test_a_same_instant_tie_governs_by_the_HIGHER_id(self, seed_user, seed_periods_today):
         """Two statements for one day written in ONE transaction.
 
         In production they share ``created_at`` (``now()`` is the
@@ -230,7 +228,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
             account=loan, anchor_balance=Decimal("18000.00"), anchor_date=_DAY,
         ) is AnchorTrueUpOutcome.COMMITTED
 
-    def test_the_comparison_stays_within_its_source(self, app, seed_user, seed_periods_today):
+    def test_the_comparison_stays_within_its_source(self, seed_user, seed_periods_today):
         """A standing ``tracking_start`` does not answer for a ``user_trueup``.
 
         The per-source scope the door now reads off ``is_tracking_start``:

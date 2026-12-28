@@ -682,9 +682,8 @@ class TestTwoPressesAtOnce:
             assert [one.amount for one in _redemptions(card)] == [Decimal("-10.00")]
             assert _cash_back(card) == Decimal("8.00")
 
-    def test_the_second_waits_and_counts_the_first(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_the_second_waits_and_counts_the_first(self, app, seed_user, seed_periods_today):
         """Two clients press $10.00 today at once: the first leaves $8.00, the second -$2.00.
 
         The second waits for the first's commit, then walks the cash back with

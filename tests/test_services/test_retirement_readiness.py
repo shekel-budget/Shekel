@@ -15,6 +15,8 @@ page does not (plan step C2-f2d-2).
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import (
     CalcMethodEnum,
@@ -269,7 +271,8 @@ def _build_scenario(seed_user, *, tax_rate=None, with_pension=True):
 class TestComputeReadinessData:
     """The full readiness producer against a seeded scenario."""
 
-    def test_tax_rate_missing_net_frame_and_chart(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tax_rate_missing_net_frame_and_chart(self, app, seed_user):
         """Unset tax rate -> F1 explicit-0% frame, and the chart invariants.
 
         With no estimated tax rate: ``tax_rate_missing`` True, the effective
@@ -380,7 +383,8 @@ class TestComputeReadinessData:
             # ... but something is linked, so the prompt stays off.
             assert fact["none_linked"] is False
 
-    def test_a_payroll_deduction_alone_reads_as_LINKED(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_payroll_deduction_alone_reads_as_LINKED(self, app, seed_user):
         """$200.00 off each paycheck and no transfer: linked, and $200.00 a check.
 
         The other half of the presence question the cancelled case above asks.
@@ -413,9 +417,8 @@ class TestComputeReadinessData:
             assert fact["contribution"].amount_set == Decimal("200.00")
             assert fact["none_linked"] is False
 
-    def test_tax_rate_applied_reduces_pension_and_traditional(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tax_rate_applied_reduces_pension_and_traditional(self, app, seed_user):
         """A stored 20% rate nets the pension and taxes the traditional 401(k).
 
         pension_net == round(pension_gross * (1 - 0.20)); the traditional
@@ -459,7 +462,8 @@ class TestComputeReadinessData:
 class TestExplicitZeroTaxRate:
     """L1: a saved 0% rate is a real estimate, never "missing"."""
 
-    def test_stored_zero_is_set_not_missing(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_stored_zero_is_set_not_missing(self, app, seed_user):
         """An explicit Decimal("0.0000") rate clears the F1 missing flag.
 
         Zero is a value (E-12): tax_rate_missing is True ONLY for NULL.
@@ -485,9 +489,8 @@ class TestExplicitZeroTaxRate:
 class TestComputeReadinessWhatif:
     """The P3a what-if wrapper: baseline, override state, and deltas."""
 
-    def test_no_overrides_returns_baseline_without_deltas(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_no_overrides_returns_baseline_without_deltas(self, app, seed_user):
         """No overrides: the displayed state IS the baseline, deltas None."""
         with app.app_context():
             _build_scenario(seed_user)
@@ -499,7 +502,8 @@ class TestComputeReadinessWhatif:
             assert result["deltas"] is None
             assert result["readiness"] is result["baseline"]
 
-    def test_swr_override_deltas(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_swr_override_deltas(self, app, seed_user):
         """A 2% SWR what-if (vs the stored 4%) doubles the requirement.
 
         required = round(monthly_gap * 12 / swr) and the monthly gap does
@@ -539,7 +543,8 @@ class TestComputeReadinessWhatif:
             )
             assert deltas["shortfall_dollars"] < 0
 
-    def test_a_stored_end_year_moves_the_target(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_stored_end_year_moves_the_target(self, app, seed_user):
         """A raise's OWN end year reaches the readiness verdict end to end.
 
         **The wire this cutover has to prove** (plan step salary:S3-c,
@@ -698,9 +703,8 @@ class TestBuildIncomeMeter:
         assert meter["withdrawals_pct"] == Decimal("0.0")
         assert meter["uncovered_monthly"] == Decimal("0.00")
 
-    def test_seeded_meter_reconciles_with_the_verdict_frame(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_seeded_meter_reconciles_with_the_verdict_frame(self, app, seed_user):
         """Against real engine output the identity still holds exactly.
 
         A no-pension scenario guarantees an uncovered remainder (net
@@ -811,9 +815,8 @@ class TestBuildPensionLines:
             line["net_monthly"] == line["gross_monthly"] for line in lines
         )
 
-    def test_seeded_two_pension_lines_match_summed_income(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_seeded_two_pension_lines_match_summed_income(self, app, seed_user):
         """Seeded D6 case: two real pensions -> two lines, exact gross sum."""
         with app.app_context():
             _build_scenario(seed_user)

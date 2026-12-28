@@ -21,6 +21,8 @@ concurrent lanes add to that file, and two end-of-file appends conflict.
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import GoalModeEnum, TxnTypeEnum
 from app.extensions import db
@@ -375,7 +377,8 @@ class TestALoanGoalReReadsItsStart:
             assert met.trajectory.months_to_goal == 0
             assert met.trajectory.projected_completion_date == later
 
-    def test_a_goal_on_an_archived_debt_reads_what_it_owes(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_goal_on_an_archived_debt_reads_what_it_owes(self, app, seed_user):
         """An archived debt has no projection; its goal reads 12,000 owed, 0.00%.
 
         Not ``$0.00`` owed and "met".  Nothing is planned or paid, so its plan
@@ -405,7 +408,8 @@ class TestALoanGoalReReadsItsStart:
 class TestTheProjectedDateIsTheTilesFirstDayUnder:
     """Ruling R-CC73 read by R-CC88's rule: when the tile first shows it under."""
 
-    def test_a_zero_target_on_a_loan_is_its_payoff_installment(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_zero_target_on_a_loan_is_its_payoff_installment(self, app, seed_user):
         """ONE walk: a ``$0.00`` goal's date is the payoff installment's day.
 
         A 5% loan read 2026-03-15 with its payoff far ahead: the installment is
@@ -549,7 +553,8 @@ class TestTheGoalDoor:
             assert admitted.refusal is None
             assert admitted.start_owed == Decimal("1200.00")
 
-    def test_a_loan_goal_records_no_start(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_goal_records_no_start(self, app, seed_user):
         """A loan goal re-reads its start (R-CC71), so the door records none."""
         with app.app_context():
             loan = _zero_rate_loan(seed_user)

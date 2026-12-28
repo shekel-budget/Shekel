@@ -10,6 +10,8 @@ posts, and that no earlier paycheck moves.  The current paycheck is
 import re
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum
 from app.extensions import db
@@ -152,7 +154,8 @@ class TestTheFormsStartingWith:
             sent = dict(form_fields(html, f"/templates/{template.id}"))
             assert sent["leftover_start_period_id"] == str(seed_periods_today[_NOW].id)
 
-    def test_a_new_item_has_none(self, app, auth_client, seed_user, seed_periods_today):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_new_item_has_none(self, app, auth_client):
         """No paycheck to keep, so nothing asks for one, and no history."""
         with app.app_context():
             html = auth_client.get("/templates/new").data.decode()

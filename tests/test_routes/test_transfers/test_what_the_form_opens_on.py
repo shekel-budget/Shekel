@@ -173,7 +173,7 @@ class TestALinkToTheForm:
 class TestAnOwnerWithNothingToTransferBetween:
     """The form says so, where its boxes have no pair that can be saved."""
 
-    @pytest.mark.usefixtures("seed_user", "seed_periods_today")
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_one_account(self, auth_client):
         """Every new owner: registration makes Checking and nothing else."""
         assert _NEEDS_TWO in _page(auth_client, "/transfers/new")

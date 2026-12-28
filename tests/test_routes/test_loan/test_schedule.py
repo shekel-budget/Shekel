@@ -7,6 +7,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum, StatusEnum
 from app.extensions import db
 from app.models.loan_features import RateHistory
@@ -37,7 +39,8 @@ class TestAmortizationSchedule:
     unchanged.)
     """
 
-    def test_schedule_route_renders(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_route_renders(self, auth_client, seed_user):
         """C-5.13-1: the standalone schedule route renders the full schedule.
 
         GET /loan/schedule for a mortgage with params.  Assert the page heading
@@ -50,7 +53,8 @@ class TestAmortizationSchedule:
         assert "Amortization Schedule" in html
         assert "Month-by-Month Schedule" in html
 
-    def test_schedule_has_correct_row_count(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_has_correct_row_count(self, auth_client, seed_user):
         """C-5.13-2: 30-year mortgage produces the correct number of data rows.
 
         Re-pinned for Commit 5 of the amortization engine split
@@ -152,7 +156,8 @@ class TestAmortizationSchedule:
         # Total should still be a full schedule.
         assert confirmed + projected > 300
 
-    def test_schedule_first_last_row(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_first_last_row(self, auth_client, seed_user):
         """C-5.13-4: First and last rows have correct values for known loan params.
 
         Loan: $250,000 at 6.5% for 360 months.
@@ -335,9 +340,8 @@ class TestAmortizationSchedule:
         assert len(balances) == len(row_numbers), "no balance cells parsed"
         assert balances[-1] == "0.00"
 
-    def test_schedule_rows_are_months_summing_every_payment_in_them(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_rows_are_months_summing_every_payment_in_them(self, auth_client, seed_user):
         """A planned row is a MONTH: every payment the plan makes in it, summed.
 
         The same loan as
@@ -382,7 +386,8 @@ class TestAmortizationSchedule:
         assert "$401.27" in html
         assert "$249,548.73" in html
 
-    def test_schedule_early_payoff_fewer_rows(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_early_payoff_fewer_rows(self, auth_client, seed_user):
         """C-5.13-5: Loan with short term pays off early (fewer than 360 rows).
 
         Creates a loan with a 12-month term.  The schedule from
@@ -411,7 +416,8 @@ class TestAmortizationSchedule:
         # Last row should still reach $0.00.
         assert "$0.00" in html
 
-    def test_schedule_hidden_no_params(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_hidden_no_params(self, auth_client, seed_user):
         """C-5.13-6: Loan without LoanParams renders setup page, not schedule tab.
 
         When no LoanParams exist, the route renders setup.html, which
@@ -466,7 +472,8 @@ class TestAmortizationSchedule:
         )
         assert "$0.00" in html
 
-    def test_schedule_arm_rate_column_shown(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_arm_rate_column_shown(self, auth_client, seed_user):
         """C-5.13-8: ARM mortgage shows Rate column in the schedule table.
 
         Creates an ARM mortgage with a rate history entry. The Rate
@@ -494,7 +501,8 @@ class TestAmortizationSchedule:
         # At least one rate percentage value.
         assert "7.000%" in html or "5.000%" in html
 
-    def test_schedule_fixed_rate_no_rate_column(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_fixed_rate_no_rate_column(self, auth_client, seed_user):
         """C-5.13-9: Non-ARM mortgage does NOT show Rate column.
 
         Fixed-rate loans have the same rate for every row. Showing it
@@ -509,7 +517,8 @@ class TestAmortizationSchedule:
         # (The overview tab shows the rate, but not as a <th>.)
         assert ">Rate</th>" not in html
 
-    def test_schedule_totals_row(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_totals_row(self, auth_client, seed_user):
         """C-5.13-10: Schedule table includes a totals footer row.
 
         The <tfoot> row shows summed payment, principal, interest, and
@@ -527,7 +536,8 @@ class TestAmortizationSchedule:
         # The total interest for a $250K/6.5%/30yr loan is significant.
         assert "$" in html
 
-    def test_schedule_totals_match_rows(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_totals_match_rows(self, auth_client, seed_user):
         """C-5.13-11: Totals row values match the sum of individual data rows.
 
         For $250K at 6.5% for 360 months with no escrow, no extra, the plan
@@ -609,9 +619,8 @@ class TestAmortizationSchedule:
             "The confirmed row must carry the payment's real $500.00 extra"
         )
 
-    def test_a_loan_nobody_pays_extra_on_has_no_extra_column(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_nobody_pays_extra_on_has_no_extra_column(self, auth_client, seed_user):
         """The column shows only where extra was paid, never for the lender's last bill.
 
         $30,000.00 at 7.25% over 60 months levels at $597.58 and closes on
@@ -672,7 +681,8 @@ class TestAmortizationSchedule:
             "Expected at least 1 confirmed row from committed schedule"
         )
 
-    def test_schedule_currency_formatting_consistent(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_currency_formatting_consistent(self, auth_client, seed_user):
         """C-5.13-14: Currency values in the schedule use consistent formatting.
 
         All monetary values should match the $X,XXX.XX pattern with
@@ -699,7 +709,8 @@ class TestAmortizationSchedule:
 class TestLoanScheduleRoute:
     """The standalone amortization-schedule page (demoted off the detail page)."""
 
-    def test_schedule_page_renders_the_table(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_page_renders_the_table(self, auth_client, seed_user):
         """GET /loan/schedule renders the month-by-month schedule for the loan.
 
         The full statement table lives on its own page now; it renders the
@@ -716,16 +727,16 @@ class TestLoanScheduleRoute:
         assert b"Balance" in resp.data
         assert b"Projected" in resp.data
 
-    def test_schedule_page_404_for_other_users_loan(
-        self, auth_client, seed_user, second_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods")
+    def test_schedule_page_404_for_other_users_loan(self, auth_client, second_user):
         """A cross-owner loan's schedule 404s (404 for not-found and not-yours)."""
         other = _create_other_loan(second_user, db.session)
 
         resp = auth_client.get(f"/accounts/{other.id}/loan/schedule")
         assert resp.status_code == 404
 
-    def test_schedule_page_redirects_when_unconfigured(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_schedule_page_redirects_when_unconfigured(self, auth_client, seed_user):
         """An amortizing account with no LoanParams redirects to the detail page.
 
         There is no schedule to show until the loan is set up; the shared

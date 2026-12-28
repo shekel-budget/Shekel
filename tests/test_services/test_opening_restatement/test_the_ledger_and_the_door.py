@@ -41,9 +41,10 @@ class TestThePostedLedgerFollows:
     @pytest.mark.parametrize(("kind", "then"), [
         ("Checking", []), ("HYSA", [Decimal("-250.00")]),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_opening_entry_moves_to_the_new_day_and_the_old_one_nets_to_zero(
-        self, app, seed_user, seed_periods, kind, then,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, kind, then,
+    ):
         """The opening books on its new day and holds nothing on its old one.
 
         The account's OWN line sums to the new equity at the new day and to
@@ -82,9 +83,8 @@ class TestThePostedLedgerFollows:
                 )
             ] == [Decimal("650.00"), *then]
 
-    def test_the_opening_books_its_counter_to_ANCHOR_EQUITY(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_opening_books_its_counter_to_ANCHOR_EQUITY(self, app, seed_user):
         """The counter leg names what the difference WAS (ruling **R-FO**).
 
         An opening is contributed capital, so its counter is ``anchor_equity``
@@ -131,9 +131,8 @@ class TestThePostedLedgerFollows:
                 ): Decimal("-650.00"),
             }
 
-    def test_a_restatement_re_bases_the_LATER_assertions_correction(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_restatement_re_bases_the_LATER_assertions_correction(self, app, seed_user):
         """Moving the level moves every correction stacked on it.
 
         This is what the door's own message warns the owner about, measured:

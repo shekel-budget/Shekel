@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import paycheck_calculator
 from tests._tax_configs import hand_built_law, payroll_on, tax_configs_for
@@ -30,8 +32,9 @@ class TestLiveProjectedNetUsesPerYearTaxConfigs:
     wrong year's tax.
     """
 
+    @pytest.mark.usefixtures("seed_periods_52")
     def test_future_year_txn_uses_future_year_state_rate(
-        self, app, monkeypatch, seed_user, seed_periods_52, tax_law,
+        self, app, monkeypatch, seed_user, tax_law,
     ):
         """A 2027 salary income row recomputes against 2027's state rate.
 
@@ -152,8 +155,9 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
             ),
         ))
 
+    @pytest.mark.usefixtures("seed_periods_52")
     def test_a_2027_paycheck_is_priced_the_same_in_2026_and_in_2027(
-        self, app, monkeypatch, seed_user, seed_periods_52, tax_law,
+        self, app, monkeypatch, seed_user, tax_law,
     ):
         """The same row, the same inputs, two different "todays", one answer.
 
@@ -184,8 +188,9 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
 
             assert priced_in_2027 == priced_in_2026
 
+    @pytest.mark.usefixtures("seed_periods_52")
     def test_every_withholding_line_is_what_an_unresolved_year_deletes(
-        self, app, seed_user, seed_periods_52, tax_law,
+        self, app, seed_user, tax_law,
     ):
         """Non-vacuity: an unresolved 2027 really does zero the withholding.
 

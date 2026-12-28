@@ -148,9 +148,8 @@ def _today_is_a_seeded_paycheck(monkeypatch):
 class TestTheCreateDoor:
     """POST /salary saves a state the law lists and refuses any other."""
 
-    def test_a_listed_state_is_saved(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
+    def test_a_listed_state_is_saved(self, app, auth_client, seed_user):
         """The control: NC is saved, and the template is born at its net, $3,000.00 - $150.00."""
         with app.app_context():
             response = auth_client.post("/salary", data=_create_form("NC"))
@@ -162,9 +161,10 @@ class TestTheCreateDoor:
             assert _todays_figure(saved) == Decimal("2850.00")
 
     @pytest.mark.parametrize("state_code", ["QQ", "nc"])
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
     def test_a_state_the_law_does_not_list_is_refused(
-        self, app, auth_client, seed_user, seed_periods, law, state_code,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, state_code,
+    ):
         """QQ and lower-case nc: the form comes back refused, and no profile or template exists."""
         with app.app_context():
             response = auth_client.post(
@@ -198,9 +198,10 @@ class TestTheUpdateDoor:
         assert _todays_figure(profile) == Decimal("2850.00")
         return profile
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
     def test_moving_to_the_untaxed_state_is_saved_and_reprices_at_zero(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """NC to ZZ, the explicit $0.00 entry: saved, and re-priced to $3,000.00 net."""
         with app.app_context():
             profile = self._created(auth_client, seed_user)
@@ -216,9 +217,10 @@ class TestTheUpdateDoor:
             assert _todays_figure(stored) == Decimal("3000.00")
 
     @pytest.mark.parametrize("state_code", ["QQ", "nc"])
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
     def test_a_state_the_law_does_not_list_is_refused(
-        self, app, auth_client, seed_user, seed_periods, law, state_code,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, state_code,
+    ):
         """QQ and nc: refused; the database still holds NC, its version and $2,850.00 net."""
         with app.app_context():
             profile = self._created(auth_client, seed_user)
@@ -235,9 +237,8 @@ class TestTheUpdateDoor:
             assert stored.version_id == int(form["version_id"])
             assert _todays_figure(stored) == Decimal("2850.00")
 
-    def test_an_unlisted_stored_state_is_fixed_on_the_edit_page(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
+    def test_an_unlisted_stored_state_is_fixed_on_the_edit_page(self, app, auth_client, seed_user):
         """The repair the refusal names: a QQ row, written around the doors, saved as ZZ.
 
         Its edit page opens (it prices nothing), and today's paycheck is
@@ -258,9 +259,10 @@ class TestTheUpdateDoor:
             assert stored.state_code == "ZZ"
             assert _todays_figure(stored) == Decimal("3000.00")
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
     def test_an_edit_that_keeps_an_unlisted_state_saves_and_pricing_still_refuses(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """A QQ row's rename, posted without a state, is saved; every page that prices refuses.
 
         The form cannot submit without a state; a POST that leaves it out keeps
@@ -294,18 +296,18 @@ class TestTheUpdateDoor:
 class TestTheForm:
     """The profile form offers the law's states and chooses none for its owner."""
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
     def test_a_new_profile_offers_the_listed_states_and_opens_on_the_placeholder(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client,
+    ):
         """Options: the placeholder, then NC and ZZ; only the placeholder is selected."""
         with app.app_context():
             html = auth_client.get("/salary/new").data.decode()
 
             assert _state_options(html) == (["", "NC", "ZZ"], [""])
 
-    def test_the_edit_page_selects_the_stored_state(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
+    def test_the_edit_page_selects_the_stored_state(self, app, auth_client, seed_user):
         """A ZZ profile's edit page has ZZ selected, and nothing else."""
         with app.app_context():
             profile = make_salary_profile(
@@ -317,9 +319,8 @@ class TestTheForm:
 
             assert _state_options(html) == (["", "NC", "ZZ"], ["ZZ"])
 
-    def test_an_unlisted_stored_state_opens_on_the_placeholder(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
+    def test_an_unlisted_stored_state_opens_on_the_placeholder(self, app, auth_client, seed_user):
         """A QQ row opens on the placeholder: the required select holds the save for a pick."""
         with app.app_context():
             profile = make_salary_profile(
@@ -342,9 +343,8 @@ class TestTheEngine:
         ("NC", Decimal("150.00")),  # 3,000.00 x 5%
         ("ZZ", Decimal("0.00")),  # the explicit $0.00 entry
     ])
-    def test_a_listed_state_is_priced(
-        self, app, seed_user, seed_periods, law, state_code, expected,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods", "law")
+    def test_a_listed_state_is_priced(self, seed_user, state_code, expected):
         """NC withholds $150.00 and ZZ, listed with no income tax, $0.00."""
         profile = make_salary_profile(
             seed_user, db.session, pay=Decimal("3000.00"),
@@ -354,9 +354,8 @@ class TestTheEngine:
 
         assert _priced(profile, date(2026, 2, 13)).taxes.state == expected
 
-    def test_an_unlisted_state_is_refused_by_name(
-        self, app, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods", "law")
+    def test_an_unlisted_state_is_refused_by_name(self, seed_user):
         """QQ was priced $0.00; now the refusal names the profile, its state and the law's.
 
         The law's two states read "NC and ZZ", the one wording of a list of
@@ -377,9 +376,8 @@ class TestTheEngine:
             "the law lists on the profile's edit page."
         )
 
-    def test_lower_case_nc_is_refused(
-        self, app, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods", "law")
+    def test_lower_case_nc_is_refused(self, seed_user):
         """nc was priced $0.00 state tax while NC priced $150.00: it is not NC to the law."""
         profile = make_salary_profile(
             seed_user, db.session, pay=Decimal("3000.00"),
@@ -390,9 +388,8 @@ class TestTheEngine:
         with pytest.raises(UnsupportedStateError, match="is in 'nc'"):
             _priced(profile, date(2026, 2, 13))
 
-    def test_a_stub_priced_paycheck_is_refused_too(
-        self, app, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods", "law")
+    def test_a_stub_priced_paycheck_is_refused_too(self, seed_user):
         """A stub printing $145.00 at $2,900.00 no longer carries $145.00 into a QQ paycheck.
 
         On the base tree the formulas priced both sides at $0.00, so the
@@ -419,9 +416,10 @@ class TestTheEngine:
 class TestTheTaxesTab:
     """The Taxes tab prices a listed state and refuses any other."""
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
     def test_an_untaxed_listed_state_prices_no_liability_and_says_so(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """ZZ: $0.00 state liability and withholding, and the card names ZZ as untaxed."""
         with app.app_context():
             make_salary_profile(
@@ -439,9 +437,8 @@ class TestTheTaxesTab:
             assert report.withholding.total.state == Decimal("0.00")
             assert "ZZ &middot; no state income tax priced" in html
 
-    def test_an_unlisted_state_is_refused(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
+    def test_an_unlisted_state_is_refused(self, app, auth_client, seed_user):
         """QQ: the report refuses, and the tab's load answers nothing rather than show $0.00.
 
         An htmx GET -- this tab's load, or a press of its pill -- is answered
@@ -483,9 +480,8 @@ class TestTheFixItPage:
         db.session.commit()
         return profile
 
-    def test_a_page_that_prices_the_profile_answers_the_repair(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
+    def test_a_page_that_prices_the_profile_answers_the_repair(self, app, auth_client, seed_user):
         """/salary names the profile and its state and links its edit page, which opens.
 
         Asserted on the CARD, not the status alone: the bare 500 page this
@@ -508,9 +504,8 @@ class TestTheFixItPage:
             assert f'href="{edit_url}"' in html
             assert auth_client.get(edit_url).status_code == 200
 
-    def test_the_quiet_page_is_a_loud_log_line(
-        self, app, auth_client, seed_user, seed_periods, law, caplog,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
+    def test_the_quiet_page_is_a_loud_log_line(self, app, auth_client, seed_user, caplog):
         """The page is calm; the ERROR event names the profile, its state and the path."""
         with app.app_context():
             profile = self._qq_profile(seed_user)
@@ -531,9 +526,8 @@ class TestTheFixItPage:
                 profile.id, "QQ", "/salary",
             )
 
-    def test_a_pressed_htmx_post_gets_the_page(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
+    def test_a_pressed_htmx_post_gets_the_page(self, app, auth_client, seed_user):
         """An htmx POST that prices the QQ profile gets the page, never a silent 204.
 
         Marking today's paycheck received on the grid settles it at what it
@@ -569,9 +563,10 @@ class TestTheFixItPage:
                 ref_cache.status_id(StatusEnum.PROJECTED)
             )
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
     def test_deleting_the_profile_answers_the_page_and_archives_nothing(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """The delete door freezes each row at its price first, so a QQ profile refuses.
 
         ``archive_profile`` prices every derived row before the archive, and
@@ -602,9 +597,7 @@ class TestTheFixItPage:
                 for row in stored.template.transactions
             )
 
-    def test_a_companion_is_told_to_ask_the_owner(
-        self, app, seed_user, seed_companion,
-    ):  # pylint: disable=unused-argument
+    def test_a_companion_is_told_to_ask_the_owner(self, app, seed_companion):
         """The companion's page names the owner's profile and offers no edit button.
 
         A companion reaches the page through the companion view, which prices
@@ -625,9 +618,8 @@ class TestTheFixItPage:
         assert "/salary/7/edit" not in html
         assert "Choose your state on its edit page" not in words
 
-    def test_a_listed_state_never_meets_the_page(
-        self, app, auth_client, seed_user, seed_periods, law,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "law")
+    def test_a_listed_state_never_meets_the_page(self, app, auth_client, seed_user):
         """The negative control: an NC profile's /salary renders normally."""
         with app.app_context():
             make_salary_profile(

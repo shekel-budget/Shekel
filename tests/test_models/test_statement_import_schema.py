@@ -147,7 +147,7 @@ def _a_sighting(statement, line, **overrides):
 class TestALineIsUniqueByItsIdentity:
     """``uq_bank_statement_lines_identity`` -- the anti-duplicate key."""
 
-    def test_the_same_identity_twice_is_refused(self, app, seed_user):
+    def test_the_same_identity_twice_is_refused(self, seed_user):
         """Re-recording one bank line is double-counted money downstream."""
         statement = _an_import(seed_user)
         _a_line(statement)
@@ -157,7 +157,7 @@ class TestALineIsUniqueByItsIdentity:
 
         assert "uq_bank_statement_lines_identity" in str(caught.value)
 
-    def test_a_different_ORDINAL_is_accepted(self, app, seed_user):
+    def test_a_different_ORDINAL_is_accepted(self, seed_user):
         """Two genuinely distinct charges sharing a day and an amount.
 
         The key must admit this: refusing it would silently drop real money,
@@ -170,7 +170,7 @@ class TestALineIsUniqueByItsIdentity:
 
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_different_DAY_is_accepted(self, app, seed_user):
+    def test_a_different_DAY_is_accepted(self, seed_user):
         """Same amount, different day, ordinal 0 on both."""
         statement = _an_import(seed_user)
         _a_line(statement, posted_on=date(2026, 3, 2))
@@ -179,7 +179,7 @@ class TestALineIsUniqueByItsIdentity:
 
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_different_AMOUNT_is_accepted(self, app, seed_user):
+    def test_a_different_AMOUNT_is_accepted(self, seed_user):
         """Same day, different amount."""
         statement = _an_import(seed_user)
         _a_line(statement, amount=Decimal("-25.00"))
@@ -188,7 +188,7 @@ class TestALineIsUniqueByItsIdentity:
 
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_the_same_identity_under_ANOTHER_account_is_accepted(self, app, seed_user):
+    def test_the_same_identity_under_ANOTHER_account_is_accepted(self, seed_user):
         """Two accounts may each show a $25 debit on one day.
 
         The key is per account, and a key that was not would make one
@@ -205,7 +205,7 @@ class TestALineIsUniqueByItsIdentity:
 class TestASightingIsOnePerImportPerLine:
     """``uq_statement_line_sightings_line_import``."""
 
-    def test_one_import_sighting_one_line_twice_is_refused(self, app, seed_user):
+    def test_one_import_sighting_one_line_twice_is_refused(self, seed_user):
         """A re-import records ONE sighting per line it shows."""
         statement = _an_import(seed_user)
         line = _a_line(statement)
@@ -215,7 +215,7 @@ class TestASightingIsOnePerImportPerLine:
 
         assert "uq_statement_line_sightings_line_import" in str(caught.value)
 
-    def test_two_imports_sighting_one_line_are_accepted(self, app, seed_user):
+    def test_two_imports_sighting_one_line_are_accepted(self, seed_user):
         """The relation's whole point: a line two imports showed, held by both."""
         first = _an_import(seed_user)
         line = _a_line(first)
@@ -233,7 +233,7 @@ class TestASightingIsOnePerImportPerLine:
 class TestASightingsAccountIsItsLinesAndItsImports:
     """The two composite keys -- agreement, not a copy."""
 
-    def test_an_account_disagreeing_with_the_lines_is_refused(self, app, seed_user):
+    def test_an_account_disagreeing_with_the_lines_is_refused(self, seed_user):
         """``fk_statement_line_sightings_line_account``."""
         statement = _an_import(seed_user)
         line = _a_line(statement)
@@ -248,7 +248,7 @@ class TestASightingsAccountIsItsLinesAndItsImports:
 
         assert "fk_statement_line_sightings_line_account" in str(caught.value)
 
-    def test_an_account_disagreeing_with_the_imports_is_refused(self, app, seed_user):
+    def test_an_account_disagreeing_with_the_imports_is_refused(self, seed_user):
         """``fk_statement_line_sightings_import_account``."""
         statement = _an_import(seed_user)
         other = _another_account(seed_user)
@@ -265,7 +265,7 @@ class TestASightingsAccountIsItsLinesAndItsImports:
             caught.value,
         )
 
-    def test_a_line_on_no_account_is_refused(self, app, seed_user):
+    def test_a_line_on_no_account_is_refused(self, seed_user):
         """``bank_statement_lines_account_id_fkey`` -- the line's own key.
 
         A line reached its account through its import's composite key while
@@ -288,7 +288,7 @@ class TestASightingsAccountIsItsLinesAndItsImports:
         assert "bank_statement_lines_account_id_fkey" in str(caught.value)
         assert statement is not None
 
-    def test_deleting_the_account_takes_its_imports_lines_and_sightings(self, app, seed_user):
+    def test_deleting_the_account_takes_its_imports_lines_and_sightings(self, seed_user):
         """The CASCADE chains: accounts -> imports -> sightings, and
         accounts -> lines.
 
@@ -318,7 +318,7 @@ class TestASightingsAccountIsItsLinesAndItsImports:
 class TestALineGoesWithItsLastSighting:
     """``budget.remove_line_left_unsighted`` -- ``AFTER DELETE`` on a sighting."""
 
-    def test_deleting_an_import_removes_only_the_lines_it_alone_sighted(self, app, seed_user):
+    def test_deleting_an_import_removes_only_the_lines_it_alone_sighted(self, seed_user):
         """The mutation control for the whole relation.
 
         Two lines: one the first import alone showed, one a re-import showed
@@ -347,7 +347,7 @@ class TestALineGoesWithItsLastSighting:
             again.id,
         ]
 
-    def test_deleting_a_sighting_directly_takes_a_line_left_with_none(self, app, seed_user):
+    def test_deleting_a_sighting_directly_takes_a_line_left_with_none(self, seed_user):
         """The rule fires whoever removed the sighting, not only the cascade."""
         statement = _an_import(seed_user)
         line_id = _a_line(statement).id
@@ -363,7 +363,7 @@ class TestALineGoesWithItsLastSighting:
 
         assert _line_exists(line_id) is False
 
-    def test_a_line_an_accepted_match_names_refuses_to_go(self, app, seed_user):
+    def test_a_line_an_accepted_match_names_refuses_to_go(self, seed_user):
         """``fk_statement_match_members_line_account`` stands in the trigger's way.
 
         The delete door releases such matches first
@@ -396,7 +396,7 @@ class TestALineGoesWithItsLastSighting:
 class TestTheImportsOwnCheckConstraints:
     """Each encodes a sentence the door also states in Python."""
 
-    def test_a_window_ending_before_it_starts_is_refused(self, app, seed_user):
+    def test_a_window_ending_before_it_starts_is_refused(self, seed_user):
         """A declared window cannot run backwards."""
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _an_import(
@@ -407,7 +407,7 @@ class TestTheImportsOwnCheckConstraints:
 
         assert "ck_statement_imports_declared_ordered" in str(caught.value)
 
-    def test_an_import_that_sighted_no_line_is_ACCEPTED(self, app, seed_user):
+    def test_an_import_that_sighted_no_line_is_ACCEPTED(self, seed_user):
         """A zero-line window is an observation (ruling **R-BAL71**).
 
         *``ck_statement_imports_line_count_positive`` refused this until
@@ -420,7 +420,7 @@ class TestTheImportsOwnCheckConstraints:
         assert row.id is not None
         assert db.session.query(StatementLineSighting).count() == 0
 
-    def test_a_negative_sequence_is_refused(self, app, seed_user):
+    def test_a_negative_sequence_is_refused(self, seed_user):
         """The ordinal counts from zero."""
         statement = _an_import(seed_user)
 
@@ -435,7 +435,7 @@ class TestTheImportsOwnCheckConstraints:
 class TestALineMustMoveMoney:
     """``ck_bank_statement_lines_amount_real_nonzero``, which also blocks NaN."""
 
-    def test_a_zero_amount_is_refused(self, app, seed_user):
+    def test_a_zero_amount_is_refused(self, seed_user):
         """A line that moves nothing is not a movement."""
         statement = _an_import(seed_user)
 
@@ -444,7 +444,7 @@ class TestALineMustMoveMoney:
 
         assert "ck_bank_statement_lines_amount_real_nonzero" in str(caught.value)
 
-    def test_a_NaN_amount_is_refused_by_the_DATABASE(self, app, seed_user):
+    def test_a_NaN_amount_is_refused_by_the_DATABASE(self, seed_user):
         """The second barrier behind the parser's finiteness check.
 
         PostgreSQL's ``numeric`` accepts ``NaN`` happily and orders it ABOVE
@@ -481,7 +481,7 @@ class TestTheAccountMappingIsUniqueBothWays:
         db.session.flush()
         return row
 
-    def test_one_external_account_maps_to_one_of_an_owners_accounts(self, app, seed_user):
+    def test_one_external_account_maps_to_one_of_an_owners_accounts(self, seed_user):
         """Importing one bank statement under two accounts is refused."""
         owner = seed_user["user"].id
         other = _another_account(seed_user)
@@ -494,7 +494,7 @@ class TestTheAccountMappingIsUniqueBothWays:
             caught.value
         )
 
-    def test_ANOTHER_OWNER_may_hold_the_same_masked_number(self, app, seed_user):
+    def test_ANOTHER_OWNER_may_hold_the_same_masked_number(self, seed_user):
         """The scope is per owner, and a global key would be a lockout.
 
         This adapter's identifier is SECU's MASK, a 10,000-value space, so two
@@ -530,7 +530,7 @@ class TestTheAccountMappingIsUniqueBothWays:
 
         assert db.session.query(AccountExternalIdentity).count() == 2
 
-    def test_an_identity_whose_owner_is_not_its_accounts_is_refused(self, app, seed_user):
+    def test_an_identity_whose_owner_is_not_its_accounts_is_refused(self, seed_user):
         """``fk_account_external_identities_owner`` -- agreement, not a copy.
 
         Without it, ``user_id`` would be a column a writer could set wrong, and
@@ -554,7 +554,7 @@ class TestTheAccountMappingIsUniqueBothWays:
 
         assert "fk_account_external_identities_owner" in str(caught.value)
 
-    def test_one_account_has_one_identity_per_source(self, app, seed_user):
+    def test_one_account_has_one_identity_per_source(self, seed_user):
         """"What does this source call this account" has ONE answer."""
         owner = seed_user["user"].id
         self._identity(seed_user["account"].id, "******3820", owner)
@@ -584,7 +584,7 @@ class TestTheSeededAdapterCatalogue:
             in _MIGRATION.SEED_SOURCES_SQL
         )
 
-    def test_the_seeded_row_exists_and_is_labelled(self, app):
+    def test_the_seeded_row_exists_and_is_labelled(self):
         """A source with no label cannot be offered on the upload form."""
         row = (
             db.session.query(StatementSource)
@@ -595,7 +595,7 @@ class TestTheSeededAdapterCatalogue:
         assert row.name == StatementSourceEnum.SECU_CHECKING_CSV.value
         assert row.display_name
 
-    def test_every_enum_member_resolves_through_the_cache(self, app):
+    def test_every_enum_member_resolves_through_the_cache(self):
         """IDs for logic, strings for display -- the project-wide invariant."""
         for member in StatementSourceEnum:
             assert isinstance(ref_cache.statement_source_id(member), int)

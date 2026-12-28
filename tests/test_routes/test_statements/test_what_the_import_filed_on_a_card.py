@@ -142,7 +142,7 @@ class TestTheImportMessage:
         ) == (1, "25.00", 1, "25.00")
 
     def test_a_rule_filed_swipe_and_cash_back_are_two_sentences_each_its_figure(
-        self, app, seed_user, card,
+        self, seed_user, card,
     ):
         """A $40.00 swipe the owner's rule files and $25.00 of cash back.
 
@@ -175,7 +175,7 @@ class TestTheImportMessage:
         ) == (1, 0, 1, 2)
 
     def test_cash_back_held_back_is_left_for_review_under_a_lead_in_true_of_it(
-        self, app, seed_user, card,
+        self, seed_user, card,
     ):
         """$5.00 recorded by hand the day $25.00 arrives: held back, and no rule named.
 

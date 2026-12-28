@@ -356,7 +356,7 @@ class TestThePageAndTheDoorAgree:
     @pytest.mark.parametrize(
         "transaction_on", [None, -2], ids=["posted-only", "swipe-stated"],
     )
-    def test_the_card_the_row_and_the_write_name_one_day(self, app, seed_user, transaction_on):
+    def test_the_card_the_row_and_the_write_name_one_day(self, seed_user, transaction_on):
         """Through the page's producer, then through the accept door."""
         purchase, line = self._staged(seed_user, transaction_on)
         typed = event(purchase.ref).happened_on
@@ -378,7 +378,7 @@ class TestThePageAndTheDoorAgree:
             f"to {written:%m/%d}"
         )
 
-    def test_a_line_the_bank_dates_impossibly_is_refused_whole(self, app, seed_user):
+    def test_a_line_the_bank_dates_impossibly_is_refused_whole(self, seed_user):
         """Made a day after it posted: the pane promises no move, and none lands."""
         purchase, line = self._staged(seed_user, transaction_on=1)
         typed = event(purchase.ref).happened_on
@@ -395,7 +395,7 @@ class TestThePageAndTheDoorAgree:
 
         assert event(purchase.ref).happened_on == typed
 
-    def test_the_inbox_offers_it_under_its_own_control(self, app, seed_user):
+    def test_the_inbox_offers_it_under_its_own_control(self, seed_user):
         """One line, one bulk control, and its caption names the date."""
         self._staged(seed_user)
 
@@ -405,7 +405,7 @@ class TestThePageAndTheDoorAgree:
             ("redate", 1, "that change the date you recorded for a purchase"),
         ]
 
-    def test_undoing_the_match_leaves_the_date_where_it_moved_to(self, app, seed_user):
+    def test_undoing_the_match_leaves_the_date_where_it_moved_to(self, seed_user):
         """Why the page says it first: the undo does not put it back."""
         purchase, line = self._staged(seed_user)
         [proposal] = statement_match.review_set(a_scope(seed_user)).proposals

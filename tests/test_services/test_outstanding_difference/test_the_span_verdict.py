@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
@@ -308,7 +310,8 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.disagreeing == 0
             assert over.reconciles is False
 
-    def test_an_EMPTY_span_reconciles_NOTHING(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_EMPTY_span_reconciles_NOTHING(self, app, seed_user):
         """A span with no day in it satisfies "nothing disagreed" for free.
 
         The state every account is CREATED in: the books open and the
@@ -358,9 +361,8 @@ class TestWhetherAStatementReconcilesTheSPAN:
 class TestTheStatesADVERSARIALReviewAskedFor:
     """Four shapes the code reaches that its first build left ungraded."""
 
-    def test_a_BACK_DATED_assertion_BELOW_the_books_never_governs(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_BACK_DATED_assertion_BELOW_the_books_never_governs(self, app, seed_user):
         """Finding N-400's state reaches this figure at all -- and it does not.
 
         Nothing bounds an assertion at its account's ``opened_on``
@@ -477,9 +479,8 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             assert difference.books == Decimal("-250.00")
             assert difference.amount == Decimal("-50.00")
 
-    def test_a_span_of_TWO_YEARS_costs_no_day_list(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_span_of_TWO_YEARS_costs_no_day_list(self, app, seed_user):
         """The seeded account's own span is 789 days, and that is the ordinary case.
 
         Its books open 2024-01-04 and a declaration lands 2026-03-03, so the

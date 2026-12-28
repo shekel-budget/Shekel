@@ -66,7 +66,7 @@ def _labels(held):
 class TestThePickedEnvelopeIsSearched:
     """The rows found, by where the owner would put the charge."""
 
-    def test_a_purchase_in_the_PICKED_envelope_counts(self, app, seed_user, charge, household):
+    def test_a_purchase_in_the_PICKED_envelope_counts(self, seed_user, charge, household):
         """No rule and no name: only the pick reaches the ``$50.00``."""
         review = review_set(a_scope(seed_user))
         assert review.creatable_line(charge.id).already_held is None, (
@@ -81,7 +81,7 @@ class TestThePickedEnvelopeIsSearched:
         assert held.total == Decimal("-50.00")
 
     def test_the_RULES_envelope_is_still_searched_beside_it(
-        self, app, seed_user, charge, groceries, household,
+        self, seed_user, charge, groceries, household,
     ):
         """The rule files Food Lion in Groceries and the owner picks Household.
 
@@ -97,8 +97,9 @@ class TestThePickedEnvelopeIsSearched:
 
         assert sorted(_labels(held)) == ["Groceries: Aldi", "Household: Target"]
 
+    @pytest.mark.usefixtures("charge", "groceries", "household")
     def test_the_rules_OWN_envelope_picked_finds_what_the_card_was_drawn_with(
-        self, app, seed_user, charge, groceries, household,
+        self, seed_user, charge, groceries,
     ):
         """Picking what was already selected changes nothing."""
         a_purchase(seed_user, groceries, amount="61.00", description="Aldi")
@@ -112,7 +113,8 @@ class TestThePickedEnvelopeIsSearched:
         assert _labels(held) == ["Groceries: Aldi"]
         assert held.rows == review.creatable_line(charge.id).already_held.rows
 
-    def test_a_NEW_envelope_holds_nothing_yet(self, app, seed_user, charge, household):
+    @pytest.mark.usefixtures("charge", "household")
+    def test_a_NEW_envelope_holds_nothing_yet(self, seed_user, charge):
         """So nothing is found inside it."""
         held = review_set(a_scope(seed_user)).held_if_added(PurchaseCreation(
             line_id=charge.id,
@@ -125,7 +127,7 @@ class TestThePickedEnvelopeIsSearched:
         assert held is None
 
     def test_a_ONE_OFF_envelope_to_be_PLACED_is_searched_by_its_definition(
-        self, app, seed_user, charge,
+        self, seed_user, charge,
     ):
         """The other arm names a definition and no row of it."""
         placed = a_one_off_envelope(seed_user)
@@ -137,9 +139,7 @@ class TestThePickedEnvelopeIsSearched:
 
         assert _labels(held) == ["Home Improvement: Target"]
 
-    def test_an_envelope_the_pass_does_not_offer_adds_nothing(
-        self, app, seed_user, charge, household,
-    ):
+    def test_an_envelope_the_pass_does_not_offer_adds_nothing(self, seed_user, charge, household):
         """An id no envelope here has; the door refuses such a pick by name."""
         held = review_set(a_scope(seed_user)).held_if_added(PurchaseCreation(
             line_id=charge.id, transaction_id=household.id + 1_000_000,
@@ -147,7 +147,7 @@ class TestThePickedEnvelopeIsSearched:
 
         assert held is None
 
-    def test_a_line_ADD_may_not_file_has_no_answer(self, app, seed_user, charge, household):
+    def test_a_line_ADD_may_not_file_has_no_answer(self, seed_user, charge, household):
         """A line id this pass holds no creatable line for."""
         review = review_set(a_scope(seed_user))
 

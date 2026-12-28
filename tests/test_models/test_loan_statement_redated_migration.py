@@ -231,7 +231,7 @@ def _function_names_withdrawals():
     return "loan_anchor_withdrawals" in body
 
 
-def test_the_predicate_selects_the_copy_and_nothing_else(app, seed_user):
+def test_the_predicate_selects_the_copy_and_nothing_else(seed_user):
     """Exactly one row: ``copied``'s copy, with its setup day.
 
     Run as the migration's own SELECT over the world, so each excluding shape
@@ -328,7 +328,7 @@ def test_down_up_down_up_re_dates_the_copy_and_undoes_it_exactly(seed_user):
     _run(_READINGS.upgrade, db.session)
 
 
-def test_the_setup_day_is_the_owners_civil_day(app, seed_user):
+def test_the_setup_day_is_the_owners_civil_day(seed_user):
     """The setup day is ``created_at`` read in America/New_York, not in UTC.
 
     A loan set up at 02:00 UTC was set up the EVENING BEFORE for its owner.

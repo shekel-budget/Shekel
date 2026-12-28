@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import AcctTypeEnum
 from app.extensions import db
@@ -24,7 +26,8 @@ from ._helpers import _shell_autoload_target
 class TestCalendarTab:
     """Tests for GET /analytics/calendar HTMX partial endpoint."""
 
-    def test_calendar_tab_htmx(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_tab_htmx(self, app, auth_client):
         """GET /analytics/calendar with HX-Request returns 200 with calendar."""
         with app.app_context():
             resp = auth_client.get(
@@ -35,7 +38,7 @@ class TestCalendarTab:
             # Calendar replaced the placeholder; month view renders by default.
             assert b"calendar-grid" in resp.data
 
-    def test_calendar_tab_no_htmx_renders_shell(self, app, auth_client, seed_user):
+    def test_calendar_tab_no_htmx_renders_shell(self, app, auth_client):
         """GET /analytics/calendar without HX-Request renders the shell (D13).
 
         A direct navigation to the tab URL now serves the analytics shell with
@@ -49,9 +52,7 @@ class TestCalendarTab:
             assert "shekel-scroll-pills" in html
             assert _shell_autoload_target(html) == "/analytics/calendar"
 
-    def test_calendar_tab_404_when_account_unresolvable(
-        self, app, auth_client, seed_user, monkeypatch,
-    ):
+    def test_calendar_tab_404_when_account_unresolvable(self, app, auth_client, monkeypatch):
         """C11-1 (route): unresolvable analytics account returns 404.
 
         F-2 / Commit 11: pre-remediation the route silently rendered a
@@ -73,9 +74,7 @@ class TestCalendarTab:
             )
             assert resp.status_code == 404
 
-    def test_calendar_tab_204_when_the_user_has_no_baseline(
-        self, app, auth_client, seed_user, monkeypatch,
-    ):
+    def test_calendar_tab_204_when_the_user_has_no_baseline(self, app, auth_client, monkeypatch):
         """A missing baseline answers 204 to this fragment, not 404.
 
         **Changed at plan step X-v2** (ruling R-BW), and the old answer is the
@@ -111,9 +110,8 @@ class TestCalendarTab:
             # this state is graded where a page actually raises, in
             # ``tests/test_routes/test_no_baseline_policy/``.
 
-    def test_calendar_tab_404_for_amortizing_account(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_tab_404_for_amortizing_account(self, app, auth_client, seed_user):
         """X-a1 (route): ``?account_id=<loan>`` 404s instead of rendering.
 
         Finding N-38: the calendar's balance line and month-end figure
@@ -157,7 +155,7 @@ class TestCalendarTab:
             assert year_resp.status_code == 404
 
     def test_calendar_tab_year_view_404_when_account_unresolvable(
-        self, app, auth_client, seed_user, monkeypatch,
+        self, app, auth_client, monkeypatch,
     ):
         """C11-1 (route, year view): year-view path also 404s."""
         from app.services import calendar_service as cs
@@ -172,9 +170,8 @@ class TestCalendarTab:
             )
             assert resp.status_code == 404
 
-    def test_calendar_tab_200_when_resolvable(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_tab_200_when_resolvable(self, app, auth_client):
         """C11-3 (route): valid account + scenario renders the calendar.
 
         Locks the happy path so future regressions of the exception
@@ -188,8 +185,8 @@ class TestCalendarTab:
             assert resp.status_code == 200
             assert b"calendar-grid" in resp.data
 
-    def test_calendar_basis_chip_and_scope(self, app, auth_client, seed_user,
-                                           seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_basis_chip_and_scope(self, app, auth_client):
         """The calendar month view labels its MIXED basis and checking scope.
 
         Slice-4 cross-cutting fix: the calendar states its data basis (a
@@ -208,9 +205,8 @@ class TestCalendarTab:
             assert ">mixed<" in html
             assert "Checking account:" in html
 
-    def test_calendar_default_is_the_saved_default_grid_account(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_default_is_the_saved_default_grid_account(self, app, auth_client, seed_user):
         """The route passes the settings row it holds to the service (CC-4-3).
 
         The calendar's default is the set's PRIMARY -- the owner's saved
@@ -239,8 +235,9 @@ class TestCalendarTab:
             # non-checking line (a candidate row for the design loop).
             assert "account: Rainy Day." in resp.data.decode()
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_calendar_account_id_naming_a_card_puts_it_on_the_line(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """``?account_id=<card>`` renders the card's calendar, not a 404.
 
@@ -272,7 +269,8 @@ class TestCalendarTab:
 class TestCalendarYearView:
     """Tests for the calendar year overview."""
 
-    def test_calendar_year_renders(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_year_renders(self, app, auth_client):
         """Year view renders with all 12 month names."""
         with app.app_context():
             resp = auth_client.get(
@@ -307,7 +305,8 @@ class TestCalendarYearView:
             assert resp.status_code == 200
             assert b"3rd check" in resp.data
 
-    def test_calendar_year_navigation(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_year_navigation(self, app, auth_client):
         """Year view navigation shows correct year."""
         with app.app_context():
             resp = auth_client.get(
@@ -317,7 +316,8 @@ class TestCalendarYearView:
             assert resp.status_code == 200
             assert b"2025" in resp.data
 
-    def test_calendar_year_month_click_links(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_year_month_click_links(self, app, auth_client):
         """Month cards contain hx-get with view=month params."""
         with app.app_context():
             resp = auth_client.get(
@@ -327,7 +327,8 @@ class TestCalendarYearView:
             html = resp.data.decode()
             assert "view=month" in html
 
-    def test_calendar_year_annual_totals(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_year_annual_totals(self, app, auth_client):
         """Year view shows annual total labels."""
         with app.app_context():
             resp = auth_client.get(

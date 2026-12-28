@@ -239,7 +239,8 @@ class TestARefusalWritesNothing:
         for column, value in TERMS_STORED.items():
             assert getattr(rows[0], column) == value, column
 
-    def test_the_refusal_is_heard(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_refusal_is_heard(self, auth_client, seed_user):
         """The page answers the save, its form saying that something on it is wrong."""
         account = a_card(seed_user)
 
@@ -283,8 +284,9 @@ class TestARefusalWritesNothing:
         ids=["no closing date", "no due date", "the first date", "the next close",
              "a due date in doubt"],
     )
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_each_refusal_of_the_statement_dates_is_heard_in_its_own_words(
-        self, auth_client, seed_user, seed_periods_today, typed, heard,
+        self, auth_client, seed_user, typed, heard,
     ):
         """What each wrong or missing date is answered with, on the page, nothing written.
 
@@ -347,7 +349,7 @@ class TestTheGates:
         assert response.status_code == 404
         assert terms_of(checking) == []
 
-    def test_a_missing_account_is_404(self, auth_client, seed_user):
+    def test_a_missing_account_is_404(self, auth_client):
         """Not-found and not-yours are one answer."""
         response = post_terms(auth_client, 999999)
         assert response.status_code == 404
@@ -366,9 +368,8 @@ class TestTheGates:
 class TestThePageShowsTheCard:
     """The card's page's Card terms card, in each of its states."""
 
-    def test_a_dormant_card_renders_the_card_blank(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_dormant_card_renders_the_card_blank(self, auth_client, seed_user):
         """No row: the card renders, says so, and the form posts to the door."""
         account = a_card(seed_user)
 
@@ -382,10 +383,8 @@ class TestThePageShowsTheCard:
         assert b"update_interest_params" not in response.data
         assert b"APY (Annual Percentage Yield)" not in response.data
 
-    @pytest.mark.usefixtures("on_mar_10")
-    def test_a_saved_card_renders_its_terms_in_percents(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("on_mar_10", "seed_periods_today")
+    def test_a_saved_card_renders_its_terms_in_percents(self, auth_client, seed_user):
         """After a save the controls carry the stored terms, rates as percents.
 
         On Mar 10 the latest statement closed is Feb 20's, due Mar 15.
@@ -408,10 +407,8 @@ class TestThePageShowsTheCard:
             "credit_limit": "5000.00",
         }
 
-    @pytest.mark.usefixtures("on_mar_10")
-    def test_the_form_fills_from_the_terms_in_force_today(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("on_mar_10", "seed_periods_today")
+    def test_the_form_fills_from_the_terms_in_force_today(self, auth_client, seed_user):
         """A change still to come is listed, but today's terms fill the form.
 
         Two versions around Mar 10: one 30 days back (due the 15th, 23 days),
@@ -448,9 +445,8 @@ class TestThePageShowsTheCard:
         assert "limit $5,000.00" in items[1]
         assert "In effect today" in items[1]
 
-    def test_a_checking_account_shows_no_card_terms(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_checking_account_shows_no_card_terms(self, auth_client, seed_user):
         """The card is gated by the one card predicate; checking never sees it."""
         checking = seed_user["account"]
 
@@ -460,9 +456,8 @@ class TestThePageShowsTheCard:
         assert b"Card terms" not in response.data
         assert b"/card/terms" not in response.data
 
-    def test_saving_the_terms_moves_no_balance_the_page_shows(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_saving_the_terms_moves_no_balance_the_page_shows(self, auth_client, seed_user):
         """Dormancy pinned: a terms row moves no balance on the card's page.
 
         Rendered twice -- before and after a save -- the page is byte-identical

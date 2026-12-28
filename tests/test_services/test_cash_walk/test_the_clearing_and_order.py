@@ -39,8 +39,8 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
     """
 
     def test_a_link_across_a_statement_boundary_does_not_move_the_balance(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The state the fold cannot render answers the DATE rule instead.
 
         Opening $1,000.00 on 01-01, a $100.00 expense whose cash moved 02-10,
@@ -93,9 +93,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             "R-S, which honouring the link would have broken by $100.00."
         )
 
-    def test_an_assertion_BACK_DATED_under_a_link_moves_no_balance(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_an_assertion_BACK_DATED_under_a_link_moves_no_balance(self, seed_user, seed_periods):
         """The act that strands a link is ordinary, and it costs nothing.
 
         A user ticks a line on the 02-28 statement -- consistent when written,
@@ -139,8 +137,8 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         )
 
     def test_a_link_WITHIN_a_statement_day_is_admitted_and_moves_nothing(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """Two assertions on ONE day: the link picks between them, freely.
 
         This is the case the reconcile panel actually writes -- it links to the
@@ -203,9 +201,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             "not -- ruling R-S, which is what the refusal above protects."
         )
 
-    def test_a_PURCHASE_carries_its_OWN_link_not_its_parents(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_PURCHASE_carries_its_OWN_link_not_its_parents(self, seed_user, seed_periods):
         """The per-purchase clearing path, which nothing else in the suite reads.
 
         Plan step X-f3b (ruling **R-FM**) made a purchase a cash movement of its
@@ -326,9 +322,7 @@ class TestTheSourceOrderIsLoadBearing:
     earlier settle day.
     """
 
-    def test_a_later_id_on_an_earlier_day_is_still_absorbed(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_later_id_on_an_earlier_day_is_still_absorbed(self, seed_user, seed_periods):
         """A source recorded second, for an earlier day, is inside the assertion.
 
         Hand-computed.  Opening $1,000.00 on 01-01.  Two settled expenses on
@@ -393,9 +387,7 @@ class TestTheSameDayTieBreakIsTheMovementId:
     shows the order is the bank-agreement listing.
     """
 
-    def test_the_row_settled_second_sorts_second(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_row_settled_second_sorts_second(self, seed_user, seed_periods):
         """Electric created first and settled second, both on 02-10."""
         # Pylint: ``import-outside-toplevel`` -- the module convention.
         # pylint: disable=import-outside-toplevel

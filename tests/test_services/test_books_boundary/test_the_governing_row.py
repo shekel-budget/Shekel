@@ -85,9 +85,8 @@ class TestTheGoverningRowIsWhatIsGraded:
                     db.session.commit()
             db.session.rollback()
 
-    def test_removing_one_that_does_NOT_govern_is_allowed(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_removing_one_that_does_NOT_govern_is_allowed(self, app, seed_user):
         """The negative half, so the arm above is not simply "no deletes".
 
         A superseded row decides nothing, so removing it changes no answer and
@@ -332,9 +331,8 @@ class TestTheTwoGoverningLookupsElectTheSameRow:
     simultaneously refusing to let it record against.
     """
 
-    def test_they_agree_when_the_recording_order_contradicts_the_days(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_they_agree_when_the_recording_order_contradicts_the_days(self, app, seed_user):
         """Restatements recorded in the REVERSE order of the days they name.
 
         A lookup ordered by ``opened_on`` -- which is what the positional read
@@ -359,9 +357,8 @@ class TestTheTwoGoverningLookupsElectTheSameRow:
             assert in_sql == base - timedelta(days=90)
             assert account_opening_fact(account.id).opened_on == in_sql
 
-    def test_they_break_a_SAME_INSTANT_tie_the_same_way(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_they_break_a_SAME_INSTANT_tie_the_same_way(self, app, seed_user):
         """Two rows sharing ``created_at`` to the microsecond, ``id`` deciding.
 
         Reachable rather than contrived: ``created_at`` carries a ``now()``

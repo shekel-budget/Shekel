@@ -6,6 +6,8 @@ degraded states, and one clock per render (plan step C2-f2e).
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
@@ -57,7 +59,8 @@ class TestPulseHero:
             assert hero["period_end_date"] == last_covered_day(seed_periods[_CURRENT_IDX])
             assert hero["period_end_date"] == date(2026, 3, 26)
 
-    def test_hero_balance_is_the_current_periods_end(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_hero_balance_is_the_current_periods_end(self, app, seed_user):
         """Hero balance is the current period's END, which is what it says.
 
         ``_pulse.html`` labels ``#balance-display`` "End of this period", so the
@@ -132,7 +135,8 @@ class TestPulseHero:
             assert result["still_due"]["next_period_start"] is None
             assert result["still_due"]["next_period_end"] is None
 
-    def test_hero_staleness_fresh(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_hero_staleness_fresh(self, app, seed_user):
         """A recently-updated anchor is NOT stale.
 
         Default staleness threshold is 14 days; an anchor updated 5 days
@@ -151,7 +155,8 @@ class TestPulseHero:
             assert result["hero"]["is_stale"] is False
             assert result["hero"]["last_updated_date"] is not None
 
-    def test_hero_staleness_stale(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_hero_staleness_stale(self, app, seed_user):
         """An anchor older than the threshold IS stale.
 
         The seeded account asserts on the owner's bootstrap day, years
@@ -174,7 +179,8 @@ class TestPulseHero:
             )
             assert result["hero"]["is_stale"] is True
 
-    def test_hero_staleness_never_set(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_hero_staleness_never_set(self, app, seed_user):
         """A never-set anchor IS stale, with a None last_updated_date.
 
         The Commit-3 invariant guarantees every account has an origination
@@ -413,7 +419,8 @@ class TestPulseSectionDegraded:
             )
             assert result is None
 
-    def test_has_all_region_keys_when_populated(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_has_all_region_keys_when_populated(self, app, seed_user):
         """A populated pulse section carries exactly the seven region keys."""
         with app.app_context():
             result = dashboard_service.compute_pulse_section(
@@ -475,7 +482,8 @@ class TestOneClockPerRender:
     ``5ab457b7`` it failed with the whole region ``None``.
     """
 
-    def test_the_street_marker_follows_the_pass_day(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_street_marker_follows_the_pass_day(self, app, seed_user):
         """The "Today" marker moves with the pass's ``as_of``, not the wall clock.
 
         Period 5 runs 2026-03-13 .. 2026-03-26.  A pass pinned to 2026-03-13
@@ -526,7 +534,8 @@ class TestOneClockPerRender:
             assert _water(date(2026, 3, 13))["days_until_due"] == 11
             assert _water(_TODAY)["days_until_due"] == 4
 
-    def test_anchor_staleness_counts_from_the_pass_day(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_anchor_staleness_counts_from_the_pass_day(self, app, seed_user):
         """The hero's ``is_stale`` flag measures from the pass's day.
 
         The account is asserted on 2026-01-02 here.  The seeded one carries

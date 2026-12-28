@@ -768,7 +768,8 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
         spec.loader.exec_module(module)
         return module
 
-    def test_a_clean_database_is_allowed_through(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_clean_database_is_allowed_through(self, app):
         """The census runs its real SQL against the real schema.
 
         Not a formality: it is the arm that catches a census whose query does
@@ -853,7 +854,8 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
             assert "Census Offender" in message
             assert early.isoformat() in message
 
-    def test_the_refusal_hands_over_a_query_that_still_RUNS(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_refusal_hands_over_a_query_that_still_RUNS(self):
         """FIRING CONTROL for a diagnostic that dies with its transaction.
 
         ``migrations/env.py`` wraps the whole chain in ONE transaction, so the

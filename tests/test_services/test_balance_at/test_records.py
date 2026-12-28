@@ -53,9 +53,8 @@ class TestRecordsBalanceAt:
     carrying no assertion, which is the one axis where the two producers agree.
     """
 
-    def test_a_day_with_no_assertion_is_the_plain_cash_balance(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_day_with_no_assertion_is_the_plain_cash_balance(self, app, seed_user):
         """With nothing to see past, it IS ``cash_balance_at``.
 
         The branch that must NOT diverge: inventing a second answer for the
@@ -72,7 +71,8 @@ class TestRecordsBalanceAt:
                 balance_at.cash_balance_at(account, ctx, day)
             )
 
-    def test_it_sees_past_the_assertion_dated_that_day(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_sees_past_the_assertion_dated_that_day(self, app, seed_user):
         """On a day the user has declared a card's, it answers the RECORDS, not the declaration.
 
         The defect this function exists for, pinned with hand-computed figures:
@@ -112,7 +112,8 @@ class TestRecordsBalanceAt:
             # ... and the records are unmoved by it, which is the whole rule.
             assert balance_at.records_balance_at(account, ctx, day).balance == before
 
-    def test_on_checking_the_declaration_moves_neither(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_on_checking_the_declaration_moves_neither(self, app, seed_user):
         """$1,000.00 opened, $125.00 spent and $1,500.00 declared: $875.00 either way.
 
         A balance typed for checking is a check (ruling#5020), so the account and its
@@ -139,9 +140,8 @@ class TestRecordsBalanceAt:
                 Decimal("875.00")
             )
 
-    def test_the_first_assertion_of_a_day_is_the_one_that_answers(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_first_assertion_of_a_day_is_the_one_that_answers(self, app, seed_user):
         """Three declarations for a card in one day still report the RECORDS once.
 
         Production Checking did exactly this on 2026-04-15, when a balance typed there
@@ -178,7 +178,8 @@ class TestRecordsBalanceAt:
                 account, balance_at.BalanceContext.build(user_id), day,
             ) == Decimal("-700.00")
 
-    def test_a_modelled_account_is_out_of_scope(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_modelled_account_is_out_of_scope(self, app, seed_user):
         """An account carrying a modelled tier answers ``None``.
 
         A scope statement, not a failure: an HYSA accruing interest or a
@@ -204,9 +205,8 @@ class TestRecordsBalanceAt:
                 seed_user["account"], ctx, last_covered_day(periods[-1]),
             ) is not None
 
-    def test_it_refuses_an_instant_where_a_civil_day_is_meant(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_refuses_an_instant_where_a_civil_day_is_meant(self, app, seed_user):
         """A ``datetime`` raises rather than silently valuing some other moment.
 
         Asserted here because this entry is reached from a route that parses a
@@ -240,9 +240,8 @@ class TestCashAnchorHistory:
     that opening plus what these tests put after it, negative while money is owed.
     """
 
-    def test_rows_are_newest_first_and_each_carries_the_walk_s_figures(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_rows_are_newest_first_and_each_carries_the_walk_s_figures(self, app, seed_user):
         """Two declarations read back newest-first with hand-computed cells.
 
         The figures are computed here rather than read back from a producer.
@@ -309,9 +308,8 @@ class TestCashAnchorHistory:
             assert history.opening.equity == Decimal("-1000.00")
             assert history.opening.declared is True
 
-    def test_the_opening_is_a_RECORD_and_the_assertions_publish_the_pair(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_opening_is_a_RECORD_and_the_assertions_publish_the_pair(self, app, seed_user):
         """The books are their own record; the ASSERTIONS carry the pair.
 
         **Two changes, one after the other, and the name of this case follows
@@ -417,9 +415,8 @@ class TestCashAnchorHistory:
             assert booked.delta == Decimal("-300.00")
             assert walk.opening.opening_equity == Decimal("-2746.58")
 
-    def test_a_modelled_account_withholds_the_pair_on_every_row(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_modelled_account_withholds_the_pair_on_every_row(self, app, seed_user):
         """An HYSA logs what was declared and claims no reconciliation.
 
         The walk sees recorded CASH only, so an accruing account's difference
@@ -468,9 +465,8 @@ class TestCashAnchorHistory:
             assert corrected.reconcilable is True
             assert corrected.rows[0].correction == Decimal("100.00")
 
-    def test_checking_logs_what_was_typed_and_corrects_nothing(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_checking_logs_what_was_typed_and_corrects_nothing(self, app, seed_user):
         """$1,000.00 opened, $900.00 typed: both rows are there and neither has a pair.
 
         A balance typed for checking is a check (ruling#5020).  Nothing was corrected, so
@@ -499,7 +495,8 @@ class TestCashAnchorHistory:
                 (SEED_USER_BOOTSTRAP_START, Decimal("1000.00"), None, None),
             ]
 
-    def test_reconcilable_reads_the_kind_not_the_rows(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_reconcilable_reads_the_kind_not_the_rows(self, app, seed_user):
         """A card with ONE assertion still reconciles.
 
         The trap this test exists for: an inferred definition of
@@ -541,9 +538,8 @@ class TestCashAnchorHistory:
             assert history.rows[0].correction == Decimal("0.00")
             assert history.reconcilable is True
 
-    def test_a_back_dated_row_carries_the_day_it_was_entered(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_back_dated_row_carries_the_day_it_was_entered(self, app, seed_user):
         """``recorded_on`` separates when a balance was TRUE from when it was typed.
 
         Sorted by ``observed_on`` a back-dated row sits at its past day's
@@ -581,9 +577,8 @@ class TestCashAnchorHistory:
             same_day = by_day[last_covered_day(periods[2])]
             assert same_day.recorded_on == same_day.observed_on
 
-    def test_three_declarations_on_one_day_all_appear_and_chain(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_three_declarations_on_one_day_all_appear_and_chain(self, app, seed_user):
         """A day is not a key, and the card must show every row it carries.
 
         Production Checking recorded THREE balances on 2026-04-15 with no
@@ -625,9 +620,8 @@ class TestCashAnchorHistory:
                 Decimal("45.86"), Decimal("38.97"), Decimal("-172.44"),
             ]
 
-    def test_an_account_with_no_assertion_logs_nothing_rather_than_raising(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_account_with_no_assertion_logs_nothing_rather_than_raising(self, app, seed_user):
         """An empty log is answered, not raised.
 
         Production-unreachable (``account_service.create_account`` and
@@ -654,7 +648,8 @@ class TestCashAnchorHistory:
             assert history.rows == []
             assert history.opening.equity == Decimal("0.00")
 
-    def test_it_refuses_a_context_with_no_scenario(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_refuses_a_context_with_no_scenario(self, app, seed_user):
         """No baseline is a loud refusal, like every other seam entry."""
         with app.app_context():
             with pytest.raises(ValueError):

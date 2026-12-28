@@ -257,9 +257,8 @@ class TestSparklines:
 class TestCockpitSection:
     """Tests for GET /savings/cockpit -- the balanceChanged refresh fragment."""
 
-    def test_cockpit_section_renders_region_for_htmx(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cockpit_section_renders_region_for_htmx(self, app, auth_client, seed_user):
         """An HX request returns the cockpit region fragment (hero + cards).
 
         The region carries the net-worth hero label and the account's
@@ -318,17 +317,17 @@ class TestCockpitSection:
             assert f'id="acct-balance-{acct_id}"' in body
             assert 'id="cockpit-section"' not in body
 
-    def test_cockpit_section_non_htmx_redirects_to_dashboard(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cockpit_section_non_htmx_redirects_to_dashboard(self, app, auth_client):
         """A non-HX request redirects to the page (the section is a fragment)."""
         with app.app_context():
             resp = auth_client.get("/savings/cockpit")
             assert resp.status_code == 302
             assert resp.headers["Location"].endswith("/savings")
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_loan_cell_renders_its_caption_and_a_cash_cell_does_not(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The loan caption RENDERS, and only for the loan (plan step X-t1).
 
@@ -393,9 +392,8 @@ class TestCockpitSection:
 class TestCockpitBalance:
     """Tests for GET /savings/cockpit/<id>/balance -- the inline-edit revert cell."""
 
-    def test_cockpit_balance_renders_editable_cell_for_htmx(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cockpit_balance_renders_editable_cell_for_htmx(self, app, auth_client, seed_user):
         """An HX request returns the account's click-to-edit balance cell.
 
         The cell carries its account-scoped id and opens the shared anchor
@@ -416,9 +414,8 @@ class TestCockpitBalance:
                 in body
             )
 
-    def test_cockpit_balance_non_htmx_redirects_to_dashboard(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cockpit_balance_non_htmx_redirects_to_dashboard(self, app, auth_client, seed_user):
         """A non-HX request redirects to the dashboard page."""
         with app.app_context():
             acct_id = seed_user["account"].id
@@ -426,9 +423,8 @@ class TestCockpitBalance:
             assert resp.status_code == 302
             assert resp.headers["Location"].endswith("/savings")
 
-    def test_cockpit_balance_other_users_account_404(
-        self, app, auth_client, seed_user, seed_second_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_second_user", "seed_periods_today")
+    def test_cockpit_balance_other_users_account_404(self, app, auth_client, seed_second_user):
         """IDOR: another user's account id returns 404 (not found / not yours)."""
         with app.app_context():
             other_acct_id = seed_second_user["account"].id
@@ -438,9 +434,8 @@ class TestCockpitBalance:
             )
             assert resp.status_code == 404
 
-    def test_cockpit_balance_loan_cell_takes_liability_ink(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cockpit_balance_loan_cell_takes_liability_ink(self, app, auth_client, seed_user):
         """A loan (liability) balance cell renders the danger-ink class.
 
         P-AC4: the owed balance is colored like the liabilities chip, group
@@ -457,9 +452,8 @@ class TestCockpitBalance:
             assert resp.status_code == 200
             assert "acct-card__num--liability" in resp.data.decode()
 
-    def test_cockpit_balance_asset_cell_omits_liability_ink(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cockpit_balance_asset_cell_omits_liability_ink(self, app, auth_client, seed_user):
         """A Checking (asset) balance cell omits the liability danger-ink class."""
         with app.app_context():
             acct_id = seed_user["account"].id
@@ -474,9 +468,8 @@ class TestCockpitBalance:
 class TestCockpitBalanceKindGate:
     """The D4 / A1 gate: a loan's cockpit balance cell is read-only."""
 
-    def test_cockpit_balance_loan_cell_is_read_only(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cockpit_balance_loan_cell_is_read_only(self, app, auth_client, seed_user):
         """A loan's cell shows the balance but never offers the anchor editor.
 
         Finding B-15's UI door: the cockpit's click-to-edit cell opened

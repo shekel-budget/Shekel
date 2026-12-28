@@ -4,6 +4,8 @@ own keys, FK-14 to FK-16).
 """
 
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.transaction_template import TransactionTemplate
@@ -22,7 +24,8 @@ from scripts.integrity_check import check_referential_integrity
 class TestReferentialIntegrity:
     """Tests for FK-* referential integrity checks."""
 
-    def test_clean_database_passes_all(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_clean_database_passes_all(self):
         """All FK checks pass on a properly seeded database."""
         results = check_referential_integrity(db.session)
         assert all(r.passed for r in results), (
@@ -34,7 +37,8 @@ class TestReferentialIntegrity:
         # (ruling R-BAL160).
         assert len(results) == 15
 
-    def test_fk01_detects_orphaned_account(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_fk01_detects_orphaned_account(self):
         """FK-01 detects an account whose user_id references a nonexistent user."""
         # Insert an account with a bogus user_id via raw SQL to bypass FK.
         # It needed anchor columns pointed at a real period until plan step
@@ -59,7 +63,7 @@ class TestReferentialIntegrity:
             "SET session_replication_role = 'origin'"
         ))
 
-    def test_fk05_detects_transaction_with_missing_period(self, app, seed_user, seed_periods):
+    def test_fk05_detects_transaction_with_missing_period(self, seed_user, seed_periods):
         """FK-05 detects a transaction referencing a nonexistent pay period."""
         definition = bare_expense_template(db.session, seed_user)
         db.session.execute(db.text(
@@ -106,7 +110,7 @@ class TestReferentialIntegrity:
             "SET session_replication_role = 'origin'"
         ))
 
-    def test_fk10_detects_template_with_missing_category(self, app, seed_user):
+    def test_fk10_detects_template_with_missing_category(self, seed_user):
         """FK-10 detects a transaction template with an invalid category_id."""
         db.session.execute(db.text(
             "SET session_replication_role = 'replica'"
@@ -134,7 +138,7 @@ class TestReferentialIntegrity:
             "SET session_replication_role = 'origin'"
         ))
 
-    def test_fk10_accepts_a_template_with_NO_category(self, app, seed_user):
+    def test_fk10_accepts_a_template_with_NO_category(self, seed_user):
         """A category-less definition is legal, so FK-10 passes it.
 
         Finding **BAL-574** (fixed at plan step ``balance:X-bi-6-4c-4``,
@@ -160,7 +164,7 @@ class TestReferentialIntegrity:
         fk10 = next(r for r in results if r.check_id == "FK-10")
         assert fk10.passed, fk10.details
 
-    def test_fk14_to_16_grade_a_transfers_OWN_keys(self, app, seed_user, seed_periods):
+    def test_fk14_to_16_grade_a_transfers_OWN_keys(self, seed_user, seed_periods):
         """FK-14..16 read ``budget.transfers``; FK-05..07 never answer for one.
 
         Plan step ``balance:X-bi-6-4c-4`` (ruling **R-BAL160**): a transfer's
@@ -226,7 +230,7 @@ class TestReferentialIntegrity:
                 "SET session_replication_role = 'origin'"
             ))
 
-    def test_fk02_detects_account_with_invalid_type(self, app, seed_user):
+    def test_fk02_detects_account_with_invalid_type(self, seed_user):
         """FK-02: Accounts with invalid account_type_id."""
         db.session.execute(db.text(
             "SET session_replication_role = 'replica'"

@@ -292,8 +292,9 @@ class TestTransferGenerationSharesTheOccurrencePairs:
                 pay_period_id=paycheck.id,
             ).count() == 3
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_transfer_occurrence_in_an_absorbed_hole_is_written_too(
-        self, app, seed_user, seed_periods, caplog,
+        self, app, seed_user, caplog,
     ):
         """The transfer engine takes the absorption identically (row **P27**).
 

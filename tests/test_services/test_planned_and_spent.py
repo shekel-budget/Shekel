@@ -45,9 +45,8 @@ def test_the_three_figures(planned, spent, left, over, variance):
 class TestAskedOfAPlan:
     """``planned_and_spent`` takes the figure it is given and finds what was spent itself."""
 
-    def test_an_envelope_partly_refunded(self, app, seed_user):
+    def test_an_envelope_partly_refunded(self, seed_user):
         """$80.00 bought, $30.00 back and $25.00 on a card: 100 - (80 - 30 + 25) = $25.00 left."""
-        del app
         groceries = a_plan(seed_user, "Groceries", "100.00", is_envelope=True)
         bought(groceries, Decimal("80.00"), day_of(seed_user), bank_day=day_of(seed_user, 1))
         bought(groceries, Decimal("-30.00"), day_of(seed_user, 2))
@@ -59,26 +58,23 @@ class TestAskedOfAPlan:
             Decimal("100.00"), Decimal("75.00"), Decimal("25.00"),
         )
 
-    def test_the_figure_handed_in_is_the_plan(self, app, seed_user):
+    def test_the_figure_handed_in_is_the_plan(self, seed_user):
         """An envelope carrying $60.00 in is planned at $160.00, whatever its own figure says."""
-        del app
         groceries = a_plan(seed_user, "Groceries", "100.00", is_envelope=True)
         bought(groceries, Decimal("130.00"), day_of(seed_user))
 
         assert planned_and_spent(groceries, Decimal("160.00")).left == Decimal("30.00")
         assert planned_and_spent(groceries, Decimal("100.00")).over == Decimal("30.00")
 
-    def test_a_bill_paid_above_its_figure(self, app, seed_user):
+    def test_a_bill_paid_above_its_figure(self, seed_user):
         """Electric, $120.00 planned and $131.40 paid: a payment is spent as a purchase is."""
-        del app
         electric = a_plan(seed_user, "Electric", "120.00")
         paid(electric, amount=Decimal("131.40"))
 
         assert planned_and_spent(electric, Decimal("120.00")).over == Decimal("11.40")
 
-    def test_a_transfer_not_sent(self, app, seed_user):
+    def test_a_transfer_not_sent(self, seed_user):
         """Nothing has moved, so all $500.00 is left."""
-        del app
         transfer = create_transfer(
             seed_user, seed_user["account"], savings_of(seed_user), seed_user["bootstrap_period"],
             amount=Decimal("500.00"),

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from app.extensions import db
 from app.services import pay_period_admin
 from app.services.period_population import populate_periods_from_active_templates
@@ -27,7 +29,8 @@ from ._helpers import (
 class TestThePopulationDoor:
     """The route-shaped paths: new periods filled on a pass opened after the write."""
 
-    def test_the_regenerate_door_keeps_every_installments_row(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_regenerate_door_keeps_every_installments_row(self, app, seed_user):
         """A rebuild leaves no hole: each installment is the row it was (ruling#5682).
 
         Today is 2026-02-01, inside the period opening 2026-01-30, and the tail from

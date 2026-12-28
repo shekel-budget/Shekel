@@ -412,9 +412,8 @@ class TestARowFiledOutsideThePassesCalendarIsRefused:
     what it does can be reproduced in one session.
     """
 
-    def test_a_payday_appended_after_the_pass_read_its_calendar_RAISES(
-        self, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_payday_appended_after_the_pass_read_its_calendar_RAISES(self, seed_user):
         """The pass holds ten paydays; the row it then loads names an eleventh.
 
         The pass memoizes the calendar FIRST (which is what a render does --
@@ -458,9 +457,8 @@ class TestARowFiledOutsideThePassesCalendarIsRefused:
         assert f"pay period id={appended[0].id}," in message
         assert "does not hold" in message
 
-    def test_the_control_shows_the_SAME_shape_folds_on_a_fresh_pass(
-        self, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_control_shows_the_SAME_shape_folds_on_a_fresh_pass(self, seed_user):
         """The firing control: it is the STALE calendar that refuses, not the row.
 
         Same append, same repopulated row, a pass built AFTER it -- which is

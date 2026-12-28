@@ -122,9 +122,8 @@ class TestTheTables:
     does.
     """
 
-    def test_the_models_build_what_the_revision_built(self, app):
+    def test_the_models_build_what_the_revision_built(self):
         """NOT NULL, boolean, default false, and the CHECK, read off both builds."""
-        del app
         db.session.execute(text(f"CREATE SCHEMA {_MODEL_SCHEMA}"))
         db.metadata.create_all(
             bind=db.session.connection().execution_options(
@@ -150,7 +149,7 @@ class TestTheTables:
 class TestOnlyATransfersRecordIsInherited:
     """``ck_statement_match_creations_inherited_transfer``: no other record passes on."""
 
-    def test_a_record_of_a_TRANSFER_may_say_it(self, app, seed_user):
+    def test_a_record_of_a_TRANSFER_may_say_it(self, seed_user):
         """The one record an undo hands on (ruling#5259) is admitted."""
         record = _a_record(
             _an_act(seed_user), transfer_id=_a_transfer(seed_user).id,
@@ -159,7 +158,7 @@ class TestOnlyATransfersRecordIsInherited:
 
         assert record.inherited is True
 
-    def test_a_record_of_a_ROW_may_not(self, app, seed_user):
+    def test_a_record_of_a_ROW_may_not(self, seed_user):
         """A row is never handed on, so the table refuses one that says so."""
         match = _an_act(seed_user)
 
@@ -169,7 +168,7 @@ class TestOnlyATransfersRecordIsInherited:
             )
         db.session.rollback()
 
-    def test_a_record_written_without_it_is_its_acts_own(self, app, seed_user):
+    def test_a_record_written_without_it_is_its_acts_own(self, seed_user):
         """The one writer states nothing, and the record reads ``False``.
 
         Read back from the database, not off the staged object, so the
@@ -189,7 +188,7 @@ class TestOnlyATransfersRecordIsInherited:
 class TestBothDirections:
     """Down takes the flag away and up puts it back, false for what it finds."""
 
-    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(self, app, seed_user):
+    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(self, seed_user):
         """A record of a row and one of a transfer survive both ways, each ``false``.
 
         The transfer's record was inherited before the downgrade: the

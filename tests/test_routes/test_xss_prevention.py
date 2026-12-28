@@ -215,10 +215,8 @@ class TestXSSPrevention:
     # ── Template Name ───────────────────────────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_template_name(
-        self, app, auth_client, seed_user, seed_periods_today,
-        payload, escaped_fragment,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_template_name(self, app, auth_client, seed_user, payload, escaped_fragment):
         """XSS in template name is escaped on the template list page."""
         with app.app_context():
             expense_type = (
@@ -245,10 +243,7 @@ class TestXSSPrevention:
     # ── Account Name ────────────────────────────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_account_name(
-        self, app, auth_client, seed_user,
-        payload, escaped_fragment,
-    ):
+    def test_account_name(self, app, auth_client, payload, escaped_fragment):
         """XSS in account name is escaped on the accounts list page."""
         with app.app_context():
             savings_type = (
@@ -268,10 +263,7 @@ class TestXSSPrevention:
     # ── Category Group Name ─────────────────────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_category_group_name(
-        self, app, auth_client, seed_user,
-        payload, escaped_fragment,
-    ):
+    def test_category_group_name(self, app, auth_client, payload, escaped_fragment):
         """XSS in category group name is escaped on the settings page."""
         with app.app_context():
             # POST creates the category, redirects to settings.
@@ -288,10 +280,7 @@ class TestXSSPrevention:
     # ── Category Item Name ──────────────────────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_category_item_name(
-        self, app, auth_client, seed_user,
-        payload, escaped_fragment,
-    ):
+    def test_category_item_name(self, app, auth_client, payload, escaped_fragment):
         """XSS in category item name is escaped on the settings page."""
         with app.app_context():
             auth_client.post("/categories", data={
@@ -306,10 +295,7 @@ class TestXSSPrevention:
     # ── Category Item Name (HTMX partial) ───────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_category_item_name_htmx(
-        self, app, auth_client, seed_user,
-        payload, escaped_fragment,
-    ):
+    def test_category_item_name_htmx(self, app, auth_client, payload, escaped_fragment):
         """XSS in category item name is escaped in the HTMX partial."""
         with app.app_context():
             resp = auth_client.post(
@@ -329,8 +315,7 @@ class TestXSSPrevention:
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
     def test_salary_profile_name(
-        self, app, auth_client, seed_user, seed_periods_today,
-        payload, escaped_fragment,
+        self, app, auth_client, seed_periods_today, payload, escaped_fragment,
     ):
         """XSS in salary profile name is escaped on the salary list."""
         with app.app_context():
@@ -358,10 +343,8 @@ class TestXSSPrevention:
     # ── Transfer Template Name ──────────────────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_transfer_template_name(
-        self, app, auth_client, seed_user, seed_periods_today,
-        payload, escaped_fragment,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_transfer_template_name(self, app, auth_client, seed_user, payload, escaped_fragment):
         """XSS in transfer template name is escaped on the list page."""
         with app.app_context():
             savings_acct = _create_savings_account(seed_user)
@@ -385,10 +368,8 @@ class TestXSSPrevention:
     # ── Savings Goal Name ───────────────────────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_savings_goal_name(
-        self, app, auth_client, seed_user, seed_periods_today,
-        payload, escaped_fragment,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_savings_goal_name(self, app, auth_client, seed_user, payload, escaped_fragment):
         """XSS in savings goal name is escaped on the savings dashboard."""
         with app.app_context():
             auth_client.post("/savings/goals", data={
@@ -404,10 +385,7 @@ class TestXSSPrevention:
     # ── Pension Profile Name ────────────────────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_pension_profile_name(
-        self, app, auth_client, seed_user,
-        payload, escaped_fragment,
-    ):
+    def test_pension_profile_name(self, app, auth_client, payload, escaped_fragment):
         """XSS in pension profile name is escaped on the pension page."""
         with app.app_context():
             auth_client.post("/retirement/pension", data={
@@ -558,10 +536,8 @@ class TestXSSPrevention:
     # ── Registration Display Name ───────────────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_register_display_name(
-        self, app, client, seed_user,
-        payload, escaped_fragment,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_register_display_name(self, app, client, payload, escaped_fragment):
         """XSS in registration display_name is escaped in the navbar.
 
         Uses the unauthenticated ``client`` fixture to register a new
@@ -592,9 +568,7 @@ class TestXSSPrevention:
 
     # ── javascript: URL Protocol Injection ──────────────────────
 
-    def test_javascript_url_not_in_href_account_name(
-        self, app, auth_client, seed_user,
-    ):
+    def test_javascript_url_not_in_href_account_name(self, app, auth_client):
         """javascript: URL payload is rendered as text, not as a link.
 
         The javascript: protocol is only dangerous when placed inside
@@ -630,9 +604,8 @@ class TestXSSPrevention:
                 b"href='javascript:alert(1)'" not in resp.data
             )
 
-    def test_javascript_url_not_in_href_template_name(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_javascript_url_not_in_href_template_name(self, app, auth_client, seed_user):
         """javascript: URL payload in template name is not in any href."""
         with app.app_context():
             js_payload = "javascript:alert(1)"

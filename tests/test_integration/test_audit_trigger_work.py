@@ -116,9 +116,7 @@ class TestEveryChangedRowIsAuditedOnce:
     """One audit row per changed row, for every workload, on every run."""
 
     @pytest.mark.parametrize("workload_class", WORKLOADS, ids=lambda cls: cls.key)
-    def test_one_audit_row_per_changed_row(  # pylint: disable=unused-argument
-        self, app, owner, workload_class,
-    ):
+    def test_one_audit_row_per_changed_row(self, owner, workload_class):
         """The act's changed rows and its audit rows are the same multiset.
 
         **Run TWICE, because the second run is the one that went vacuous.**
@@ -167,7 +165,7 @@ class TestEveryChangedRowIsAuditedOnce:
 class TestTheMeasuredCostSurfaceIsPinned:
     """The trigger that runs is the trigger whose overhead was recorded."""
 
-    def test_the_cost_surface_is_the_one_measured(self, app):  # pylint: disable=unused-argument
+    def test_the_cost_surface_is_the_one_measured(self):
         """The live cost surface's fingerprint equals the pinned one.
 
         A failure is not a flake and is not fixed by re-pinning alone: the

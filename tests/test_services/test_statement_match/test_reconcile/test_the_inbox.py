@@ -31,7 +31,7 @@ class TestALineWithNoAvailableActNeverEntersTheInbox:
     a queue that cannot empty is not a queue.
     """
 
-    def test_a_card_payment_is_a_TRANSFER_and_not_inbox_work(self, app, seed_user):
+    def test_a_card_payment_is_a_TRANSFER_and_not_inbox_work(self, seed_user):
         """It leaves To explain entirely, and lands where its state belongs."""
         an_envelope(seed_user)
         an_unexplained_outflow(
@@ -46,7 +46,7 @@ class TestALineWithNoAvailableActNeverEntersTheInbox:
         assert counts[Tab.TRANSFERS] == 1
         assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == []
 
-    def test_the_transfer_card_offers_NO_button(self, app, seed_user):
+    def test_the_transfer_card_offers_NO_button(self, seed_user):
         """Ruling **R-HW**: a verb with no door renders no submitting control.
 
         The sentence opens on TRANSFER, so a card that decided this from the
@@ -66,7 +66,7 @@ class TestALineWithNoAvailableActNeverEntersTheInbox:
         assert card.offers_ok is False
         assert card.sweep_class is None
 
-    def test_the_line_still_carries_the_BAR_s_own_sentence(self, app, seed_user):
+    def test_the_line_still_carries_the_BAR_s_own_sentence(self, seed_user):
         """Ruling **R-GJ**'s bar is unchanged; only where it renders moved."""
         an_envelope(seed_user)
         an_unexplained_outflow(
@@ -115,7 +115,7 @@ class TestEverySentenceALineIsOwedIsRENDERED:
                 status=StatusEnum.DONE, settled_on=day,
             )
 
-    def test_a_PARKED_card_prints_its_search_gap_BESIDE_its_bar(self, app, seed_user):
+    def test_a_PARKED_card_prints_its_search_gap_BESIDE_its_bar(self, seed_user):
         """Both sentences, on the card the parked line actually renders."""
         self._a_crowded_day(seed_user)
         an_unexplained_outflow(
@@ -135,7 +135,7 @@ class TestEverySentenceALineIsOwedIsRENDERED:
             for note in card.panel.notes
         ), "the parked card prints its bar but not its search gap (R-HB)"
 
-    def test_a_CREATABLE_card_states_that_gap_ONCE(self, app, seed_user):
+    def test_a_CREATABLE_card_states_that_gap_ONCE(self, seed_user):
         """``ruled`` has already folded the gap into ``warning``.
 
         The firing control for the arm above: asking again on THIS card would
@@ -173,7 +173,7 @@ class TestEveryUnexplainedLineReachesExactlyOneCard:
     step ``bank_import:X-gi-3`` after adversarial review measured its absence.
     """
 
-    def test_every_unmatched_line_reaches_exactly_one_card(self, app, seed_user):
+    def test_every_unmatched_line_reaches_exactly_one_card(self, seed_user):
         """Three mechanisms in one pass, so the sets can actually collide."""
         an_envelope(seed_user)
         # ...a line a rule can file (creatable).
@@ -233,7 +233,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
             transaction_on=day + timedelta(days=1), merchant="Amazon",
         )
 
-    def test_it_is_ON_the_inbox_and_counted_there(self, app, seed_user):
+    def test_it_is_ON_the_inbox_and_counted_there(self, seed_user):
         """One card, on To explain, and the caption says one.
 
         The count and the cards are asserted together: a page that counted it
@@ -250,7 +250,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         assert page.hero.to_explain == 1
         assert len(_cards(page)) == 1
 
-    def test_its_ADD_is_SHUT_and_its_MATCH_is_not(self, app, seed_user):
+    def test_its_ADD_is_SHUT_and_its_MATCH_is_not(self, seed_user):
         """The card is work with one door closed, not a disposition.
 
         MATCH staying open is the whole reason this is inbox work rather than a
@@ -275,7 +275,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         assert "before it was spent" in add.waiting_for
         assert card.panel.offer_for(Verb.MATCH).is_open is True
 
-    def test_it_is_on_NO_other_tab(self, app, seed_user):
+    def test_it_is_on_NO_other_tab(self, seed_user):
         """Exactly one tab holds it, which is what *no card anywhere* was.
 
         Asserted over every tab rather than over the two holding ones: the
@@ -294,7 +294,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         assert counts[Tab.EXPLAINED] == 0
         assert counts[Tab.FILED_AT_IMPORT] == 0
 
-    def test_the_page_reports_it_as_no_UNEXAMINED_bound(self, app, seed_user):
+    def test_the_page_reports_it_as_no_UNEXAMINED_bound(self, seed_user):
         """The bound is deleted, not reworded.
 
         A sentence in *what this page did not look at* would now be announcing
@@ -351,7 +351,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
         a_rule(seed_user, "Foundation Donation")
         db.session.commit()
 
-    def test_it_is_INBOX_WORK_and_on_neither_holding_tab(self, app, seed_user):
+    def test_it_is_INBOX_WORK_and_on_neither_holding_tab(self, seed_user):
         """The line is unexplained, so the hero counts it and the tabs do not.
 
         **``Tab.SKIPPED`` at zero is the half that used to be one**, and
@@ -368,7 +368,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
         assert counts[Tab.SKIPPED] == 0
         assert counts[Tab.TRANSFERS] == 0
 
-    def test_the_TRANSFERS_chip_counts_and_SUMS_neither_of_these_lines(self, app, seed_user):
+    def test_the_TRANSFERS_chip_counts_and_SUMS_neither_of_these_lines(self, seed_user):
         """**A MIXED population, which is the only staging that can fail.**
 
         Rulings **R-JH** and **R-JI** both turn on the same fact: the Transfers
@@ -394,7 +394,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
         assert chip.amount == Decimal("793.23")
         assert _counts(page)[Tab.TO_EXPLAIN] == 1
 
-    def test_it_reads_NOTHING_SUGGESTED_and_proposes_no_verb(self, app, seed_user):
+    def test_it_reads_NOTHING_SUGGESTED_and_proposes_no_verb(self, seed_user):
         """The app has not worked out what this is, and says so.
 
         A card suggesting SKIP would be the app stating a disposition on the
@@ -414,7 +414,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
         assert card.offers_ok is False
         assert Verb.SKIP.past not in said
 
-    def test_ADD_is_shut_and_carries_the_owner_s_own_reason(self, app, seed_user):
+    def test_ADD_is_shut_and_carries_the_owner_s_own_reason(self, seed_user):
         """R-GJ's bar is unchanged; only where its line renders moved.
 
         The reason is in the panel both ways ruling **R-JH** asks for: as the
@@ -433,7 +433,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
             "is never a purchase" in note for note in card.panel.notes
         )
 
-    def test_MATCH_stays_open_and_the_answer_door_is_offered(self, app, seed_user):
+    def test_MATCH_stays_open_and_the_answer_door_is_offered(self, seed_user):
         """**Why R-HQ is not breached by putting this line in the inbox.**
 
         A line with no available act is a holding state; this one keeps MATCH,
@@ -469,7 +469,7 @@ class TestAnUNANSWEREDInflowIsNeverPreFilled:
     :class:`TestAnANSWEREDInflowIsPreFilledByItsRule`, grades the other half.
     """
 
-    def test_a_deposit_asks_rather_than_proposing(self, app, seed_user):
+    def test_a_deposit_asks_rather_than_proposing(self, seed_user):
         """Its card reads *Choose*, so nothing is one click from landing."""
         an_envelope(seed_user)
         an_unexplained_outflow(
@@ -484,7 +484,7 @@ class TestAnUNANSWEREDInflowIsNeverPreFilled:
         assert cards[0].offers_ok is False
         assert cards[0].sentence[0].text == "Choose"
 
-    def test_it_is_still_ADDable_from_the_panel(self, app, seed_user):
+    def test_it_is_still_ADDable_from_the_panel(self, seed_user):
         """Asking is not refusing: the door exists and the panel offers it."""
         an_envelope(seed_user)
         an_unexplained_outflow(

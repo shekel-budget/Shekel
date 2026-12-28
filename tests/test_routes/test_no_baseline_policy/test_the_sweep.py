@@ -326,7 +326,7 @@ class TestNoRouteCrashesWithoutABaseline:
 
     @pytest.mark.parametrize("label,template", _MEASURED_PAGE_DOORS)
     def test_a_measured_door_answers_with_the_repair(
-        self, app, owner_client, baseline_less_owner, label, template,
+        self, owner_client, baseline_less_owner, label, template,
     ):
         """Each PAGE door that used to 500 now renders the repair card.
 
@@ -347,7 +347,7 @@ class TestNoRouteCrashesWithoutABaseline:
 
     @pytest.mark.parametrize("label,template", _MEASURED_DOORS)
     def test_a_measured_door_answers_an_htmx_request_with_204(
-        self, app, owner_client, baseline_less_owner, label, template,
+        self, owner_client, baseline_less_owner, label, template,
     ):
         """An HTMX request gets 204 and an EMPTY body, never the card.
 

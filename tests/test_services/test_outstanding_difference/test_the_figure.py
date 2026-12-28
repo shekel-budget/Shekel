@@ -22,9 +22,8 @@ from ._helpers import (
 class TestAnAccountWhoseDeclarationMatchesItsBooks:
     """The healthy steady state, and the one every account is created in."""
 
-    def test_the_seeded_account_starts_at_ZERO(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_seeded_account_starts_at_ZERO(self, app, seed_user):
         """Opening $1,000.00, one assertion of $1,000.00, no postings between.
 
         The books produce ``1000.00 + 0.00 = 1000.00`` for 2024-01-05 and the
@@ -102,7 +101,8 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
             assert difference.books == Decimal("850.00")
             assert difference.amount == Decimal("150.00")
 
-    def test_the_span_runs_from_the_day_after_the_books_open(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_span_runs_from_the_day_after_the_books_open(self, app, seed_user):
         """The days the difference accumulated over, and only those.
 
         An opening equity is the CLOSING balance for ``opened_on`` (ruling
@@ -267,9 +267,8 @@ class TestTheBooksSideIsNotTheShippingFOLD:
 class TestTheQuestionDoesNotApplyToEveryAccount:
     """Two ``None`` answers, each a statement rather than a gap."""
 
-    def test_a_MODELLED_account_answers_NOTHING(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_MODELLED_account_answers_NOTHING(self, app, seed_user):
         """An HYSA's assertion is mark-to-market, not a check against cash.
 
         Ruling **R-FO**: an account whose balance carries a modelled tier has
@@ -288,9 +287,8 @@ class TestTheQuestionDoesNotApplyToEveryAccount:
 
             assert _difference(seed_user, hysa) is None
 
-    def test_an_account_that_has_ASSERTED_NOTHING_answers_NOTHING(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_that_has_ASSERTED_NOTHING_answers_NOTHING(self, app, seed_user):
         """No declaration exists for the books to disagree with.
 
         Production-unreachable -- ``create_account`` writes an origination
@@ -347,9 +345,8 @@ class TestTheFigureIsScopedToItsOwnAccount:
             assert second.asserted_on != seeded.asserted_on
             assert second.amount == _ZERO
 
-    def test_it_refuses_an_account_of_ANOTHER_owner(
-        self, app, seed_user, seed_second_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_it_refuses_an_account_of_ANOTHER_owner(self, app, seed_user, seed_second_user):
         """The read pass owns the ownership refusal, and it fires here too."""
         with app.app_context():
             intruder = BalanceContext.build(seed_second_user["user"].id)

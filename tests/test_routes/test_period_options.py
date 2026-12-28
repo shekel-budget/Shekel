@@ -66,7 +66,8 @@ def frozen_today(monkeypatch):
 class TestTheOfferedPeriods:
     """The three cases ``get_current_and_future_periods`` carried."""
 
-    def test_excludes_ended_periods(self, app, bare_user, bare_periods, frozen_today):
+    @pytest.mark.usefixtures("bare_periods")
+    def test_excludes_ended_periods(self, app, bare_user, frozen_today):
         """Periods whose end_date is before today are excluded.
 
         Today = 2026-02-01 sits in period 2 (Jan 30 - Feb 12); periods 0 and 1
@@ -79,9 +80,8 @@ class TestTheOfferedPeriods:
             )
             assert [p.period_index for p in result] == [2, 3, 4, 5, 6, 7, 8, 9]
 
-    def test_current_period_included_on_its_end_date(
-        self, app, bare_user, bare_periods, frozen_today,
-    ):
+    @pytest.mark.usefixtures("bare_periods")
+    def test_current_period_included_on_its_end_date(self, app, bare_user, frozen_today):
         """A period whose end_date equals today counts as current.
 
         Today = 2026-01-15 is period 0's end_date; ``end_date >= today``
@@ -216,8 +216,9 @@ class TestWhatTheResultIsAndIsNot:
                 calendar_for(bare_user_with_cadence["user"].id), None,
             ) == []
 
+    @pytest.mark.usefixtures("bare_periods")
     def test_every_offered_period_carries_an_id_the_form_can_submit(
-        self, app, bare_user, bare_periods, frozen_today,
+        self, app, bare_user, frozen_today,
     ):
         """The ``<option value>`` is ``period_id``, and it is never ``None``.
 

@@ -4,6 +4,8 @@ precision, baseline and producer.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.services import balance_at
@@ -214,7 +216,8 @@ class TestNetCashFlowRow:
 class TestFooterCondensation:
     """Tests verifying the footer contains only Projected End Balance."""
 
-    def test_footer_single_row(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_footer_single_row(self, app, auth_client):
         """The footer has exactly 1 row, Projected End Balance, on the page and drawn again."""
         with app.app_context():
             for html in (grid_page(auth_client), table_read(auth_client)):
@@ -416,9 +419,8 @@ class TestGridPeriodSubtotalCanonical:
     accrual[p]`` holds by construction rather than by two producers agreeing.
     """
 
-    def test_grid_subtotal_entry_aware_for_projected_expense(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_subtotal_entry_aware_for_projected_expense(self, app, auth_client, seed_user):
         """Rendered grid subtotal reflects the entry-aware reduction.
 
         Setup: a Projected $500.00 envelope expense in the visible current

@@ -46,7 +46,6 @@ session's connection so the migration's ``op.create_index`` and the
 ``op.get_bind`` proxy resolve to real DDL through Alembic's
 Operations proxy.  This mirrors the test-c19 round-trip pattern.
 """
-# pylint: disable=redefined-outer-name,unused-argument
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture
 # pattern; tests in this file declare local fixtures and consume them
 # under the same names.  ``unused-argument`` is unavoidable for the
@@ -226,7 +225,8 @@ class TestUpgradeIdempotentOnAlreadyCorrectDb:
     bootstrap.
     """
 
-    def test_index_present_before_upgrade(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_index_present_before_upgrade(self, app):
         """Sanity: the per-worker test DB carries the index by default.
 
         Confirms the precondition for the rest of the idempotency
@@ -238,7 +238,6 @@ class TestUpgradeIdempotentOnAlreadyCorrectDb:
         have produced a populated scenarios table; the assertion
         itself does not depend on its return value.
         """
-        # pylint: disable=unused-argument
         with app.app_context():
             assert _index_present(db.session), (
                 "Test template precondition broken: the per-worker DB "
@@ -246,7 +245,8 @@ class TestUpgradeIdempotentOnAlreadyCorrectDb:
                 "template via `python -m scripts.build_test_template`."
             )
 
-    def test_upgrade_is_noop_when_index_already_exists(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_upgrade_is_noop_when_index_already_exists(self, app):
         """Running upgrade() leaves the existing index in place untouched.
 
         Asserts the round-trip: index present before, upgrade runs
@@ -255,7 +255,6 @@ class TestUpgradeIdempotentOnAlreadyCorrectDb:
         the no-op path was taken; the test verifies that signal
         through the live DB state because the helper is private.
         """
-        # pylint: disable=unused-argument
         # pylint: disable=import-outside-toplevel
         from alembic import op
         from alembic.operations import Operations
@@ -312,7 +311,8 @@ class TestUpgradeRecreatesMissingIndex:
     existence and the canonical shape (UNIQUE + partial WHERE).
     """
 
-    def test_upgrade_recreates_index_when_missing(self, app, seed_user, restore_baseline_index):
+    @pytest.mark.usefixtures("seed_user", "restore_baseline_index")
+    def test_upgrade_recreates_index_when_missing(self, app):
         """Drop the index, run upgrade(), assert the index is back.
 
         Mirrors the deployment-time scenario on production: a stamp-
@@ -320,7 +320,6 @@ class TestUpgradeRecreatesMissingIndex:
         ``flask db upgrade``, and the schema converges to the model
         declaration.
         """
-        # pylint: disable=unused-argument
         # pylint: disable=import-outside-toplevel
         from alembic import op
         from alembic.operations import Operations
@@ -351,7 +350,8 @@ class TestUpgradeRecreatesMissingIndex:
                 "in the F-069 production-drift state."
             )
 
-    def test_recreated_index_has_canonical_shape(self, app, seed_user, restore_baseline_index):
+    @pytest.mark.usefixtures("seed_user", "restore_baseline_index")
+    def test_recreated_index_has_canonical_shape(self, app):
         """The recreated index is UNIQUE on user_id with the partial WHERE.
 
         Asserts the four shape invariants the
@@ -368,7 +368,6 @@ class TestUpgradeRecreatesMissingIndex:
         the migration's helper is buggy and accepts a malformed
         shape, this test would still flag the divergence.
         """
-        # pylint: disable=unused-argument
         # pylint: disable=import-outside-toplevel
         from alembic import op
         from alembic.operations import Operations
@@ -415,9 +414,8 @@ class TestUpgradeRecreatesMissingIndex:
                 f"{definition!r}"
             )
 
-    def test_recreated_index_enforces_one_baseline_per_user(
-        self, app, seed_user, restore_baseline_index,
-    ):
+    @pytest.mark.usefixtures("seed_user", "restore_baseline_index")
+    def test_recreated_index_enforces_one_baseline_per_user(self, app, seed_user):
         """After recreation, a second baseline for the same user is rejected.
 
         End-to-end behavioural check: drop the index, run the
@@ -477,9 +475,8 @@ class TestUpgradeRefusesOnDuplicateBaselines:
     verify the refusal mechanism and the diagnostic message content.
     """
 
-    def test_upgrade_raises_runtime_error_with_index_name(
-        self, app, seed_user, restore_baseline_index,
-    ):
+    @pytest.mark.usefixtures("seed_user", "restore_baseline_index")
+    def test_upgrade_raises_runtime_error_with_index_name(self, app, seed_user):
         """A duplicate baseline triggers RuntimeError naming the index.
 
         Drops the index (so the duplicate insert can succeed), pre-
@@ -507,9 +504,8 @@ class TestUpgradeRefusesOnDuplicateBaselines:
                     _M_C41.upgrade()
             assert _M_C41.INDEX_NAME in str(exc_info.value)
 
-    def test_runtime_error_message_lists_every_violator(
-        self, app, seed_user, seed_second_user, restore_baseline_index,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "restore_baseline_index")
+    def test_runtime_error_message_lists_every_violator(self, app, seed_user, seed_second_user):
         """The message names every user_id, scenario id, and scenario name.
 
         Two users each carry a duplicate baseline.  The diagnostic
@@ -557,9 +553,8 @@ class TestUpgradeRefusesOnDuplicateBaselines:
                 "WHERE id = <scenario_id>"
             ) in message, message
 
-    def test_index_not_created_when_pre_flight_refuses(
-        self, app, seed_user, restore_baseline_index,
-    ):
+    @pytest.mark.usefixtures("seed_user", "restore_baseline_index")
+    def test_index_not_created_when_pre_flight_refuses(self, app, seed_user):
         """A failed pre-flight does NOT create the index.
 
         Without this guarantee a half-migrated schema could leave the
@@ -669,7 +664,8 @@ class TestAssertIndexShapeRejectsMalformedIndex:
                 _M_C41.SCHEMA_NAME,
             )
 
-    def test_assert_index_shape_raises_on_non_partial_index(self, app, restore_baseline_index):
+    @pytest.mark.usefixtures("restore_baseline_index")
+    def test_assert_index_shape_raises_on_non_partial_index(self, app):
         """A non-partial index (no WHERE clause) is rejected.
 
         Drop the canonical partial-unique index and recreate it
@@ -739,8 +735,9 @@ class TestRecreatedIndexPreservesPerUserScope:
     the recreate path.
     """
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "restore_baseline_index")
     def test_two_users_each_carry_one_baseline_after_recreate(
-        self, app, seed_user, seed_second_user, restore_baseline_index,
+        self, app, seed_user, seed_second_user,
     ):
         """seed_user and seed_second_user both have their own baseline.
 

@@ -57,7 +57,7 @@ def _door_refusal(seed_user, line, other):
 class TestTheLinesOwnDayShutsTheTab:
     """The door's two refusals of the day, whatever account is picked."""
 
-    def test_a_day_still_to_come_is_shut_in_the_doors_words(self, app, seed_user):
+    def test_a_day_still_to_come_is_shut_in_the_doors_words(self, seed_user):
         """A pending item the bank posts three days from now.
 
         The seeded paychecks end in 2024, so no saved paycheck holds the day
@@ -82,7 +82,7 @@ class TestTheLinesOwnDayShutsTheTab:
         )
         assert nothing_written(seed_user)
 
-    def test_a_day_no_saved_paycheck_holds_is_shut_in_the_doors_words(self, app, seed_user):
+    def test_a_day_no_saved_paycheck_holds_is_shut_in_the_doors_words(self, seed_user):
         """A line 400 days past the last saved paycheck, and before today."""
         savings = a_savings(seed_user)
         beyond = last_covered_day(seed_user["bootstrap_period"]) + timedelta(
@@ -105,7 +105,7 @@ class TestTheLinesOwnDayShutsTheTab:
         )
         assert nothing_written(seed_user)
 
-    def test_a_day_the_door_takes_leaves_the_tab_open(self, app, seed_user):
+    def test_a_day_the_door_takes_leaves_the_tab_open(self, seed_user):
         """The control: five days into the seeded paycheck, long past."""
         a_savings(seed_user)
         line = a_line(seed_user)
@@ -117,7 +117,7 @@ class TestTheLinesOwnDayShutsTheTab:
 class TestTheOtherAccountsBooksAreAskedOnceItIsPicked:
     """The one day refusal that turns on the account: asked by the pane, not the tab."""
 
-    def test_the_pane_asks_the_doors_sentence_and_the_tab_stays_open(self, app, seed_user):
+    def test_the_pane_asks_the_doors_sentence_and_the_tab_stays_open(self, seed_user):
         """Rainy Day's books open the day after the line.
 
         Another account may still be the other end, so the tab stays open;

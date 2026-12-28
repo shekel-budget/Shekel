@@ -152,7 +152,8 @@ class TestTheThreeTiersSumToTheDaysMovement:
             assert facts[date(2026, 4, 6)].asserted == _ZERO
             assert facts[date(2026, 4, 6)].planned == _ZERO
 
-    def test_a_balance_assertion_lands_wholly_in_ASSERTED(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_balance_assertion_lands_wholly_in_ASSERTED(self, app, seed_user):
         """A true-up is the owner correcting the app, never money moving.
 
         Reported apart from ``recorded`` because a report that added the two
@@ -173,9 +174,8 @@ class TestTheThreeTiersSumToTheDaysMovement:
             assert facts[date(2026, 4, 6)].recorded == _ZERO
             assert facts[date(2026, 4, 6)].asserted == Decimal("300.00")
 
-    def test_a_RESTATED_opening_makes_the_first_assertion_a_real_movement(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_RESTATED_opening_makes_the_first_assertion_a_real_movement(self, app, seed_user):
         """The FIRING control that the first assertion is counted at all.
 
         **Every other case in this file has a zero here, and that is the
@@ -225,9 +225,8 @@ class TestTheThreeTiersSumToTheDaysMovement:
             ).facts
             assert facts[opening.observed_on.civil].asserted == Decimal("600.00")
 
-    def test_the_OPENING_EQUITY_is_level_and_the_first_assertion_is_movement(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_OPENING_EQUITY_is_level_and_the_first_assertion_is_movement(self, app, seed_user):
         """What an account opened with moves no day; a CORRECTION to it does.
 
         The two halves of plan step **X-f3c-2a**, on one fixture:
@@ -522,9 +521,8 @@ class TestTheDayTheAccountsBooksOpen:
             assert governing.opened_on < earlier
             assert series.opened_on == date(2026, 1, 1)
 
-    def test_an_INVERTED_range_still_reports_the_day_the_books_open(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_INVERTED_range_still_reports_the_day_the_books_open(self, app, seed_user):
         """The account HAS an opening whether or not a day was asked about.
 
         A range yielding no days is not a statement that the account has no

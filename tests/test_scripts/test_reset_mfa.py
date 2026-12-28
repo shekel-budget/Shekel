@@ -99,7 +99,8 @@ class TestResetMfa:
             captured = capsys.readouterr()
             assert "MFA is not enabled" in captured.out
 
-    def test_reset_empty_email(self, app, seed_user, capsys):
+    @pytest.mark.usefixtures("seed_user")
+    def test_reset_empty_email(self, app, capsys):
         """reset_mfa('') exits with code 1 and prints error without DB changes."""
         with app.app_context():
             mfa_count_before = db.session.query(MfaConfig).count()
@@ -115,7 +116,8 @@ class TestResetMfa:
             mfa_count_after = db.session.query(MfaConfig).count()
             assert mfa_count_after == mfa_count_before
 
-    def test_reset_none_email(self, app, seed_user, capsys):
+    @pytest.mark.usefixtures("seed_user")
+    def test_reset_none_email(self, app, capsys):
         """reset_mfa(None) exits with code 1 and prints error without DB changes."""
         with app.app_context():
             mfa_count_before = db.session.query(MfaConfig).count()

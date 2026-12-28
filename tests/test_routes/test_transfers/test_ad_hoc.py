@@ -3,6 +3,8 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
@@ -70,7 +72,7 @@ class TestAdHoc:
             )
             assert xfer.due_date == date(2026, 3, 15)
 
-    def test_create_ad_hoc_validation_error(self, app, auth_client, seed_user):
+    def test_create_ad_hoc_validation_error(self, app, auth_client):
         """POST /transfers/ad-hoc with missing fields returns 422."""
         with app.app_context():
             response = auth_client.post("/transfers/ad-hoc", data={
@@ -81,9 +83,8 @@ class TestAdHoc:
             body = response.get_json()
             assert "errors" in body
 
-    def test_create_ad_hoc_other_users_period(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_ad_hoc_other_users_period(self, app, auth_client, seed_user):
         """POST /transfers/ad-hoc with another user's period returns 404.
 
         Create-path IDOR: must verify no transfer was created in the other

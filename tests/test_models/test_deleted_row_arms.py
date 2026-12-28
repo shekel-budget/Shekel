@@ -176,7 +176,7 @@ class TestTheStatementIsTotalRatherThanAdditive:
         assert detach < drop
 
     @pytest.mark.usefixtures("below_the_transfer_column_drop")
-    def test_withdrawing_and_restoring_the_transfer_arm_against_the_database(self, app):
+    def test_withdrawing_and_restoring_the_transfer_arm_against_the_database(self):
         """The emitted SQL, run: a row-only apply leaves two attachments and no
         transfer function, and every arm restores all three.
 
@@ -185,7 +185,6 @@ class TestTheStatementIsTotalRatherThanAdditive:
         ``budget.transactions.transfer_id``, which exists only there (the
         module's caller contract, :mod:`app.deleted_row_infrastructure`).
         """
-        del app
 
         def run(arms):
             apply_deleted_row_infrastructure(

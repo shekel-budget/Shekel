@@ -150,20 +150,14 @@ class TestAnUnsettledTransferHoldsNoRecord:
     """Out of the settled band, neither side holds a record."""
 
     @pytest.mark.parametrize("dated", [True, False], ids=["dated", "no-day"])
-    def test_a_record_under_a_projected_transfer_is_refused(
-        self, app, seed_user, dated,
-    ):
+    def test_a_record_under_a_projected_transfer_is_refused(self, seed_user, dated):
         """R-BAL79's drift: money moved on a transfer that has not settled."""
-        del app
         xfer = _transfer(seed_user)
         _record(xfer, seed_user, dated=dated)
         _commit_refused(_UNSETTLED_REFUSED)
 
-    def test_reverting_a_transfer_whose_records_stay_dated_is_refused(
-        self, app, seed_user,
-    ):
+    def test_reverting_a_transfer_whose_records_stay_dated_is_refused(self, seed_user):
         """The transfers attachment: the status leaves the band, the records do not."""
-        del app
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
         _record(xfer, seed_user)
@@ -174,11 +168,8 @@ class TestAnUnsettledTransferHoldsNoRecord:
         _set_status(xfer, StatusEnum.PROJECTED)
         _commit_refused(_UNSETTLED_REFUSED)
 
-    def test_an_undo_taking_both_off_in_one_transaction_commits(
-        self, app, seed_user,
-    ):
+    def test_an_undo_taking_both_off_in_one_transaction_commits(self, seed_user):
         """CONTROL: the writer's own undo, status, figure and both records in one unit."""
-        del app
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
         expense = _record(xfer, seed_user)
@@ -197,17 +188,15 @@ class TestASettledTransferRecordsBothSidesOrNeither:
     """In the settled band, each side holds one record, or neither side holds one."""
 
     @pytest.mark.parametrize("dated", [True, False], ids=["dated", "no-day"])
-    def test_a_record_on_one_side_only_is_refused(self, app, seed_user, dated):
+    def test_a_record_on_one_side_only_is_refused(self, seed_user, dated):
         """Money that left Checking and never arrived anywhere."""
-        del app
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
         _record(xfer, seed_user, dated=dated)
         _commit_refused(_SETTLED_REFUSED)
 
-    def test_a_paid_transfer_with_no_records_commits(self, app, seed_user):
+    def test_a_paid_transfer_with_no_records_commits(self, seed_user):
         """CONTROL: the $0.00 close stores no record on either side, and its figure 0.00."""
-        del app
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
         _set_figure(xfer, Decimal("0.00"))
@@ -217,9 +206,8 @@ class TestASettledTransferRecordsBothSidesOrNeither:
         "dated", [(True, True), (True, False), (False, True), (False, False)],
         ids=["both-dated", "only-the-paying", "only-the-arriving", "neither"],
     )
-    def test_a_paid_transfer_recorded_on_both_sides_commits(self, app, seed_user, dated):
+    def test_a_paid_transfer_recorded_on_both_sides_commits(self, seed_user, dated):
         """CONTROL: the settled shapes a settle writes, whichever sides were given a day."""
-        del app
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
         _record(xfer, seed_user, dated=dated[0])
@@ -238,16 +226,14 @@ class TestTheFigureAgreesWithTheRecords:
     close storing ``0.00``).
     """
 
-    def test_a_settled_transfer_storing_no_figure_is_refused(self, app, seed_user):
+    def test_a_settled_transfer_storing_no_figure_is_refused(self, seed_user):
         """A close of nothing that does not say it moved nothing: settled, no figure."""
-        del app
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
         _commit_refused(r"transfer \d+ is settled but stores no settled figure")
 
-    def test_a_transfer_not_settled_storing_zero_is_refused(self, app, seed_user):
+    def test_a_transfer_not_settled_storing_zero_is_refused(self, seed_user):
         """R-BAL365: the revert of a $0.00 close clears its figure, so a re-settle re-prices."""
-        del app
         xfer = _transfer(seed_user)
         _set_figure(xfer, Decimal("0.00"))
         _commit_refused(
@@ -266,14 +252,13 @@ class TestTheFigureAgreesWithTheRecords:
              "a-paid-figure-no-record", "zero-two-records"],
     )
     def test_a_figure_its_records_do_not_match_is_refused(
-        self, app, seed_user, status, figure, records, words,
+        self, seed_user, status, figure, records, words,
     ):
         """Records and figure out of step: refused whichever way, by the record count.
 
         The first two are what an undo must not leave: a figure on a transfer
         that is not paid (step#6229).
         """
-        del app
         xfer = _transfer(seed_user)
         _set_status(xfer, status)
         _set_figure(xfer, Decimal(figure))
@@ -281,16 +266,13 @@ class TestTheFigureAgreesWithTheRecords:
             _record(xfer, seed_user, income=income)
         _commit_refused(rf"transfer \d+ stores a settled figure {words}")
 
-    def test_a_transfer_inserted_settled_storing_no_figure_is_refused(
-        self, app, seed_user,
-    ):
+    def test_a_transfer_inserted_settled_storing_no_figure_is_refused(self, seed_user):
         """The transfers INSERT attachment: no status write follows to ask the rule.
 
         A copy of a committed Projected transfer, inserted Paid in raw SQL
         (its plan amount moved off the original's so the ad-hoc de-dupe
         index takes it).
         """
-        del app
         xfer = _transfer(seed_user)
         _db.session.execute(
             text(
@@ -309,13 +291,12 @@ class TestTheFigureAgreesWithTheRecords:
 class TestTheRulesAttachments:
     """The attachments the database carries are the ones the module names."""
 
-    def test_the_constant_names_every_attachment_and_all_but_one_have_a_when(self, app):
+    def test_the_constant_names_every_attachment_and_all_but_one_have_a_when(self):
         """pg_trigger agrees with SIDE_BAND_TRIGGERS; each is deferred, and all but one guarded.
 
         The one without a ``WHEN`` is the figure arm's transfer INSERT: a
         ``WHEN`` cannot read whether a status settles (the module docstring).
         """
-        del app
         found = _db.session.execute(text(
             "SELECT t.tgname, c.relnamespace::regnamespace::text || '.' "
             "|| c.relname, t.tgqual IS NOT NULL, t.tgdeferrable, "
@@ -379,9 +360,8 @@ class TestTheRulesAttachments:
 class TestTheRevisionsCensus:
     """``e616adf7fe22`` refuses to install the rule over a stored transfer it would refuse."""
 
-    def test_an_off_band_transfer_refuses_the_revision(self, app, seed_user):
+    def test_an_off_band_transfer_refuses_the_revision(self, seed_user):
         """A dated record under a Projected transfer, staged but not committed, is named."""
-        del app
         xfer = _transfer(seed_user)
         _record(xfer, seed_user)
         _db.session.flush()
@@ -389,9 +369,8 @@ class TestTheRevisionsCensus:
             _MIGRATION.refuse_off_band_transfers(_db.session.connection())
         _db.session.rollback()
 
-    def test_a_clean_database_passes_the_census(self, app, seed_user):
+    def test_a_clean_database_passes_the_census(self, seed_user):
         """CONTROL: a settled pair, in band, refuses nothing."""
-        del app
         settled = _transfer(seed_user)
         _set_status(settled, StatusEnum.DONE)
         _record(settled, seed_user)

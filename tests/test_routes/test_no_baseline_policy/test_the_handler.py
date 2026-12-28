@@ -20,8 +20,7 @@ class TestTheHandlerItself:
     per class because a marker cannot be taken back off one test.
     """
 
-    def test_it_logs_an_error_event(self, app, owner_client,
-                                    baseline_less_owner, caplog):
+    def test_it_logs_an_error_event(self, owner_client, baseline_less_owner, caplog):
         """The quiet screen is a LOUD log line.
 
         No code path produces a baseline-less owner (registration writes one,
@@ -43,9 +42,8 @@ class TestTheHandlerItself:
         assert events[0].levelname == "ERROR"
         assert events[0].category == "error"
 
-    def test_a_mutating_htmx_request_is_answered_not_silenced(
-        self, app, owner_client, baseline_less_owner,
-    ):
+    @pytest.mark.usefixtures("owner_client", "baseline_less_owner")
+    def test_a_mutating_htmx_request_is_answered_not_silenced(self, owner_client):
         """An HTMX POST gets the card, never 204.
 
         204 is right for an idempotent fragment poll and WRONG for a button:
@@ -70,7 +68,7 @@ class TestTheHandlerItself:
         assert "/create-baseline" in body
 
     def test_the_event_carries_the_user_the_raise_was_resolved_for(
-        self, app, owner_client, baseline_less_owner, caplog,
+        self, owner_client, baseline_less_owner, caplog,
     ):
         """The ERROR event logs the CONTEXT's user, not only the requester.
 
@@ -96,7 +94,7 @@ class TestTheHandlerItself:
         ("/accounts/{checking}/statements/reconcile/line/1/match", {}),
     ])
     def test_a_reconcile_door_answers_rather_than_falling_silent(
-        self, app, owner_client, baseline_less_owner, door, payload,
+        self, owner_client, baseline_less_owner, door, payload,
     ):
         """The Reconcile page's three POSTs, which the sweep cannot reach.
 
@@ -196,8 +194,8 @@ class TestTheHandlerIsInertForAHealthyOwner:
     that difference visible instead of hiding it in a fixture list.
     """
 
-    def test_a_user_with_a_baseline_is_untouched(self, app, auth_client,
-                                                 seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_user_with_a_baseline_is_untouched(self, auth_client):
         """The handler is inert for the state every real user is in.
 
         A gate that fired for everyone would pass every arm above while

@@ -53,7 +53,7 @@ def _make_user(email: str) -> User:
 class TestExecuteRotation:
     """Tests for ``execute_rotation`` -- the core data operation."""
 
-    def test_rotate_sessions_bumps_every_user(self, app):
+    def test_rotate_sessions_bumps_every_user(self):
         """Every user row's ``trusts_ended_at`` is set to a
         timestamp at or after the call time, and the return value
         equals the row count (3 in this case).
@@ -81,7 +81,7 @@ class TestExecuteRotation:
             # datetime's microseconds.
             assert user.trusts_ended_at >= start
 
-    def test_rotate_sessions_preserves_other_columns(self, app, seed_user):
+    def test_rotate_sessions_preserves_other_columns(self, seed_user):
         """The rotation must not touch the user's other columns.
 
         Regression guard: an act that wrote more than
@@ -111,7 +111,7 @@ class TestExecuteRotation:
             )
         assert user.trusts_ended_at is not None
 
-    def test_rotate_sessions_overwrites_older_timestamp(self, app, seed_user):
+    def test_rotate_sessions_overwrites_older_timestamp(self, seed_user):
         """An existing ``trusts_ended_at`` is replaced, not
         skipped.  The new timestamp must be strictly greater than the
         old one.
@@ -126,7 +126,7 @@ class TestExecuteRotation:
         user = db.session.get(User, user_id)
         assert user.trusts_ended_at > old_timestamp
 
-    def test_rotate_sessions_forgets_every_trusted_device(self, app, seed_user, seed_second_user):
+    def test_rotate_sessions_forgets_every_trusted_device(self, seed_user, seed_second_user):
         """Every user's trusted device stops being trusted, with no write to it.
 
         The module docstring's claim (step#2173): a device is live only while
@@ -158,7 +158,7 @@ class TestExecuteRotation:
             ).trusted is False
         assert db.session.query(KnownDevice).count() == 2
 
-    def test_rotate_sessions_on_empty_db_returns_zero(self, app):
+    def test_rotate_sessions_on_empty_db_returns_zero(self):
         """An empty ``auth.users`` table returns 0 with no error.
 
         The ``own_database`` fixture truncates ``auth.users`` between tests, so
@@ -169,7 +169,8 @@ class TestExecuteRotation:
         count = execute_rotation(db.session)
         assert count == 0
 
-    def test_rotate_sessions_emits_log_event(self, app, seed_user, caplog):
+    @pytest.mark.usefixtures("seed_user")
+    def test_rotate_sessions_emits_log_event(self, caplog):
         """A WARNING-level structured log event names the row count.
 
         Operations alerting depends on the audit log capturing this
@@ -207,7 +208,7 @@ class TestMain:
     matters is ``execute_rotation``; it has full coverage above.
     """
 
-    def test_main_requires_confirm_flag(self, app, seed_user, capsys):
+    def test_main_requires_confirm_flag(self, seed_user, capsys):
         """Calling ``main([])`` without ``--confirm`` returns 1 and
         leaves the database untouched.
 

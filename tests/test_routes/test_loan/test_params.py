@@ -7,6 +7,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.loan_params import LoanParams
 from app.models.loan_features import RateHistory
@@ -25,7 +27,8 @@ from ._helpers import _TRACKED_FROM, _create_auto_loan, _create_mortgage, _creat
 class TestLoanParamsUpdate:
     """Tests for updating loan parameters."""
 
-    def test_params_update(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_params_update(self, auth_client, seed_user):
         """POST valid data updates editable params; a stray ``current_principal`` is ignored.
 
         Re-pinned for E-18 / Commit 16 (decision D-C) and again for plan step
@@ -98,7 +101,8 @@ class TestLoanParamsUpdate:
             acct.id, scenario_id, date.today(),
         ) == Decimal("25000.00")
 
-    def test_params_update_validation(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_params_update_validation(self, auth_client, seed_user):
         """POST invalid data leaves DB unchanged."""
         acct = _create_auto_loan(seed_user, db.session)
         orig = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
@@ -114,7 +118,8 @@ class TestLoanParamsUpdate:
         after = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
         assert after.payment_day == orig_day
 
-    def test_term_update_saves(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_term_update_saves(self, auth_client, seed_user):
         """POST with valid term_months persists the new value."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.post(
@@ -131,7 +136,8 @@ class TestLoanParamsUpdate:
         params = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
         assert params.term_months == 48
 
-    def test_arm_fields_update(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_arm_fields_update(self, auth_client, seed_user):
         """ARM fields can be toggled on and adjusted."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -151,7 +157,8 @@ class TestLoanParamsUpdate:
         assert params.is_arm is True
         assert params.arm_first_adjustment_months == 60
 
-    def test_params_update_idor(self, auth_client, second_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods")
+    def test_params_update_idor(self, auth_client, second_user):
         """POST to another user's loan params returns 404 (security) and is unchanged."""
         other = _create_other_loan(second_user, db.session)
         orig = db.session.query(LoanParams).filter_by(account_id=other.id).one()
@@ -171,7 +178,8 @@ class TestLoanParamsUpdate:
         after = db.session.query(LoanParams).filter_by(account_id=other.id).one()
         assert after.payment_day == orig_day
 
-    def test_params_update_nonexistent(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_params_update_nonexistent(self, auth_client):
         """POST to nonexistent account returns 404 (security)."""
         resp = auth_client.post(
             "/accounts/999999/loan/params",
@@ -179,7 +187,8 @@ class TestLoanParamsUpdate:
         )
         assert resp.status_code == 404
 
-    def test_params_update_wrong_type(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_params_update_wrong_type(self, auth_client, seed_user):
         """POST loan params to checking account returns 404.
 
         The route's _load_loan_account helper returns None for both
@@ -192,7 +201,8 @@ class TestLoanParamsUpdate:
         )
         assert resp.status_code == 404
 
-    def test_amortization_uses_updated_term(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_amortization_uses_updated_term(self, auth_client, seed_user):
         """Changing term_months recalculates amortization on next dashboard load."""
         acct = _create_auto_loan(seed_user, db.session)
         resp1 = auth_client.get(f"/accounts/{acct.id}/loan")
@@ -242,7 +252,8 @@ class TestRecordTrackingStartRoute:
             .all()
         )
 
-    def test_records_tracking_start_and_redirects(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_records_tracking_start_and_redirects(self, auth_client, seed_user):
         """A valid tracking-start POST appends one tracking_start event and redirects.
 
         The auto-loan fixture originated 2025-01-01 and stated $25,000 as of
@@ -272,7 +283,8 @@ class TestRecordTrackingStartRoute:
         assert new[0].anchor_balance == Decimal("20000.00")
         assert new[0].anchor_date == date(2025, 6, 1)
 
-    def test_rejects_date_before_origination(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rejects_date_before_origination(self, auth_client, seed_user):
         """A tracking-start dated before origination is rejected; no event written."""
         acct = _create_auto_loan(seed_user, db.session)
         before = len(self._tracking_start_events(db.session, acct))

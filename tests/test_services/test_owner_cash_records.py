@@ -247,9 +247,8 @@ class TestEachWalkIsItsAccountsOwn:
 class TestTheLoadRefusesWhatItCannotWalk:
     """The owner's load refuses an account it would walk wrongly."""
 
-    def test_an_account_another_owner_holds_is_refused(
-        self, app, seed_user, seed_periods, seed_second_user,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_another_owner_holds_is_refused(self, app, seed_user, seed_second_user):
         """The second owner's Checking, asked for under the first owner: refused.
 
         Its opening and balance checks would load by its id while its
@@ -262,7 +261,8 @@ class TestTheLoadRefusesWhatItCannotWalk:
                     [seed_user["account"], seed_second_user["account"]],
                 )
 
-    def test_an_account_built_without_its_opening_is_refused(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_built_without_its_opening_is_refused(self, app, seed_user):
         """An account carrying no ``AccountOpening`` row: the reader's refusal."""
         with app.app_context():
             account = account_never_asserted(

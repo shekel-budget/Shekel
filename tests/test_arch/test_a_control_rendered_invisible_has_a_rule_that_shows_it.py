@@ -55,6 +55,8 @@ with no reveal rule fails here without its author knowing this file exists.
 import pathlib
 import re
 
+import pytest
+
 from app.extensions import db
 from tests.test_services.test_statement_match._builders import (
     a_merchant,
@@ -319,7 +321,8 @@ class TestTheNewEnvelopeFieldsHaveARuleThatShowsThem:
             r'class="[^"]*\bd-none\b[^"]*"[^>]*data-rule-new-field', page,
         ), "a new-envelope field container is hidden by a class again"
 
-    def test_the_stylesheet_both_hides_and_reveals_them(self, auth_client, seed_user):
+    @pytest.mark.usefixtures("auth_client")
+    def test_the_stylesheet_both_hides_and_reveals_them(self):
         """One rule without the other is the defect, in one direction or none.
 
         Hide with no reveal is N-403 restored -- invisible in every browser
@@ -347,7 +350,8 @@ class TestTheNewEnvelopeFieldsHaveARuleThatShowsThem:
             "nothing -- which is finding N-403 exactly"
         )
 
-    def test_the_HIDE_never_ships_outside_the_guard(self, auth_client, seed_user):
+    @pytest.mark.usefixtures("auth_client")
+    def test_the_HIDE_never_ships_outside_the_guard(self):
         """The arrangement the comment calls load-bearing, graded.
 
         A browser that cannot read a select's chosen option applies NEITHER

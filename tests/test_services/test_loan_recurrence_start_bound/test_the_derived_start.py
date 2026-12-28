@@ -84,8 +84,9 @@ class TestFirstInstallmentDate:
         (date(2026, 12, 10), 5),
         (date(2026, 1, 20), 31),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_it_is_the_contracts_first_installment_from_origination(
-        self, app, seed_user, seed_periods, origination, payment_day,
+        self, app, seed_user, origination, payment_day,
     ):
         """The bound's derivation is the first installment the contract bills.
 

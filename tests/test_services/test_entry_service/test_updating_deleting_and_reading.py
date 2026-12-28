@@ -367,9 +367,8 @@ class TestGetEntries:
             )
             assert entries == []
 
-    def test_get_entries_rejects_other_user(
-        self, app, seed_user, seed_second_user, seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_get_entries_rejects_other_user(self, app, seed_second_user, seed_entry_template):
         """NotFoundError when requesting entries for another user's transaction."""
         with app.app_context():
             txn = seed_entry_template["transaction"]

@@ -96,9 +96,8 @@ class TestTheReadWritesNothing:
             assert not _db.session.dirty
             assert not _db.session.deleted
 
-    def test_a_pending_change_is_read_as_flushed_and_is_its_one_write(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_pending_change_is_read_as_flushed_and_is_its_one_write(self, app, seed_user):
         """A $1,100.00 balance check staged, not flushed: read, and the one write.
 
         The seeded account, made one its typed balance sets, opens at $1,000.00
@@ -155,9 +154,8 @@ class TestWhoseRecordsItReads:
 
             assert worked_out_lines(scenario_pass(_db.session, scenario.id)) == []
 
-    def test_an_owner_whose_one_account_is_a_loan_reads_its_loan_lines(
-        self, app, bare_user, bare_periods,
-    ):
+    @pytest.mark.usefixtures("bare_periods")
+    def test_an_owner_whose_one_account_is_a_loan_reads_its_loan_lines(self, app, bare_user):
         """An owner holding only a 6% loan trued up to $100,000.00: four lines.
 
         No account but the loan, so the loan's walk alone has corrections, and

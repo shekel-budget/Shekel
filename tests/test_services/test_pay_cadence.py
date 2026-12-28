@@ -535,7 +535,8 @@ class TestBothDoorsReachOneDerivation:
         assert calendar.cadence == PayCadence(FixedDays(7))
         assert calendar.cadence.periods_per_year == Decimal("52")
 
-    def test_the_loader_and_the_calendar_agree(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_loader_and_the_calendar_agree(self, app, seed_user):
         """Both doors answer the same value for one owner, from one column.
 
         The control against the two becoming a seventh and eighth answer to
@@ -546,7 +547,8 @@ class TestBothDoorsReachOneDerivation:
             user_id = seed_user["user"].id
             assert cadence_for(user_id) == calendar_for(user_id).cadence
 
-    def test_the_loader_reads_the_stored_schedule_row(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_loader_reads_the_stored_schedule_row(self, app, seed_user):
         """Changing the stored cadence changes the answer, with no period touched.
 
         Proves the loader reads ``budget.pay_schedule.cadence_days`` rather

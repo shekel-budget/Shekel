@@ -16,7 +16,7 @@ from ._helpers import (
 class TestAMatchCannotSpanTwoAccounts:
     """The composite foreign keys, which is what makes the scope structural."""
 
-    def test_a_member_on_another_account_than_its_act_is_refused(self, app, seed_user):
+    def test_a_member_on_another_account_than_its_act_is_refused(self, seed_user):
         """A membership filed under an account its act does not name."""
         match = _a_match(seed_user)
         other = _another_account(seed_user)
@@ -31,7 +31,7 @@ class TestAMatchCannotSpanTwoAccounts:
 
         assert "fk_statement_match_members_match_account" in str(caught.value)
 
-    def test_a_member_naming_another_accounts_line_is_refused(self, app, seed_user):
+    def test_a_member_naming_another_accounts_line_is_refused(self, seed_user):
         """The other direction: this account's act, that account's line.
 
         This is the arm a single-column foreign key could not express, and it
@@ -63,7 +63,7 @@ class TestTheSuperkeysExist:
         ("transactions", "uq_transactions_id_user"),
         ("transaction_templates", "uq_transaction_templates_id_user"),
     ])
-    def test_the_superkey_is_present(self, app, table, constraint):
+    def test_the_superkey_is_present(self, table, constraint):
         """Each composite key's target exists under the name it is keyed on."""
         found = db.session.execute(
             db.text(
@@ -81,7 +81,7 @@ class TestTheSuperkeysExist:
 class TestAnActsOwnerIsItsAccountsOwner:
     """``fk_statement_matches_owner`` -- the co-located key."""
 
-    def test_an_act_naming_another_user_is_refused(self, app, seed_user):
+    def test_an_act_naming_another_user_is_refused(self, seed_user):
         """A match recorded against an account its claimed owner does not own."""
         from app.models.user import User  # local: schema test only
         from app.services import auth_service

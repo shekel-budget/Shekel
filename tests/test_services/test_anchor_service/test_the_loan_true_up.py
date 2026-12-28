@@ -23,9 +23,8 @@ from ._helpers import _make_loan_account
 class TestApplyLoanAnchorTrueUpCommitted:
     """COMMITTED outcome: helper appends an event and commits."""
 
-    def test_commits_appends_new_event_without_mutating_prior(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_commits_appends_new_event_without_mutating_prior(self, app, seed_user):
         """Helper writes a single new user_trueup event; prior rows untouched.
 
         Hand-check: fixture seeds exactly one origination event at
@@ -127,7 +126,8 @@ class TestApplyLoanAnchorTrueUpCommitted:
 class TestApplyLoanAnchorTrueUpUnchanged:
     """UNCHANGED: a resubmit of the governing (date, balance) is idempotent."""
 
-    def test_double_call_same_balance_returns_unchanged(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_double_call_same_balance_returns_unchanged(self, app, seed_user):
         """Two identical trueups produce exactly one new event row.
 
         Hand-check: :func:`apply_loan_anchor_true_up` called twice
@@ -168,9 +168,8 @@ class TestApplyLoanAnchorTrueUpUnchanged:
                 "one event row at that (date, balance)."
             )
 
-    def test_reasserting_a_superseded_balance_is_recorded(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_reasserting_a_superseded_balance_is_recorded(self, app, seed_user):
         """Re-asserting a loan balance that was corrected away is a real change.
 
         The loan twin of the checking regression, and the one whose exposure is
@@ -214,7 +213,8 @@ class TestApplyLoanAnchorTrueUpUnchanged:
                 "route flashed that the balance was already recorded."
             )
 
-    def test_back_dated_resubmit_is_idempotent(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_back_dated_resubmit_is_idempotent(self, app, seed_user):
         """A re-submitted BACK-DATED true-up appends nothing.
 
         **The defect the first version of ruling R-EQ's implementation had, and
@@ -268,7 +268,8 @@ class TestApplyLoanAnchorTrueUpUnchanged:
                 f"loan dashboard's drift card and cannot be deleted."
             )
 
-    def test_same_day_different_balance_both_commit(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_same_day_different_balance_both_commit(self, app, seed_user):
         """Same-day trueups with different balances both succeed.
 
         A legitimate same-day correction (the user noticed an error and
@@ -315,9 +316,8 @@ class TestApplyLoanAnchorTrueUpReraisesUnknownIntegrityError:
     itself since task#3076).  The contract it protected is graded here directly.
     """
 
-    def test_integrity_error_from_the_commit_is_not_swallowed(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_integrity_error_from_the_commit_is_not_swallowed(self, app, seed_user):
         """An ``IntegrityError`` raised by the door's commit reaches the caller."""
         with app.app_context():
             account = _make_loan_account(seed_user)

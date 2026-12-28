@@ -264,12 +264,12 @@ class TestTheOwningArcRefusesWhatItIsFor:
             **columns,
         )
 
-    def test_a_rule_owned_by_nothing_is_refused(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_rule_owned_by_nothing_is_refused(self, app):
         """The orphan itself: finding F-6's row, now unstorable.
 
         Args:
             app: The application fixture.
-            seed_user: The owner fixture (unused; the row names no owner).
         """
         with app.app_context():
             db.session.add(self._rule())

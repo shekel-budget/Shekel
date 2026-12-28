@@ -145,9 +145,9 @@ class TestTheUpgrade:
         assert numbered and set(numbered.values()) == {1}
         assert _prices() == prices
 
-    def test_no_price_and_no_transaction_gains_an_audit_row(self, planned):
+    @pytest.mark.usefixtures("planned")
+    def test_no_price_and_no_transaction_gains_an_audit_row(self):
         """One definition's transfer is numbered by an UPDATE; the rest take the default."""
-        del planned
         run_migration_callable(_MIGRATION.downgrade, db.session)
         before = _audited()
 
@@ -159,9 +159,9 @@ class TestTheUpgrade:
 class TestTheSchema:
     """The number is required of a definition's price and row, and keys its prices."""
 
-    def test_the_round_trip(self, planned):
+    @pytest.mark.usefixtures("planned")
+    def test_the_round_trip(self):
         """Down leaves the old key and no number; up puts back exactly what head has."""
-        del planned
         head = _columns(), _keys_and_checks()
         assert head[0] == {
             "template_amount_versions": ("NO", None),
@@ -221,11 +221,9 @@ class TestTheSchema:
             for table in _TABLES
         ),
     ])
-    def test_the_table_refuses_a_number_that_names_no_series(
-        self, planned, statement, constraint,
-    ):
+    @pytest.mark.usefixtures("planned")
+    def test_the_table_refuses_a_number_that_names_no_series(self, statement, constraint):
         """A definition's transfer with none, and a zero anywhere."""
-        del planned
         with pytest.raises(IntegrityError) as refused:
             db.session.execute(text(statement))
         assert constraint_name_from(refused.value) == constraint

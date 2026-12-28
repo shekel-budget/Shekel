@@ -8,6 +8,8 @@ LTV = secured debt / market value.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service, home_equity_service
@@ -71,7 +73,8 @@ class TestComputeHomeEquity:
 class TestResolveHomeEquity:
     """Gathering a Property's equity from its secured loans (DB-backed)."""
 
-    def test_equity_from_linked_loan(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_equity_from_linked_loan(self, app, seed_user):
         """Equity nets the property value against the linked loan's resolved balance."""
         with app.app_context():
             property_type = (
@@ -107,7 +110,8 @@ class TestResolveHomeEquity:
             assert equity.equity == Decimal("150000.00")
             assert equity.ltv == Decimal("0.6250")
 
-    def test_unlinked_property_is_all_equity(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_unlinked_property_is_all_equity(self, app, seed_user):
         """A property with no secured loans reports its full value as equity."""
         with app.app_context():
             property_type = (

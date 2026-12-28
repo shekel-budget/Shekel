@@ -63,7 +63,8 @@ def _anchor_rows(account):
 class TestRecordLoanTrackingStart:
     """The tracking-start opening flow appends a tracking_start event."""
 
-    def test_commits_appends_tracking_start_opening(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_commits_appends_tracking_start_opening(self, app, seed_user):
         """record_loan_tracking_start appends one tracking_start event as the opening.
 
         The fixture loan opens at $20,000 origination.  After a tracking-start of
@@ -117,7 +118,8 @@ class TestRecordLoanTrackingStart:
             assert tracking_fact.is_opening is False
             assert tracking_fact.anchor_balance == Decimal("18000.00")
 
-    def test_double_call_same_returns_unchanged(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_double_call_same_returns_unchanged(self, app, seed_user):
         """A resubmit of the governing (date, balance) is idempotent."""
         with app.app_context():
             account = _make_loan_account(seed_user)
@@ -136,7 +138,8 @@ class TestRecordLoanTrackingStart:
             assert first is AnchorTrueUpOutcome.COMMITTED
             assert second is AnchorTrueUpOutcome.UNCHANGED
 
-    def test_resubmit_is_recognised_after_a_later_trueup(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_resubmit_is_recognised_after_a_later_trueup(self, app, seed_user):
         """A re-submitted OPENING is recognised even under a later true-up.
 
         Ruling R-EQ scopes the loan comparison to the submission's own SOURCE,

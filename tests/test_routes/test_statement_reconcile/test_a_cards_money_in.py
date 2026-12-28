@@ -312,9 +312,8 @@ class TestWhatEachKindOfLineIsOffered:
         assert row.template_id == held_cash_back_item(card.id).id
         assert redeemed.amount == Decimal("15.00")
 
-    def test_the_pane_says_which_CATEGORY_the_press_files_it_under(
-        self, auth_client, seed_user, card,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "card")
+    def test_the_pane_says_which_CATEGORY_the_press_files_it_under(self, auth_client, seed_user):
         """None until the owner's rule names one, and then that one.
 
         Interest on Checking.  The income pane said *no category* over a rule

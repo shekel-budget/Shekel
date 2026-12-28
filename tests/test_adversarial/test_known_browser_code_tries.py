@@ -423,8 +423,9 @@ class TestAKnownBrowserHasItsOwnReConfirmTries:
     tries: each door's counters are its own.
     """
 
+    @pytest.mark.usefixtures("rate_app", "seed_user")
     def test_a_stolen_session_that_spends_the_accounts_tries_cannot_refuse_the_owner(
-        self, rate_app, seed_user,
+        self, rate_app,
     ):
         """Five wrong passwords spend the account's five, and the owner still re-confirms.
 
@@ -493,9 +494,8 @@ class TestAKnownBrowserHasItsOwnReConfirmTries:
             )
             assert count_of(SEED_USER_EMAIL) == _CODE_TRIES
 
-    def test_the_form_page_keeps_the_default_limits_after_a_re_confirm(
-        self, rate_app, seed_user,
-    ):
+    @pytest.mark.usefixtures("rate_app", "seed_user")
+    def test_the_form_page_keeps_the_default_limits_after_a_re_confirm(self, rate_app):
         """After a re-confirm has spent a try, opening the form still spends the defaults.
 
         Each GET counts, one apiece, against a limit whose headers the page
@@ -559,7 +559,8 @@ class TestAKnownBrowserHasItsOwnReConfirmTries:
             assert _INVALID_PASSWORD in checked.data
             assert _device_count(user_id, owner) == 1
 
-    def test_a_stranger_the_lock_refuses_spends_a_try(self, rate_app, seed_user):
+    @pytest.mark.usefixtures("rate_app", "seed_user")
+    def test_a_stranger_the_lock_refuses_spends_a_try(self, rate_app):
         """Strangers lock the account; a stolen session's five right passwords are refused by it.
 
         Each spent one of the account's five, because the try is spent before

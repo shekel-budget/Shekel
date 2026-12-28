@@ -127,7 +127,7 @@ def _proposed_for(review, line):
 class TestAPaymentLineWithItsTransfer:
     """The app holds the transfer: the line is suggested its side and counted."""
 
-    def test_it_is_suggested_the_planned_side_and_counted(self, app, seed_user):
+    def test_it_is_suggested_the_planned_side_and_counted(self, seed_user):
         """A planned ``$250.00`` transfer out of Checking; the bank's ``-$250.00`` line.
 
         Before task#5273 the line was parked: no suggestion, out of the count,
@@ -145,7 +145,7 @@ class TestAPaymentLineWithItsTransfer:
         assert _to_explain(scope) == 1
         assert _badge(seed_user) == 1
 
-    def test_it_is_suggested_the_paid_side(self, app, seed_user):
+    def test_it_is_suggested_the_paid_side(self, seed_user):
         """The transfer already settled, as the button leaves it: its Checking record is suggested.
 
         The card's line made and settled the transfer, so Checking's side is a
@@ -174,7 +174,7 @@ class TestAPaymentLineWithItsTransfer:
         assert _proposed_for(review, line)
         assert _badge(seed_user) == _to_explain(scope) == 1
 
-    def test_matching_it_answers_it(self, app, seed_user):
+    def test_matching_it_answers_it(self, seed_user):
         """Accepting the suggestion matches the line to the transfer's Checking side: 1, then 0."""
         transfer = _a_transfer(seed_user)
         line = _a_payment_line(seed_user)
@@ -196,7 +196,7 @@ class TestAPaymentLineWithItsTransfer:
 class TestItIsSuggestedATransferOnly:
     """Its suggestion is a transfer side or nothing, and one no other line is given."""
 
-    def test_a_bill_at_its_figure_is_not_its_suggestion(self, app, seed_user):
+    def test_a_bill_at_its_figure_is_not_its_suggestion(self, seed_user):
         """FIRING CONTROL for the narrow pool: a ``$250.00`` bill, no transfer.
 
         Proposed among every row the line would be suggested the bill, and
@@ -213,7 +213,7 @@ class TestItIsSuggestedATransferOnly:
         assert [one.line.line_id for one in review.parked] == [line.id]
         assert _badge(seed_user) == _to_explain(scope) == 0
 
-    def test_its_side_is_not_suggested_to_another_line_too(self, app, seed_user):
+    def test_its_side_is_not_suggested_to_another_line_too(self, seed_user):
         """One transfer side, the payment line and an ordinary ``-$250.00`` line beside it.
 
         The payment line is suggested the side, first; the ordinary line is
@@ -252,7 +252,7 @@ class TestOnlyATransferIntoACardOrALoan:
     line's to be suggested.
     """
 
-    def test_the_savings_line_keeps_its_transfer_and_the_payment_is_parked(self, app, seed_user):
+    def test_the_savings_line_keeps_its_transfer_and_the_payment_is_parked(self, seed_user):
         """The review's measured case (task#5179), in the bootstrap paycheck.
 
         A ``$250.00`` Savings transfer; Checking's ``ONLINE TRANSFER TO SAV``
@@ -283,7 +283,7 @@ class TestOnlyATransferIntoACardOrALoan:
         assert [one.line.line_id for one in review.parked] == [payment.id]
         assert _badge(seed_user) == _to_explain(scope) == 1
 
-    def test_it_is_suggested_its_card_transfer_over_one_to_savings(self, app, seed_user):
+    def test_it_is_suggested_its_card_transfer_over_one_to_savings(self, seed_user):
         """A ``$250.00`` transfer to Savings and one to a card, the payment line alone.
 
         Both sides are on Checking at its figure in its paycheck, and the
@@ -309,7 +309,7 @@ class TestOnlyATransferIntoACardOrALoan:
         assert _proposed_for(review, line) == [(RowKind.LEG, into_the_card.id)]
         assert _badge(seed_user) == _to_explain(scope) == 1
 
-    def test_it_is_suggested_its_loan_transfer(self, app, seed_user):
+    def test_it_is_suggested_its_loan_transfer(self, seed_user):
         """A ``$250.00`` payment planned into a car loan due on the line's day.
 
         SECU files a loan payment under the card-payment category too, so the
@@ -342,7 +342,7 @@ class TestOnlyATransferIntoACardOrALoan:
 class TestTheBadgeEqualsThePage:
     """The four kinds of line the inbox can hold, staged together."""
 
-    def test_with_a_suggested_and_a_parked_payment_line(self, app, seed_user):
+    def test_with_a_suggested_and_a_parked_payment_line(self, seed_user):
         """An ordinary line, one proposed a bill, one payment line suggested, one parked.
 
         The suggested payment line is suggested its transfer.  The page's inbox renders three cards and the Transfers tab one; the
@@ -401,7 +401,7 @@ class TestTheSidesAreReadOnlyForAHeldLine:
             sides,
         )
 
-    def test_no_held_line_reads_no_sides(self, app, seed_user):
+    def test_no_held_line_reads_no_sides(self, seed_user):
         """An ordinary line alone: the reader is never called."""
         a_bank_line(seed_user, an_import(seed_user))
         db.session.flush()
@@ -414,7 +414,7 @@ class TestTheSidesAreReadOnlyForAHeldLine:
         assert calls == []
         assert len(partition.inbox) == 1
 
-    def test_a_held_line_reads_them_once(self, app, seed_user):
+    def test_a_held_line_reads_them_once(self, seed_user):
         """A payment line: the reader is called once, and with no side the line is parked."""
         line = _a_payment_line(seed_user)
         db.session.flush()

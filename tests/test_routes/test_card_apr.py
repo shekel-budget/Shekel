@@ -187,7 +187,8 @@ class TestTheSetDoor:
         assert response.status_code == 302
         assert _rows_of(card) == []
 
-    def test_the_refusal_is_heard(self, apr_days, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("apr_days", "seed_periods_today")
+    def test_the_refusal_is_heard(self, apr_days, auth_client, seed_user):
         """The redirect lands with the validation flash on the page, and not
         the success flash."""
         card = _configured_card(seed_user)
@@ -265,7 +266,7 @@ class TestTheGates:
         assert _remove(auth_client, checking.id, 1).status_code == 404
         assert _rows_of(checking) == []
 
-    def test_a_missing_account_is_404(self, apr_days, auth_client, seed_user):
+    def test_a_missing_account_is_404(self, apr_days, auth_client):
         """Not-found and not-yours are one answer."""
         assert _set(auth_client, 999_999, apr_days.past, "24.99").status_code == 404
         assert _remove(auth_client, 999_999, 1).status_code == 404
@@ -292,9 +293,8 @@ class TestTheGates:
 class TestThePageShowsTheApr:
     """The APR section of the Card terms card, in each of its states."""
 
-    def test_a_dormant_card_renders_no_apr_section(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_dormant_card_renders_no_apr_section(self, auth_client, seed_user):
         """Terms first: no section, no form, no door named."""
         card = _card(seed_user)
 
@@ -305,8 +305,9 @@ class TestThePageShowsTheApr:
         assert b"card-apr-today" not in response.data
         assert f"/accounts/{card.id}/card/rate".encode() not in response.data
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_configured_card_with_no_rows_renders_the_empty_section(
-        self, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user,
     ):
         """The summary says none is recorded; no history to open; the set form's door.
 
@@ -328,8 +329,9 @@ class TestThePageShowsTheApr:
         assert f'action="/accounts/{card.id}/card/rate"' in page
         assert f"/accounts/{card.id}/card/rate/" not in page
 
+    @pytest.mark.usefixtures("apr_days", "seed_periods_today")
     def test_the_series_renders_newest_first_with_todays_rate(
-        self, apr_days, auth_client, seed_user, seed_periods_today,
+        self, apr_days, auth_client, seed_user,
     ):
         """Three rows -- one future -- list newest first as percents, each
         with its remove form; today's rate is the latest PAST row's, not

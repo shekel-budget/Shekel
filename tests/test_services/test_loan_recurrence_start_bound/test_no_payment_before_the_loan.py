@@ -7,6 +7,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.category import Category
@@ -212,7 +214,8 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         assert [x.due_date for x in xfers] == [date(2026, 5, 1)]
         assert xfers[0].template.recurrence_rule.newest.starts_on == date(2026, 5, 1)
 
-    def test_a_non_loan_destination_is_left_unbounded(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_non_loan_destination_is_left_unbounded(self, auth_client, seed_user):
         """The derivation is a no-op for every non-loan destination.
 
         ``settle_first_occurrence`` runs for every create on the generic route
@@ -264,9 +267,8 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         # have.
         assert xfers[0].due_date == display_today()
 
-    def test_an_already_originated_loan_generates_normally(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_already_originated_loan_generates_normally(self, auth_client, seed_user):
         """The bound must not clip a normal, long-originated loan.
 
         The real loans originated 2018 and 2023, so their bounds fall far before
@@ -385,9 +387,8 @@ class TestTheCreateFormNeverAsksForADateItDiscards:
         # date the loan page's own create route writes.
         assert xfer.template.recurrence_rule.newest.starts_on == date(2026, 5, 1)
 
-    def test_a_non_loan_destination_still_has_to_state_one(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_non_loan_destination_still_has_to_state_one(self, auth_client, seed_user):
         """The requirement did not lapse, it moved to where it can be judged.
 
         ``TransferTemplateCreateSchema`` stopped requiring a first occurrence

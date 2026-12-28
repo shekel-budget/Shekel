@@ -165,7 +165,7 @@ def _row(recorded):
 class TestWhereALineOfACardCanGo:
     """The two choices, and the one answer every reader of them takes."""
 
-    def test_a_card_offers_both_before_it_owns_either(self, seed_user, card):
+    def test_a_card_offers_both_before_it_owns_either(self, card):
         """Named as the first charge will name them, and nothing is made by asking."""
         assert item_choices_on(card.id) == {
             _INTEREST: ItemChoice(kind=_INTEREST, name="Interest", template_id=None),
@@ -186,11 +186,13 @@ class TestWhereALineOfACardCanGo:
         assert (choice.label, choice.name) == ("Interest", "Visa interest")
         assert choice.as_home == {item.id: "Visa interest"}
 
-    def test_no_other_account_offers_one(self, seed_user, card):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("card")
+    def test_no_other_account_offers_one(self, seed_user):
         """Checking owns no item, though its owner has a card."""
         assert item_choices_on(seed_user["account"].id) == {}
 
-    def test_what_a_control_submits_reads_back(self, seed_user, card):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("card")
+    def test_what_a_control_submits_reads_back(self):
         """The two tokens, and no other value: cash back is known by the bank's own words."""
         assert parse_item_token(item_token(_INTEREST)) is _INTEREST
         assert parse_item_token(item_token(_FEE)) is _FEE
@@ -428,7 +430,8 @@ class TestTheReceiptOfAPress:
 class TestTheDoorRefuses:
     """What no control offers, asked for all the same."""
 
-    def test_on_an_account_that_is_no_card(self, seed_user, card):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("card")
+    def test_on_an_account_that_is_no_card(self, seed_user):
         """Only a card owns an item: the line stays where it was and nothing is made."""
         checking = seed_user["account"]
         line = _line(seed_user, checking, _CHARGED, "-19.94")
@@ -519,9 +522,8 @@ class TestAMerchantsRule:
         (withheld,) = filing.withheld
         assert "your records already hold $19.94" in withheld.reason
 
-    def test_on_an_account_no_longer_a_card_it_files_nothing_and_the_page_says_so(
-        self, seed_user, card,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("card")
+    def test_on_an_account_no_longer_a_card_it_files_nothing_and_the_page_says_so(self, seed_user):
         """The answer outlived the card: the line waits, and the reason names the merchant."""
         checking = seed_user["account"]
         a_rule(seed_user, _LATE, card_item=_FEE, account=checking)
@@ -570,7 +572,8 @@ class TestAMerchantsRule:
         (held,) = RuleView.build(the_accounts(seed_user, card)).rules.values()
         assert held.card_item is _INTEREST
 
-    def test_stating_one_off_a_card_is_refused(self, seed_user, card):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("card")
+    def test_stating_one_off_a_card_is_refused(self, seed_user):
         """No key can say which accounts are cards, so the door does, and stores nothing."""
         stated = state_rules(
             (a_statement(
@@ -623,7 +626,8 @@ class TestOneTheOwnerRecordedByHand:
         (entry,) = purchases_of(by_hand)
         assert (inside.row_id, inside.cash_amount) == (entry.ref, Decimal("-19.94"))
 
-    def test_ADD_as_a_FEE_is_not_asked_about_interest(self, seed_user, card, by_hand):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("by_hand")
+    def test_ADD_as_a_FEE_is_not_asked_about_interest(self, seed_user, card):
         """Another item's entries are not this one's."""
         line = _line(seed_user, card, _LATE, "-29.00")
 
@@ -660,7 +664,8 @@ class TestWhatTheEntryDoes:
         assert _owes(card, posted) == Decimal("820.31")
 
     @pytest.mark.parametrize("kind", (_INTEREST, _FEE))
-    def test_it_earns_no_cash_back(self, seed_user, seed_periods, kind):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_it_earns_no_cash_back(self, seed_user, kind):
         """At 1.50%, $29.00 in an envelope earns 0.435, $0.44; under an item, nothing."""
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa",

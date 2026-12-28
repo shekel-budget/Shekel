@@ -327,8 +327,8 @@ class TestTheBooksBoundIsRENDERED:
     """
 
     def test_the_page_states_the_bound_and_links_the_restatement_door(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, auth_client, seed_user, seed_periods,
+    ):
         """FIRING CONTROL for the rendering, the figure and the href."""
         account, day = an_account_whose_books_hide_a_line(
             seed_user, seed_periods,

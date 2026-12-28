@@ -91,7 +91,7 @@ class TestEverySeededOwnerHasARecordedCadence:
     about the bootstrap.
     """
 
-    def test_the_seeded_owner_has_one(self, app, seed_user):  # pylint: disable=unused-argument
+    def test_the_seeded_owner_has_one(self, seed_user):
         """``seed_user`` alone -- no periods fixture -- carries the row."""
         schedule = pay_schedule_service.get_schedule(seed_user["user"].id)
         assert schedule is not None, (
@@ -103,9 +103,7 @@ class TestEverySeededOwnerHasARecordedCadence:
             schedule,
         ).rhythm.cadence.days == SEED_USER_CADENCE_DAYS
 
-    def test_the_cadence_is_READ_rather_than_inferred(
-        self, app, seed_user,  # pylint: disable=unused-argument
-    ):
+    def test_the_cadence_is_READ_rather_than_inferred(self, seed_user):
         """``resolve_schedule`` answers from the stored row, not the fallback.
 
         The distinction is the whole point of the step: ``resolve_schedule``
@@ -121,9 +119,7 @@ class TestEverySeededOwnerHasARecordedCadence:
         "seed_periods", "seed_periods_today", "seed_periods_52",
         "seed_second_periods",
     ])
-    def test_no_owner_anywhere_holds_paydays_without_one(
-        self, request, app, periods_fixture,  # pylint: disable=unused-argument
-    ):
+    def test_no_owner_anywhere_holds_paydays_without_one(self, request, periods_fixture):
         """The predicate C4-b-2 makes a foreign key holds after each world.
 
         Over the WHOLE database, so the second owner a two-user fixture builds
@@ -135,9 +131,7 @@ class TestEverySeededOwnerHasARecordedCadence:
         request.getfixturevalue(periods_fixture)
         assert _owners_holding_paydays_without_a_schedule() == []
 
-    def test_the_second_owners_have_one_too(
-        self, app, second_user, seed_second_user,  # pylint: disable=unused-argument
-    ):
+    def test_the_second_owners_have_one_too(self, second_user, seed_second_user):
         """Both isolation owners carry a row, built by the same helper."""
         for owner in (second_user, seed_second_user):
             assert pay_schedule_service.get_schedule(
@@ -154,9 +148,7 @@ class TestTheOpeningPeriodIsTheRowItAlwaysWas:
     measured.
     """
 
-    def test_the_opening_period_is_unchanged(
-        self, app, seed_user,  # pylint: disable=unused-argument
-    ):
+    def test_the_opening_period_is_unchanged(self, seed_user):
         """One period, opening on the contract day, ending 13 days later."""
         periods = (
             db.session.query(PayPeriod)
@@ -184,9 +176,7 @@ class TestTheResetLeavesTheWritersDerivation:
     when it writes them and nothing renumbers anything.
     """
 
-    def test_the_calendar_is_exactly_what_was_asked_for(
-        self, app, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    def test_the_calendar_is_exactly_what_was_asked_for(self, seed_user, seed_periods):
         """Ten periods, no residue of the opening one."""
         assert len(seed_periods) == 10
         assert [derived_span(period).period_index for period in seed_periods] == list(range(10))
@@ -197,9 +187,7 @@ class TestTheResetLeavesTheWritersDerivation:
             user_id=seed_user["user"].id,
         ).count() == 10
 
-    def test_the_fixture_returns_its_periods_in_PAYDAY_order(
-        self, app, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    def test_the_fixture_returns_its_periods_in_PAYDAY_order(self, seed_periods):
         """The list a fixture hands a test is sorted by payday.
 
         Every case that indexes ``seed_periods[3]`` means "the fourth
@@ -235,17 +223,13 @@ class TestTheResetDoesNotMoveTheBooks:
     move it fails here rather than in whatever balance case noticed first.
     """
 
-    def test_the_books_open_the_day_before_the_opening_payday(
-        self, app, seed_user,  # pylint: disable=unused-argument
-    ):
+    def test_the_books_open_the_day_before_the_opening_payday(self, seed_user):
         """The pre-reset state, so the post-reset assertion has a baseline."""
         governing = governing_opening_row(db.session, seed_user["account"])
         assert governing is not None
         assert governing.opened_on == SEED_USER_BOOTSTRAP_START - timedelta(days=1)
 
-    def test_a_later_calendar_does_not_move_them(
-        self, app, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    def test_a_later_calendar_does_not_move_them(self, seed_user, seed_periods):
         """After a reset to 2026, the books still open in 2024."""
         governing = governing_opening_row(db.session, seed_user["account"])
         assert governing is not None
@@ -273,9 +257,7 @@ class TestACalendarMayNotOpenAtOrBeforeTheBooks:
     a guard.
     """
 
-    def test_the_guard_refuses_a_calendar_opening_before_the_books(
-        self, app, seed_user,  # pylint: disable=unused-argument
-    ):
+    def test_the_guard_refuses_a_calendar_opening_before_the_books(self, seed_user):
         """Ask for a calendar opening the day the books open; be refused."""
         governing = governing_opening_row(db.session, seed_user["account"])
         assert governing is not None
@@ -284,9 +266,7 @@ class TestACalendarMayNotOpenAtOrBeforeTheBooks:
                 seed_user, governing.opened_on, 10, SEED_USER_CADENCE_DAYS,
             )
 
-    def test_it_admits_the_first_day_it_legally_can(
-        self, app, seed_user,  # pylint: disable=unused-argument
-    ):
+    def test_it_admits_the_first_day_it_legally_can(self, seed_user):
         """The day AFTER the books open is legal, so the bound is not too wide.
 
         The second direction, which the refusal alone does not establish: a

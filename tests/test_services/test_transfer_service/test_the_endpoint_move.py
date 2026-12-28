@@ -201,7 +201,7 @@ class TestMovingATransferBetweenAccounts:
                 )
             db.session.rollback()
 
-    def test_a_move_making_a_loan_the_SOURCE_is_refused(self, app, transfer_data, seed_user):
+    def test_a_move_making_a_loan_the_SOURCE_is_refused(self, app, transfer_data):
         """A transfer OUT of a loan is a disbursement, which is not modelled.
 
         The create path has refused it since the loan ledger was built

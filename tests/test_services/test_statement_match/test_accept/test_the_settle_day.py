@@ -74,7 +74,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
     the plant measured that false.
     """
 
-    def test_the_OLD_days_balance_stops_carrying_the_row(self, app, seed_user):
+    def test_the_OLD_days_balance_stops_carrying_the_row(self, seed_user):
         """MONEY: the figure the app PUBLISHES moves to the bank's day.
 
         The row settles on the day the app guessed.  The bank says it moved
@@ -114,7 +114,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
         # ...and the bank's day still carries it, exactly once.
         assert _balance_on(seed_user, bank_day) == before_at_bank_day
 
-    def test_the_rows_cash_NETS_to_the_banks_day_alone(self, app, seed_user):
+    def test_the_rows_cash_NETS_to_the_banks_day_alone(self, seed_user):
         """The same fact read from the LEDGER rather than from a balance.
 
         A balance is one sum over everything, so a leftover line here and a

@@ -117,9 +117,8 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
 
             assert resolved.newest.day_of_month == 31, label
 
-    def test_a_paycheck_cadence_records_NO_nominal_day(
-        self, app, seed_user,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_paycheck_cadence_records_NO_nominal_day(self, app):
         """The control: the drop is conditional on the unit, not general.
 
         A loan payment that bills by PAYCHECK has no day-of-month coordinate at
@@ -142,9 +141,8 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
 
             assert start.nominal_day is None
 
-    def test_a_day_the_installment_month_HELD_records_nothing(
-        self, app, seed_user,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_day_the_installment_month_HELD_records_nothing(self, app):
         """The second control: a day no month clamped is not a nominal day.
 
         ``payment_day`` 15 originating 2026-03-10 first bills 2026-04-15, which
@@ -242,9 +240,8 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
             **monthly,
         })
 
-    def test_an_end_before_the_typed_start_is_refused(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_end_before_the_typed_start_is_refused(self, auth_client, seed_user):
         """A past "Ends on" beside the owner's start, refused by the schema.
 
         An end of 2026-01-01 is before the typed 2026-05-15; the rule such a
@@ -279,9 +276,8 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
             "a submission stating an impossible window must persist nothing"
         )
 
-    def test_an_end_AFTER_it_still_saves(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_end_AFTER_it_still_saves(self, auth_client, seed_user):
         """The control, and it is what stops the door refusing every loan create.
 
         Without this arm a comparison inverted the wrong way -- or one that

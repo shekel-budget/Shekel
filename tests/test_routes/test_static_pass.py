@@ -39,12 +39,12 @@ from app.routes.static_pass import (
 class TestServiceWorkerPassthrough:
     """Tests for GET /sw.js."""
 
-    def test_sw_js_returns_200(self, app, client):
+    def test_sw_js_returns_200(self, client):
         """GET /sw.js returns 200 OK."""
         response = client.get("/sw.js")
         assert response.status_code == 200
 
-    def test_sw_js_content_type_is_javascript(self, app, client):
+    def test_sw_js_content_type_is_javascript(self, client):
         """GET /sw.js responds with application/javascript.
 
         Firefox refuses to register a service worker served with any
@@ -54,7 +54,7 @@ class TestServiceWorkerPassthrough:
         response = client.get("/sw.js")
         assert "application/javascript" in response.content_type
 
-    def test_sw_js_no_authentication_required(self, app, client):
+    def test_sw_js_no_authentication_required(self, client):
         """GET /sw.js is reachable without an authenticated session.
 
         The browser issues this request on every page load, including
@@ -85,7 +85,7 @@ class TestServiceWorkerPassthrough:
         assert body == expected
         assert _VERSION_PLACEHOLDER not in body
 
-    def test_sw_js_body_contains_static_cache_invariant(self, app, client):
+    def test_sw_js_body_contains_static_cache_invariant(self, client):
         """The served worker enforces the static-only cache invariant.
 
         Asserts the response body declares a ``shekel-static-<hash>``
@@ -130,13 +130,13 @@ class TestWebManifest:
     closeout plan / css_architecture_audit.md section 5 residue).
     """
 
-    def test_manifest_returns_200_with_manifest_mimetype(self, app, client):
+    def test_manifest_returns_200_with_manifest_mimetype(self, client):
         """GET /manifest.json returns 200 with the PWA manifest MIME type."""
         response = client.get("/manifest.json")
         assert response.status_code == 200
         assert response.mimetype == "application/manifest+json"
 
-    def test_manifest_no_authentication_required(self, app, client):
+    def test_manifest_no_authentication_required(self, client):
         """The manifest is a public asset reachable without a session.
 
         The browser fetches it during PWA install before any login, so
@@ -145,7 +145,7 @@ class TestWebManifest:
         response = client.get("/manifest.json")
         assert response.status_code == 200
 
-    def test_manifest_is_no_store(self, app, client):
+    def test_manifest_is_no_store(self, client):
         """The manifest response is no-store.
 
         The manifest URL itself is unversioned, so it must not be pinned

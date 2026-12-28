@@ -202,8 +202,9 @@ def _committed() -> dict:
 class TestARefusalCommitsNothing:
     """A refusal raised by the one commit leaves the stamp AND every write where they were."""
 
+    @pytest.mark.usefixtures("migration_refused_at_commit", "unseeded_ref_row")
     def test_a_refusal_at_the_one_commit_rolls_everything_back(
-        self, app, migration_refused_at_commit, unseeded_ref_row, capsys,
+        self, migration_refused_at_commit, capsys,
     ):
         """A deferred rule refuses the migration's write at COMMIT: nothing commits.
 
@@ -230,8 +231,9 @@ class TestARefusalCommitsNothing:
 class TestACleanRunCommitsOnce:
     """With no refusal, everything the deploy wrote commits together."""
 
+    @pytest.mark.usefixtures("seed_user", "pending_migration")
     def test_a_write_the_last_session_step_left_unflushed_is_committed(
-        self, app, seed_user, pending_migration, monkeypatch,
+        self, seed_user, monkeypatch,
     ):
         """The deploy flushes the session before committing its connection.
 
@@ -275,9 +277,8 @@ class TestTheSeedsAndTheCheckAreInsideTheOneTransaction:
     tax law lives in the code, and no deploy copies it.
     """
 
-    def test_a_clean_run_commits_the_seed_with_the_migration(
-        self, app, pending_migration, unseeded_ref_row,
-    ):
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
+    def test_a_clean_run_commits_the_seed_with_the_migration(self, pending_migration):
         """The deleted ref row commits with the stamp.
 
         It also pins ruling R-BAL122's ORDER on an existing database: the ref
@@ -305,9 +306,8 @@ class TestTheSeedsAndTheCheckAreInsideTheOneTransaction:
             StatementSourceEnum.SECU_CHECKING_CSV,
         ) == new_id
 
-    def test_a_missing_audit_trigger_rolls_everything_back(
-        self, app, pending_migration, unseeded_ref_row,
-    ):
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
+    def test_a_missing_audit_trigger_rolls_everything_back(self, pending_migration):
         """One audit trigger is gone: the check refuses and nothing commits.
 
         Not the migration and not the seed's rows: before X-cv's leaf 2 this
@@ -332,9 +332,8 @@ class TestTheSeedsAndTheCheckAreInsideTheOneTransaction:
             "stamp": pending_migration, "probe": False, "ref_row": 0,
         }
 
-    def test_a_surplus_audit_trigger_is_not_refused(
-        self, app, pending_migration, unseeded_ref_row,
-    ):
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
+    def test_a_surplus_audit_trigger_is_not_refused(self):
         """AT LEAST the expected count, as the old step 7 asked: an extra trigger passes.
 
         A missing trigger means writes that leave no audit row; a surplus one
@@ -353,7 +352,7 @@ class TestTheSeedsAndTheCheckAreInsideTheOneTransaction:
             "stamp": _PROBE_REVISION, "probe": True, "ref_row": 1,
         }
 
-    def test_the_refusal_names_each_missing_table_and_re_creates_it(self, app):
+    def test_the_refusal_names_each_missing_table_and_re_creates_it(self):
         """The refusal names every missing table, and its repair text repairs it.
 
         Ruling R-BAL129 (X-cv leaf 2b): the X-cv rehearsal dropped one trigger;
@@ -459,9 +458,8 @@ class TestNothingInsideTheSequenceCanCommit:
     them; the seed and ``ref_cache``'s load are the session's steps since.
     """
 
-    def test_a_stray_rollback_saves_nothing(
-        self, app, pending_migration, unseeded_ref_row, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
+    def test_a_stray_rollback_saves_nothing(self, pending_migration, monkeypatch):
         """The seed rolls back first: its first query refuses.
 
         ``ref_cache`` rolls back on a missing ref table, and a rollback ends the
@@ -478,9 +476,8 @@ class TestNothingInsideTheSequenceCanCommit:
         assert "Autobegin is disabled" in str(refused.value)
         db.session.rollback()
 
-    def test_a_stray_commit_mid_sequence_saves_nothing(
-        self, app, pending_migration, unseeded_ref_row, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
+    def test_a_stray_commit_mid_sequence_saves_nothing(self, pending_migration, monkeypatch):
         """The seed commits its rows: ``ref_cache``'s first query refuses.
 
         The commit is not passed to the deploy's transaction, so neither the
@@ -497,9 +494,8 @@ class TestNothingInsideTheSequenceCanCommit:
         assert "Autobegin is disabled" in str(refused.value)
         db.session.rollback()
 
-    def test_a_rollback_then_a_commit_saves_nothing(
-        self, app, pending_migration, unseeded_ref_row, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
+    def test_a_rollback_then_a_commit_saves_nothing(self, pending_migration, monkeypatch):
         """The escape ruling R-BAL118 closed: roll back, write, commit.
 
         Measured before the ruling: a session allowed to begin a transaction of
@@ -518,8 +514,9 @@ class TestNothingInsideTheSequenceCanCommit:
         assert "Autobegin is disabled" in str(refused.value)
         db.session.rollback()
 
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
     def test_a_rollback_after_the_last_statement_fails_the_one_commit(
-        self, app, pending_migration, unseeded_ref_row, monkeypatch,
+        self, pending_migration, monkeypatch,
     ):
         """The last session step rolls back after its work: the deploy's commit refuses.
 
@@ -539,9 +536,8 @@ class TestNothingInsideTheSequenceCanCommit:
         assert "transaction is inactive" in str(refused.value)
         db.session.rollback()
 
-    def test_a_commit_after_the_last_statement_is_harmless(
-        self, app, pending_migration, unseeded_ref_row, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
+    def test_a_commit_after_the_last_statement_is_harmless(self, monkeypatch):
         """The last session step commits after its work: everything commits, once.
 
         ``ref_cache``'s load, as in the case above.
@@ -558,9 +554,8 @@ class TestNothingInsideTheSequenceCanCommit:
 class TestTheRunnerCommitsNothing:
     """``app.migration_runner`` never commits, whatever connection it is handed."""
 
-    def test_a_connection_outside_a_transaction_is_not_committed(
-        self, app, pending_migration, unseeded_ref_row,
-    ):
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
+    def test_a_connection_outside_a_transaction_is_not_committed(self, pending_migration):
         """Handed a connection with no transaction, the runner opens one it never commits.
 
         Alembic begins and COMMITS a transaction of its own on a connection that
@@ -579,7 +574,7 @@ class TestTheRunnerCommitsNothing:
 class TestTheDeployPutsTheCallersSessionBack:
     """The deploy borrows the app context's session slot and returns it untouched."""
 
-    def test_the_session_held_before_is_the_session_held_after(self, app, seed_user):
+    def test_the_session_held_before_is_the_session_held_after(self, seed_user):
         """A caller's session, and its uncommitted work, survive the deploy.
 
         The staged row is neither committed by the deploy's commit nor
@@ -606,9 +601,8 @@ class TestTheDeployPutsTheCallersSessionBack:
 class TestEveryStatementRunsOnTheDeploysConnection:
     """The migrations, the reference seed and ``ref_cache`` share ONE connection."""
 
-    def test_one_backend_serves_the_migration_and_the_session_steps(
-        self, app, pending_migration, unseeded_ref_row,
-    ):
+    @pytest.mark.usefixtures("pending_migration", "unseeded_ref_row")
+    def test_one_backend_serves_the_migration_and_the_session_steps(self):
         """Every statement the deploy issues reaches the same PostgreSQL backend.
 
         Flask-SQLAlchemy's session ignores a session-level bind, so a deploy
@@ -685,7 +679,7 @@ def _committed_builtin_account_types() -> int:
 class TestAFreshBuildIsOneTransaction:
     """The first-boot branch commits its schema and its stamp together, or neither."""
 
-    def test_a_failure_before_the_stamp_leaves_the_database_empty(self, app, monkeypatch):
+    def test_a_failure_before_the_stamp_leaves_the_database_empty(self, monkeypatch):
         """The stamp fails after every table was created: no table survives.
 
         Before X-cv each block committed as it went, so this failure left
@@ -705,7 +699,7 @@ class TestAFreshBuildIsOneTransaction:
         assert _fresh_state() == {"users_table": False, "stamps": None}
         db.session.rollback()
 
-    def test_a_failure_after_the_seed_leaves_the_database_empty(self, app, monkeypatch):
+    def test_a_failure_after_the_seed_leaves_the_database_empty(self, monkeypatch):
         """The audit-trigger check refuses after the reference seed ran: nothing survives."""
         _empty_the_database()
 
@@ -720,7 +714,7 @@ class TestAFreshBuildIsOneTransaction:
         assert _fresh_state() == {"users_table": False, "stamps": None}
         db.session.rollback()
 
-    def test_a_clean_build_commits_the_schema_and_the_stamp_together(self, app):
+    def test_a_clean_build_commits_the_schema_and_the_stamp_together(self):
         """The tables exist and the stamp names the head, both committed."""
         _empty_the_database()
 
@@ -730,7 +724,7 @@ class TestAFreshBuildIsOneTransaction:
             "users_table": True, "stamps": [_real_head()],
         }
 
-    def test_a_clean_build_commits_the_reference_rows_too(self, app):
+    def test_a_clean_build_commits_the_reference_rows_too(self):
         """The reference rows are committed with the schema and the stamp.
 
         Finding BAL-536: before ruling R-BAL122 this build committed EMPTY ref
@@ -745,7 +739,7 @@ class TestAFreshBuildIsOneTransaction:
 
         assert _committed_builtin_account_types() == len(ACCT_TYPE_SEEDS)
 
-    def test_a_clean_build_installs_every_family_the_image_is_verified_for(self, app):
+    def test_a_clean_build_installs_every_family_the_image_is_verified_for(self):
         """A first boot installs each trigger family the test image is verified for.
 
         The tests above read ``auth.users``, the stamp and the account types,
@@ -776,7 +770,7 @@ class TestAFreshBuildIsOneTransaction:
 class TestTheDeployKeepsTheAppsLogging:
     """Migrating on the deploy's connection leaves the app's logging alone."""
 
-    def test_migrating_on_the_shared_connection_leaves_app_loggers_enabled(self, app):
+    def test_migrating_on_the_shared_connection_leaves_app_loggers_enabled(self):
         """``env.py`` skips alembic.ini's ``fileConfig`` when handed a connection.
 
         ``fileConfig`` disables every logger that exists when it runs, so before

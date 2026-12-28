@@ -32,10 +32,9 @@ class TestSpentOnACard:
         ((), (), "0"),
     ])
     def test_only_what_is_on_the_card(
-        self, app, seed_user, seed_entry_template, amounts, on_the_card, expected,
+        self, seed_user, seed_entry_template, amounts, on_the_card, expected,
     ):
         """A purchase from the row's own account adds nothing."""
-        del app
         card = add_card(seed_user)
         txn = seed_entry_template["transaction"]
         for amount in amounts:

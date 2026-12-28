@@ -3,6 +3,8 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
@@ -23,7 +25,8 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
     assertion, so both cases below date their lines before that.
     """
 
-    def test_a_day_before_the_books_open_is_out_of_the_totals(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_before_the_books_open_is_out_of_the_totals(self, app, seed_user):
         """The developer's own shape: months of statement before the books.
 
         The bank's line is SHOWN -- hiding a day the bank describes would be
@@ -61,9 +64,8 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
             assert agreement.app_ahead == _ZERO
 
 
-    def test_a_statement_ENTIRELY_before_the_records_compares_nothing(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_statement_ENTIRELY_before_the_records_compares_nothing(self, app, seed_user):
         """Every day is outside the records, so every total is zero.
 
         The far edge of the developer's own shape: his statement reaches 83
@@ -232,8 +234,9 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         )
         return account
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_opening_day_is_the_HEADLINE_and_earlier_days_state_no_balance(
-        self, app, seed_user, seed_periods,
+        self, app, seed_user,
     ):
         """Feb 2 shows $500.00 against $500.00, off by $0.00.
 
@@ -269,7 +272,8 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
             assert agreement.compared == []
             assert agreement.disagreeing == []
 
-    def test_a_TYPO_in_the_opening_shows_on_its_first_day(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_TYPO_in_the_opening_shows_on_its_first_day(self, app, seed_user):
         """Typed $510.00 against the bank's $500.00: off by +$10.00 on Feb 2.
 
         Positive is the books standing higher,

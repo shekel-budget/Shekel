@@ -84,9 +84,8 @@ class TestTheFirstSave:
         assert response.status_code == 422
         return html.unescape(response.text)
 
-    def test_it_asks_for_no_date_and_stores_none(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("on_dec_23", "seed_periods_today")
+    def test_it_asks_for_no_date_and_stores_none(self, auth_client, seed_user):
         """Dec 13 and Jan 7 typed: starting terms, due the 7th, 25 days.
 
         The next close is 25 days before Feb 7, 2027: 7 days of February and 18
@@ -113,9 +112,8 @@ class TestTheFirstSave:
         history = first_match(r'<ul[^>]*id="card-terms-history".*?</ul>', page)
         assert history is not None and "<span>Starting terms</span>" in history
 
-    def test_the_form_asks_for_the_date_once_the_card_has_terms(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("on_dec_23", "seed_periods_today")
+    def test_the_form_asks_for_the_date_once_the_card_has_terms(self, auth_client, seed_user):
         """The page's own form after the save: "Effective from", drawn blank and required."""
         account = a_card(seed_user)
 
@@ -126,9 +124,8 @@ class TestTheFirstSave:
         control = first_match(r'<input[^>]*name="effective_date"[^>]*>', form)
         assert control is not None and "required" in control
 
-    def test_sent_twice_it_corrects_the_terms_it_made(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("on_dec_23", "seed_periods_today")
+    def test_sent_twice_it_corrects_the_terms_it_made(self, auth_client, seed_user):
         """A press sent twice, then a second tab's own minimum: one version, the last figure."""
         account = a_card(seed_user)
         form = {
@@ -148,8 +145,9 @@ class TestTheFirstSave:
             for row in terms_of(account)
         ] == [(first_id, None, Decimal("35.00"))]
 
+    @pytest.mark.usefixtures("on_dec_23", "seed_periods_today")
     def test_sent_again_after_a_change_it_corrects_the_starting_terms_alone(
-        self, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user,
     ):
         """Dec 10 saved and a change from Dec 20, then Dec 13 from a tab left blank.
 
@@ -172,9 +170,8 @@ class TestTheFirstSave:
             for row in terms_of(account)
         ] == [(None, 25), (date(2026, 12, 20), 28)]
 
-    def test_a_change_with_its_date_left_blank_is_refused_in_words(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("on_dec_23", "seed_periods_today")
+    def test_a_change_with_its_date_left_blank_is_refused_in_words(self, auth_client, seed_user):
         """The page's own form after the save, posted as it renders: nothing is corrected.
 
         The browser asks for the date first (``required``), so this is what the
@@ -190,9 +187,8 @@ class TestTheFirstSave:
             (None, Decimal("0.0150")),
         ]
 
-    def test_the_starting_terms_are_edited_without_a_date(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("on_dec_23", "seed_periods_today")
+    def test_the_starting_terms_are_edited_without_a_date(self, auth_client, seed_user):
         """Their Edit, posted as it renders but for the floor: that alone changes.
 
         The change from Jan 1, 2027 stands, and each entry's buttons name it.
@@ -243,8 +239,9 @@ class TestTheFirstSave:
         ],
         ids=["next year", "the year 26"],
     )
+    @pytest.mark.usefixtures("on_dec_23", "seed_periods_today")
     def test_a_wrong_year_on_both_dates_is_heard_and_writes_nothing(
-        self, auth_client, seed_user, seed_periods_today, typed, heard,
+        self, auth_client, seed_user, typed, heard,
     ):
         """The two dates are 25 days apart either way, so nothing else would notice."""
         account = a_card(seed_user)
@@ -255,9 +252,8 @@ class TestTheFirstSave:
         assert "No terms recorded yet" in page
         assert terms_of(account) == []
 
-    def test_a_change_to_come_says_the_statement_it_closes(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("on_dec_23", "seed_periods_today")
+    def test_a_change_to_come_says_the_statement_it_closes(self, auth_client, seed_user):
         """Due the 27th, 22 days, from Jan 1: the save says Jan 5, due Jan 27.
 
         The dates copied are the first the bank's notice gives, still to come on

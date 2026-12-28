@@ -32,6 +32,8 @@ against anything a screen renders.
 
 from decimal import Decimal
 
+import pytest
+
 from app.services.balance_at import _kernel as net_worth_kernel
 from app.services.balance_at._asset_contributions import (
     ContributionInputs,
@@ -43,7 +45,8 @@ from tests._test_helpers import all_periods
 class TestBuildAccountBalanceMap:
     """Tests for ``build_account_balance_map`` over the plain resolver path."""
 
-    def test_plain_checking_map_seeds_anchor_balance(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_plain_checking_map_seeds_anchor_balance(self, app, seed_user):
         """A plain checking account's dense map carries its flat anchor.
 
         The seed Checking account ($1,000) has no transactions, so every

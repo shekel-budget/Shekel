@@ -265,9 +265,8 @@ class TestARowIsNamedByTheInstallmentItPays:
                 assert row.remaining_balance == owed, _names([row])
             assert owed == _ZERO
 
-    def test_an_overdue_installment_keeps_its_own_date(
-        self, app, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_overdue_installment_keeps_its_own_date(self, app, seed_user, monkeypatch):
         """Nothing paid by Mar 20: Feb 1 and Mar 1 are #1 and #2, though paid on Mar 21.
 
         The loan has no recurring payment, so its contract bills both the day
@@ -398,8 +397,9 @@ class TestTheLastInstallmentHoldsNoExtra:
     """The term's last installment bills whatever closes the loan, so none of it is extra."""
 
     @pytest.mark.parametrize("derives", [True, False])
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_last_bill_above_the_level_is_all_payment(
-        self, app, seed_user, seed_periods, monkeypatch, derives,
+        self, app, seed_user, monkeypatch, derives,
     ):
         """$30,000.00 at 7.25% over 60 months closes on $597.64, six cents over its level.
 

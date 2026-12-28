@@ -229,8 +229,9 @@ class TestTheDeriveArmBillsIt:
             due, due, loan.id, extra,
         )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_last_installment_bills_what_the_standing_extra_leaves(
-        self, app, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """A $100.00 standing extra joins Mar 15's bill, and Apr 15's closes what is left.
 
@@ -274,9 +275,8 @@ class TestTheDeriveArmBillsIt:
             db.session.commit()
             assert self._price(seed_user, loan, _LAST) == Decimal("504.18")
 
-    def test_the_last_bill_carries_its_installments_escrow(
-        self, app, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_last_bill_carries_its_installments_escrow(self, app, seed_user, monkeypatch):
         """$1,200.00 a year of escrow: every installment carries $100.00, the last too.
 
         Each earlier installment billed as the contract bills it pays its
@@ -294,8 +294,9 @@ class TestTheDeriveArmBillsIt:
 class TestThePayersForecast:
     """What the closing bill takes from the account that pays the loan."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_loan_behind_with_a_standing_extra_is_not_billed_twice(
-        self, app, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """$12,000.00 still owed on Mar 18, $150.00 extra: Jan 1 bills $1,698.77, none refunded.
 

@@ -4,6 +4,8 @@ label.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.services import balance_at
@@ -358,9 +360,8 @@ class TestTheTwoRemainderRows:
         assert "Net Cash Flow" in card, "the card must actually have rendered"
         assert "modelled-contribution-row" not in card
 
-    def test_the_shipped_grid_shows_no_remainder_row_on_a_clean_account(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_shipped_grid_shows_no_remainder_row_on_a_clean_account(self, auth_client):
         """End to end: the real page renders neither remainder row here.
 
         The seeded account has one opening assertion (which ruling R-I keeps
@@ -791,7 +792,7 @@ class TestTheAccrualRowLabelIsPerKind:
         assert _accrual_row_label(None) == "Growth"
 
     def test_the_hysa_grid_page_labels_the_row_interest(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """End to end: the real page renders the word, on both form factors.
 
@@ -816,7 +817,7 @@ class TestTheAccrualRowLabelIsPerKind:
         assert "Interest" in bar[:bar.index("</div>")]
 
     def test_the_balance_row_refresh_labels_the_row_too(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The table's read supplies its own label, not an empty one.
 

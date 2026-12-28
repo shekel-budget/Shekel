@@ -97,7 +97,7 @@ def _money(*figures):
 class TestTheImportsThatShowedItStopCoveringItsDay:
     """The measured case, and what a later file does to it."""
 
-    def test_the_day_and_the_days_after_it_read_no_bank_balance(self, app, seed_user):
+    def test_the_day_and_the_days_after_it_read_no_bank_balance(self, seed_user):
         """Removing 03-05 leaves 03-04 at 34.19 and prices 03-05 and 03-06 at nothing.
 
         Before, the second file's window still covered 03-05, so 34.19 was
@@ -126,7 +126,7 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
             account_id, _march(4), _march(5), _march(6),
         ) == _money("34.19", None, None)
 
-    def test_a_file_with_the_new_wording_covers_the_day_again(self, app, seed_user):
+    def test_a_file_with_the_new_wording_covers_the_day_again(self, seed_user):
         """The reworded file re-records 03-05 and the month reads as the bank does.
 
         Its window holds 03-05, so the run is 03-02..03-06 again, walked from
@@ -152,7 +152,7 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
         assert _withdrawals() == [(second.import_id, _march(5))]
 
     def test_an_import_that_covered_the_day_without_showing_the_line_still_covers_it(
-        self, app, seed_user,
+        self, seed_user,
     ):
         """Only an import that SHOWED the line stops covering its day.
 
@@ -171,7 +171,7 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
         assert withdrawn == [(showed.id, _march(5))]
         assert covered_runs(account_id) == [window]
 
-    def test_two_lines_one_import_showed_on_one_day_withdraw_it_once(self, app, seed_user):
+    def test_two_lines_one_import_showed_on_one_day_withdraw_it_once(self, seed_user):
         """The second removal on a day finds the import already withdrawn there.
 
         One row per import and day, so the second removal writes nothing and
@@ -197,7 +197,7 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
 class TestABalanceWhoseFileStatesItsDay:
     """**ruling#5117**: such a balance is never withdrawn, so the gap is what holds it."""
 
-    def test_a_balance_after_the_gap_prices_its_own_side_only(self, app, seed_user):
+    def test_a_balance_after_the_gap_prices_its_own_side_only(self, seed_user):
         """A card's two statements, and a reworded 08-06 charge removed.
 
         ``aug04`` states -63.70 owed on 08-04 (-40.00 and -23.70);
@@ -252,7 +252,7 @@ class TestTheStretchABalanceRestsOn:
     """:func:`~app.services.statement_import._balance.placements_of` over a gap."""
 
     def test_a_balance_on_the_day_before_its_window_rests_on_nothing_when_its_first_day_goes(
-        self, app, seed_user,
+        self, seed_user,
     ):
         """No run holds 03-04 once 03-05 is uncovered, and the stretch stays empty.
 
@@ -290,7 +290,7 @@ class TestTheStretchABalanceRestsOn:
 class TestDeletingAnImport:
     """The withdrawals go with the import whose window they narrowed."""
 
-    def test_deleting_an_import_takes_its_withdrawals(self, app, seed_user):
+    def test_deleting_an_import_takes_its_withdrawals(self, seed_user):
         """The second file goes, and with it its window and its 03-05 row."""
         account_id = seed_user["account"].id
         _import(seed_user)

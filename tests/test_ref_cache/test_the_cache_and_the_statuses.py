@@ -125,7 +125,7 @@ class TestCreateAppRefCacheGate:
     server, and the test app keep the eager default (True).
     """
 
-    def test_init_ref_cache_false_skips_ref_cache_init(self, app, monkeypatch):
+    def test_init_ref_cache_false_skips_ref_cache_init(self, monkeypatch):
         """``create_app(init_ref_cache=False)`` never calls ``ref_cache.init``.
 
         The migration host must build the app without the eager row-check so it
@@ -139,7 +139,7 @@ class TestCreateAppRefCacheGate:
         create_app("testing", init_ref_cache=False)
         assert calls == []
 
-    def test_init_ref_cache_default_runs_ref_cache_init(self, app, monkeypatch):
+    def test_init_ref_cache_default_runs_ref_cache_init(self, monkeypatch):
         """``create_app()`` (the runtime default) eagerly calls ``ref_cache.init``.
 
         Gunicorn and the dev/test server rely on the eager init so the cache and

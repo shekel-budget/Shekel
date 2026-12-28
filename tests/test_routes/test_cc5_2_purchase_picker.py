@@ -164,11 +164,8 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
                 card.id, checking.id, savings.id,
             ]
 
-    def test_only_an_active_account_that_holds_cash_or_is_a_card_is_offered(
-        self, app, seed_user,
-    ):
+    def test_only_an_active_account_that_holds_cash_or_is_a_card_is_offered(self, seed_user):
         """An archived one, a loan and a 401(k) are held, to name a purchase by, and never offered."""
-        del app
         checking = seed_user["account"]
         kinds = {
             name: create_account_of_type(seed_user, db.session, kind, name)

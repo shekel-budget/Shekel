@@ -232,9 +232,8 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
                 "the derived user_id does not read through to the owner's"
             )
 
-    def test_the_derived_columns_equal_the_resolver(  # pylint: disable=unused-argument
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_derived_columns_equal_the_resolver(self, seed_user):
         """Every DERIVED column holds what the resolver answers, per cadence.
 
         **What this proves, stated narrowly because an adversarial review of
@@ -255,7 +254,6 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
 
         Args:
             seed_user: The owner fixture.
-            seed_periods: The owner's schedule.
         """
         user_id = seed_user["user"].id
         calendar = calendar_for(user_id)

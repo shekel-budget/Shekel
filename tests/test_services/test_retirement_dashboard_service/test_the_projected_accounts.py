@@ -5,6 +5,8 @@ against the seam's own, the projection that continues it, and the paychecks it r
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
 from app.extensions import db
@@ -39,7 +41,8 @@ class TestRetirementProjectionEntryAware:
     inputs.
     """
 
-    def test_retirement_projection_entry_aware(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_retirement_projection_entry_aware(self, app, seed_user):
         """C8-4: ``current_balance`` in projections == canonical producer value.
 
         Reproduction:
@@ -384,9 +387,8 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
             assert axis[-1].end_date == last_covered_day(seed_periods[-1])
             assert all(period.period_id is not None for period in axis)
 
-    def test_a_retirement_date_already_past_gives_an_EMPTY_axis(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_retirement_date_already_past_gives_an_EMPTY_axis(self, app, seed_user):
         """The lever page's ``past_horizon`` state, and it must not raise.
 
         A stored plan date ages; the settings schema refuses a new past date

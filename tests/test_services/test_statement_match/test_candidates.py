@@ -98,7 +98,7 @@ class TestARowWorthItsPurchasesIsNeverOffered:
     ``tests/test_routes/test_cc5_4a5c2_statement_screen.py``.
     """
 
-    def test_an_ENVELOPE_HOLDING_PURCHASES_is_not_offered(self, app, seed_user):
+    def test_an_ENVELOPE_HOLDING_PURCHASES_is_not_offered(self, seed_user):
         """Its figure IS its purchases, so the ROW is not a candidate at all.
 
         Through plan step ``balance:X-bi-4a``'s first cut the row was offered
@@ -120,7 +120,7 @@ class TestARowWorthItsPurchasesIsNeverOffered:
         assert offered is not None
         assert offered.cash_amount == Decimal("-25.00")
 
-    def test_an_EMPTY_envelope_is_offered_at_its_own_figure(self, app, seed_user):
+    def test_an_EMPTY_envelope_is_offered_at_its_own_figure(self, seed_user):
         """Production's ``Kayla's Spending Money``: envelope-tracked, 0 entries.
 
         ``tracks_purchases`` alone would claim it and price it at `$0.00`,
@@ -277,7 +277,7 @@ class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
     above states.
     """
 
-    def test_purchases_in_TWO_paychecks_of_one_envelope_name_ONE_definition(self, app, seed_user):
+    def test_purchases_in_TWO_paychecks_of_one_envelope_name_ONE_definition(self, seed_user):
         """Two rows of Groceries, one definition; Gas is another.
 
         The two Groceries rows differ and their definition does not, so a
@@ -310,7 +310,7 @@ class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
         ]
         assert groceries.template_id != gas.template_id
 
-    def test_a_row_and_a_PAYMENT_are_in_no_envelope(self, app, seed_user):
+    def test_a_row_and_a_PAYMENT_are_in_no_envelope(self, seed_user):
         """A bill's own definition is not an envelope it is in.
 
         The safeguard's container half counts PURCHASES, and this field is the
@@ -342,7 +342,7 @@ class TestEveryRowCarriesTheCategoryItsMoneyIsFiledUnder:
     A transfer's side is graded in ``test_leg_candidates``.
     """
 
-    def test_a_row_its_PAYMENT_and_a_PURCHASE_each_name_the_books_answer(self, app, seed_user):
+    def test_a_row_its_PAYMENT_and_a_PURCHASE_each_name_the_books_answer(self, seed_user):
         """A planned bill's own, a paid one's row's, a purchase's envelope's."""
         categories = seed_user["categories"]
         planned = a_transaction(
@@ -369,7 +369,7 @@ class TestEveryRowCarriesTheCategoryItsMoneyIsFiledUnder:
             categories[name].id for name in ("Rent", "Salary", "Car Payment")
         ]
 
-    def test_an_UNCATEGORIZED_row_says_None(self, app, seed_user):
+    def test_an_UNCATEGORIZED_row_says_None(self, seed_user):
         """Income recorded from a bank line with no rule carries none."""
         row = a_transaction(
             seed_user, name="Deposit", income=True, template=False,
@@ -567,7 +567,7 @@ class TestEveryOFFEREDRowCanCarryItsOwnTokenBack:
     than a one-off measurement.
     """
 
-    def test_every_priced_candidate_round_trips_through_its_token(self, app, seed_user):
+    def test_every_priced_candidate_round_trips_through_its_token(self, seed_user):
         """Over the real offer set, across both row kinds and both signs."""
         # The WIDEST and NARROWEST figures the schema can hold, plus both
         # signs: ``Numeric(12, 2)`` tops out at ten integer digits, and a

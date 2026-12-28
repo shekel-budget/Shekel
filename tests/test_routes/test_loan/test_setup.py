@@ -33,7 +33,8 @@ class TestLoanSetup:
     """Tests for initial loan parameter setup."""
 
     @pytest.mark.parametrize("type_name", ["Auto Loan", "Mortgage"])
-    def test_create_params(self, auth_client, seed_user, seed_periods, type_name):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_params(self, auth_client, seed_user, type_name):
         """POST valid params creates LoanParams record."""
         loan_type = db.session.query(AccountType).filter_by(name=type_name).one()
         account = account_service.create_account(
@@ -101,8 +102,9 @@ class TestLoanSetup:
         db.session.commit()
         return account, template
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_setup_after_the_transfer_exists_makes_its_start_the_contracts(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """The loan-setup door derives the standing payment's start (plan step R7d-g, ruling **R-R81**).
 
@@ -148,8 +150,9 @@ class TestLoanSetup:
         )
         assert rule.end_date is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_setup_that_would_move_the_start_past_an_authored_stop_is_refused_whole(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """The same refusal the params edit makes, at the door where the account becomes a loan.
 
@@ -204,8 +207,9 @@ class TestLoanSetup:
         assert rule.newest.starts_on == date(2026, 1, 2)
         assert rule.end_date == date(2026, 1, 16)
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_create_params_writes_no_anchor_event_and_posts_the_opening(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """Setup writes NO origination LoanAnchorEvent; the ledger opening is the record.
 
@@ -272,7 +276,8 @@ class TestLoanSetup:
         assert page.status_code == 200
         assert b"30,000.00" in page.data
 
-    def test_post_retirement_loan_trueup_lifecycle(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_post_retirement_loan_trueup_lifecycle(self, auth_client, seed_user):
         """Setup (zero events) then a true-up: the card reads the asserted value.
 
         The post-retirement lifecycle end-to-end through the ROUTES: a loan
@@ -343,7 +348,8 @@ class TestLoanSetup:
         assert page.status_code == 200
         assert b"25,000.00" in page.data
 
-    def test_create_params_already_configured(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_params_already_configured(self, auth_client, seed_user):
         """POST setup when params exist redirects with info flash."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.post(
@@ -362,7 +368,8 @@ class TestLoanSetup:
         resp2 = auth_client.get(resp.headers["Location"])
         assert b"Loan parameters already configured." in resp2.data
 
-    def test_create_params_term_exceeds_type_max(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_params_term_exceeds_type_max(self, auth_client, seed_user):
         """Auto loan rejects term > 120 (type-specific max_term_months)."""
         loan_type = db.session.query(AccountType).filter_by(name="Auto Loan").one()
         account = account_service.create_account(
@@ -394,7 +401,8 @@ class TestLoanSetup:
         count = db.session.query(LoanParams).filter_by(account_id=account.id).count()
         assert count == 0
 
-    def test_mortgage_allows_long_term(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_mortgage_allows_long_term(self, auth_client, seed_user):
         """Mortgage accepts term=360 (max_term_months=600)."""
         loan_type = db.session.query(AccountType).filter_by(name="Mortgage").one()
         account = account_service.create_account(
@@ -424,9 +432,8 @@ class TestLoanSetup:
         params = db.session.query(LoanParams).filter_by(account_id=account.id).one()
         assert params.term_months == 360
 
-    def test_setup_prefills_the_stated_balance_and_its_day(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_prefills_the_stated_balance_and_its_day(self, auth_client):
         """The setup form opens on the account's anchor balance, stated for today.
 
         Plan step R20: the "balance today" field prefills from the account's
@@ -486,9 +493,8 @@ class TestLoanSetup:
         )
         return [(e.anchor_date, e.anchor_balance, e.source_id) for e in rows]
 
-    def test_setup_records_the_stated_balance_as_a_tracking_start(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_records_the_stated_balance_as_a_tracking_start(self, auth_client, seed_user):
         """A loan originating before the stated day gets ONE tracking_start at that day.
 
         Plan step R20 (ruling R-R72 part 3, finding REC-519).  A $30,000
@@ -533,8 +539,9 @@ class TestLoanSetup:
             in page.data
         )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_setup_asserts_nothing_for_a_loan_originating_after_today(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """A loan not yet originated is configured, and no assertion is written.
 
@@ -562,9 +569,8 @@ class TestLoanSetup:
         assert db.session.query(LoanParams).filter_by(account_id=account.id).one()
         assert self._stored_anchors(account) == []
 
-    def test_setup_refuses_a_stated_day_before_origination(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_refuses_a_stated_day_before_origination(self, auth_client, seed_user):
         """A stated day before an ORIGINATED loan's origination is refused whole.
 
         The origination half of the ``[origination_date, today]`` bound
@@ -599,7 +605,8 @@ class TestLoanSetup:
         ).count() == 0
         assert self._stored_anchors(account) == []
 
-    def test_setup_refuses_a_stated_day_after_today(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_refuses_a_stated_day_after_today(self, auth_client, seed_user):
         """The schema refuses a stated day in the future; nothing is written."""
         account = self._unconfigured_auto_loan(seed_user, "Future-dated Setup")
 
@@ -622,7 +629,8 @@ class TestLoanSetup:
         ).count() == 0
         assert self._stored_anchors(account) == []
 
-    def test_setup_requires_the_stated_pair(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_requires_the_stated_pair(self, auth_client, seed_user):
         """A submission carrying only the retired ``current_principal`` field is refused.
 
         A stale client's field is dropped by the schema's EXCLUDE policy,
@@ -963,8 +971,9 @@ class TestLoanSetup:
             account_id=account.id,
         ).count() == 0
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_refused_setup_leaves_an_arm_box_posted_false_unchecked(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """Only the box's own posted value checks it on the way back (review 7d).
 

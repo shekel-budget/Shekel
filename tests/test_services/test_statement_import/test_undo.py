@@ -138,7 +138,7 @@ def _match(seed_user, line, txn):
 class TestItRemovesWhatThatImportRecorded:
     """The import, its lines, and nothing beyond them."""
 
-    def test_it_removes_the_import_and_its_lines(self, app, seed_user):
+    def test_it_removes_the_import_and_its_lines(self, seed_user):
         """The act and the observations it wrote go together."""
         outcome = _import(seed_user)
 
@@ -149,7 +149,7 @@ class TestItRemovesWhatThatImportRecorded:
         assert _rows("budget.bank_statement_lines", "account_id",
                      seed_user["account"].id) == 0
 
-    def test_a_line_ANOTHER_import_also_sighted_stays(self, app, seed_user):
+    def test_a_line_ANOTHER_import_also_sighted_stays(self, seed_user):
         """An import's delete takes a line only with its last sighting (ruling **R-BI10**).
 
         MONEY-ADJACENT: re-importing an overlapping span records a SIGHTING
@@ -169,7 +169,7 @@ class TestItRemovesWhatThatImportRecorded:
         assert db.session.query(StatementImport).one().id == first.import_id
         assert db.session.query(StatementLineSighting).count() == 2
 
-    def test_deleting_the_FIRST_import_keeps_the_lines_a_re_import_sighted(self, app, seed_user):
+    def test_deleting_the_FIRST_import_keeps_the_lines_a_re_import_sighted(self, seed_user):
         """The other direction, which the old ownership got wrong.
 
         *Until plan step ``bank_import:X-f6b-1`` the first import owned the
@@ -192,7 +192,7 @@ class TestItRemovesWhatThatImportRecorded:
             for sighting in db.session.query(StatementLineSighting).all()
         } == {second.import_id}
 
-    def test_it_reports_the_span_and_the_file_it_removed(self, app, seed_user):
+    def test_it_reports_the_span_and_the_file_it_removed(self, seed_user):
         """Every figure is counted as the act runs, because afterwards it is gone."""
         outcome = _import(seed_user, file_name="ytd.csv")
 
@@ -218,7 +218,7 @@ class TestItSaysHowManyOfTheOwnersSKIPSItDestroyed:
     against a receipt that under-reports every removal.
     """
 
-    def test_a_delete_reports_the_skips_it_took(self, app, seed_user):
+    def test_a_delete_reports_the_skips_it_took(self, seed_user):
         """Two skipped lines go with their import, and the receipt says two."""
         outcome = _import(seed_user)
         lines = db.session.query(BankStatementLine).order_by(
@@ -236,7 +236,7 @@ class TestItSaysHowManyOfTheOwnersSKIPSItDestroyed:
         assert _rows("budget.statement_line_skips", "account_id",
                      seed_user["account"].id) == 0
 
-    def test_a_delete_that_took_no_skip_reports_zero(self, app, seed_user):
+    def test_a_delete_that_took_no_skip_reports_zero(self, seed_user):
         """The ordinary case, so the count above is about the skips.
 
         Separated deliberately: a receipt hard-coded to the number of lines
@@ -248,7 +248,7 @@ class TestItSaysHowManyOfTheOwnersSKIPSItDestroyed:
 
         assert removal.skips_forgotten == 0
 
-    def test_it_counts_only_THIS_imports_skips(self, app, seed_user):
+    def test_it_counts_only_THIS_imports_skips(self, seed_user):
         """A skip on a line another import owns is not this delete's to report.
 
         MONEY-ADJACENT in the same way ``test_a_line_ANOTHER_import_recorded
@@ -304,7 +304,7 @@ class TestItReleasesTheANCHORSItsLinesSupported:
     exists".
     """
 
-    def test_deleting_an_import_releases_an_anchor_over_its_span(self, app, seed_user):
+    def test_deleting_an_import_releases_an_anchor_over_its_span(self, seed_user):
         """The anchor goes with the evidence it rested on."""
         outcome = _import(seed_user)
         assert outcome.import_id in _placements(seed_user["account"].id)
@@ -337,7 +337,7 @@ class TestItReleasesTheANCHORSItsLinesSupported:
         assert release.released_by_import_id is None
         assert release.lines_changed_from == date(2026, 3, 2)
 
-    def test_a_delete_that_removes_NO_LINES_releases_nothing(self, app, seed_user):
+    def test_a_delete_that_removes_NO_LINES_releases_nothing(self, seed_user):
         """An idempotent re-import owns no lines, so undoing it changes none.
 
         **Measured on the developer's own database**: undoing a re-import of
@@ -358,7 +358,7 @@ class TestItReleasesTheANCHORSItsLinesSupported:
         assert level.observed_on == date(2026, 3, 4)
         assert release is None
 
-    def test_it_LEAVES_an_anchor_that_predates_the_deleted_span(self, app, seed_user):
+    def test_it_LEAVES_an_anchor_that_predates_the_deleted_span(self, seed_user):
         """A delete of later days says nothing about an earlier anchor."""
         first = _import(seed_user)
         second = _import(
@@ -377,7 +377,7 @@ class TestItReleasesTheANCHORSItsLinesSupported:
         assert level.observed_on == date(2026, 3, 4)
         assert release is None
 
-    def test_the_cause_reaches_the_audit_log_before_the_delete_nulls_it(self, app, seed_user):
+    def test_the_cause_reaches_the_audit_log_before_the_delete_nulls_it(self, seed_user):
         """The release row is INSERTed naming the doomed import, then SET NULL.
 
         Two audit rows for one release: the INSERT carrying the cause and the
@@ -420,7 +420,7 @@ class TestItReleasesTheANCHORSItsLinesSupported:
 class TestItReleasesRatherThanOrphans:
     """A match may not lose its bank lines, and the days it wrote stay."""
 
-    def test_it_releases_a_match_naming_one_of_its_lines(self, app, seed_user):
+    def test_it_releases_a_match_naming_one_of_its_lines(self, seed_user):
         """The act is DELETED, not left standing with an empty bank side.
 
         A match with no line asserts nothing about a bank, so the review screen
@@ -443,7 +443,7 @@ class TestItReleasesRatherThanOrphans:
         assert not payment_is_explained(txn)
         assert lines_explained_on(seed_user["account"].id) == frozenset()
 
-    def test_the_settle_day_the_match_wrote_is_UNCHANGED(self, app, seed_user):
+    def test_the_settle_day_the_match_wrote_is_UNCHANGED(self, seed_user):
         """MONEY: the delete removes what the BANK said, not what the app knows.
 
         A settle day is the app's own record of when money moved, and the bank
@@ -467,7 +467,7 @@ class TestItReleasesRatherThanOrphans:
         assert payment_of(txn).side.bank_day.day == posted
         assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
 
-    def test_the_released_rows_are_MATCHABLE_again(self, app, seed_user):
+    def test_the_released_rows_are_MATCHABLE_again(self, seed_user):
         """What comes back is the QUESTION, which is the point of a release.
 
         FIRING CONTROL for the defect this door exists not to create: if the
@@ -485,7 +485,7 @@ class TestItReleasesRatherThanOrphans:
         assert not payment_is_explained(txn)
         assert lines_explained_on(seed_user["account"].id) == frozenset()
 
-    def test_a_match_spanning_TWO_imports_is_released_whole(self, app, seed_user):
+    def test_a_match_spanning_TWO_imports_is_released_whole(self, seed_user):
         """The other import's line becomes unexplained again, and stays recorded.
 
         A group is one movement; releasing half of it is not a smaller group,
@@ -523,7 +523,7 @@ class TestItReleasesRatherThanOrphans:
 class TestThePairingOutlivesNoImportThatTaughtIt:
     """Which bank account this is, is a fact learned from an import."""
 
-    def test_the_last_import_takes_the_pairing_with_it(self, app, seed_user):
+    def test_the_last_import_takes_the_pairing_with_it(self, seed_user):
         """What makes a WRONGLY-recorded pairing repairable (N-302's second shape).
 
         Recorded on a first import and then used to refuse every later file
@@ -539,7 +539,7 @@ class TestThePairingOutlivesNoImportThatTaughtIt:
         assert removal.identity_forgotten is True
         assert db.session.query(AccountExternalIdentity).count() == 0
 
-    def test_a_surviving_import_from_that_source_KEEPS_the_pairing(self, app, seed_user):
+    def test_a_surviving_import_from_that_source_KEEPS_the_pairing(self, seed_user):
         """FIRING CONTROL: forgetting on any delete would be the wrong rule.
 
         The pairing protects the recorded lines from another account's
@@ -573,7 +573,7 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
     first.
     """
 
-    def test_a_merchant_NOTHING_still_names_goes_with_the_import(self, app, seed_user):
+    def test_a_merchant_NOTHING_still_names_goes_with_the_import(self, seed_user):
         """The ceiling.  Sweep nothing and this fails."""
         outcome = _import(seed_user)
         assert db.session.query(Merchant).count() == 2
@@ -583,7 +583,7 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
         assert removal.merchants_forgotten == 2
         assert db.session.query(Merchant).count() == 0
 
-    def test_an_ANSWERED_merchant_STAYS_when_its_lines_go(self, app, seed_user):
+    def test_an_ANSWERED_merchant_STAYS_when_its_lines_go(self, seed_user):
         """THE firing control for the sweep's ``notin_`` over stated answers.
 
         Drop that clause and an owner who deletes an import loses every answer
@@ -611,7 +611,7 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
         ]
         assert db.session.query(MerchantRule).count() == 1
 
-    def test_a_merchant_ANOTHER_SURVIVING_import_names_STAYS(self, app, seed_user):
+    def test_a_merchant_ANOTHER_SURVIVING_import_names_STAYS(self, seed_user):
         """The other half of *nothing still names it*, on the sighting side.
 
         Two imports over the same span record one set of lines -- the second
@@ -628,7 +628,7 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
         assert first.import_id == db.session.query(StatementImport).one().id
 
     def test_a_merchant_only_the_DELETED_imports_sighting_named_goes_and_the_line_reads_the_survivor(
-        self, app, seed_user,
+        self, seed_user,
     ):
         """Finding **BI-504** at the door: the line's merchant follows its sightings.
 
@@ -667,7 +667,7 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
         assert read.merchant_name == "Coffee Shop"
         assert [sighting.import_id for sighting in read.sightings] == [second.id]
 
-    def test_it_sweeps_THIS_account_alone(self, app, seed_user, seed_second_user):
+    def test_it_sweeps_THIS_account_alone(self, seed_user, seed_second_user):
         """Another account's merchant no line names is not this delete's to take.
 
         *Until plan step ``bank_import:X-gr`` this docstring said dropping
@@ -694,7 +694,7 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
             "Theirs Alone",
         ]
 
-    def test_a_merchant_NO_line_named_before_the_delete_is_not_its_work(self, app, seed_user):
+    def test_a_merchant_NO_line_named_before_the_delete_is_not_its_work(self, seed_user):
         """The act deletes the list the confirmation previewed, not a sweep.
 
         Plan step ``bank_import:X-gr``, finding **BI-490**.  The act swept
@@ -726,14 +726,14 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
 class TestItRefusesWhatIsNotThisOwnersImport:
     """The set-operation form of "404 for both not-found and not-yours"."""
 
-    def test_an_unknown_import_id_is_refused(self, app, seed_user):
+    def test_an_unknown_import_id_is_refused(self, seed_user):
         """A stale page naming an import someone else already deleted."""
         with pytest.raises(ValidationError) as caught:
             _undo(seed_user, 999999)
 
         assert "no longer there" in str(caught.value)
 
-    def test_ANOTHER_accounts_import_is_refused(self, app, seed_user):
+    def test_ANOTHER_accounts_import_is_refused(self, seed_user):
         """Scoping is by account as well as by owner.
 
         The route proves ownership of the ACCOUNT; this door is what stops an
@@ -750,7 +750,7 @@ class TestItRefusesWhatIsNotThisOwnersImport:
         assert db.session.query(StatementImport).count() == 1
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_ANOTHER_OWNERS_import_is_refused(self, app, seed_user, seed_second_user):
+    def test_ANOTHER_OWNERS_import_is_refused(self, seed_user, seed_second_user):
         """FIRING CONTROL for the OWNER half of the scope.
 
         The account filter already implies the owner today -- ``@require_owner``
@@ -771,7 +771,7 @@ class TestItRefusesWhatIsNotThisOwnersImport:
         assert _rows("budget.bank_statement_lines", "account_id",
                      seed_user["account"].id) == 2
 
-    def test_a_refusal_writes_nothing(self, app, seed_user):
+    def test_a_refusal_writes_nothing(self, seed_user):
         """It refuses BEFORE it stages anything, not by rolling back."""
         _import(seed_user)
         before = db.session.query(BankStatementLine).count()
@@ -786,7 +786,7 @@ class TestItRefusesWhatIsNotThisOwnersImport:
 class TestTheAccountCanImportAgain:
     """The round trip N-302 asks for, asserted end to end."""
 
-    def test_a_deleted_span_can_be_re_imported_in_full(self, app, seed_user):
+    def test_a_deleted_span_can_be_re_imported_in_full(self, seed_user):
         """Delete then re-import restores exactly what was there.
 
         This is the whole point: the repair is not "the rows are gone", it is
@@ -804,7 +804,7 @@ class TestTheAccountCanImportAgain:
         assert db.session.query(BankStatementLine).count() == 2
         assert db.session.query(AccountExternalIdentity).count() == 1
 
-    def test_a_RESTATED_line_is_repaired_by_deleting_its_import(self, app, seed_user):
+    def test_a_RESTATED_line_is_repaired_by_deleting_its_import(self, seed_user):
         """The dead end N-302 names, walked from end to end.
 
         The bank restates a line; the import refuses, correctly and
@@ -833,7 +833,7 @@ class TestTheAccountCanImportAgain:
 class TestTheDeletesAreAudited:
     """`system.audit_log` is what makes a destructive door forensically safe."""
 
-    def test_every_removed_line_leaves_an_audit_row(self, app, seed_user):
+    def test_every_removed_line_leaves_an_audit_row(self, seed_user):
         """The trigger fires on a CASCADED delete, not only a direct one.
 
         The lines go with the import at the database tier, so the audit trail

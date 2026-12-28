@@ -9,6 +9,8 @@ user's transactions.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
@@ -412,9 +414,8 @@ class TestCreateOwnership:
             })
             assert resp.status_code == 404
 
-    def test_create_with_nonexistent_pay_period_id(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_with_nonexistent_pay_period_id(self, app, auth_client, seed_user):
         """POST /transactions with nonexistent pay_period_id returns 404."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(
@@ -477,9 +478,8 @@ class TestCreateOwnership:
             ).count()
             assert count == 0
 
-    def test_inline_create_with_nonexistent_period(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_inline_create_with_nonexistent_period(self, app, auth_client, seed_user):
         """POST /transactions/inline with nonexistent pay_period_id returns 404."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(

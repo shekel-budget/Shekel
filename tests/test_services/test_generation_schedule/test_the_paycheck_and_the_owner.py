@@ -263,9 +263,8 @@ class TestThePaycheckSeesTheWholeSchedule:
             assert whole_break.deductions.total_pre_tax == Decimal("0.00")
             assert whole > windowed
 
-    def test_the_deduction_is_skipped_on_the_third_paycheck(
-        self, app, seed_user, seed_periods, tax_law,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_deduction_is_skipped_on_the_third_paycheck(self, app, seed_user, tax_law):
         """Stated absolutely: the generated row differs from a 1st-payday one.
 
         The comparison above is relative -- two equal-but-wrong figures would
@@ -315,7 +314,8 @@ class TestAWindowMustBelongToTheOwner:
     change any answer the seam gives.
     """
 
-    def test_another_users_period_is_refused(self, app, seed_user, seed_second_user, seed_periods):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_another_users_period_is_refused(self, app, seed_user, seed_second_user):
         """A window id outside the owner's calendar raises.
 
         Silent would be worse than loud: the intersection would match nothing
@@ -335,7 +335,8 @@ class TestAWindowMustBelongToTheOwner:
                     BalanceContext.build(seed_user["user"].id), {foreign.id},
                 )
 
-    def test_an_unsaved_period_has_no_spelling_in_a_window(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_unsaved_period_has_no_spelling_in_a_window(self, app, seed_user):
         """An unsaved period cannot even be OFFERED as a window any more.
 
         **This graded a refusal until pay-calendar plan step C2-f3c.**  The
@@ -496,7 +497,8 @@ class TestAWindowMustBelongToTheOwner:
                 monthly_first, narrowed, scenario_id,
             ) == []
 
-    def test_the_window_is_a_frozen_set(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_window_is_a_frozen_set(self, app, seed_user):
         """``write_period_ids`` is a frozenset, so the value stays frozen."""
         with app.app_context():
             schedule = GenerationSchedule.for_pass(

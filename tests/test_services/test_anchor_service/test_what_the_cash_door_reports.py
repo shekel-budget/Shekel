@@ -6,6 +6,7 @@ import inspect
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
 
@@ -135,9 +136,8 @@ class TestTheCashDoorReportsWhatGovernsEitherSide:
         )
         return days
 
-    def test_a_save_for_today_reports_the_old_figure_and_the_new_one(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_save_for_today_reports_the_old_figure_and_the_new_one(self, app, seed_user):
         """$1,000.00 asserted 10 days ago; $1,200.00 saved for today.
 
         Hand-computed: ``governing_before`` is the $1,000.00 opening dated 10
@@ -172,8 +172,9 @@ class TestTheCashDoorReportsWhatGovernsEitherSide:
                 db.session.get(Account, account.id),
             )
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_re_saving_what_governs_is_unchanged_and_reads_no_after(
-        self, app, monkeypatch, seed_user, seed_periods_today,
+        self, app, monkeypatch, seed_user,
     ):
         """Re-save the governing $1,000.00 for its own day: nothing is written.
 
@@ -245,9 +246,8 @@ class TestTheCashDoorReportsWhatGovernsEitherSide:
                 account_id=account.id,
             ).count() == rows
 
-    def test_a_back_dated_save_writes_but_leaves_today_as_it_was(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_back_dated_save_writes_but_leaves_today_as_it_was(self, app, seed_user):
         """$1,000.00 at O, $900.00 at O+20; then $250.00 back-dated to O+10.
 
         Hand-computed, O being 30 days ago: the $250.00 row is appended for
@@ -282,8 +282,9 @@ class TestTheCashDoorReportsWhatGovernsEitherSide:
                 account_id=account.id, observed_on=back_dated,
             ).one().anchor_balance == Decimal("250.00")
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_every_read_the_door_makes_holds_the_owners_lock(
-        self, app, auth_client, monkeypatch, seed_user, seed_periods_today,
+        self, app, auth_client, monkeypatch, seed_user,
     ):
         """The stager's read follows the lock; the after-read precedes the commit.
 
@@ -341,8 +342,9 @@ class TestTheStagerReadsTheDaysRecordOnlyBeforeTheLatest:
     the stager's alone.
     """
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_day_before_the_latest_is_compared_against_its_own_record(
-        self, app, monkeypatch, seed_user, seed_periods_today,
+        self, app, monkeypatch, seed_user,
     ):
         """$1,000.00 at O and $900.00 at O+20; stage $1,000.00 for O+5, then O.
 
@@ -486,8 +488,9 @@ class TestAGridSaveReadsTheGoverningAssertionOncePerFact:
         assert after_commit, "the request emitted nothing after its commit"
         return resp, [text for text in after_commit if "account_anchor_history" in text]
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_back_dated_grid_save_reads_three_facts(
-        self, app, auth_client, monkeypatch, seed_user, seed_periods_today,
+        self, app, auth_client, monkeypatch, seed_user,
     ):
         """The latest, the submitted day's record, today's after: three.
 
@@ -515,9 +518,8 @@ class TestAGridSaveReadsTheGoverningAssertionOncePerFact:
                 ("apply_anchor_true_up", None),
             ]
 
-    def test_a_grid_save_for_today_reads_two_facts(
-        self, app, auth_client, monkeypatch, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_grid_save_for_today_reads_two_facts(self, app, auth_client, monkeypatch, seed_user):
         """The ordinary save -- today, as the editor prefills -- reads TWICE.
 
         The stager's read of the latest assertion, which is dated on or before
@@ -583,8 +585,9 @@ class TestAGridSaveReadsTheGoverningAssertionOncePerFact:
                 "a statement after the commit read the assertion history"
             )
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_on_checking_only_the_records_themselves_are_read_after_it(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """What the bank should show is worked out, and nothing asks again what governs.
 

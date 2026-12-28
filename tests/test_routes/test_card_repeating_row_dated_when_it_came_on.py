@@ -270,9 +270,9 @@ class TestABillSetUpOnTheCard:
 
         assert _dates(bill)[:2] == [(_FEB_3, _FEB_3), (_FEB_13, _FEB_3)]
 
-    def test_on_checking_nothing_changes(self, the_card, auth_client, seed_user):
+    @pytest.mark.usefixtures("the_card")
+    def test_on_checking_nothing_changes(self, auth_client, seed_user):
         """The same bill on checking is due on the payday and saves no day."""
-        del the_card
         bill = _set_up(auth_client, seed_user, seed_user["account"], _EVERY_PAYCHECK)
 
         assert _dates(bill)[:2] == [(_JAN_16, None), (_JAN_30, None)]

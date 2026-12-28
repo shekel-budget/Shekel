@@ -312,8 +312,9 @@ class TestThePictureReadsTheYear:
         (date(2026, 7, 31), "2000.00"),
         (date(2028, 3, 20), "1880.00"),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_it_is_the_same_whatever_day_the_page_is_opened(
-        self, app, seed_user, seed_periods, opened, todays_net,
+        self, app, seed_user, opened, todays_net,
     ):
         """$4,093.33 on a regular payday, on a third one, and once the date is past.
 
@@ -334,9 +335,8 @@ class TestThePictureReadsTheYear:
             picture = _picture(user_id, as_of=opened)
             assert picture.net.pre_retirement_net_monthly == Decimal("4093.33")
 
-    def test_retiring_a_year_later_reads_the_year_before_that_date(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_retiring_a_year_later_reads_the_year_before_that_date(self, app, seed_user):
         """The retire-later search's plan twelve months on: 27 paychecks, and a raise in them.
 
         2028-07-01's year is 2027-07-02 through 2028-06-30, 27 paydays, with a

@@ -81,7 +81,8 @@ class TestLoanPaymentWindowResolver:
             ),
         )
 
-    def test_a_live_loan_closes_on_its_DERIVED_payoff(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_live_loan_closes_on_its_DERIVED_payoff(self, app, seed_user):
         """The resolver answers the date the BALANCE folds to zero.
 
         The same $12,000 / 24-month / 5% loan the sync tests use, whose level
@@ -209,9 +210,8 @@ class TestLoanPaymentWindowResolver:
                 "the resolver's answer reached the column: a writer survived R7d-g"
             )
 
-    def test_a_STATED_price_at_the_contractual_figure_closes_identically(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_STATED_price_at_the_contractual_figure_closes_identically(self, app, seed_user):
         """A payment that STATES the contract's figure closes where DERIVE does.
 
         **The arm production is actually in.**  ``budget.loan_payment_settings``
@@ -247,9 +247,8 @@ class TestLoanPaymentWindowResolver:
                 on=date(2028, 7, 1),
             )
 
-    def test_a_SECOND_recurring_transfer_into_one_loan_gets_the_SAME_window(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_SECOND_recurring_transfer_into_one_loan_gets_the_SAME_window(self, app, seed_user):
         """The property that DISSOLVES plan ledger row **D47** for the bound.
 
         Nothing states which recurring transfer into a loan is "the" payment,
@@ -322,7 +321,8 @@ class TestLoanPaymentWindowResolver:
                 "asked -- the identity question R-R35 deletes"
             )
 
-    def test_a_loan_that_never_pays_off_is_INDEFINITE(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_that_never_pays_off_is_INDEFINITE(self, app, seed_user):
         """The shape that must not be spelled as a date.
 
         A $240,000 / 30-year contract at 6% trued up to $900,000: the
@@ -360,7 +360,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, ctx) == INDEFINITE
 
-    def test_a_RETIRED_loan_closes_on_the_day_it_BECAME_closed(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_RETIRED_loan_closes_on_the_day_it_BECAME_closed(self, app, seed_user):
         """A finished loan whose payment HAS already fired closes, not empties.
 
         The CONTROL for the EMPTY case below, and the pair is what proves the
@@ -425,9 +426,8 @@ class TestLoanPaymentWindowResolver:
                 on=date(2026, 6, 15),
             )
 
-    def test_a_loan_RETIRED_before_its_payment_first_fires_is_EMPTY(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_RETIRED_before_its_payment_first_fires_is_EMPTY(self, app, seed_user):
         """Plan ledger row **D35**'s own measurement, resolved.
 
         A loan originated 2026-06-20 with a ``payment_day`` of 15 owes its
@@ -492,9 +492,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, ctx) == EMPTY
 
-    def test_a_loan_RETIRING_ON_the_day_it_first_fires_is_NOT_empty(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_RETIRING_ON_the_day_it_first_fires_is_NOT_empty(self, app, seed_user):
         """The boundary between the two shapes above: ``[D, D]`` is ONE occurrence.
 
         A loan originated 2026-06-01 with a ``payment_day`` of 1 owes its first
@@ -594,7 +593,8 @@ class TestLoanPaymentWindowResolver:
 
         assert _window(payment, ctx) == EMPTY
 
-    def test_a_transfer_into_a_NON_loan_has_no_derived_window(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_transfer_into_a_NON_loan_has_no_derived_window(self, app, seed_user):
         """``None`` is "no loan bounds this", never a fourth window shape.
 
         A savings contribution has no contractual installment and no payoff, so
@@ -610,9 +610,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, self._ctx(seed_user)) is None
 
-    def test_an_amortizing_account_without_params_has_no_derived_window(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_amortizing_account_without_params_has_no_derived_window(self, app, seed_user):
         """A MORTGAGE-typed account whose loan details were never filled in.
 
         Reachable rather than hypothetical: an account classifies as amortizing
@@ -633,7 +632,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, self._ctx(seed_user)) is None
 
-    def test_a_transaction_template_has_no_derived_window(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_transaction_template_has_no_derived_window(self, app, seed_user):
         """A kind with no destination account answers ``None``, not raises.
 
         The readers plan steps R7d-d through R7d-f move over are kind-agnostic
@@ -647,9 +647,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, self._ctx(seed_user)) is None
 
-    def test_resolving_a_SECOND_definition_on_one_pass_costs_NO_queries(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_resolving_a_SECOND_definition_on_one_pass_costs_NO_queries(self, app, seed_user):
         """The cost property plan step R7d-c rests on: the pass answers once.
 
         Generation walks every recurring definition an owner has, so the
@@ -764,9 +763,8 @@ class TestLoanPaymentWindowResolver:
                 "many loans a generation pass walked"
             )
 
-    def test_a_configured_loan_REFUSES_without_a_baseline_scenario(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_configured_loan_REFUSES_without_a_baseline_scenario(self, app, seed_user):
         """Ruling **R-R30**: a producer needing a scenario refuses, never guesses.
 
         The early return this replaces left the last-written bound standing --
@@ -787,9 +785,8 @@ class TestLoanPaymentWindowResolver:
             with pytest.raises(BaselineMissingError):
                 _window(tpl, ctx)
 
-    def test_a_NON_loan_still_resolves_without_a_baseline_scenario(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_NON_loan_still_resolves_without_a_baseline_scenario(self, app, seed_user):
         """The not-a-loan answer is reached BEFORE the scenario guard.
 
         The other half of R-R30, and it is what keeps a savings or investment

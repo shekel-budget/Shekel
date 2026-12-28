@@ -9,6 +9,8 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import AcctCategoryEnum
 from app.extensions import db
@@ -40,7 +42,8 @@ class TestGroupSubtotals:
     so the template never does money math.
     """
 
-    def test_asset_subtotal_sums_group_balances(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_asset_subtotal_sums_group_balances(self, app, seed_user):
         """The asset subtotal sums every asset account's current balance.
 
         The seed Checking ($1,000) plus a $4,000 Savings are both assets;
@@ -58,7 +61,8 @@ class TestGroupSubtotals:
             # 1000.00 (Checking) + 4000.00 (Savings) = 5000.00
             assert result["group_subtotals"]["asset"] == Decimal("5000.00")
 
-    def test_liability_subtotal_is_positive_owed(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_liability_subtotal_is_positive_owed(self, app, seed_user):
         """A liability group subtotals to the positive owed balance.
 
         A $240,000 mortgage with no confirmed payments holds its origination
@@ -81,7 +85,8 @@ class TestGroupSubtotals:
             assert subtotals["liability"] == Decimal("240000.00")
             assert subtotals["liability"] > Decimal("0.00")
 
-    def test_subtotal_keys_match_grouped_accounts(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_subtotal_keys_match_grouped_accounts(self, app, seed_user):
         """Every grouped category has a subtotal, in the same order.
 
         The template reads ``group_subtotals[label]`` inside its
@@ -282,9 +287,8 @@ class TestPropertyEquityInContext:
     cockpit equity figure equals the detail page's and the debt card's.
     """
 
-    def test_property_equity_present_with_linked_mortgage(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_property_equity_present_with_linked_mortgage(self, app, seed_user):
         """A Property secured by a mortgage reports equity = value - debt.
 
         A $400,000 Property secured by a $240,000 mortgage (no confirmed
@@ -315,7 +319,8 @@ class TestPropertyEquityInContext:
             assert entry.equity.equity == Decimal("160000.00")
             assert entry.equity.ltv == Decimal("0.6000")
 
-    def test_no_property_yields_empty_list(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_property_yields_empty_list(self, app, seed_user):
         """A user with no Property account gets an empty property_equity list."""
         with app.app_context():
             result = savings_dashboard_service.compute_dashboard_data(
@@ -323,7 +328,8 @@ class TestPropertyEquityInContext:
             )
             assert result["property_equity"] == []
 
-    def test_unencumbered_property_is_all_equity(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_unencumbered_property_is_all_equity(self, app, seed_user):
         """A Property with no secured loan reports its full value as equity.
 
         A $300,000 Property with no linked mortgage:
@@ -349,7 +355,8 @@ class TestPropertyEquityInContext:
 class TestAccountBalanceCell:
     """Tests for compute_account_balance_cell -- the cockpit inline-edit revert producer."""
 
-    def test_cell_balance_matches_grid_card(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cell_balance_matches_grid_card(self, app, seed_user):
         """The cell's current_balance equals the grid card's (one projection, SSOT).
 
         The Cancel / Escape revert producer must restore the exact figure
@@ -391,7 +398,8 @@ class TestAccountBalanceCell:
             )
             assert cell is None
 
-    def test_cell_none_for_archived_account(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cell_none_for_archived_account(self, app, seed_user):
         """An archived (inactive) account yields None.
 
         The producer loads only active accounts; an account archived between
@@ -409,7 +417,8 @@ class TestAccountBalanceCell:
             )
             assert cell is None
 
-    def test_cell_flags_liability_for_loan(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cell_flags_liability_for_loan(self, app, seed_user):
         """A loan (LIABILITY category) cell carries is_liability=True.
 
         The cell contract feeds ``_cockpit_balance.html`` the flag that
@@ -428,7 +437,8 @@ class TestAccountBalanceCell:
             assert cell is not None
             assert cell.is_liability is True
 
-    def test_cell_flags_asset_as_non_liability(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cell_flags_asset_as_non_liability(self, app, seed_user):
         """A Checking account (non-LIABILITY category) cell is_liability=False.
 
         The seed_user account is a Checking type (ASSET category), so its
@@ -459,7 +469,8 @@ class TestTheRevolvingFooterCountsWhatEachAccountOwes:
     ``$7,950.00``, and the ruled per-account floor says ``$8,000.00``.
     """
 
-    def test_a_card_holding_a_credit_adds_nothing(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_card_holding_a_credit_adds_nothing(self, app, seed_user):
         """A card the issuer owes ``$50.00`` is no revolving debt.
 
         Anchored at ``+50.00`` held (the issuer owes the owner), so::
@@ -492,7 +503,8 @@ class TestTheRevolvingFooterCountsWhatEachAccountOwes:
 
             assert summary.debt_without_payoff_date == Decimal("0.00")
 
-    def test_a_credit_does_not_pay_down_another_accounts_debt(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_credit_does_not_pay_down_another_accounts_debt(self, app, seed_user):
         """The ruling's own example: ``$8,000.00``, not ``$8,050`` or ``$7,950``.
 
         Every liability with no payoff model, each anchored at its held
@@ -556,9 +568,8 @@ class TestTheRevolvingFooterCountsWhatEachAccountOwes:
             # 1,000.00 + 0.00 + 5,000.00 + 2,000.00 (the Car Loan excluded).
             assert summary.debt_without_payoff_date == Decimal("8000.00")
 
-    def test_only_what_a_liability_with_no_payoff_model_owes_counts(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_only_what_a_liability_with_no_payoff_model_owes_counts(self, app, seed_user):
         """Each clause of the rule, pinned where the floor alone cannot see it.
 
         Under the floor every POSITIVE owed figure is what survives, so an

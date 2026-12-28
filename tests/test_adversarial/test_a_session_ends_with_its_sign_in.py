@@ -117,9 +117,8 @@ class TestThirtyDaysAfterItsSignIn:
             pytest.param(_THIRTY_DAYS - _ONE_SECOND, True, id="a-second-younger"),
         ],
     )
-    def test_the_boundary_is_thirty_days_to_the_second(
-        self, app, seed_user, age, still_signed_in,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_boundary_is_thirty_days_to_the_second(self, app, age, still_signed_in):
         """Active this instant, signed in *age* ago: refused at thirty days exactly.
 
         The clock is frozen, so the age is exact.  It is the record's own
@@ -190,7 +189,8 @@ class TestNothingButASignInRenewsIt:
     in past day thirty while its browser stops being known.
     """
 
-    def test_logging_out_all_other_sessions(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_logging_out_all_other_sessions(self, app):
         """``/invalidate-sessions`` near day thirty: the session still ends on it."""
         def log_out_all(browser):
             assert browser.post("/invalidate-sessions").status_code == 302

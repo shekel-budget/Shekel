@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from flask_login import login_user
+import pytest
 
 from app.extensions import db
 from app.models.account import Account
@@ -87,14 +88,16 @@ class TestGetOwnedViaParent:
             assert result is not None
             assert result.id == txn.id
 
-    def test_returns_none_for_nonexistent_pk(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_returns_none_for_nonexistent_pk(self, app, seed_user):
         """Returns None when no child record exists at the given PK."""
         with app.test_request_context():
             login_user(seed_user["user"])
             result = get_owned_via_parent(Transaction, 999999, "pay_period")
             assert result is None
 
-    def test_returns_none_for_other_users_child(self, app, seed_user, second_user, seed_periods):
+    @pytest.mark.usefixtures("seed_user", "second_user", "seed_periods")
+    def test_returns_none_for_other_users_child(self, app, seed_user, second_user):
         """Core security test: user A cannot load user B's child record."""
         with app.test_request_context():
             login_user(seed_user["user"])

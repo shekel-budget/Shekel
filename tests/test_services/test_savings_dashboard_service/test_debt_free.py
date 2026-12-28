@@ -8,6 +8,8 @@ R-BAL301).
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.services import balance_at, savings_dashboard_service
@@ -334,7 +336,8 @@ class TestARetiredLoanHasNoDebtLine:
                 "cannot tell them apart"
             )
 
-    def test_a_user_whose_only_loan_is_retired_is_loan_free(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_user_whose_only_loan_is_retired_is_loan_free(self, app, seed_user):
         """One loan, retired by a true-up: the user IS loan-free.
 
         The single-loan half of the same defect.  ``is_loan_free`` separates
@@ -628,7 +631,8 @@ class TestTheDebtFreeDateIsOneDerivation:
                 "``_milestone_axis_x`` to clamp onto Today"
             )
 
-    def test_a_revolving_balance_is_named_beside_the_date(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_revolving_balance_is_named_beside_the_date(self, app, seed_user):
         """A card the payoff date cannot cover is reported, not implied away.
 
         Developer ruling on finding N-99 (plan step X-q3): the derivation
@@ -676,9 +680,8 @@ class TestTheDebtFreeDateIsOneDerivation:
             # It IS named, at its owed magnitude.
             assert summary.debt_without_payoff_date == Decimal("500.00")
 
-    def test_the_narrow_producer_reports_the_same_debt_without_payoff_date(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_narrow_producer_reports_the_same_debt_without_payoff_date(self, app, seed_user):
         """The two paths to the debt summary agree on EVERY key.
 
         ``compute_debt_summary`` promises "identical figures to

@@ -454,7 +454,7 @@ class TestInAPaidPaymentsPopup:
 
 @_READS
 @pytest.mark.parametrize("today", [_JAN_15], indirect=True)
-@pytest.mark.usefixtures("today", "checking")
+@pytest.mark.usefixtures("checking")
 def test_a_line_dated_later_leaves_the_answer(  # pylint: disable=too-many-arguments
     client, seed_user, card, sent, *, already_out, unexplained,
 ):
@@ -563,7 +563,6 @@ class TestWhatEndsANo:
         )
         assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
-    @pytest.mark.usefixtures("card")
     def test_undone_and_paid_again(self, seed_user, sent):
         """Undoing the payment takes the answer with it: nothing says it had not been taken.
 

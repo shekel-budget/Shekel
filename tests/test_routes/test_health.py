@@ -9,7 +9,7 @@ from app.extensions import db
 class TestHealthEndpoint:
     """Tests for GET /health."""
 
-    def test_health_returns_200_when_healthy(self, app, client):
+    def test_health_returns_200_when_healthy(self, client):
         """GET /health returns 200 with healthy status when DB is reachable."""
         response = client.get("/health")
         assert response.status_code == 200
@@ -17,17 +17,17 @@ class TestHealthEndpoint:
         assert data["status"] == "healthy"
         assert data["database"] == "connected"
 
-    def test_health_returns_json_content_type(self, app, client):
+    def test_health_returns_json_content_type(self, client):
         """GET /health returns application/json content type."""
         response = client.get("/health")
         assert "application/json" in response.content_type
 
-    def test_health_requires_no_authentication(self, app, client):
+    def test_health_requires_no_authentication(self, client):
         """GET /health is accessible without login (client is not authenticated)."""
         response = client.get("/health")
         assert response.status_code == 200
 
-    def test_health_returns_500_on_db_failure(self, app, client):
+    def test_health_returns_500_on_db_failure(self, client):
         """GET /health returns 500 without leaking error details (M5)."""
         with patch.object(
             db.session, "execute", side_effect=Exception("connection refused")
@@ -41,7 +41,7 @@ class TestHealthEndpoint:
             assert "detail" not in data
             assert b"connection refused" not in response.data
 
-    def test_unhealthy_response_does_not_leak_credentials(self, app, client):
+    def test_unhealthy_response_does_not_leak_credentials(self, client):
         """Health check error response must not expose database credentials."""
         sensitive_msg = (
             'could not connect to server: password authentication failed '
@@ -62,7 +62,7 @@ class TestHealthEndpoint:
             data = response.get_json()
             assert set(data.keys()) == {"status", "database"}
 
-    def test_health_error_detail_is_logged(self, app, client, caplog):
+    def test_health_error_detail_is_logged(self, client, caplog):
         """Exception detail is logged server-side even though it is not in the response.
 
         Removing sensitive data from the HTTP response (M5) must not also
@@ -88,7 +88,7 @@ class TestHealthEndpoint:
             "see the root cause of database connectivity failures."
         )
 
-    def test_health_not_logged_in_request_summary(self, app, client, caplog):
+    def test_health_not_logged_in_request_summary(self, client, caplog):
         """GET /health does not produce a request_complete log entry."""
         with caplog.at_level(logging.DEBUG):
             client.get("/health")
@@ -102,7 +102,7 @@ class TestHealthEndpoint:
         ]
         assert len(request_logs) == 0
 
-    def test_health_no_request_id_header(self, app, client):
+    def test_health_no_request_id_header(self, client):
         """GET /health does not return X-Request-Id header (logging skipped)."""
         response = client.get("/health")
         assert "X-Request-Id" not in response.headers

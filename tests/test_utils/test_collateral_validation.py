@@ -7,6 +7,8 @@ It returns ``None`` when the link is legal (or cleared) and a
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service
@@ -34,7 +36,8 @@ def _make_property(seed_user, periods, name="House"):
 class TestValidateCollateralLink:
     """Each legality rule the validator enforces."""
 
-    def test_none_clears_link(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_none_clears_link(self, app, seed_user):
         """A ``None`` collateral id clears the link and always validates."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
@@ -51,7 +54,8 @@ class TestValidateCollateralLink:
                 prop.id, loan, seed_user["user"].id,
             ) is None
 
-    def test_self_link_rejected(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_self_link_rejected(self, app, seed_user):
         """An account may not secure itself."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
@@ -59,9 +63,8 @@ class TestValidateCollateralLink:
                 loan.id, loan, seed_user["user"].id,
             ) == ("An account cannot secure itself.", "danger")
 
-    def test_cross_user_target_rejected(
-        self, app, seed_user, seed_second_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods_today")
+    def test_cross_user_target_rejected(self, app, seed_user, seed_second_user):
         """A target owned by another user is rejected indistinguishably."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
@@ -72,7 +75,8 @@ class TestValidateCollateralLink:
                 other.id, loan, seed_user["user"].id,
             ) == ("Invalid linked account.", "danger")
 
-    def test_nonexistent_target_rejected(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_nonexistent_target_rejected(self, app, seed_user):
         """A non-existent target id is rejected."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
@@ -80,7 +84,8 @@ class TestValidateCollateralLink:
                 999999, loan, seed_user["user"].id,
             ) == ("Invalid linked account.", "danger")
 
-    def test_non_asset_target_rejected(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_non_asset_target_rejected(self, app, seed_user):
         """A liability target (another loan) is not a valid securing asset."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))

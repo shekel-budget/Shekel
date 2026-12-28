@@ -34,7 +34,6 @@ class TestPostUpgradeDbShape:
         list(_M_C43.REF_FK_SPECS),
         ids=[spec[7] for spec in _M_C43.REF_FK_SPECS],
     )
-    @pytest.mark.usefixtures("seed_user")
     def test_ref_fk_has_restrict_and_new_name(self, app, spec):
         """Each of the nine ref-FKs carries RESTRICT under the new name.
 
@@ -76,7 +75,6 @@ class TestPostUpgradeDbShape:
                     f"recreate produced a duplicate constraint."
                 )
 
-    @pytest.mark.usefixtures("seed_user")
     def test_transfers_pay_period_id_has_cascade_and_new_name(self, app):
         """transfers.pay_period_id carries CASCADE under fk_transfers_pay_period_id.
 
@@ -160,7 +158,6 @@ class TestPayPeriodIdConsistency:
         ],
         ids=["transactions", "transfers"],
     )
-    @pytest.mark.usefixtures("seed_user")
     def test_pay_period_id_fk_cascades(self, app, schema, name):
         """Both of F-136's surviving child FKs onto pay_periods.id CASCADE.
 
@@ -233,7 +230,6 @@ class TestRestrictBehavior:
             finally:
                 db.session.rollback()
 
-    @pytest.mark.usefixtures("seed_user")
     def test_delete_account_type_category_in_use_raises_integrity_error(self, app):
         """Deleting a referenced account_type_categories row fails.
 

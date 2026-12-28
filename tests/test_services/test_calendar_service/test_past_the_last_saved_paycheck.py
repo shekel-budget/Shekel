@@ -18,6 +18,8 @@ saved schedule.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import calendar_service
 from app.services.balance_at import BalanceContext, cash_balance_at
@@ -64,9 +66,8 @@ def _flows(summary):
 class TestAProjectedMonthListsWhatItsBalanceFolds:
     """The card's entries past the horizon are the estimated occurrences."""
 
-    def test_june_lists_each_estimate_and_its_net_is_the_balances_move(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_june_lists_each_estimate_and_its_net_is_the_balances_move(self, app, seed_user):
         """June 2026 lies wholly past the horizon, and its card reconciles.
 
         Hand count: paydays 06-05 and 06-19, each a $2,000.00 paycheck in and
@@ -114,9 +115,8 @@ class TestAProjectedMonthListsWhatItsBalanceFolds:
                 june.net - june.day_totals[1][0] + june.day_totals[1][1]
             )
 
-    def test_the_month_holding_the_horizon_lists_only_the_projected_paycheck(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_month_holding_the_horizon_lists_only_the_projected_paycheck(self, app, seed_user):
         """May 2026 straddles the horizon: its saved paycheck has no row and no estimate.
 
         The saved paycheck 05-08 holds no row, and an estimate fills only a
@@ -142,9 +142,8 @@ class TestAProjectedMonthListsWhatItsBalanceFolds:
             assert may.paycheck_days == [8, 22]
             assert may.net == Decimal("1800.00")
 
-    def test_the_year_overview_flags_a_projected_three_paycheck_month(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_year_overview_flags_a_projected_three_paycheck_month(self, app, seed_user):
         """July 2026's three projected paychecks are counted and their money is on the card.
 
         Paydays 07-03, 07-17 and 07-31: income 3 x $2,000.00 = $6,000.00;
@@ -170,9 +169,8 @@ class TestAProjectedMonthListsWhatItsBalanceFolds:
 class TestTheSetsMembersPastTheHorizon:
     """A card member's estimates are on checking's card, each transfer once."""
 
-    def test_a_card_payment_shows_once_and_the_cards_bill_shows_on_its_day(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_card_payment_shows_once_and_the_cards_bill_shows_on_its_day(self, app, seed_user):
         """A $100.00 checking -> card payment each payday, and a $50.00 card bill on the 10th.
 
         Both endpoints of the payment are members of the set, so it is drawn
@@ -220,9 +218,8 @@ class TestTheSetsMembersPastTheHorizon:
 class TestAnEstimateIsBadgedAsItsRowWouldBe:
     """The infrequent badge reads an estimate's definition."""
 
-    def test_a_quarterly_bill_past_the_horizon_is_infrequent(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_quarterly_bill_past_the_horizon_is_infrequent(self, app, seed_user):
         """A $300.00 bill every three months from 2026-03-15, estimated on 2026-06-15.
 
         The 03-15 occurrence sits in a saved paycheck and is not estimated;

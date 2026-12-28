@@ -6,6 +6,8 @@ schedule covering today.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import balance_at, growth_engine, investment_dashboard_service
 from app.services.balance_at import BalanceContext
@@ -38,9 +40,8 @@ class TestTheProjectionAppliesEachContributionOnce:
     balance read further on since task#4846.
     """
 
-    def test_current_period_transfer_applied_once_in_projection(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_current_period_transfer_applied_once_in_projection(self, seed_user):
         """A $1,000 current-period transfer is applied once, not twice.
 
         Setup (0% return isolates the contribution from growth):
@@ -108,9 +109,8 @@ class TestTheProjectionOpensOnALapsedSchedule:
     projection at the owner's cadence.
     """
 
-    def test_the_axis_opens_after_the_projected_paycheck_covering_today(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_axis_opens_after_the_projected_paycheck_covering_today(self, seed_user):
         """The schedule ended months ago; the axis still opens on a payday.
 
         ``seed_periods`` opens 2026-01-02 and runs ten biweekly periods, so it
@@ -140,9 +140,8 @@ class TestTheProjectionOpensOnALapsedSchedule:
         assert head.start_date == opens_on
         assert head.period_id is None
 
-    def test_the_first_plotted_point_is_one_axis_period_of_growth(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_first_plotted_point_is_one_axis_period_of_growth(self, seed_user):
         """The money form of the same property, hand-checked against the span.
 
         With no contributions configured the first chart point is the balance

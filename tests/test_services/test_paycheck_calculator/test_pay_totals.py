@@ -51,9 +51,7 @@ def _every_kind() -> tuple[PricedLine, ...]:
 class TestPayTotals:
     """Each figure of a paycheck with one line of every kind."""
 
-    def test_each_figure_of_a_paycheck_with_every_kind(  # pylint: disable=unused-argument
-        self, app,
-    ):
+    def test_each_figure_of_a_paycheck_with_every_kind(self):
         """Base pay 3,000.00 and one line of each kind.
 
         Pylint: ``unused-argument`` -- ``app`` is asked for the reference
@@ -87,7 +85,7 @@ class TestPayTotals:
         assert totals.taxable_wages == Decimal("2720.00")
         assert totals.net(Decimal("500.00")) == Decimal("2202.50")
 
-    def test_two_lines_of_a_kind_add(self, app):  # pylint: disable=unused-argument
+    def test_two_lines_of_a_kind_add(self):
         """Two taxable earnings both join the gross: 2,000.00 + 45.00 + 60.00 = 2,105.00.
 
         Pylint: ``unused-argument`` -- ``app`` is asked for the reference
@@ -100,7 +98,7 @@ class TestPayTotals:
         assert totals.gross == Decimal("2105.00")
         assert totals.net(Decimal("0.00")) == Decimal("2105.00")
 
-    def test_the_two_wages_floor_at_zero(self, app):  # pylint: disable=unused-argument
+    def test_the_two_wages_floor_at_zero(self):
         """Deductions above the gross leave both taxed wages at 0.00, and the net goes below it.
 
         Pylint: ``unused-argument`` -- ``app`` is asked for the reference
@@ -119,7 +117,7 @@ class TestPayTotals:
         assert totals.taxable_wages == Decimal("0.00")
         assert totals.net(Decimal("0.00")) == Decimal("-100.00")
 
-    def test_no_lines_is_the_base_pay(self, app):  # pylint: disable=unused-argument
+    def test_no_lines_is_the_base_pay(self):
         """Base pay alone is the gross, the taxed gross, both wages and the net before tax.
 
         Nothing is taxed and not paid: 2,884.62 - 2,884.62 = 0.00.
@@ -144,9 +142,7 @@ class TestNotPaid:
     a priced paycheck's ``Earnings.total_not_paid`` both read.
     """
 
-    def test_two_amounts_taxed_and_not_paid_add_and_no_other_kind_joins(  # pylint: disable=unused-argument
-        self, app,
-    ):
+    def test_two_amounts_taxed_and_not_paid_add_and_no_other_kind_joins(self):
         """4.14 + 1.86 taxed and not paid, beside a line of every other kind: 6.00.
 
         Pylint: ``unused-argument`` -- ``app`` is asked for the reference
@@ -170,9 +166,7 @@ class TestNotPaid:
         ))
         assert totals.not_paid == Decimal("6.00")
 
-    def test_a_priced_paycheck_reads_it_off_its_own_lines(  # pylint: disable=unused-argument
-        self, app,
-    ):
+    def test_a_priced_paycheck_reads_it_off_its_own_lines(self):
         """A paycheck's ``total_not_paid`` is its base pay's and lines' ``not_paid``: 4.14.
 
         Pylint: ``unused-argument`` -- ``app`` is asked for the reference
@@ -226,9 +220,7 @@ class TestEachFigureReadsItsColumn:
     the income-tax column (:class:`TestTheIncomeTaxWageHasOneSpelling`).
     """
 
-    def test_the_trials_change_takes_the_amount_out_of_the_fica_wages_alone(  # pylint: disable=unused-argument
-        self, app, monkeypatch,
-    ):
+    def test_the_trials_change_takes_the_amount_out_of_the_fica_wages_alone(self, monkeypatch):
         """The kind's Social Security and Medicare entry 1 -> 0: those wages lose its 5.00.
 
         Pylint: ``unused-argument`` -- ``app`` is asked for the reference
@@ -253,9 +245,7 @@ class TestEachFigureReadsItsColumn:
 
     @pytest.mark.parametrize("column", tuple(_FIGURE_OF_COLUMN))
     @pytest.mark.parametrize("kind", tuple(PaycheckLineKindEnum))
-    def test_one_entry_moves_its_own_figure_by_the_kinds_line(  # pylint: disable=unused-argument
-        self, app, monkeypatch, kind, column,
-    ):
+    def test_one_entry_moves_its_own_figure_by_the_kinds_line(self, monkeypatch, kind, column):
         """Every kind and every column: the entry changes, and only its figure follows.
 
         Pylint: ``unused-argument`` -- ``app`` is asked for the reference
@@ -316,8 +306,8 @@ class TestTheIncomeTaxWageHasOneSpelling:
     """
 
     @pytest.mark.parametrize("kind", tuple(PaycheckLineKindEnum))
-    def test_one_entry_moves_the_taxed_gross_the_pre_tax_deductions_and_the_wage(  # pylint: disable=unused-argument
-        self, app, monkeypatch, kind,
+    def test_one_entry_moves_the_taxed_gross_the_pre_tax_deductions_and_the_wage(
+        self, monkeypatch, kind,
     ):
         """Every kind's income-tax entry changed: :data:`_INCOME_TAX_WAGE_WITH_ONE_ENTRY_CHANGED`.
 
@@ -343,9 +333,7 @@ class TestTheIncomeTaxWageHasOneSpelling:
 class TestTheTaxesTabsYear:
     """Pay known by its taxed gross is added up by the same arithmetic (task#5450)."""
 
-    def test_a_taxed_gross_and_its_lines_make_the_paychecks_figures(  # pylint: disable=unused-argument
-        self, app,
-    ):
+    def test_a_taxed_gross_and_its_lines_make_the_paychecks_figures(self):
         """The taxed gross 3,050.00 and the lines of every kind: the base pay is 3,000.00 again.
 
         Pylint: ``unused-argument`` -- ``app`` is asked for the reference
@@ -363,9 +351,7 @@ class TestTheTaxesTabsYear:
         assert totals.taxable_wages == Decimal("2720.00")
         assert totals.pre_tax == Decimal("330.00")
 
-    def test_its_wages_read_their_columns_too(  # pylint: disable=unused-argument
-        self, app, monkeypatch,
-    ):
+    def test_its_wages_read_their_columns_too(self, monkeypatch):
         """The trial's change to the table: its Social Security and Medicare wages lose 5.00.
 
         Pylint: ``unused-argument`` -- ``app`` is asked for the reference

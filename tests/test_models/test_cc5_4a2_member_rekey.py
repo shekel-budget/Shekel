@@ -292,9 +292,7 @@ def _row_members():
 class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
     """The stored past, re-keyed: a member is a bank line or a movement."""
 
-    def test_each_row_member_takes_its_rows_payment_and_the_column_goes(
-        self, app, seed_user, capsys,
-    ):
+    def test_each_row_member_takes_its_rows_payment_and_the_column_goes(self, seed_user, capsys):
         """Two old-shape acts, each re-keyed onto ITS row's payment, not a neighbour's.
 
         Two rows so a re-key that took one payment for every member -- or a
@@ -330,9 +328,7 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
         assert (None, hotel_pay.id, seed_user["account"].id) in _members(hotel_act)
         assert "re-keyed 2 row member(s) onto their payment" in capsys.readouterr().out
 
-    def test_a_payment_dated_off_its_rows_day_is_re_keyed_and_counted(
-        self, app, seed_user, capsys,
-    ):
+    def test_a_payment_dated_off_its_rows_day_is_re_keyed_and_counted(self, seed_user, capsys):
         """The one state under which a re-keyed act reads differently, printed.
 
         The seam mirrors a row's day onto its payment, so production holds none
@@ -360,7 +356,7 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
             "(1 dated on another day than its row)"
         ) in capsys.readouterr().out
 
-    def test_the_downgrade_restores_the_schema_and_re_keys_nothing(self, app, seed_user):
+    def test_the_downgrade_restores_the_schema_and_re_keys_nothing(self, seed_user):
         """A movement member stays one: the revision below writes and reads it.
 
         And the upgrade after it re-keys zero, which is the round trip.
@@ -401,7 +397,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         db.session.rollback()
         return str(caught.value)
 
-    def test_a_row_with_no_payment_refuses(self, app, seed_user):
+    def test_a_row_with_no_payment_refuses(self, seed_user):
         """A Projected row named by an old act -- a Credit or Cancelled close
         matched before today's refusals has the same shape: no payment."""
         _diverge_ids(seed_user)
@@ -429,7 +425,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         assert _is_downgraded(db.session)
         assert _row_members() == [(member_id, unpaid.id)]
 
-    def test_a_payment_on_another_account_refuses(self, app, seed_user):
+    def test_a_payment_on_another_account_refuses(self, seed_user):
         """The row's payment moved to Savings after the act named the row.
 
         The movement key cannot hold the payment to checking's act, and the
@@ -464,7 +460,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         assert _is_downgraded(db.session)
         assert _row_members() == [(member_id, hotel.id)]
 
-    def test_a_payment_another_act_names_refuses(self, app, seed_user):
+    def test_a_payment_another_act_names_refuses(self, seed_user):
         """ONE ACT PER ROW, asserted: the row by its old member, its payment by a new one."""
         _diverge_ids(seed_user)
         hotel = _settled_bill(seed_user)
@@ -497,7 +493,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         )
         assert _is_downgraded(db.session)
 
-    def test_the_same_member_re_keys_once_its_row_holds_its_own_payment(self, app, seed_user):
+    def test_the_same_member_re_keys_once_its_row_holds_its_own_payment(self, seed_user):
         """THE CONTROL for the three refusals: one old-shape member, nothing wrong.
 
         Without it each refusal would pass as well against a revision that
@@ -518,9 +514,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
 class TestThePaymentIsFoundByItsMarkNotByItsParent:
     """The re-key joins on ``covers_settlement``: a purchase is not a payment."""
 
-    def test_a_row_holding_a_purchase_beside_its_payment_re_keys_onto_the_payment(
-        self, app, seed_user,
-    ):
+    def test_a_row_holding_a_purchase_beside_its_payment_re_keys_onto_the_payment(self, seed_user):
         """The schema admits a settled row holding BOTH (``status_seam._covering``'s
         module docstring); the member takes the one the seam marked."""
         _diverge_ids(seed_user)
@@ -546,7 +540,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         }
         assert app_members == {payment.id}
 
-    def test_a_row_holding_only_purchases_is_refused_as_holding_no_payment(self, app, seed_user):
+    def test_a_row_holding_only_purchases_is_refused_as_holding_no_payment(self, seed_user):
         """The shape of the ruling's first example, a bill closed from its purchases.
 
         Staged as an envelope holding a purchase and no payment -- the same
@@ -585,7 +579,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         )
         assert _is_downgraded(db.session)
 
-    def test_a_purchase_on_another_account_beside_the_payment_is_no_refusal(self, app, seed_user):
+    def test_a_purchase_on_another_account_beside_the_payment_is_no_refusal(self, seed_user):
         """Only the PAYMENT's account is asked: a card swipe under the row is not it."""
         _diverge_ids(seed_user)
         card = create_account_of_type(
@@ -611,7 +605,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
 
         assert (None, payment.id, seed_user["account"].id) in _members(act)
 
-    def test_a_purchase_another_act_names_under_the_row_is_no_refusal(self, app, seed_user):
+    def test_a_purchase_another_act_names_under_the_row_is_no_refusal(self, seed_user):
         """Only the PAYMENT's claims are asked: another act's purchase under the row is not it."""
         _diverge_ids(seed_user)
         hotel = _settled_bill(seed_user)
@@ -668,7 +662,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
     touches no member.
     """
 
-    def test_the_move_raised_on_the_row_member_and_passes_on_the_payment(self, app, seed_user):
+    def test_the_move_raised_on_the_row_member_and_passes_on_the_payment(self, seed_user):
         """THE CONTROL first (the defect, reproduced), then the same move re-keyed."""
         import sqlalchemy  # pylint: disable=import-outside-toplevel
         _diverge_ids(seed_user)
@@ -701,9 +695,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         assert _members(act) == members
         assert (None, payment.id, seed_user["account"].id) in members
 
-    def test_the_definition_door_moves_the_row_once_the_act_names_its_payment(
-        self, app, seed_user,
-    ):
+    def test_the_definition_door_moves_the_row_once_the_act_names_its_payment(self, seed_user):
         """CC-356 through its own DOOR, not the assignment it writes.
 
         ``definition_edit.propagate_to_unruled_rows`` -- the rule-less

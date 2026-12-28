@@ -122,9 +122,7 @@ class TestAuditTriggerOverheadReport:
     """Time every workload with and without the audit trigger, and print it."""
 
     @pytest.mark.parametrize("workload_class", WORKLOADS, ids=lambda cls: cls.key)
-    def test_overhead_is_reported(  # pylint: disable=unused-argument
-        self, app, perf_user, capsys, workload_class,
-    ):
+    def test_overhead_is_reported(self, perf_user, capsys, workload_class):
         """Time one workload through the paired harness and print the ratio.
 
         Each sample is one :meth:`~tests._audit_trigger_workloads.Workload.reset`

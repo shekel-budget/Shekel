@@ -365,8 +365,9 @@ class TestThePeriodLabelCannotNameAnotherOwnersPeriod:
     depends on the guard being there.
     """
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_owners_period_id_yields_an_empty_label(
-        self, app, seed_user, seed_periods, seed_second_user, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """The victim's dates do not reach the attacker's window label."""
         with app.app_context():

@@ -110,7 +110,8 @@ class TestFoldIsTotal:
     of their callers.  These tests pin the property that made that possible.
     """
 
-    def test_a_date_before_every_event_folds_to_zero(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_date_before_every_event_folds_to_zero(self, app, seed_user):
         """Before the loan's first event the fold is 0.00 -- an empty prefix.
 
         The loan originates 2025-01-01; asked about 2024-12-31 the fold has no
@@ -121,9 +122,8 @@ class TestFoldIsTotal:
             folded = _fold(loan, seed_user, [date(2024, 12, 31)])
             assert folded[date(2024, 12, 31)] == Decimal("0.00")
 
-    def test_an_unconfigured_loan_folds_to_zero_and_does_not_raise(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_unconfigured_loan_folds_to_zero_and_does_not_raise(self, app, seed_user):
         """No LoanParams at all: 0.00 everywhere, never ``None``, never a raise.
 
         The ledger reader answers ``None`` here (its needs-setup sentinel) and the
@@ -145,7 +145,8 @@ class TestFoldIsTotal:
                 date(2026, 3, 1): Decimal("0.00"),
             }
 
-    def test_a_future_date_does_not_raise(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_future_date_does_not_raise(self, app, seed_user):
         """A future date holds the last RECORDED balance flat instead of raising.
 
         The posting reader raised for ``as_of > today`` -- the partiality that
@@ -161,15 +162,15 @@ class TestFoldIsTotal:
                 _ANCHOR_BALANCE
             )
 
-    def test_no_dates_folds_to_an_empty_map(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_dates_folds_to_an_empty_map(self, app, seed_user):
         """An empty date list is an empty map, not a raise or a default date."""
         with app.app_context():
             loan = _make_loan(seed_user)
             assert _fold(loan, seed_user, []) == {}
 
-    def test_duplicate_and_unsorted_dates_are_answered_independently(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_and_unsorted_dates_are_answered_independently(self, app, seed_user):
         """Each date is folded on its own; order and duplicates do not matter.
 
         The fold walks once and samples, so a caller may pass its dates in any
@@ -185,7 +186,8 @@ class TestFoldIsTotal:
                 early: Decimal("0.00"),
             }
 
-    def test_the_fold_needs_no_owner_calendar(self, app, seed_user, seed_periods, monkeypatch):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_fold_needs_no_owner_calendar(self, app, seed_user, monkeypatch):
         """The fold consults NO owner calendar -- an anchor counts from its own date.
 
         Totality is over the QUESTION (any date, any account).  Pre-C2 an anchor's
@@ -335,7 +337,8 @@ class TestTheFoldTakesNoCalendarAndThePackageHoldsNone:
 class TestFoldValue:
     """Hand-computed balances: the fold's arithmetic, checked against paper."""
 
-    def test_the_opening_folds_to_the_true_up_balance(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_opening_folds_to_the_true_up_balance(self, app, seed_user):
         """With no payments the fold is the LATEST anchor: $100,000.00.
 
         Two anchors: origination ($250,000.00 on 2025-01-01) and the true-up
@@ -495,7 +498,8 @@ class TestFoldCountsAnEventOnTheDayItHappened:
             assert folded[settled] == Decimal("99500.00")
             assert folded[due] == Decimal("99500.00")
 
-    def test_an_anchor_counts_from_its_own_date(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_anchor_counts_from_its_own_date(self, app, seed_user):
         """N-10 closed: an anchor is visible from its OWN date, never days early.
 
         A tracking-start asserted 2026-01-08 sits in period 0 (2026-01-02..01-15).
@@ -529,9 +533,8 @@ class TestFoldCountsAnEventOnTheDayItHappened:
             # Steps to the tracking-start value on its OWN date.
             assert folded[date(2026, 1, 8)] == Decimal("80000.00")
 
-    def test_an_anchor_predating_every_period_counts_from_its_own_date(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_anchor_predating_every_period_counts_from_its_own_date(self, app, seed_user):
         """An anchor before period 0 counts from its own date -- one clock, no calendar.
 
         The origination is 2025-01-01, a year before the user's first pay period.

@@ -332,9 +332,8 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
             BalanceContext.build(seed_user["user"].id),
         )["net_worth"].series
 
-    def test_a_paid_off_loan_gates_from_its_recorded_start(
-        self, app, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_paid_off_loan_gates_from_its_recorded_start(self, app, seed_user, monkeypatch):
         """Ruling R-R112's own example: no $20,000 swing that never happened.
 
         A $20,000.00 loan from 2024-01-22, due the 22nd, first tracked on
@@ -379,8 +378,9 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
             assert series.current_index == 1
             assert series.net == [Decimal("1000.00")] * 4
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_tracked_loan_gates_from_its_tracking_start_not_its_first_row(
-        self, app, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """Ruling R-R111: the gate reads the tracking start, not the first row's date.
 

@@ -289,9 +289,8 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
         _db.session.commit()
         return account, envelope
 
-    def test_an_entry_alone_does_not_move_the_projected_end_balance(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_entry_alone_does_not_move_the_projected_end_balance(self, app, seed_user):
         """Row 1: recording a purchase with NO true-up leaves the figure alone.
 
         Anchor $1,307.66, a $500.00 Groceries envelope with nothing recorded,
@@ -324,9 +323,8 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
                 account, user_id, period,
             ) == _PROJECTED_END
 
-    def test_recording_then_truing_up_then_ticking_cancels_out(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_recording_then_truing_up_then_ticking_cancels_out(self, app, seed_user):
         """Row 2: record the purchase, true up, tick it -- the two cancel.
 
         The same start (-$19.95).  Record the $150.27 purchase, then true the
@@ -383,9 +381,8 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
                 account, user_id, period,
             ) == _PROJECTED_END
 
-    def test_truing_up_FIRST_then_recording_then_ticking_also_cancels(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_truing_up_FIRST_then_recording_then_ticking_also_cancels(self, app, seed_user):
         """Row 3: the order that was WRONG until plan step S1-c.
 
         The same session in the other order: the user reads their bank balance
@@ -456,7 +453,8 @@ class TestOnCheckingTypingABalanceMovesNothing:
         pytest.param(("type", "buy", "tick"), id="typed, then bought"),
         pytest.param(("buy", "tick", "type"), id="typed last"),
     ])
-    def test_the_projected_end_never_moves(self, app, seed_user, seed_periods_today, steps):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_projected_end_never_moves(self, app, seed_user, steps):
         """-$19.95 before the session and after each of its steps."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -518,9 +516,8 @@ class TestTheProjectionIgnoresTheOrderOfABookkeepingSession:
     thing the user actually looked at.
     """
 
-    def test_the_same_session_recorded_in_either_order_gives_one_answer(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_same_session_recorded_in_either_order_gives_one_answer(self, app, seed_user):
         """Anchor-then-settle and settle-then-anchor render the same balance.
 
         The session, in miniature: the bank shows $1,307.66 and two payments

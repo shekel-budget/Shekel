@@ -26,12 +26,10 @@ sighting and deleted the line's column), so every read of it here is raw SQL
 against the re-added column: the ORM attribute of that name is the line's
 read over its sightings now, which this fixture has emptied.
 """
-# pylint: disable=redefined-outer-name
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern,
 # and ``unused-argument`` is unavoidable for a fixture requested for its side
 # effect -- ``pre_migration_shape`` puts the schema back the way the migration
 # found it and the test bodies do not reference what it yields.
-# pylint: disable=unused-argument
 from __future__ import annotations
 
 import contextlib
@@ -173,9 +171,8 @@ def _downgrade():
 class TestTheUpgradeBackfill:
     """Every row that named a merchant comes out naming its own account's."""
 
-    def test_every_named_line_is_pointed_and_a_NAMELESS_one_is_not(
-        self, app, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_every_named_line_is_pointed_and_a_NAMELESS_one_is_not(self, seed_user):
         """The arm that can lose data silently, and the NULL beside it.
 
         ``merchant_id`` stays nullable through the whole revision and the
@@ -207,9 +204,8 @@ class TestTheUpgradeBackfill:
         assert rows[0][1] == rows[1][1]
         assert db.session.query(Merchant).count() == 1
 
-    def test_two_accounts_naming_one_merchant_get_a_row_EACH(
-        self, app, seed_user, seed_second_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "pre_migration_shape")
+    def test_two_accounts_naming_one_merchant_get_a_row_EACH(self, seed_user, seed_second_user):
         """THE firing control for the join's ``account_id`` term.
 
         Drop it from :data:`POINT_LINES_SQL` and the join is ambiguous: one
@@ -237,9 +233,8 @@ class TestTheUpgradeBackfill:
             "WHERE m.account_id = l.account_id"
         )).scalar() == 2
 
-    def test_a_destination_whose_merchant_has_NO_LINE_is_pointed(
-        self, app, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_a_destination_whose_merchant_has_NO_LINE_is_pointed(self, seed_user):
         """THE firing control for the UNION's second arm.
 
         Measured 0 rows on the developer's own database, so nothing anywhere
@@ -280,9 +275,8 @@ class TestTheUpgradeBackfill:
             "Ghost Merchant"
         )
 
-    def test_two_SPELLINGS_of_one_payee_stay_two_merchants(
-        self, app, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_two_SPELLINGS_of_one_payee_stay_two_merchants(self, seed_user):
         """The revision merges nothing, which is the model's stated rule.
 
         Deciding that ``Amazon`` and ``AMAZON`` are one merchant is a guess,
@@ -309,7 +303,8 @@ class TestTheUpgradeBackfill:
 class TestTheDowngradeRestoresTheStrings:
     """Value-lossless in the other direction, on rows the upgrade just made."""
 
-    def test_every_pointed_row_gets_its_own_string_back(self, app, seed_user, pre_migration_shape):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_every_pointed_row_gets_its_own_string_back(self, seed_user):
         """The claim the revision's docstring makes, executed.
 
         A downgrade that missed a row would leave ``merchant`` NULL on a line
@@ -354,9 +349,8 @@ class TestTheDowngradeRestoresTheStrings:
             "SELECT merchant FROM budget.merchant_rules"
         )).scalar() == "Food Lion"
 
-    def test_a_merchant_NOTHING_references_writes_back_nowhere(
-        self, app, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_a_merchant_NOTHING_references_writes_back_nowhere(self, seed_user):
         """The one fact the round trip cannot keep, stated rather than found.
 
         A merchant row that no line and no destination names has nothing to
@@ -391,9 +385,8 @@ class TestTheDowngradeRestoresTheStrings:
 class TestTheAmountsAreUntouched:
     """The revision moves no money, asserted rather than asserted about."""
 
-    def test_no_figure_and_no_day_moves_across_the_backfill(
-        self, app, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_no_figure_and_no_day_moves_across_the_backfill(self, seed_user):
         """Every column but the merchant is identical either side.
 
         The line's columns are the four every source agrees on since plan

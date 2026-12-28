@@ -4,6 +4,8 @@ occurrence and its phase.
 
 from datetime import date
 
+import pytest
+
 from app.extensions import db
 from app.services import pay_period_admin
 from app.services.pay_calendar import calendar_for
@@ -89,9 +91,8 @@ class TestScheduleRebuildRepoint:
         )
         assert_reauthoring_changes_nothing(rule)
 
-    def test_a_reset_keeps_a_bound_that_falls_INSIDE_the_new_schedule(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_reset_keeps_a_bound_that_falls_INSIDE_the_new_schedule(self, seed_user):
         """The half the re-point got wrong, and the reason it is gone.
 
         The re-point moved EVERY captured rule to the new first period,

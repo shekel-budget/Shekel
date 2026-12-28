@@ -90,7 +90,8 @@ class TestAccountLockoutBehaviour:
     above.
     """
 
-    def test_failed_login_increments_counter(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_failed_login_increments_counter(self, app):
         """Each wrong password bumps the email's count and commits.
 
         Verifies the counter survives the transactional boundary and
@@ -105,7 +106,8 @@ class TestAccountLockoutBehaviour:
             assert count_of(_EMAIL) == 1
             assert locked_until_of(_EMAIL) is None
 
-    def test_three_consecutive_failures_increment_to_three(self, app, seed_user, monkeypatch):
+    @pytest.mark.usefixtures("seed_user")
+    def test_three_consecutive_failures_increment_to_three(self, app, monkeypatch):
         """Counter increments monotonically on consecutive failures.
 
         Three failures with a threshold of 5 leaves the counter at 3
@@ -120,7 +122,8 @@ class TestAccountLockoutBehaviour:
             assert count_of(_EMAIL) == 3
             assert locked_until_of(_EMAIL) is None
 
-    def test_threshold_failures_set_locked_until(self, app, seed_user, monkeypatch):
+    @pytest.mark.usefixtures("seed_user")
+    def test_threshold_failures_set_locked_until(self, app, monkeypatch):
         """Reaching the threshold sets ``locked_until`` and zeroes the counter.
 
         With threshold=3 the third failure trips the lockout.  The
@@ -144,7 +147,8 @@ class TestAccountLockoutBehaviour:
             delta = locked_until - before
             assert timedelta(minutes=14) < delta < timedelta(minutes=16)
 
-    def test_locked_account_rejects_correct_password(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_locked_account_rejects_correct_password(self, app):
         """A locked account refuses even the correct password.
 
         This is the timing-oracle defence: while ``locked_until > now`` a
@@ -169,7 +173,8 @@ class TestAccountLockoutBehaviour:
             with pytest.raises(AuthError, match="Invalid email or password"):
                 stranger_signs_in("test@shekel.local", "testpass")
 
-    def test_locked_account_does_not_increment_counter(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_locked_account_does_not_increment_counter(self, app):
         """A locked account's counter is NOT incremented during the window.
 
         This matters because the service zeroes the counter at lockout-
@@ -216,7 +221,8 @@ class TestAccountLockoutBehaviour:
             # tests/test_routes/test_every_guess_counts.py.
             assert locked_until_of(_EMAIL) is not None
 
-    def test_a_correct_password_alone_does_not_clear_the_count(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_correct_password_alone_does_not_clear_the_count(self, app):
         """A correct password leaves the count where it was (ruling#3007).
 
         For an account with a second factor this is only the first check.
@@ -303,7 +309,8 @@ class TestAccountLockoutBehaviour:
             assert count_of(_EMAIL) == 0
             assert locked_until_of(_EMAIL) is None
 
-    def test_lockout_stores_timezone_aware_datetime(self, app, seed_user, monkeypatch):
+    @pytest.mark.usefixtures("seed_user")
+    def test_lockout_stores_timezone_aware_datetime(self, app, monkeypatch):
         """``locked_until`` is timezone-aware (UTC), not a naive datetime.
 
         Comparing a naive datetime to ``datetime.now(timezone.utc)`` in
@@ -319,7 +326,8 @@ class TestAccountLockoutBehaviour:
             assert locked_until is not None
             assert locked_until.tzinfo is not None
 
-    def test_check_constraint_rejects_negative_count(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_check_constraint_rejects_negative_count(self, app):
         """The CHECK constraint blocks writes of a negative count.
 
         Verifies the schema-level guard documented on
@@ -402,7 +410,7 @@ class TestAKnownBrowser:
     (ruling#2996).
     """
 
-    def test_it_passes_the_lock_with_the_right_password(self, app, seed_user):
+    def test_it_passes_the_lock_with_the_right_password(self, seed_user):
         """Locked by strangers with 4 on the count: the user comes back, both untouched."""
         user_id = seed_user["user"].id
         token = _known_browser(user_id)
@@ -413,7 +421,7 @@ class TestAKnownBrowser:
         assert locked_until_of(_EMAIL) == locked_until
         assert count_of(_EMAIL) == 4
 
-    def test_a_stranger_is_still_refused_the_right_password(self, app, seed_user):
+    def test_a_stranger_is_still_refused_the_right_password(self, seed_user):
         """The control: the same lock refuses a browser holding no token."""
         user_id = seed_user["user"].id
         _known_browser(user_id)
@@ -422,7 +430,7 @@ class TestAKnownBrowser:
         with pytest.raises(AuthError, match="Invalid email or password"):
             _attempt(None, _PASSWORD)
 
-    def test_its_wrong_password_counts_on_its_record_alone(self, app, seed_user):
+    def test_its_wrong_password_counts_on_its_record_alone(self, seed_user):
         """One wrong password: 1 on the browser's record, 0 on the account's."""
         user_id = seed_user["user"].id
         token = _known_browser(user_id)
@@ -436,7 +444,7 @@ class TestAKnownBrowser:
             user_id, token,
         ).device.failed_login_count == 1
 
-    def test_the_accounts_threshold_deletes_its_record(self, app, seed_user, monkeypatch, caplog):
+    def test_the_accounts_threshold_deletes_its_record(self, seed_user, monkeypatch, caplog):
         """At a threshold of 3 the third wrong password deletes the record, with its event.
 
         The next wrong password from that browser is a stranger's, so it counts
@@ -498,13 +506,14 @@ class TestALockedAttemptPaysTheCheck:
     (ruling#3110), so the reply cannot depend on whether the password was right.
     """
 
-    def test_an_address_with_no_account_checks_the_dummy(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_an_address_with_no_account_checks_the_dummy(self):
         """One check, against the dummy hash."""
         assert _hashes_checked("nobody@shekel.local", _PASSWORD) == [
             auth_service._DUMMY_PASSWORD_HASH,
         ]
 
-    def test_a_locked_account_checks_its_own_hash(self, app, seed_user):
+    def test_a_locked_account_checks_its_own_hash(self, seed_user):
         """The right password and a wrong one: one check each, against the account's hash.
 
         What a wrong password at an unlocked account checks, so a locked
@@ -517,7 +526,7 @@ class TestALockedAttemptPaysTheCheck:
         assert _hashes_checked(_EMAIL, _PASSWORD) == [password_hash]
         assert _hashes_checked(_EMAIL, "wrong-password") == [password_hash]
 
-    def test_a_wrong_password_checks_the_accounts_hash(self, app, seed_user):
+    def test_a_wrong_password_checks_the_accounts_hash(self, seed_user):
         """One check, against the account's own hash: what the other two cost."""
         password_hash = db.session.get(User, seed_user["user"].id).password_hash
 

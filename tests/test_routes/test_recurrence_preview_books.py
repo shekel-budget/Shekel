@@ -135,8 +135,8 @@ class TestThePreviewTakesTheBooks:
             assert _listed(seed_periods[1]) not in envelope.data
 
     def test_another_owners_account_is_404_on_every_account_control(
-        self, app, auth_client, seed_user, seed_periods, seed_second_user,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_periods, seed_second_user,
+    ):
         """Each id names a row, so each goes through the ownership gate."""
         with app.app_context():
             foreign = seed_second_user["account"].id

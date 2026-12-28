@@ -54,7 +54,8 @@ class TestTheGeneratePassTakesTheReadPass:
       tier prices every uncovered future installment from the DEFINITION.
     """
 
-    def test_the_schedule_derives_nothing_of_its_own(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_schedule_derives_nothing_of_its_own(self, app, seed_user):
         """The pass's memo is the derivation; the value adds none.
 
         The COLD case is the one that matters: it pins that constructing this
@@ -452,7 +453,8 @@ class TestNoOrmPayPeriodEntersTheSeam:
             self._pay_period_imports("app/services/pay_period_write.py")
         )
 
-    def test_the_census_sees_every_spelling_of_the_import(self, tmp_path):
+    @pytest.mark.usefixtures("tmp_path")
+    def test_the_census_sees_every_spelling_of_the_import(self):
         """The CONTROL for the census's own BRANCHES, one per import form.
 
         The live tree exercises exactly one of the three: ``from

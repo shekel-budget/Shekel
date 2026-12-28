@@ -44,7 +44,7 @@ from ._helpers import _submit, _minted, _uncategorized_net, _ALine, _ARow, _payr
 class TestTheDifferenceBecomesARowTheOwnerAccepts:
     """Ruling **R-FN**, on the payroll shape that motivated the step."""
 
-    def test_the_group_is_recorded_and_a_row_is_minted(self, app, seed_user):
+    def test_the_group_is_recorded_and_a_row_is_minted(self, seed_user):
         """The whole act: the deposit records and the five cents exists."""
         line, salary, allowance = _payroll(seed_user)
 
@@ -60,7 +60,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         assert len(rows) == 1
         assert resolved_amount(rows[0]) == Decimal("0.05")
 
-    def test_the_minted_row_is_income_settled_on_the_banks_day(self, app, seed_user):
+    def test_the_minted_row_is_income_settled_on_the_banks_day(self, seed_user):
         """Every column the row is born with, asserted rather than assumed."""
         line, salary, allowance = _payroll(seed_user)
 
@@ -94,7 +94,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         assert row.template.category_id is None
         assert row.account_id == seed_user["account"].id
 
-    def test_a_shortfall_the_bank_TOOK_is_an_expense(self, app, seed_user):
+    def test_a_shortfall_the_bank_TOOK_is_an_expense(self, seed_user):
         """The other direction, which no payroll case can reach.
 
         The sign of the difference decides the transaction TYPE, and a test
@@ -129,7 +129,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         assert group.removes.moves_money is True
         assert group.removes.cash_amount == Decimal("-0.06")
 
-    def test_it_is_named_for_the_banks_own_merchant(self, app, seed_user):
+    def test_it_is_named_for_the_banks_own_merchant(self, seed_user):
         """Developer's decision 2026-08-23: what it is, then who paid it."""
         statement = an_import(seed_user)
         line = a_bank_line(
@@ -154,7 +154,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
             "Statement difference: TOWN OF CLAYTON PAYROLL"
         )
 
-    def test_a_MULTI_LINE_group_is_named_for_the_line_it_posts_on(self, app, seed_user):
+    def test_a_MULTI_LINE_group_is_named_for_the_line_it_posts_on(self, seed_user):
         """One rule for the day and the name, so they describe one movement.
 
         A match's day is ``max(posted_on)`` over its lines, and the row is
@@ -187,7 +187,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         assert payment_of(row).side.bank_day.day == later.posted_on
         assert row.name == "Statement difference: Walmart"
 
-    def test_it_lands_in_the_period_holding_the_banks_day(self, app, seed_user):
+    def test_it_lands_in_the_period_holding_the_banks_day(self, seed_user):
         """The money moved on the bank's day, so that paycheck holds it.
 
         Staged so the members sit in a DIFFERENT period from the line, which
@@ -261,7 +261,7 @@ class TestTheTwoSidesAreRoundedBeforeTheyAreCompared:
 class TestTheLedgerBooksItToUncategorized:
     """Ruling **R-FN**'s mechanism, graded where it actually happens."""
 
-    def test_an_income_difference_reaches_Uncategorized_Income(self, app, seed_user):
+    def test_an_income_difference_reaches_Uncategorized_Income(self, seed_user):
         """The fallback account is created and holds the five cents.
 
         Income is credit-normal, so a `+$0.05` receipt is `-0.05` on the
@@ -281,7 +281,7 @@ class TestTheLedgerBooksItToUncategorized:
             seed_user, LedgerAccountClassEnum.INCOME,
         ) == Decimal("-0.05")
 
-    def test_an_expense_difference_reaches_Uncategorized_Expense(self, app, seed_user):
+    def test_an_expense_difference_reaches_Uncategorized_Expense(self, seed_user):
         """The other class, which is a SECOND row keyed by class."""
         statement = an_import(seed_user)
         line = a_bank_line(
@@ -300,7 +300,7 @@ class TestTheLedgerBooksItToUncategorized:
             seed_user, LedgerAccountClassEnum.EXPENSE,
         ) == Decimal("0.06")
 
-    def test_the_entry_it_posts_BALANCES(self, app, seed_user):
+    def test_the_entry_it_posts_BALANCES(self, seed_user):
         """Both legs, so the row moves cash as well as filling a bucket.
 
         The counter leg alone would satisfy the two cases above while booking
@@ -331,7 +331,7 @@ class TestTheLedgerBooksItToUncategorized:
 class TestTheMintedRowIsAMemberOfTheMatch:
     """The identity holds by CONSTRUCTION, which is the step's whole shape."""
 
-    def test_it_is_recorded_as_a_member(self, app, seed_user):
+    def test_it_is_recorded_as_a_member(self, seed_user):
         """Three members for two submitted rows.
 
         The minted row is named through its PAYMENT -- the covering movement
@@ -359,7 +359,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             payment_of(one).ref for one in (salary, allowance, row)
         }
 
-    def test_what_the_match_names_comes_to_the_line(self, app, seed_user):
+    def test_what_the_match_names_comes_to_the_line(self, seed_user):
         """Without the minted row the other two come to $0.05 less than the bank paid.
 
         What each stores is added up, not what the line says of it.
@@ -376,7 +376,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             for one in (salary, allowance, _minted(seed_user)[0])
         ) == line.amount
 
-    def test_the_next_pass_does_NOT_re_offer_it(self, app, seed_user):
+    def test_the_next_pass_does_NOT_re_offer_it(self, seed_user):
         """A member is claimed, so nothing may match it to something else."""
         line, salary, allowance = _payroll(seed_user)
 
@@ -395,7 +395,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             r for r in review.held_rows.unexplained if r.transaction_id == row.id
         ]
 
-    def test_releasing_the_match_REMOVES_the_row_it_created(self, app, seed_user):
+    def test_releasing_the_match_REMOVES_the_row_it_created(self, seed_user):
         """Developer ruling 2026-08-23, and the postings go with it.
 
         A settle day survives an undo because it is a fact about money that
@@ -429,7 +429,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             seed_user, LedgerAccountClassEnum.INCOME,
         ) == Decimal("0.00")
 
-    def test_UNDO_then_RE_ACCEPT_does_not_double_book(self, app, seed_user):
+    def test_UNDO_then_RE_ACCEPT_does_not_double_book(self, seed_user):
         """The defect the ruling exists to close, as its own control.
 
         Reproduced by adversarial security review 2026-08-23 in two ordinary
@@ -457,7 +457,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             seed_user, LedgerAccountClassEnum.INCOME,
         ) == Decimal("-0.05")
 
-    def test_a_created_row_the_owner_has_EDITED_refuses_the_undo(self, app, seed_user):
+    def test_a_created_row_the_owner_has_EDITED_refuses_the_undo(self, seed_user):
         """Their record now, so this act may not take it.
 
         Deleting it would throw away their work in order to tidy a relation,
@@ -485,7 +485,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         assert db.session.get(Transaction, row.id) is not None
         assert accepted_acts(seed_user)
 
-    def test_a_member_the_act_did_NOT_create_survives_the_undo(self, app, seed_user):
+    def test_a_member_the_act_did_NOT_create_survives_the_undo(self, seed_user):
         """The rule is what this act CREATED, never what it named.
 
         Without that distinction an undo would delete the owner's own rows,

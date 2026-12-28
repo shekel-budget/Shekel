@@ -338,9 +338,8 @@ class TestOwnership:
             # The pair: the same URL shape resolves for the owner's own profile.
             assert auth_client.post(_record_url(mine), data=controls).status_code == 302
 
-    def test_a_profile_that_does_not_exist_is_a_404(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_profile_that_does_not_exist_is_a_404(self, app, auth_client):
         """No such profile: the same 404."""
         with app.app_context():
             response = auth_client.post("/salary/999999/pay", data={

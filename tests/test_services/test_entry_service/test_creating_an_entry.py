@@ -158,9 +158,8 @@ class TestCreateEntry:
                     ),
                 )
 
-    def test_create_entry_rejects_other_user(
-        self, app, seed_user, seed_second_user, seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_create_entry_rejects_other_user(self, app, seed_second_user, seed_entry_template):
         """Reject entry when user does not own the transaction (NotFoundError, not 403)."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -308,7 +307,7 @@ class TestCompanionAccess:
     """Tests for companion user access to entry operations."""
 
     def test_create_entry_as_companion_on_linked_owner(
-        self, app, seed_user, seed_entry_template, seed_companion,
+        self, app, seed_entry_template, seed_companion,
     ):
         """Companion can create entries on their linked owner's transactions."""
         with app.app_context():
@@ -328,8 +327,9 @@ class TestCompanionAccess:
             assert entry.side.id is not None
             assert event(entry.side.id).record.recorded_by_id == companion.id
 
+    @pytest.mark.usefixtures("seed_second_user", "seed_entry_template")
     def test_create_entry_as_companion_on_different_owner(
-        self, app, seed_second_user, seed_entry_template, seed_companion,
+        self, app, seed_second_user, seed_companion,
     ):
         """Companion cannot create entries on transactions owned by a different user."""
         with app.app_context():
@@ -386,7 +386,8 @@ class TestCompanionAccess:
             with pytest.raises(NotFoundError, match="User not found"):
                 entry_service._resolve_owner_id(999999)
 
-    def test_resolve_owner_id_companion_no_linked_owner(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_resolve_owner_id_companion_no_linked_owner(self, app):
         """ValidationError when companion has linked_owner_id=None.
 
         This is a data integrity issue -- companion accounts must always

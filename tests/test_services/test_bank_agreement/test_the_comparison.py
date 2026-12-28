@@ -25,7 +25,8 @@ from ._helpers import _ZERO, _settled, _agreement, _day
 class TestThereIsNothingToCompareWithoutAStatement:
     """An absence, not an empty comparison."""
 
-    def test_an_account_with_no_recorded_line_answers_NOTHING(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_with_no_recorded_line_answers_NOTHING(self, app, seed_user):
         """No outside record exists, so there is no comparison to draw."""
         with app.app_context():
             assert _agreement(seed_user) is None
@@ -111,7 +112,8 @@ class TestATrueUpCannotHideADisagreement:
 class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
     """What each side has that the other does not."""
 
-    def test_a_line_the_app_never_recorded_shows_as_a_residue(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_line_the_app_never_recorded_shows_as_a_residue(self, app, seed_user):
         """The bank moved money the app has no row for, BOTH ways.
 
         A ``-60.00`` debit nobody entered leaves the app's total ``+60.00``
@@ -160,7 +162,8 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
 class TestTheSpanStopsAtTheReadersNow:
     """Past today the app's balance is a PLAN, and a plan is not a record."""
 
-    def test_a_line_dated_beyond_today_is_not_compared(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_line_dated_beyond_today_is_not_compared(self, app, seed_user):
         """Ruling R-G clamps a still-Projected row to ``as_of + 1``.
 
         So every day past the reader's NOW carries plan, and putting a plan
@@ -184,9 +187,8 @@ class TestTheSpanStopsAtTheReadersNow:
             assert agreement.span.last_day == ctx.as_of
             assert all(row.day <= ctx.as_of for row in agreement.days)
 
-    def test_a_statement_ENTIRELY_in_the_future_is_not_reported_as_ABSENT(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_statement_ENTIRELY_in_the_future_is_not_reported_as_ABSENT(self, app, seed_user):
         """The lines exist; none of them is comparable yet.
 
         **A reproduced defect in this step's own first build.** Answering
@@ -214,7 +216,8 @@ class TestTheSpanStopsAtTheReadersNow:
             assert agreement.compared == []
             assert agreement.constant_offset is None
 
-    def test_the_truncation_is_REPORTED_and_never_silent(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_truncation_is_REPORTED_and_never_silent(self, app, seed_user):
         """A span stopping short of what is recorded must say so.
 
         A report of part of the record, presented as a report of the record,
@@ -236,7 +239,8 @@ class TestTheSpanStopsAtTheReadersNow:
             assert agreement.span.recorded_through == beyond
             assert agreement.span.ends_early
 
-    def test_an_ordinary_span_reports_no_truncation(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_ordinary_span_reports_no_truncation(self, app, seed_user):
         """The common case: every recorded line is inside the comparison."""
         with app.app_context():
             _seed_import(
@@ -336,9 +340,10 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         (True, "1000.00", "0.00"),
         (False, "980.00", "0.00"),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_TRUE_UP_after_every_statement_is_a_record(
-        self, app, seed_user, seed_periods, sets_it, declared, moved,
-    ):  # pylint: disable=too-many-arguments
+        self, app, seed_user, sets_it, declared, moved,
+    ):
         """ruling#2400: a true-up speaks for the books on a day no statement priced.
 
         No row is recorded after Feb 2, only a true-up on Feb 20 declaring
@@ -351,9 +356,6 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         day.  On checking, where it is a check (step#1226), it moves nothing
         and is a record still.  The hero stays on the bank's last line, Feb 2,
         and names Feb 20 as how far the records run.
-
-        Pylint: ``too-many-arguments`` -- the fixtures, and the kind with what is typed
-        and what it moves.
         """
         with app.app_context():
             if sets_it:

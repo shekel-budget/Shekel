@@ -7,6 +7,8 @@ R-BAL301).
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
@@ -23,7 +25,8 @@ from tests._test_helpers import (
 class TestComputeDashboardData:
     """Tests for the top-level compute_dashboard_data orchestrator."""
 
-    def test_returns_expected_keys(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_returns_expected_keys(self, app, seed_user):
         """Return dict contains all template context keys."""
         with app.app_context():
             result = savings_dashboard_service.compute_dashboard_data(
@@ -61,7 +64,8 @@ class TestComputeDashboardData:
             assert result["avg_monthly_expenses"] == Decimal("0.00")
             assert result["goal_data"] == []
 
-    def test_checking_account_appears_in_account_data(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_checking_account_appears_in_account_data(self, app, seed_user):
         """The seed user's checking account appears in account_data."""
         with app.app_context():
             result = savings_dashboard_service.compute_dashboard_data(
@@ -72,7 +76,8 @@ class TestComputeDashboardData:
             ]
             assert "Checking" in acct_names
 
-    def test_account_has_current_balance(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_account_has_current_balance(self, app, seed_user):
         """Every projection carries a current_balance of the declared type.
 
         The membership half of this assertion is gone with the dict (plan step
@@ -94,7 +99,8 @@ class TestComputeDashboardData:
 class TestGroupAccountsByCategory:
     """Tests for the category grouping logic."""
 
-    def test_checking_grouped_as_asset(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_checking_grouped_as_asset(self, app, seed_user):
         """Checking accounts are grouped under the 'asset' category."""
         with app.app_context():
             result = savings_dashboard_service.compute_dashboard_data(
@@ -107,7 +113,8 @@ class TestGroupAccountsByCategory:
             ]
             assert "Checking" in asset_names
 
-    def test_savings_account_grouped_as_asset(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_savings_account_grouped_as_asset(self, app, seed_user):
         """Savings accounts are grouped under 'asset'."""
         with app.app_context():
             savings_type = (
@@ -138,7 +145,8 @@ class TestGroupAccountsByCategory:
 class TestEmergencyFundMetrics:
     """Tests for emergency fund coverage computation."""
 
-    def test_total_savings_sums_savings_accounts(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_total_savings_sums_savings_accounts(self, app, seed_user):
         """total_savings includes savings + HYSA balances only."""
         with app.app_context():
             savings_type = (

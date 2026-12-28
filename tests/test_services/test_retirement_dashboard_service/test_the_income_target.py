@@ -93,7 +93,8 @@ class TestTheRetirementDateAloneMovesThePension:
     @pytest.mark.parametrize(
         "opened", [date(2027, 3, 20), date(2029, 3, 20), date(2031, 3, 20)],
     )
-    def test_the_day_the_page_is_opened_moves_nothing(self, app, seed_user, seed_periods, opened):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_day_the_page_is_opened_moves_nothing(self, app, seed_user, opened):
         """Three years before the date, one before it, and a year after it: one figure."""
         with app.app_context():
             self._seed(seed_user)
@@ -113,9 +114,8 @@ class TestTheRetirementDateAloneMovesThePension:
         # (2,895,984.00 - 52,000.00 + 76,133.20) / 48 = 60,835.775.
         (2, "60835.78"),
     ])
-    def test_retiring_later_moves_the_months_with_the_date(
-        self, app, seed_user, seed_periods, later, average,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_retiring_later_moves_the_months_with_the_date(self, app, seed_user, later, average):
         """The retire-later search averages the 48 months before ITS date."""
         with app.app_context():
             self._seed(seed_user)
@@ -210,9 +210,8 @@ class TestTheTargetIsThePassPricers:
             )
         db.session.commit()
 
-    def test_the_stub_priced_net_is_what_the_verdict_reads(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_stub_priced_net_is_what_the_verdict_reads(self, app, seed_user):
         """A pay stub reaches the income target: $1,547.00 a paycheck.
 
         ``1,547.00 x 26 / 12 = 3,351.8333...`` -> ``3,351.83``.  The door
@@ -224,9 +223,8 @@ class TestTheTargetIsThePassPricers:
             picture = _picture(seed_user["user"].id)
             assert picture.net.pre_retirement_net_monthly == Decimal("3351.83")
 
-    def test_without_a_stub_the_formulas_net_is_what_it_reads(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_without_a_stub_the_formulas_net_is_what_it_reads(self, app, seed_user):
         """The same owner with no pay stub: $1,847.00 a paycheck.
 
         ``1,847.00 x 26 / 12 = 4,001.8333...`` -> ``4,001.83``.  The pair is

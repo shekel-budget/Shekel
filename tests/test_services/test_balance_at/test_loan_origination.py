@@ -627,9 +627,8 @@ class TestBrokenLoanFailsLoud:
             assert figures.is_paid_off is True
             assert figures.payoff_date is None
 
-    def test_an_amortizing_account_with_no_loan_params_does_NOT_raise(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_amortizing_account_with_no_loan_params_does_NOT_raise(self, app, seed_user):
         """A Mortgage account whose loan terms were never filled in routes to CASH.
 
         Two clicks in the UI produce it, and it has no OPENING line either, so the

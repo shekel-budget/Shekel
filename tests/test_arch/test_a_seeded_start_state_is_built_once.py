@@ -146,7 +146,8 @@ class TestADeclaredWorldIsPresentAndPrivate:
             f"the second world's owner: it was cloned from the wrong snapshot"
         )
 
-    def test_the_worlds_own_audit_rows_are_not_a_tests_to_see(self, seeded_world):
+    @pytest.mark.usefixtures("seeded_world")
+    def test_the_worlds_own_audit_rows_are_not_a_tests_to_see(self):
         """``system.audit_log`` starts empty, exactly as the template does.
 
         Seeding an owner fires the audit triggers.  Shipping those rows inside

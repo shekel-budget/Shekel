@@ -61,10 +61,9 @@ class TestEveryState:
     """Down and up again over every state a card's side can be in."""
 
     def test_down_stores_the_day_it_is_read_on_and_up_reads_the_same(
-        self, app, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """315 payments into a card: a guess stored where none was given, a given day kept."""
-        del app
         planted = plant_sides_with_no_day(seed_user, seed_periods[1])
         given, read = _stored(), _read()
         guessed = [
@@ -90,9 +89,9 @@ class TestEveryState:
         }
         assert _read() == read
 
-    def test_the_word_for_a_guess_goes_and_comes_back(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_word_for_a_guess_goes_and_comes_back(self):
         """``ref.settled_day_bases`` holds ``borrowed`` below this revision and not at it."""
-        del app, seed_user
         named = text("SELECT count(*) FROM ref.settled_day_bases WHERE name = 'borrowed'")
         assert db.session.execute(named).scalar_one() == 0
         run_migration_callable(_MIGRATION.downgrade, db.session)
@@ -115,9 +114,8 @@ def _a_transfer(seed_user):
 class TestTheRulesOnEachSideOfIt:
     """What each revision refuses, asked of the database after the trip."""
 
-    def test_below_it_a_side_with_no_day_is_refused(self, app, seed_user):
+    def test_below_it_a_side_with_no_day_is_refused(self, seed_user):
         """The older rule: a payment's record states a day, a transfer's too."""
-        del app
         transfer_id = _a_transfer(seed_user)
         run_migration_callable(_MIGRATION.downgrade, db.session)
         with pytest.raises(IntegrityError) as refused:
@@ -130,9 +128,8 @@ class TestTheRulesOnEachSideOfIt:
         )
         db.session.rollback()
 
-    def test_back_at_it_a_paid_transfer_still_holds_both_records(self, app, seed_user):
+    def test_back_at_it_a_paid_transfer_still_holds_both_records(self, seed_user):
         """The rule that asked for two DAYS asks for two records, dated or not."""
-        del app
         transfer_id = _a_transfer(seed_user)
         run_migration_callable(_MIGRATION.downgrade, db.session)
         run_migration_callable(_MIGRATION.upgrade, db.session)

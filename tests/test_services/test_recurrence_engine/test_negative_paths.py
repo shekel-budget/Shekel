@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -248,7 +250,8 @@ class TestNegativePaths:
             assert preserved.status.name == "Received"
             assert preserved.id == target_id
 
-    def test_generate_with_empty_periods_list(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_generate_with_empty_periods_list(self, app, seed_user):
         """Empty periods list returns empty without error.
 
         Input: Template with valid rule, periods=[].

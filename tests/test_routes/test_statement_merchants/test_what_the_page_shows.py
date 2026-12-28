@@ -53,7 +53,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         return account.id
 
     def test_the_page_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, seed_user, _someone_elses_account,
+        self, auth_client, _someone_elses_account,
     ):
         """The security response rule: 404 for both refusals."""
         assert auth_client.get(
@@ -67,7 +67,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         ).status_code == 200
 
     def test_the_answer_door_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, seed_user, _someone_elses_account,
+        self, auth_client, _someone_elses_account,
     ):
         """The write door's own gate."""
         assert auth_client.post(
@@ -203,9 +203,8 @@ class TestOnlyOneMerchantIsEverOnTheWire:
         db.session.commit()
         return target
 
-    def test_a_page_with_no_row_open_submits_NOTHING(
-        self, auth_client, seed_user, _three_merchants,
-    ):
+    @pytest.mark.usefixtures("auth_client", "_three_merchants")
+    def test_a_page_with_no_row_open_submits_NOTHING(self, auth_client, seed_user):
         """A closed list carries no control at all.
 
         **The firing control for the whole design.**  Were the rows rendered
@@ -383,16 +382,16 @@ class TestTheCeilingIsSaidOnTheScreen:
             a_merchant(seed_user, f"Merchant {ordinal:04d}")
         db.session.commit()
 
-    def test_the_page_says_how_many_it_withheld(self, auth_client, seed_user, _past_the_ceiling):
+    @pytest.mark.usefixtures("auth_client", "_past_the_ceiling")
+    def test_the_page_says_how_many_it_withheld(self, auth_client, seed_user):
         """The disclosure, and the link that lifts the bound."""
         page = _page(auth_client, seed_user["account"].id)
 
         assert f"Showing {DIRECTORY_LIMIT} of {DIRECTORY_LIMIT + 1}" in page
         assert "all=1" in page
 
-    def test_the_lifted_page_says_nothing_about_a_bound(
-        self, auth_client, seed_user, _past_the_ceiling,
-    ):
+    @pytest.mark.usefixtures("auth_client", "_past_the_ceiling")
+    def test_the_lifted_page_says_nothing_about_a_bound(self, auth_client, seed_user):
         """The pairing: the footer appears only when the ceiling BINDS."""
         page = _page(auth_client, seed_user["account"].id, all=1)
 
@@ -429,9 +428,8 @@ class TestTheSearchBoxActuallySearches:
         a_merchant(seed_user, "Walmart")
         db.session.commit()
 
-    def test_the_form_emits_exactly_one_control_named_q(
-        self, auth_client, seed_user, _two_merchants,
-    ):
+    @pytest.mark.usefixtures("auth_client", "_two_merchants")
+    def test_the_form_emits_exactly_one_control_named_q(self, auth_client, seed_user):
         """The firing control for the defect itself.
 
         Counted on a page that ALREADY has a search, because that is the only
@@ -443,7 +441,8 @@ class TestTheSearchBoxActuallySearches:
 
         assert page.count('name="q"') == 1
 
-    def test_a_second_search_finds_the_SECOND_term(self, auth_client, seed_user, _two_merchants):
+    @pytest.mark.usefixtures("auth_client", "_two_merchants")
+    def test_a_second_search_finds_the_SECOND_term(self, auth_client, seed_user):
         """What the owner actually experiences, end to end.
 
         **It submits the FORM rather than a hand-built URL**, and that is the
@@ -462,13 +461,15 @@ class TestTheSearchBoxActuallySearches:
 
         assert list(_rows(second.get_data(as_text=True))) == ["Walmart"]
 
-    def test_the_box_redisplays_what_was_typed(self, auth_client, seed_user, _two_merchants):
+    @pytest.mark.usefixtures("auth_client", "_two_merchants")
+    def test_the_box_redisplays_what_was_typed(self, auth_client, seed_user):
         """A search box that forgets the term reads as a failed search."""
         page = _page(auth_client, seed_user["account"].id, q="duke")
 
         assert 'value="duke"' in page
 
-    def test_CLEAR_clears_the_search(self, auth_client, seed_user, _two_merchants):
+    @pytest.mark.usefixtures("auth_client", "_two_merchants")
+    def test_CLEAR_clears_the_search(self, auth_client, seed_user):
         """`close_url` keeps the view; the Clear link must not.
 
         It is rendered only when there is something to clear, and it pointed at
@@ -485,8 +486,9 @@ class TestTheSearchBoxActuallySearches:
             "Duke Energy", "Walmart",
         }
 
+    @pytest.mark.usefixtures("auth_client", "_two_merchants")
     def test_the_WHOLE_LIST_link_escapes_a_search_that_matched_nothing(
-        self, auth_client, seed_user, _two_merchants,
+        self, auth_client, seed_user,
     ):
         """The only way out of an empty result, and it used to lead back in.
 
@@ -508,9 +510,8 @@ class TestTheSearchBoxActuallySearches:
             "Duke Energy", "Walmart",
         }
 
-    def test_a_search_longer_than_the_control_can_send_is_404(
-        self, auth_client, seed_user, _two_merchants,
-    ):
+    @pytest.mark.usefixtures("auth_client", "_two_merchants")
+    def test_a_search_longer_than_the_control_can_send_is_404(self, auth_client, seed_user):
         """`maxlength` is a browser courtesy; the server bounds it too.
 
         A value this page's own control cannot produce is a tampered or stale
@@ -520,7 +521,8 @@ class TestTheSearchBoxActuallySearches:
             _url(seed_user["account"].id, q="a" * (SEARCH_MAX_LENGTH + 1)),
         ).status_code == 404
 
-    def test_a_search_AT_the_bound_still_answers(self, auth_client, seed_user, _two_merchants):
+    @pytest.mark.usefixtures("auth_client", "_two_merchants")
+    def test_a_search_AT_the_bound_still_answers(self, auth_client, seed_user):
         """The pairing: the refusal above is about the LENGTH, not the box."""
         assert auth_client.get(
             _url(seed_user["account"].id, q="a" * SEARCH_MAX_LENGTH),

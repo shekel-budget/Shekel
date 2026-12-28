@@ -30,7 +30,7 @@ from scripts.integrity_check import check_balance_anomalies
 class TestBalanceAnomalies:
     """Tests for BA-* balance anomaly checks."""
 
-    @pytest.mark.usefixtures("seed_user", "seed_periods")
+    @pytest.mark.usefixtures("seed_periods")
     def test_clean_database_no_anomalies(self):
         """No balance anomalies on a properly seeded database."""
         results = check_balance_anomalies(db.session)
@@ -91,7 +91,7 @@ class TestBalanceAnomalies:
             "page; it must fail the sweep, not warn"
         )
 
-    @pytest.mark.usefixtures("seed_user", "seed_periods")
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_other_balance_checks_stay_warnings(self):
         """BA-05 and BA-06 are warnings; only BA-01 escalated.
 

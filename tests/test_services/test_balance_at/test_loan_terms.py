@@ -193,7 +193,8 @@ class TestLoanTermsAreScenarioIndependent:
             with pytest.raises(ValueError, match="baseline scenario"):
                 balance_at.loan_figures(account, ctx)
 
-    def test_a_non_loan_answers_none_before_any_guard(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_non_loan_answers_none_before_any_guard(self, app, seed_user):
         """Both entries keep the not-a-loan test AHEAD of the scenario guard.
 
         ``home_equity_service`` uses the ``None`` return as its configured-loan

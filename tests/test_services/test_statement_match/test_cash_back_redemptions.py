@@ -145,7 +145,7 @@ class TestTheImportRecordsARedemption:
     """$15.00 of cash back on a card owing $800.00."""
 
     @pytest.mark.parametrize("name", _CASH_BACK)
-    def test_it_is_an_entry_under_the_cards_Cash_back_item(self, app, seed_user, card, name):
+    def test_it_is_an_entry_under_the_cards_Cash_back_item(self, seed_user, card, name):
         """-$15.00 the bank showed that day, in a Paid spending row of the item."""
         checking = seed_user["account"]
         line = _money_in(seed_user, card, name, "15.00")
@@ -186,7 +186,7 @@ class TestTheImportRecordsARedemption:
         assert review_set(a_scope(seed_user, card)).unmatched == ()
 
     @pytest.mark.parametrize("second_day", (5, 7))
-    def test_a_second_one_in_the_paycheck_joins_the_row(self, app, seed_user, card, second_day):
+    def test_a_second_one_in_the_paycheck_joins_the_row(self, seed_user, card, second_day):
         """$15.00 and $25.00, on one day or two: one item, one row, two entries.
 
         The row keeps the day its first redemption closed it on, and the card
@@ -211,7 +211,7 @@ class TestTheImportRecordsARedemption:
         assert db.session.query(CardItem).count() == 1
         assert _balance(seed_user, card) == Decimal("-760.00")
 
-    def test_the_card_s_interest_joins_its_own_row_the_same_way(self, app, seed_user, card):
+    def test_the_card_s_interest_joins_its_own_row_the_same_way(self, seed_user, card):
         """Two charges of one press (step#1247): the row keeps its first one's day.
 
         One press is what could part them: its second line finds the row the
@@ -244,7 +244,7 @@ class TestTheImportRecordsARedemption:
             _day(seed_user), _day(seed_user, 7),
         ]
 
-    def test_its_undo_takes_the_row_and_the_item_with_its_last_row(self, app, seed_user, card):
+    def test_its_undo_takes_the_row_and_the_item_with_its_last_row(self, seed_user, card):
         """R-BAL27: the item goes with its last row, and the line is open again."""
         line = _money_in(seed_user, card, _CASH_BACK[0], "15.00")
 
@@ -258,7 +258,7 @@ class TestTheImportRecordsARedemption:
             a_scope(seed_user, card),
         ).unmatched] == [line.id]
 
-    def test_undoing_one_of_two_leaves_the_other(self, app, seed_user, card):
+    def test_undoing_one_of_two_leaves_the_other(self, seed_user, card):
         """The first, whose act made the row, undone: the row stays with the second."""
         first = _recorded(
             seed_user, card, _money_in(seed_user, card, _CASH_BACK[0], "15.00"),
@@ -281,7 +281,7 @@ class TestNoAnswerDivertsIt:
     """A stored answer for the cash back merchant is read for nothing."""
 
     @pytest.mark.parametrize("answer", ("income", "envelope"))
-    def test_a_stored_answer_still_records_it_under_the_item(self, app, seed_user, card, answer):
+    def test_a_stored_answer_still_records_it_under_the_item(self, seed_user, card, answer):
         """An answer stored before the ruling: a refund or income no more."""
         a_rule(
             seed_user, _CASH_BACK[0], account=card,
@@ -308,7 +308,7 @@ class TestNoAnswerDivertsIt:
         assert row.template_id == held_cash_back_item(card.id).id
         assert row.category_id is None
 
-    def test_a_rule_named_deposit_on_a_card_stays_a_one_off(self, app, seed_user, card):
+    def test_a_rule_named_deposit_on_a_card_stays_a_one_off(self, seed_user, card):
         """Another merchant's deposit a rule names a category for is no redemption."""
         category = seed_user["categories"]["Salary"]
         a_rule(seed_user, _STORE, account=card, income_category_id=category.id)
@@ -322,9 +322,8 @@ class TestNoAnswerDivertsIt:
         assert row.template.name == _STORE
         assert held_cash_back_item(card.id) is None
 
-    def test_the_same_words_on_CHECKING_are_an_income_one_off(
-        self, app, seed_user, card,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("card")
+    def test_the_same_words_on_CHECKING_are_an_income_one_off(self, seed_user):
         """Only a card holds cash back: on checking the line is what it was."""
         checking = seed_user["account"]
         line = _money_in(seed_user, checking, _CASH_BACK[0], "15.00")
@@ -345,7 +344,7 @@ class TestTheRuleDoorTakesOnlyNever:
     @pytest.mark.parametrize(
         "answer", (RuleAnswer.INCOME_CATEGORY, RuleAnswer.ALWAYS_ASK),
     )
-    def test_every_other_answer_is_refused(self, app, seed_user, card, answer):
+    def test_every_other_answer_is_refused(self, seed_user, card, answer):
         """Refused with the sentence that says why, and nothing stored."""
         _money_in(seed_user, card, _CASH_BACK[0], "15.00")
         fields = (
@@ -365,7 +364,7 @@ class TestTheRuleDoorTakesOnlyNever:
         assert "Cash back item" in refusal
         assert db.session.query(MerchantRule).count() == 0
 
-    def test_never_is_taken_and_the_list_says_why(self, app, seed_user, card):
+    def test_never_is_taken_and_the_list_says_why(self, seed_user, card):
         """*Never a purchase* is stored; the row says it is all the merchant takes."""
         _money_in(seed_user, card, _CASH_BACK[0], "15.00")
 
@@ -383,7 +382,7 @@ class TestTheRuleDoorTakesOnlyNever:
         assert entry.summary.takes_only_never
         assert not entry.summary.pays_this_account
 
-    def test_the_list_says_where_its_lines_go_whatever_is_answered(self, app, seed_user, card):
+    def test_the_list_says_where_its_lines_go_whatever_is_answered(self, seed_user, card):
         """The Cash back item, unanswered and answered *never*; a store has not been said.
 
         An import records its lines there with no answer asked (ruling#5675), so
@@ -428,7 +427,7 @@ class TestTheReceiptNamesWhatItIsFiledUnder:
         db.session.commit()
         return outcome
 
-    def test_an_item_with_no_category_says_so(self, app, seed_user, card):
+    def test_an_item_with_no_category_says_so(self, seed_user, card):
         """The first redemption makes the item, filed under none."""
         line = _money_in(seed_user, card, _CASH_BACK[0], "15.00")
 
@@ -443,7 +442,7 @@ class TestTheReceiptNamesWhatItIsFiledUnder:
         # as still to file.
         assert (outcome.redeemed_count, outcome.uncategorized_count) == (1, 0)
 
-    def test_an_item_the_owner_renamed_and_filed_names_both(self, app, seed_user, card):
+    def test_an_item_the_owner_renamed_and_filed_names_both(self, seed_user, card):
         """finding#5658: it said *no category yet* over an item that has one.
 
         The item and its row take the name and the category together, as the
@@ -472,7 +471,7 @@ class TestTheReceiptNamesWhatItIsFiledUnder:
 class TestTheReconcileCardNamesTheItem:
     """The ADD pane says what the row will be, under the item's own names."""
 
-    def test_before_the_first_redemption_it_names_the_item_to_be_made(self, app, seed_user, card):
+    def test_before_the_first_redemption_it_names_the_item_to_be_made(self, seed_user, card):
         """No item yet: the name the first redemption gives it, no category."""
         _money_in(seed_user, card, _CASH_BACK[0], "15.00")
 
@@ -486,7 +485,7 @@ class TestTheReconcileCardNamesTheItem:
             TransactionTemplate.newest_account_id == card.id,
         ).count() == 0
 
-    def test_after_it_names_the_owners_name_and_category(self, app, seed_user, card):
+    def test_after_it_names_the_owners_name_and_category(self, seed_user, card):
         """Renamed and filed under a category, the next line's pane says so."""
         _recorded(
             seed_user, card, _money_in(seed_user, card, _CASH_BACK[0], "15.00"),

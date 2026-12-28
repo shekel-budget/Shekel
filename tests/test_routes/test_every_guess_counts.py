@@ -662,13 +662,9 @@ class TestARefusedGuessLogsItsAddress:
 
             assert self._addresses(caplog, EVT_LOGIN_FAILED) == [self._CLIENT]
 
-    def test_a_wrong_password_at_change_password(
-        self, app, client, seed_user, caplog,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_a_wrong_password_at_change_password(self, app, client, caplog):
         """Change password logs a wrong current password."""
-        # Pylint: ``unused-argument`` -- ``seed_user`` is asked for so the
-        # account exists to sign in to.
-        # pylint: disable=unused-argument
         with app.app_context():
             self._sign_in(client)
 

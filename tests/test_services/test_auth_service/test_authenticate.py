@@ -20,21 +20,22 @@ class TestAuthenticate:
             assert user.id == seed_user["user"].id
             assert user.email == "test@shekel.local"
 
-    def test_authenticate_raises_auth_error_on_wrong_email(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_authenticate_raises_auth_error_on_wrong_email(self, app):
         """A stranger's sign-in raises AuthError when the email does not exist."""
         with app.app_context():
             with pytest.raises(AuthError, match="Invalid email or password"):
                 stranger_signs_in("nobody@shekel.local", "testpass")
 
-    def test_authenticate_raises_auth_error_on_wrong_password(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_authenticate_raises_auth_error_on_wrong_password(self, app):
         """A stranger's sign-in raises AuthError when the password is wrong."""
         with app.app_context():
             with pytest.raises(AuthError, match="Invalid email or password"):
                 stranger_signs_in("test@shekel.local", "wrongpass")
 
-    def test_authenticate_unknown_email_runs_timing_equalization_bcrypt(
-        self, app, seed_user, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_authenticate_unknown_email_runs_timing_equalization_bcrypt(self, app, monkeypatch):
         """An unknown email pays the same bcrypt cost as a wrong password.
 
         deep-quality-hunt #27: without timing equalization the no-user
@@ -173,7 +174,8 @@ class TestNegativeAndBoundaryPaths:
         assert hashed.startswith("$2b$")
         assert auth_service.verify_password(password_72, hashed) is True
 
-    def test_authenticate_none_email(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_authenticate_none_email(self, app):
         """Authenticating with None email raises AuthError, not a TypeError.
 
         A malformed request could pass None. The service must raise AuthError,
@@ -185,7 +187,8 @@ class TestNegativeAndBoundaryPaths:
             with pytest.raises(AuthError, match="Invalid email or password"):
                 stranger_signs_in(None, "testpass")
 
-    def test_authenticate_none_password(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_authenticate_none_password(self, app):
         """Authenticating with None password raises AuthError, not AttributeError.
 
         verify_password() guards against None input by returning False,
@@ -241,7 +244,8 @@ class TestNegativeAndBoundaryPaths:
             with pytest.raises(ValidationError, match="at least 12 characters"):
                 auth_service.change_password(user, "testpass", "short11char", device=None)
 
-    def test_authenticate_empty_string_email(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_authenticate_empty_string_email(self, app):
         """Authenticating with empty-string email raises AuthError.
 
         Empty string is different from None. Both must be handled.

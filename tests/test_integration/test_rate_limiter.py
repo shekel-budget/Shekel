@@ -136,7 +136,7 @@ class TestDefaultLimitCeiling:
     request rate.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_default_per_minute_limit_trips_on_undecorated_route(self):
         """A route with no @limiter.limit gets the default per-minute ceiling.
 
@@ -182,7 +182,7 @@ class TestDefaultLimitCeiling:
         finally:
             _disable_limiter(rate_app)
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_default_limit_emits_retry_after_header(self):
         """A 429 from the default ceiling carries a Retry-After header.
 
@@ -242,7 +242,7 @@ class TestHealthEndpointExemption:
     self-inflicted DoS on rate limiting.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_health_bypasses_per_minute_default_ceiling(self):
         """/health must succeed past the 30/minute default ceiling.
 
@@ -285,7 +285,7 @@ class TestFailClosedOnStorageOutage:
     during a Valkey outage.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_storage_outage_returns_5xx_not_200(self):
         """A storage exception during a rate-limit check produces 5xx.
 
@@ -662,7 +662,7 @@ class TestRateLimitHeaders:
     to inspect Valkey directly to learn current consumption.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_x_ratelimit_headers_present_on_limited_route(self):
         """A limited request carries X-RateLimit-Limit and -Remaining headers.
 
@@ -779,4 +779,3 @@ class TestStorageBackendIsConfigDriven:
 # for several tests in this module.  Importing it implicitly via
 # function arguments wires the fixture chain; an explicit pytest.mark
 # is not needed.
-pytestmark = pytest.mark.usefixtures("setup_database")

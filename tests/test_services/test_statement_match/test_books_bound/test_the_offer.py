@@ -53,7 +53,7 @@ class TestTheComparisonItself:
 class TestTheReviewPassStopsOfferingIt:
     """The OFFER half: such a line reaches no list the screen draws from."""
 
-    def test_an_outflow_ON_the_books_day_is_not_creatable(self, app, seed_user):
+    def test_an_outflow_ON_the_books_day_is_not_creatable(self, seed_user):
         """FIRING CONTROL: this is the `-$108.87` Amazon line's shape.
 
         Before this step it sat in ``creatable`` with ``withheld=None``, so
@@ -68,7 +68,7 @@ class TestTheReviewPassStopsOfferingIt:
         assert [item.line.line_id for item in review.creatable] == []
         assert [line.line_id for line in review.unmatched] == []
 
-    def test_an_inflow_ON_the_books_day_is_not_recordable(self, app, seed_user):
+    def test_an_inflow_ON_the_books_day_is_not_recordable(self, seed_user):
         """FIRING CONTROL: the `$2,573.42` payroll deposit's shape.
 
         The inflow arm is a separate list with a separate door, so a fix that
@@ -83,7 +83,7 @@ class TestTheReviewPassStopsOfferingIt:
 
         assert [item.line.line_id for item in review.recordable_inflows] == []
 
-    def test_no_PROPOSAL_is_made_for_it(self, app, seed_user):
+    def test_no_PROPOSAL_is_made_for_it(self, seed_user):
         """FIRING CONTROL, and the worst of the three exposures.
 
         Two of the four lines Checking's books cannot hold were proposals the
@@ -110,7 +110,7 @@ class TestTheReviewPassStopsOfferingIt:
         assert review.proposals == ()
         assert line.id not in {other.line_id for other in review.unmatched}
 
-    def test_the_same_line_past_EARLIER_books_IS_proposed_against_that_row(self, app, seed_user):
+    def test_the_same_line_past_EARLIER_books_IS_proposed_against_that_row(self, seed_user):
         """POSITIVE CONTROL for the case above (C18-a adversarial review, L3).
 
         That case's row is filed a paycheck on, so its line sits at the very
@@ -138,7 +138,7 @@ class TestTheReviewPassStopsOfferingIt:
             for proposal in review.proposals
         ] == [[line.id]]
 
-    def test_a_line_the_day_AFTER_is_offered(self, app, seed_user):
+    def test_a_line_the_day_AFTER_is_offered(self, seed_user):
         """The other side of the boundary, so the split is not simply "all".
 
         Separated from the case above deliberately: a ``>=`` written for a
@@ -155,7 +155,7 @@ class TestTheReviewPassStopsOfferingIt:
         assert [item.line.line_id for item in review.creatable] == [line.id]
         assert review.bounds.books is None
 
-    def test_the_bound_grades_the_POSTING_day_and_not_the_swipe_day(self, app, seed_user):
+    def test_the_bound_grades_the_POSTING_day_and_not_the_swipe_day(self, seed_user):
         """FIRING CONTROL for a RULED behaviour nothing else exercises.
 
         ``cash_ledger.reject_line_before_books_open`` rules it explicitly --
@@ -191,7 +191,7 @@ class TestTheReviewPassStopsOfferingIt:
 class TestWhatTheScreenSaysInstead:
     """The bound: a count, its day, the figure it is inside, and the act."""
 
-    def test_the_bound_names_the_opening_and_the_lines(self, app, seed_user):
+    def test_the_bound_names_the_opening_and_the_lines(self, seed_user):
         """A count with no day and no figure cannot be acted on.
 
         Built on ACCOUNT 10's shape -- books opening ten days into the pay
@@ -245,7 +245,7 @@ class TestWhatTheScreenSaysInstead:
         assert review.bounds.before_calendar_count == 0
         assert len(review.unmatched) == 1
 
-    def test_a_cards_opening_is_written_as_every_page_writes_a_negative(self, app, seed_user):
+    def test_a_cards_opening_is_written_as_every_page_writes_a_negative(self, seed_user):
         """A Visa opened owing $250.00, one line that day: the minus before the dollar sign.
 
         The statement screen keeps a card's minus sign (ruling#7059).  It read
@@ -261,7 +261,7 @@ class TestWhatTheScreenSaysInstead:
 
         assert "opening balance of -$250.00.  Its books open" in bound.said
 
-    def test_the_last_day_is_the_LATEST_HELD_LINE_and_not_the_books_day(self, app, seed_user):
+    def test_the_last_day_is_the_LATEST_HELD_LINE_and_not_the_books_day(self, seed_user):
         """FIRING CONTROL: ``last_day`` is ``max(held)``, not ``opened_on``.
 
         Every other case in this file puts a held line ON the books day, so
@@ -291,7 +291,7 @@ class TestWhatTheScreenSaysInstead:
         assert bound.last_day < bound.opened_on
         assert bound.opened_on == opened_on
 
-    def test_the_act_is_stated_apart_from_the_bound(self, app, seed_user):
+    def test_the_act_is_stated_apart_from_the_bound(self, seed_user):
         """A surface with a URL links the act; one without prints it.
 
         They are separate strings for that reason, so neither restates the
@@ -317,7 +317,7 @@ class TestWhatTheScreenSaysInstead:
     # Reconcile page decides for itself which bounds it states
     # (``_reconcile._unexamined``).
 
-    def test_the_two_day_bounds_are_DISJOINT(self, app, seed_user):
+    def test_the_two_day_bounds_are_DISJOINT(self, seed_user):
         """A line before BOTH bounds is counted ONCE, under the calendar.
 
         FIRING CONTROL for the ORDER in ``bounded_lines``.  On the developer's
@@ -339,7 +339,7 @@ class TestWhatTheScreenSaysInstead:
         assert bounds.before_calendar_count == 1
         assert bounds.books.count == 1
 
-    def test_the_reconcile_page_carries_the_bound_and_its_act(self, app, seed_user):
+    def test_the_reconcile_page_carries_the_bound_and_its_act(self, seed_user):
         """The page surfaces the bound whole, with the act the template links.
 
         A bound with no way to act on it is the shape this package moved the
@@ -385,7 +385,7 @@ class TestWhatTheScreenSaysInstead:
 class TestTheGridBadgeAgreesWithTheScreen:
     """A figure and its caption may not disagree."""
 
-    def test_a_line_the_books_cannot_hold_is_not_counted(self, app, seed_user):
+    def test_a_line_the_books_cannot_hold_is_not_counted(self, seed_user):
         """FIRING CONTROL: the badge would promise work no screen offers.
 
         ``awaiting_review_count`` applies exactly the predicates the review
@@ -399,7 +399,7 @@ class TestTheGridBadgeAgreesWithTheScreen:
             seed_user["account"].id, calendar_for(seed_user["user"].id),
         ) == 0
 
-    def test_it_still_equals_proposals_plus_unmatched(self, app, seed_user):
+    def test_it_still_equals_proposals_plus_unmatched(self, seed_user):
         """The invariant the badge exists to keep, with BOTH kinds present.
 
         **The fixture stages a row for the later line to be PROPOSED against,

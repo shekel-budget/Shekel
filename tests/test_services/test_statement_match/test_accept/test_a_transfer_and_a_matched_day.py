@@ -96,7 +96,7 @@ class TestATransferIsMatchedThroughItsService:
         assert isinstance(destination, Account)
         return transfer
 
-    def test_a_projected_transfer_settles_through_the_transfer_service(self, app, seed_user):
+    def test_a_projected_transfer_settles_through_the_transfer_service(self, seed_user):
         """One call settles the transfer and dates both its sides' records.
 
         Each side is its RECORD since plan step ``balance:X-bi-6-4d-2`` (ruling
@@ -118,7 +118,7 @@ class TestATransferIsMatchedThroughItsService:
         assert transfer.status.is_settled
         assert side_on(moved, transfer.to_account_id).bank_day is not None
 
-    def test_a_settled_transfer_sides_day_is_CORRECTED(self, app, seed_user):
+    def test_a_settled_transfer_sides_day_is_CORRECTED(self, seed_user):
         """The majority case on real data, and the one a settle verb cannot do.
 
         ``transfer_service.settle_transfer`` is an idempotent no-op on a
@@ -145,7 +145,7 @@ class TestATransferIsMatchedThroughItsService:
             event_of(transfer), transfer.from_account_id,
         ).bank_day.day == bank_day
 
-    def test_a_match_states_ITS_side_and_the_far_side_borrows(self, app, seed_user):
+    def test_a_match_states_ITS_side_and_the_far_side_borrows(self, seed_user):
         """The bank showed Checking; Savings' side borrows that day (ruling R-BAL89).
 
         Plan step ``balance:X-bi-6-4c-3`` (design D5): the matcher states
@@ -170,7 +170,7 @@ class TestATransferIsMatchedThroughItsService:
             bank_day, HowKnown.WORKED_OUT,
         )
 
-    def test_a_correction_moves_a_side_that_only_borrowed_its_day(self, app, seed_user):
+    def test_a_correction_moves_a_side_that_only_borrowed_its_day(self, seed_user):
         """Paid pressed, then the statement: BOTH sides land on the bank's day.
 
         Ruling **R-BAL163**'s worked example: a Paid press leaves both sides
@@ -202,7 +202,7 @@ class TestATransferIsMatchedThroughItsService:
             bank_day, HowKnown.WORKED_OUT,
         )
 
-    def test_a_correction_leaves_a_far_side_with_its_own_day(self, app, seed_user):
+    def test_a_correction_leaves_a_far_side_with_its_own_day(self, seed_user):
         """A far side the owner TYPED keeps its day when Checking's statement moves Checking.
 
         Declared change 2 of plan step ``balance:X-bi-6-4c-3``: a statement
@@ -228,7 +228,7 @@ class TestATransferIsMatchedThroughItsService:
         )
         assert side_on(moved, transfer.to_account_id).bank_day == typed_day
 
-    def test_a_hidden_TRANSFER_is_not_matchable(self, app, seed_user):
+    def test_a_hidden_TRANSFER_is_not_matchable(self, seed_user):
         """Not money this account owes, and pricing one asks about a gone row.
 
         The flag is set on the transfer directly rather than through

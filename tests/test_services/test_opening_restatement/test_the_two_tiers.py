@@ -164,9 +164,8 @@ class TestTheTwoTiersAgree:
                 sa.text(_OPENED_ON_IN_SQL), {"a": account.id},
             ).scalar() == account_opening_fact(account.id).opened_on
 
-    def test_the_LATER_ROW_governs_even_when_its_instant_is_EARLIER(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_LATER_ROW_governs_even_when_its_instant_is_EARLIER(self, app, seed_user):
         """The governing order is ``id``, and ``created_at`` would invert it.
 
         **The defect this pins is a silent no-op on the level every balance
@@ -236,9 +235,8 @@ class TestTheTwoTiersAgree:
                 sa.text(_OPENED_ON_IN_SQL), {"a": account.id},
             ).scalar() == date(2026, 1, 6)
 
-    def test_the_python_reader_and_the_SQL_function_name_one_row(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_python_reader_and_the_SQL_function_name_one_row(self, app, seed_user):
         """After a restatement both tiers agree which row governs.
 
         The two order by ``(created_at DESC, id DESC)`` from one stated

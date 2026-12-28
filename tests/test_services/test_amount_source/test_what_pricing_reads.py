@@ -51,9 +51,7 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
     """
 
     @pytest.mark.parametrize("nudge", [Decimal("1000.00")])
-    def test_a_template_rows_answer_ignores_its_own_column(
-        self, app, seed_user, seed_periods, nudge,
-    ):
+    def test_a_template_rows_answer_ignores_its_own_column(self, seed_user, seed_periods, nudge):
         """Re-pricing the row's column moves nothing: the definition decides.
 
         The nudge is written in memory and never flushed, because since plan
@@ -85,7 +83,7 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
             assert priced_alone(amounts_by_key, txn, basis) == before
             write_past_the_amount_seam(txn, None)
 
-    def test_a_declared_row_cannot_carry_a_rival_figure_at_all(self, app, seed_user, seed_periods):
+    def test_a_declared_row_cannot_carry_a_rival_figure_at_all(self, seed_user, seed_periods):
         """The invariance above, made structural rather than asserted.
 
         A derived row whose column holds a figure is the state the whole arc
@@ -104,7 +102,7 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
             db.session.flush()
         db.session.rollback()
 
-    def test_a_legs_answer_ignores_its_parents_column(self, app, seed_user, seed_periods):
+    def test_a_legs_answer_ignores_its_parents_column(self, seed_user, seed_periods):
         """Only the definition moves a generated transfer's leg.
 
         **Renamed and re-expressed at plan step balance:X-bi-6-4d-2** (it was
@@ -146,7 +144,7 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
             expense_leg.cell_key: Decimal("199.00"),
         }
 
-    def test_an_own_rows_answer_follows_its_own_column(self, app, seed_user, seed_periods):
+    def test_an_own_rows_answer_follows_its_own_column(self, seed_user, seed_periods):
         """The other half of the property: an OWN row's column IS its answer."""
         txn = add_txn(db.session, seed_user, seed_periods[0], "Haircut", "35.00")
         basis = _basis_for(seed_user)
@@ -191,7 +189,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
     """
 
     def test_no_paycheck_and_no_loan_payment_means_neither_derivation_resolves(
-        self, app, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """A row set with neither kind resolves neither derivation.
 
@@ -268,7 +266,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         # forty rather than as a cap on a cost the design permits.
 
     def test_the_salary_projection_runs_ONCE_however_many_row_sets_ask(
-        self, app, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Two row sets, one basis, one paycheck engine run.
 
@@ -316,7 +314,8 @@ class TestTheBasisIsOneDerivationPerReadPass:
         # second ask must be the same live net, not merely cheap.
         assert _first[first.id] == _second[second.id] > Decimal("0")
 
-    def test_the_loan_resolve_runs_ONCE_however_many_legs_ask(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_loan_resolve_runs_ONCE_however_many_legs_ask(self, seed_user):
         """Both legs of one payment, one basis, one loan resolve.
 
         The direct control on **N-269**: the transfer settle door re-queried the
@@ -373,7 +372,8 @@ class TestTheBasisIsOneDerivationPerReadPass:
         # assertion.
         assert _first == _second == Decimal("1499.10")
 
-    def test_the_settle_freeze_and_the_display_ask_ONE_rule(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_settle_freeze_and_the_display_ask_ONE_rule(self, seed_user):
         """The AMOUNT MODEL is the single rule, where there were two functions.
 
         ``live_loan_transfer_amounts`` (the display) and
@@ -415,9 +415,8 @@ class TestTheBasisIsOneDerivationPerReadPass:
 
         assert booked == displayed == Decimal("1499.10")
 
-    def test_one_read_pass_hands_out_the_SAME_basis(  # pylint: disable=unused-argument
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_read_pass_hands_out_the_SAME_basis(self, seed_user):
         """``BalanceContext.amounts()`` memoizes, so a render holds one.
 
         Identity, not equality: two bases with the same pins ARE equal (the

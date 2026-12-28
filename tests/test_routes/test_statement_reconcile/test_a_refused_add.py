@@ -139,7 +139,7 @@ class TestARowLoggedWhileThePageWasOpen:
         assert "ok" not in dict(fields)
 
     def test_ticking_its_box_and_pressing_again_adds_it_ONCE(
-        self, auth_client, seed_user, groceries, line, answered,
+        self, auth_client, seed_user, line, answered,
     ):
         """From the page that answered, with nothing picked again."""
         card = _card(answered, line.id)

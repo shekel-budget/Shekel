@@ -166,9 +166,8 @@ class TestTheTables:
     ``test_a_transfer_side_s_payment_hangs_off_the_transfer`` does.
     """
 
-    def test_the_models_build_what_the_revision_built(self, app):
+    def test_the_models_build_what_the_revision_built(self):
         """Three constraints, the index and the column, read off both builds."""
-        del app
         db.session.execute(text(f"CREATE SCHEMA {_MODEL_SCHEMA}"))
         db.metadata.create_all(
             bind=db.session.connection().execution_options(
@@ -218,7 +217,7 @@ class TestTheTables:
 class TestBothDirections:
     """Down takes the arm away and up puts it back; the rows stay as they were."""
 
-    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(self, app, seed_user):
+    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(self, seed_user):
         """A record of a ROW, which both shapes hold, survives both ways."""
         kept = _a_record(_an_act(seed_user), transaction_id=_a_row(seed_user).id)
         record = (kept.id, kept.transaction_id, kept.transaction_entry_id)
@@ -270,7 +269,7 @@ class TestBothDirections:
 class TestTheDowngradeRefuses:
     """A record of a transfer is the owner's to undo, never a downgrade's."""
 
-    def test_while_a_record_names_a_transfer(self, app, seed_user):
+    def test_while_a_record_names_a_transfer(self, seed_user):
         """One such record, beside one of a row: the count is the transfer's alone."""
         _a_record(_an_act(seed_user), transaction_id=_a_row(seed_user).id)
         _a_record(_an_act(seed_user), transfer_id=_a_transfer(seed_user).id)

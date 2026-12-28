@@ -29,6 +29,7 @@ never against the helper's own bookkeeping.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import event
 
 from app.extensions import db
@@ -331,9 +332,8 @@ class TestTheDatabaseClockIsTheTestClock:
             # instant, it never overwrites one a fixture chose.
             assert first.created_at.date() == seed_periods[4].start_date
 
-    def test_same_instant_writes_builds_the_tie_production_produces(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_same_instant_writes_builds_the_tie_production_produces(self, app, seed_user):
         """Ledger row **N-209**: the suite gets a door onto the flat instant.
 
         The microsecond step above is deliberate and load-bearing -- and it also

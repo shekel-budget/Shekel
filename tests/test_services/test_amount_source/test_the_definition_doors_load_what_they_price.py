@@ -207,7 +207,7 @@ class TestOneDefinitionCostsWhatTwentyDo:
 
     @pytest.mark.parametrize("expired", [False, True], ids=["bare", "expired"])
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_twenty_definitions_cost_the_statements_one_does(self, app, seed_user, door, expired):
+    def test_twenty_definitions_cost_the_statements_one_does(self, seed_user, door, expired):
         """Twenty definitions read the same tables, in the same order, as one."""
         transaction_ids, transfer_ids, destination = _many_definitions(seed_user)
         table, price = _DOORS[door]
@@ -244,7 +244,7 @@ class TestALoadedSetOfDefinitionsCostsNothing:
     """
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_a_loaded_set_prices_with_no_statement(self, app, seed_user, door):
+    def test_a_loaded_set_prices_with_no_statement(self, seed_user, door):
         """Twenty definitions loaded with the options: no statement."""
         transaction_ids, transfer_ids, destination = _many_definitions(seed_user)
         table, price = _DOORS[door]
@@ -271,7 +271,7 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
     """
 
     def test_a_paycheck_definition_prices_with_no_statement(
-        self, app, seed_user, seed_periods, tax_law,
+        self, seed_user, seed_periods, tax_law,
     ):
         """A paycheck definition loaded with its salary link alone: no statement."""
         tax_law(NO_TAX_LAW)
@@ -304,7 +304,8 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         assert "amount_versions" in inspect(paycheck).unloaded
         assert list(priced.values()) == [Decimal("4000.00")]
 
-    def test_a_derive_mode_definition_prices_with_no_statement(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_derive_mode_definition_prices_with_no_statement(self, seed_user):
         """A derive-mode loan payment's definition with its two settings rows loaded: no statement.
 
         Its series holds the $1,300.00 stated when it was made, dormant in
@@ -451,7 +452,7 @@ class TestAfterTheLoadNoDefinitionArmFetches:
     inputs before the measured pricing is the door's loader.
     """
 
-    def test_pricing_after_the_load_fetches_nothing(self, app, seed_user, seed_periods, tax_law):
+    def test_pricing_after_the_load_fetches_nothing(self, seed_user, seed_periods, tax_law):
         """Every arm of the three doors prices with no relationship load or refresh."""
         tax_law(NO_TAX_LAW)
         arms = _every_arm(seed_user, seed_periods)
@@ -493,7 +494,7 @@ class TestAfterTheLoadNoDefinitionArmFetches:
             _OLD_PRICE, Decimal("4000.00"),
         ])
 
-    def test_a_set_holding_no_loan_payment_never_asks_for_a_basis(self, app, seed_user):
+    def test_a_set_holding_no_loan_payment_never_asks_for_a_basis(self, seed_user):
         """Rule 3 alone needs no basis, so the cash door never builds one.
 
         Ruling R-R30 allows the refusal building a basis makes (an owner with

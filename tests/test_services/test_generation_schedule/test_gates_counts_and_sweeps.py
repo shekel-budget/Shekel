@@ -7,6 +7,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
@@ -23,9 +25,8 @@ from ._helpers import _make_template, _rows, _append_period
 class TestGenerationIsStillGated:
     """The gates R4b-1 moved but did not remove."""
 
-    def test_a_cross_user_scenario_generates_nothing(
-        self, app, seed_user, seed_second_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_a_cross_user_scenario_generates_nothing(self, app, seed_user, seed_second_user):
         """The ownership defence still fires before any resolution."""
         with app.app_context():
             template = _make_template(
@@ -40,7 +41,8 @@ class TestGenerationIsStillGated:
 
             assert created == []
 
-    def test_a_populated_period_is_not_written_twice(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_populated_period_is_not_written_twice(self, app, seed_user):
         """Re-running a pass over the same window creates nothing new."""
         with app.app_context():
             scenario_id = seed_user["scenario"].id

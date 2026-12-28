@@ -715,9 +715,7 @@ class TestTheCensusBelowStillRefuses:
             _upgrade()
 
 
-def test_the_revision_below_takes_what_this_downgrade_writes(
-    app, seed_user, seed_periods,
-):
+def test_the_revision_below_takes_what_this_downgrade_writes(seed_user, seed_periods):
     """b7d2 down, 82f7 down, e616 down, e616 up, 82f7 up, b7d2 up, over every post-upgrade shape.
 
     ``e616adf7fe22``'s downgrade, which runs next in a chain, requires every
@@ -730,7 +728,6 @@ def test_the_revision_below_takes_what_this_downgrade_writes(
     would hold a lock that
     ``e616adf7fe22``'s ``ALTER TABLE budget.transfers`` waits on.
     """
-    del app
     savings = create_account_of_type(
         seed_user, db.session, "Savings", "Chain Savings",
     )
@@ -826,7 +823,7 @@ _STATUS_ACTS = (
     ids=[act[0] for act in _STATUS_ACTS],
 )
 def test_a_database_the_app_wrote_below_takes_that_revisions_way_down(
-    app, seed_user, seed_periods, born_settled, status,
+    seed_user, seed_periods, born_settled, status,
 ):
     """A status act at ``e616adf7fe22``: up through this revision, then down through both.
 
@@ -843,7 +840,6 @@ def test_a_database_the_app_wrote_below_takes_that_revisions_way_down(
     own refusal prescribes, back to head.  Not inside a nested application
     context, for the chain test's reason.
     """
-    del app
     savings = create_account_of_type(
         seed_user, db.session, "Savings", "Status Act Savings",
     )

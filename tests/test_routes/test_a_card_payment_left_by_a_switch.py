@@ -107,7 +107,7 @@ class TestAPaydaysPayment:
     """Jan 16's, overdue on Feb 2, when the payment is made on each due date from Feb 27."""
 
     def test_put_off_it_moves_with_its_amount_and_cancels_nothing(
-        self, on_feb_2, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user, seed_periods,
     ):
         """Put in Mar 13's paycheck: its $300.00 goes there, and Feb 27's still asks.
 

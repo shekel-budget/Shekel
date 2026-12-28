@@ -4,6 +4,8 @@ no account.
 
 from datetime import date
 from decimal import Decimal
+
+import pytest
 from app.extensions import db
 from tests._settle_days import display_instant
 
@@ -105,9 +107,8 @@ class TestTotality:
         ])
         assert set(folded.values()) == {Decimal("1000.00")}
 
-    def test_an_account_with_no_assertion_history_folds_from_its_opening(
-        self, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_with_no_assertion_history_folds_from_its_opening(self, seed_user):
         """Production-unreachable, and honestly its OPENING rather than zero.
 
         Migration ``cfb15e782f86`` plus the account factory guarantee an
@@ -141,9 +142,8 @@ class TestTotality:
         assert folded[date(2026, 1, 1)] == Decimal("1000.00")
         assert folded[date(2026, 6, 1)] == Decimal("1000.00")
 
-    def test_an_empty_dates_list_is_an_empty_map(
-        self, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_empty_dates_list_is_an_empty_map(self, seed_user):
         """Asking about no dates answers about no dates."""
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, display_instant(2026, 1, 1))

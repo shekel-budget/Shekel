@@ -57,7 +57,7 @@ class TestTheSectionTheScreenRenders:
     below.
     """
 
-    def test_the_queue_lists_only_the_merchants_with_no_answer(self, app, seed_user):
+    def test_the_queue_lists_only_the_merchants_with_no_answer(self, seed_user):
         """A decision already made is not a question the queue asks.
 
         Measured on the developer's own data 2026-08-27: this control was 30
@@ -84,7 +84,7 @@ class TestTheSectionTheScreenRenders:
             row.summary.merchant for row in review.merchants.merchants
         ] == ["Walmart"]
 
-    def test_the_directory_lists_an_answer_whose_lines_are_all_explained(self, app, seed_user):
+    def test_the_directory_lists_an_answer_whose_lines_are_all_explained(self, seed_user):
         """This is what makes an answer changeable once its work is done.
 
         Without it a rule could only be changed while there was still an
@@ -119,7 +119,7 @@ class TestTheSectionTheScreenRenders:
         )
         assert listed["Old Merchant"].rule is not None
 
-    def test_a_queue_row_carries_how_many_lines_and_how_much_money(self, app, seed_user):
+    def test_a_queue_row_carries_how_many_lines_and_how_much_money(self, seed_user):
         """The queue decides several lines at once, so it says how much.
 
         On the developer's own statement one row of it covers `-$7,412.94`.
@@ -144,7 +144,7 @@ class TestTheSectionTheScreenRenders:
         assert row.line_count == 2
         assert row.total == Decimal("-55.00")
 
-    def test_a_NEVER_line_leaves_the_creatable_list_ENTIRELY(self, app, seed_user):
+    def test_a_NEVER_line_leaves_the_creatable_list_ENTIRELY(self, seed_user):
         """Ruling **R-GJ**, end to end through the reader.
 
         The caption cannot promise a number the control does not deliver -- and
@@ -221,7 +221,7 @@ class TestASurfaceWithNoPassStatesNoFigureItHasNotMeasured:
     builds one, so the surface with no pass cannot state one.
     """
 
-    def test_the_register_row_has_no_waiting_figure_to_state(self, app, seed_user):
+    def test_the_register_row_has_no_waiting_figure_to_state(self, seed_user):
         """FIRING CONTROL: the fields are not reachable, not merely unset.
 
         An assertion that a count READ zero would pass against exactly the
@@ -244,7 +244,7 @@ class TestASurfaceWithNoPassStatesNoFigureItHasNotMeasured:
         assert not hasattr(row, "line_count")
         assert not hasattr(row, "total")
 
-    def test_the_QUEUE_row_states_it_because_the_queue_measured_it(self, app, seed_user):
+    def test_the_QUEUE_row_states_it_because_the_queue_measured_it(self, seed_user):
         """The other side, so the absence above is a boundary and not a hole."""
         statement = an_import(seed_user)
         a_bank_line(seed_user, statement, amount="-25.00", merchant="Amazon")
@@ -267,7 +267,7 @@ class TestALineDatedMadeAfterItPosted:
     Reconcile page at all.
     """
 
-    def test_it_is_offered_with_its_ADD_withheld(self, app, seed_user):
+    def test_it_is_offered_with_its_ADD_withheld(self, seed_user):
         """The line is on the page, and the control that cannot succeed is not.
 
         ``entry_service.create_entry`` refuses a purchase whose money left
@@ -307,7 +307,7 @@ class TestALineDatedMadeAfterItPosted:
         assert review.bounds.before_calendar_count == 0
         assert review.bounds.books is None
 
-    def test_a_line_dated_made_BEFORE_it_posted_keeps_its_placement(self, app, seed_user):
+    def test_a_line_dated_made_BEFORE_it_posted_keeps_its_placement(self, seed_user):
         """The firing control's other side, so the withholding is not vacuous."""
         a_transaction(seed_user, name="Groceries", is_envelope=True)
         statement = an_import(seed_user)
@@ -336,7 +336,7 @@ class TestAMerchantOutLIVESTheLinesThatNamedIt:
     survival rather than a second clause someone has to remember to keep.
     """
 
-    def test_a_merchant_stays_in_scope_when_its_IMPORT_is_deleted(self, app, seed_user):
+    def test_a_merchant_stays_in_scope_when_its_IMPORT_is_deleted(self, seed_user):
         """The real event, through the real door.
 
         ``statement_import.delete_import`` is what removes an import and its
@@ -366,7 +366,7 @@ class TestAMerchantOutLIVESTheLinesThatNamedIt:
         )
 
     def test_ANOTHER_ACCOUNTS_merchant_is_not_in_this_ones_scope(
-        self, app, seed_user, seed_second_user,
+        self, seed_user, seed_second_user,
     ):
         """THE security-relevant filter, and it is one clause on one table.
 
@@ -405,9 +405,7 @@ class TestEveryReadFilterHasAControlThatFiresOnItsOwn:
     became one clause on one table.
     """
 
-    def test_rules_are_read_for_THIS_OWNER_and_THIS_ACCOUNT(
-        self, app, seed_user, seed_second_user,
-    ):
+    def test_rules_are_read_for_THIS_OWNER_and_THIS_ACCOUNT(self, seed_user, seed_second_user):
         """Both filters on ``rules_for``, each observed on its own.
 
         The OWNER filter protects against a CALLER, not against a data state:
@@ -447,7 +445,7 @@ class TestEveryReadFilterHasAControlThatFiresOnItsOwn:
             ).values()
         ) == ["Amazon"]
 
-    def test_the_NAME_a_rule_carries_is_ITS_OWN_merchants(self, app, seed_user):
+    def test_the_NAME_a_rule_carries_is_ITS_OWN_merchants(self, seed_user):
         """The join in ``rules_for``, which two answers can tell apart.
 
         The name travels with the answer so every sentence the door writes can
@@ -476,7 +474,7 @@ class TestEveryReadFilterHasAControlThatFiresOnItsOwn:
 class TestAStoredAnswerThatStoppedBeingOfferable:
     """A template deactivated under a rule's feet (finding from review)."""
 
-    def test_the_view_can_still_NAME_it(self, app, seed_user):
+    def test_the_view_can_still_NAME_it(self, seed_user):
         """THE FIRING CONTROL for the whole ``stale_templates`` derivation.
 
         Without it the section has no option carrying the stored value, so the
@@ -498,7 +496,7 @@ class TestAStoredAnswerThatStoppedBeingOfferable:
         assert view.stale_templates == {envelope.template_id: "Groceries"}
         assert view.label_for(envelope.template_id) == "Groceries"
 
-    def test_restating_it_UNCHANGED_is_a_no_op_rather_than_a_refusal(self, app, seed_user):
+    def test_restating_it_UNCHANGED_is_a_no_op_rather_than_a_refusal(self, seed_user):
         """The order of the unchanged check is the fix, not a saving.
 
         The section renders the stale answer back, so Save submits it.
@@ -531,7 +529,7 @@ class TestAStoredAnswerThatStoppedBeingOfferable:
 class TestAMerchantSectionOverMixedLines:
     """The NULL-merchant guard is reachable and was graded by nothing."""
 
-    def test_a_NULL_merchant_line_contributes_no_row(self, app, seed_user):
+    def test_a_NULL_merchant_line_contributes_no_row(self, seed_user):
         """Remove the guard and ``sorted()`` raises on a set holding ``None``.
 
         Both shapes in one account is the ordinary state of a second adapter:
@@ -553,7 +551,7 @@ class TestAMerchantSectionOverMixedLines:
             row.summary.merchant for row in review.merchants.merchants
         ] == ["Amazon"]
 
-    def test_two_spellings_of_one_merchant_are_two_rules(self, app, seed_user):
+    def test_two_spellings_of_one_merchant_are_two_rules(self, seed_user):
         """The model's own load-bearing claim, which nothing graded.
 
         ``merchant_rules`` does not case-fold, on the ground that
@@ -588,7 +586,7 @@ class TestNamingAStoredTemplateIsScopedToTheOwner:
     task#5051*, whose card rules name envelopes on Checking.
     """
 
-    def test_ANOTHER_owners_template_is_not_named(self, app, seed_user, seed_second_user):
+    def test_ANOTHER_owners_template_is_not_named(self, seed_user, seed_second_user):
         """The scope clause, shown withholding a name it would have returned.
 
         Asked at the function rather than through ``RuleView`` because a rule
@@ -605,7 +603,7 @@ class TestNamingAStoredTemplateIsScopedToTheOwner:
             {theirs.template_id}, seed_user["user"].id,
         ) == {}
 
-    def test_THIS_owners_template_IS_named(self, app, seed_user):
+    def test_THIS_owners_template_IS_named(self, seed_user):
         """The firing control: the clause narrows, it does not empty.
 
         Without it the case above would pass against a function that returned
@@ -639,7 +637,7 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
     would be a rule RE-AIMED at a destination the owner never picked.
     """
 
-    def test_a_template_named_by_NEITHER_read_still_gets_a_label(self, app, seed_user):
+    def test_a_template_named_by_NEITHER_read_still_gets_a_label(self, seed_user):
         """The totality property, asked of the row the screen renders.
 
         ``label_for`` is total by design; what is graded is that
@@ -674,7 +672,7 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
 
         assert row.unofferable.template == "a recurring envelope"
 
-    def test_an_OFFERABLE_template_gets_no_stale_label(self, app, seed_user):
+    def test_an_OFFERABLE_template_gets_no_stale_label(self, seed_user):
         """The firing control: the label is for answers the list cannot show.
 
         Without it the case above would be satisfied by labelling every

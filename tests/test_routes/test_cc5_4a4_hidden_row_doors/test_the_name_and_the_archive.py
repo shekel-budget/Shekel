@@ -66,7 +66,7 @@ class TestNothingLeaksThroughTheName:
 
     @pytest.mark.parametrize("surface", _SURFACES)
     def test_another_users_hidden_row_is_not_named(
-        self, app, auth_client, seed_user, seed_second_user, surface,
+        self, app, auth_client, seed_second_user, surface,
     ):
         """Another user's made-up $81.00 Gym, archived by them: its name never reaches you."""
         with app.app_context():

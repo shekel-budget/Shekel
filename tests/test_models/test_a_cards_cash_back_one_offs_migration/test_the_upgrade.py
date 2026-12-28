@@ -77,7 +77,7 @@ from ._helpers import (
 class TestTheOldShapeIsWhatTheFixtureBuilds:
     """The rows the migration starts from are one-offs, as the import made them."""
 
-    def test_each_cash_back_row_is_a_one_off_of_its_own(self, app, seed_user, card, books):
+    def test_each_cash_back_row_is_a_one_off_of_its_own(self, app, card, books):
         """No item yet; each row is derived from its own one-off's price."""
         with app.app_context():
             for row_id, figure in zip(
@@ -132,7 +132,7 @@ class TestTheUpgrade:
             # The movement's own account, days and match are as they were.
             assert [_kept(entry_id) for entry_id in books["payments"]] == before
 
-    def test_they_are_what_the_import_writes_now(self, app, seed_user, card, books):
+    def test_they_are_what_the_import_writes_now(self, app, seed_user, books):
         """The same two lines on a second card, through the door: equal, column for column.
 
         Once ``e5a91c7d3f28`` has cleared the payday this revision gave its row, which
@@ -179,7 +179,8 @@ class TestTheUpgrade:
                 (payments[0], Decimal("-15.00")), (payments[1], Decimal("-25.00")),
             ]
 
-    def test_each_paycheck_has_a_row_of_its_own(self, app, seed_user, card, books):
+    @pytest.mark.usefixtures("books")
+    def test_each_paycheck_has_a_row_of_its_own(self, app, seed_user, card):
         """A third redemption the next paycheck: two rows, and one price for them."""
         with app.app_context():
             later = a_later_period(seed_user)
@@ -219,7 +220,8 @@ class TestTheUpgrade:
             assert row.template_id == held_cash_back_item(card.id).id
             assert row.category_id is None
 
-    def test_the_item_is_the_one_the_producer_makes(self, app, seed_user, card, books):
+    @pytest.mark.usefixtures("books")
+    def test_the_item_is_the_one_the_producer_makes(self, app, seed_user, card):
         """No category, a spending envelope, $0.00 with no date, linked."""
         with app.app_context():
             _run(_MIGRATION.upgrade)
@@ -239,7 +241,7 @@ class TestTheUpgrade:
             assert _versions(item.id) == [(None, NO_PRICE)]
             assert db.session.query(CardItem).count() == 1
 
-    def test_the_emptied_one_offs_are_gone(self, app, seed_user, card, books):
+    def test_the_emptied_one_offs_are_gone(self, app, books):
         """R-BAL27: a rule-less definition with no row defines nothing."""
         with app.app_context():
             _run(_MIGRATION.upgrade)
@@ -251,9 +253,7 @@ class TestTheUpgrade:
                 assert db.session.get(TransactionTemplate, template_id) is None
                 assert _versions(template_id) == []
 
-    def test_the_deposit_and_the_cash_back_on_checking_are_untouched(
-        self, app, seed_user, card, books,
-    ):
+    def test_the_deposit_and_the_cash_back_on_checking_are_untouched(self, app, books):
         """Not cash back on a card: every column, definition and price as it was."""
         with app.app_context():
             before = [_whole(books[key]) for key in ("deposit", "on_checking")]
@@ -264,7 +264,8 @@ class TestTheUpgrade:
                 _whole(books[key]) for key in ("deposit", "on_checking")
             ] == before
 
-    def test_no_balance_moves(self, app, seed_user, card, books):
+    @pytest.mark.usefixtures("books")
+    def test_no_balance_moves(self, app, seed_user, card):
         """The card holds -800.00 + 15.00 + 25.00 + 40.00 = -720.00 both sides."""
         with app.app_context():
             checking = seed_user["account"]
@@ -278,7 +279,8 @@ class TestTheUpgrade:
                 _balance(seed_user, card), _balance(seed_user, checking),
             ) == held
 
-    def test_a_second_upgrade_moves_nothing(self, app, seed_user, card, books):
+    @pytest.mark.usefixtures("books")
+    def test_a_second_upgrade_moves_nothing(self, app):
         """No income one-off is left matched to cash back, so the next pass finds none."""
         with app.app_context():
             _run(_MIGRATION.upgrade)

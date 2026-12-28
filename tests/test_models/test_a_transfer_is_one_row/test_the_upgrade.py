@@ -532,7 +532,7 @@ class TestTheUpgrade:
             _upgrade()
 
     def test_the_release_path_refuses_a_twin_filed_under_another_users_category(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, seed_user, seed_second_user, seed_periods,
     ):
         """Below ``e616adf7fe22``, a twin under another user's category: the release refuses.
 
@@ -543,7 +543,6 @@ class TestTheUpgrade:
         refusal names the twin as the row to repair.  Not inside a nested
         application context, for the chain test's reason.
         """
-        del app
         savings = create_account_of_type(
             seed_user, db.session, "Savings", "Kept Category Savings",
         )

@@ -495,9 +495,8 @@ class TestRefundsCardsAndOverPostedEnvelopes:
 class TestALoansTermsAreReadAsTheyStand:
     """finding#2691: terms written by id after the read loaded the account are read."""
 
-    def test_terms_written_by_account_id_in_the_session_are_walked(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_terms_written_by_account_id_in_the_session_are_walked(self, app, seed_user):
         """A $20,000.00 loan's terms written by id mid-session book its opening.
 
         The loan setup route's shape (``routes/loan/params.py``): the account

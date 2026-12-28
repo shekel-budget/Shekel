@@ -393,7 +393,7 @@ class TestScrubExtras:
 class TestEndToEndJsonOutput:
     """Filter is wired into ``setup_logging``'s console handler."""
 
-    def test_root_handler_carries_sensitive_scrubber(self, app):
+    def test_root_handler_carries_sensitive_scrubber(self):
         """The console handler installed by setup_logging includes the filter."""
         root = logging.getLogger()
         sh = next(
@@ -410,7 +410,7 @@ class TestEndToEndJsonOutput:
             "C-16 wiring regression."
         )
 
-    def test_emitted_json_redacts_password_in_message(self, app):
+    def test_emitted_json_redacts_password_in_message(self):
         """A real emit through the configured handler scrubs the message.
 
         Builds a fresh handler chain that mirrors setup_logging (so we

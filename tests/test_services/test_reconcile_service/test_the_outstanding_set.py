@@ -5,6 +5,8 @@ the tally, and a scope that is the calendar's rather than the tables'.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import account_service, reconcile_service
@@ -76,7 +78,7 @@ class TestTheOutstandingSet:
         ]
 
     def test_a_tick_records_WHICH_statement_showed_the_purchase(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The purchase arm writes the clearing fact, not just the day.
 
@@ -103,9 +105,7 @@ class TestTheOutstandingSet:
             assert side.in_balance_id == statement.anchor_id
             assert side.bank_day.day == statement.observed_on
 
-    def test_an_outstanding_debit_is_listed_and_stamped(
-        self, app, seed_user, seed_periods, seed_entry_template,
-    ):
+    def test_an_outstanding_debit_is_listed_and_stamped(self, app, seed_user, seed_entry_template):
         """The happy path, so every refusal below is a real discrimination.
 
         A debit purchase made before the statement day with no recorded posting
@@ -124,7 +124,7 @@ class TestTheOutstandingSet:
             assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
 
     def test_an_already_recorded_purchase_matches_nothing(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """``settled_on IS NULL`` -- the definition of outstanding itself.
 
@@ -146,7 +146,7 @@ class TestTheOutstandingSet:
             assert event(entry.ref).side.bank_day.day == _BEFORE_THE_STATEMENT
 
     def test_a_purchase_made_after_the_statement_matches_nothing(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """``purchased_on <= observed_on`` -- and the DB backstop it fronts.
 
@@ -167,9 +167,7 @@ class TestTheOutstandingSet:
 
             assert event(entry.ref).side.bank_day is None
 
-    def test_a_purchase_on_a_settled_parent_IS_offered(
-        self, app, seed_user, seed_periods, seed_entry_template,
-    ):
+    def test_a_purchase_on_a_settled_parent_IS_offered(self, app, seed_user, seed_entry_template):
         """A CLOSED envelope's purchase still owes the bank's day.
 
         **This asserted the exact opposite until the developer's 2026-08-17
@@ -207,7 +205,7 @@ class TestTheOutstandingSet:
             assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
 
     def test_a_purchase_on_a_cancelled_parent_is_still_offered(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """A purchase waiting for the bank waits whatever became of its plan.
 
@@ -324,7 +322,7 @@ class TestTheOutstandingSet:
             assert event(swipe.ref).side.bank_day.day == _BEFORE_THE_STATEMENT
 
     def test_another_users_purchase_matches_nothing(
-        self, app, seed_user, seed_second_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_second_user, seed_entry_template,
     ):
         """A forged id from another user's data changes nothing.
 
@@ -390,7 +388,7 @@ class TestTheOutstandingSet:
     # are reads that REFUSE, and this one SCOPES.
 
     def test_a_mixed_submission_stamps_only_what_is_in_scope(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """A partly-forged submission is neither rejected nor obeyed in full.
 
@@ -411,9 +409,7 @@ class TestTheOutstandingSet:
             assert event(good.ref).side.bank_day.day == _OBSERVED_ON
             assert event(forged.ref).side.bank_day is None
 
-    def test_an_empty_submission_is_a_no_op(
-        self, app, seed_user, seed_periods, seed_entry_template,
-    ):
+    def test_an_empty_submission_is_a_no_op(self, app, seed_user, seed_entry_template):
         """Ticking nothing changes nothing and issues no UPDATE.
 
         The state a user is in when they open the panel and dismiss it, so it
@@ -430,9 +426,7 @@ class TestTheOutstandingSet:
 
             assert event(entry.ref).side.bank_day is None
 
-    def test_the_list_is_ordered_oldest_purchase_first(
-        self, app, seed_user, seed_periods, seed_entry_template,
-    ):
+    def test_the_list_is_ordered_oldest_purchase_first(self, app, seed_user, seed_entry_template):
         """Deterministic order, with ``id`` breaking a same-day tie.
 
         The panel is a checklist read against a paper statement, which is
@@ -479,7 +473,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
     """
 
     def test_a_negative_purchase_is_OFFERED_and_the_total_nets(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """`$120.00` out and `-$45.00` back: two rows, `$75.00` net."""
         with app.app_context():
@@ -502,7 +496,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
             )
 
     def test_a_refund_the_BANK_DOOR_filed_is_not_offered(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The control: a recorded posting day is what takes a row OUT.
 
@@ -680,9 +674,8 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
             assert inside.id in offered
             assert outside.id in offered
 
-    def test_the_PURCHASE_arm_is_scoped_the_same_way(
-        self, app, seed_user, seed_periods, seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("seed_entry_template")
+    def test_the_PURCHASE_arm_is_scoped_the_same_way(self, app, seed_user, seed_periods):
         """The third arm, which is what keeps the block HEADING total.
 
         ``_block_headings`` labels the parents every arm produced, so a purchase

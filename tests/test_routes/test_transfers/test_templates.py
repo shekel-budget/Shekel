@@ -6,6 +6,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import AcctTypeEnum, StatusEnum
 from app.extensions import db
@@ -46,9 +48,8 @@ from tests.test_routes._notices import LEFT_IN_PLACE
 class TestTemplateList:
     """Tests for GET /transfers and GET /transfers/new."""
 
-    def test_list_redirects_to_unified_recurring(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_list_redirects_to_unified_recurring(self, app, auth_client, seed_user):
         """GET /transfers redirects to the unified Recurring surface.
 
         The standalone transfers list retired when /transfers folded into
@@ -68,7 +69,7 @@ class TestTemplateList:
             assert followed.status_code == 200
             assert b"Monthly Savings" in followed.data
 
-    def test_new_template_form(self, app, auth_client, seed_user):
+    def test_new_template_form(self, app, auth_client):
         """GET /transfers/new renders the creation form."""
         with app.app_context():
             response = auth_client.get("/transfers/new")
@@ -78,8 +79,9 @@ class TestTemplateList:
             assert b'name="from_account_id"' in response.data
             assert b"New Recurring Transfer" in response.data
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_create_form_names_the_destinations_that_derive_the_bounds(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The CREATE form carries which destinations lock both bound rows.
 
@@ -125,8 +127,9 @@ class TestTemplateList:
                 .split('"')[0]
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_edit_form_names_the_destinations_computed_for_this_edit(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """An EDIT form ships the sets too, computed for ITS definition.
 
@@ -185,9 +188,7 @@ class TestTheStartPeriodSelectorComesFromTheDerivation:
     these grade what the form actually renders, which a count cannot see.
     """
 
-    def test_the_option_values_are_pay_period_ids(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_the_option_values_are_pay_period_ids(self, app, auth_client, seed_periods_today):
         """Every option names a row a foreign key can point at.
 
         The values come off ``DerivedPeriod.period_id`` now, where they came
@@ -214,7 +215,7 @@ class TestTheStartPeriodSelectorComesFromTheDerivation:
         )
 
     def test_the_preselected_option_is_the_owners_current_paycheck(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_periods_today,
     ):
         """The selected option is the period containing the OWNER's day.
 
@@ -242,7 +243,8 @@ class TestTheStartPeriodSelectorComesFromTheDerivation:
 class TestTemplateCreate:
     """Tests for POST /transfers."""
 
-    def test_create_template(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_template(self, app, auth_client, seed_user):
         """POST /transfers creates a template with recurrence and generates transfers."""
         with app.app_context():
             savings = _create_savings_account(seed_user)
@@ -266,7 +268,7 @@ class TestTemplateCreate:
             assert newest_price(tmpl) == Decimal("150.00")
             assert tmpl.recurrence_rule is not None
 
-    def test_create_template_validation_error(self, app, auth_client, seed_user):
+    def test_create_template_validation_error(self, app, auth_client):
         """POST /transfers with missing fields shows a validation error."""
         with app.app_context():
             response = auth_client.post("/transfers", data={
@@ -294,8 +296,9 @@ class TestTemplateCreate:
             # key the same-account rule lands under on the shared allowlist.
             assert b"From and To accounts must be different." in response.data
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_create_recurring_template_from_loan_flashes_not_500(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A recurring template with a LOAN source flashes gracefully, not a 500.
 
@@ -335,8 +338,9 @@ class TestTemplateCreate:
                 .first()
             ) is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_create_recurring_template_from_card_flashes_not_500(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A recurring template with a CREDIT CARD source flashes, not a 500.
 
@@ -370,7 +374,8 @@ class TestTemplateCreate:
                 .first()
             ) is None
 
-    def test_create_template_double_submit(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_template_double_submit(self, app, auth_client, seed_user):
         """POST /transfers twice with the same name returns a flash warning
         on the second attempt instead of a 500 error, and creates exactly
         one template in the database."""
@@ -466,7 +471,8 @@ class TestTemplateCreate:
 class TestTemplateUpdate:
     """Tests for GET/POST /transfers/<id>/edit and /archive and /unarchive."""
 
-    def test_edit_template_form(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_edit_template_form(self, app, auth_client, seed_user):
         """GET /transfers/<id>/edit renders the edit form."""
         with app.app_context():
             savings = _create_savings_account(seed_user)
@@ -477,7 +483,8 @@ class TestTemplateUpdate:
             assert response.status_code == 200
             assert b"Monthly Savings" in response.data
 
-    def test_update_template(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_update_template(self, app, auth_client, seed_user):
         """POST /transfers/<id> updates the template."""
         with app.app_context():
             savings = _create_savings_account(seed_user)
@@ -496,8 +503,9 @@ class TestTemplateUpdate:
             db.session.refresh(template)
             assert newest_price(template) == Decimal("300.00")
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_retained_transfer_is_reported_and_the_edit_still_commits(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A row the pass declined to change is TOLD, not put to the owner.
 
@@ -592,9 +600,8 @@ class TestTemplateUpdate:
                 "a retained row's plan still follows its definition"
             )
 
-    def test_transfer_amount_change_with_override_shows_chooser(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_transfer_amount_change_with_override_shows_chooser(self, app, auth_client, seed_user):
         """A transfer-template amount change colliding with a hand-edited
         transfer shows the conflict chooser (the shared flow, transfer kind)
         and does not commit the pending edit."""
@@ -642,9 +649,8 @@ class TestTemplateUpdate:
                 TransferTemplate, tid,
             )) == Decimal("200.00")
 
-    def test_transfer_chooser_apply_use_realigns_the_transfer(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_transfer_chooser_apply_use_realigns_the_transfer(self, app, auth_client, seed_user):
         """Apply 'use' realigns the overridden transfer to the new amount.
 
         It also read both shadow transactions' amounts until plan step
@@ -739,9 +745,7 @@ class TestTemplateUpdate:
             db.session.refresh(xfer)
             assert xfer.is_deleted is False
 
-    def test_update_other_users_template_redirects(
-        self, app, auth_client, seed_user
-    ):
+    def test_update_other_users_template_redirects(self, app, auth_client):
         """POST /transfers/<id> for another user's template returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_template()
@@ -754,9 +758,7 @@ class TestTemplateUpdate:
 
             assert response.status_code == 404
 
-    def test_archive_other_users_template_redirects(
-        self, app, auth_client, seed_user
-    ):
+    def test_archive_other_users_template_redirects(self, app, auth_client):
         """POST /transfers/<id>/archive for another user's template returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_template()

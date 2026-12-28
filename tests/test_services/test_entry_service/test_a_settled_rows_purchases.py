@@ -85,7 +85,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
             assert event(entry.ref).side.bank_day is None
 
     def test_it_refuses_when_the_account_has_asserted_nothing(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """No assertion at all means there is nothing to be inside of.
 

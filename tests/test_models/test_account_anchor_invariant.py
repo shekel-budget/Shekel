@@ -77,6 +77,8 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
@@ -248,9 +250,8 @@ class TestCreationPathsWriteAnchor:
             # ``TestTheAssertionTableHasOneWriter`` below.
             assert cash_ledger.resolve_anchor(account).balance == Decimal("0.00")
 
-    def test_create_account_route_writes_anchor_and_history(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_account_route_writes_anchor_and_history(self, app, auth_client, seed_user):
         """POST /accounts creates an account with the anchor period
         set to the current pay period and writes a matching
         AccountAnchorHistory row.
@@ -664,8 +665,6 @@ class TestTheFactoryRefusesToLeaveAnAccountAnchorless:
         row survives the caller's rollback, because a raise that left a
         committed anchorless account would be the defect wearing an exception.
         """
-        import pytest  # pylint: disable=import-outside-toplevel
-
         from app.services import account_service  # pylint: disable=import-outside-toplevel
         from app.services import anchor_service  # pylint: disable=import-outside-toplevel
 

@@ -18,9 +18,8 @@ from ._helpers import _property_type_id, _make_property
 class TestCreateProperty:
     """Creating a Property routes through the appreciation setup page."""
 
-    def test_create_auto_creates_params_and_redirects(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_auto_creates_params_and_redirects(self, app, auth_client, seed_user):
         """Property create seeds a zero-rate params row, redirects to setup."""
         with app.app_context():
             type_id = _property_type_id()
@@ -121,8 +120,9 @@ class TestPropertyDetailPage:
                 account_id=acct_id,
             ).first() is None, "the render manufactured a row on its way out"
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_reclassing_INTO_a_property_type_seeds_its_params_row(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The APPRECIATING arm of the shared seeder, at the re-class door.
 

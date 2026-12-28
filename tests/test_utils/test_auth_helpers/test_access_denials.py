@@ -165,9 +165,8 @@ class TestAccessDeniedLogging:
             f"{[(r.levelname, getattr(r, 'event', None)) for r in cap.records]}"
         )
 
-    def test_get_owned_via_parent_emits_resource_not_found_for_missing_pk(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_get_owned_via_parent_emits_resource_not_found_for_missing_pk(self, app, seed_user):
         """A missing-PK denial through the parent path emits ``resource_not_found``."""
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
@@ -181,8 +180,9 @@ class TestAccessDeniedLogging:
         assert record.model == "Transaction"
         assert record.pk == 999_999
 
+    @pytest.mark.usefixtures("seed_user", "second_user", "seed_periods")
     def test_get_owned_via_parent_emits_cross_user_for_other_users_child(
-        self, app, seed_user, second_user, seed_periods,
+        self, app, seed_user, second_user,
     ):
         """A cross-user denial through the parent path emits ``access_denied_cross_user``."""
         # Build a transaction owned by the second user.

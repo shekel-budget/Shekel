@@ -106,7 +106,7 @@ def _verb_on(seed_user, account):
 class TestTheHandOverSaysSo:
     """``release_match`` marks the record it hands on, and only that one."""
 
-    def test_the_pressed_record_is_its_acts_own_until_it_is_handed(self, app, seed_user):
+    def test_the_pressed_record_is_its_acts_own_until_it_is_handed(self, seed_user):
         """False after the press and after Savings' match; true once on Savings' act."""
         savings, line, made = _pressed(seed_user)
         assert (_record().line_ids, _record().handed_on) == ({line.id}, False)
@@ -121,7 +121,7 @@ class TestTheHandOverSaysSo:
             {savings_line.id}, savings.id, True,
         )
 
-    def test_a_record_handed_TWICE_still_says_so(self, app, seed_user):
+    def test_a_record_handed_TWICE_still_says_so(self, seed_user):
         """Checking's line matched again, Savings' undone: the record passes back, still handed.
 
         The act that made the transfer is gone after the first pass, so no
@@ -142,7 +142,7 @@ class TestTheHandOverSaysSo:
 class TestTheActHandedItOnlyMatchedIt:
     """``_accepted_view._made_by``: a handed record is not one the act made."""
 
-    def test_the_pressing_act_opens_on_Transferred(self, app, seed_user):
+    def test_the_pressing_act_opens_on_Transferred(self, seed_user):
         """The control: the act whose press made the transfer is a TRANSFER."""
         _pressed(seed_user)
 
@@ -150,7 +150,7 @@ class TestTheActHandedItOnlyMatchedIt:
             Verb.TRANSFER, "Transferred",
         )
 
-    def test_the_act_handed_it_still_opens_on_Matched(self, app, seed_user):
+    def test_the_act_handed_it_still_opens_on_Matched(self, seed_user):
         """Savings' act holds the record now, and it is still a MATCH."""
         savings, _, _ = _handed_to_savings(seed_user)
 
@@ -160,7 +160,7 @@ class TestTheActHandedItOnlyMatchedIt:
 class TestItsUndoSaysWhoMadeTheTransfer:
     """The undo's one derivation, and what the door reports, split by who made each."""
 
-    def test_the_plan_puts_the_transfer_in_the_INHERITED_share(self, app, seed_user):
+    def test_the_plan_puts_the_transfer_in_the_INHERITED_share(self, seed_user):
         """Nothing this match created; one transfer a press made, +$500.00 on Savings."""
         savings, _, accepted = _handed_to_savings(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -182,7 +182,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
         assert planned.inherited.moves_money is True
         assert savings.id == act.account_id
 
-    def test_the_pressing_acts_plan_is_all_its_own(self, app, seed_user):
+    def test_the_pressing_acts_plan_is_all_its_own(self, seed_user):
         """The control: the press's own undo puts its transfer in the MADE share."""
         _pressed(seed_user)
         act = the_stored_match()
@@ -195,7 +195,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
             (row.cash_amount, row.inherited) for row in planned.made.rows
         ] == [(-MOVED, False)]
 
-    def test_the_door_reports_it_removed_an_inherited_transfer(self, app, seed_user):
+    def test_the_door_reports_it_removed_an_inherited_transfer(self, seed_user):
         """Removed 1, all of it inherited: +$500.00 off Savings, nothing made."""
         savings, _, accepted = _handed_to_savings(seed_user)
 
@@ -212,7 +212,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
             0, Decimal("0.00"),
         )
 
-    def test_the_door_reports_it_KEPT_an_inherited_transfer(self, app, seed_user):
+    def test_the_door_reports_it_KEPT_an_inherited_transfer(self, seed_user):
         """Renamed before the hand-over: the owner's, so it stays, and it was handed."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -235,7 +235,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
             removed=0, removed_cash=Decimal("0.00"), kept=1,
         )
 
-    def test_the_pressing_acts_kept_transfer_is_its_own(self, app, seed_user):
+    def test_the_pressing_acts_kept_transfer_is_its_own(self, seed_user):
         """The control: Checking's undo with Savings' line matched keeps one it made."""
         savings, _, made = _pressed(seed_user)
         _matched(seed_user, savings, _savings_line(seed_user, savings))

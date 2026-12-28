@@ -124,7 +124,8 @@ class TestRegisterUser:
 
             assert user.display_name == "Padded Name"
 
-    def test_register_user_duplicate_email_raises_conflict(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_register_user_duplicate_email_raises_conflict(self, app):
         """register_user() raises ConflictError for a duplicate email.
 
         Uses the seed_user fixture which has email test@shekel.local.
@@ -136,7 +137,8 @@ class TestRegisterUser:
                     display_name="Dup Test",
                 ))
 
-    def test_register_user_duplicate_email_case_insensitive(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_register_user_duplicate_email_case_insensitive(self, app):
         """register_user() detects duplicates even with different casing.
 
         Verifies that email lowercasing happens before the uniqueness
@@ -323,7 +325,7 @@ class TestRegisterUser:
             ).first()
             assert salary_cat is not None
 
-    def test_default_categories_include_transfers(self, app):
+    def test_default_categories_include_transfers(self):
         """DEFAULT_CATEGORIES list contains the two transfer categories."""
         from app.services.registration_service import DEFAULT_CATEGORIES
         assert ("Transfers", "Incoming") in DEFAULT_CATEGORIES

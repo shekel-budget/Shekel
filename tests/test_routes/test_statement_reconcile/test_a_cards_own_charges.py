@@ -130,7 +130,8 @@ class TestTheTwoChoices:
         assert drawn.index(">Interest<") < drawn.index("Groceries")
         assert re.findall(r'<option value="([^"]*)" selected', drawn) == [""]
 
-    def test_a_checking_line_offers_neither(self, auth_client, seed_user, card):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "card")
+    def test_a_checking_line_offers_neither(self, auth_client, seed_user):
         """Only a card charges interest and fees of its own."""
         checking = seed_user["account"]
         line = _line(seed_user, checking)
@@ -329,9 +330,8 @@ class TestTheMerchantsList:
 
         assert rule_form_controls(page)[f"rule-{rule.merchant_id}"] == item_token(_FEE)
 
-    def test_checking_s_merchants_are_offered_neither(
-        self, auth_client, seed_user, card,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "card")
+    def test_checking_s_merchants_are_offered_neither(self, auth_client, seed_user):
         """The door would refuse them, so no list there shows them."""
         line = _line(seed_user, seed_user["account"])
 

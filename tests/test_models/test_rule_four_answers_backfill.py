@@ -33,12 +33,10 @@ database is already at head.  It is the same construction
 ``test_merchant_promotion_backfill.py`` uses beside it, and it restores the
 schema on teardown.
 """
-# pylint: disable=redefined-outer-name
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern,
 # and ``unused-argument`` is unavoidable for a fixture requested for its side
 # effect -- ``pre_migration_shape`` puts the schema back the way the migration
 # found it and the test bodies do not reference what it yields.
-# pylint: disable=unused-argument
 from __future__ import annotations
 
 
@@ -130,7 +128,8 @@ def _a_rule(seed_user, merchant_name, **columns):
 class TestTheUpgradeKeepsEveryBar:
     """A container-less rule MEANT never a purchase, and still does."""
 
-    def test_a_container_less_rule_is_claimed_as_NEVER(self, app, seed_user, pre_migration_shape):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_a_container_less_rule_is_claimed_as_NEVER(self, seed_user):
         """THE arm that loses money silently if it is skipped.
 
         Measured on a clone of the developer's own database, 2026-08-26: of 29
@@ -158,9 +157,8 @@ class TestTheUpgradeKeepsEveryBar:
         assert row.never_a_purchase is True
         assert RuleAnswer.of(row) is RuleAnswer.NEVER
 
-    def test_a_rule_naming_a_CONTAINER_keeps_the_flag_FALSE(
-        self, app, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_a_rule_naming_a_CONTAINER_keeps_the_flag_FALSE(self, seed_user):
         """The firing control: the predicate narrows, it does not sweep.
 
         Without it the case above would be satisfied by an UPDATE with no WHERE
@@ -216,7 +214,8 @@ class TestTheUpgradeKeepsEveryBar:
 class TestTheDowngradeInventsNoBar:
     """The answer the older schema cannot hold LEAVES rather than changing."""
 
-    def test_an_ALWAYS_ASK_rule_is_forgotten(self, app, seed_user, pre_migration_shape):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_an_ALWAYS_ASK_rule_is_forgotten(self, seed_user):
         """Keeping it would republish it as a bar the owner never set.
 
         The older schema reads a container-less row as *never a purchase* full
@@ -236,7 +235,8 @@ class TestTheDowngradeInventsNoBar:
             MerchantRule.merchant_id == merchant_id,
         ).count() == 0
 
-    def test_a_NEVER_rule_SURVIVES_the_downgrade(self, app, seed_user, pre_migration_shape):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_a_NEVER_rule_SURVIVES_the_downgrade(self, seed_user):
         """The first firing control: the delete is scoped by the FLAG.
 
         Without the ``never_a_purchase IS FALSE`` term the case above would be
@@ -256,9 +256,8 @@ class TestTheDowngradeInventsNoBar:
             MerchantRule.merchant_id == merchant_id,
         ).one().never_a_purchase is True
 
-    def test_a_rule_naming_a_CONTAINER_survives_the_downgrade(
-        self, app, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_a_rule_naming_a_CONTAINER_survives_the_downgrade(self, seed_user):
         """The second firing control, and the DESTRUCTIVE statement's own.
 
         **The upgrade had a container control and the downgrade had none**,

@@ -13,6 +13,8 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
@@ -48,9 +50,8 @@ def _street_items(html):
     ]
 
 
-def test_a_bill_on_the_card_is_drawn_and_left_out_of_still_due(
-    app, auth_client, seed_user, seed_periods_today,
-):  # pylint: disable=unused-argument
+@pytest.mark.usefixtures("seed_periods_today")
+def test_a_bill_on_the_card_is_drawn_and_left_out_of_still_due(app, auth_client, seed_user):
     """Rent $300.00 on checking and the phone $45.00 on the card, both this paycheck.
 
     The page states $300.00 still due and never $345.00, and each bill says

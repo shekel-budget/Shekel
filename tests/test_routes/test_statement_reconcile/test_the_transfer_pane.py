@@ -94,7 +94,7 @@ class TestThePickerOffersTheAccountsATransferMayName:
     """Every other account for money leaving, and no card or loan as a source."""
 
     def test_money_LEAVING_offers_every_other_account_with_none_picked(
-        self, app, auth_client, seed_user,
+        self, auth_client, seed_user,
     ):
         """Savings and the card, never Checking itself, opening on neither (R-HS)."""
         savings, card = a_savings(seed_user), a_card(seed_user)
@@ -111,9 +111,7 @@ class TestThePickerOffersTheAccountsATransferMayName:
         ])
         assert '<option value="" selected>' in page
 
-    def test_money_ARRIVING_never_came_from_a_card_or_a_loan(
-        self, app, auth_client, seed_user,
-    ):
+    def test_money_ARRIVING_never_came_from_a_card_or_a_loan(self, auth_client, seed_user):
         """No transfer may leave either, so only Savings is offered."""
         savings = a_savings(seed_user)
         a_card(seed_user)
@@ -128,7 +126,7 @@ class TestThePickerOffersTheAccountsATransferMayName:
         ]
 
     def test_a_line_the_app_suggests_a_row_for_is_shut_and_asks_nothing(
-        self, app, auth_client, seed_user,
+        self, auth_client, seed_user,
     ):
         """A transfer making it twice would count the money twice: MATCH it."""
         savings = a_savings(seed_user)
@@ -150,7 +148,7 @@ class TestThePickerOffersTheAccountsATransferMayName:
 class TestWhatPickingAnAccountAsks:
     """The question route: nothing, the held rows, a loan's month, or a refusal."""
 
-    def test_no_account_picked_draws_nothing(self, app, auth_client, seed_user):
+    def test_no_account_picked_draws_nothing(self, auth_client, seed_user):
         """The placeholder option clears what an earlier pick drew."""
         a_savings(seed_user)
         line = a_line(seed_user)
@@ -161,9 +159,7 @@ class TestWhatPickingAnAccountAsks:
         assert response.status_code == 200
         assert response.get_data(as_text=True).strip() == ""
 
-    def test_an_account_with_no_transfer_near_asks_nothing(
-        self, app, auth_client, seed_user,
-    ):
+    def test_an_account_with_no_transfer_near_asks_nothing(self, auth_client, seed_user):
         """Savings is not a loan and holds nothing the line could be."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -174,9 +170,7 @@ class TestWhatPickingAnAccountAsks:
         assert response.status_code == 200
         assert response.get_data(as_text=True).strip() == ""
 
-    def test_a_transfer_the_line_may_already_be_is_asked_about(
-        self, app, auth_client, seed_user,
-    ):
+    def test_a_transfer_the_line_may_already_be_is_asked_about(self, auth_client, seed_user):
         """$450.00 planned to Savings near the day, and the bank shows $500.00."""
         savings = a_savings(seed_user)
         create_transfer(
@@ -195,7 +189,7 @@ class TestWhatPickingAnAccountAsks:
         assert "This is a separate transfer, not any of those rows." in pane
 
     def test_an_account_no_transfer_may_leave_is_refused_in_its_words(
-        self, app, auth_client, seed_user,
+        self, auth_client, seed_user,
     ):
         """Crafted: the picker never offers the card for money arriving."""
         # Savings opens the tab (task#5698: a shut line has no pane, 404).
@@ -211,9 +205,7 @@ class TestWhatPickingAnAccountAsks:
             response.get_data(as_text=True)
         )
 
-    def test_another_owners_account_is_not_found(
-        self, app, auth_client, seed_user, seed_second_user,
-    ):
+    def test_another_owners_account_is_not_found(self, auth_client, seed_user, seed_second_user):
         """Its id answers as an account since deleted would: 404."""
         line = a_line(seed_user)
         db.session.commit()
@@ -225,7 +217,7 @@ class TestWhatPickingAnAccountAsks:
         assert response.status_code == 404
 
     def test_another_owners_line_is_not_found(
-        self, app, second_auth_client, seed_user, seed_second_user,
+        self, second_auth_client, seed_user, seed_second_user,
     ):
         """The first owner's line, asked about from the second's session.
 
@@ -248,9 +240,7 @@ class TestWhatPickingAnAccountAsks:
 class TestThePressFromThePagesOwnBytes:
     """What a browser submits makes the transfer the pane describes."""
 
-    def test_it_makes_the_transfer_settled_and_matches_the_line(
-        self, app, auth_client, seed_user,
-    ):
+    def test_it_makes_the_transfer_settled_and_matches_the_line(self, auth_client, seed_user):
         """$500.00 from Checking to Savings, settled, the line matched to it."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -272,9 +262,7 @@ class TestThePressFromThePagesOwnBytes:
         assert transfer.status.is_settled
         assert len(matches()) == 1
 
-    def test_the_pass_is_logged_as_one_item_and_one_transfer(
-        self, app, auth_client, seed_user, caplog,
-    ):
+    def test_the_pass_is_logged_as_one_item_and_one_transfer(self, auth_client, seed_user, caplog):
         """The audit trail counts the press among the pass's acts and as a transfer.
 
         ``_statement_doors.submitted_item_count`` counts every kind the
@@ -303,9 +291,7 @@ class TestThePressFromThePagesOwnBytes:
             record.skipped_count, record.residual_count,
         ) == (1, 0, 0, 0, 0, 0)
 
-    def test_with_no_account_picked_it_writes_nothing(
-        self, app, auth_client, seed_user,
-    ):
+    def test_with_no_account_picked_it_writes_nothing(self, auth_client, seed_user):
         """An OK on a pane with nothing chosen records nothing, as on ADD."""
         a_savings(seed_user)
         line = a_line(seed_user)
@@ -318,9 +304,7 @@ class TestThePressFromThePagesOwnBytes:
         assert transfers_of(seed_user) == []
         assert not matches()
 
-    def test_unanswered_it_is_refused_and_ticked_separate_it_is_made(
-        self, app, auth_client, seed_user,
-    ):
+    def test_unanswered_it_is_refused_and_ticked_separate_it_is_made(self, auth_client, seed_user):
         """The $450.00 planned transfer is asked about, and the answer is read.
 
         Ticked, the line is a second transfer: $450.00 + $500.00 = $950.00
@@ -364,7 +348,7 @@ class TestThePressFromThePagesOwnBytes:
         (None, FEBRUARY), ("principal", BANK_DAY),
     ))
     def test_into_a_loan_the_month_the_pane_asks_is_the_month_it_pays(
-        self, app, auth_client, seed_user, seed_periods, answer, due,
+        self, auth_client, seed_user, seed_periods, answer, due,
     ):
         """February arrives chosen; Extra toward principal is due on the bank's day.
 
@@ -421,9 +405,7 @@ def _first_box_of(document, element_id):
 class TestALineTheDoorRefusesWhateverIsPickedHasNoPane:
     """task#5698: shut in the door's own words, no picker, and no question to ask."""
 
-    def test_a_line_the_bank_posts_after_today(
-        self, app, auth_client, seed_user,
-    ):
+    def test_a_line_the_bank_posts_after_today(self, auth_client, seed_user):
         """A pending item three days out: nothing has moved to record."""
         savings = a_savings(seed_user)
         day = display_today() + timedelta(days=3)
@@ -440,7 +422,7 @@ class TestALineTheDoorRefusesWhateverIsPickedHasNoPane:
         assert f'name="other_account-{line.id}"' not in page
         assert _ask(auth_client, seed_user, line, savings.id).status_code == 404
 
-    def test_a_line_no_saved_paycheck_holds(self, app, auth_client, seed_user):
+    def test_a_line_no_saved_paycheck_holds(self, auth_client, seed_user):
         """400 days past the last saved paycheck, and before today."""
         savings = a_savings(seed_user)
         beyond = last_covered_day(seed_user["bootstrap_period"]) + timedelta(
@@ -460,9 +442,7 @@ class TestALineTheDoorRefusesWhateverIsPickedHasNoPane:
         assert f'name="other_account-{line.id}"' not in page
         assert _ask(auth_client, seed_user, line, savings.id).status_code == 404
 
-    def test_a_line_no_account_of_the_owners_could_have_sent(
-        self, app, auth_client, seed_user,
-    ):
+    def test_a_line_no_account_of_the_owners_could_have_sent(self, auth_client, seed_user):
         """$500.00 into Checking, and the only other account is a card.
 
         No transfer may leave a card, so nothing can be picked; the card's
@@ -493,9 +473,7 @@ class TestAnAccountWhoseBooksStartAfterTheLine:
         db.session.commit()
         return savings, line, other_books_refusal(day, opened)
 
-    def test_picking_it_draws_the_doors_refusal(
-        self, app, auth_client, seed_user,
-    ):
+    def test_picking_it_draws_the_doors_refusal(self, auth_client, seed_user):
         """A 400 the pane swaps in, with no *Nothing was changed.*: nothing was pressed."""
         savings, line, sentence = self._rainy_day_opening_after(seed_user)
 
@@ -507,7 +485,7 @@ class TestAnAccountWhoseBooksStartAfterTheLine:
         assert "Nothing was changed" not in drawn
 
     def test_a_press_naming_it_comes_back_with_the_refusal_under_the_picker(
-        self, app, auth_client, seed_user,
+        self, auth_client, seed_user,
     ):
         """The press is refused, and the card comes back on Rainy Day, refused.
 

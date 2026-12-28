@@ -88,7 +88,7 @@ class TestTheWholeChainIsLoaded:
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
     def test_a_chain_through_every_kind_of_source_prices_with_no_fetch(
-        self, app, seed_user, seed_periods, door,
+        self, seed_user, seed_periods, door,
     ):
         """Three carries through sources priced two ways: `$330.00`, with no lazy load.
 
@@ -133,7 +133,7 @@ class TestTheWholeChainIsLoaded:
 class TestTheCarriesDoorLoadsWhatTheAmountDoes:
     """``carries_by_key`` prices the same sources, so it loads the same inputs."""
 
-    def test_bare_rows_cost_the_statements_one_does(self, app, seed_user, seed_periods):
+    def test_bare_rows_cost_the_statements_one_does(self, seed_user, seed_periods):
         """Two bare rows, each carried into, read the tables one does: a batch, not a row.
 
         `$100.00` budgets spent by `$40.00` and `$25.00`: `$60.00` and `$75.00` carried.
@@ -181,7 +181,7 @@ class TestTheCarriesDoorLoadsWhatTheAmountDoes:
 class TestASourcesDefinitionIsItsOwnInput:
     """A source is priced by its definition whatever prices the row it landed in."""
 
-    def test_it_loads_though_the_target_reads_no_definition(self, app, seed_user, seed_periods):
+    def test_it_loads_though_the_target_reads_no_definition(self, seed_user, seed_periods):
         """A re-priced target, its source held with its purchases alone: `80 + 60 = $140.00`.
 
         The target owns its `$80.00`, so it reads no definition; its source's
@@ -221,9 +221,7 @@ class TestASourcesDefinitionIsItsOwnInput:
 class TestASourceInTheSetIsJudgedAsASourceToo:
     """A row priced beside the row it was carried into is read under both graphs."""
 
-    def test_its_purchases_load_though_its_own_price_reads_none(
-        self, app, seed_user, seed_periods,
-    ):
+    def test_its_purchases_load_though_its_own_price_reads_none(self, seed_user, seed_periods):
         """The source first in the set, its purchases unloaded: one batched re-select, `$160.00`.
 
         The source's own amount (`$100.00`) reads no purchase, so judged as an
@@ -259,7 +257,7 @@ class TestASourceInTheSetIsJudgedAsASourceToo:
 class TestNothingIsLoadedThatNoPriceReads:
     """A deleted source carries nothing, and a row's own amount reads no carry."""
 
-    def test_a_deleted_sources_purchases_are_no_input(self, app, seed_user, seed_periods):
+    def test_a_deleted_sources_purchases_are_no_input(self, seed_user, seed_periods):
         """A target whose one source is deleted prices at `$100.00` with no statement.
 
         The source's `$100.00` budget left the plan with it, and so did its
@@ -286,7 +284,7 @@ class TestNothingIsLoadedThatNoPriceReads:
         assert statements == [], _tables(statements)
         assert priced == {target_id: Decimal("100.00")}
 
-    def test_a_bare_re_priced_rows_own_amount_reads_nothing(self, app, seed_user, seed_periods):
+    def test_a_bare_re_priced_rows_own_amount_reads_nothing(self, seed_user, seed_periods):
         """The own-amount door prices a re-priced row loaded bare with no statement.
 
         Its own amount is the column's alone (rule 1), so neither its

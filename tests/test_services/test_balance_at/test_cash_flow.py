@@ -63,9 +63,8 @@ class TestCashFlowView:
     (Level-1 Commit 8).
     """
 
-    def test_cash_balance_map_is_the_scalar_at_every_period_end(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_balance_map_is_the_scalar_at_every_period_end(self, app, seed_user):
         """Each column equals the scalar read at that column's end date.
 
         The map and the scalar were separate producers until plan step X-c2b2
@@ -86,9 +85,8 @@ class TestCashFlowView:
                     account, bctx, last_covered_day(period),
                 ), f"map and scalar disagree at period {period.id}"
 
-    def test_cash_map_omits_interest_unlike_kind_correct_map(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_map_omits_interest_unlike_kind_correct_map(self, app, seed_user):
         """For an HYSA, the cash map is the no-interest running balance.
 
         ``cash_balance_map`` must NOT accrue interest (it is the cash-flow
@@ -112,9 +110,8 @@ class TestCashFlowView:
             # The kind-correct view accrues interest strictly above it.
             assert kind_correct[periods[-1].id] > cash[periods[-1].id]
 
-    def test_a_settled_post_anchor_row_is_counted_not_flagged(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_settled_post_anchor_row_is_counted_not_flagged(self, app, seed_user):
         """The stale-anchor banner's whole subject is now just counted.
 
         The grid used to render a warning when a settled row existed in a
@@ -145,9 +142,8 @@ class TestCashFlowView:
             assert seam[periods[3].id] == Decimal("1500.00")
             assert seam[periods[-1].id] == Decimal("1500.00")
 
-    def test_cash_balance_at_is_the_daily_series_on_that_day(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_balance_at_is_the_daily_series_on_that_day(self, app, seed_user):
         """The scalar equals the daily series' value for the same day.
 
         The third grain of the same fold.  These were two producers that
@@ -168,7 +164,8 @@ class TestCashFlowView:
                 account, bctx, as_of,
             ) == series[as_of]
 
-    def test_cash_balance_at_is_no_interest_for_hysa(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_balance_at_is_no_interest_for_hysa(self, app, seed_user):
         """cash_balance_at is the no-interest scalar even for an HYSA.
 
         Mirrors the map case: the scalar cash view never layers interest and
@@ -189,9 +186,8 @@ class TestCashFlowView:
             assert cash == Decimal("5000.00")
             assert balance_at.balance_at(hysa, bctx, as_of) > cash
 
-    def test_a_datetime_is_refused_where_a_civil_date_is_required(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_datetime_is_refused_where_a_civil_date_is_required(self, app, seed_user):
         """A ``datetime`` fails loud at the seam, not three layers down.
 
         ``datetime`` SUBCLASSES ``date``, so an ``isinstance`` guard accepts
@@ -223,7 +219,8 @@ class TestCashFlowView:
                 Decimal,
             )
 
-    def test_cash_entries_raise_on_none_scenario(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_entries_raise_on_none_scenario(self, app, seed_user):
         """Both cash entries fail loud on a None scenario (C1 contract)."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -248,9 +245,8 @@ class TestASettledRowMovesEveryCashAnswerTogether:
     which is why the rest of this suite's fixtures could not.
     """
 
-    def test_the_kind_correct_scalar_and_the_cash_scalar_are_one_call(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_kind_correct_scalar_and_the_cash_scalar_are_one_call(self, app, seed_user):
         """For PLAIN, ``balance_at`` and ``cash_balance_at`` are the same fold.
 
         A plain account's kind-correct balance IS its cash-flow balance, so the
@@ -290,9 +286,8 @@ class TestASettledRowMovesEveryCashAnswerTogether:
 
             assert kind_correct == cash == Decimal("750.00")
 
-    def test_the_grids_interest_row_is_not_the_settled_row_in_disguise(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_grids_interest_row_is_not_the_settled_row_in_disguise(self, app, seed_user):
         """An INTEREST account's accrual stays interest-sized (finding N-49).
 
         The grid derives its "Interest" row from what the modelled accrual adds
@@ -388,9 +383,8 @@ class TestTheInterestChipAndTheBalanceAreOneWalk:
     cannot be asserted; the invariant it was standing in for can.)
     """
 
-    def test_the_chip_explains_the_balance_change_exactly(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_chip_explains_the_balance_change_exactly(self, app, seed_user):
         """balance[p] - balance[p-1] == cash[p] - cash[p-1] + interest[p].
 
         Seeds an HYSA (5% APY) anchored at ``periods[0]`` with a $1,000
@@ -764,9 +758,8 @@ class TestTheContributionRowOnARealFeed:
         db.session.commit()
         return account
 
-    def test_the_employee_feed_lands_in_the_contribution_column(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_employee_feed_lands_in_the_contribution_column(self, app, seed_user):
         """A $200/period deduction renders $200.00 in every period after the anchor.
 
         Hand-computed: a flat pre-tax $200.00 deduction contributes $200.00 per
@@ -790,7 +783,8 @@ class TestTheContributionRowOnARealFeed:
             assert view.row_flags(bctx.reported_periods()).contribution is True
             _assert_grid_view_reconciles(view)
 
-    def test_an_employer_match_is_in_the_same_column(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_employer_match_is_in_the_same_column(self, app, seed_user):
         """A 100%-to-6% match doubles the column, and the arithmetic is pinned.
 
         Hand-computed on the $4,000.00 per-period gross:
@@ -830,9 +824,8 @@ class TestTheContributionRowOnARealFeed:
             assert view.columns[periods[3].id].contribution == Decimal("400.00")
             _assert_grid_view_reconciles(view)
 
-    def test_the_three_term_identity_breaks_on_this_fixture(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_three_term_identity_breaks_on_this_fixture(self, app, seed_user):
         """THE CONTROL: the fourth term is load-bearing on a real producer.
 
         ``_assert_grid_view_reconciles`` carries four terms, and X-g3a proved it

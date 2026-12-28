@@ -7,8 +7,6 @@ rule's unchanged.
 
 from datetime import date
 
-import pytest
-
 from app.enums import RecurrenceUnitEnum
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import EndsOnDate, occurrence_placements, occurrences, resolve
@@ -29,7 +27,6 @@ from ._helpers import (
 )
 
 
-@pytest.mark.usefixtures("app")
 class TestTheClosingBounds:
     """Ruling R-R6: the bounds are on the OCCURRENCE, not on its period."""
 

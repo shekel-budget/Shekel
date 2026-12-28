@@ -461,7 +461,7 @@ class TestCarryForwardPreviewConfirmGating:
 class TestCarryForwardPreviewSecurity:
     """404 for unowned/missing periods; companion blocked."""
 
-    @pytest.mark.usefixtures("seed_user", "seed_periods_today", "seed_second_user")
+    @pytest.mark.usefixtures("seed_periods_today", "seed_second_user")
     def test_returns_404_for_unowned_period(
         self, app, auth_client, seed_second_periods,
     ):
@@ -478,7 +478,7 @@ class TestCarryForwardPreviewSecurity:
             )
             assert resp.status_code == 404
 
-    @pytest.mark.usefixtures("seed_user", "seed_periods_today")
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_returns_404_for_missing_period(self, app, auth_client):
         """Unknown period_id -> 404."""
         with app.app_context():
@@ -487,7 +487,7 @@ class TestCarryForwardPreviewSecurity:
             )
             assert resp.status_code == 404
 
-    @pytest.mark.usefixtures("seed_user", "seed_companion")
+    @pytest.mark.usefixtures("seed_companion")
     def test_companion_blocked(self, app, seed_periods_today):
         """Companion gets 404 from @require_owner.
 

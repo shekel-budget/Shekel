@@ -322,7 +322,8 @@ class TestDailySeriesEdges:
             assert series[date(2026, 4, 9)] == Decimal("900.00")
             assert series[date(2026, 4, 10)] == Decimal("900.00")
 
-    def test_inverted_range_returns_empty(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_inverted_range_returns_empty(self, app, seed_user):
         """last_day < first_day yields an empty map, not an error."""
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
@@ -331,7 +332,8 @@ class TestDailySeriesEdges:
             )
         assert series == {}
 
-    def test_non_date_argument_raises_type_error(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_non_date_argument_raises_type_error(self, app, seed_user):
         """A datetime/None argument fails loudly rather than silently."""
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
@@ -340,7 +342,8 @@ class TestDailySeriesEdges:
                     seed_user["account"], bctx, "2026-01-01", _APR_LAST,
                 )
 
-    def test_scenario_none_raises_value_error(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_scenario_none_raises_value_error(self, app, seed_user):
         """The seam's None-scenario guard fires before any producer work."""
         with app.app_context():
             with pytest.raises(ValueError):

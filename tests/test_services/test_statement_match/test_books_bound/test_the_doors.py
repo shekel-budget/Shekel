@@ -75,7 +75,7 @@ class TestTheThreeDoorsRefuseIt:
     kills that these seven do not.
     """
 
-    def test_the_CREATE_door_refuses_and_MINTS_NO_ENVELOPE(self, app, seed_user):
+    def test_the_CREATE_door_refuses_and_MINTS_NO_ENVELOPE(self, seed_user):
         """FIRING CONTROL for the PLACEMENT of the refusal, not its existence.
 
         ``create_entry``'s settle verb refuses this day too -- but only after
@@ -107,7 +107,7 @@ class TestTheThreeDoorsRefuseIt:
             Transaction.name == "Lowe's",
         ).count() == 0
 
-    def test_the_CREATE_door_ACCEPTS_a_swipe_made_before_the_books(self, app, seed_user):
+    def test_the_CREATE_door_ACCEPTS_a_swipe_made_before_the_books(self, seed_user):
         """FIRING CONTROL for the RULED posting-day reading, at the door.
 
         ``reject_line_before_books_open`` rules it: "the POSTING day and never
@@ -154,9 +154,7 @@ class TestTheThreeDoorsRefuseIt:
             Transaction.name == "Swiped Early",
         ).count() == 1
 
-    def test_the_CREATE_door_refuses_an_EXISTING_destination_and_STAGES_NOTHING(
-        self, app, seed_user,
-    ):
+    def test_the_CREATE_door_refuses_an_EXISTING_destination_and_STAGES_NOTHING(self, seed_user):
         """The EXISTING-destination path, which the two cases above do not reach.
 
         Added by ``pay_calendar:C4-a-4`` after this class merged with it
@@ -210,7 +208,7 @@ class TestTheThreeDoorsRefuseIt:
         db.session.flush()
         assert not events_of(envelope)
 
-    def test_that_SAME_envelope_takes_a_line_the_books_DO_hold(self, app, seed_user):
+    def test_that_SAME_envelope_takes_a_line_the_books_DO_hold(self, seed_user):
         """The firing control, and it is also the OVER-refusal check.
 
         Without it the case above passes for an envelope
@@ -242,7 +240,7 @@ class TestTheThreeDoorsRefuseIt:
         db.session.flush()
         assert recorded.transaction_id == envelope.id
         assert len(events_of(envelope)) == 1
-    def test_a_STANDING_RULE_cannot_auto_file_a_deposit_before_the_books(self, app, seed_user):
+    def test_a_STANDING_RULE_cannot_auto_file_a_deposit_before_the_books(self, seed_user):
         """The no-press path, and WHICH of two mechanisms holds it.
 
         **Two independent things guard this today and that is not redundancy
@@ -290,7 +288,7 @@ class TestTheThreeDoorsRefuseIt:
         assert filing.withheld == ()
         assert tuple(filing.outcome.refused) == ()
 
-    def test_the_INCOME_door_refuses_and_WRITES_NO_ROW(self, app, seed_user):
+    def test_the_INCOME_door_refuses_and_WRITES_NO_ROW(self, seed_user):
         """The `$2,573.42` payroll deposit's door, graded on PLACEMENT.
 
         ``mint_uncategorized`` writes the row and THEN settles it, so deleting
@@ -321,7 +319,7 @@ class TestTheThreeDoorsRefuseIt:
             Transaction.name.like("ACH DEPOSIT TOWN OF CLAYTON%"),
         ).count() == 0
 
-    def test_a_GROUP_whose_EARLIEST_line_predates_the_books_is_refused(self, app, seed_user):
+    def test_a_GROUP_whose_EARLIEST_line_predates_the_books_is_refused(self, seed_user):
         """THE MONEY CASE, and the one no settle verb would have caught.
 
         Every member settles on the LATEST of the match's bank days, so this
@@ -368,7 +366,7 @@ class TestTheThreeDoorsRefuseIt:
 
         assert not row.status.is_settled
 
-    def test_a_group_entirely_AFTER_the_books_is_still_accepted(self, app, seed_user):
+    def test_a_group_entirely_AFTER_the_books_is_still_accepted(self, seed_user):
         """The refusal is a BOUND and not a blanket.
 
         Without this the case above passes against a match door that refuses
@@ -422,7 +420,7 @@ class TestTheBoundAgainstAMatchADOORMade:
     Named by adversarial test-quality review 2026-08-31.
     """
 
-    def test_the_books_cannot_be_restated_into_a_REAL_matches_gap(self, app, seed_user):
+    def test_the_books_cannot_be_restated_into_a_REAL_matches_gap(self, seed_user):
         """The mechanism and the bound, joined in ONE case.
 
         Two lines a month apart, matched through the real door against one

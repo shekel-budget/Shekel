@@ -194,7 +194,7 @@ class TestNamingConventionContract:
 class TestHelperReturnValueContracts:
     """The migration's helpers return True iff DDL ran on this call."""
 
-    @pytest.mark.usefixtures("seed_user", "restore_c43_state")
+    @pytest.mark.usefixtures("restore_c43_state")
     def test_drop_and_recreate_fk_returns_true_when_creating(self, app):
         """``drop_and_recreate_fk`` returns True when DDL runs.
 
@@ -234,7 +234,6 @@ class TestHelperReturnValueContracts:
                 "contract is broken."
             )
 
-    @pytest.mark.usefixtures("seed_user")
     def test_assert_fk_ondelete_passes_when_clause_matches(self, app):
         """``assert_fk_ondelete`` passes silently on the canonical state."""
         with app.app_context():
@@ -244,7 +243,6 @@ class TestHelperReturnValueContracts:
                 bind, "ref", "fk_account_types_category_id", "RESTRICT",
             )
 
-    @pytest.mark.usefixtures("seed_user")
     def test_assert_fk_ondelete_raises_on_mismatch(self, app):
         """``assert_fk_ondelete`` raises RuntimeError on ondelete mismatch."""
         with app.app_context():
@@ -254,7 +252,6 @@ class TestHelperReturnValueContracts:
                     bind, "ref", "fk_account_types_category_id", "CASCADE",
                 )
 
-    @pytest.mark.usefixtures("seed_user")
     def test_assert_fk_ondelete_raises_on_missing(self, app):
         """``assert_fk_ondelete`` raises RuntimeError when the FK is absent."""
         with app.app_context():

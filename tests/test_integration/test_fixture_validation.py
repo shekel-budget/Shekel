@@ -122,17 +122,14 @@ class TestSeedSecondPeriods:
         for period in seed_second_periods:
             assert period.user_id == user_b_id
 
-    def test_periods_independent_from_first_user(
-        self, seed_user, seed_periods, seed_second_user, seed_second_periods
-    ):
+    def test_periods_independent_from_first_user(self, seed_periods, seed_second_periods):
         """No period ID appears in both users' period sets."""
         user_a_ids = {p.id for p in seed_periods}
         user_b_ids = {p.id for p in seed_second_periods}
         assert user_a_ids.isdisjoint(user_b_ids)
 
-    def test_the_anchor_assertion_is_the_owners_own_bootstrap_day(
-        self, seed_second_user, seed_second_periods,
-    ):
+    @pytest.mark.usefixtures("seed_second_periods")
+    def test_the_anchor_assertion_is_the_owners_own_bootstrap_day(self, seed_second_user):
         """The second user's account resolves an anchor, dated where it was written.
 
         It read ``account.current_anchor_period_id == seed_second_periods[0].id``
@@ -163,23 +160,21 @@ class TestSeedSecondPeriods:
 class TestSecondAuthClient:
     """Validate the second_auth_client fixture."""
 
-    def test_second_client_is_authenticated(self, seed_second_user, second_auth_client):
+    def test_second_client_is_authenticated(self, second_auth_client):
         """Second client can access protected pages."""
         resp = second_auth_client.get("/settings")
         assert resp.status_code == 200
 
-    def test_second_client_is_different_user(
-        self, seed_user, auth_client, seed_second_user, second_auth_client
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_second_client_is_different_user(self, auth_client, second_auth_client):
         """Both clients are authenticated simultaneously."""
         resp_a = auth_client.get("/settings")
         resp_b = second_auth_client.get("/settings")
         assert resp_a.status_code == 200
         assert resp_b.status_code == 200
 
-    def test_second_client_independent_session(
-        self, seed_user, auth_client, seed_second_user, second_auth_client
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_second_client_independent_session(self, auth_client, second_auth_client):
         """Logging out User B does not affect User A's session."""
         second_auth_client.post("/logout")
 
@@ -366,7 +361,8 @@ class TestSeedFullSecondUserData:
 class TestBothFullFixturesTogether:
     """Validate that both full fixtures can coexist in a single test."""
 
-    def test_both_fixtures_coexist(self, seed_full_user_data, seed_full_second_user_data):
+    @pytest.mark.usefixtures("seed_full_user_data", "seed_full_second_user_data")
+    def test_both_fixtures_coexist(self):
         """Both fixtures load without FK conflicts or unique violations."""
         user_count = db.session.query(User).count()
         assert user_count == 2
@@ -477,8 +473,9 @@ class TestGenerateRowOf:
             with pytest.raises(ValueError, match="wrote 0 rows"):
                 generate_row_of(template, seed_periods[0])
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_owners_paycheck_is_refused_before_any_write(
-        self, app, seed_user, seed_periods, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """A period outside the owner's calendar never reaches the engine.
 
@@ -636,8 +633,9 @@ class TestOneOffRowOf:
             assert row.template.companion_visible is True
             assert row.visible_to_companion is True
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_owners_paycheck_is_refused_before_any_write(
-        self, app, seed_user, seed_periods, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """A period outside the owner's calendar never reaches the producer."""
         with app.app_context():
@@ -757,8 +755,9 @@ class TestGenerateTransferOf:
                 transfer_template_id=template.id,
             ).count() == 1
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_owners_paycheck_is_refused_before_any_write(
-        self, app, seed_user, seed_periods, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """A period outside the owner's calendar never reaches the engine.
 

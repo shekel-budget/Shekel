@@ -799,7 +799,6 @@ class TestWhatTheWriteDoorNORMALISES:
     it.
     """
 
-    @pytest.mark.usefixtures("seed_periods")
     def test_a_mid_period_date_is_seated_on_its_paychecks_payday(self, seed_user, seed_periods):
         """A pay-period cadence stores a PAYDAY, never the authored date.
 

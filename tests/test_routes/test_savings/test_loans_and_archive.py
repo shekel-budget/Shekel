@@ -5,6 +5,8 @@ debt summary card.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
@@ -92,9 +94,8 @@ class TestPaidOffBadge:
             assert resp.status_code == 200
             assert b"Paid Off" not in resp.data
 
-    def test_no_badge_when_no_payments(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_badge_when_no_payments(self, app, auth_client, seed_user):
         """Loan with no payments at all: no badge."""
         with app.app_context():
             _create_small_loan(seed_user)
@@ -236,9 +237,8 @@ class TestAccountArchivalDashboard:
     a prominent archive prompt.
     """
 
-    def test_archived_account_hidden_from_active_section(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_archived_account_hidden_from_active_section(self, app, auth_client, seed_user):
         """Archived account does not appear in the active account cards."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(
@@ -264,9 +264,8 @@ class TestAccountArchivalDashboard:
             active_section = html.split("Archived Accounts")[0]
             assert "Hidden Savings" not in active_section
 
-    def test_archived_section_shown_when_archived_exist(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_archived_section_shown_when_archived_exist(self, app, auth_client, seed_user):
         """When at least one account is archived, the collapsed section appears."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(
@@ -290,18 +289,16 @@ class TestAccountArchivalDashboard:
             assert "Archived Accounts" in html
             assert "archivedAccounts" in html
 
-    def test_archived_section_hidden_when_none_archived(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_archived_section_hidden_when_none_archived(self, app, auth_client):
         """When no accounts are archived, the section does not render."""
         with app.app_context():
             resp = auth_client.get("/savings")
             assert resp.status_code == 200
             assert b"Archived Accounts" not in resp.data
 
-    def test_archived_account_shows_in_archived_section(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_archived_account_shows_in_archived_section(self, app, auth_client, seed_user):
         """Archived account card appears in the collapsed section with
         its name and an unarchive button.
         """
@@ -330,9 +327,8 @@ class TestAccountArchivalDashboard:
             assert "Closed Savings" in archived_section
             assert "unarchive" in archived_section
 
-    def test_each_archived_card_links_to_its_OWN_edit_page(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_each_archived_card_links_to_its_OWN_edit_page(self, app, auth_client, seed_user):
         """Finding **N-430**, closed by plan step ``balance:X-f3c-2b-2d``.
 
         The archived card emitted no ``href`` naming its account at all, so the
@@ -389,9 +385,8 @@ class TestAccountArchivalDashboard:
             # is what grades it.
             assert archived_section.count("</i> Edit") == 2
 
-    def test_an_archived_LOANS_card_links_to_its_edit_page_TOO(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_archived_LOANS_card_links_to_its_edit_page_TOO(self, app, auth_client, seed_user):
         """The link is UNGATED, and a loan is the kind that proves it.
 
         A version of this link that carried the ``#books-opening`` fragment
@@ -430,9 +425,8 @@ class TestAccountArchivalDashboard:
             landed = auth_client.get(f"/accounts/{loan_id}/edit")
             assert landed.status_code == 200
 
-    def test_unarchive_from_dashboard(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_unarchive_from_dashboard(self, app, auth_client, seed_user):
         """POST unarchive returns the account to active state."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(
@@ -460,9 +454,8 @@ class TestAccountArchivalDashboard:
             refreshed = db.session.get(Account, acct_id)
             assert refreshed.is_active is True
 
-    def test_active_cards_have_archive_button(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_active_cards_have_archive_button(self, app, auth_client, seed_user):
         """Each active account card includes an archive action button."""
         with app.app_context():
             resp = auth_client.get("/savings")
@@ -497,9 +490,8 @@ class TestAccountArchivalDashboard:
             assert "Paid Off" in html
             assert f"/accounts/{acct.id}/archive" in html
 
-    def test_archived_account_no_projections(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_archived_account_no_projections(self, app, auth_client, seed_user):
         """Archived accounts show last balance, not projected balances."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(
@@ -525,9 +517,8 @@ class TestAccountArchivalDashboard:
             assert "$5,000.00" in archived_section
             assert "Projected" not in archived_section
 
-    def test_mixed_active_and_archived(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_mixed_active_and_archived(self, app, auth_client, seed_user):
         """Two active accounts + one archived: correct separation."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(
@@ -574,9 +565,8 @@ class TestDebtSummaryDisplay:
     DTI ratio when loan accounts exist.
     """
 
-    def test_dashboard_debt_summary_card_rendered(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_debt_summary_card_rendered(self, app, auth_client, seed_user):
         """C-5.12-17: Dashboard shows debt summary when loans exist.
 
         D6-F fold: the standalone Debt Summary card is retired; its metrics
@@ -595,8 +585,9 @@ class TestDebtSummaryDisplay:
             assert "Loans paid off" in html
             assert "Payoff Strategies" in html
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_revolving_balance_is_captioned_beside_the_payoff_date(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The rendered footer names the debt the payoff date cannot cover.
 
@@ -625,9 +616,8 @@ class TestDebtSummaryDisplay:
             # loan with no terms and a custom liability are not.
             assert "with no payoff date" in html
 
-    def test_a_borrower_whose_loans_are_all_retired_is_told_so(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_borrower_whose_loans_are_all_retired_is_told_so(self, app, auth_client, seed_user):
         """The footer's THIRD state renders: "All loans paid off".
 
         Plan step X-s3, ruling R-BE, finding N-104.  The seam's
@@ -682,9 +672,8 @@ class TestDebtSummaryDisplay:
             assert "Loans paid off " not in html
             assert "No loan payoff date at current payments" not in html
 
-    def test_the_loan_cell_renders_its_rate_payment_and_payoff(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_loan_cell_renders_its_rate_payment_and_payoff(self, app, auth_client, seed_user):
         """The three loan-cell figures reach the page off the seam's bundle.
 
         Plan step X-r moved the projection dict from six flattened copies of
@@ -741,9 +730,8 @@ class TestDebtSummaryDisplay:
                 "payoff " + figures.payoff_date.strftime("%b %Y")
             ) in html
 
-    def test_dashboard_no_debt_summary_when_no_loans(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_no_debt_summary_when_no_loans(self, app, auth_client):
         """C-5.12-19: No debt summary when no loan accounts exist.
 
         D6-F fold: the negative case now checks the same folded-footer
@@ -756,9 +744,8 @@ class TestDebtSummaryDisplay:
             html = resp.data.decode()
             assert "Avg rate" not in html
 
-    def test_dashboard_dti_badge_rendered(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_dti_badge_rendered(self, app, auth_client, seed_user):
         """C-5.12-18: DTI badge appears when loans and salary exist."""
         with app.app_context():
             filing = db.session.query(FilingStatus).first()
@@ -782,9 +769,8 @@ class TestDebtSummaryDisplay:
             # Small loan relative to $78K salary -> "Healthy" badge
             assert "Healthy" in html
 
-    def test_dashboard_dti_no_salary_shows_na(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_dti_no_salary_shows_na(self, app, auth_client, seed_user):
         """DTI shows N/A when no salary profile configured."""
         with app.app_context():
             _create_small_loan(seed_user)

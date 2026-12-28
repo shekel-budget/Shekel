@@ -31,6 +31,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.services import (
@@ -223,7 +225,8 @@ def _savings_debt_card_total_debt(user_id):
 # -- C15-1 / C15-6 fixed-rate cross-surface tests --------------------------
 
 
-def test_fixed_loan_card_equals_savings_before_settle(app, auth_client, seed_user, seed_periods):
+@pytest.mark.usefixtures("seed_periods")
+def test_fixed_loan_card_equals_savings_before_settle(app, auth_client, seed_user):
     """C15-1 (pre-settle): every surface displays the same $300,000 anchor.
 
     Fresh fixed-rate mortgage with one origination event and zero
@@ -299,8 +302,9 @@ def test_fixed_loan_card_equals_savings_after_settle(  # C15-1 / C15-6
 # -- C15-2 ARM cross-surface stability ------------------------------------
 
 
+@pytest.mark.usefixtures("seed_periods")
 def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
-    app, auth_client, seed_user, seed_periods,
+    app, auth_client, seed_user,
 ):
     """C15-2 / E-02 invariant: ARM in its fixed-rate window displays
     the SAME monthly P&I as the resolver's hand-computed constant.

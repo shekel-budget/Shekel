@@ -103,9 +103,8 @@ def _base_on(profile_id, user_id, payday):
 class TestTheCoveredPaychecksFallBack:
     """What a removed entry covered is priced from the entries left."""
 
-    def test_they_fall_back_to_the_entry_before_with_its_raises(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_they_fall_back_to_the_entry_before_with_its_raises(self, app, auth_client, seed_user):
         """A 3% raise from 02-01; removing 02-13's $2,100.00 prices 02-13 from 01-02's $2,000.00.
 
         With both entries 02-13's paycheck opens at $2,100.00 and the raise
@@ -141,8 +140,9 @@ class TestTheCoveredPaychecksFallBack:
             assert _base_on(profile.id, user_id, date(2026, 2, 13)) == Decimal("2030.00")
             assert _base_on(profile.id, user_id, date(2026, 2, 27)) == Decimal("2060.00")
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_removing_the_first_hands_the_earlier_paychecks_to_the_next(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Removing 01-02's $2,000.00 prices 01-02 and 01-16 at 02-13's $2,100.00 (R-SAL59)."""
         with app.app_context():
@@ -159,8 +159,9 @@ class TestTheCoveredPaychecksFallBack:
 class TestTheOnlyEntry:
     """The only entry is never removed."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_it_renders_no_remove_and_two_entries_render_one_each(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """One entry: no Remove form.  Two: each posts its own version pin."""
         with app.app_context():
@@ -183,9 +184,8 @@ class TestTheOnlyEntry:
                 )
                 assert controls["version_id"] == [str(entry.version_id)]
 
-    def test_a_remove_of_it_is_refused_in_words(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_remove_of_it_is_refused_in_words(self, app, auth_client, seed_user):
         """A crafted POST for the only entry: the door's sentence, and the entry stands."""
         with app.app_context():
             profile = create_through_the_form(
@@ -210,8 +210,9 @@ class TestTheOnlyEntry:
 class TestRaces:
     """A Remove never deletes pay the owner has not seen."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_remove_rendered_before_another_tabs_fix_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """02-13's Remove form, then a Fix of 02-13 in another tab: the Remove is refused."""
         with app.app_context():
@@ -234,8 +235,9 @@ class TestRaces:
                 (date(2026, 2, 13), Decimal("2150.00")),
             ]
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_remove_losing_the_race_at_the_delete_is_reported_not_a_500(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The entry's version moves between the check and the DELETE: a flash.
 
@@ -269,9 +271,9 @@ class TestRaces:
 class TestOwnership:
     """Another owner's entry is a 404 from the gate, not from the URL map."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_owners_entry_is_a_404_and_stands(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_second_user, seed_second_periods,
+        self, app, auth_client, seed_user, seed_second_user, seed_second_periods,
     ):
         """The second owner's entry: 404, still there; the owner's own: 302."""
         with app.app_context():
@@ -295,9 +297,8 @@ class TestOwnership:
             # The pair: the same URL shape resolves for the owner's own entry.
             assert auth_client.post(_remove_url(mine), data=controls).status_code == 302
 
-    def test_an_entry_that_does_not_exist_is_a_404(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_entry_that_does_not_exist_is_a_404(self, app, auth_client):
         """No such entry: the same 404."""
         with app.app_context():
             response = auth_client.post(_remove_url(999999), data={"version_id": "1"})

@@ -299,9 +299,8 @@ class TestPickingAnotherEnvelopeAsksAgain:
         assert share_for(filed, household).amount == Decimal("54.12")
 
     @pytest.mark.parametrize("picked", ("", "new"))
-    def test_an_envelope_that_holds_nothing_empties_the_list(
-        self, auth_client, seed_user, household, picked,
-    ):
+    @pytest.mark.usefixtures("auth_client", "household")
+    def test_an_envelope_that_holds_nothing_empties_the_list(self, auth_client, seed_user, picked):
         """Moving off Household leaves nothing to ask about."""
         line = _a_charge(seed_user)
         db.session.commit()

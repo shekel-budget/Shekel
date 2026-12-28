@@ -68,8 +68,9 @@ def _linked_profile(seed_user, db_session):
 class TestTheServiceTakesThePassAndReturnsWhatItKept:
     """The contract the move from the route tier changed (R-SAL24)."""
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_retained_ids_come_back_rather_than_being_flashed(
-        self, app, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """A conflict's retained rows are the return value, in full.
 
@@ -98,7 +99,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             assert retained == [7, 9]
             assert seen["template"] is profile.template
 
-    def test_a_clean_regeneration_returns_nothing_kept(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_clean_regeneration_returns_nothing_kept(self, app, seed_user):
         """No conflict, no retained rows: an empty list, never ``None``.
 
         The route hands the answer straight to ``flash_retained_notice``,
@@ -114,9 +116,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
             assert retained == []
 
-    def test_it_prices_no_paycheck_and_states_no_amount(
-        self, app, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_prices_no_paycheck_and_states_no_amount(self, app, seed_user, monkeypatch):
         """The regeneration redraws rows and writes no figure (plan step X-bp).
 
         It re-stated the template's ``default_amount`` at today's net until
@@ -140,9 +141,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             db.session.flush()
             assert template_amount_service.amount_versions(profile.template) == []
 
-    def test_a_profile_with_no_template_is_left_alone(
-        self, app, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_profile_with_no_template_is_left_alone(self, app, seed_user, monkeypatch):
         """No template, no rows to regenerate: nothing priced, nothing called."""
         with app.app_context():
             profile = make_salary_profile(seed_user, db.session)
@@ -163,8 +163,9 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
             assert salary_regeneration.regenerate_salary_transactions(ctx, profile) == []
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_database_error_is_logged_with_the_profile_and_re_raised(
-        self, app, seed_user, seed_periods_today, monkeypatch, caplog,
+        self, app, seed_user, monkeypatch, caplog,
     ):
         """The narrow catch is a logging hook, not a swallow (C-46 / F-145)."""
         with app.app_context():
@@ -188,9 +189,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
                 for record in caplog.records
             ), "the failure was re-raised without the profile id being logged"
 
-    def test_a_lost_race_is_re_raised_and_logged_as_a_conflict(
-        self, app, seed_user, seed_periods_today, caplog,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_lost_race_is_re_raised_and_logged_as_a_conflict(self, app, seed_user, caplog):
         """A ``StaleDataError`` from the walk's flush leaves as itself, logged at INFO only.
 
         A lost version race is not a failure of the regeneration, and the
@@ -242,8 +242,9 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             ], "a lost race was logged as a failure of the regeneration"
             db.session.rollback()
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_failed_flush_is_logged_with_the_profile_it_expired(
-        self, app, seed_user, seed_periods_today, monkeypatch, caplog,
+        self, app, seed_user, monkeypatch, caplog,
     ):
         """A flush that fails inside the walk expires the profile; the log still names it.
 

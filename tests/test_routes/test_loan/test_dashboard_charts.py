@@ -7,6 +7,7 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
 import sqlalchemy as sa
 
 from app.enums import AcctTypeEnum, StatusEnum
@@ -470,7 +471,8 @@ class TestDashboardChartComposer:
         for figure in ("$599.55", "$99.56", "$499.99"):
             assert figure in card, (figure, card)
 
-    def test_recurrence_start_sync_is_idempotent(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_recurrence_start_sync_is_idempotent(self, auth_client, seed_user):
         """The opening-bound sync writes recurrence_rules only on a change.
 
         Creating the recurring transfer writes the rule's start once and its
@@ -549,7 +551,8 @@ class TestDashboardChartComposer:
             "migration incomplete"
         )
 
-    def test_arm_dashboard_chart_unchanged(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_arm_dashboard_chart_unchanged(self, auth_client, seed_user):
         """C5-8: ARM dashboard band chart values come from the seam's fold.
 
         Creates an ARM mortgage in its fixed-rate window with no payments,

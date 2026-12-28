@@ -41,9 +41,8 @@ class TestTheBoundaryItself:
     still passes.
     """
 
-    def test_a_day_before_the_books_open_is_refused(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_before_the_books_open_is_refused(self, app, seed_user):
         """The day before the opening raises, naming both dates."""
         with app.app_context():
             account = create_account_of_type(
@@ -59,9 +58,8 @@ class TestTheBoundaryItself:
             assert (opened_on - _ONE_DAY).isoformat() in message
             assert opened_on.isoformat() in message
 
-    def test_the_opening_day_itself_is_refused(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_opening_day_itself_is_refused(self, app, seed_user):
         """**The `<=` half of the rule, and the whole of R-HG.**
 
         The opening equity is the CLOSING balance for its own day, so money that
@@ -77,9 +75,8 @@ class TestTheBoundaryItself:
             with pytest.raises(ValidationError, match=r"books open on"):
                 reject_movement_before_books_open(account.id, opened_on)
 
-    def test_the_day_after_the_books_open_is_accepted(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_day_after_the_books_open_is_accepted(self, app, seed_user):
         """One day past the opening is the first recordable day."""
         with app.app_context():
             account = create_account_of_type(
@@ -90,9 +87,8 @@ class TestTheBoundaryItself:
                 account.id, _books_open_on(account) + _ONE_DAY,
             )
 
-    def test_an_account_with_no_opening_record_RAISES_rather_than_permitting(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_with_no_opening_record_RAISES_rather_than_permitting(self, app, seed_user):
         """A broken invariant fails loud instead of reading as "anything goes".
 
         The alternative -- treating a missing record as an unbounded account --

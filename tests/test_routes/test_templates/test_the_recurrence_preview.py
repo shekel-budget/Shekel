@@ -24,7 +24,8 @@ from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS, MON
 class TestPreviewRecurrence:
     """Tests for GET /templates/preview-recurrence."""
 
-    def test_preview_monthly(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_preview_monthly(self, app, auth_client):
         """Preview for a monthly cadence returns an occurrence list."""
         with app.app_context():
             resp = auth_client.get(
@@ -37,9 +38,8 @@ class TestPreviewRecurrence:
             assert resp.status_code == 200
             assert b"occurrences" in resp.data or b"No matching" in resp.data
 
-    def test_preview_an_unmodelled_unit_is_unknown_not_blank(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_preview_an_unmodelled_unit_is_unknown_not_blank(self, app, auth_client):
         """A ``recurrence_units`` id the app does not model previews as UNKNOWN.
 
         The successor to the ``Once``-``ref``-row case: since plan step R7b-2
@@ -62,9 +62,8 @@ class TestPreviewRecurrence:
             assert resp.status_code == 200
             assert b"Unknown cadence" in resp.data
 
-    def test_preview_an_unmodelled_placement_is_unknown(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_preview_an_unmodelled_placement_is_unknown(self, app, auth_client):
         """The second axis takes the same answer as the first."""
         with app.app_context():
             resp = auth_client.get(
@@ -77,9 +76,8 @@ class TestPreviewRecurrence:
             assert resp.status_code == 200
             assert b"Unknown cadence" in resp.data
 
-    def test_preview_a_named_unit_with_no_placement_is_unknown(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_preview_a_named_unit_with_no_placement_is_unknown(self, app, auth_client):
         """A placement is REQUIRED once a unit is named, not an optional refinement.
 
         Defaulting it would let the preview show a schedule the save would not
@@ -96,7 +94,8 @@ class TestPreviewRecurrence:
             assert resp.status_code == 200
             assert b"Unknown cadence" in resp.data
 
-    def test_preview_no_pattern(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_preview_no_pattern(self, app, auth_client):
         """Preview with no cadence parameter returns the no-preview message."""
         with app.app_context():
             resp = auth_client.get("/templates/preview-recurrence")
@@ -150,9 +149,9 @@ class TestPreviewRecurrence:
         # reader which row failed.
         ids=lambda value: getattr(value, "label", None),
     )
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_preview_refuses_out_of_domain_arguments_without_a_500(
-        self, app, auth_client, seed_user, seed_periods_today,
-        cadence, unit, interval_n, query,
+        self, app, auth_client, cadence, unit, interval_n, query,
     ):
         """Unbounded query args answer a muted line, never a stack trace.
 
@@ -211,8 +210,7 @@ class TestPreviewRecurrence:
         ],
     )
     def test_a_huge_interval_previews_ONE_date_and_not_a_stack_trace(
-        self, app, auth_client, seed_user, seed_periods_today,
-        label, unit, interval_n,
+        self, auth_client, seed_periods_today, label, unit, interval_n,
     ):
         """A cadence whose second occurrence leaves the calendar fires once.
 
@@ -322,9 +320,7 @@ class TestPreviewRecurrence:
         assert resp.status_code == 200
         assert re.findall(r"<li>(.*?)</li>", resp.data.decode()) == expected
 
-    def test_the_cadence_that_case_refused_is_now_SAVABLE(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_the_cadence_that_case_refused_is_now_SAVABLE(self, auth_client, seed_periods_today):
         """``(2, MONTH)`` previews real dates, because it can now be stored.
 
         The first cadence the case above pinned as unsavable, and the one that
@@ -364,8 +360,7 @@ class TestPreviewRecurrence:
         ],
     )
     def test_preview_refuses_a_cadence_the_form_does_not_offer(
-        self, app, auth_client, seed_user, seed_periods_today,
-        label, unit, placement,
+        self, auth_client, seed_periods_today, label, unit, placement,
     ):
         """The preview asks the OFFER SET, not what happens to walk.
 
@@ -390,9 +385,8 @@ class TestPreviewRecurrence:
         assert b"No preview" in resp.data, label
         assert b"occurrences" not in resp.data, label
 
-    def test_preview_ignores_an_unparseable_end_date(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_preview_ignores_an_unparseable_end_date(self, app, auth_client):
         """``?end_date=garbage`` previews the unbounded rule, it does not 500.
 
         The one unvalidated argument the resolution door cannot refuse:
@@ -418,7 +412,8 @@ class TestPreviewRecurrence:
             assert resp.status_code == 200
             assert b"occurrences" in resp.data
 
-    def test_preview_every_period(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_preview_every_period(self, app, auth_client):
         """Preview for the every-paycheck cadence returns an occurrence list."""
         with app.app_context():
             resp = auth_client.get(
@@ -428,9 +423,8 @@ class TestPreviewRecurrence:
             assert resp.status_code == 200
             assert b"occurrences" in resp.data
 
-    def test_preview_every_n_periods_without_a_start_period(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_preview_every_n_periods_without_a_start_period(self, app, auth_client):
         """Previewing "every N paychecks" with no first paycheck chosen is a 200.
 
         It was a 500 before plan step R2c-1, and the cause is worth keeping:
@@ -448,9 +442,9 @@ class TestPreviewRecurrence:
             assert resp.status_code == 200
             assert b"occurrences" in resp.data
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_preview_ignores_a_start_period_id_entirely(
-        self, app, auth_client, seed_user, seed_periods_today,
-        seed_second_user, seed_second_periods,
+        self, app, auth_client, seed_second_periods,
     ):
         """The endpoint has no start-period argument left to attack.
 
@@ -490,9 +484,7 @@ class TestPreviewRecurrence:
                 assert resp.status_code == 200, label
                 assert resp.data == baseline.data, label
 
-    def test_preview_honours_a_submitted_starts_on(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_preview_honours_a_submitted_starts_on(self, app, auth_client, seed_periods_today):
         """What REPLACED the period argument, and it must actually bind.
 
         The case above only says the retired argument is ignored, which any
@@ -517,9 +509,9 @@ class TestPreviewRecurrence:
             for earlier in seed_periods_today[:-1]:
                 assert earlier.start_date.strftime("%b %d, %Y") not in body
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_create_recurring_template_ignores_a_foreign_start_period(
-        self, app, auth_client, seed_user, seed_periods_today,
-        seed_second_user, seed_second_periods,
+        self, app, auth_client, seed_user, seed_second_periods,
     ):
         """POST /templates cannot be attacked through a start period at all.
 
@@ -640,16 +632,14 @@ class TestThePreviewHonoursTheClosingBound:
             **extra,
         }).data.decode()
 
-    def test_an_unbounded_preview_lists_occurrences(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_unbounded_preview_lists_occurrences(self, app, auth_client, seed_user):
         """The control: without a bound there are periods to show."""
         with app.app_context():
             assert "occurrences" in self._preview(auth_client, seed_user)
 
-    def test_a_date_bound_narrows_the_preview(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_date_bound_narrows_the_preview(self, app, auth_client, seed_user):
         """A bound BEFORE the schedule opens leaves nothing to show.
 
         The unbounded case above lists occurrences from the same schedule, so
@@ -664,9 +654,8 @@ class TestThePreviewHonoursTheClosingBound:
 
             assert "No matching periods found" in body
 
-    def test_a_count_bound_narrows_the_preview(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_count_bound_narrows_the_preview(self, app, auth_client, seed_user):
         """"After 1 occurrence" shows exactly one, where unbounded shows five.
 
         The count is applied from the rule's FIRST OCCURRENCE, which the query
@@ -695,9 +684,8 @@ class TestThePreviewHonoursTheClosingBound:
                 auth_client, seed_user,
             ), "the unbounded control must differ, or this measures nothing"
 
-    def test_a_query_stating_both_bounds_is_a_muted_line_not_a_500(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_query_stating_both_bounds_is_a_muted_line_not_a_500(self, app, auth_client):
         """A hand-crafted query naming two bounds is refused, not crashed.
 
         It reaches the SUBMISSION door, so it earns the user-input refusal

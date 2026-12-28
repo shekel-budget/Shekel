@@ -26,6 +26,8 @@ fragment is that same shape, so the same case is asserted for it.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import account_service, cash_anchor_service, outstanding_difference
 from app.services.balance_at import BalanceContext
@@ -142,9 +144,8 @@ class TestTheCardRendersOnThePage:
             assert fragment.strip()
             assert fragment.strip() in page
 
-    def test_the_region_refreshes_on_balanceChanged(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_region_refreshes_on_balanceChanged(self, app, auth_client, seed_user):
         """Both sides of the figure move on that event, so the card listens.
 
         A true-up appends the assertion the difference is measured against, and
@@ -259,9 +260,8 @@ class TestTheCardIsWithheldWhereTheQuestionDoesNotApply:
             assert fragment.status_code == 200
             assert fragment.get_data(as_text=True).strip() == ""
 
-    def test_an_AMORTIZING_account_404s_on_the_fragment(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_AMORTIZING_account_404s_on_the_fragment(self, app, auth_client, seed_user):
         """The kind gate, on the fragment and not only on the page.
 
         A loan's balance is not a cash anchor (ruling D4 / plan step A1,
@@ -286,10 +286,8 @@ class TestTheCardIsWithheldWhereTheQuestionDoesNotApply:
 class TestAnotherOwnerCannotReachIt:
     """404 for both "not found" and "not yours"."""
 
-    def test_a_second_owner_gets_404_on_the_fragment(
-        self, app, second_auth_client, seed_user, seed_second_user,
-        seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("second_auth_client", "seed_periods")
+    def test_a_second_owner_gets_404_on_the_fragment(self, app, second_auth_client, seed_user):
         """The security response rule, and the URL still ROUTES.
 
         Asserted together on purpose: a 404 from the URL MAP and a 404 from the

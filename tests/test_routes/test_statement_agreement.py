@@ -180,9 +180,8 @@ class TestThePageReportsForItsOwner:
         assert response.status_code == 200
         assert b"Nothing to compare yet" in response.data
 
-    def test_it_says_it_changes_nothing(
-        self, auth_client, seed_user, a_disagreement,
-    ):
+    @pytest.mark.usefixtures("auth_client", "a_disagreement")
+    def test_it_says_it_changes_nothing(self, auth_client, seed_user):
         """Ruling R-GF: an instrument, never a gate.
 
         A page of red figures about money must say on its face that looking at
@@ -214,7 +213,8 @@ class TestThePageReportsForItsOwner:
         bank_balance, app_balance = _money_cells(row)[-2:]
         assert bank_balance == app_balance
 
-    def test_it_names_the_day_the_records_begin(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_it_names_the_day_the_records_begin(self, auth_client, seed_user):
         """Finding N-314 labelled rather than counted 83 times.
 
         The day lies before the books open, so they state neither a movement
@@ -303,8 +303,9 @@ class TestThePageReportsForItsOwner:
         # The day both records cover and disagree on IS flagged.
         assert "table-warning" in _row_for(body, date(2026, 1, 2))
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_account_whose_files_state_no_balance_still_reports_movement(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """The state BOTH of the developer's real imports are in.
 
@@ -324,9 +325,8 @@ class TestThePageReportsForItsOwner:
         assert b"No statement here places a balance on a day" in response.data
 
 
-    def test_a_statement_entirely_in_the_future_says_so_plainly(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_statement_entirely_in_the_future_says_so_plainly(self, auth_client, seed_user):
         """Not "no bank lines" -- the lines are there and none is comparable.
 
         The page must not tell the owner their account holds no statement while
@@ -362,9 +362,8 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
     adversarial review 2026-08-24.
     """
 
-    def test_it_says_when_the_bank_side_rests_on_an_ASSUMPTION(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_it_says_when_the_bank_side_rests_on_an_ASSUMPTION(self, auth_client, seed_user):
         """The step's explicit "which side rests on an assumption".
 
         A first import seats its anchor by assumption (**N-342**), which is the
@@ -382,8 +381,9 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         assert b"Nothing has confirmed that figure" in response.data
         assert b"uncorroborated" in response.data
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_NEITHER_paragraph_prescribes_the_export_option_SECU_dropped(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """Plan step X-gc: this page told the owner to tick an option twice.
 
@@ -420,9 +420,8 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
             assert "running-balance option" not in body
             assert "option ticked" not in body
 
-    def test_a_PROVED_anchor_is_not_captioned_as_an_assumption(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_PROVED_anchor_is_not_captioned_as_an_assumption(self, auth_client, seed_user):
         """The other side of the same control, so it discriminates."""
         _seed_import(
             seed_user["account"], stated="1000.00",
@@ -463,7 +462,8 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
 
         assert b"the offset is constant" in response.data
 
-    def test_a_TRUNCATED_span_says_so(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_a_TRUNCATED_span_says_so(self, auth_client, seed_user):
         """A report of part of the record must not read as the whole record."""
         from app.services.balance_at import BalanceContext
 
@@ -507,8 +507,9 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
             "-$100.00", "$275.00", "$1,025.00", "$1,175.00", "$150.00",
         ]
 
+    @pytest.mark.usefixtures("auth_client", "a_disagreement")
     def test_the_two_balances_DIFFERENCE_is_given_not_left_to_the_eye(
-        self, auth_client, seed_user, a_disagreement,
+        self, auth_client, seed_user,
     ):
         """The spec's own "difference ... REPORTED per day".
 
@@ -531,9 +532,8 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
     service tests cannot see is a paragraph a template edit deletes silently.
     """
 
-    def test_each_run_gets_its_own_block_naming_its_file(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_each_run_gets_its_own_block_naming_its_file(self, auth_client, seed_user):
         """Two disconnected runs, two blocks, two files; the later run priced."""
         _seed_import(
             seed_user["account"], stated="1000.00",
@@ -564,7 +564,8 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         # Only the gap between the runs is unpriced: 02-01..03-03, 31 days.
         assert "31 day(s) not priced" in body
 
-    def test_the_unconfirmed_caption_is_PER_RUN(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_unconfirmed_caption_is_PER_RUN(self, auth_client, seed_user):
         """A proved run and an assumed run: the caption appears once, under the second."""
         _seed_import(
             seed_user["account"], stated="1000.00",
@@ -596,7 +597,8 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
             "Nothing has confirmed that figure",
         )
 
-    def test_a_checkpoint_is_listed_with_its_verdict(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_checkpoint_is_listed_with_its_verdict(self, auth_client, seed_user):
         """One agreeing statement and one off by -$100.00, each named."""
         _seed_import(
             seed_user["account"], stated="1000.00",
@@ -642,9 +644,8 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         # The checkpoint moves nothing: 03-03's bank balance is the walk's.
         assert "$975.00" in _bank_balance_cell(_row_for(body, date(2026, 3, 3)))
 
-    def test_a_run_with_no_figure_says_so_beside_an_anchored_one(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_run_with_no_figure_says_so_beside_an_anchored_one(self, auth_client, seed_user):
         """Ruling **R-BAL64**: both blocks on one page, and the count."""
         _seed_import(
             seed_user["account"], stated="500.00",

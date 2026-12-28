@@ -149,7 +149,6 @@ class TestRefuseUnlessLoopback:
 class TestWriteDevKey:
     """The dev key becomes the account's two-factor, replacing a copy's."""
 
-    @pytest.mark.usefixtures("app")
     def test_productions_two_factor_on_a_copy_is_replaced_whole(self, seed_user):
         """Production's secret, backup codes, replay step and pending setup all go.
 
@@ -172,7 +171,6 @@ class TestWriteDevKey:
         assert row.pending_secret_expires_at is None
         assert row.confirmed_at >= before
 
-    @pytest.mark.usefixtures("app")
     def test_an_account_without_two_factor_gets_it(self, seed_companion):
         """An account with no two-factor row gets one, on, under the dev key.
 
@@ -187,7 +185,6 @@ class TestWriteDevKey:
         assert row.is_enabled is True
         assert mfa_service.decrypt_secret(row.totp_secret_encrypted) == _DEV_KEY
 
-    @pytest.mark.usefixtures("app")
     def test_an_unknown_email_writes_nothing(self, seed_user):
         """An email no account has is refused by name, and no row is written or changed.
 
@@ -205,7 +202,6 @@ class TestWriteDevKey:
         assert two_factor_secret_of(user_id) == secret_before
         assert db.session.query(MfaConfig).count() == rows_before
 
-    @pytest.mark.usefixtures("app")
     def test_the_dev_keys_code_signs_the_copied_account_in(self, client, seed_user):
         """After the write, the password then a dev-key code reach the account's pages.
 

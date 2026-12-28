@@ -145,7 +145,7 @@ class TestTheOrderTheFilesComeInDoesNotMatter:
     """One set of files, one answer."""
 
     @pytest.mark.parametrize("order", list(permutations(_AUGUST)), ids=",".join)
-    def test_a_balance_a_CENT_OUT_holds_no_right_one_back(self, app, card, order):
+    def test_a_balance_a_CENT_OUT_holds_no_right_one_back(self, card, order):
         """08-16 and 08-21 agree across the 8.00 between them, so they confirm
         each other and the days are walked from them; 08-04 stays, a cent off."""
         _import_all(card, _AUGUST, order)
@@ -166,9 +166,7 @@ class TestTheOrderTheFilesComeInDoesNotMatter:
         ] == [("aug04", Decimal("0.01")), ("aug16", Decimal("0.00"))]
 
     @pytest.mark.parametrize("order", list(permutations(_MONTHS)), ids=",".join)
-    def test_only_the_file_that_REACHES_the_balances_day_places_it(
-        self, app, card, order,
-    ):
+    def test_only_the_file_that_REACHES_the_balances_day_places_it(self, card, order):
         """Three months downloaded together all state March 20's 175.00.  It was
         placed on January 31 and February 28 too when those came first."""
         outcomes = _import_all(card, _MONTHS, order)
@@ -188,9 +186,7 @@ class TestTheOrderTheFilesComeInDoesNotMatter:
         ) == _money("-100.00", "-150.00", "-175.00")
 
     @pytest.mark.parametrize("order", [("early", "late"), ("late", "early")])
-    def test_a_charge_that_shows_up_LATE_withdraws_no_balance(
-        self, app, card, order,
-    ):
+    def test_a_charge_that_shows_up_LATE_withdraws_no_balance(self, card, order):
         """The later file holds a 23.70 charge of 08-03 that the earlier one,
         downloaded on 08-04 and stating 40.00 owed, did not.  Both balances
         stay, 23.70 apart; nothing about the earlier one was worked out from the
@@ -214,7 +210,7 @@ class TestTheOrderTheFilesComeInDoesNotMatter:
 class TestABalanceTheFileDoesNotReach:
     """The lines are recorded, and the balance waits for a file that covers it."""
 
-    def test_JANUARY_ALONE_then_the_whole_span(self, app, card):
+    def test_JANUARY_ALONE_then_the_whole_span(self, card):
         """The whole span is right in every respect.  It was placed on January 10,
         which made the bank's side 250.00 owed on March 20."""
         first = _import(card, "jan", _MONTHS["jan"])
@@ -239,9 +235,7 @@ class TestABalanceTheFileDoesNotReach:
         (_aug(21), DayFinding.STATED),
         (_aug(22), DayFinding.AFTER_THE_FILE),
     ])
-    def test_the_days_a_file_of_the_10th_to_the_21st_can_speak_for(
-        self, app, card, stated_on, finding,
-    ):
+    def test_the_days_a_file_of_the_10th_to_the_21st_can_speak_for(self, card, stated_on, finding):
         """From the day before its first, which is the balance its first line
         moved, through its last.  08-15 is a day with no line on it."""
         outcome = _import(card, "one", _file(
@@ -255,7 +249,7 @@ class TestABalanceTheFileDoesNotReach:
         assert outcome.recorded_count == 2
         assert _held(card)["one"][0] == placed_on
 
-    def test_a_file_with_NO_LINE_states_a_balance_all_the_same(self, app, card):
+    def test_a_file_with_NO_LINE_states_a_balance_all_the_same(self, card):
         """A quiet stretch: 8.00 was owed on 08-21 and still is on 08-31.  No line
         lies between the two, so neither confirms the other."""
         _import(card, "aug21", _AUGUST["aug21"])
@@ -273,9 +267,7 @@ class TestABalanceTheFileDoesNotReach:
 class TestAMissingMonthHoldsNothingBack:
     """It amends ruling#1947 for a source that states its balance's day."""
 
-    def test_both_sides_of_the_gap_are_placed_and_FILLING_it_joins_them(
-        self, app, card,
-    ):
+    def test_both_sides_of_the_gap_are_placed_and_FILLING_it_joins_them(self, card):
         """January downloaded on its last day, then March: February's days have no
         balance, and March's stands on its own.  With February's 50.00 in, 100.00
         and 175.00 agree across it."""
@@ -304,7 +296,7 @@ class TestAMissingMonthHoldsNothingBack:
 class TestTheSameFileTwice:
     """An assumption must never confirm itself."""
 
-    def test_it_is_placed_again_and_confirms_nothing(self, app, card):
+    def test_it_is_placed_again_and_confirms_nothing(self, card):
         """The two are one figure said twice, and they do not disagree."""
         _import(card, "one", _AUGUST["aug16"])
 
@@ -327,7 +319,7 @@ class TestDeletingOneOfTwoThatAgree:
         ("aug21", "aug16", _aug(16), "0.00"),
     ])
     def test_the_survivor_keeps_its_day_and_loses_its_confirmation(
-        self, app, card, order, deleted, survivor, day, figure,
+        self, card, order, deleted, survivor, day, figure,
     ):
         """Deleting 08-16 takes the charge of 08-03, which only it held.  Neither
         the act nor the sentence asking about it says a balance is released."""
@@ -361,7 +353,7 @@ class TestWhatTheReceiptIsTold:
             found.recorded.file_name, found.on, found.comes_to,
         )
 
-    def test_two_that_NOTHING_confirms_name_each_other(self, app, card):
+    def test_two_that_NOTHING_confirms_name_each_other(self, card):
         """63.71 owed on 08-04 less the 63.70 paid is 0.01 owed on 08-16."""
         outcomes = _import_all(card, _AUGUST, ("aug04", "aug16"))
 
@@ -370,9 +362,7 @@ class TestWhatTheReceiptIsTold:
             "aug04", _aug(16), Decimal("-0.01"),
         )
 
-    def test_one_that_disagrees_with_a_CONFIRMED_pair_names_the_later(
-        self, app, card,
-    ):
+    def test_one_that_disagrees_with_a_CONFIRMED_pair_names_the_later(self, card):
         """8.00 owed on 08-21, taken back over the 8.00 and the 63.70 paid, is
         63.70 owed on 08-04."""
         outcomes = _import_all(card, _AUGUST, ("aug16", "aug21", "aug04"))
@@ -381,7 +371,7 @@ class TestWhatTheReceiptIsTold:
             "aug21", _aug(4), Decimal("-63.70"),
         )
 
-    def test_the_file_that_SETTLES_it_is_told_nothing(self, app, card):
+    def test_the_file_that_SETTLES_it_is_told_nothing(self, card):
         """08-21 agrees with 08-16, so what is in doubt is 08-04, which Books vs
         bank shows.  Told on this receipt, it would be told on every later one."""
         outcomes = _import_all(card, _AUGUST, ("aug04", "aug16", "aug21"))
@@ -389,7 +379,7 @@ class TestWhatTheReceiptIsTold:
         assert outcomes["aug21"].balance.evidence is _CORROBORATED
         assert self._said(outcomes["aug21"]) is None
 
-    def test_two_CONFIRMED_pairs_that_disagree_are_named(self, app, card):
+    def test_two_CONFIRMED_pairs_that_disagree_are_named(self, card):
         """63.71 on 08-04 and 0.01 on 08-14 agree across the payment, and so do
         0.00 on 08-16 and 8.00 on 08-21: one error is in two of the files."""
         wrong = _file([_PAID, _SHELL], _aug(2), _aug(14), "-0.01")

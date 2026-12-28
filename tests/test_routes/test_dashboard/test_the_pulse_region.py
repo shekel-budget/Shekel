@@ -7,6 +7,8 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
@@ -48,14 +50,16 @@ def _street_boxes(client):
 class TestDashboardPulseRendering:
     """The rebuilt page renders the pulse region (canvas / street / chips)."""
 
-    def test_root_serves_dashboard(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_root_serves_dashboard(self, app, auth_client):
         """GET / returns 200 with the pulse hero label."""
         with app.app_context():
             resp = auth_client.get("/")
             assert resp.status_code == 200
             assert b"End of this period" in resp.data
 
-    def test_dashboard_url_still_works(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_url_still_works(self, app, auth_client):
         """GET /dashboard returns 200 with the same pulse content.
 
         Re-pointed off the removed "Due Soon" header (audit "Rebuild
@@ -67,21 +71,24 @@ class TestDashboardPulseRendering:
             assert resp.status_code == 200
             assert b"This period, day by day" in resp.data
 
-    def test_root_does_not_contain_grid(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_root_does_not_contain_grid(self, app, auth_client):
         """GET / does NOT contain grid-specific content."""
         with app.app_context():
             resp = auth_client.get("/")
             assert resp.status_code == 200
             assert b"grid-table" not in resp.data
 
-    def test_dashboard_has_open_grid_link(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_has_open_grid_link(self, app, auth_client):
         """The pulse sky carries an 'Open Grid' link to the working surface."""
         with app.app_context():
             resp = auth_client.get("/dashboard")
             assert resp.status_code == 200
             assert b"Open Grid" in resp.data
 
-    def test_hero_money_string_renders(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_hero_money_string_renders(self, app, auth_client):
         """The hero shows the as-of-today balance via the money macro.
 
         seed_user's account is anchored at $1,000.00 with no transactions,
@@ -96,7 +103,8 @@ class TestDashboardPulseRendering:
             assert 'id="balance-display"' in html
             assert "$1,000.00" in html
 
-    def test_still_due_total_renders(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_still_due_total_renders(self, app, auth_client, seed_user):
         """The still-due-this-period total renders the floored remaining sum.
 
         Current period bills (B4a remaining basis, transfers included):
@@ -121,8 +129,9 @@ class TestDashboardPulseRendering:
             # item 3.)
             assert "$300.00" in html
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_still_due_floors_over_budget_envelope_and_includes_transfer(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Still-due = floored-remaining for tracked rows + transfer included.
 
@@ -191,9 +200,8 @@ class TestDashboardPulseRendering:
             # 300.00 + 0.00 (floored) + 200.00 = 500.00.
             assert "$500.00" in html
 
-    def test_chart_json_present_and_first_value_equals_hero(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_json_present_and_first_value_equals_hero(self, app, auth_client):
         """data-chart JSON is present; its first value equals the hero figure.
 
         With no transactions, the as-of-today hero ($1,000.00) equals the
@@ -222,9 +230,8 @@ class TestDashboardPulseRendering:
             # The hero money string is on the page for the same figure.
             assert "$1,000.00" in html
 
-    def test_due_soon_rows_render_with_dual_entry_amount(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_due_soon_rows_render_with_dual_entry_amount(self, app, auth_client, seed_user):
         """Dated rows render in the STREET's boxes; a tracked row shows dual amount.
 
         A tracked envelope ($500 budget, $200 entries) renders its dual
@@ -262,7 +269,8 @@ class TestDashboardPulseRendering:
             assert "$1,200.00" in html
             assert "$200.00 / $500.00" in html
 
-    def test_due_soon_excludes_settled_bill(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_due_soon_excludes_settled_bill(self, app, auth_client, seed_user):
         """A settled (done) expense is not drawn in the STREET -- it is paid.
 
         Re-pointed off the removed Due Soon list (audit "Rebuild decisions"
@@ -282,9 +290,8 @@ class TestDashboardPulseRendering:
             assert resp.status_code == 200
             assert "Already Paid" not in resp.data.decode()
 
-    def test_due_soon_empty_state(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_due_soon_empty_state(self, app, auth_client):
         """No current-period bills -> page renders, $0.00 totals, empty boxes.
 
         Re-pointed under the audit's "Rebuild decisions" anatomy item 3:
@@ -306,9 +313,8 @@ class TestDashboardPulseRendering:
             assert "street__due" not in html
             assert "Anytime this period" not in html
 
-    def test_an_undated_transfer_sits_on_the_shelf(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_undated_transfer_sits_on_the_shelf(self, app, auth_client, seed_user):
         """A $50.00 transfer to savings with no due date: on the shelf at $50.00.
 
         It has no day to be drawn on, so no box holds it.
@@ -423,8 +429,9 @@ class TestDashboardPulseRendering:
             # The next-period bill's ROW is NOT on the dashboard (grid only).
             assert "Next Period Bill" not in html
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_bill_due_on_the_last_day_shares_its_box_with_the_periods_end(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """$250.00 due the last day: the bill, then what the period ends with, $750.00.
 
@@ -446,8 +453,9 @@ class TestDashboardPulseRendering:
             assert day in boxes[-1]
             assert not any("Period ends" in box for box in boxes[:-1])
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_late_bill_says_its_own_date_and_no_other_bill_does(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Due twelve days before the paycheck, beside one due the day after payday.
 
@@ -473,9 +481,8 @@ class TestDashboardPulseRendering:
             assert "Next Day $20.00" in boxes[1]
             assert "due " not in boxes[1].replace("overdue", "")
 
-    def test_one_box_is_today_and_it_says_so(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_one_box_is_today_and_it_says_so(self, app, auth_client, seed_user):
         """In words and to a screen reader, not by its shade alone."""
         with app.app_context():
             boxes = _street_boxes(auth_client)
@@ -491,9 +498,8 @@ class TestDashboardPulseRendering:
             assert page.count('aria-current="date"') == 1
             assert page.count("street__day--today") == 1
 
-    def test_each_bill_says_how_soon_it_is_due(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_each_bill_says_how_soon_it_is_due(self, app, auth_client, seed_user):
         """Overdue from the day after its due date, soon for three days before, then later.
 
         Four $10.00 bills: due yesterday, today, in three days and in four.  A bill due
@@ -522,9 +528,8 @@ class TestDashboardPulseRendering:
                 "Third": ("soon", False), "Fourth": ("later", False),
             }
 
-    def test_an_envelope_spent_past_its_budget_is_marked(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_envelope_spent_past_its_budget_is_marked(self, app, auth_client, seed_user):
         """$130.00 of $100.00 is marked, and $100.00 of $100.00, spent whole, is not."""
         with app.app_context():
             cur = current_pay_period(seed_user["user"].id)
@@ -549,7 +554,8 @@ class TestDashboardPulseRendering:
 class TestHeroCaptions:
     """The hero's last-checked caption (staleness) and money formatting."""
 
-    def test_stale_anchor_caption_warns(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_stale_anchor_caption_warns(self, app, auth_client, seed_user):
         """An anchor older than the threshold renders the stale caption.
 
         The seeded account asserts on the owner's bootstrap day, which is
@@ -578,9 +584,8 @@ class TestHeroCaptions:
             # The stale fragment carries the warning class on the caption.
             assert "pulse-stale" in html
 
-    def test_negative_balance_uses_sign_before_dollar(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_negative_balance_uses_sign_before_dollar(self, app, auth_client, seed_user):
         """A negative as-of-today balance renders -$X.XX, never $-X.XX.
 
         Checking holds $100.00, and a $500.00 projected expense due TODAY drives

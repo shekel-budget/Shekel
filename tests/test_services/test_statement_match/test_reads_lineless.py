@@ -88,7 +88,7 @@ def _planted_lineless(seed_user):
 class TestALinelessActDoesNotBreakTheScreen:
     """The reader degrades; it does not raise and it does not stay silent."""
 
-    def test_the_reader_answers_rather_than_raising(self, app, seed_user):
+    def test_the_reader_answers_rather_than_raising(self, seed_user):
         """FIRING CONTROL: a bare ``max()`` on the empty side used to raise.
 
         ``accepted_groups`` feeds ``review_set``, which renders the review GET
@@ -102,7 +102,7 @@ class TestALinelessActDoesNotBreakTheScreen:
             seed_user["user"].id, seed_user["account"].id,
         ) == []
 
-    def test_it_is_LOGGED_at_error_by_the_read_that_COUNTS_them(self, app, seed_user, caplog):
+    def test_it_is_LOGGED_at_error_by_the_read_that_COUNTS_them(self, seed_user, caplog):
         """Skipping silently was the original defect; this is what replaces it.
 
         The operator is told, because the act still holds its transactions out
@@ -136,7 +136,7 @@ class TestALinelessActDoesNotBreakTheScreen:
         # alone, which tells an operator how many rows they cannot find.
         assert raised[0].__dict__.get("match_ids") == [match_id]
 
-    def test_the_FOLD_no_longer_needs_a_guard_of_its_own(self, app, seed_user):
+    def test_the_FOLD_no_longer_needs_a_guard_of_its_own(self, seed_user):
         """The loader's clause is what makes the fold's arm unnecessary.
 
         A bare ``max()`` over an act's empty bank side raised, and a Python

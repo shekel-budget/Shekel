@@ -4,6 +4,8 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import RaiseTypeEnum
 from app.extensions import db
@@ -37,9 +39,8 @@ class TestTheAmountModelReadsThePassPricer:
     ``SalaryPricing._pricing`` had and this step keeps.
     """
 
-    def test_the_basis_prices_a_row_through_the_pass_pricer(
-        self, app, seed_user, seed_periods, tax_law,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_basis_prices_a_row_through_the_pass_pricer(self, app, seed_user, tax_law):
         """A payday the pass's pricer already priced is NOT priced again.
 
         The pass prices the profile's paycheck for one period (as a payroll
@@ -76,9 +77,8 @@ class TestTheAmountModelReadsThePassPricer:
                 "priced; it is reading a second pricer"
             )
 
-    def test_the_owner_is_the_pricers(
-        self, app, seed_user, seed_second_user, seed_periods, tax_law,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_the_owner_is_the_pricers(self, app, seed_user, seed_second_user, tax_law):
         """A basis over another owner's pricer prices THIS owner's rows never.
 
         The owner used to arrive as a second argument beside the scenario,
@@ -124,8 +124,9 @@ class TestTheAmountModelReadsThePassPricer:
                 "lookup is not scoped to the pricer's owner"
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_pass_pricer_and_its_basis_derive_nothing_until_a_paycheck_is_asked(
-        self, app, seed_user, seed_periods, tax_law,
+        self, app, seed_user, tax_law,
     ):
         """Building ``ctx.paychecks()`` and ``ctx.amounts()`` derives NO calendar.
 
@@ -169,8 +170,9 @@ class TestTheAmountModelReadsThePassPricer:
                 )
                 assert counts["derive_periods"] == 1
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_derived_pricer_derives_nothing_until_a_paycheck_is_asked(
-        self, app, seed_user, seed_periods, tax_law,
+        self, app, seed_user, tax_law,
     ):
         """A pass-less basis over a non-salary row derives NO calendar.
 
@@ -261,7 +263,8 @@ class TestThePricerIsKeyedOnTheRaiseSet:
         return next(p for p in axis if p.start_date.year == year
                     and p.start_date.month >= 6)
 
-    def test_every_spelling_of_the_stored_set_is_ONE_pricer(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_every_spelling_of_the_stored_set_is_ONE_pricer(self, app, seed_user):
         """``None``, the rows, and values carrying the rows' terms: one key.
 
         The finding an adversarial review of this step made: keyed on the
@@ -289,7 +292,8 @@ class TestThePricerIsKeyedOnTheRaiseSet:
                 "for the stored set"
             )
 
-    def test_the_rows_are_one_key_and_a_raise_set_is_another(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_rows_are_one_key_and_a_raise_set_is_another(self, app, seed_user):
         """Same terms, same pricer; the rows' pricer is untouched by them."""
         with app.app_context():
             profile, row = self._profile_with_a_forever_raise(seed_user)
@@ -312,7 +316,8 @@ class TestThePricerIsKeyedOnTheRaiseSet:
             ) is believed
             assert paychecks.for_profile(profile) is stored
 
-    def test_a_pricer_under_terms_prices_off_them(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_pricer_under_terms_prices_off_them(self, app, seed_user):
         """The paychecks a keyed pricer answers are the terms', end to end.
 
         A June 2028 payday: three applications of 5% on the ``$4,000.00``
@@ -335,7 +340,8 @@ class TestThePricerIsKeyedOnTheRaiseSet:
                 "the pricer keyed on the terms priced the profile's rows"
             )
 
-    def test_a_never_flushed_raise_is_priced_from_its_FK(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_never_flushed_raise_is_priced_from_its_FK(self, app, seed_user):
         """The X-bl invariance control's row: appended, never flushed, priced.
 
         ``tests/manual/verify_amount_resolver.py`` appends a ``SalaryRaise``

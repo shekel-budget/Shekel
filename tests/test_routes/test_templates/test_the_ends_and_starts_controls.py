@@ -7,6 +7,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
@@ -72,8 +74,9 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
             **extra,
         }, follow_redirects=True)
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_count_bound_reaches_the_column_and_stops_generation(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """"Ends after 3" writes the count AND generates exactly three rows.
 
@@ -121,9 +124,8 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
             assert rule.end_date == stop
             assert rule.max_occurrences is None
 
-    def test_the_unbounded_shape_writes_neither_column(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_unbounded_shape_writes_neither_column(self, app, auth_client, seed_user):
         """"Never" is a positive statement, and it stores as both NULL."""
         with app.app_context():
             self._create(
@@ -136,8 +138,9 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
             assert rule.end_date is None
             assert rule.max_occurrences is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_paycheck_window_lying_entirely_before_the_schedule_is_refused_not_stored(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The write door's refusal reaches the create form as a sentence (plan step R7d-g).
 
@@ -171,9 +174,8 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
                 name="Before The Schedule",
             ).one_or_none() is None, "the refused create left a template behind"
 
-    def test_choosing_a_date_and_leaving_it_blank_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_choosing_a_date_and_leaving_it_blank_is_refused(self, app, auth_client, seed_user):
         """Refused rather than read as "never", which would leave a bill running.
 
         A user who picked "on a date" meant to STOP the recurrence; taking the
@@ -191,9 +193,8 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
                 name="Blank Date",
             ).one_or_none() is None
 
-    def test_choosing_a_count_and_leaving_it_blank_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_choosing_a_count_and_leaving_it_blank_is_refused(self, app, auth_client, seed_user):
         """The count shape's own half of the refusal above."""
         with app.app_context():
             self._create(
@@ -206,9 +207,8 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
                 name="Blank Count",
             ).one_or_none() is None
 
-    def test_a_zero_count_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_zero_count_is_refused(self, app, auth_client, seed_user):
         """``ck_recurrence_rules_positive_max_occurrences``, at the door.
 
         A count of zero names no occurrence at all.  The number box carries
@@ -225,9 +225,8 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
                 name="Zero Count",
             ).one_or_none() is None
 
-    def test_an_unknown_mode_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_unknown_mode_is_refused(self, app, auth_client, seed_user):
         """A hand-assembled POST naming no shape has nothing to save.
 
         The dispatch over the closed set IS the validation; there is no
@@ -283,8 +282,9 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
             assert rule.end_date == stop
             assert rule.max_occurrences is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_an_edit_that_states_no_bound_leaves_the_stored_one_alone(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """An absent mode is "not mine to state", never "ends never".
 
@@ -319,8 +319,9 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
             assert rule.max_occurrences == 4
             assert rule.end_date is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_an_edit_can_state_a_deliberate_never_and_clear_a_stored_bound(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The third case of present-vs-absent, and the one that CLEARS.
 
@@ -358,9 +359,8 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
             assert rule.max_occurrences is None
             assert rule.end_date is None
 
-    def test_the_transfer_create_form_renders_the_control_too(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_transfer_create_form_renders_the_control_too(self, app, auth_client):
         """Both kinds share the partial, so both must show the bound.
 
         The transfer form is the one that also has a LOCKED case, so a
@@ -374,9 +374,8 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
             for kind in END_BOUND_KINDS:
                 assert f'value="{kind.token}"'.encode() in resp.data
 
-    def test_the_form_renders_every_shape_the_dispatch_accepts(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_form_renders_every_shape_the_dispatch_accepts(self, app, auth_client):
         """The offer set reaches the page, so every shape is choosable.
 
         Derived from the same closed tuple ``end_bound_from_token`` dispatches
@@ -506,9 +505,8 @@ class TestACreateDoesNotBackfillClosedPayPeriods:
                 f"before today"
             )
 
-    def test_the_create_form_renders_that_default_rather_than_an_empty_box(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_create_form_renders_that_default_rather_than_an_empty_box(self, app, auth_client):
         """The default is what the user SEES, so it is asserted on the page.
 
         The test above passes the date explicitly, which is what the rendered
@@ -548,8 +546,9 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
     the two bounds are one idea rather than two conventions.
     """
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_an_edit_that_states_no_start_leaves_the_stored_one_alone(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """An amount-only save does not touch a bound it never showed.
 
@@ -588,8 +587,9 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
             stored = db.session.get(TransactionTemplate, template.id)
             assert stored.recurrence_rule.newest.starts_on == before
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_cleared_box_keeps_the_stored_date_rather_than_nulling_it(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """There is no "no first occurrence" state left to clear TO.
 
@@ -699,9 +699,8 @@ class TestTheServerRendersTheEndsControlAlreadyCorrect:
         start = body.index(f'id="{element_id}"')
         return body[body.rindex("<input", 0, start):body.index(">", start) + 1]
 
-    def test_a_create_form_starts_unbounded_with_neither_value_locked(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_create_form_starts_unbounded_with_neither_value_locked(self, app, auth_client):
         """"Never" is selected, and both boxes are drawn enabled and empty."""
         with app.app_context():
             body = auth_client.get("/templates/new").data.decode()
@@ -711,9 +710,8 @@ class TestTheServerRendersTheEndsControlAlreadyCorrect:
                 assert "disabled" not in self._input(body, box)
                 assert 'value=""' in self._input(body, box)
 
-    def test_an_edit_form_fills_only_the_stored_shapes_input(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_edit_form_fills_only_the_stored_shapes_input(self, app, auth_client, seed_user):
         """A count-bounded rule prefills the count box and leaves the date empty.
 
         The prefill comes from ``edit_form_end``, which reads the two
@@ -786,9 +784,8 @@ class TestTheBoundsRefusalsReachTheUser:
             **extra,
         }, follow_redirects=True).data.decode()
 
-    def test_a_blank_date_says_which_control_to_fill(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_blank_date_says_which_control_to_fill(self, app, auth_client, seed_user):
         """Not the generic prompt: the sentence names the box and the way out."""
         with app.app_context():
             body = self._post(
@@ -799,9 +796,8 @@ class TestTheBoundsRefusalsReachTheUser:
             assert "Choose the date this stops repeating" in body
             assert GENERIC_VALIDATION_FLASH not in body
 
-    def test_a_blank_count_says_which_control_to_fill(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_blank_count_says_which_control_to_fill(self, app, auth_client, seed_user):
         """The count shape's half of the same promise."""
         with app.app_context():
             body = self._post(
@@ -812,9 +808,8 @@ class TestTheBoundsRefusalsReachTheUser:
             assert "Enter how many times this repeats" in body
             assert GENERIC_VALIDATION_FLASH not in body
 
-    def test_a_zero_count_gets_the_SHAPES_own_message(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_zero_count_gets_the_SHAPES_own_message(self, app, auth_client, seed_user):
         """The type's refusal, not marshmallow's "Must be greater than...".
 
         The schema carries no lower bound on the count precisely so this
@@ -829,8 +824,9 @@ class TestTheBoundsRefusalsReachTheUser:
 
             assert "at least 1, not 0" in body
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_count_too_large_for_the_column_is_a_400_not_a_500(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """An unstorable count is a designed refusal, not a database error.
 

@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services.cash_ledger import cash_anchor_facts, dated_deltas, walk_cash_ledger
 from app.services.balance_at._assertions import assertion_corrections
@@ -51,9 +53,8 @@ class TestTheWalkReadsNoClock:
 class TestDegenerateShapes:
     """Total over the states a caller can actually reach."""
 
-    def test_an_account_with_no_assertion_history_walks_empty(
-        self, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_with_no_assertion_history_walks_empty(self, seed_user):
         """Production-unreachable, but honestly empty rather than a raise.
 
         A caller that must distinguish "no account" asks the account row, never
@@ -75,9 +76,8 @@ class TestDegenerateShapes:
         assert walk.anchor_facts == []
         assert dated_deltas(walk) == []
 
-    def test_an_opening_that_agrees_with_the_books_corrects_NOTHING(
-        self, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_opening_that_agrees_with_the_books_corrects_NOTHING(self, seed_user):
         """The first assertion's ``balance_before`` is the account's OPENING EQUITY.
 
         With no activity at all, the books read exactly what they opened with,
@@ -152,9 +152,8 @@ class TestTheStepsReconstructTheReplay:
         assert _running_balance(account, scenario) == Decimal("1750.00")
         assert _replay_terminal_balance(account, scenario) == Decimal("1750.00")
 
-    def test_two_assertions_at_one_instant_keep_the_loaders_order(
-        self, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_two_assertions_at_one_instant_keep_the_loaders_order(self, seed_user):
         """The LOADER's ordering is load-bearing, so it gets a test.
 
         ``CashAnchorFact`` carries no ``id``, so once loaded a same-instant

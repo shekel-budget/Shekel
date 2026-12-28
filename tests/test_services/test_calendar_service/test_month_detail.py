@@ -6,6 +6,8 @@ default account.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
@@ -25,7 +27,8 @@ from tests._test_helpers import (
 class TestMonthDetailEmpty:
     """Tests for month detail with no data."""
 
-    def test_month_detail_empty(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_month_detail_empty(self, app, seed_user):
         """MonthSummary has zero totals and empty collections when no txns exist."""
         with app.app_context():
             result = calendar_service.get_month_detail(

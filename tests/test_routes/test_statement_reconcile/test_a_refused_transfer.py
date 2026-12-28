@@ -169,7 +169,7 @@ class TestALoansMonth:
     """$400.00 leaving Checking for the car loan, which asks which month."""
 
     def test_the_month_is_asked_on_the_answer_and_pressing_again_pays_it(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """February arrives chosen on the page that answered, and is what it pays."""
         loan = create_loan_account(

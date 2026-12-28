@@ -131,7 +131,8 @@ class TestNetWorthHorizon:
     # by ``test_c4b2_pay_period_schedule_key.py``, neither of which needs a
     # doctored column to say it.
 
-    def test_publishes_only_the_keys_the_page_reads(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_publishes_only_the_keys_the_page_reads(self, app, seed_user):
         """Every published key is one the route's serializer consumes (N-100).
 
         The producer's side of the contract plan step X-q2 established; the
@@ -152,7 +153,8 @@ class TestNetWorthHorizon:
                 "dates", "current_index", "composition", "net", "milestones",
             }
 
-    def test_loan_free_uses_fixed_decade_window(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_loan_free_uses_fixed_decade_window(self, app, seed_user):
         """A user with no loans gets the fixed 10-year forward window.
 
         The domain end is December 31 of ``today.year + 10``; index 0 is today
@@ -284,7 +286,8 @@ class TestNetWorthHorizon:
             )
             assert frame.valuation_dates[2] >= next_year_end
 
-    def test_group_subtotal_equals_horizon_band_at_today(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_group_subtotal_equals_horizon_band_at_today(self, app, seed_user):
         """The legend matches its chart band per category on the default view.
 
         The stream's legend renders ``group_subtotals[band]`` (summed from
@@ -322,7 +325,8 @@ class TestNetWorthHorizon:
             for band, subtotal in subtotals.items():
                 assert horizon["composition"][band][0] == subtotal, band
 
-    def test_non_amortizing_liability_stays_in_the_band(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_non_amortizing_liability_stays_in_the_band(self, app, seed_user):
         """A revolving Credit Card debt appears in the liability band at its fold.
 
         A liability with no amortization schedule (Credit Card, no
@@ -495,9 +499,8 @@ class TestNetWorthHorizon:
             # The money is in the Investment band and nowhere else.
             assert horizon["composition"]["retirement"][-1] == Decimal("0.00")
 
-    def test_liability_amortizes_toward_zero_and_sets_domain(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_liability_amortizes_toward_zero_and_sets_domain(self, app, seed_user):
         """A mortgage sets the domain to payoff + 1 year and amortizes to zero.
 
         The liability band starts at the loan's current balance ($240,000) and
@@ -530,7 +533,8 @@ class TestNetWorthHorizon:
             assert liability[-1] == Decimal("0.00")
             assert liability[-1] < liability[0]
 
-    def test_debt_free_milestone_at_payoff(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_debt_free_milestone_at_payoff(self, app, seed_user):
         """A loan yields exactly one payoff-complete flag at that date.
 
         The label reads "All loans paid off" as of plan step X-q3 (developer
@@ -657,9 +661,8 @@ class TestAMilestoneLabelCanCollide:
     here.
     """
 
-    def test_an_account_named_all_loans_yields_two_identical_labels(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_account_named_all_loans_yields_two_identical_labels(self, app, seed_user):
         """The colliding account's flag and the debt-free flag BOTH survive.
 
         A 24-month loan literally named "All loans" pays off years before a

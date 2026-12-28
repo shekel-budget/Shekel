@@ -5,6 +5,8 @@ Employer Per Period card fed the limit-capped employee contribution.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
 from app.extensions import db
@@ -37,9 +39,8 @@ class TestInvestmentEntryAwareRouting:
     structural for these routes.
     """
 
-    def test_investment_holdings_entry_aware(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_investment_holdings_entry_aware(self, app, auth_client, seed_user):
         """C8-2: dashboard current_balance == canonical producer value.
 
         Reproduction of the symptom on /investment:
@@ -126,9 +127,8 @@ class TestInvestmentEntryAwareRouting:
             assert f"{displayed:,.2f}".encode() in resp.data
             assert b"49,500.00" not in resp.data
 
-    def test_investment_growth_chart_entry_aware(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_investment_growth_chart_entry_aware(self, app, auth_client, seed_user):
         """C8-3: growth_chart() seeds the projection from the entries-aware balance.
 
         Same setup as C8-2.  The growth-chart route projects a
@@ -424,9 +424,8 @@ class TestEmployerMatchCapped:
         assert b"+$240.00" in resp.data
         assert b"+$100.00" not in resp.data
 
-    def test_card_unchanged_when_well_below_limit(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_card_unchanged_when_well_below_limit(self, auth_client, seed_user):
         """C25-3: well below limit, the card value is unchanged (regression
         guard).
 

@@ -502,7 +502,6 @@ class TestReactivationNeedsNoCounterpart:
             )
 
 
-@pytest.mark.usefixtures("app")
 class TestTheArchiveRouteFreezes:
     """The service is reached through the DOOR, not only in a unit test."""
 
@@ -549,9 +548,10 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
     figure there.
     """
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_raise_dated_since_the_last_save_is_in_the_opening_price(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """$4,000.00 a paycheck, then $4,400.00 from today's payday: the series opens at the second.
 
         The archive opened at the template's ``default_amount`` copy, today's

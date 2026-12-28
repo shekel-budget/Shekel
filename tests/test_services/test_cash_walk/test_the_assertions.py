@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services.cash_ledger import (
     ReconciledThrough,
@@ -297,9 +299,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
     a BUSINESS day that does not follow the recording order, and none at all.
     """
 
-    def test_they_agree_on_an_account_with_several_assertions(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_they_agree_on_an_account_with_several_assertions(self, seed_user):
         """Three assertions on three different days -- both answer the last.
 
         Hand-computed: the account's own origination, a re-assertion on
@@ -328,9 +329,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
             date(2026, 3, 20),
         )
 
-    def test_they_agree_when_the_business_day_defies_the_recording_order(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_they_agree_when_the_business_day_defies_the_recording_order(self, seed_user):
         """The shape that broke the retired third statement, reproduced.
 
         ``observed_on`` has been USER-SUPPLIED since plan step 2, so a user can
@@ -373,9 +373,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
             date(2026, 3, 20),
         )
 
-    def test_they_agree_that_an_unasserted_account_has_no_day(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_they_agree_that_an_unasserted_account_has_no_day(self, seed_user):
         """Both answer ``None``, which reconciles nothing.
 
         The honest answer for an account with no declared balance to be inside
@@ -397,9 +396,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         assert reconciled_through(account.id) == ReconciledThrough(None)
         assert not walk.reconciled_through.covers(date(2026, 3, 20))
 
-    def test_the_sql_form_answers_for_ONE_account(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_sql_form_answers_for_ONE_account(self, seed_user):
         """A second account's later assertion does not become this one's.
 
         ``reconciled_through`` is a ``MAX`` and the account scope is the only

@@ -25,7 +25,7 @@ from ._helpers import (
 class TestTheScheduleShapeTheseTestsRestOn:
     """The fixture facts every class in this package depends on, asserted not assumed."""
 
-    def test_january_holds_three_paychecks(self, app, seed_user, seed_periods):
+    def test_january_holds_three_paychecks(self, app, seed_periods):
         """Index 2 (2026-01-30) is January's THIRD payday.
 
         The D25 class needs a third paycheck to exist; a fixture change that

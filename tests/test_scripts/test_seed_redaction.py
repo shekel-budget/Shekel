@@ -159,7 +159,7 @@ class TestSeedUserSubprocessOutput:
         env.update(overrides)
         return env
 
-    def test_seed_user_does_not_log_email_on_first_run(self, app):
+    def test_seed_user_does_not_log_email_on_first_run(self):
         """A fresh seed run prints user_id but not the email value."""
         sentinel_email = "sentinel-redaction-test@shekel.local"
         # Pre-clean any prior sentinel rows so the script runs the
@@ -205,7 +205,7 @@ class TestSeedUserSubprocessOutput:
             db.session.delete(created)
             db.session.commit()
 
-    def test_seed_user_does_not_log_email_on_idempotent_rerun(self, app):
+    def test_seed_user_does_not_log_email_on_idempotent_rerun(self):
         """A second run (existing user branch) also redacts the email."""
         sentinel_email = "sentinel-redaction-rerun@shekel.local"
         # Ensure the row exists so the script hits the "already exists"

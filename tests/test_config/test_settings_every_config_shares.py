@@ -229,7 +229,6 @@ class TestEveryConfigConnectsTheSameWay:
             ).scalar()
         assert prepared == 0
 
-    @pytest.mark.usefixtures("app")
     def test_the_control_sees_the_default_threshold_prepare(self):
         """Under psycopg's default threshold the same six runs DO prepare one."""
         # Pylint: ``import-outside-toplevel`` -- the driver itself, for this

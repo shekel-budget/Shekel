@@ -186,9 +186,8 @@ class TestComputeBalanceSection:
             )
             assert result == {"hero": None}
 
-    def test_no_scenario_raises_rather_than_reporting_an_empty_hero(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_no_scenario_raises_rather_than_reporting_an_empty_hero(self, app, seed_user):
         """No baseline scenario -> the seam's named exception, not a blank hero.
 
         **Changed at plan step X-v2** (ruling R-BW).  This producer used to
@@ -238,9 +237,8 @@ class TestComputeBalanceSection:
             assert hero["balance"] == Decimal("1000.00")
             assert hero["account_id"] == seed_user["account"].id
 
-    def test_happy_path_hero_shape_matches_partial(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_happy_path_hero_shape_matches_partial(self, app, seed_user):
         """Happy path: the hero dict carries exactly the keys the partial reads.
 
         ``_pulse_balance.html`` reads ``pulse.hero.balance`` and

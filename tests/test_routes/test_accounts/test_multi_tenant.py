@@ -71,7 +71,8 @@ class TestAccountTypeMultiTenantOwnership:
                 "create route must stamp user_id from current_user"
             )
 
-    def test_owner_b_cannot_rename_owner_a_custom_type(self, app, seed_user, second_user):
+    @pytest.mark.usefixtures("seed_user", "second_user")
+    def test_owner_b_cannot_rename_owner_a_custom_type(self, app, seed_user):
         """A cross-owner rename returns 404, identical to a missing row.
 
         Owner A creates a custom type; Owner B (logged in via a
@@ -117,7 +118,8 @@ class TestAccountTypeMultiTenantOwnership:
             assert unchanged.name == "A_CustomType"
             assert unchanged.user_id == seed_user["user"].id
 
-    def test_owner_b_cannot_delete_owner_a_custom_type(self, app, seed_user, second_user):
+    @pytest.mark.usefixtures("seed_user", "second_user")
+    def test_owner_b_cannot_delete_owner_a_custom_type(self, app, seed_user):
         """A cross-owner delete returns the same page as a missing row.
 
         The companion to the rename test: confirms the ownership
@@ -155,9 +157,7 @@ class TestAccountTypeMultiTenantOwnership:
         with app.app_context():
             assert db.session.get(AccountType, type_id) is not None
 
-    def test_owner_cannot_rename_seeded_builtin(
-        self, app, auth_client, seed_user,
-    ):
+    def test_owner_cannot_rename_seeded_builtin(self, app, auth_client):
         """A seeded built-in (``user_id IS NULL``) is read-only.
 
         The route's ownership guard treats the seed-time NULL the
@@ -185,9 +185,7 @@ class TestAccountTypeMultiTenantOwnership:
             assert checking.name == "Checking"
             assert checking.user_id is None
 
-    def test_owner_cannot_delete_seeded_builtin(
-        self, app, auth_client, seed_user,
-    ):
+    def test_owner_cannot_delete_seeded_builtin(self, app, auth_client):
         """A seeded built-in cannot be deleted through the route.
 
         Mirrors the rename test for the delete path.  The seeded
@@ -298,9 +296,8 @@ class TestAccountTypeMultiTenantOwnership:
             assert seeded.user_id is None
             assert custom.user_id == seed_user["user"].id
 
-    def test_settings_listing_excludes_other_owners_custom_types(
-        self, app, seed_user, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_settings_listing_excludes_other_owners_custom_types(self, app, second_user):
         """The settings page shows seeded + own; other owners' types are hidden.
 
         Owner B's "B_Secret" type is inserted via the ORM (same
@@ -351,7 +348,8 @@ class TestAccountTypeMultiTenantOwnership:
         # A built-in is still rendered.
         assert "Checking" in body
 
-    def test_account_form_dropdown_excludes_other_owners_types(self, app, seed_user, second_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_account_form_dropdown_excludes_other_owners_types(self, app, second_user):
         """The /accounts/new dropdown shows seeded + own only.
 
         A leak in the dropdown would let Owner A select Owner B's

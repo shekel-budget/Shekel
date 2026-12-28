@@ -3,6 +3,8 @@
 import html as html_lib
 from decimal import Decimal
 
+import pytest
+
 from tests._cards import add_card, add_savings
 from tests._events import bought, paid
 from tests._test_helpers import (
@@ -190,8 +192,8 @@ class TestSpendingTab:
             assert "Top Movers" not in html
             assert "spend-spark-svg" not in html
 
-    def test_spending_tab_empty_month(self, app, auth_client, seed_user,
-                                      seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_spending_tab_empty_month(self, app, auth_client):
         """A window with no spending renders the zeroed empty breakdown."""
         with app.app_context():
             resp = auth_client.get(
@@ -204,8 +206,7 @@ class TestSpendingTab:
             assert "No spending in January 2026" in html
             assert "settled" not in html.lower()
 
-    def test_spending_tab_empty_state_no_account(self, app, auth_client,
-                                                 seed_user):
+    def test_spending_tab_empty_state_no_account(self, app, auth_client):
         """No active checking account renders the empty state, not a crash."""
         from unittest.mock import patch
         with app.app_context():
@@ -223,8 +224,9 @@ class TestSpendingTab:
             assert "Set up an account" in html
             assert "settled" not in html.lower()
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_spending_tab_scope_is_the_saved_default_grid_account(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The route passes ``current_user.settings`` to the service (CC-4-3).
 
@@ -281,7 +283,8 @@ class TestSpendingTab:
             )
             assert "$545.00" in resp.data.decode()
 
-    def test_spending_tab_scope_names_every_card(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_spending_tab_scope_names_every_card(self, app, auth_client, seed_user):
         """Two cards and nothing bought: both are named, whatever the month holds."""
         with app.app_context():
             for name in ("Amex", "Capital One"):
@@ -399,8 +402,8 @@ class TestSpendingTab:
             ) in said
             assert "settled" not in html.lower()
 
-    def test_spending_tab_default_is_prior_month(self, app, auth_client,
-                                                 seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_spending_tab_default_is_prior_month(self, app, auth_client):
         """With no month param, the default window is the prior completed month.
 
         Today is frozen 2026-03-20, so the default is February 2026.
@@ -413,7 +416,7 @@ class TestSpendingTab:
             assert resp.status_code == 200
             assert "February 2026" in resp.data.decode()
 
-    def test_spending_tab_non_htmx_renders_shell(self, app, auth_client, seed_user):
+    def test_spending_tab_non_htmx_renders_shell(self, app, auth_client):
         """A non-HTMX GET renders the shell with Spending active (D13)."""
         with app.app_context():
             resp = auth_client.get("/analytics/spending")

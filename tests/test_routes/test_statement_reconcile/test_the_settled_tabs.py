@@ -191,7 +191,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         # act on by un-editing the row, not a control withdrawn from them.
         assert 'name="match_id"' in page
 
-    def test_the_tab_shows_no_other_owner_s_acts(self, auth_client, seed_user, seed_second_user):
+    @pytest.mark.usefixtures("auth_client", "seed_second_user")
+    def test_the_tab_shows_no_other_owner_s_acts(self, auth_client, seed_user):
         """The ownership 404 covers the DOOR; this covers the CONTENT.
 
         A route can be perfectly gated and still fold another owner's rows

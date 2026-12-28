@@ -9,6 +9,8 @@ the bank's own account identifier and line wording.
 
 import logging
 
+import pytest
+
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementImport
@@ -66,8 +68,9 @@ class TestARefusedImportIsLogged:
 class TestARefusedReconcilePressIsLogged:
     """The door that answers with the re-rendered screen."""
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
     def test_a_refusal_raised_OUTSIDE_an_item_still_answers_with_the_screen(
-        self, auth_client, seed_user, seed_periods, monkeypatch, caplog,
+        self, auth_client, seed_user, monkeypatch, caplog,
     ):
         """The whole pass refused: the sentence is on the screen, its class in the log.
 

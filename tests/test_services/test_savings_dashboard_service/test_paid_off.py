@@ -82,7 +82,8 @@ class TestPaidOffFlag:
             )
             assert loan_ad.loan.figures.is_paid_off is True
 
-    def test_paid_off_false_no_confirmed_payments(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_paid_off_false_no_confirmed_payments(self, app, seed_user):
         """Loan with no payments at all: is_paid_off=False."""
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
@@ -171,7 +172,8 @@ class TestPaidOffFlag:
             )
             assert loan_ad.loan.figures.is_paid_off is False
 
-    def test_paid_off_false_for_non_loan_account(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_paid_off_false_for_non_loan_account(self, app, seed_user):
         """Non-loan accounts (checking, savings) have is_paid_off=False."""
         with app.app_context():
             result = savings_dashboard_service.compute_dashboard_data(
@@ -184,7 +186,8 @@ class TestPaidOffFlag:
             )
             assert checking_ad.loan is None
 
-    def test_paid_off_false_no_loan_params(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_paid_off_false_no_loan_params(self, app, seed_user):
         """A loan-TYPE account with no LoanParams carries no figures, no crash.
 
         Since plan step X-r the projection dict carries the seam's
@@ -336,7 +339,8 @@ class TestArchivedAccounts:
     separately with minimal data and no projections.
     """
 
-    def test_archived_accounts_returned(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_archived_accounts_returned(self, app, seed_user):
         """Archived accounts appear in the archived_accounts key."""
         with app.app_context():
             savings_type = (
@@ -362,7 +366,8 @@ class TestArchivedAccounts:
             assert len(result["archived_accounts"]) == 1
             assert result["archived_accounts"][0].account.name == "Old Savings"
 
-    def test_archived_excluded_from_active(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_archived_excluded_from_active(self, app, seed_user):
         """Archived account does not appear in account_data."""
         with app.app_context():
             savings_type = (
@@ -389,7 +394,8 @@ class TestArchivedAccounts:
             ]
             assert "Hidden Savings" not in active_names
 
-    def test_no_archived_returns_empty_list(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_archived_returns_empty_list(self, app, seed_user):
         """No archived accounts yields an empty list."""
         with app.app_context():
             result = savings_dashboard_service.compute_dashboard_data(
@@ -397,7 +403,8 @@ class TestArchivedAccounts:
             )
             assert result["archived_accounts"] == []
 
-    def test_archived_has_balance_only(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_archived_has_balance_only(self, app, seed_user):
         """An archived row carries its last balance and nothing else.
 
         The balance is never called ``current_balance``, the name the live
@@ -438,9 +445,8 @@ class TestArchivedAccounts:
     @pytest.mark.parametrize(("kind", "shown"), [
         ("Savings", "3000.00"), ("HYSA", "2900.00"),
     ])
-    def test_the_last_balance_is_what_a_typed_one_is_to_the_account(
-        self, seed_user, seed_periods, kind, shown,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_last_balance_is_what_a_typed_one_is_to_the_account(self, seed_user, kind, shown):
         """Opened with $3,000.00 and $2,900.00 typed since, then archived.
 
         On savings whose interest is not estimated the $2,900.00 only checked its

@@ -127,7 +127,8 @@ def _origination_source_id(db_session):
 class TestSchemaShape:
     """C12-1: NOT NULL columns, CHECK >= 0, unique-index dedup."""
 
-    def test_required_columns_are_not_nullable(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_required_columns_are_not_nullable(self, app):
         """Inserting a row with NULL account_id raises IntegrityError.
 
         Reaches the storage tier via raw SQL so the model's own

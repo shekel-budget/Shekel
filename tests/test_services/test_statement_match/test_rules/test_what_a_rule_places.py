@@ -2,6 +2,8 @@
 that name, and always-ask placing nothing.
 """
 
+import pytest
+
 from app.extensions import db
 from app.services.statement_match import (
     NewEnvelope,
@@ -33,7 +35,7 @@ from ._helpers import _MERCHANT, _view, _destination
 class TestWhatARuleResolvesTo:
     """The four answers a rule comes to for one line, and their reasons."""
 
-    def test_a_TEMPLATE_answer_finds_that_periods_own_row(self, app, seed_user):
+    def test_a_TEMPLATE_answer_finds_that_periods_own_row(self, seed_user):
         """The whole point of keying on a template rather than a row.
 
         An envelope belongs to ONE pay period -- the 24 unexplained Amazon
@@ -58,7 +60,7 @@ class TestWhatARuleResolvesTo:
         assert placement.destination.transaction_id == envelope.id
         assert placement.select_value == str(envelope.id)
 
-    def test_a_TEMPLATE_answer_with_NO_row_here_says_so(self, app, seed_user):
+    def test_a_TEMPLATE_answer_with_NO_row_here_says_so(self, seed_user):
         """Reported, never substituted for.
 
         Measured on the developer's own clone: template 5 (``Gas``) is
@@ -85,9 +87,7 @@ class TestWhatARuleResolvesTo:
         assert "Groceries" in placement.unresolved_reason
         assert placement.select_value is None
 
-    def test_a_TEMPLATE_answer_with_TWO_rows_here_refuses_to_guess(
-        self, app, seed_user, seed_periods,
-    ):
+    def test_a_TEMPLATE_answer_with_TWO_rows_here_refuses_to_guess(self, seed_user, seed_periods):
         """A template does NOT always make exactly one row in a period.
 
         Measured on a 2026-08-18 production clone: template 22 (``Kayla's
@@ -129,7 +129,7 @@ class TestWhatARuleResolvesTo:
         assert placement.definition_id == first.template_id
         assert placement.home_name == "Groceries"
 
-    def test_a_NEW_ENVELOPE_answer_carries_its_name_and_category(self, app, seed_user):
+    def test_a_NEW_ENVELOPE_answer_carries_its_name_and_category(self, seed_user):
         """The arm that always resolves, because it depends on no existing row.
 
         On the developer's own data it is the only arm open to the 10 lines in
@@ -152,7 +152,7 @@ class TestWhatARuleResolvesTo:
         assert placement.new_envelope.category_id == category.id
         assert placement.select_value == "new"
 
-    def test_a_NEW_ENVELOPE_answer_whose_CATEGORY_was_archived_says_so(self, app, seed_user):
+    def test_a_NEW_ENVELOPE_answer_whose_CATEGORY_was_archived_says_so(self, seed_user):
         """THE FIRING CONTROL for the active-category clause.
 
         ``_create._owned_category`` refuses an archived category, because the
@@ -179,7 +179,7 @@ class TestWhatARuleResolvesTo:
         assert "archived" in placement.unresolved_reason
         assert placement.select_value is None
 
-    def test_the_active_category_set_is_the_pickers_own(self, app, seed_user):
+    def test_the_active_category_set_is_the_pickers_own(self, seed_user):
         """The premise for the clause above, read from the database.
 
         The set is not an assumption about which ids are active: it is the
@@ -194,7 +194,8 @@ class TestWhatARuleResolvesTo:
         assert archived.id not in active
         assert seed_user["categories"]["Rent"].id in active
 
-    def test_a_NEVER_answer_PLACES_NOTHING_because_it_is_a_bar(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_NEVER_answer_PLACES_NOTHING_because_it_is_a_bar(self):
         """Ruling **R-GJ**: *never a purchase* stopped being a suggestion.
 
         Capital One Credit Card is 9 of the developer's 91 unexplained outflows
@@ -225,7 +226,7 @@ class TestWhatARuleResolvesTo:
             _MERCHANT, _view(rule), [],
         ) is None
 
-    def test_a_stored_NEVER_does_not_fall_through_to_a_TEMPLATE_placement(self, app, seed_user):
+    def test_a_stored_NEVER_does_not_fall_through_to_a_TEMPLATE_placement(self, seed_user):
         """The same arm, shown against a period that HAS offerable rows.
 
         The case above passes an empty offer set, so an early return and a
@@ -246,7 +247,8 @@ class TestWhatARuleResolvesTo:
             _MERCHANT, _view(rule), [_destination(envelope)],
         ) is None
 
-    def test_a_line_naming_NO_merchant_reaches_no_rule_at_all(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_line_naming_NO_merchant_reaches_no_rule_at_all(self):
         """THE FIRING CONTROL for the nullable merchant column.
 
         A source that names no merchant records ``NULL``, and this is what that
@@ -279,7 +281,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
     reuse and may pick another -- including "a new envelope" again.
     """
 
-    def test_a_LEGACY_link_less_envelope_of_that_name_HERE_is_recorded_into(self, app, seed_user):
+    def test_a_LEGACY_link_less_envelope_of_that_name_HERE_is_recorded_into(self, seed_user):
         """FIRING CONTROL: the cross-STATEMENT half of the convergence, on a legacy row.
 
         The envelope a previous statement created before plan step
@@ -312,7 +314,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         assert placement.destination.transaction_id == existing.id
         assert placement.select_value == str(existing.id)
 
-    def test_a_ONE_OFF_envelope_of_that_name_HERE_is_recorded_into(self, app, seed_user):
+    def test_a_ONE_OFF_envelope_of_that_name_HERE_is_recorded_into(self, seed_user):
         """FIRING CONTROL: the cross-STATEMENT half of the convergence.
 
         An envelope the owner made at the grid carries a rule-less DEFINITION
@@ -347,7 +349,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         assert placement.kind is PlacementKind.RECORD_IN
         assert placement.destination.transaction_id == existing.id
 
-    def test_a_period_holding_NONE_of_that_name_still_creates(self, app, seed_user):
+    def test_a_period_holding_NONE_of_that_name_still_creates(self, seed_user):
         """The arm the answer exists for, unchanged.
 
         Several of the developer's merchants -- a hardware store, a parks fee,
@@ -373,7 +375,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         assert placement.new_envelope.name == "Home Improvement"
         assert placement.select_value == "new"
 
-    def test_TWO_of_that_name_here_is_reported_rather_than_guessed(self, app, seed_user):
+    def test_TWO_of_that_name_here_is_reported_rather_than_guessed(self, seed_user):
         """The same rule, and the same sentence shape, a template answer takes.
 
         Reachable on data the defect itself produced -- two same-named
@@ -403,7 +405,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         assert "already holds 2 of them" in placement.unresolved_reason
         assert placement.select_value is None
 
-    def test_a_same_named_envelope_under_ANOTHER_category_is_NOT_reused(self, app, seed_user):
+    def test_a_same_named_envelope_under_ANOTHER_category_is_NOT_reused(self, seed_user):
         """MONEY-ADJACENT FIRING CONTROL: a rule names a name AND a category.
 
         Reusing on the name alone would file this merchant's spending under a
@@ -437,7 +439,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         assert placement.kind is PlacementKind.CREATE_NEW
         assert placement.new_envelope.category_id == answered.id
 
-    def test_a_same_named_TEMPLATE_row_is_NOT_reused(self, app, seed_user):
+    def test_a_same_named_TEMPLATE_row_is_NOT_reused(self, seed_user):
         """FIRING CONTROL: naming a template is a DIFFERENT answer.
 
         It has its own resolution beside this one, including the "this pay
@@ -466,7 +468,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
 
         assert placement.kind is PlacementKind.CREATE_NEW
 
-    def test_it_matches_the_NAME_and_not_the_label(self, app, seed_user):
+    def test_it_matches_the_NAME_and_not_the_label(self, seed_user):
         """The label appends the pay-period span for a reader.
 
         A rule comparing against the label would be comparing against the span
@@ -497,7 +499,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
 
         assert placement.kind is PlacementKind.RECORD_IN
 
-    def test_an_ARCHIVED_category_still_refuses_before_any_of_this(self, app, seed_user):
+    def test_an_ARCHIVED_category_still_refuses_before_any_of_this(self, seed_user):
         """The order of the refusals: an unusable answer resolves to nothing.
 
         Reusing an envelope of that name would look like a repair, and it would
@@ -537,7 +539,7 @@ class TestTheScreenSaysWhichLineCREATESTheEnvelope:
     the screen says so BEFORE the press rather than the receipt saying it after.
     """
 
-    def test_the_SECOND_line_of_one_answer_says_it_joins(self, app, seed_user):
+    def test_the_SECOND_line_of_one_answer_says_it_joins(self, seed_user):
         """FIRING CONTROL: without it both lines read as making their own."""
         statement = an_import(seed_user)
         day = seed_user["bootstrap_period"].start_date
@@ -560,7 +562,7 @@ class TestTheScreenSaysWhichLineCREATESTheEnvelope:
         ]
         assert joining == [False, True]
 
-    def test_lines_in_DIFFERENT_periods_join_one_definition(self, app, seed_user):
+    def test_lines_in_DIFFERENT_periods_join_one_definition(self, seed_user):
         """The key is the ANSWER: the second line joins the definition the first mints.
 
         **It asserted ``[False, False]`` until leaf 7b-3 of balance:X-bi-7b**
@@ -599,7 +601,7 @@ class TestAlwaysAskPlacesNothing:
     would be the app answering a question the owner reserved for themselves.
     """
 
-    def test_it_offers_no_placement(self, app, seed_user):
+    def test_it_offers_no_placement(self, seed_user):
         """...and the line is still CREATABLE, which is the other half.
 
         *ask me every time* is not a bar: the line keeps its own destination
@@ -620,7 +622,7 @@ class TestAlwaysAskPlacesNothing:
         assert len(review.creatable) == 1
         assert review.creatable[0].placement is None
 
-    def test_it_does_not_fall_through_to_the_TEMPLATE_arm(self, app, seed_user):
+    def test_it_does_not_fall_through_to_the_TEMPLATE_arm(self, seed_user):
         """The dispatch asked directly, past the screen that renders it.
 
         ``placements_for`` used to name the answers that place NOTHING and fall

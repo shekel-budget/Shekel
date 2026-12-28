@@ -190,9 +190,8 @@ class TestTheCalendarReadsTheCashFlowSet:
             assert savings_view.account_name == "Savings"
             assert checking_view.total_expenses == Decimal("300.00")
 
-    def test_an_archived_owned_account_is_refused_not_fallen_through(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_archived_owned_account_is_refused_not_fallen_through(self, app, seed_user):
         """An explicit id the admission test refuses raises, as a loan's does.
 
         The analytics policy the set twin keeps: a question about THAT
@@ -214,7 +213,8 @@ class TestTheCalendarReadsTheCashFlowSet:
                     user_settings=None,
                 )
 
-    def test_the_default_reads_the_saved_default_grid_account(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_default_reads_the_saved_default_grid_account(self, app, seed_user):
         """The default is the set's PRIMARY, read off the settings row passed.
 
         ``resolve_analytics_account`` read "first active checking" and no
@@ -272,7 +272,8 @@ class TestTheCalendarReadsTheCashFlowSet:
 class TestPaycheckDays:
     """Tests for paycheck_days population."""
 
-    def test_paycheck_days_populated(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_paycheck_days_populated(self, app, seed_user):
         """Paycheck days reflect period start_dates in the target month.
 
         seed_periods: 10 biweekly periods starting Jan 2, 2026.

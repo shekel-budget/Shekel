@@ -143,9 +143,8 @@ class TestItsAccount:
         ]
         assert _on_cc(groceries) == Decimal("3.00")
 
-    def test_under_an_envelope_on_the_card_itself(self, app, seed_user):
+    def test_under_an_envelope_on_the_card_itself(self, seed_user):
         """Its money is on a card, and its form draws no tick, so it bears no card mark."""
-        del app
         dining = a_plan(
             seed_user, "Dining", "80.00", is_envelope=True, account=add_card(seed_user),
         )
@@ -156,13 +155,12 @@ class TestItsAccount:
 
 
 @pytest.mark.parametrize("drawing", [_cells, _lists], ids=["the cells", "the lists"])
-def test_a_page_reads_no_account_again_for_what_it_draws(app, seed_user, drawing):
+def test_a_page_reads_no_account_again_for_what_it_draws(seed_user, drawing):
     """The page's one read of the owner's accounts answers for every purchase it draws.
 
     Three envelopes of two purchases each on a card since archived, which the session forgets as
     soon as nothing holds it: everything the test made is dropped before the page is built.
     """
-    del app
     visa = add_card(seed_user)
     envelopes = [
         a_plan(seed_user, name, "500.00", is_envelope=True)

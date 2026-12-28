@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import TransactionType
 
@@ -14,7 +16,8 @@ from ._helpers import _row_figures
 class TestGridView:
     """Tests for the main grid page at /."""
 
-    def test_grid_loads_with_periods(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_loads_with_periods(self, app, auth_client):
         """GET / renders the budget grid with pay period columns."""
         with app.app_context():
             response = auth_client.get("/grid")
@@ -23,23 +26,23 @@ class TestGridView:
             assert b"Checking Balance" in response.data
             assert b"Projected End Balance" in response.data
 
-    def test_grid_shows_no_periods_page(self, app, auth_client, seed_user):
+    def test_grid_shows_no_periods_page(self, app, auth_client):
         """GET / shows the no-periods prompt when none exist."""
         with app.app_context():
             response = auth_client.get("/grid")
             assert response.status_code == 200
             assert b"No Pay Periods" in response.data
 
-    def test_grid_shows_dynamic_account_name(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_shows_dynamic_account_name(self, app, auth_client):
         """GET / shows the resolved account name in the header."""
         with app.app_context():
             response = auth_client.get("/grid")
             assert response.status_code == 200
             assert b"Checking Balance" in response.data
 
-    def test_grid_period_controls(
-        self, app, auth_client, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_grid_period_controls(self, app, auth_client, monkeypatch):
         """Grid respects the periods query parameter.
 
         Asserts the literal "01/02" rendered in the header, which is
@@ -54,9 +57,8 @@ class TestGridView:
             assert b"01/02" in response.data
             assert b"Projected End Balance" in response.data
 
-    def test_grid_periods_large_value(
-        self, app, auth_client, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_grid_periods_large_value(self, app, auth_client, monkeypatch):
         """GET / with periods larger than available still renders.
 
         Asserts the literal "01/02" header (start of seed_periods[0]),
@@ -172,9 +174,8 @@ class TestGridRowScoping:
             assert resp.status_code == 200
             assert b"FAR_REVEALED_BY_SHOW_ALL" in resp.data
 
-    def test_compact_toggle_button_defaults_to_show_all_link(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_compact_toggle_button_defaults_to_show_all_link(self, app, auth_client):
         """The toggle button in compact view must link to show_all=1."""
         with app.app_context():
             resp = auth_client.get("/grid")
@@ -182,9 +183,8 @@ class TestGridRowScoping:
             assert b"show_all=1" in resp.data
             assert b"All Rows" in resp.data
 
-    def test_show_all_toggle_button_links_back_to_compact(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_show_all_toggle_button_links_back_to_compact(self, app, auth_client):
         """When show_all is active, the button must link back without it."""
         with app.app_context():
             resp = auth_client.get("/grid?show_all=1")

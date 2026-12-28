@@ -9,6 +9,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum, StatusEnum
 from app.extensions import db
 from app.models.account import Account
@@ -126,7 +128,8 @@ class TestPayoffChipDisplayStates:
     "projected payoff" -- a past date presented as a future event.
     """
 
-    def test_a_paying_loan_shows_its_payoff_month(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_paying_loan_shows_its_payoff_month(self, auth_client, seed_user):
         """The ordinary state: a month, from the fold to zero."""
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),
@@ -145,7 +148,8 @@ class TestPayoffChipDisplayStates:
         assert payoff is not None
         assert payoff.strftime("%b %Y") in html
 
-    def test_a_retired_loan_is_badged_paid_off(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_retired_loan_is_badged_paid_off(self, auth_client, seed_user):
         """B-20: a loan trued up to zero is BADGED, never dated.
 
         The chip must not fall back to a date at all -- and specifically not to
@@ -167,7 +171,8 @@ class TestPayoffChipDisplayStates:
         # The pre-C8d fallback rendered the ORIGINATION month here.
         assert "Jan 2026" not in html
 
-    def test_a_loan_that_never_clears_says_so(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_that_never_clears_says_so(self, auth_client, seed_user):
         """The third state: legible text, not a hidden chip.
 
         Trued up so high the level payment cannot cover the monthly interest
@@ -215,9 +220,8 @@ class TestOneWalkEdges:
     shortfall the bar must say).
     """
 
-    def test_an_arm_paying_before_its_first_charge_renders_its_rate(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_arm_paying_before_its_first_charge_renders_its_rate(self, auth_client, seed_user):
         """A payment no charge stands over reads the period the calendar puts it in.
 
         ARM at 5% originated 2026-03-01 (first installment Apr 1), with a
@@ -308,9 +312,8 @@ class TestOneWalkEdges:
         assert "Never, at this extra" not in html
         assert "data-overlay=" not in html
 
-    def test_the_allocation_bar_reads_an_installment_due_today(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_allocation_bar_reads_an_installment_due_today(self, auth_client, seed_user):
         """An installment due TODAY and unpaid is this month's payment, not next month's.
 
         A $250k / 6.5% mortgage originated 2026-02-20 on the 20th: its first
@@ -431,7 +434,8 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
     the same values hold.
     """
 
-    def test_refinance_unchanged_vs_pre_commit(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_refinance_unchanged_vs_pre_commit(self, auth_client, seed_user):
         """C7-5: refinance partial renders byte-identical key values.
 
         Pre-commit snapshot (200K mortgage at 6.5% refinancing to 5.0%,
@@ -508,7 +512,8 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
             "_build_refinance_comparison must not call generate_schedule."
         )
 
-    def test_target_date_route_branch_unchanged(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_target_date_route_branch_unchanged(self, auth_client, seed_user):
         """C7-8: ``mode=target_date`` HTML renders byte-identical
         ``required_extra`` and ``total_monthly``.
 

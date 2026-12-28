@@ -82,9 +82,8 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
                 db.session.commit()
             db.session.rollback()
 
-    def test_an_opening_restated_BACKWARD_is_accepted(
-        self, app, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_opening_restated_BACKWARD_is_accepted(self, app, seed_user):
         """Which is the repair the refusal's own message tells an owner to make."""
         with app.app_context():
             account = seed_user["account"]

@@ -35,7 +35,7 @@ from ._helpers import (
 class TestTheLineAndTheOtherAccount:
     """The line must be this account's and unanswered; the other, the owner's and live."""
 
-    def test_a_line_ALREADY_matched_is_refused(self, app, seed_user):
+    def test_a_line_ALREADY_matched_is_refused(self, seed_user):
         """A second press on one line would move the money twice."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -47,7 +47,7 @@ class TestTheLineAndTheOtherAccount:
 
         assert len(transfers_of(seed_user)) == 1
 
-    def test_a_line_on_ANOTHER_OWNERS_account_is_refused(self, app, seed_user, second_user):
+    def test_a_line_on_ANOTHER_OWNERS_account_is_refused(self, seed_user, second_user):
         """The pass is the one statement of whose lines may be reached."""
         savings = a_savings(seed_user)
         theirs = a_bank_line(
@@ -59,7 +59,7 @@ class TestTheLineAndTheOtherAccount:
 
         assert nothing_written(seed_user)
 
-    def test_ANOTHER_OWNERS_account_is_not_found(self, app, seed_user, second_user):
+    def test_ANOTHER_OWNERS_account_is_not_found(self, seed_user, second_user):
         """A foreign account answers as a missing one: no existence oracle."""
         line = a_line(seed_user)
         foreign = second_user["account"].id
@@ -74,7 +74,7 @@ class TestTheLineAndTheOtherAccount:
         assert str(missing_refusal.value) == f"Account {missing} not found."
         assert nothing_written(seed_user)
 
-    def test_the_lines_OWN_account_is_refused(self, app, seed_user):
+    def test_the_lines_OWN_account_is_refused(self, seed_user):
         """A transfer moves money between two accounts."""
         line = a_line(seed_user)
 
@@ -83,7 +83,7 @@ class TestTheLineAndTheOtherAccount:
 
         assert nothing_written(seed_user)
 
-    def test_an_ARCHIVED_account_is_refused(self, app, seed_user):
+    def test_an_ARCHIVED_account_is_refused(self, seed_user):
         """An archived account takes no new money."""
         savings = a_savings(seed_user)
         savings.is_active = False
@@ -98,7 +98,7 @@ class TestTheLineAndTheOtherAccount:
 class TestTheSource:
     """Never out of a card or a loan (``transfer_service.reject_unmodeled_source``)."""
 
-    def test_money_LEAVING_a_card_is_refused(self, app, seed_user):
+    def test_money_LEAVING_a_card_is_refused(self, seed_user):
         """A card's outflow is a purchase on it, never a transfer out."""
         card = a_card(seed_user)
         savings = a_savings(seed_user)
@@ -109,7 +109,7 @@ class TestTheSource:
 
         assert nothing_written(seed_user)
 
-    def test_money_ARRIVING_from_a_loan_is_refused(self, app, seed_user):
+    def test_money_ARRIVING_from_a_loan_is_refused(self, seed_user):
         """+$500.00 on Checking from a loan would be a disbursement."""
         loan = create_account_of_type(
             seed_user, db.session, "Auto Loan", "Car Loan",
@@ -125,7 +125,7 @@ class TestTheSource:
 class TestTheDay:
     """Not ahead of today, inside both accounts' books, and in a saved paycheck."""
 
-    def test_a_day_in_the_FUTURE_is_refused(self, app, seed_user):
+    def test_a_day_in_the_FUTURE_is_refused(self, seed_user):
         """R-EJ: a settled day is a day money has moved."""
         savings = a_savings(seed_user)
         line = a_line(seed_user, posted_on=display_today() + timedelta(days=3))
@@ -135,7 +135,7 @@ class TestTheDay:
 
         assert nothing_written(seed_user)
 
-    def test_a_day_THIS_accounts_books_hold_is_refused(self, app, seed_user):
+    def test_a_day_THIS_accounts_books_hold_is_refused(self, seed_user):
         """Checking's books opening after the line already hold its money."""
         savings = a_savings(seed_user)
         day = a_day(seed_user)
@@ -147,7 +147,7 @@ class TestTheDay:
 
         assert nothing_written(seed_user)
 
-    def test_a_day_the_OTHER_accounts_books_hold_is_refused_by_its_name(self, app, seed_user):
+    def test_a_day_the_OTHER_accounts_books_hold_is_refused_by_its_name(self, seed_user):
         """The other side borrows the day, so the other account's books bound it too.
 
         The settle refuses this day as well, but after the transfer exists
@@ -171,7 +171,7 @@ class TestTheDay:
         )
         assert nothing_written(seed_user)
 
-    def test_a_day_NO_SAVED_PAYCHECK_covers_is_refused(self, app, seed_user):
+    def test_a_day_NO_SAVED_PAYCHECK_covers_is_refused(self, seed_user):
         """A line past the last saved paycheck has none to be placed in."""
         savings = a_savings(seed_user)
         beyond = last_covered_day(seed_user["bootstrap_period"]) + timedelta(
@@ -186,7 +186,7 @@ class TestTheDay:
 
         assert nothing_written(seed_user)
 
-    def test_the_refusals_leave_the_money_where_it_was(self, app, seed_user):
+    def test_the_refusals_leave_the_money_where_it_was(self, seed_user):
         """The control: the same press on a day both books hold lands $500.00."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)

@@ -7,6 +7,8 @@ R-BAL301).
 
 from decimal import ROUND_HALF_UP, Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import GoalModeEnum, IncomeUnitEnum
 from app.extensions import db
@@ -24,7 +26,8 @@ from tests.oracles.recurrence_baseline import MONTHLY
 class TestGoalProgress:
     """Tests for savings goal progress computation."""
 
-    def test_goal_progress_with_target(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_goal_progress_with_target(self, app, seed_user):
         """Goal with balance at 50% of target shows 50% progress."""
         with app.app_context():
             savings_type = (
@@ -61,7 +64,8 @@ class TestGoalProgress:
             assert gd.progress_pct == Decimal("50.00")
             assert gd.current_balance == Decimal("5000.00")
 
-    def test_progress_pct_rounds_half_up_fractional_percent(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_progress_pct_rounds_half_up_fractional_percent(self, app, seed_user):
         """progress_pct rounds a fractional percent HALF_UP via percent_complete.
 
         $4,980 / $5,000 = 99.6%.  deep-quality-hunt #20/#78 routed this
@@ -110,7 +114,8 @@ class TestGoalProgress:
             # (NOT the old int()-truncated 99).
             assert gd.progress_pct == Decimal("99.60")
 
-    def test_progress_pct_clamps_over_funded_to_100(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_progress_pct_clamps_over_funded_to_100(self, app, seed_user):
         """progress_pct clamps an over-funded goal to 100 (upper bound).
 
         $6,000 / $5,000 = 120%, clamped to ``Decimal("100.00")`` by
@@ -152,7 +157,8 @@ class TestGoalProgress:
             # 6000 / 5000 * 100 = 120, clamped to 100.00 by percent_complete.
             assert gd.progress_pct == Decimal("100.00")
 
-    def test_progress_pct_clamps_negative_balance_to_zero(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_progress_pct_clamps_negative_balance_to_zero(self, app, seed_user):
         """progress_pct floors a negative-balance goal at 0% (lower bound).
 
         A goal backed by an overdrawn account (negative projected balance)
@@ -197,7 +203,8 @@ class TestGoalProgress:
             # -500 / 5000 * 100 = -10%, floored to 0.00 by percent_complete.
             assert gd.progress_pct == Decimal("0")
 
-    def test_no_goals_returns_empty_list(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_goals_returns_empty_list(self, app, seed_user):
         """User with no active goals gets an empty goal_data list."""
         with app.app_context():
             result = savings_dashboard_service.compute_dashboard_data(
@@ -209,7 +216,8 @@ class TestGoalProgress:
 class TestIncomeRelativeGoalDashboard:
     """Integration tests for income-relative goal resolution in the dashboard."""
 
-    def test_dashboard_fixed_goal_includes_resolved_target(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_fixed_goal_includes_resolved_target(self, app, seed_user):
         """Fixed goal's resolved_target equals its stored target_amount.
 
         Verifies that fixed goals pass through unmodified by the
@@ -233,7 +241,8 @@ class TestIncomeRelativeGoalDashboard:
             assert gd.resolved_target == Decimal("5000.00")
             assert gd.income_descriptor is None
 
-    def test_dashboard_goal_data_includes_new_keys(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_goal_data_includes_new_keys(self, app, seed_user):
         """The goal record's field set is exactly what its consumers read.
 
         One of the dict's eleven keys did not become a field: ``goal_mode_id``,
@@ -278,7 +287,8 @@ class TestIncomeRelativeGoalDashboard:
                 "had no reader anywhere in app/ or tests/"
             )
 
-    def test_dashboard_income_relative_goal_resolves_target(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_income_relative_goal_resolves_target(self, app, seed_user):
         """Income-relative goal on the dashboard shows calculated target.
 
         With a salary profile configured, an income-relative goal
@@ -321,7 +331,8 @@ class TestIncomeRelativeGoalDashboard:
             assert gd.has_salary_data is True
             assert isinstance(gd.resolved_target, Decimal)
 
-    def test_dashboard_income_relative_no_salary(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_income_relative_no_salary(self, app, seed_user):
         """Income-relative goal with no salary profile shows $0.00 target.
 
         Without a salary profile there is no salary to read and the
@@ -350,7 +361,8 @@ class TestIncomeRelativeGoalDashboard:
             assert gd.has_salary_data is False
             assert gd.progress_pct == 0
 
-    def test_dashboard_income_descriptor_format(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_income_descriptor_format(self, app, seed_user):
         """Income descriptor uses the unit name and multiplier.
 
         For a 3-month income-relative goal, income_descriptor should
@@ -377,7 +389,8 @@ class TestIncomeRelativeGoalDashboard:
             gd = result["goal_data"][0]
             assert gd.income_descriptor == "3.00 months of salary"
 
-    def test_progress_uses_resolved_target(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_progress_uses_resolved_target(self, app, seed_user):
         """Progress percentage uses the resolved target, not raw target_amount.
 
         An income-relative goal with target_amount=None must still
@@ -424,7 +437,8 @@ class TestIncomeRelativeGoalDashboard:
             assert gd.progress_pct > 0
             assert gd.resolved_target > Decimal("0.00")
 
-    def test_progress_zero_target_no_division_error(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_progress_zero_target_no_division_error(self, app, seed_user):
         """Income-relative goal with $0 resolved target yields 0% progress.
 
         When there is no salary profile, the resolved target is $0.
@@ -461,7 +475,8 @@ class TestGoalTrajectoryDashboard:
     data in goal_data dicts.
     """
 
-    def test_goal_row_carries_a_whole_trajectory(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_goal_row_carries_a_whole_trajectory(self, app, seed_user):
         """The goal record carries a GoalTrajectory, and it is never absent.
 
         The non-null arm is the point (plan step X-aa, ruling R-CO).
@@ -505,7 +520,8 @@ class TestGoalTrajectoryDashboard:
             assert isinstance(gd.trajectory, GoalTrajectory)
             assert isinstance(gd.monthly_contribution, Decimal)
 
-    def test_trajectory_with_no_transfer_template(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trajectory_with_no_transfer_template(self, app, seed_user):
         """Goal with no recurring transfer shows zero monthly and None trajectory.
 
         Without a transfer template targeting the account,
@@ -544,7 +560,8 @@ class TestGoalTrajectoryDashboard:
             assert gd.monthly_contribution == Decimal("0.00")
             assert gd.trajectory.months_to_goal is None
 
-    def test_trajectory_with_transfer_template(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trajectory_with_transfer_template(self, app, seed_user):
         """Goal with a recurring monthly transfer computes trajectory.
 
         A $500/month recurring transfer into the savings account with
@@ -619,8 +636,9 @@ class TestARenderWalksAGoalTransferOnce:
     ONCE -- ``CLAUDE.md`` rule 14's ONE WALK, read literally.
     """
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_one_checking_to_goal_transfer_is_walked_once_per_render(
-        self, app, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """Both sets read the definition; the pass walks it once.
 

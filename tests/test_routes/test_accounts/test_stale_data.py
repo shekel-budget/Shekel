@@ -146,7 +146,8 @@ class TestAccountVersionIdColumn:
 class TestAccountVersionIdLifecycle:
     """End-to-end behaviour of the ``version_id`` counter through ORM operations."""
 
-    def test_new_account_starts_at_version_one(self, app, auth_client, seed_user):
+    @pytest.mark.usefixtures("auth_client")
+    def test_new_account_starts_at_version_one(self, app, seed_user):
         """Newly created accounts have ``version_id == 1``.
 
         ``server_default='1'`` on the column guarantees this for rows
@@ -290,9 +291,8 @@ class TestTrueUpIsAppendOnly:
     (both requests 200, both assertions recorded).
     """
 
-    def test_a_stale_form_still_records_its_assertion(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_stale_form_still_records_its_assertion(self, app, auth_client, seed_user):
         """A true-up submitted against a stale row succeeds and is recorded.
 
         The direct inversion of ``test_true_up_returns_409_on_stale_version``.
@@ -709,9 +709,7 @@ class TestAnchorTemplatesEmitVersionPin:
             assert 'name="version_id"' in body
             assert f'value="{current_version}"' in body
 
-    def test_account_create_form_omits_version_pin(
-        self, app, auth_client, seed_user,
-    ):
+    def test_account_create_form_omits_version_pin(self, app, auth_client):
         """The create form has no ``version_id`` -- there is no row to pin yet.
 
         Catching the regression of a copy-paste that puts an

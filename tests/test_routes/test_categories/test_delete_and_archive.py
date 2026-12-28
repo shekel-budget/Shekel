@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.category import Category
 from app.models.ref import TransactionType
@@ -103,7 +105,7 @@ class TestCategoryDelete:
             assert resp.status_code == 200
             assert b"in use" in resp.data
 
-    def test_delete_category_idor(self, app, auth_client, seed_user):
+    def test_delete_category_idor(self, app, auth_client):
         """POST /categories/<id>/delete for another user's category returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_category()
@@ -117,7 +119,7 @@ class TestCategoryDelete:
             # Verify other user's category still exists.
             assert db.session.get(Category, other["category"].id) is not None
 
-    def test_delete_nonexistent_category(self, app, auth_client, seed_user):
+    def test_delete_nonexistent_category(self, app, auth_client):
         """POST /categories/999999/delete for missing category returns 404 (security)."""
         with app.app_context():
             resp = auth_client.post(
@@ -360,9 +362,8 @@ class TestCategoryArchiveDelete:
             assert "Archived Categories (1)" in html
             assert "Rent" in html
 
-    def test_archived_categories_hidden_from_grid_dropdown(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_archived_categories_hidden_from_grid_dropdown(self, app, auth_client, seed_user):
         """C-5A.5-34: Archived categories do not appear in grid Add Transaction dropdown.
 
         Scopes the assertion to the ``category_id`` select in the
@@ -400,9 +401,8 @@ class TestCategoryArchiveDelete:
                 f"options {category_options!r}"
             )
 
-    def test_archived_category_transactions_still_render(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_archived_category_transactions_still_render(self, app, auth_client, seed_user):
         """C-5A.5-35: Transactions with archived categories still render in the grid."""
         with app.app_context():
             category = db.session.get(Category, seed_user["categories"]["Rent"].id)
@@ -440,7 +440,7 @@ class TestCategoryArchiveDelete:
             # The transaction should still render with its name.
             assert b"Rent Payment" in resp.data
 
-    def test_archive_category_idor(self, app, auth_client, seed_user):
+    def test_archive_category_idor(self, app, auth_client):
         """C-5A.5-36: Archiving another user's category returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_category()
@@ -454,7 +454,7 @@ class TestCategoryArchiveDelete:
             db.session.refresh(other["category"])
             assert other["category"].is_active is True
 
-    def test_unarchive_category_idor(self, app, auth_client, seed_user):
+    def test_unarchive_category_idor(self, app, auth_client):
         """Unarchiving another user's archived category returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_category()
@@ -523,9 +523,8 @@ class TestCategoryArchiveDelete:
             assert b"permanently deleted" in resp.data
             assert db.session.get(Category, cat_id) is None
 
-    def test_archived_categories_hidden_from_template_dropdown(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_archived_categories_hidden_from_template_dropdown(self, app, auth_client, seed_user):
         """Template creation form only shows active categories in dropdown.
 
         Scopes the assertion to the ``category_id`` select.  A naive

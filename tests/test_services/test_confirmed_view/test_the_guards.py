@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import balance_at, loan_loaders
@@ -117,7 +119,8 @@ class TestConfirmedRowsGuards:
             ) == _ANCHOR_BALANCE
             assert what_if_rows == []
 
-    def test_a_configured_loan_with_no_payments_has_no_rows(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_configured_loan_with_no_payments_has_no_rows(self, app, seed_user):
         """No confirmed payment yet reads no rows, over a walk that still answers.
 
         The loan exists and its anchors fold to the trueup balance; a row is a

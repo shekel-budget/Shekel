@@ -117,9 +117,8 @@ def _savings_goal_on(seed_user, account, name="Rainy day"):
 class TestTheGoalFormMarksADebt:
     """The form names which accounts are debts, so its script can relabel."""
 
-    def test_a_debt_option_carries_the_debt_flag(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_debt_option_carries_the_debt_flag(self, app, auth_client, seed_user):
         """The loan's option says ``data-is-debt="true"``, the Checking's ``false``."""
         with app.app_context():
             loan = _car_loan(seed_user)
@@ -137,9 +136,8 @@ class TestTheGoalFormMarksADebt:
 class TestADebtGoalSave:
     """Both goal routes reach the ONE door."""
 
-    def test_a_target_at_what_the_debt_owes_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_target_at_what_the_debt_owes_is_refused(self, app, auth_client, seed_user):
         """At what it owes today, the create refuses and writes nothing."""
         with app.app_context():
             loan = _car_loan(seed_user)
@@ -156,9 +154,8 @@ class TestADebtGoalSave:
                 account_id=loan.id,
             ).count() == 0
 
-    def test_a_target_under_it_and_a_zero_target_are_created(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_target_under_it_and_a_zero_target_are_created(self, app, auth_client, seed_user):
         """A cent under what it owes, and ``$0.00`` (ruling R-CC72), both save."""
         with app.app_context():
             loan = _car_loan(seed_user)
@@ -186,9 +183,8 @@ class TestADebtGoalSave:
                 "Paid off": Decimal("0.00"),
             }
 
-    def test_a_zero_savings_target_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_zero_savings_target_is_refused(self, app, auth_client, seed_user):
         """Ruling R-CC72's other half, through the create route."""
         with app.app_context():
             resp = auth_client.post(
@@ -202,9 +198,8 @@ class TestADebtGoalSave:
                 name="Nothing",
             ).count() == 0
 
-    def test_an_edit_cannot_move_a_savings_goal_onto_a_debt(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_edit_cannot_move_a_savings_goal_onto_a_debt(self, app, auth_client, seed_user):
         """Ruling R-CC87 through the edit route: refused, the goal unmoved."""
         with app.app_context():
             loan = _car_loan(seed_user)
@@ -260,9 +255,8 @@ class TestAGoalEdit:
                 "Visa down": Decimal("750.00"), "Loan down": None,
             }
 
-    def test_an_edit_cannot_bring_a_deleted_goal_back(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_edit_cannot_bring_a_deleted_goal_back(self, app, auth_client, seed_user):
         """Review M1: ``is_active`` is not an edit field; delete is its only writer."""
         with app.app_context():
             goal = _savings_goal_on(seed_user, seed_user["account"])
@@ -285,9 +279,8 @@ class TestAGoalEdit:
             db.session.expire_all()
             assert db.session.get(SavingsGoal, goal.id).is_active is False
 
-    def test_the_edit_page_deletes_the_goal(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_edit_page_deletes_the_goal(self, app, auth_client, seed_user):
         """Ruling R-CC94: the edit page carries a confirmed Delete form; it deactivates."""
         with app.app_context():
             goal = _savings_goal_on(seed_user, seed_user["account"])
@@ -307,9 +300,8 @@ class TestAGoalEdit:
             db.session.expire_all()
             assert db.session.get(SavingsGoal, goal.id).is_active is False
 
-    def test_the_edit_form_offers_what_the_door_accepts(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_edit_form_offers_what_the_door_accepts(self, app, auth_client, seed_user):
         """A debt goal's form lists its own debt only; a savings goal's, savings
         accounts plus its own even when archived (review L1/L10)."""
         with app.app_context():
@@ -343,9 +335,8 @@ class TestAGoalEdit:
 class TestADebtGoalRenders:
     """/savings and the budget dashboard caption a debt goal as one to get under."""
 
-    def test_savings_shows_what_it_owes_and_the_start(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_savings_shows_what_it_owes_and_the_start(self, app, auth_client, seed_user):
         """The debt block: $12,000 owed, under $10,000, 0% paid down from $12,000.
 
         The figures are the OWED sign (``shown_balance``); the held figure
@@ -369,9 +360,8 @@ class TestADebtGoalRenders:
             assert "-$12,000" not in html.split("Car under target", 1)[1][:3000]
             assert "Projected under target:" in html
 
-    def test_the_budget_dashboard_track_says_owed(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_budget_dashboard_track_says_owed(self, app, auth_client, seed_user):
         """The metro track: "$12,000.00" then "owed · goal under $10,000.00"."""
         with app.app_context():
             loan = _car_loan(seed_user)
@@ -392,8 +382,9 @@ class TestADebtGoalRenders:
 class TestARetypeUnderAGoalIsRefused:
     """Ruling R-CC87 through the account's type: both vectors."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_retyping_an_account_a_goal_is_on_into_a_debt_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """An empty-ledger Savings account re-types to Credit Card only without a goal."""
         with app.app_context():
@@ -418,8 +409,9 @@ class TestARetypeUnderAGoalIsRefused:
                 savings_type_id
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_retyping_a_card_goals_account_to_a_loan_type_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Ruling R-CC91: a card-style debt cannot become a loan type under its goal."""
         with app.app_context():
@@ -460,8 +452,9 @@ class TestARetypeUnderAGoalIsRefused:
                 card_type.id
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_flipping_a_custom_types_category_under_a_goal_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Editing the type in place is the second door to the same crossing."""
         with app.app_context():

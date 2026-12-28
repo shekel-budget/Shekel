@@ -6,6 +6,8 @@ return the page displays.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.pension_profile import PensionProfile
 from app.models.ref import FilingStatus
@@ -29,7 +31,8 @@ class TestThePicturesPublishedSurface:
     fact that would be recomputed per point or shared across points wrongly.
     """
 
-    def test_the_picture_carries_the_point_dependent_facts(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_picture_carries_the_point_dependent_facts(self, app, seed_user):
         """Every figure a render publishes is reachable from one object."""
         with app.app_context():
             picture = _picture(seed_user["user"].id)
@@ -62,7 +65,8 @@ class TestThePicturesPublishedSurface:
             assert picture.as_of == picture.inputs.balance_ctx.as_of
             assert picture.inputs.tax_rate_missing is True
 
-    def test_user_with_no_accounts_returns_safe_defaults(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_user_with_no_accounts_returns_safe_defaults(self, app, seed_user):
         """User with no retirement accounts gets zero projections."""
         with app.app_context():
             picture = _picture(seed_user["user"].id)
@@ -70,14 +74,16 @@ class TestThePicturesPublishedSurface:
             # No qualifying pension -> no per-pension derivation entries.
             assert picture.pension.per_pension == []
 
-    def test_user_with_no_salary_profile(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_user_with_no_salary_profile(self, app, seed_user):
         """User with no salary profile still returns a valid analysis."""
         with app.app_context():
             picture = _picture(seed_user["user"].id)
             assert picture.net is not None
             assert picture.inputs.gap.salary_profiles == []
 
-    def test_pensions_list_populated(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_pensions_list_populated(self, app, seed_user):
         """Active pensions are included in the pensions list."""
         with app.app_context():
             filing = db.session.query(FilingStatus).first()
@@ -125,7 +131,8 @@ class TestTheDisplayedRates:
     the precision drift; these tests pin the new Decimal contract.
     """
 
-    def test_default_swr_uses_user_setting_as_decimal(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_default_swr_uses_user_setting_as_decimal(self, app, seed_user):
         """The active SWR is the user's stored rate, as a fraction.
 
         ``seed_user`` constructs ``UserSettings`` with the model-level default
@@ -144,7 +151,8 @@ class TestTheDisplayedRates:
             assert isinstance(picture.safe_withdrawal_rate, Decimal)
             assert picture.safe_withdrawal_rate == Decimal("0.04")
 
-    def test_default_return_when_no_accounts(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_default_return_when_no_accounts(self, app, seed_user):
         """The blended return falls back to 7% with nothing to weight.
 
         ``seed_user`` seeds no retirement or investment accounts, so the
@@ -159,7 +167,8 @@ class TestTheDisplayedRates:
             assert isinstance(picture.blended_return, Decimal)
             assert picture.blended_return == Decimal("0.07")
 
-    def test_default_swr_when_settings_none(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_default_swr_when_settings_none(self, app):
         """The SWR falls back to 4% when the user has no settings row.
 
         Asserted against the resolver directly, because ``settings is None``
@@ -174,7 +183,8 @@ class TestTheDisplayedRates:
                 None,
             ) == Decimal("0.04")
 
-    def test_zero_swr_round_trips_as_decimal_zero(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_zero_swr_round_trips_as_decimal_zero(self, app, seed_user):
         """An explicit Decimal('0') SWR survives as a real zero.
 
         Storing ``safe_withdrawal_rate = Decimal("0")`` is semantically

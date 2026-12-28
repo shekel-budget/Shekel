@@ -9,6 +9,8 @@ types the owner's own code (``tests._two_factor_sign_in.two_factor_secret_of``).
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app import create_app
 from app.extensions import db
 from app.models.user import User
@@ -38,7 +40,8 @@ class TestLogin:
             assert response.status_code == 302
             assert "/" in response.headers.get("Location", "")
 
-    def test_failed_login(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_failed_login(self, app, client):
         """POST /login with wrong password shows error."""
         with app.app_context():
             response = client.post("/login", data={
@@ -72,7 +75,8 @@ class TestLogin:
             # Route shows generic message (doesn't reveal account status).
             assert b"Invalid email or password" in response.data
 
-    def test_rate_limiting_after_5_attempts(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_rate_limiting_after_5_attempts(self, app):
         """POST /login is rate-limited to 5 attempts per 15 minutes.
 
         ``try``/``finally`` cleanup: the limiter is reset and disabled
@@ -159,7 +163,8 @@ class TestLogin:
             assert b"Invalid email or password" in response.data
             assert b"Internal Server Error" not in response.data
 
-    def test_login_missing_password_field(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_login_missing_password_field(self, app, client):
         """POST /login with no password field returns generic error, not a crash.
 
         The route uses request.form.get('password', '') which defaults to
@@ -207,7 +212,8 @@ class TestLogin:
             assert b'<script>alert("xss")</script>' not in response.data
             assert b"Internal Server Error" not in response.data
 
-    def test_login_xss_in_password_field(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_login_xss_in_password_field(self, app, client):
         """POST /login with XSS payload in password does not render unescaped HTML.
 
         Password fields are never echoed, but verify no injection path
@@ -471,9 +477,8 @@ class TestLoginLockoutIntegration:
     account's email remain consistent under the new behaviour.
     """
 
-    def test_failed_login_increments_db_counter(
-        self, app, client, seed_user,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_failed_login_increments_db_counter(self, app, client):
         """A bad-password POST persists the increment across requests.
 
         Verifies the ``db.session.commit`` inside ``authenticate``
@@ -488,9 +493,8 @@ class TestLoginLockoutIntegration:
             }, follow_redirects=True)
             assert count_of("test@shekel.local") == 1
 
-    def test_threshold_failures_lock_account_via_route(
-        self, app, client, seed_user, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_threshold_failures_lock_account_via_route(self, app, client, monkeypatch):
         """Threshold-many bad POSTs through /login lock the account.
 
         Uses a low threshold (3) to avoid running into the @limiter
@@ -512,9 +516,8 @@ class TestLoginLockoutIntegration:
             assert locked_until is not None
             assert locked_until > datetime.now(timezone.utc)
 
-    def test_locked_account_login_returns_generic_error(
-        self, app, client, seed_user,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_locked_account_login_returns_generic_error(self, app, client):
         """A POST during lockout shows the generic invalid-credential message.
 
         The server MUST NOT distinguish the lockout state from a wrong

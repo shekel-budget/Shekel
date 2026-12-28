@@ -20,13 +20,11 @@ A module-level fixture temporarily drops the NOT NULL constraint on
 rows with NULL ``account_id``, restoring the constraint after each
 test so subsequent tests see the production schema.
 """
-# pylint: disable=redefined-outer-name
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture
 # pattern; ``unused-argument`` is unavoidable for fixtures requested
 # for their side effects (the ``nullable_account_id`` fixture relaxes
 # a schema constraint and restores it on teardown -- the test bodies
 # do not reference the yielded value but must receive the fixture).
-# pylint: disable=unused-argument
 from __future__ import annotations
 
 from decimal import Decimal
@@ -203,9 +201,8 @@ class TestBackfillResolution:
       3. First active account of any type (sort_order ASC, id ASC)
     """
 
-    def test_resolves_from_default_grid_account_when_set(
-        self, seed_user, seed_periods, nullable_account_id,
-    ):
+    @pytest.mark.usefixtures("seed_periods", "nullable_account_id")
+    def test_resolves_from_default_grid_account_when_set(self, seed_user, seed_periods):
         """Tier 1: explicit default_grid_account_id wins over every fallback.
 
         Even when the user has a Checking account that would satisfy
@@ -250,8 +247,9 @@ class TestBackfillResolution:
             "default_grid_account_id and fell through to a lower tier."
         )
 
+    @pytest.mark.usefixtures("seed_periods", "nullable_account_id")
     def test_falls_back_to_first_checking_account_when_default_grid_is_null(
-        self, seed_user, seed_periods, nullable_account_id,
+        self, seed_user, seed_periods,
     ):
         """Tier 2: a NULL default_grid_account_id falls through to Checking.
 
@@ -283,8 +281,9 @@ class TestBackfillResolution:
             "active Checking account when default_grid_account_id was NULL."
         )
 
+    @pytest.mark.usefixtures("seed_periods", "nullable_account_id")
     def test_falls_back_to_any_active_account_when_no_checking_exists(
-        self, seed_user, seed_periods, nullable_account_id,
+        self, seed_user, seed_periods,
     ):
         """Tier 3: with no Checking account, any active account is picked.
 
@@ -353,9 +352,8 @@ class TestBackfillResolution:
             "active account available to the user."
         )
 
-    def test_skips_inactive_accounts_in_tier_two(
-        self, seed_user, seed_periods, nullable_account_id,
-    ):
+    @pytest.mark.usefixtures("seed_periods", "nullable_account_id")
+    def test_skips_inactive_accounts_in_tier_two(self, seed_user, seed_periods):
         """An inactive Checking account is not eligible for tier-2 backfill.
 
         Mark the seeded Checking account inactive and create a second
@@ -398,9 +396,8 @@ class TestBackfillResolution:
             "the ``is_active = TRUE`` predicate."
         )
 
-    def test_is_idempotent_against_already_populated_rows(
-        self, seed_user, seed_periods, nullable_account_id,
-    ):
+    @pytest.mark.usefixtures("seed_periods", "nullable_account_id")
+    def test_is_idempotent_against_already_populated_rows(self, seed_user, seed_periods):
         """Re-running the backfill does not change rows with non-NULL account_id.
 
         The ``WHERE t.account_id IS NULL`` guard on the UPDATE means
@@ -470,9 +467,8 @@ class TestBackfillResolution:
             "the WHERE account_id IS NULL guard is broken."
         )
 
-    def test_leaves_null_when_user_has_no_active_accounts(
-        self, seed_user, seed_periods, nullable_account_id,
-    ):
+    @pytest.mark.usefixtures("seed_periods", "nullable_account_id")
+    def test_leaves_null_when_user_has_no_active_accounts(self, seed_user, seed_periods):
         """All three tiers miss when the user has no active accounts.
 
         Disable the seeded Checking account and leave the user with

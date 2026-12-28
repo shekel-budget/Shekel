@@ -138,9 +138,8 @@ class TestAPaymentHasADay:
     """The CHECK, asked of the record itself whatever it is under."""
 
     @pytest.mark.parametrize("paid", [False, True], ids=["waiting", "paid"])
-    def test_a_payment_with_no_day_is_refused(self, app, seed_user, paid):
+    def test_a_payment_with_no_day_is_refused(self, seed_user, paid):
         """Under a waiting row it is what a set-back used to keep; under a paid one, a lost day."""
-        del app
         row = _bill(seed_user)
         if paid:
             _set_status(row, StatusEnum.DONE)
@@ -151,9 +150,8 @@ class TestAPaymentHasADay:
         assert constraint_name_from(excinfo.value) == _DATED
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
-    def test_a_transfer_sides_payment_with_no_day_stands(self, app, seed_user, income):
+    def test_a_transfer_sides_payment_with_no_day_stands(self, seed_user, income):
         """CONTROL: a paid $500.00 transfer, one side of it given no day (step#7250)."""
-        del app
         xfer = _paid_transfer(seed_user)
         link = "income_transfer_id" if income else "expense_transfer_id"
         _db.session.execute(
@@ -165,9 +163,8 @@ class TestAPaymentHasADay:
         )
         _db.session.commit()
 
-    def test_a_purchase_with_no_day_stands(self, app, seed_user):
+    def test_a_purchase_with_no_day_stands(self, seed_user):
         """CONTROL: a purchase the bank has not taken yet, on a waiting envelope."""
-        del app
         row = _groceries(seed_user)
         _entry(row, covers=False, dated=False)
         _db.session.commit()
@@ -183,20 +180,16 @@ class TestAPaymentNeedsAPaidRow:
         "status", [StatusEnum.PROJECTED, StatusEnum.CANCELLED],
         ids=["waiting", "cancelled"],
     )
-    def test_a_payment_written_under_an_unpaid_row_is_refused(
-        self, app, seed_user, status,
-    ):
+    def test_a_payment_written_under_an_unpaid_row_is_refused(self, seed_user, status):
         """The payment arrives by its INSERT."""
-        del app
         row = _bill(seed_user)
         _set_status(row, status)
         _db.session.commit()
         _entry(row)
         _commit_refused()
 
-    def test_a_payment_moved_onto_an_unpaid_row_is_refused(self, app, seed_user):
+    def test_a_payment_moved_onto_an_unpaid_row_is_refused(self, seed_user):
         """The payment arrives by an UPDATE of the row it names."""
-        del app
         paid = _paid_bill(seed_user)
         waiting = _bill(seed_user, "Electric")
         _db.session.execute(
@@ -206,9 +199,8 @@ class TestAPaymentNeedsAPaidRow:
         )
         _commit_refused()
 
-    def test_a_purchase_turned_into_a_payment_is_refused(self, app, seed_user):
+    def test_a_purchase_turned_into_a_payment_is_refused(self, seed_user):
         """The payment arrives by an UPDATE of the mark, on a waiting envelope's purchase."""
-        del app
         row = _groceries(seed_user)
         purchase = _entry(row, covers=False)
         _db.session.commit()
@@ -223,31 +215,22 @@ class TestAPaymentNeedsAPaidRow:
         "status", [StatusEnum.PROJECTED, StatusEnum.CANCELLED],
         ids=["set-back", "cancelled"],
     )
-    def test_a_paid_row_leaving_paid_with_its_payment_is_refused(
-        self, app, seed_user, status,
-    ):
+    def test_a_paid_row_leaving_paid_with_its_payment_is_refused(self, seed_user, status):
         """The row's side: its status moves and its payment stays."""
-        del app
         row = _paid_bill(seed_user)
         _set_status(row, status)
         _commit_refused()
 
-    def test_the_row_set_back_first_and_its_payment_taken_off_commits(
-        self, app, seed_user,
-    ):
+    def test_the_row_set_back_first_and_its_payment_taken_off_commits(self, seed_user):
         """CONTROL: an undo in one save, the row written before its payment goes."""
-        del app
         row = _paid_bill(seed_user)
         _set_status(row, StatusEnum.PROJECTED)
         _take_off(row)
         _db.session.commit()
         assert _db.session.get(Transaction, row.id).entries == []
 
-    def test_the_payment_written_before_the_row_is_paid_commits(
-        self, app, seed_user,
-    ):
+    def test_the_payment_written_before_the_row_is_paid_commits(self, seed_user):
         """CONTROL: a settle in one save, the payment written before the status."""
-        del app
         row = _bill(seed_user)
         _entry(row)
         _db.session.flush()
@@ -259,9 +242,8 @@ class TestAPaymentNeedsAPaidRow:
 class TestAPaidRowMayHoldNoPayment:
     """One way only: paid does not mean holding a payment record."""
 
-    def test_an_envelope_closed_from_its_purchases_commits(self, app, seed_user):
+    def test_an_envelope_closed_from_its_purchases_commits(self, seed_user):
         """$80.00 Groceries holding a $40.00 purchase, closed: paid, and no payment record."""
-        del app
         row = _groceries(seed_user)
         day = seed_user["bootstrap_period"].start_date + timedelta(days=1)
         entry_service.create_entry(
@@ -279,9 +261,8 @@ class TestAPaidRowMayHoldNoPayment:
         assert row.status.is_settled
         assert [entry.covers_settlement for entry in row.entries] == [False]
 
-    def test_a_close_of_nothing_commits(self, app, seed_user):
+    def test_a_close_of_nothing_commits(self, seed_user):
         """A bill closed at $0.00: paid, and holding nothing at all."""
-        del app
         row = _bill(seed_user)
         transaction_service.settle_transaction(row, submitted=typed(Decimal("0.00")))
         _db.session.commit()
@@ -329,14 +310,11 @@ def _payments():
 class TestTheUpgrade:
     """``a3e58c0d7b16`` over the leftovers it was ruled for (ruling#6497)."""
 
-    def test_the_leftovers_go_and_nothing_else_does(
-        self, app, seed_user, capsys,
-    ):
+    def test_the_leftovers_go_and_nothing_else_does(self, seed_user, capsys):
         """A cancelled bill's and a cancelled transfer's go, each printed by name.
 
         A paid bill's payment and a waiting envelope's un-dated purchase stay.
         """
-        del app
         kept = _paid_bill(seed_user, "Rent")
         envelope = _groceries(seed_user)
         purchase = _entry(envelope, covers=False, dated=False)
@@ -370,11 +348,8 @@ class TestTheUpgrade:
         assert said.count(f"(transfer {xfer.id}, ") == 2
         assert said.count(": 500.00)") == 2
 
-    def test_a_database_with_none_upgrades_and_holds_the_rule(
-        self, app, seed_user, capsys,
-    ):
+    def test_a_database_with_none_upgrades_and_holds_the_rule(self, seed_user, capsys):
         """Down and up over a paid bill: nothing deleted, and both refusals are back."""
-        del app
         paid = _paid_bill(seed_user)
         held = _payments()
         step_down_through_the_payment_rule(_db.session)
@@ -404,9 +379,8 @@ class TestTheUpgradeRefuses:
         assert "Nothing was written" in str(excinfo.value)
         assert _payments() == held
 
-    def test_one_under_a_waiting_bill(self, app, seed_user):
+    def test_one_under_a_waiting_bill(self, seed_user):
         """Set back and never cancelled: what it was paid is not the migration's to delete."""
-        del app
         row = _paid_bill(seed_user)
         leave_a_kept_payment(row)
         _db.session.commit()
@@ -415,9 +389,8 @@ class TestTheUpgradeRefuses:
             "day and its item is not cancelled",
         )
 
-    def test_one_a_bank_line_is_matched_to(self, app, seed_user):
+    def test_one_a_bank_line_is_matched_to(self, seed_user):
         """Its item cancelled, but a bank line still names it: the line would be lost with it."""
-        del app
         row, _line, _visa = matched_and_reverted(seed_user, card=False)
         _set_status(row, StatusEnum.CANCELLED)
         _db.session.commit()
@@ -426,9 +399,8 @@ class TestTheUpgradeRefuses:
             "bank line is matched to it",
         )
 
-    def test_a_dated_one_under_an_unpaid_row(self, app, seed_user):
+    def test_a_dated_one_under_an_unpaid_row(self, seed_user):
         """The state the new trigger refuses, already stored: it grades no stored row."""
-        del app
         row = _paid_bill(seed_user)
         step_down_through_the_payment_rule(_db.session)
         _set_status(row, StatusEnum.PROJECTED)
@@ -442,11 +414,8 @@ class TestTheUpgradeRefuses:
 class TestTheDowngrade:
     """It lifts both refusals and says what it does not bring back."""
 
-    def test_the_old_state_is_storable_and_the_deleted_are_not_restored(
-        self, app, seed_user, capsys,
-    ):
+    def test_the_old_state_is_storable_and_the_deleted_are_not_restored(self, seed_user, capsys):
         """Up over a leftover, then down: the record stays gone, kept in the audit log."""
-        del app
         row = _paid_bill(seed_user)
         _cancelled_leftover(row)
         (leftover,) = _payments()

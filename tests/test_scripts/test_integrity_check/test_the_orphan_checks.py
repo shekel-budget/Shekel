@@ -28,7 +28,7 @@ from scripts.integrity_check import CheckResult, check_orphaned_records
 class TestOrphanDetection:
     """Tests for OR-* orphan detection checks."""
 
-    @pytest.mark.usefixtures("seed_user", "seed_periods")
+    @pytest.mark.usefixtures("seed_periods")
     def test_clean_database_no_orphans(self):
         """No orphans detected on a properly seeded database.
 

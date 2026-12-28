@@ -229,9 +229,12 @@ class TestTheDowngradeResolvesTheSameAssertionTheAppDoes:
 class TestTheDowngradeResolvesTheOwnersOwnPeriod:
     """The period half, and the owner scoping that keeps it from crossing users."""
 
+    @pytest.mark.usefixtures(
+        "seed_user", "seed_second_user", "seed_periods_today",
+        "with_the_pay_period_derived_columns",
+    )
     def test_a_foreign_period_containing_the_day_is_not_selectable(
         self, app, seed_user, seed_second_user, seed_periods_today,
-        with_the_pay_period_derived_columns,
     ):
         """A foreign period that CONTAINS the day loses to the owner's fallback.
 
@@ -324,10 +327,11 @@ class TestTheDowngradeResolvesTheOwnersOwnPeriod:
                 f"{[p.period_id for p in foreign_containing]}"
             )
 
-    def test_every_account_lands_in_its_own_owners_period(
-        self, app, seed_user, seed_second_user, seed_periods_today,
-        with_the_pay_period_derived_columns,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "seed_second_user", "seed_periods_today",
+        "with_the_pay_period_derived_columns",
+    )
+    def test_every_account_lands_in_its_own_owners_period(self, app, seed_periods_today):
         """No account, on either calendar, resolves a period it does not own.
 
         The broad complement to the constructed case above: it cannot prove the

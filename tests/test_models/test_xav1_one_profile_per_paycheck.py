@@ -89,9 +89,8 @@ class TestTheRule:
         assert not rule.dialect_options["postgresql"]["nulls_not_distinct"]
 
     @pytest.mark.parametrize("second_is_active", [True, False])
-    def test_a_second_profile_on_one_template_is_refused(
-        self, app, seed_user, seed_periods, second_is_active,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_second_profile_on_one_template_is_refused(self, app, seed_user, second_is_active):
         """Active or archived, the second profile is refused by the rule's name.
 
         R-SAL63 is "active or not": an archived profile keeps its template, so
@@ -110,7 +109,8 @@ class TestTheRule:
             db.session.rollback()
             assert constraint_name_from(excinfo.value) == _CONSTRAINT
 
-    def test_another_scenario_may_name_the_same_template(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_another_scenario_may_name_the_same_template(self, app, seed_user):
         """A what-if scenario's profile on the baseline's template stores (R-SAL69)."""
         with app.app_context():
             template = make_income_template(db.session, seed_user)
@@ -149,9 +149,8 @@ class TestTheRule:
 class TestTheUpgrade:
     """Refuses while a scenario's profiles share a definition; adds the rule once none do."""
 
-    def test_a_shared_template_refuses_the_upgrade_and_writes_nothing(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_shared_template_refuses_the_upgrade_and_writes_nothing(self, app, seed_user):
         """Downgraded, two profiles share a template; the upgrade names both.
 
         Nothing is written by the refusal (the rule is still absent after it);
@@ -185,7 +184,8 @@ class TestTheUpgrade:
             run_migration_callable(migration.upgrade, db.session)
             assert _template_rule() == _DEFINITION
 
-    def test_the_refusal_names_every_shared_template(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_refusal_names_every_shared_template(self, app, seed_user):
         """Two shared templates, one under three profiles: each named, in order."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -213,7 +213,8 @@ class TestTheUpgrade:
             db.session.rollback()
             assert expected in str(excinfo.value)
 
-    def test_one_template_across_two_scenarios_does_not_refuse(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_template_across_two_scenarios_does_not_refuse(self, app, seed_user):
         """A template named once in each of two scenarios is not shared (R-SAL69)."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)

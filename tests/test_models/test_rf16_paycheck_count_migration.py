@@ -218,10 +218,10 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
     @pytest.mark.parametrize("cadence_days,expected", [
         (7, 52), (14, 26), (15, 24), (30, 12), (365, 1),
     ])
-    def test_the_restored_count_is_the_derived_one(
-        self, app, seed_user, restore_dropped_column, with_the_pay_period_derived_columns,
-        cadence_days, expected,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_the_restored_count_is_the_derived_one(self, app, seed_user, cadence_days, expected):
         """Downgrade backfills ``round(365.2425 / cadence_days)``.
 
         Input: an owner at each authorable cadence, with a salary profile.
@@ -241,9 +241,8 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
             assert _column_present(db.session)
             assert _stored_count(profile.id) == expected
 
-    def test_an_owner_with_periods_but_no_schedule_row_is_reached(
-        self, app, seed_user, restore_dropped_column, without_the_schedule_key,
-    ):
+    @pytest.mark.usefixtures("seed_user", "restore_dropped_column", "without_the_schedule_key")
+    def test_an_owner_with_periods_but_no_schedule_row_is_reached(self, app, seed_user):
         """The backfill INFERS a cadence from the last period, as the app does.
 
         Input: a legacy owner with 7-day pay periods and no
@@ -294,9 +293,10 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
 
             assert _stored_count(profile.id) == 52
 
-    def test_an_owner_with_no_cadence_keeps_the_default(
-        self, app, seed_user, restore_dropped_column, with_the_pay_period_derived_columns,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_an_owner_with_no_cadence_keeps_the_default(self, app, seed_user):
         """A schedule-less owner lands on the column's own server default.
 
         Input: a profile whose owner has no ``budget.pay_schedule`` row and no
@@ -337,9 +337,10 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
 class TestTheRoundTripIsAFixedPoint:
     """Down then up leaves the schema exactly where it started."""
 
-    def test_down_then_up_drops_the_column_and_its_check(
-        self, app, seed_user, restore_dropped_column, with_the_pay_period_derived_columns,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_down_then_up_drops_the_column_and_its_check(self, app, seed_user):
         """The pair is re-runnable, and the CHECK travels with the column.
 
         Why: a CHECK left behind on a dropped column is what makes the NEXT
@@ -369,9 +370,10 @@ class TestTheRoundTripIsAFixedPoint:
 class TestTheUpgradeReportsWhatItCorrects:
     """A disagreeing row is named in the log, and is not a refusal."""
 
-    def test_a_disagreeing_row_is_reported_and_dropped_anyway(
-        self, app, seed_user, restore_dropped_column, caplog, with_the_pay_period_derived_columns,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_a_disagreeing_row_is_reported_and_dropped_anyway(self, app, seed_user, caplog):
         """26 stored beside a 7-day cadence logs the correction and proceeds.
 
         Input: the exact F-16 shape -- a stored 26 on an owner paid weekly.
@@ -413,9 +415,10 @@ class TestTheUpgradeReportsWhatItCorrects:
             assert "7-day cadence" in reported[0]
             assert "derives 52" in reported[0]
 
-    def test_an_agreeing_row_is_not_reported(
-        self, app, seed_user, restore_dropped_column, caplog, with_the_pay_period_derived_columns,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_an_agreeing_row_is_not_reported(self, app, seed_user, caplog):
         """THE CONTROL: a consistent owner produces no warning.
 
         Why: without this, the assertion above could pass on a migration that

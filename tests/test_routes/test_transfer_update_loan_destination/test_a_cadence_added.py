@@ -45,8 +45,9 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
             id="after a count",
         ),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_real_stop_is_refused_where_the_loan_holds_no_payment(
-        self, auth_client, seed_user, seed_periods, bound,  # pylint: disable=unused-argument
+        self, auth_client, seed_user, bound,
     ):
         """Both stop shapes, and NOTHING is authored.
 
@@ -75,8 +76,9 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         assert template.newest_to_account_id == loan.id
         assert _generated_into(loan) == []
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_never_writes_the_unbounded_rule_from_the_loans_first_installment(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """The typed start is replaced by the loan's, and "Never" is the rule.
 
@@ -109,9 +111,8 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         assert generated, "the definition generated nothing"
         assert generated[0].occurs_on == _FIRST_INSTALLMENT
 
-    def test_an_absent_bound_writes_the_unbounded_rule(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_absent_bound_writes_the_unbounded_rule(self, auth_client, seed_user):
         """What a locked "Ends" row will post once R7d-f-5 locks it: nothing.
 
         The authoring branch already read an absent bound as "ends never";
@@ -131,9 +132,8 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         assert rule.newest.starts_on == _FIRST_INSTALLMENT
         assert rule.end_date is None and rule.max_occurrences is None
 
-    def test_into_a_paid_loan_both_bounds_are_the_owners(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_into_a_paid_loan_both_bounds_are_the_owners(self, auth_client, seed_user):
         """A loan already holding a payment makes this a SECOND transfer.
 
         Its stop is its owner's (ruling **R-R77**'s second-transfer clause)
@@ -173,8 +173,9 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
             "loan's first installment"
         )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_into_a_paid_loan_a_start_at_or_before_origination_is_refused(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """The one thing the loan still says about a second transfer's start.
 
@@ -210,9 +211,8 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         _assert_saved(resp, auth_client)
         assert _reload(template).recurrence_rule.newest.starts_on == date(2026, 4, 16)
 
-    def test_on_a_paid_loan_the_schema_grades_the_owners_pair(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_on_a_paid_loan_the_schema_grades_the_owners_pair(self, auth_client, seed_user):
         """A second transfer's window is graded against ITS OWN start.
 
         MOVED BY RULING at plan step R7d-g-2 (**R-R81**): this case posted a
@@ -244,8 +244,9 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         assert _ORIGINATION_REFUSAL not in _flashes(auth_client)
         assert _reload(template).recurrence_rule is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_stop_before_the_derived_start_is_refused_as_a_stop_not_as_a_window(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """On a payment-less loan the derived-stop sentence speaks; no window sentence exists.
 
@@ -271,9 +272,8 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         ) not in _flashes(auth_client)
         assert _reload(template).recurrence_rule is None
 
-    def test_a_savings_destination_keeps_the_owners_start_and_stop(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_savings_destination_keeps_the_owners_start_and_stop(self, auth_client, seed_user):
         """CONTROL for the rule's reach: nothing is derived for a savings account."""
         savings = _savings(seed_user)
         template = _one_off_into(seed_user, savings)

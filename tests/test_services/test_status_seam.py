@@ -411,7 +411,8 @@ class TestSettleDayForStatus:
     PATCH cannot answer it differently.
     """
 
-    def test_a_day_for_a_settled_status_is_kept(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_for_a_settled_status_is_kept(self, app, seed_user):
         """Moving into (or staying in) the settled band keeps the typed day.
 
         The correction case ruling R-ED exists for: the user read their
@@ -442,7 +443,8 @@ class TestSettleDayForStatus:
                     f"status {status_id} dropped a legitimate correction"
                 )
 
-    def test_a_day_beside_a_revert_is_dropped(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_beside_a_revert_is_dropped(self, app, seed_user):
         """A day submitted alongside a non-settled status is dropped, not kept.
 
         The stale-echo case.  Handing the day on to the seam would raise
@@ -474,7 +476,8 @@ class TestSettleDayForStatus:
                     f"status {status_id} kept a day for a row with no movement"
                 )
 
-    def test_no_submitted_day_is_none_for_every_status(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_submitted_day_is_none_for_every_status(self, app, seed_user):
         """An absent day yields ``None``, which the seam reads as "derive it".
 
         The everyday path: a form that carries no settle day at all (the
@@ -685,7 +688,8 @@ class TestTheSettleDayFloor:
     floor an anchor's ``observed_on`` has used since finding **N-133**.
     """
 
-    def test_a_day_before_the_schedule_is_refused(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_before_the_schedule_is_refused(self, app, seed_user):
         """One day below the floor raises.
 
         Asserted at the boundary rather than at an arbitrary depth, so the
@@ -702,7 +706,8 @@ class TestTheSettleDayFloor:
                 )
             assert "before this budget's schedule starts" in str(exc.value)
 
-    def test_the_floor_itself_is_accepted(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_floor_itself_is_accepted(self, app, seed_user):
         """The floor day is legal -- the bound is inclusive.
 
         Paired with the case above so neither can pass while the comparison is
@@ -715,7 +720,8 @@ class TestTheSettleDayFloor:
                 user_id, ref_cache.status_id(StatusEnum.DONE), floor,
             ) == an_entered_day(floor)
 
-    def test_a_dropped_day_is_never_bounded(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_dropped_day_is_never_bounded(self, app, seed_user):
         """A day beside a REVERT is dropped without being graded.
 
         The interaction ruling R-EG and ruling R-EL have with each other, and it

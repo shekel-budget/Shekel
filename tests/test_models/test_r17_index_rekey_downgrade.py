@@ -23,6 +23,8 @@ module-level constant for that reason -- the half that DECIDES is the half a
 suite can run, against real rows.
 """
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from tests._test_helpers import (
@@ -48,7 +50,8 @@ def _count_colliding(table, fk):
 class TestTheDowngradeRefusesAnUnrestorablePair:
     """``downgrade()`` names what it cannot store rather than destroying it."""
 
-    def test_a_clean_schedule_counts_no_collision(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_clean_schedule_counts_no_collision(self, app):
         """The ordinary case: one row per paycheck, so the guard is silent.
 
         The control that keeps the case below from being vacuous -- a predicate

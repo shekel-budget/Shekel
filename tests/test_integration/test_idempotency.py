@@ -14,6 +14,8 @@ categories, and pay periods. This file covers the remaining cases.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.category import Category
 from app.models.paycheck_line import PaycheckLine
@@ -92,7 +94,8 @@ def _create_profile(seed_user):
 class TestLoginDoubleSubmit:
     """Double login refreshes session without error."""
 
-    def test_double_login_succeeds(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_double_login_succeeds(self, app, client):
         """POST /login twice with valid credentials succeeds both times
         and the session remains functional after each login. Verifies
         session integrity is preserved across double-submit."""
@@ -165,7 +168,8 @@ class TestRaiseDoubleSubmit:
     INSERT and the route surfaces idempotent success.
     """
 
-    def test_duplicate_raise_rejected(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_raise_rejected(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises twice creates exactly one raise."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -213,7 +217,8 @@ class TestDeductionDoubleSubmit:
     second INSERT and the route surfaces idempotent success.
     """
 
-    def test_duplicate_deduction_rejected(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_deduction_rejected(self, app, auth_client, seed_user):
         """POST /salary/<id>/lines twice creates exactly one deduction."""
         with app.app_context():
             profile = _create_profile(seed_user)

@@ -41,7 +41,7 @@ class TestAnANSWEREDInflowIsPreFilledByItsRule:
             seed_user, merchant=merchant, amount="0.15",
         )
 
-    def test_a_ruled_deposit_states_what_it_will_be_recorded_as(self, app, seed_user):
+    def test_a_ruled_deposit_states_what_it_will_be_recorded_as(self, seed_user):
         """*Add as Income: Salary*, with the verb first (**R-HR**)."""
         an_envelope(seed_user)
         category = seed_user["categories"]["Salary"]
@@ -60,7 +60,7 @@ class TestAnANSWEREDInflowIsPreFilledByItsRule:
         assert category.display_name in said
         assert card.offers_ok is True
 
-    def test_a_merchant_CREDIT_is_PRE_FILLED_as_a_REFUND(self, app, seed_user):
+    def test_a_merchant_CREDIT_is_PRE_FILLED_as_a_REFUND(self, seed_user):
         """A refund is not income, and the card offers it as the purchase it is.
 
         The merchant has a SPENDING answer, so ruling **R-HT(a)** makes this
@@ -88,7 +88,7 @@ class TestAnANSWEREDInflowIsPreFilledByItsRule:
         # And the rule names WHERE, so the owner is not asked to pick.
         assert card.suggested is not None
 
-    def test_an_ALWAYS_ASK_deposit_is_not_pre_filled(self, app, seed_user):
+    def test_an_ALWAYS_ASK_deposit_is_not_pre_filled(self, seed_user):
         """The answer whose whole content is *keep asking me*.
 
         It names no income category, so it must reach the card exactly as
@@ -146,7 +146,7 @@ class TestTheOpenedPaneIsPricedFromTheAsk:
         assert opened is not None, "the card did not open at all"
         return opened
 
-    def test_no_form_prices_the_proposal_which_for_a_parked_card_is_nothing(self, app, seed_user):
+    def test_no_form_prices_the_proposal_which_for_a_parked_card_is_nothing(self, seed_user):
         """``submitted=None`` is the GET: the card as it stands untouched."""
         line, _ = self._a_card_payment_and_a_payback(seed_user)
 
@@ -156,7 +156,7 @@ class TestTheOpenedPaneIsPricedFromTheAsk:
         assert opened.consent is None
         assert opened.totals.remedy == NOTHING_TICKED
 
-    def test_a_submission_prices_the_pane_from_ITS_rows(self, app, seed_user):
+    def test_a_submission_prices_the_pane_from_ITS_rows(self, seed_user):
         """The form's own tick is what the pane is priced against."""
         line, payback = self._a_card_payment_and_a_payback(seed_user)
         scope = a_scope(seed_user)
@@ -176,7 +176,7 @@ class TestTheOpenedPaneIsPricedFromTheAsk:
             "-700.00",
         ], "the lone row's one act was not offered against the submitted rows"
 
-    def test_the_consent_is_carried_whole_and_never_read_by_the_preview(self, app, seed_user):
+    def test_the_consent_is_carried_whole_and_never_read_by_the_preview(self, seed_user):
         """Ruling **R-BI3**'s seam: the echo is the request's, the options
         are the arithmetic's.
 

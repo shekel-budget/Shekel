@@ -481,9 +481,8 @@ class TestTheEditDoorsAskBeforeTheEdit:
                 TransactionTemplate, template_id,
             ).newest_account_id != later.id
 
-    def test_an_archived_transfers_destination_move_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_archived_transfers_destination_move_is_refused(self, app, auth_client, seed_user):
         """The transfer door, whose capture sits before the destination settle."""
         with app.app_context():
             savings = _account_opened_early(seed_user, name="Hidden savings")

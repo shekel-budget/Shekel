@@ -5,6 +5,8 @@ back to it.
 
 from datetime import timedelta
 
+import pytest
+
 from app.extensions import db
 from tests._test_helpers import add_txn as _add_txn, current_pay_period
 
@@ -15,9 +17,8 @@ from tests._test_helpers import add_txn as _add_txn, current_pay_period
 class TestPulseSection:
     """``dashboard.pulse_section`` -- the balanceChanged swap target."""
 
-    def test_pulse_section_htmx_returns_partial(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_pulse_section_htmx_returns_partial(self, app, auth_client, seed_user):
         """GET /dashboard/pulse with HX-Request -> 200 with the pulse partial.
 
         The partial (NOT the full page) carries the pulse markers but not
@@ -45,18 +46,15 @@ class TestPulseSection:
             # Fragment only -- no full-page navbar chrome.
             assert "<nav" not in html
 
-    def test_pulse_section_no_htmx_redirects(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_pulse_section_no_htmx_redirects(self, app, auth_client):
         """GET /dashboard/pulse without HX-Request -> 302 to the page."""
         with app.app_context():
             resp = auth_client.get("/dashboard/pulse")
             assert resp.status_code == 302
             assert "/dashboard" in resp.headers["Location"]
 
-    def test_pulse_section_no_current_period_renders_cta(
-        self, app, auth_client, seed_user,
-    ):
+    def test_pulse_section_no_current_period_renders_cta(self, app, auth_client):
         """No pay period covers today -> 200 with the generate-periods CTA.
 
         When the schedule lapses between page load and a ``balanceChanged``
@@ -87,9 +85,8 @@ class TestPulseSection:
 class TestBalanceSection:
     """``dashboard.balance_section`` -- the anchor-edit revert fragment."""
 
-    def test_balance_section_htmx_returns_display_fragment(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_balance_section_htmx_returns_display_fragment(self, app, auth_client):
         """GET /dashboard/balance with HX-Request -> 200 #balance-display.
 
         The fragment is the click-to-edit hero control the anchor editor
@@ -110,18 +107,16 @@ class TestBalanceSection:
             # Fragment only -- no full-page chrome.
             assert "<nav" not in html
 
-    def test_balance_section_no_htmx_redirects(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_balance_section_no_htmx_redirects(self, app, auth_client):
         """GET /dashboard/balance without HX-Request -> 302 to the page."""
         with app.app_context():
             resp = auth_client.get("/dashboard/balance")
             assert resp.status_code == 302
             assert "/dashboard" in resp.headers["Location"]
 
-    def test_balance_section_no_account_renders_fallback(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_balance_section_no_account_renders_fallback(self, app, auth_client, seed_user):
         """No resolvable account -> 200 with the neutral no-data fallback.
 
         If the account is deactivated while the anchor editor is open, the
@@ -175,9 +170,8 @@ class TestAnchorEditRevertCycle:
     fragment.  This locks the full round-trip at the route layer.
     """
 
-    def test_anchor_form_opens_with_dashboard_revert(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_anchor_form_opens_with_dashboard_revert(self, app, auth_client, seed_user):
         """The editor opened with revert=dashboard cancels to balance_section.
 
         The Cancel button's hx-get must target ``/dashboard/balance`` (the

@@ -18,7 +18,7 @@ from tests._two_factor_sign_in import two_factor_row_of
 class TestMfaSetup:
     """Tests for the MFA setup flow."""
 
-    def test_mfa_setup_page_renders(self, app, no_two_factor_client, seed_user):
+    def test_mfa_setup_page_renders(self, app, no_two_factor_client):
         """GET /mfa/setup renders the QR code and manual key."""
         with app.app_context():
             response = no_two_factor_client.get("/mfa/setup")
@@ -98,11 +98,8 @@ class TestMfaSetup:
                 f"changed; update the test only if the change was deliberate."
             )
 
-    def test_mfa_setup_redirects_if_already_enabled(self, app, auth_client, seed_user):
+    def test_mfa_setup_redirects_if_already_enabled(self, app, auth_client):
         """GET /mfa/setup redirects if MFA is already enabled, as the seed owner's is."""
-        # Pylint: ``unused-argument`` -- ``seed_user`` is the account, made
-        # with two-factor, that ``auth_client`` is signed in as.
-        # pylint: disable=unused-argument
         with app.app_context():
             response = auth_client.get("/mfa/setup", follow_redirects=False)
             assert response.status_code == 302
@@ -281,7 +278,7 @@ class TestMfaSetup:
             assert follow_up.status_code == 200
             assert b"Invalid code" in follow_up.data
 
-    def test_mfa_confirm_no_pending_state(self, app, auth_client, seed_user):
+    def test_mfa_confirm_no_pending_state(self, app, auth_client):
         """POST /mfa/confirm with no pending secret in DB shows expired flash.
 
         Covers two paths through the same branch: (a) the user posts
@@ -433,7 +430,7 @@ class TestMfaSetup:
             # endpoint regenerates, it does not append.
             assert mfa_service.verify_backup_code("legacy01", stored_hashes) == -1
 
-    def test_mfa_confirm_renders_28_char_codes(self, app, no_two_factor_client, seed_user, monkeypatch):
+    def test_mfa_confirm_renders_28_char_codes(self, app, no_two_factor_client, monkeypatch):
         """POST /mfa/confirm renders 10 freshly generated 28-char backup codes.
 
         Mirrors test_regenerate_backup_codes_renders_28_char_codes for

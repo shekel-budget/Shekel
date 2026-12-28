@@ -119,7 +119,7 @@ def _a_skip(seed_user, line, **overrides):
 class TestOneLineCarriesOneDecision:
     """``uq_statement_line_skips_line``, and it is not a nicety."""
 
-    def test_a_line_may_be_skipped_once(self, app, seed_user):
+    def test_a_line_may_be_skipped_once(self, seed_user):
         """The ordinary case, so the refusals below are about the second row."""
         line = _a_line(seed_user)
         db.session.add(_a_skip(seed_user, line))
@@ -127,7 +127,7 @@ class TestOneLineCarriesOneDecision:
 
         assert db.session.query(StatementLineSkip).count() == 1
 
-    def test_a_second_skip_of_the_same_line_is_refused(self, app, seed_user):
+    def test_a_second_skip_of_the_same_line_is_refused(self, seed_user):
         """FIRING CONTROL: two records of one decision.
 
         Undoing a skip deletes ONE row, so a line carrying two would still be
@@ -148,9 +148,7 @@ class TestOneLineCarriesOneDecision:
 class TestASkipBelongsToItsLinesAccount:
     """``fk_statement_line_skips_line_account``, the co-located key."""
 
-    def test_a_skip_naming_another_accounts_line_is_refused(
-        self, app, seed_user, seed_second_user,
-    ):
+    def test_a_skip_naming_another_accounts_line_is_refused(self, seed_user, seed_second_user):
         """FIRING CONTROL: one account's decision on another's statement.
 
         The pair ``(bank_statement_line_id, account_id)`` is checked against
@@ -176,7 +174,7 @@ class TestASkipBelongsToItsLinesAccount:
 class TestASkipsOwnerIsItsAccountsOwner:
     """``fk_statement_line_skips_owner``, keyed onto ``uq_accounts_id_user``."""
 
-    def test_a_skip_attributed_to_a_non_owner_is_refused(self, app, seed_user, seed_second_user):
+    def test_a_skip_attributed_to_a_non_owner_is_refused(self, seed_user, seed_second_user):
         """FIRING CONTROL: a decision credited to someone who does not hold it.
 
         ``user_id`` records WHO decided, and the pair key is what makes that
@@ -206,7 +204,7 @@ class TestASkipCannotOutliveItsLine:
     import-repair door ``delete_import`` exists to be.
     """
 
-    def test_deleting_the_line_takes_its_skip(self, app, seed_user):
+    def test_deleting_the_line_takes_its_skip(self, seed_user):
         """The line goes and the skip goes with it, in one statement."""
         line = _a_line(seed_user)
         db.session.add(_a_skip(seed_user, line))
@@ -217,7 +215,7 @@ class TestASkipCannotOutliveItsLine:
 
         assert db.session.query(StatementLineSkip).count() == 0
 
-    def test_deleting_the_import_takes_the_skip_too(self, app, seed_user):
+    def test_deleting_the_import_takes_the_skip_too(self, seed_user):
         """The cascade the repair door actually drives.
 
         ``delete_import`` removes the IMPORT; its sightings go by
@@ -241,7 +239,7 @@ class TestASkipCannotOutliveItsLine:
 class TestTheDecisionIsAudited:
     """A skip is destroyed by an ordinary DELETE, so the trail is the record."""
 
-    def test_the_table_is_in_the_audited_list(self, app):
+    def test_the_table_is_in_the_audited_list(self):
         """``app.audit_infrastructure.AUDITED_TABLES`` names it.
 
         The whole argument for deleting a skip rather than appending an
@@ -252,14 +250,14 @@ class TestTheDecisionIsAudited:
         """
         assert ("budget", "statement_line_skips") in AUDITED_TABLES
 
-    def test_the_migration_and_the_audit_list_agree(self, app):
+    def test_the_migration_and_the_audit_list_agree(self):
         """Two lists that must agree are two lists that can drift."""
         audited = {
             name for schema, name in AUDITED_TABLES if schema == "budget"
         }
         assert _MIGRATION._AUDITED_NEW_TABLE in audited
 
-    def test_the_table_carries_its_trigger(self, app):
+    def test_the_table_carries_its_trigger(self):
         """Under the name the deploy's trigger check enumerates."""
         found = db.session.execute(
             db.text(
@@ -277,7 +275,7 @@ class TestTheDecisionIsAudited:
 
         assert found == 1
 
-    def test_deleting_a_skip_writes_the_whole_row_to_the_audit_log(self, app, seed_user):
+    def test_deleting_a_skip_writes_the_whole_row_to_the_audit_log(self, seed_user):
         """FIRING CONTROL for ruling R-JG's own argument.
 
         The ruling says an append-only table is unnecessary BECAUSE the audit
@@ -318,7 +316,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
     nobody ruled on.
     """
 
-    def test_it_carries_exactly_the_five_columns_ruled(self, app):
+    def test_it_carries_exactly_the_five_columns_ruled(self):
         """Named rather than counted, so a rename is as visible as an add."""
         assert {
             column.name for column in StatementLineSkip.__table__.columns
@@ -330,7 +328,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
             "created_at",
         }
 
-    def test_every_column_is_NOT_NULL_in_the_DATABASE(self, app):
+    def test_every_column_is_NOT_NULL_in_the_DATABASE(self):
         """The premise :func:`~._undisposed.skipped` rests on, asked of the DB.
 
         **That reader carries no ``IS NOT NULL`` guard**, which is only safe

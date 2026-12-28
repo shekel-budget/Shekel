@@ -6,6 +6,8 @@ Split from ``tests/test_routes/test_loan.py`` by ``tools/split`` (ruling R-BAL30
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.transfer import Transfer
@@ -34,7 +36,8 @@ class TestTransferPrompt:
     and the create_payment_transfer route.
     """
 
-    def test_dashboard_shows_prompt_no_transfer(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_shows_prompt_no_transfer(self, auth_client, seed_user):
         """Dashboard with LoanParams but no recurring transfer: prompt visible."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
@@ -43,7 +46,8 @@ class TestTransferPrompt:
         assert "No recurring payment" in html
         assert "Create Recurring Transfer" in html
 
-    def test_dashboard_hides_prompt_transfer_exists(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_hides_prompt_transfer_exists(self, auth_client, seed_user):
         """Dashboard with active recurring transfer template: prompt hidden."""
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
@@ -78,7 +82,8 @@ class TestTransferPrompt:
         html = resp.data.decode()
         assert "No recurring payment" not in html
 
-    def test_dashboard_shows_prompt_inactive_template(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_shows_prompt_inactive_template(self, auth_client, seed_user):
         """Inactive (archived) transfer template: prompt still shown.
 
         The user may have deactivated a prior transfer. The prompt
@@ -110,7 +115,8 @@ class TestTransferPrompt:
         html = resp.data.decode()
         assert "No recurring payment" in html
 
-    def test_create_transfer_success(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_transfer_success(self, auth_client, seed_user):
         """POST with valid source account creates RecurrenceRule + TransferTemplate.
 
         Redirects to the loan dashboard after successful creation.
@@ -161,7 +167,8 @@ class TestTransferPrompt:
         assert tpl.recurrence_rule is not None
         assert tpl.recurrence_rule.transfer_template_id == tpl.id
 
-    def test_create_transfer_redirect_hides_prompt(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_transfer_redirect_hides_prompt(self, auth_client, seed_user):
         """After creation, GET dashboard: prompt no longer visible."""
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]
@@ -261,8 +268,9 @@ class TestTransferPrompt:
             for xfer in written
         } == {(savings.id, acct.id, False)}
 
+    @pytest.mark.usefixtures("auth_client", "seed_second_periods", "seed_periods")
     def test_create_transfer_validates_source_ownership(
-        self, auth_client, seed_user, seed_second_user, seed_second_periods, seed_periods,
+        self, auth_client, seed_user, seed_second_user,
     ):
         """POST with other user's account as source returns 404 (security)."""
         acct = _create_mortgage(seed_user, db.session)
@@ -275,7 +283,8 @@ class TestTransferPrompt:
         # Should not succeed -- security response rule (404 for not-yours).
         assert resp.status_code == 404
 
-    def test_create_transfer_validates_source_not_self(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_transfer_validates_source_not_self(self, auth_client, seed_user):
         """POST with debt account as source: validation error."""
         acct = _create_mortgage(seed_user, db.session)
 
@@ -286,9 +295,8 @@ class TestTransferPrompt:
         assert resp.status_code == 302
         assert f"/accounts/{acct.id}/loan" in resp.headers.get("Location", "")
 
-    def test_create_transfer_idor_debt_account(
-        self, auth_client, seed_user, seed_second_user, seed_second_periods, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_second_periods", "seed_periods")
+    def test_create_transfer_idor_debt_account(self, auth_client, seed_user, seed_second_user):
         """POST to other user's debt account returns 404 (security)."""
         other_loan = _create_loan_account(
             seed_second_user, db.session, AcctTypeEnum.MORTGAGE, "Other Mortgage",
@@ -303,7 +311,8 @@ class TestTransferPrompt:
         )
         assert resp.status_code == 404
 
-    def test_create_transfer_amount_override(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_transfer_amount_override(self, auth_client, seed_user):
         """POST with custom amount: template uses the override amount."""
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
@@ -332,7 +341,8 @@ class TestTransferPrompt:
         assert tpl.settings is not None
         assert tpl.settings.derive_from_loan is False
 
-    def test_create_transfer_with_extra_principal(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_transfer_with_extra_principal(self, auth_client, seed_user):
         """Creating a payment with an extra stores it on settings, not the base.
 
         The standing extra rides the settings row (spec Sec. 6.3); the base
@@ -372,7 +382,8 @@ class TestTransferPrompt:
             [tpl], BalanceContext.build(seed_user["user"].id),
         )[tpl].amount == Decimal("1711.77")
 
-    def test_update_payment_settings_changes_extra(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_payment_settings_changes_extra(self, auth_client, seed_user):
         """The per-definition settings door updates that payment's extra in place.
 
         The door writes the settings row alone (the extra is a live
@@ -397,9 +408,8 @@ class TestTransferPrompt:
         db.session.expire(tpl)
         assert tpl.settings.extra_principal == Decimal("150.00")
 
-    def test_update_payment_settings_unknown_template_404s(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_payment_settings_unknown_template_404s(self, auth_client, seed_user):
         """A template id that names none of this loan's payments is a 404.
 
         The door names the definition it writes (plan step R7d-g-3, ruling
@@ -414,9 +424,8 @@ class TestTransferPrompt:
         )
         assert resp.status_code == 404
 
-    def test_update_payment_settings_refuses_another_loans_template(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_payment_settings_refuses_another_loans_template(self, auth_client, seed_user):
         """The owner's OWN payment into a different loan is a 404 on this loan's door.
 
         The template must pay INTO the loan the URL names -- the set the card
@@ -439,9 +448,8 @@ class TestTransferPrompt:
         db.session.expire(other_tpl)
         assert other_tpl.settings.extra_principal == Decimal("0.00")
 
-    def test_update_payment_settings_refuses_an_archived_template(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_payment_settings_refuses_an_archived_template(self, auth_client, seed_user):
         """An ARCHIVED payment is not in the loan's active set, so its door is a 404."""
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]
@@ -459,9 +467,8 @@ class TestTransferPrompt:
         )
         assert resp.status_code == 404
 
-    def test_update_payment_settings_rejects_negative_extra(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_payment_settings_rejects_negative_extra(self, auth_client, seed_user):
         """A negative extra is rejected (danger flash) and never mutates settings."""
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]
@@ -486,7 +493,8 @@ class TestTransferPrompt:
         db.session.expire(tpl)
         assert tpl.settings.extra_principal == Decimal("50.00")
 
-    def test_update_payment_settings_idor(self, second_auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("second_auth_client", "seed_periods")
+    def test_update_payment_settings_idor(self, second_auth_client, seed_user):
         """A non-owner editing a loan's extra gets a 404 (not-yours == not-found).
 
         With the owner's real template id in the URL, so the 404 is the
@@ -509,9 +517,8 @@ class TestTransferPrompt:
         db.session.expire(tpl)
         assert tpl.settings.extra_principal == Decimal("0.00")
 
-    def test_dashboard_shows_extra_control_when_payment_exists(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_shows_extra_control_when_payment_exists(self, auth_client, seed_user):
         """The payment card renders the definition's extra control once it exists.
 
         Prefilled from THAT payment's stored extra ($125.00), posting to its
@@ -534,7 +541,8 @@ class TestTransferPrompt:
         assert f"/accounts/{acct.id}/loan/payments/{tpl.id}/settings" in html
         assert 'value="125.00"' in html
 
-    def test_source_accounts_exclude_debt_account(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_source_accounts_exclude_debt_account(self, auth_client, seed_user):
         """Source accounts dropdown does not include the current debt account.
 
         Scopes the assertion to the ``source_account_id`` select, the

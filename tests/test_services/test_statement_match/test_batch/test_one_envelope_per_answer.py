@@ -75,7 +75,7 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
     four hold one each.
     """
 
-    def test_two_lines_in_ONE_period_share_one_envelope(self, app, seed_user):
+    def test_two_lines_in_ONE_period_share_one_envelope(self, seed_user):
         """FIRING CONTROL: this is the same-press duplication itself."""
         statement = an_import(seed_user)
         day = seed_user["bootstrap_period"].start_date
@@ -107,7 +107,7 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
             Decimal("30.00"), Decimal("45.00"),
         ]
 
-    def test_the_shared_envelope_moves_NO_cash_leg_of_its_own(self, app, seed_user):
+    def test_the_shared_envelope_moves_NO_cash_leg_of_its_own(self, seed_user):
         """MONEY: the second purchase carries its own posting day.
 
         An envelope's own cash leg is what its purchases have NOT already
@@ -141,7 +141,7 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
 
         assert _balance(seed_user, measured_on) == before - Decimal("75.00")
 
-    def test_lines_in_TWO_periods_get_one_envelope_EACH(self, app, seed_user):
+    def test_lines_in_TWO_periods_get_one_envelope_EACH(self, seed_user):
         """The key carries the period, because an envelope belongs to one.
 
         FIRING CONTROL against the over-correction: converging on the NAME
@@ -175,7 +175,7 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
         ).all()
         assert len({row.pay_period_id for row in envelopes}) == 2
 
-    def test_one_NAME_under_TWO_categories_stays_two_envelopes(self, app, seed_user):
+    def test_one_NAME_under_TWO_categories_stays_two_envelopes(self, seed_user):
         """The key carries the category, and that is not decoration.
 
         Two answers naming one word under two categories are two budget lines,
@@ -213,7 +213,7 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
             name="Shared Name",
         ).count() == 2
 
-    def test_a_REFUSED_creation_leaves_no_envelope_for_the_next_line(self, app, seed_user):
+    def test_a_REFUSED_creation_leaves_no_envelope_for_the_next_line(self, seed_user):
         """Ruling **R-FZ**: a refused item leaves nothing behind.
 
         A creation rolled back inside its own SAVEPOINT must not leave a later
@@ -285,7 +285,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
             _creation(seed_user, line, new_envelope=answer) for line in lines
         ])
 
-    def test_it_closes_on_the_LATEST_day_whichever_order_they_arrive(self, app, seed_user):
+    def test_it_closes_on_the_LATEST_day_whichever_order_they_arrive(self, seed_user):
         """FIRING CONTROL, and the order-independence is the point.
 
         The two submissions differ only in which line is filed first, and the
@@ -302,7 +302,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
 
         assert ascending.closed_on == later
 
-    def test_the_order_does_not_decide_the_close_day(self, app, seed_user):
+    def test_the_order_does_not_decide_the_close_day(self, seed_user):
         """The same two lines, filed newest first."""
         first = seed_user["bootstrap_period"].start_date + timedelta(days=1)
         later = first + timedelta(days=4)
@@ -315,7 +315,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
 
         assert descending.closed_on == later
 
-    def test_re_closing_it_moves_NO_cash_leg_of_its_own(self, app, seed_user):
+    def test_re_closing_it_moves_NO_cash_leg_of_its_own(self, seed_user):
         """MONEY: re-stamping the close day must not move a figure.
 
         The envelope settles from its own entries and every purchase carries
@@ -340,7 +340,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
             before - Decimal("75.00")
         )
 
-    def test_an_EXISTING_envelope_keeps_its_own_close_day(self, app, seed_user):
+    def test_an_EXISTING_envelope_keeps_its_own_close_day(self, seed_user):
         """FIRING CONTROL against over-correcting.
 
         A row the owner already closed is THEIR record.  Recording a purchase
@@ -417,7 +417,7 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
             "ledger": nets_by_key_and_day(db.session, seed_user["scenario"].id),
         }
 
-    def test_the_two_paths_book_the_same_money(self, app, seed_user):
+    def test_the_two_paths_book_the_same_money(self, seed_user):
         """FIRING CONTROL for the money claim, on a fixture that converges."""
         statement = an_import(seed_user)
         category = seed_user["categories"]["Groceries"]

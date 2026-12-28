@@ -140,7 +140,7 @@ class TestPulseChart:
                 last_covered_day(p) for p in periods[:13]
             ]
 
-    def test_chart_fewer_periods_degrades(self, app, seed_user, seed_periods):
+    def test_chart_fewer_periods_degrades(self, app, seed_periods):
         """With only 5 forward periods the chart returns 5 points, not 13.
 
         seed_periods[5..9] is 5 periods; the chart returns one point each
@@ -194,7 +194,7 @@ class TestPulseChart:
 )
             assert chart["low_balance_threshold"] == Decimal("800")
 
-    def test_chart_threshold_none_without_settings(self, app, seed_user, seed_periods):
+    def test_chart_threshold_none_without_settings(self, app, seed_periods):
         """With no settings the threshold is None (no dashed line drawn)."""
         with app.app_context():
             forward = list(period_window(seed_periods[_CURRENT_IDX:]))
@@ -210,7 +210,7 @@ class TestPulseChart:
 class TestPulseTrough:
     """The lowest projected end balance over the full forward horizon."""
 
-    def test_trough_all_positive(self, app, seed_user, seed_periods):
+    def test_trough_all_positive(self, app, seed_periods):
         """All-positive horizon -> the smallest positive end balance.
 
         Five forward periods (5..9) with balances 500, 400, 300, 350, 450.
@@ -274,7 +274,7 @@ class TestPulseTrough:
             assert trough["offset"] == dip_period.period_index - current.period_index
             assert trough["offset"] == 14
 
-    def test_trough_none_without_a_forward_period(self, app, seed_user, seed_periods):
+    def test_trough_none_without_a_forward_period(self, app, seed_periods):
         """An EMPTY forward window -> trough is None.
 
         **This case graded an empty end-balance MAP until C2-f2e's adversarial
@@ -309,7 +309,7 @@ class TestPulsePeak:
     minimum.
     """
 
-    def test_peak_all_positive(self, app, seed_user, seed_periods):
+    def test_peak_all_positive(self, app, seed_periods):
         """All-positive horizon -> the largest end balance at its offset.
 
         Five forward periods (5..9) with balances 300, 400, 500, 450, 350.
@@ -330,7 +330,7 @@ class TestPulsePeak:
             # offset = period_index(7) - current period_index(5) = 2.
             assert peak["offset"] == 2
 
-    def test_peak_equals_hero_when_first_period_is_max(self, app, seed_user, seed_periods):
+    def test_peak_equals_hero_when_first_period_is_max(self, app, seed_periods):
         """When the current period is the maximum, the peak sits at offset 0.
 
         Five forward periods (5..9) with balances 500, 400, 300, 350, 450.
@@ -399,7 +399,7 @@ class TestPulsePeak:
             assert peak["offset"] == rise_period.period_index - current.period_index
             assert peak["offset"] == 14
 
-    def test_peak_none_without_a_forward_period(self, app, seed_user, seed_periods):
+    def test_peak_none_without_a_forward_period(self, app, seed_periods):
         """An EMPTY forward window -> peak is None.
 
         **This case graded an empty end-balance MAP until C2-f2e's adversarial

@@ -117,9 +117,8 @@ class TestTheFirstPrice:
 
         assert _series(definition) == [(None, "100.00")]
 
-    def test_a_paycheck_states_none(self, app, seed_user):
+    def test_a_paycheck_states_none(self, seed_user):
         """A salary profile prices this definition, so no create door may."""
-        del app
         paycheck = make_expense_template(db.session, seed_user, name="Paycheck")
         paycheck.amount_versions.clear()
         make_salary_profile(seed_user, db.session).template_id = paycheck.id

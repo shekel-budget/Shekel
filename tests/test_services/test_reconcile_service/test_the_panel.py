@@ -5,6 +5,8 @@ human corrections, the sections and their order, and one amount basis.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import account_service, cash_ledger, reconcile_service
@@ -48,7 +50,7 @@ class TestTheCashFigureBesideTheBookedOne:
     _offered = staticmethod(_transaction_arm_offered)
 
     def test_a_swipe_on_the_CARD_is_off_the_checking_statement_and_counted_ONCE(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """Plan step ``credit_card:CC-5-2``: the account term, and the partition.
 
@@ -83,7 +85,7 @@ class TestTheCashFigureBesideTheBookedOne:
             assert cash_ledger.off_statement_sum(txn) == Decimal("85.00")
 
     def test_an_envelope_of_DEBITS_publishes_no_second_figure(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The negative control, and it is what stops the caption being noise.
 
@@ -98,9 +100,8 @@ class TestTheCashFigureBesideTheBookedOne:
 
             assert self._offered(seed_user)[txn.id].cash_amount is None
 
-    def test_a_bill_and_a_transfer_publish_no_second_figure(
-        self, app, seed_user, seed_periods, seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("seed_entry_template")
+    def test_a_bill_and_a_transfer_publish_no_second_figure(self, app, seed_user, seed_periods):
         """A row that carries no entries has no card half to disagree with.
 
         Graded across BOTH source-row arms because the field is on the shared
@@ -131,7 +132,7 @@ class TestTheCashFigureBesideTheBookedOne:
             assert offered[(transfer.id, seed_user["account"].id)].cash_amount is None
 
     def test_the_cash_figure_matches_what_the_LEDGER_will_post(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The panel's second figure IS the posted one, not a lookalike.
 
@@ -212,7 +213,7 @@ class TestTheCorrectionCountIsWhatAHumanTyped:
         return events[0].corrected_count
 
     def test_an_envelope_close_with_no_correction_counts_ZERO(
-        self, app, seed_user, seed_periods, seed_entry_template, caplog,
+        self, app, seed_user, seed_entry_template, caplog,
     ):
         """The defect, reproduced from the failing direction.
 
@@ -237,7 +238,7 @@ class TestTheCorrectionCountIsWhatAHumanTyped:
             ) == Decimal("40.00")
 
     def test_a_forged_box_on_a_DERIVED_row_counts_ZERO(
-        self, app, seed_user, seed_periods, seed_entry_template, caplog,
+        self, app, seed_user, seed_entry_template, caplog,
     ):
         """A figure the verb IGNORES was not a correction.
 
@@ -258,9 +259,8 @@ class TestTheCorrectionCountIsWhatAHumanTyped:
 
             assert self._corrected_count(caplog) == 0
 
-    def test_a_bill_ticked_at_its_prefill_counts_ZERO(
-        self, app, seed_user, seed_periods, seed_entry_template, caplog,
-    ):
+    @pytest.mark.usefixtures("seed_entry_template")
+    def test_a_bill_ticked_at_its_prefill_counts_ZERO(self, app, seed_user, seed_periods, caplog):
         """The echo: an untouched box is not a correction.
 
         The panel PREFILLS the box, so every correctable row on the form posts
@@ -278,8 +278,9 @@ class TestTheCorrectionCountIsWhatAHumanTyped:
 
             assert self._corrected_count(caplog) == 0
 
+    @pytest.mark.usefixtures("seed_entry_template")
     def test_a_bill_ticked_at_a_DIFFERENT_figure_counts_ONE(
-        self, app, seed_user, seed_periods, seed_entry_template, caplog,
+        self, app, seed_user, seed_periods, caplog,
     ):
         """The one shape that IS a correction, so the count is not inert.
 
@@ -385,8 +386,9 @@ class TestTheSectionsAndTheOrder:
                 envelope.id, early_bill.id, late_bill.id, deposit.id,
             ]
 
+    @pytest.mark.usefixtures("seed_entry_template")
     def test_a_section_label_is_emitted_ONLY_where_the_kind_changes(
-        self, app, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods,
     ):
         """One heading per run, and it names the kind that follows it.
 

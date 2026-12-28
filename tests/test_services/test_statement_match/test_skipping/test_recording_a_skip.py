@@ -34,7 +34,7 @@ from ._helpers import _owner, _skip, _money_snapshot
 class TestRecordingASkip:
     """What :func:`skip_line` writes, and what it refuses to write."""
 
-    def test_it_records_the_decision_with_who_and_when(self, app, seed_user):
+    def test_it_records_the_decision_with_who_and_when(self, seed_user):
         """The three facts the table exists to hold.
 
         ``user_id`` is the one that is not derivable from anything else here,
@@ -67,7 +67,7 @@ class TestRecordingASkip:
         assert stored.user_id == seed_user["user"].id
         assert stored.created_at is not None
 
-    def test_a_repeat_returns_the_standing_row_and_writes_nothing(self, app, seed_user):
+    def test_a_repeat_returns_the_standing_row_and_writes_nothing(self, seed_user):
         """A stale double-submit states the same decision, so it is absorbed.
 
         **The SECOND call is the one under test**, which is the shape a
@@ -87,7 +87,7 @@ class TestRecordingASkip:
         assert second.was_already_skipped is True
         assert db.session.query(StatementLineSkip).count() == 1
 
-    def test_a_line_on_ANOTHER_account_is_refused(self, app, seed_user, seed_second_user):
+    def test_a_line_on_ANOTHER_account_is_refused(self, seed_user, seed_second_user):
         """The security response rule at the service tier.
 
         The refusal names no reason, so "not there" and "not yours" answer
@@ -106,9 +106,7 @@ class TestRecordingASkip:
 
         assert db.session.query(StatementLineSkip).count() == 0
 
-    def test_ANOTHER_owners_line_AND_account_is_refused_by_NAME(
-        self, app, seed_second_user, seed_user,
-    ):
+    def test_ANOTHER_owners_line_AND_account_is_refused_by_NAME(self, seed_second_user, seed_user):
         """FIRING CONTROL for the OWNER join, which nothing else reaches.
 
         The sibling case above passes THIS account with THEIR line, which the
@@ -133,14 +131,14 @@ class TestRecordingASkip:
 
         assert db.session.query(StatementLineSkip).count() == 0
 
-    def test_a_line_that_does_not_exist_is_refused(self, app, seed_user):
+    def test_a_line_that_does_not_exist_is_refused(self, seed_user):
         """The same answer for a line id nothing has ever recorded."""
         owner_id, account_id = _owner(seed_user)
 
         with pytest.raises(ValidationError):
             skip_line(999_999, owner_id, account_id)
 
-    def test_a_line_an_accepted_MATCH_explains_is_refused(self, app, seed_user):
+    def test_a_line_an_accepted_MATCH_explains_is_refused(self, seed_user):
         """FIRING CONTROL: ruling **R-HP**'s "exactly one of the four".
 
         A line carrying both a match and a skip would be answered twice, and
@@ -190,7 +188,7 @@ class TestALinePayingAnAccountTheyHoldIsNotExplainedByNothing:
     #: holds for that adapter.
     CARD_PAYMENT = "Financial Services/Credit Card Payment"
 
-    def test_the_door_refuses_it(self, app, seed_user):
+    def test_the_door_refuses_it(self, seed_user):
         """FIRING CONTROL: delete the refusal and the skip lands."""
         an_envelope(seed_user)
         line = an_unexplained_outflow(
@@ -206,7 +204,7 @@ class TestALinePayingAnAccountTheyHoldIsNotExplainedByNothing:
         assert "another account you hold" in str(caught.value)
         assert db.session.query(StatementLineSkip).count() == 0
 
-    def test_the_transfers_chips_money_figure_is_unmoved(self, app, seed_user):
+    def test_the_transfers_chips_money_figure_is_unmoved(self, seed_user):
         """The consequence, asserted as the FIGURE rather than as the refusal.
 
         Arithmetic: one parked card payment of `-$793.23` gives a chip
@@ -237,7 +235,7 @@ class TestALinePayingAnAccountTheyHoldIsNotExplainedByNothing:
         assert after.count == 1
         assert after.amount == Decimal("793.23")
 
-    def test_a_line_whose_source_names_no_such_category_is_skippable(self, app, seed_user):
+    def test_a_line_whose_source_names_no_such_category_is_skippable(self, seed_user):
         """The refusal is about the BANK's filing, not about every outflow.
 
         Paired with the two above deliberately: a guard that refused every
@@ -289,7 +287,7 @@ class TestTheExclusivityRunsBOTHWays:
         _skip(seed_user, line)
         return line, txn
 
-    def test_matching_a_skipped_line_is_refused(self, app, seed_user):
+    def test_matching_a_skipped_line_is_refused(self, seed_user):
         """FIRING CONTROL: delete the ``load_lines`` term and this passes.
 
         The submission is one a browser can produce -- a tab held open across
@@ -306,7 +304,7 @@ class TestTheExclusivityRunsBOTHWays:
 
         assert "already skipped" in str(caught.value)
 
-    def test_the_refusal_leaves_the_skip_and_writes_no_match(self, app, seed_user):
+    def test_the_refusal_leaves_the_skip_and_writes_no_match(self, seed_user):
         """It fires before anything is written, so the state is unchanged."""
         line, txn = self._skipped_line_and_a_row(seed_user)
         scope = a_scope(seed_user)
@@ -327,7 +325,7 @@ class TestTheExclusivityRunsBOTHWays:
         assert not matches()
         assert _money_snapshot(seed_user) == before
 
-    def test_the_ADD_door_inherits_the_same_refusal(self, app, seed_user):
+    def test_the_ADD_door_inherits_the_same_refusal(self, seed_user):
         """The claim that this lives in ONE place, MEASURED at a second door.
 
         :func:`~app.services.statement_match._resolve.load_lines` is called by
@@ -353,7 +351,7 @@ class TestTheExclusivityRunsBOTHWays:
 
         assert "already skipped" in str(caught.value)
 
-    def test_undoing_the_skip_makes_the_line_matchable_again(self, app, seed_user):
+    def test_undoing_the_skip_makes_the_line_matchable_again(self, seed_user):
         """The refusal is about the STANDING answer, not about the line.
 
         Paired with the case above deliberately: a guard that refused the line

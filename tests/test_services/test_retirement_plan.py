@@ -258,7 +258,8 @@ class TestOnePicturePerPlan:
     test asserting they are the same OBJECT passes only in this one.
     """
 
-    def test_the_same_point_is_derived_once(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_same_point_is_derived_once(self, app, seed_user):
         """Two asks for one plan point return the identical object."""
         with app.app_context():
             _seed_plan(
@@ -274,7 +275,8 @@ class TestOnePicturePerPlan:
             delayed = replace(stored, month_offset=24)
             assert picture_at(inputs, delayed) is picture_at(inputs, delayed)
 
-    def test_different_points_are_different_pictures(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_different_points_are_different_pictures(self, app, seed_user):
         """The memo distinguishes every field of the point.
 
         The failure this guards is the one the C2-f2d-1 seed memo already paid
@@ -300,7 +302,8 @@ class TestOnePicturePerPlan:
             ):
                 assert picture_at(inputs, varied) is not stored_picture
 
-    def test_the_lever_baseline_is_the_readiness_picture(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_lever_baseline_is_the_readiness_picture(self, app, seed_user):
         """The page's two cards read ONE derivation of the stored plan.
 
         The route derives the picture, shapes the readiness verdict from it and
@@ -340,7 +343,8 @@ class TestOnePicturePerPlan:
                 "taking the picture the page had already computed"
             )
 
-    def test_a_uniform_return_override_is_the_blend(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_uniform_return_override_is_the_blend(self, app, seed_user):
         """A what-if return replaces the blend rather than being averaged in.
 
         Every account's weight carries the override, so the balance-weighted
@@ -384,9 +388,8 @@ class TestTheBatchIsHorizonIndependent:
     second horizon to the same figures as a batch built at that second horizon.
     """
 
-    def test_a_batch_built_at_one_horizon_projects_another_identically(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_batch_built_at_one_horizon_projects_another_identically(self, app, seed_user):
         """Same figures whichever horizon the batch was loaded at."""
         # pylint: disable=import-outside-toplevel
         from app.services import retirement_projection
@@ -504,9 +507,8 @@ class TestThePointBelievesARaiseSet:
     belief per picture, where R-SAL20 rejected two beliefs on one verdict.
     """
 
-    def test_the_stored_plan_carries_every_recurring_raises_stored_year(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_stored_plan_carries_every_recurring_raises_stored_year(self, app, seed_user):
         """One ``(raise_id, terminal_year)`` per recurring raise; one-time excluded.
 
         A one-time raise carries no end year at all
@@ -547,9 +549,8 @@ class TestThePointBelievesARaiseSet:
             assert stored.terms_for(profile) == terms_of(profile.raises)
             assert len(stored.terms_for(profile)) == 2
 
-    def test_a_probe_equal_to_the_stored_year_is_the_stored_plan(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_probe_equal_to_the_stored_year_is_the_stored_plan(self, app, seed_user):
         """Canonical: the pre-filled rail row's own answer resolves to no what-if.
 
         The stored raise has NO end year, so the row submits ``("none",
@@ -590,8 +591,9 @@ class TestThePointBelievesARaiseSet:
                 probed.raise_end_years
             )
 
+    @pytest.mark.usefixtures("seed_periods_52")
     def test_a_probe_moves_the_pension_the_target_and_the_funded_account(
-        self, app, monkeypatch, seed_user, seed_periods_52,
+        self, app, monkeypatch, seed_user,
     ):
         """Ending the raise after its first year lowers every figure it feeds.
 
@@ -725,8 +727,9 @@ class TestThePointBelievesARaiseSet:
                 "employer contribution is still priced off the stored raises"
             )
 
+    @pytest.mark.usefixtures("seed_periods_52")
     def test_a_probe_before_this_year_reprices_the_last_working_year(
-        self, app, monkeypatch, seed_user, seed_periods_52, tax_law,
+        self, app, monkeypatch, seed_user, tax_law,
     ):
         """R-SAL21's case: an end year before this year reaches the income target.
 
@@ -775,7 +778,8 @@ class TestThePointBelievesARaiseSet:
                 .net.pre_retirement_net_monthly
             )
 
-    def test_a_probe_is_refused_against_the_rows(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_probe_is_refused_against_the_rows(self, app, seed_user):
         """Unknown ids and rule-breaking years are refused, ALL of them, by name.
 
         The ONE end-year rule (``salary_raises.end_year_of``) runs against the
@@ -840,8 +844,9 @@ class TestThePointBelievesARaiseSet:
                 })
             assert set(both.value.errors) == {raise_row.id, stale}
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods_today")
     def test_another_owners_raise_is_refused_as_a_raise_this_owner_lacks(
-        self, app, seed_user, seed_second_user, seed_periods_today,
+        self, app, seed_user, seed_second_user,
     ):
         """The membership is THIS owner's rows; a foreign id is graded against nothing.
 
@@ -886,9 +891,8 @@ class TestThePointBelievesARaiseSet:
                 foreign.id: (None, "Not one of your recurring raises; reload the page."),
             }
 
-    def test_a_probed_set_is_the_one_legitimate_second_pricer(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_probed_set_is_the_one_legitimate_second_pricer(self, app, seed_user):
         """The stored point re-prices nothing; a probed set costs one pricer.
 
         The stored set is no override, so it prices nothing here: zero

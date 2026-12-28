@@ -710,7 +710,8 @@ class TestStorageConstraints:
                 db.session.flush()
             db.session.rollback()
 
-    def test_an_ownerless_version_is_refused(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_an_ownerless_version_is_refused(self, app):
         """Neither key set is refused by the same CHECK.
 
         An amount nobody stated for anything is not an amount, which is why the

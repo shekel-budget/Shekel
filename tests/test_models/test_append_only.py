@@ -192,7 +192,8 @@ class TestTheDatabaseRefusesEverySpelling:
                 account_id=account.id,
             ).count() >= 1
 
-    def test_every_named_table_carries_every_arm(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_every_named_table_carries_every_arm(self, app):
         """The census: every table x three arms, none assumed.
 
         Asserted against ``pg_trigger`` rather than against the module's own
@@ -221,7 +222,8 @@ class TestTheDatabaseRefusesEverySpelling:
                 for name in APPEND_ONLY_TRIGGERS
             }
 
-    def test_the_delete_arm_is_deferred_and_the_others_are_not(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_delete_arm_is_deferred_and_the_others_are_not(self, app):
         """The timings differ ON PURPOSE, so the difference is asserted.
 
         A later hand that "simplified" the three arms back into one
@@ -383,7 +385,8 @@ class TestTheShapesThatBrokeTheFIRSTVersion:
     """
 
     @pytest.mark.parametrize("table", APPEND_ONLY_TABLES)
-    def test_truncate_is_refused_on_every_named_table(self, app, seed_user, table):
+    @pytest.mark.usefixtures("seed_user")
+    def test_truncate_is_refused_on_every_named_table(self, app, table):
         """REFUTATION 1: ``TRUNCATE`` never reaches a row trigger.
 
         Measured on X-f3c-2c's guard: with every account still standing,
@@ -403,7 +406,8 @@ class TestTheShapesThatBrokeTheFIRSTVersion:
                 db.session.execute(sa.text(f"TRUNCATE {table} CASCADE"))
             db.session.rollback()
 
-    def test_the_truncate_arm_is_what_refuses_it(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_truncate_arm_is_what_refuses_it(self, app):
         """The control for the case above: lift the arms and TRUNCATE lands.
 
         Without this, ``test_truncate_is_refused_on_every_named_table`` would
@@ -585,7 +589,8 @@ class TestTheGuardCanBeLiftedAndComesBack:
                 ), {"i": row_id})
             db.session.rollback()
 
-    def test_it_refuses_a_table_that_carries_no_such_trigger(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_it_refuses_a_table_that_carries_no_such_trigger(self, app):
         """A typo would lift nothing and the case would grade the wrong guard."""
         with app.app_context():
             with pytest.raises(AssertionError, match="no append-only trigger"):

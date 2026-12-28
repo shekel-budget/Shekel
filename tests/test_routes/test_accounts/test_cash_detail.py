@@ -769,9 +769,8 @@ class TestACreditCardHasItsOwnPage:
         db.session.commit()
         return acct
 
-    def test_its_old_address_redirects_to_its_page(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_its_old_address_redirects_to_its_page(self, app, auth_client, seed_user):
         """``/details`` answers 302 to ``/card``, which renders the card's page."""
         with app.app_context():
             acct = self._card(seed_user)
@@ -789,9 +788,8 @@ class TestACreditCardHasItsOwnPage:
             assert b'id="cash-balance-hero"' not in page.data
 
     @pytest.mark.parametrize("fragment", ["band", "balance-hero"])
-    def test_the_cash_pages_fragments_refuse_it(
-        self, app, auth_client, seed_user, seed_periods_today, fragment,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_cash_pages_fragments_refuse_it(self, app, auth_client, seed_user, fragment):
         """The cash band and hero 404 a card; checking reaches them (200)."""
         with app.app_context():
             acct = self._card(seed_user)

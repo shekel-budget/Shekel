@@ -109,9 +109,8 @@ def test_the_accepted_list_asks_once_for_all_of_a_cards_payments(
     assert with_four == with_one
 
 
-def test_what_an_imports_delete_would_undo_asks_once_for_all_of_them(
-    seed_user, seed_periods, card,  # pylint: disable=unused-argument
-):
+@pytest.mark.usefixtures("seed_periods")
+def test_what_an_imports_delete_would_undo_asks_once_for_all_of_them(seed_user, card):
     """Three transfers made from the card's own lines cost what one does, each worth $200.00."""
     owner_id, card_id, checking = seed_user["user"].id, card.id, seed_user["account"]
 

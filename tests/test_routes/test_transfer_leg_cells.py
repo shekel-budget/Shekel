@@ -26,6 +26,8 @@ the refusals (a leg on neither endpoint).
 import re
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
@@ -434,8 +436,9 @@ class TestTheTransferDoorsServeTheLeg:
         assert '<span class="cancelled-word text-nowrap">Cancelled</span>' in html
         assert "<span>None</span>" not in html
 
+    @pytest.mark.usefixtures("auth_client")
     def test_one_card_renderer_falls_back_alike_for_a_row_and_a_leg(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """No card row key and no refusal: a row's card and a leg's answer their desktop cells.
 

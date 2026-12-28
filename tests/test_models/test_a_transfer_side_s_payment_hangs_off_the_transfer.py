@@ -365,9 +365,8 @@ class TestTheTables:
     into a scratch schema and PostgreSQL's own definitions are compared.
     """
 
-    def test_the_models_build_what_the_revision_built(self, app):
+    def test_the_models_build_what_the_revision_built(self):
         """Every new constraint and index, and the three parent columns' nullability and type."""
-        del app
         budget_tables = [
             table for table in _db.metadata.sorted_tables
             if table.schema == "budget"
@@ -397,16 +396,13 @@ class TestTheTables:
 class TestTheRoundTrip:
     """Down files every record under its twin, up under its transfer; nothing else moves."""
 
-    def test_down_up_down_moves_only_what_a_record_is_filed_under(
-        self, app, seed_user,
-    ):
+    def test_down_up_down_moves_only_what_a_record_is_filed_under(self, seed_user):
         """Four records, two per transfer: same fields; twin, side link, the SAME twin.
 
         The second downgrade is the one that re-attaches side-linked records
         (the first meets them under twins whenever the code under test writes
         them there), so each must land back on the very twin it left.
         """
-        del app
         ids = tuple(xfer.id for xfer in _settled_pair(seed_user))
         run_migration_callable(_SIDE_RECORD_FIGURE.downgrade, _db.session)
         entry_ids = _record_ids(ids)
@@ -450,11 +446,8 @@ class TestTheRoundTrip:
         ]
         _up_to_head()
 
-    def test_the_downgrade_withdraws_the_transfer_arm_and_the_upgrade_restores_it(
-        self, app,
-    ):
+    def test_the_downgrade_withdraws_the_transfer_arm_and_the_upgrade_restores_it(self):
         """The trigger set follows the revision: two attachments below it, three at it."""
-        del app
         def attachments():
             return sorted(row[0] for row in _db.session.execute(text(
                 "SELECT tgname FROM pg_trigger WHERE tgname IN ("
@@ -513,11 +506,8 @@ class TestTheUpgradeRefuses:
         ("UPDATE budget.transfers SET is_deleted = TRUE "
          "WHERE id = :transfer_id", "under a deleted transfer"),
     ])
-    def test_a_record_that_cannot_take_its_link(
-        self, app, seed_user, plant_sql, reason,
-    ):
+    def test_a_record_that_cannot_take_its_link(self, seed_user, plant_sql, reason):
         """Each arm of the unlinkable census, named with its reason."""
-        del app
         _downgraded_with(seed_user, plant_sql, lambda **kw: {
             "entry_id": kw["entry_id"], "shadow_id": kw["shadow_id"],
             "transfer_id": kw["transfer"].id,
@@ -526,9 +516,8 @@ class TestTheUpgradeRefuses:
             _MIGRATION.refuse_unlinkable_rows(_db.session.connection())
         _back_to_head()
 
-    def test_a_record_off_its_sides_account(self, app, seed_user):
+    def test_a_record_off_its_sides_account(self, seed_user):
         """The from-side record moved onto the to-account: the side key would refuse it."""
-        del app
         _downgraded_with(
             seed_user,
             "UPDATE budget.transaction_entries SET account_id = :to "
@@ -542,11 +531,8 @@ class TestTheUpgradeRefuses:
             _MIGRATION.refuse_unlinkable_rows(_db.session.connection())
         _back_to_head()
 
-    def test_a_transfer_naming_another_users_account(
-        self, app, seed_user, second_user,
-    ):
+    def test_a_transfer_naming_another_users_account(self, seed_user, second_user):
         """R-BAL107's census: the owner key would refuse the transfer."""
-        del app
         first, _second = _downgraded_with(
             seed_user,
             "UPDATE budget.transfers SET to_account_id = :foreign "
@@ -560,14 +546,13 @@ class TestTheUpgradeRefuses:
             _MIGRATION.refuse_unlinkable_rows(_db.session.connection())
         _back_to_head()
 
-    def test_two_records_on_one_side(self, app, seed_user):
+    def test_two_records_on_one_side(self, seed_user):
         """A second from-side twin holding a covering copy: one side, two records.
 
         Planted the one order the row arm allows: the original twin is hidden
         first (a twin is the row arm's carve-out), a live copy of it takes its
         place, and a copy of the record arrives under the live copy.
         """
-        del app
         first, _second = _downgraded_with(
             seed_user,
             "UPDATE budget.transactions SET is_deleted = TRUE "
@@ -598,9 +583,8 @@ class TestTheUpgradeRefuses:
             _MIGRATION.refuse_unlinkable_rows(_db.session.connection())
         _back_to_head()
 
-    def test_the_upgrade_writes_nothing_before_it_refuses(self, app, seed_user):
+    def test_the_upgrade_writes_nothing_before_it_refuses(self, seed_user):
         """The refusal runs first: a committed bad row leaves no new column behind."""
-        del app
         _downgraded_with(
             seed_user,
             "UPDATE budget.transaction_entries SET covers_settlement = FALSE "
@@ -658,9 +642,7 @@ class TestTheUpgradeRefusesADriftedTwin:
         "fact, drift_sql", _PRE_STEP_DRIFTS,
         ids=[fact.replace(" ", "_") for fact, _sql in _PRE_STEP_DRIFTS],
     )
-    def test_a_twin_off_its_transfer_or_record_is_named(
-        self, app, seed_user, fact, drift_sql, income,
-    ):
+    def test_a_twin_off_its_transfer_or_record_is_named(self, seed_user, fact, drift_sql, income):
         """One fact moved on one side's twin: named with that fact alone, before either rule.
 
         Asked inside the refused transaction, before it is rolled back: the
@@ -669,7 +651,6 @@ class TestTheUpgradeRefusesADriftedTwin:
         then rolls back whole, which PostgreSQL's transactional DDL does and
         no assertion here could fail on (the cp1e review's L-3).
         """
-        del app
         first, _second = _below_this_revision(seed_user)
         account = first.to_account_id if income else first.from_account_id
         twin = _db.session.execute(text(
@@ -708,16 +689,13 @@ class TestTheUpgradeRefusesADriftedTwin:
 class TestTheDowngradeRefuses:
     """A record whose side has no LIVE twin cannot go back under one."""
 
-    def test_a_side_whose_twin_was_hidden_refuses_the_downgrade_by_name(
-        self, app, seed_user,
-    ):
+    def test_a_side_whose_twin_was_hidden_refuses_the_downgrade_by_name(self, seed_user):
         """A twin hidden around the service: named, and nothing is written.
 
         A deleted twin cannot take the record back -- the row arm the
         downgrade restores refuses a movement arriving under a deleted row --
         so the census names it before any statement runs.
         """
-        del app
         first, _second = _below_this_revision(seed_user)
         run_migration_callable(_MIGRATION.upgrade, _db.session)
         _db.session.execute(text(
@@ -730,14 +708,13 @@ class TestTheDowngradeRefuses:
         _db.session.rollback()
         assert _has_side_links()
 
-    def test_a_side_with_no_twin(self, app, seed_user):
+    def test_a_side_with_no_twin(self, seed_user):
         """A from-side record whose transfer's twins are gone is named; nothing is written.
 
         The step above's downgrade, the only way down to this revision,
         builds every transfer's two twins (:func:`_twins_built`), so the case
         deletes them after it: at head there are none to delete.
         """
-        del app
         savings = create_account_of_type(
             seed_user, _db.session, "Savings", "Twinless Savings",
         )
@@ -781,15 +758,12 @@ class TestTheDowngradeRefusesADriftedTwin:
     the code below it would read a twin it outlived as a drifted pair.
     """
 
-    def test_a_pair_settled_at_this_revision_refuses_the_downgrade_by_name(
-        self, app, seed_user,
-    ):
+    def test_a_pair_settled_at_this_revision_refuses_the_downgrade_by_name(self, seed_user):
         """Two transfers marked Paid by the app: their twins still say Projected.
 
         Created Projected, their twins built, and then marked Paid through the
         app's own door (:func:`_settle_at_this_revision`).
         """
-        del app
         first, second = _pair(seed_user, partial(create_transfer, seed_user))
         _twins_built()
         for xfer in (first, second):
@@ -810,9 +784,7 @@ class TestTheDowngradeRefusesADriftedTwin:
         assert "4 twin row(s)" in message
         assert _has_side_links()
 
-    def test_every_shape_a_pre_step_door_wrote_passes_and_downgrades(
-        self, app, seed_user,
-    ):
+    def test_every_shape_a_pre_step_door_wrote_passes_and_downgrades(self, seed_user):
         """CONTROL, planted as the doors below this revision wrote it, not as the census reads.
 
         Two Paid pairs whose twins mirror their records (the design's M4),
@@ -825,7 +797,6 @@ class TestTheDowngradeRefusesADriftedTwin:
         passes, the whole downgrade runs, and the closes' twins keep their
         day.
         """
-        del app
         first, _second = _settled_pair(seed_user)
         live = create_transfer(
             seed_user, seed_user["account"], first.to_account,
@@ -877,14 +848,13 @@ class TestTheDowngradeRefusesADriftedTwin:
         ), {"ids": zero_closes}).scalars().all() == [closed_on]
         _up_to_head()
 
-    def test_a_zero_close_made_at_this_revision_refuses(self, app, seed_user):
+    def test_a_zero_close_made_at_this_revision_refuses(self, seed_user):
         """The carve-out's boundary: a close made HERE leaves its twins Projected.
 
         Created Projected, its twins built, and then closed at ``$0.00``
         through the app's own door (:func:`_settle_at_this_revision`), which
         writes no record on either side.
         """
-        del app
         savings = create_account_of_type(
             seed_user, _db.session, "Savings", "Zero Close Savings",
         )
@@ -907,11 +877,8 @@ class TestTheDowngradeRefusesADriftedTwin:
             refused.value,
         )
 
-    def test_a_dated_twin_under_an_unsettled_transfer_is_refused(
-        self, app, seed_user,
-    ):
+    def test_a_dated_twin_under_an_unsettled_transfer_is_refused(self, seed_user):
         """A recordless twin is read for its day while its transfer is not settled."""
-        del app
         savings = create_account_of_type(
             seed_user, _db.session, "Savings", "Unsettled Savings",
         )
@@ -951,9 +918,8 @@ class TestTheDowngradeRefusesADriftedTwin:
          "WHERE h.account_id = t.account_id) WHERE id = :twin",
          "statement link"),
     ])
-    def test_each_fact_is_read(self, app, seed_user, drift_sql, fact):
+    def test_each_fact_is_read(self, seed_user, drift_sql, fact):
         """One fact moved on one in-step twin: that twin is named with that fact alone."""
-        del app
         first, _second = _settled_pair(seed_user)
         _twins_built()
         twin = _from_side_twin(first)
@@ -965,7 +931,7 @@ class TestTheDowngradeRefusesADriftedTwin:
 
         assert f"({first.id}, {twin}, ['{fact}'])" in str(refused.value)
 
-    def test_a_deleted_twin_is_read_against_no_record(self, app, seed_user):
+    def test_a_deleted_twin_is_read_against_no_record(self, seed_user):
         """A hidden copy of a LINKED twin: its record goes back under the LIVE twin, not it.
 
         So the copy is read against no record, for its day, basis and link
@@ -974,7 +940,6 @@ class TestTheDowngradeRefusesADriftedTwin:
         or not (the census's docstring), and this side holds one: the copy's
         day, basis and link, each its live twin's, each differ from none.
         """
-        del app
         first, _second = _settled_pair(seed_user)
         _db.session.execute(text(
             "UPDATE budget.transaction_entries e SET reconciled_by_id = ("

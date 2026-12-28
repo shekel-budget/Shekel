@@ -10,6 +10,8 @@ Tests for the pay period generation form and endpoint:
 
 from datetime import date
 
+import pytest
+
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
@@ -44,7 +46,7 @@ def _spans(session, user_id):
 class TestPayPeriodGenerate:
     """Tests for GET/POST /pay-periods/generate."""
 
-    def test_generate_form_redirects_to_settings(self, app, bare_auth_client, bare_user):
+    def test_generate_form_redirects_to_settings(self, app, bare_auth_client):
         """GET /pay-periods/generate returns 302 redirect to settings dashboard."""
         with app.app_context():
             resp = bare_auth_client.get("/pay-periods/generate")
@@ -71,7 +73,7 @@ class TestPayPeriodGenerate:
             ).all()
             assert len(periods) == 10
 
-    def test_generate_missing_start_date(self, app, bare_auth_client, bare_user):
+    def test_generate_missing_start_date(self, app, bare_auth_client):
         """POST /pay-periods/generate without start_date returns 422 with field error."""
         with app.app_context():
             resp = bare_auth_client.post("/pay-periods/generate", data={
@@ -82,7 +84,7 @@ class TestPayPeriodGenerate:
             assert b"Start Date" in resp.data
             assert b"Please fix the following errors" in resp.data
 
-    def test_generate_cadence_zero(self, app, bare_auth_client, bare_user):
+    def test_generate_cadence_zero(self, app, bare_auth_client):
         """POST /pay-periods/generate with cadence_days=0 returns 422 with field error."""
         with app.app_context():
             resp = bare_auth_client.post("/pay-periods/generate", data={
@@ -491,8 +493,9 @@ class TestShorteningTheSchedulePastASettledDayGoesThrough:
             assert payment_of(survivor).happened_on == date(2026, 6, 15)
             assert survivor.pay_period_id == seed_periods[-1].id
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_generate_can_only_WIDEN_the_covered_interval(
-        self, app, auth_client, seed_user, seed_periods, monkeypatch,
+        self, app, auth_client, seed_user, monkeypatch,
     ):
         """A batch through this door cannot pull the horizon back at all.
 

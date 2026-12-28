@@ -5,6 +5,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import RaiseTypeEnum
 from app.extensions import db
@@ -29,9 +31,8 @@ from ._helpers import (
 class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
     """A refused end-year probe is the rail's own refusal body (S3-f-2b)."""
 
-    def test_an_swr_what_if_outside_its_range_is_refused_on_its_box(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_swr_what_if_outside_its_range_is_refused_on_its_box(self, auth_client, seed_user):
         """The SWR box's refusal renders on the box, under the GET's own name.
 
         The box is one control with two names -- ``safe_withdrawal_rate`` on
@@ -56,8 +57,9 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         assert feedback and "Must be" in feedback.group(1)
         assert "is-invalid" not in self._rows(html)[str(raise_id)]
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_lever_refusal_beside_a_bad_year_is_the_rail_with_the_row_unasked(
-        self, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user,
     ):
         """One answer for every refusal, and the tiers are asked in order.
 
@@ -79,7 +81,8 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         assert f'value="{effective - 1}"' in row
         assert "invalid-feedback" not in html
 
-    def test_the_refusal_is_the_saves_own_body(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_refusal_is_the_saves_own_body(self, auth_client, seed_user):
         """ONE 422 shape: the what-if's refusal IS the Save's, retargeted.
 
         The same pair refused by the same rule through both doors renders the

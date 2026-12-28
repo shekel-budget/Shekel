@@ -116,9 +116,8 @@ class TestTheTables:
     compared, as ``test_a_record_an_act_was_handed_says_so_migration`` does.
     """
 
-    def test_the_models_build_what_the_revision_built(self, app):
+    def test_the_models_build_what_the_revision_built(self):
         """Nullable integer, no default, and both CHECKs, read off both builds."""
-        del app
         db.session.execute(text(f"CREATE SCHEMA {_MODEL_SCHEMA}"))
         db.metadata.create_all(
             bind=db.session.connection().execution_options(
@@ -150,7 +149,7 @@ class TestTheTables:
 class TestTheRevisionGoesWithATransfer:
     """``ck_statement_match_creations_transfer_definition_version`` and its positive twin."""
 
-    def test_a_record_of_a_TRANSFER_carrying_it_is_admitted(self, app, seed_user):
+    def test_a_record_of_a_TRANSFER_carrying_it_is_admitted(self, seed_user):
         """The Transfer button's record: the transfer, and its definition at revision 1."""
         record = _a_record(
             _an_act(seed_user), transfer_id=_a_transfer(seed_user).id,
@@ -159,7 +158,7 @@ class TestTheRevisionGoesWithATransfer:
 
         assert record.created_definition_version_id == 1
 
-    def test_a_record_of_a_TRANSFER_without_it_is_refused(self, app, seed_user):
+    def test_a_record_of_a_TRANSFER_without_it_is_refused(self, seed_user):
         """Every transfer the button makes has its definition, so its record keeps the revision."""
         match = _an_act(seed_user)
 
@@ -167,7 +166,7 @@ class TestTheRevisionGoesWithATransfer:
             _a_record(match, transfer_id=_a_transfer(seed_user).id)
         db.session.rollback()
 
-    def test_a_record_of_a_ROW_carrying_it_is_refused(self, app, seed_user):
+    def test_a_record_of_a_ROW_carrying_it_is_refused(self, seed_user):
         """A row's record names no transfer definition, so it holds no such revision."""
         match = _an_act(seed_user)
 
@@ -178,7 +177,7 @@ class TestTheRevisionGoesWithATransfer:
             )
         db.session.rollback()
 
-    def test_a_revision_of_ZERO_is_refused(self, app, seed_user):
+    def test_a_revision_of_ZERO_is_refused(self, seed_user):
         """A revision is positive, as the subject's own is."""
         match = _an_act(seed_user)
 
@@ -193,7 +192,7 @@ class TestTheRevisionGoesWithATransfer:
 class TestBothDirections:
     """Down takes the revision away and up puts it back; a row's record survives both."""
 
-    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(self, app, seed_user):
+    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(self, seed_user):
         """A record of a row, the only kind the upgrade can meet, survives both ways.
 
         A record of a transfer would hold no revision after the upgrade and

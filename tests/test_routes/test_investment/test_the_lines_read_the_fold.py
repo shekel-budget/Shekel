@@ -20,6 +20,8 @@ amount.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import investment_dashboard_service
 from app.services.balance_at import BalanceContext, ProjectionLevers
@@ -145,9 +147,8 @@ class TestTheTwoLinesDifferByTheTypedAmountAlone:
         assert stopped["difference"] == Decimal("-13500.00")
         assert (stopped["is_positive"], stopped["is_zero"]) == (False, False)
 
-    def test_typing_what_the_page_says_goes_in_changes_nothing(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_typing_what_the_page_says_goes_in_changes_nothing(self, auth_client, seed_user):
         """The page offers $500.00; typing it reads "$0.00 -- same as current plan".
 
         Through the two routes, at a 7% return and a two-year horizon.  The
@@ -179,9 +180,8 @@ class TestTheTwoLinesDifferByTheTypedAmountAlone:
 class TestAFullLimitIsNotThePlan:
     """ruling#4915: the amount set, and what a yearly cap left of one paycheck."""
 
-    def test_both_pages_state_the_amount_set_beside_the_cut_paycheck(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_both_pages_state_the_amount_set_beside_the_cut_paycheck(self, auth_client, seed_user):
         """$500.00 set under a $0.00 limit: $500.00, and $0.00 this paycheck.
 
         A $0.00 limit is met on every paycheck, so the case reads the same on

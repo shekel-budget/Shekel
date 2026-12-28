@@ -7,6 +7,8 @@ import logging
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.models.transaction_template import TransactionTemplate
 from app.services import carry_forward_service, pay_period_write, recurrence_engine
 from app import ref_cache
@@ -147,9 +149,8 @@ class TestRecurrenceEngineLogging:
             "engine's here means the two PassReporting records are swapped"
         )
 
-    def test_archiving_a_salary_profile_emits_its_frozen_count(
-        self, app, seed_user, _recurrence_setup, seed_periods,
-    ):
+    @pytest.mark.usefixtures("_recurrence_setup")
+    def test_archiving_a_salary_profile_emits_its_frozen_count(self, app, seed_user, seed_periods):
         """Archiving a salary profile emits ``salary_rows_frozen``.
 
         Plan step **balance:X-au-d**: the archive records what each row it
@@ -254,8 +255,9 @@ class TestRecurrenceEngineLogging:
         assert record is not None
         assert record.action == "keep"
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_resolve_conflicts_cross_user_emits_access_event(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """A cross-user transaction id emits ``access_denied_cross_user``.
 

@@ -728,9 +728,8 @@ class TestASuggestedMatch:
 
         assert self._one_click(_Reconcile(client, seed_user["account"]), line)
 
-    def test_an_automatic_payment_at_its_own_amount_keeps_it(
-        self, client, seed_user, card, balance,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("client", "balance")
+    def test_an_automatic_payment_at_its_own_amount_keeps_it(self, client, seed_user, card):
         """$800.00 against the $800.00 the card works out asks nothing.
 
         Pylint: ``unused-argument`` -- *balance* orders the typing before the payoff.
@@ -740,9 +739,8 @@ class TestASuggestedMatch:
 
         assert self._one_click(_Reconcile(client, seed_user["account"]), line)
 
-    def test_an_automatic_payment_near_it_does_not(
-        self, client, seed_user, card, balance,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("client", "balance")
+    def test_an_automatic_payment_near_it_does_not(self, client, seed_user, card):
         """The bank's $800.10 to the Visa would be written over the $800.00, so that one asks.
 
         Pylint: ``unused-argument`` -- *balance* orders the typing before the payoff.

@@ -46,7 +46,7 @@ from ._helpers import (
 class TestTheDowngrade:
     """Each redemption back to a one-off of its own; the item gone."""
 
-    def test_up_and_down_leaves_each_one_off_as_it_was(self, app, seed_user, card, books):
+    def test_up_and_down_leaves_each_one_off_as_it_was(self, app, books):
         """Row, movement, definition, price and the act's record: every column but keys."""
         with app.app_context():
             before = [_written(entry_id) for entry_id in books["payments"]]
@@ -104,7 +104,8 @@ class TestTheDowngrade:
             assert db.session.get(TransactionEntry, first) is None
             assert _balance(seed_user, card) == Decimal("-735.00")
 
-    def test_the_item_its_rows_and_its_link_are_gone(self, app, seed_user, card, books):
+    @pytest.mark.usefixtures("books")
+    def test_the_item_its_rows_and_its_link_are_gone(self, app, card):
         """No item, so the revision below may drop its table."""
         with app.app_context():
             _run(_MIGRATION.upgrade)

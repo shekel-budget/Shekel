@@ -22,7 +22,8 @@ class TestTrueUp:
     """Tests for the grid anchor balance true-up endpoints."""
 
     @pytest.mark.server_clock
-    def test_true_up_updates_balance(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_true_up_updates_balance(self, app, auth_client, seed_user):
         """PATCH /accounts/<id>/true-up updates the balance and creates history.
 
         Re-pin (E-19, Commit 3): under the post-E-19 canonical
@@ -117,7 +118,8 @@ class TestTrueUp:
                 account_id=account_id,
             ).count() == before_rows + 1
 
-    def test_true_up_invalid_amount(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_true_up_invalid_amount(self, app, auth_client, seed_user):
         """An unparseable balance is refused with a 400 the browser RENDERS.
 
         The contract changed at plan step X-f1c4c, on the developer's ruling,
@@ -171,9 +173,8 @@ class TestTrueUp:
                 account_id=account_id,
             ).count() == rows_before
 
-    def test_true_up_other_users_account(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_true_up_other_users_account(self, app, auth_client):
         """PATCH /accounts/<id>/true-up for another user's account returns 404.
 
         IDOR write-path: must verify the anchor balance was not changed.
@@ -266,9 +267,8 @@ class TestTrueUp:
 class TestTrueUpSameDayDuplicate:
     """Ruling R-EQ: a re-submit of the governing balance writes nothing."""
 
-    def test_double_submit_creates_one_history_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_double_submit_creates_one_history_row(self, app, auth_client, seed_user):
         """Two identical true-ups same day produce exactly one history row.
 
         The second submit asserts what the first made governing, so the
@@ -316,9 +316,8 @@ class TestTrueUpSameDayDuplicate:
                 "a submission that changes nothing must write nothing."
             )
 
-    def test_same_day_different_balance_creates_two_rows(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_same_day_different_balance_creates_two_rows(self, app, auth_client, seed_user):
         """Same-day true-ups with different balances both succeed.
 
         A legitimate same-day correction (the user noticed an error and
@@ -387,9 +386,8 @@ class TestTrueUpStatementDay:
         )
         return day
 
-    def test_the_editor_offers_a_bounded_statement_day(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_editor_offers_a_bounded_statement_day(self, app, auth_client, seed_user):
         """The date box is present, defaults to today, and carries both bounds.
 
         The bounds are read from the same functions the seam refuses by, not
@@ -413,9 +411,8 @@ class TestTrueUpStatementDay:
             assert f'min="{floor.isoformat()}"' in html
             assert f'max="{today.isoformat()}"' in html
 
-    def test_a_submitted_day_is_what_the_assertion_carries(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_submitted_day_is_what_the_assertion_carries(self, app, auth_client, seed_user):
         """A back-dated true-up through the route lands on the day submitted."""
         with app.app_context():
             acct_id = seed_user["account"].id
@@ -441,9 +438,8 @@ class TestTrueUpStatementDay:
             # dropped the field could not pass.
             assert statement_day != display_today()
 
-    def test_a_blank_day_means_today(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_blank_day_means_today(self, app, auth_client, seed_user):
         """An empty date box is "now", not a validation error.
 
         An untouched HTML date input submits ``""``, and ``fields.Date()``
@@ -476,9 +472,9 @@ class TestTrueUpStatementDay:
         ],
         ids=["future-day", "below-the-schedule"],
     )
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_an_out_of_bounds_day_is_refused_and_RENDERED(
-        self, app, auth_client, seed_user, seed_periods_today,
-        offset_days, expected_phrase,
+        self, app, auth_client, seed_user, offset_days, expected_phrase,
     ):
         """Both bounds refuse with a 400 the browser will actually swap.
 
@@ -539,8 +535,9 @@ class TestTrueUpStatementDay:
                 account_id=acct_id,
             ).count() == before
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_rename_through_the_edit_door_moves_no_coverage_boundary(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A rename is not a balance reading (plan step X-f1e, finding N-195).
 
@@ -602,9 +599,8 @@ class TestTrueUpStatementDay:
             )
             assert db.session.get(Account, acct_id).name == "Renamed By Hand"
 
-    def test_a_refusal_keeps_the_surface_that_opened_the_editor(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_refusal_keeps_the_surface_that_opened_the_editor(self, app, auth_client, seed_user):
         """Cancel after a refusal returns to the opener, not to the grid cell.
 
         The editor opens from five surfaces and threads a ``revert`` token so

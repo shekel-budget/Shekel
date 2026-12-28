@@ -105,9 +105,8 @@ class TestTheThreeResponseShapes:
 class TestTheHandlerAnswersARealSurface:
     """End to end: the exception reaches the handler, not the 500 page."""
 
-    def test_a_page_that_needs_the_cadence_answers_the_repair(
-        self, app, auth_client, owner_without_a_pay_calendar,
-    ):
+    @pytest.mark.usefixtures("auth_client", "owner_without_a_pay_calendar")
+    def test_a_page_that_needs_the_cadence_answers_the_repair(self, auth_client):
         """``/savings`` gets the recovery page instead of a bare 500.
 
         The savings dashboard states its coverage as a span in PAYCHECKS on
@@ -126,9 +125,8 @@ class TestTheHandlerAnswersARealSurface:
         assert "Pay Calendar Unavailable" in body
         assert "/pay-periods/generate" in body
 
-    def test_the_quiet_screen_is_a_loud_log_line(
-        self, app, auth_client, owner_without_a_pay_calendar, caplog,
-    ):
+    @pytest.mark.usefixtures("auth_client", "owner_without_a_pay_calendar")
+    def test_the_quiet_screen_is_a_loud_log_line(self, auth_client, caplog):
         """The page is calm and the log is not.
 
         Two states reach this handler and only one is the owner's to fix; the
@@ -161,9 +159,7 @@ class TestTheHandlerIsInertForAHealthyOwner:
     everybody, which is the shape a green suite hides best.
     """
 
-    def test_an_owner_with_a_pay_calendar_is_untouched(
-        self, app, auth_client, seed_user,
-    ):
+    def test_an_owner_with_a_pay_calendar_is_untouched(self, auth_client):
         """``/savings`` renders normally and emits no event."""
         response = auth_client.get("/savings")
 

@@ -7,6 +7,8 @@ Split from ``tests/test_services/test_balance_at.py`` by ``tools/split`` (ruling
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import CalcMethodEnum, PaycheckLineKindEnum
 from app.extensions import db
@@ -64,9 +66,8 @@ class TestInterestBeginsAtTheLatestAssertion:
         db.session.commit()
         return account
 
-    def test_the_anchor_period_accrues_only_from_the_assertion_day(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_anchor_period_accrues_only_from_the_assertion_day(self, app, seed_user):
         """An account opened mid-period earns only that period's remainder.
 
         The anchor period runs 14 days; the balance is asserted on its 8th
@@ -93,7 +94,8 @@ class TestInterestBeginsAtTheLatestAssertion:
 
             assert balances[anchor.id] == Decimal("10009.59")
 
-    def test_a_later_true_up_moves_the_window_forward(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_later_true_up_moves_the_window_forward(self, app, seed_user):
         """The LATEST assertion opens the window, not the opening one.
 
         The account opens in period 0 at $6,000.00 and the user trues it up in
@@ -141,7 +143,8 @@ class TestInterestBeginsAtTheLatestAssertion:
             assert balances[periods[1].id] == Decimal("6000.00")
             assert balances[periods[2].id] == Decimal("10009.59")
 
-    def test_the_interest_chip_reads_the_same_window(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_interest_chip_reads_the_same_window(self, app, seed_user):
         """The account-detail chip follows the assertion clock too (N-47).
 
         ``interest_by_period_for_account`` and the balance map are ONE walk,
@@ -175,7 +178,8 @@ class TestInterestBeginsAtTheLatestAssertion:
 class TestBalanceMapLoan:
     """``balance_map`` folds an amortizing loan's per-period balances (C3b3)."""
 
-    def test_pre_first_payment_uses_current_balance(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_pre_first_payment_uses_current_balance(self, app, seed_user):
         """The map folds: post-anchor holds C flat, pre-anchor reads the ledger.
 
         The seam folds the loan's SOURCE events
@@ -265,9 +269,8 @@ class TestBalanceMapLoan:
                 seam[pre_anchor[-1].id],
             ) == Decimal("240000.00")
 
-    def test_paid_off_empty_schedule_uses_current_balance(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_paid_off_empty_schedule_uses_current_balance(self, app, seed_user):
         """A paid-off loan (no contract left) holds its current_balance flat.
 
         A balance trueup to $0 leaves the loan no contract to bill and a $0
@@ -306,9 +309,8 @@ class TestBalanceMapLoan:
             assert seam[periods[0].id] == Decimal("0.00")
             assert seam[periods[-1].id] == Decimal("0.00")
 
-    def test_future_period_reads_the_amortized_schedule_row(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_future_period_reads_the_amortized_schedule_row(self, app, seed_user):
         """A future period past the first payment reads the amortized schedule row.
 
         The map's FORWARD region, pinned by VALUE.  For a period after today whose
@@ -415,7 +417,8 @@ class TestTheLoanGateIsOneQuestion:
         )
         return retired, configured_loan(account, ctx) is not None
 
-    def test_a_configured_loan_is_a_loan_under_both(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_configured_loan_is_a_loan_under_both(self, app, seed_user):
         """The ordinary case: a Mortgage with LoanParams takes the loan arm."""
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
@@ -432,9 +435,8 @@ class TestTheLoanGateIsOneQuestion:
             assert shipped is True
             assert retired == shipped
 
-    def test_a_paid_off_loan_with_an_empty_schedule_is_still_a_loan(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_paid_off_loan_with_an_empty_schedule_is_still_a_loan(self, app, seed_user):
         """The discriminating shape: configured, but its contract bills NOTHING.
 
         A trueup to $0 leaves the loan no installment to bill at all.  Both
@@ -465,9 +467,8 @@ class TestTheLoanGateIsOneQuestion:
             assert shipped is True
             assert retired == shipped
 
-    def test_a_mortgage_with_no_loan_params_is_not_a_loan_under_either(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_mortgage_with_no_loan_params_is_not_a_loan_under_either(self, app, seed_user):
         """The other side: Mortgage-typed, terms never entered -> NOT a loan."""
         # Pylint: ``import-outside-toplevel`` -- the shared factory is imported
         # lazily here exactly as the sibling fall-through test does it.
@@ -489,9 +490,8 @@ class TestTheLoanGateIsOneQuestion:
             assert shipped is False
             assert retired == shipped
 
-    def test_a_non_loan_account_is_not_a_loan_under_either(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_non_loan_account_is_not_a_loan_under_either(self, app, seed_user):
         """A plain checking account: neither spelling admits it."""
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
@@ -502,9 +502,8 @@ class TestTheLoanGateIsOneQuestion:
             assert shipped is False
             assert retired == shipped
 
-    def test_loan_terms_on_a_non_amortizing_account_are_not_a_loan(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_loan_terms_on_a_non_amortizing_account_are_not_a_loan(self, app, seed_user):
         """The CLASSIFIER half: ``LoanParams`` alone must not make a loan.
 
         Without this case the kind conjunct inside ``configured_loan`` is
@@ -547,9 +546,8 @@ class TestTheLoanGateIsOneQuestion:
             assert shipped is False
             assert retired == shipped
 
-    def test_the_control_the_equivalence_would_fail(
-        self, app, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_control_the_equivalence_would_fail(self, app, seed_user, monkeypatch):
         """THE CONTROL: the comparison can distinguish the two spellings.
 
         Every case above asserts the pair AGREES, and a pair of expressions that
@@ -617,9 +615,8 @@ class TestAFeedIsTheSameWhoeverItIsLoadedBeside:
     the per-account arm deleted.
     """
 
-    def test_a_checking_accounts_feed_is_identical_alone_and_in_a_batch(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_checking_accounts_feed_is_identical_alone_and_in_a_batch(self, app, seed_user):
         """The contract, asserted as the identity it is.
 
         The 401(k) beside it is what makes the case non-vacuous: it is the
@@ -683,7 +680,8 @@ class TestAFeedIsTheSameWhoeverItIsLoadedBeside:
 class TestMultiLoanIsolation:
     """build_maps keeps each loan's schedule separate (no shared/positional bug)."""
 
-    def test_two_loans_keep_distinct_current_balances(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_two_loans_keep_distinct_current_balances(self, app, seed_user):
         """Two trued-up loans in one build_maps keep DISTINCT balances, past AND future.
 
         A shared or positional debt-schedule forward would collapse both loans onto

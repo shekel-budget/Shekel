@@ -221,12 +221,9 @@ def _owner(seed_user, auth_client):
 class TestThePage:
     """The re-confirm page offers a passkey to an account holding one, beside its password."""
 
-    def test_a_passkey_account_is_offered_its_passkey_beside_the_password(
-        self, auth_client, owner,
-    ):
+    @pytest.mark.usefixtures("auth_client", "owner")
+    def test_a_passkey_account_is_offered_its_passkey_beside_the_password(self, auth_client):
         """The passkey form posts to its door and names its options; the password form stays."""
-        # Pylint: ``unused-argument`` -- ``owner`` adds the account's passkey.
-        # pylint: disable=unused-argument
         page, form = _offered(auth_client)
 
         assert form.action == "/reauth/passkey"

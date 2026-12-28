@@ -49,7 +49,8 @@ from ._helpers import (
 class TestBalanceMapCash:
     """``balance_map`` reproduces the kernel cash path (PLAIN / INTEREST)."""
 
-    def test_plain_checking_equals_kernel(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_plain_checking_equals_kernel(self, app, seed_user):
         """A PLAIN checking map equals the kernel called with the same inputs.
 
         The seam assembles no debt schedule, no investment params and no
@@ -80,7 +81,8 @@ class TestBalanceMapCash:
             # No transactions -> the flat $1,000 anchor at every period.
             assert seam[periods[0].id] == Decimal("1000.00")
 
-    def test_interest_hysa_equals_kernel(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_interest_hysa_equals_kernel(self, app, seed_user):
         """An INTEREST (HYSA) map equals the kernel's interest path.
 
         The HYSA routes through the kernel's interest path -- the cash FOLD
@@ -111,7 +113,8 @@ class TestBalanceMapCash:
 class TestBuildMaps:
     """``build_maps`` reproduces the savings net-worth producer batch build."""
 
-    def test_mixed_set_matches_net_worth_maps(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_mixed_set_matches_net_worth_maps(self, app, seed_user):
         """For a mixed account set, build_maps dispatches every account correctly.
 
         Two oracles, because the kernel dispatch no longer answers loans (C3b3
@@ -208,9 +211,8 @@ class TestBuildMaps:
                     loan, bctx,
                 )
 
-    def test_build_maps_is_total_over_the_accounts_it_is_handed(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_build_maps_is_total_over_the_accounts_it_is_handed(self, app, seed_user):
         """EVERY account handed to build_maps gets a map -- none is dropped.
 
         **This replaced an OMISSION test at plan step X-f1c3a.**  That test
@@ -244,7 +246,8 @@ class TestBuildMaps:
 class TestBalanceAt:
     """``balance_at`` dispatches to the correct date-granular producer."""
 
-    def test_cash_equals_the_cash_flow_scalar(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_equals_the_cash_flow_scalar(self, app, seed_user):
         """For a PLAIN account the kind-correct scalar IS the cash-flow scalar.
 
         Finding N-47's coupling, asserted: ``balance_at``'s PLAIN branch and
@@ -282,7 +285,8 @@ class TestBalanceAt:
             # row, so neither side is the bare anchor.
             assert seam == Decimal("750.00")
 
-    def test_interest_accrues_equals_period_map_not_cash(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_interest_accrues_equals_period_map_not_cash(self, app, seed_user):
         """For an HYSA, balance_at accrues interest, NOT cash -- at the DATE.
 
         The kind-correct scalar must accrue where the cash-flow scalar does
@@ -330,9 +334,8 @@ class TestBalanceAt:
             assert cash == Decimal("5000.00")
             assert seam > cash
 
-    def test_loan_scalar_folds_the_forward_plan_not_the_contractual_schedule(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_loan_scalar_folds_the_forward_plan_not_the_contractual_schedule(self, app, seed_user):
         """The loan scalar's FUTURE value folds the PLAN, not the contractual schedule.
 
         A mortgage originated in the past with NO payment records carries a
@@ -391,9 +394,8 @@ class TestBalanceAt:
             assert liability_sign.owed(seam) > contractual_walk
             assert liability_sign.owed(seam) > _owed_today(mortgage, bctx)
 
-    def test_investment_is_date_precise_and_meets_the_map_at_period_ends(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_investment_is_date_precise_and_meets_the_map_at_period_ends(self, app, seed_user):
         """An investment answers the DATE, and the map is that fold at period ends.
 
         **The old contract was the defect** (finding N-71, closed at plan step
@@ -429,9 +431,8 @@ class TestBalanceAt:
             # Read a post-anchor (grown) period, not the period-0 / anchor value.
             assert first_day > Decimal("10000.00")
 
-    def test_property_is_date_precise_and_meets_the_map_at_period_ends(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_property_is_date_precise_and_meets_the_map_at_period_ends(self, app, seed_user):
         """A Property answers the DATE too -- the same closure of finding N-71.
 
         The appreciating kind carried the identical period-flat wart, and it is
@@ -462,7 +463,8 @@ class TestBalanceAt:
 class TestScenarioGuard:
     """All three entry points fail loud on a None scenario (C1)."""
 
-    def test_none_scenario_raises_value_error(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_none_scenario_raises_value_error(self, app, seed_user):
         """balance_map / build_maps / balance_at each raise ValueError on None.
 
         ``get_baseline_scenario`` can return None (fresh user); the seam is
@@ -486,9 +488,8 @@ class TestScenarioGuard:
 class TestBalanceAtDegrade:
     """balance_at's documented fallbacks (no-schedule loan, before-horizon)."""
 
-    def test_loan_without_schedule_degrades_to_cash_producer(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_loan_without_schedule_degrades_to_cash_producer(self, app, seed_user):
         """An amortizing account with no LoanParams degrades to the cash fold.
 
         ``resolved_loan`` returns None (no LoanParams / anchor events), so
@@ -529,7 +530,8 @@ class TestBalanceAtDegrade:
             # row, so neither side is the bare anchor.
             assert seam == Decimal("4700.00")
 
-    def test_before_horizon_returns_anchor_balance(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_before_horizon_returns_anchor_balance(self, app, seed_user):
         """An as_of before the whole period horizon returns the canonical anchor.
 
         For an investment whose date precedes every period, no containing
@@ -573,9 +575,8 @@ class TestOnlyALoanIsNotATransactionSum:
     which is why ruling D4 refuses such a row at every write door.
     """
 
-    def test_a_typed_income_row_moves_the_modelled_kinds_but_never_a_loan(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_typed_income_row_moves_the_modelled_kinds_but_never_a_loan(self, app, seed_user):
         """The map before and after adding an income row to each kind.
 
         (A loan REFUSES such a row at the write door since plan step BG /
@@ -671,9 +672,8 @@ class TestCashPreAnchorPeriodsAreAnswered:
     in force then and EVERY requested period is present.
     """
 
-    def test_an_interest_account_answers_its_pre_anchor_periods(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_interest_account_answers_its_pre_anchor_periods(self, app, seed_user):
         """An HYSA anchored mid-window carries a balance in every period.
 
         The account is anchored at period 2 with $5,000.00 and has no rows, so
@@ -702,7 +702,8 @@ class TestCashPreAnchorPeriodsAreAnswered:
 class TestBalanceMapEdgeCases:
     """Empty-set and direct no-anchor contracts."""
 
-    def test_build_maps_empty_accounts_is_empty(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_build_maps_empty_accounts_is_empty(self, app, seed_user):
         """build_maps over no accounts returns an empty dict, and asks nothing."""
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
@@ -714,9 +715,8 @@ class TestBalanceMapEdgeCases:
             assert maps == {}
             assert not asked
 
-    def test_an_owner_with_no_periods_gets_an_empty_map_not_None(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_owner_with_no_periods_gets_an_empty_map_not_None(self, app, seed_user):
         """An anchored account whose owner has NO pay periods maps to nothing.
 
         **This graded a caller passing ``periods=[]`` until plan step C2-c**,

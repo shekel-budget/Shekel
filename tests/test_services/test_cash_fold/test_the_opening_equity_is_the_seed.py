@@ -77,9 +77,8 @@ class TestTheOpeningEquityIsTheSeed:
     books by, ``$0.00`` wherever the two agree.
     """
 
-    def test_the_seed_is_the_stored_opening_equity_and_nothing_else(
-        self, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_seed_is_the_stored_opening_equity_and_nothing_else(self, seed_user):
         """A date before every event reads the stored figure, verbatim.
 
         The account is created asserting $1,000.00, so ``create_account`` writes

@@ -156,7 +156,8 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                 "A", "B", "C",
             }
 
-    def test_a_day_with_nothing_on_it_answers_with_empty_lists(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_with_nothing_on_it_answers_with_empty_lists(self, app, seed_user):
         """"Neither of us has anything" is an answer a reader asked for."""
         with app.app_context():
             _seed_import(

@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from flask_login import login_user
+import pytest
 
 from app.extensions import db
 from app.models.scenario import Scenario
@@ -78,7 +79,7 @@ class TestCreateBaseline:
             count = Scenario.query.count()
             assert count == 0
 
-    def test_create_baseline_rejects_get(self, app, auth_client, seed_user):
+    def test_create_baseline_rejects_get(self, app, auth_client):
         """GET /create-baseline returns 405 Method Not Allowed.
 
         Verifies: the route only accepts POST requests.
@@ -406,8 +407,9 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
         db.session.commit()
         return txn
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_the_mobile_card_form_defaults_to_the_users_civil_day(
-        self, app, auth_client, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """The rendered add-purchase input comes from ``display_today``.
 

@@ -81,7 +81,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         return account.id
 
     def test_the_page_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, seed_user, _someone_elses_account,
+        self, auth_client, _someone_elses_account,
     ):
         """The security response rule: 404 for both refusals."""
         assert auth_client.get(
@@ -95,7 +95,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         ).status_code == 200
 
     def test_apply_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, seed_user, _someone_elses_account,
+        self, auth_client, _someone_elses_account,
     ):
         """The money door's own gate."""
         assert auth_client.post(
@@ -109,7 +109,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         ).status_code == 200
 
     def test_the_match_pane_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, seed_user, _someone_elses_account,
+        self, auth_client, _someone_elses_account,
     ):
         """The read endpoint is gated exactly as the doors are."""
         assert auth_client.post(
@@ -126,7 +126,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         ).status_code == 200
 
     def test_the_rules_door_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, seed_user, _someone_elses_account,
+        self, auth_client, _someone_elses_account,
     ):
         """The standing-rule door is gated exactly as the money doors are.
 
@@ -147,7 +147,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         ).status_code == 200
 
     def test_the_release_door_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, seed_user, _someone_elses_account,
+        self, auth_client, _someone_elses_account,
     ):
         """The UNDO is gated exactly as the money doors are.
 
@@ -171,7 +171,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         ).status_code == 302
 
     def test_the_unskip_door_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, seed_user, _someone_elses_account,
+        self, auth_client, _someone_elses_account,
     ):
         """The SKIP undo is gated exactly as the other doors are.
 

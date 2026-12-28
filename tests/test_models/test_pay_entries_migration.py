@@ -181,9 +181,8 @@ def _downgraded(seed_user, *, pay=Decimal("2000.00"), name="Day job"):
 class TestTheUpgrade:
     """One entry per profile, half-up to the cent, on the first saved payday."""
 
-    def test_each_profile_gets_one_entry_on_the_first_saved_payday(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
+    def test_each_profile_gets_one_entry_on_the_first_saved_payday(self, app, seed_user):
         """``$52,000.13`` biweekly -> ``$2,000.01`` from 2026-01-02, and the column goes.
 
         52,000.13 / 26 = 2,000.005 exactly; half-up is 2,000.01.
@@ -245,7 +244,8 @@ class TestTheUpgrade:
                 (profile_id, date(2026, 1, 15), Decimal("4166.67")),
             ]
 
-    def test_the_conversion_is_audited(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
+    def test_the_conversion_is_audited(self, app, seed_user):
         """The trigger exists before the entries are written, so each write is logged.
 
         Counted past the log's high-water mark: the table is re-created, so
@@ -313,9 +313,8 @@ class TestTheUpgrade:
             assert not _pay_list_exists()
             assert _annual_column_exists()
 
-    def test_an_owner_with_two_pay_eras_refuses_and_writes_nothing(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
+    def test_an_owner_with_two_pay_eras_refuses_and_writes_nothing(self, app, seed_user):
         """A later weekly era: which count divides is the calendar's rule, not guessed here."""
         with app.app_context():
             migration, profile_id = _downgraded(seed_user)
@@ -358,7 +357,8 @@ class TestTheUpgrade:
 class TestTheDowngrade:
     """The yearly figure back as entry x count; history, emptiness and eras refused."""
 
-    def test_the_yearly_figure_is_the_entry_times_its_count(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
+    def test_the_yearly_figure_is_the_entry_times_its_count(self, app, seed_user):
         """``$2,000.01`` biweekly -> 2,000.01 x 26 = ``$52,000.26``."""
         with app.app_context():
             _, profile_id = _downgraded(seed_user, pay=Decimal("2000.01"))
@@ -390,8 +390,9 @@ class TestTheDowngrade:
 
             assert _annual_of(profile_id) == Decimal("50000.04")
 
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
     def test_a_profile_the_restore_missed_refuses_before_not_null(
-        self, app, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """A profile left without a yearly figure is named, with the diagnostic SELECT.
 
@@ -422,8 +423,9 @@ class TestTheDowngrade:
             assert _pay_list_exists()
             assert not _annual_column_exists()
 
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
     def test_the_diagnostic_lists_a_profile_the_restore_really_missed(
-        self, app, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """A profile with no entry that gets past the refusals is named, and the diagnostic lists it.
 
@@ -462,7 +464,8 @@ class TestTheDowngrade:
             ]
             assert not _annual_column_exists()
 
-    def test_the_round_trip_keeps_the_entry(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
+    def test_the_round_trip_keeps_the_entry(self, app, seed_user):
         """52,000.13 -> 2,000.01 -> 52,000.26 -> 2,000.01: every paycheck priced alike.
 
         The stored yearly figure moves to a multiple of the count; the entry,
@@ -504,7 +507,8 @@ class TestTheDowngrade:
             assert _pay_list_exists()
             assert not _annual_column_exists()
 
-    def test_a_profile_without_pay_refuses_and_writes_nothing(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
+    def test_a_profile_without_pay_refuses_and_writes_nothing(self, app, seed_user):
         """No door leaves a profile without an entry; the downgrade names one that has none."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -575,7 +579,8 @@ class TestTheDowngrade:
             assert "on or before the pay entry of 2026-01-01" in str(excinfo.value)
             assert _pay_list_exists()
 
-    def test_a_raise_landing_after_the_entry_does_not_refuse(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
+    def test_a_raise_landing_after_the_entry_does_not_refuse(self, app, seed_user):
         """Entry from 2026-01-02; a raise landing 2026-02-01 is after it: restored."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -589,7 +594,8 @@ class TestTheDowngrade:
 
             assert _annual_of(profile.id) == Decimal("52000.00")
 
-    def test_no_saved_payday_does_not_refuse_the_downgrade(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
+    def test_no_saved_payday_does_not_refuse_the_downgrade(self, app, seed_user):
         """The downgrade dates nothing, so an owner without a saved payday restores."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -606,7 +612,8 @@ class TestTheDowngrade:
 
             assert _annual_of(profile.id) == Decimal("52000.00")
 
-    def test_an_owner_with_two_pay_eras_refuses_the_downgrade(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("_without_the_pay_entry_rule", "_pair_shape", "seed_periods")
+    def test_an_owner_with_two_pay_eras_refuses_the_downgrade(self, app, seed_user):
         """The yearly figure multiplies by one era's count; two are refused, not guessed."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)

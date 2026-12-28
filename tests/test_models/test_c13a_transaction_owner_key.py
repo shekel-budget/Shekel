@@ -490,9 +490,8 @@ class TestDeletingAnOwnerIsRefused:
 class TestTheOwnerTravelsWithTheRowThroughItsWriters:
     """The doors state it, and the value they state is the parents'."""
 
-    def test_a_generated_row_takes_its_template_s_owner(
-        self, app, seed_user, seed_second_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_a_generated_row_takes_its_template_s_owner(self, app, seed_second_user):
         """The recurrence engine writes the owner it already knows.
 
         ``user_id`` sits beside ``template_id`` in that constructor rather

@@ -5,6 +5,8 @@ or closing bound and a one-time switch, and its preview stops at the loan's payo
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
@@ -101,9 +103,8 @@ class TestALoanPaymentsClosingBoundIsDerived:
     affordance a user sees, and the refusal is the rule a crafted POST meets.
     """
 
-    def test_the_control_renders_disabled_on_a_loan_payment(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_control_renders_disabled_on_a_loan_payment(self, app, auth_client, seed_user):
         """The user is told where the value comes from rather than shown a box.
 
         A disabled control posts nothing, so the mode key arrives ABSENT --
@@ -123,9 +124,8 @@ class TestALoanPaymentsClosingBoundIsDerived:
             assert "disabled" in control
             assert "projected payoff" in body
 
-    def test_a_crafted_submission_stating_a_bound_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_crafted_submission_stating_a_bound_is_refused(self, app, auth_client, seed_user):
         """Refused, and the stored bound is untouched.
 
         The refusal is what keeps the user's stated stop from being thrown
@@ -159,9 +159,8 @@ class TestALoanPaymentsClosingBoundIsDerived:
             assert rule.max_occurrences is None
             assert rule.end_date == before
 
-    def test_an_ordinary_edit_that_states_no_bound_still_saves(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_ordinary_edit_that_states_no_bound_still_saves(self, app, auth_client, seed_user):
         """The control: the refusal is on a STATED bound, not on loan payments.
 
         A user renaming their loan payment must not be blocked by a control
@@ -212,9 +211,8 @@ class TestALoanPaymentsOpeningBoundIsDerived:
     ``tests/test_services/test_loan_recurrence_sync/test_the_bound_never_written.py``.
     """
 
-    def test_the_control_renders_disabled_on_a_loan_payment(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_control_renders_disabled_on_a_loan_payment(self, app, auth_client, seed_user):
         """The user is told where the value comes from rather than shown a box.
 
         A disabled control posts nothing, so the key arrives ABSENT -- which
@@ -240,9 +238,8 @@ class TestALoanPaymentsOpeningBoundIsDerived:
             # red on a markup change that says nothing to the user.
             assert "first payment, and updated when the loan changes" in body
 
-    def test_a_crafted_submission_stating_a_start_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_crafted_submission_stating_a_start_is_refused(self, app, auth_client, seed_user):
         """Refused, and the stored opening bound is untouched.
 
         Reachable only by a crafted POST, because the control is disabled --
@@ -275,9 +272,8 @@ class TestALoanPaymentsOpeningBoundIsDerived:
             ).recurrence_rule
             assert rule.newest.starts_on == before
 
-    def test_an_ordinary_edit_that_states_no_start_still_saves(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_ordinary_edit_that_states_no_start_still_saves(self, app, auth_client, seed_user):
         """The control: the refusal is on a STATED bound, not on loan payments.
 
         A user renaming their loan payment must not be blocked by a control
@@ -353,9 +349,8 @@ class TestALoanPaymentCannotBeMadeOneTime:
     predicate this step replaced.
     """
 
-    def test_a_settings_carrying_loan_payment_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_settings_carrying_loan_payment_is_refused(self, app, auth_client, seed_user):
         """The arm that already worked, kept so the union cannot lose it."""
         with app.app_context():
             template = _loan_payment_template(seed_user)
@@ -382,9 +377,8 @@ class TestALoanPaymentCannotBeMadeOneTime:
                 TransferTemplate, template.id,
             ).recurrence_rule.id == rule_id
 
-    def test_a_loan_payment_with_NO_settings_row_is_refused_too(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_loan_payment_with_NO_settings_row_is_refused_too(self, app, auth_client, seed_user):
         """The production shape, and the one that was accepted before R7b-4.
 
         Identical to the case above except the template carries no
@@ -425,9 +419,8 @@ class TestALoanPaymentCannotBeMadeOneTime:
                 TransferTemplate, template.id,
             ).recurrence_rule.id == rule_id
 
-    def test_an_ordinary_transfer_can_still_be_made_one_time(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_ordinary_transfer_can_still_be_made_one_time(self, app, auth_client, seed_user):
         """The control: the refusal is on LOAN payments, not on transfers.
 
         Without this the union could be satisfied by a guard that refused
@@ -658,10 +651,8 @@ class TestThePreviewIsBoundedByTheLoansPayoff:
                 auth_client, self._PAYOFF + timedelta(days=1),
             ).data, "control: without the loan the same rule previews dates"
 
-    def test_another_owners_destination_is_404(
-        self, app, auth_client, seed_user, seed_periods_today,
-        seed_second_user,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_another_owners_destination_is_404(self, app, auth_client, seed_second_user):
         """An untrusted id becomes a row through the ownership gate: 404.
 
         The house rule -- one answer for "not found" and "not yours" -- and
@@ -677,9 +668,8 @@ class TestThePreviewIsBoundedByTheLoansPayoff:
 
             assert resp.status_code == 404
 
-    def test_a_destination_that_does_not_exist_is_404(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_destination_that_does_not_exist_is_404(self, app, auth_client):
         """Missing takes the same answer as foreign, so neither is a probe."""
         with app.app_context():
             resp = self._preview(
@@ -688,9 +678,8 @@ class TestThePreviewIsBoundedByTheLoansPayoff:
 
             assert resp.status_code == 404
 
-    def test_an_unparseable_destination_previews_the_unnarrowed_rule(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_unparseable_destination_previews_the_unnarrowed_rule(self, app, auth_client):
         """``?to_account_id=garbage`` is ABSENT, on the two dates' own ground.
 
         The ``<select>`` cannot post it, so it is a hand-crafted query, and

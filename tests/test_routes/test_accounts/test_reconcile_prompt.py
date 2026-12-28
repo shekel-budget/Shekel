@@ -186,7 +186,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
     def test_re_recording_the_same_balance_later_is_acknowledged(
-        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
+        self, app, auth_client, balance_it_sets,
     ):
         """A real write that changes no figure says so (finding **N-204**).
 
@@ -231,7 +231,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert "$1,500.00" in ack
 
     def test_a_write_that_moves_the_figure_is_not_acknowledged(
-        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
+        self, app, auth_client, balance_it_sets,
     ):
         """The non-vacuity control for the case above.
 
@@ -291,9 +291,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 "toast beside it says the same thing twice"
             )
 
-    def test_a_blank_date_box_is_acknowledged_for_TODAY(
-        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
-    ):
+    def test_a_blank_date_box_is_acknowledged_for_TODAY(self, app, auth_client, balance_it_sets):
         """The acknowledgement names the resolved day, not a guess.
 
         The one arm of the day the suite did not grade.  A blank date box
@@ -325,7 +323,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             ), "a blank date box means TODAY, not the day that governed before"
 
     def test_an_idempotent_re_assert_does_not_claim_to_have_recorded(
-        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
+        self, app, auth_client, balance_it_sets,
     ):
         """Ruling R-EQ's UNCHANGED outcome gets its own copy.
 

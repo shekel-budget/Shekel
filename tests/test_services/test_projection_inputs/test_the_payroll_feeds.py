@@ -76,9 +76,8 @@ class TestLoadPayrollFeeds:
         db.session.flush()
         return params
 
-    def test_the_fold_keys_each_line_by_its_target_account(
-        self, app, seed_user, seed_second_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_the_fold_keys_each_line_by_its_target_account(self, app, seed_user, seed_second_user):
         """Each account receives the deduction lines that NAME it, and no others.
 
         Acct A's $500 and Acct B's $250 come off the engine's own
@@ -100,9 +99,8 @@ class TestLoadPayrollFeeds:
                 assert feeds[ids["acct_a_id"]].employee_at(period) == Decimal("500")
                 assert feeds[ids["acct_b_id"]].employee_at(period) == Decimal("250")
 
-    def test_two_deductions_on_ONE_profile_are_summed_ONCE(
-        self, app, seed_user, seed_second_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_two_deductions_on_ONE_profile_are_summed_ONCE(self, app, seed_user, seed_second_user):
         """An account funded twice by one job reads the SUM, not the double.
 
         The fold reads each funding PROFILE's breakdown, and one breakdown
@@ -154,9 +152,8 @@ class TestLoadPayrollFeeds:
         axis = calendar.projection_axis(calendar.opening_bound(), far)
         return next(p for p in axis if p.start_date > far - timedelta(days=30))
 
-    def test_a_period_PAST_the_horizon_is_priced_not_held(
-        self, app, seed_user, seed_second_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_a_period_PAST_the_horizon_is_priced_not_held(self, app, seed_user, seed_second_user):
         """Both resolvers answer a projected period off the engine.
 
         **The capability plan step salary:S3-e-2 exists for** (ruling
@@ -189,8 +186,9 @@ class TestLoadPayrollFeeds:
             assert feed.employee_at(projected) == Decimal("500")
             assert feed.gross_at(projected) == Decimal("3846.15")
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_a_cadence_skip_PAST_the_horizon_prices_zero_not_the_previous_payday(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """A 24-per-year line is ``$0.00`` on a projected month's third payday.
 
@@ -247,8 +245,9 @@ class TestLoadPayrollFeeds:
             assert feed.employee_at(three[1]) == Decimal("350")
             assert feed.employee_at(three[2]) == Decimal("250")
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_a_resolver_fired_past_the_loader_issues_NO_query(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """Walking a feed over projected periods touches the database not at all.
 
@@ -349,8 +348,9 @@ class TestLoadPayrollFeeds:
             ]
             assert any(taken) and not all(taken)
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_an_inactive_or_ARCHIVED_line_contributes_nothing(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """Acct A reads $500, not $500 + $999 + $888.
 
@@ -374,8 +374,9 @@ class TestLoadPayrollFeeds:
             )[ids["acct_a_id"]]
             assert feed.employee_at(calendar.saved()[0]) == Decimal("500")
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_a_gross_is_priced_only_where_a_funding_profile_is_NAMED(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """``salary_profile_id`` set -> a gross per payday; unset -> none at all.
 
@@ -432,8 +433,9 @@ class TestLoadPayrollFeeds:
             assert feeds[ids["acct_b_id"]].funds_employer is False
             assert feeds[ids["acct_b_id"]].gross_at(first) is None
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_the_employer_basis_is_base_pay_not_the_gross_a_taxable_earning_joins(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """Beside a $45 taxable earning the funding profile's basis stays $3,846.15, not $3,891.15.
 
@@ -474,8 +476,9 @@ class TestLoadPayrollFeeds:
             assert priced.earnings.gross_biweekly == Decimal("3891.15")
             assert feeds[ids["acct_a_id"]].gross_at(first) == Decimal("3846.15")
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_an_ARCHIVED_funding_profile_models_no_employer_money(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """A job the owner has left does not fund an employer contribution.
 
@@ -501,9 +504,8 @@ class TestLoadPayrollFeeds:
             )[ids["acct_a_id"]]
             assert feed.funds_employer is False
 
-    def test_ANOTHER_OWNERS_profile_prices_nothing(
-        self, app, seed_user, seed_second_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_ANOTHER_OWNERS_profile_prices_nothing(self, app, seed_user, seed_second_user):
         """The read scopes by owner, not only the write door.
 
         ``salary:R14-a`` closed the forged FK at the deduction door and its
@@ -533,8 +535,9 @@ class TestLoadPayrollFeeds:
             )[ids["acct_a_id"]]
             assert feed.funds_employer is False
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_the_result_is_total_over_the_accounts_asked_for(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """An account no payroll funds maps to the EMPTY feed, not to nothing.
 
@@ -634,9 +637,8 @@ class TestTheFeedIsBuiltOverTheWiring:
         return next(p for p in axis if p.start_date.year == year
                     and p.start_date.month >= 9)
 
-    def test_the_composed_door_is_the_two_halves(
-        self, app, seed_user, seed_second_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_the_composed_door_is_the_two_halves(self, app, seed_user, seed_second_user):
         """What the callers still call answers what the halves answer."""
         with app.app_context():
             ids, profile, params_by_account, _ = self._wired(
@@ -675,8 +677,9 @@ class TestTheFeedIsBuiltOverTheWiring:
             assert halves[ids["acct_a_id"]].employee_at(first) == Decimal("500")
             assert halves[ids["acct_a_id"]].gross_at(first) == Decimal("3846.15")
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_one_wiring_is_priced_under_two_raise_sets_with_no_query(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """The purpose of the split: rebuild the resolvers, re-issue nothing.
 
@@ -725,8 +728,9 @@ class TestTheFeedIsBuiltOverTheWiring:
                 "rows' gross"
             )
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_price_payroll_feeds_prices_each_profile_under_ITS_OWN_terms(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """The one pricer-map spelling dispatches ``terms_for`` per profile.
 
@@ -787,8 +791,9 @@ class TestTheFeedIsBuiltOverTheWiring:
                 is not pricing.for_profile(active)
             )
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_a_pricer_map_missing_a_wired_profile_is_REFUSED(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """A public door's precondition, refused once by name.
 

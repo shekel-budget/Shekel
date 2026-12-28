@@ -12,6 +12,8 @@ Tests the resolve_grid_account() fallback chain:
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
+
 from app import ref_cache
 from app.enums import AcctTypeEnum
 from app.extensions import db
@@ -552,7 +554,8 @@ class TestHoldsAnchoredCash:
         with app.app_context():
             assert holds_anchored_cash(_create_mortgage_account(seed_user)) is False
 
-    def test_an_account_with_no_type_row_is_held(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_an_account_with_no_type_row_is_held(self, app):
         """The degenerate branch, matching ``classify_account``'s None-is-PLAIN.
 
         A partially loaded account must not make the door disappear; the
@@ -628,7 +631,8 @@ class TestServesCashDetail:
         with app.app_context():
             assert serves_cash_detail(_create_mortgage_account(seed_user)) is False
 
-    def test_an_account_with_no_type_row_is_served(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_an_account_with_no_type_row_is_served(self, app):
         """The degenerate branch: None-is-PLAIN, and a plain account is no card."""
         with app.app_context():
             assert serves_cash_detail(

@@ -86,9 +86,9 @@ class TestNothingAssignsTheDayShown:
         with pytest.raises(AttributeError):
             setattr(rows[model], field, _ANOTHER_DAY)
 
-    def test_the_constructor_raises(self, rows, model):
+    @pytest.mark.usefixtures("rows")
+    def test_the_constructor_raises(self, model):
         """A new row is dated by the name it states the day under."""
-        del rows
         with pytest.raises(AttributeError):
             model(due_date=_TYPED)
 

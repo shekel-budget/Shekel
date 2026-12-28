@@ -221,8 +221,9 @@ def _reload(template):
 class TestWhatTheEditFormEmits:
     """The rendered attributes, one edit shape at a time."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_repeating_savings_transfer_names_the_payment_less_loans(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """A repeating transfer into SAVINGS: only a payment-less loan derives anything.
 
@@ -242,9 +243,8 @@ class TestWhatTheEditFormEmits:
 
             assert _derived_set(_edit_form(auth_client, template)) == str(unpaid.id)
 
-    def test_a_repeating_second_transfer_names_the_other_loan(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_repeating_second_transfer_names_the_other_loan(self, app, auth_client, seed_user):
         """A repeating SECOND transfer into a paid loan: its own loan is not listed.
 
         The loan's standing payment is the OLDER definition (the loan door's
@@ -269,9 +269,8 @@ class TestWhatTheEditFormEmits:
             assert "disabled" not in _destination_select_tag(html)
             assert "disabled" not in _starts_on_input_tag(html)
 
-    def test_a_one_time_transfer_into_a_loan_keeps_that_loan_in(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_one_time_transfer_into_a_loan_keeps_that_loan_in(self, app, auth_client, seed_user):
         """A transfer that does not repeat yet: adding a cadence derives for its own loan.
 
         The door's authoring shape derives for whatever payment-less loan the
@@ -295,9 +294,8 @@ class TestWhatTheEditFormEmits:
             assert _derived_set(html) == str(unpaid.id)
             assert "disabled" not in _destination_select_tag(html)
 
-    def test_the_standing_payment_is_pinned(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_standing_payment_is_pinned(self, app, auth_client, seed_user):
         """The loan's standing payment: empty sets, a disabled destination, the sentence.
 
         Its two bound rows are ALREADY server-locked (plan step R7d-f); what
@@ -321,8 +319,9 @@ class TestWhatTheEditFormEmits:
             "the standing payment's Starts on row is server-locked"
         )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_archived_transfer_into_a_payment_less_loan_renders_as_the_standing_payment(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """Ruling **R-R86**: the archived reading of the identity, on the form.
 
@@ -353,8 +352,9 @@ class TestWhatTheEditFormEmits:
         assert "disabled" in _starts_on_input_tag(html)
         assert "disabled" in _end_mode_select_tag(html)
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_archived_transfer_older_than_the_live_payment_renders_as_the_standing_payment(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """The seam's reading: older than the live payment, it IS standing on unarchive.
 
@@ -386,8 +386,9 @@ class TestWhatTheEditFormEmits:
         assert "disabled" in _starts_on_input_tag(html)
         assert "disabled" in _end_mode_select_tag(html)
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_archived_transfer_younger_than_the_live_payment_is_a_second_transfer(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """CONTROL for R-R86's reach: the loan holds an OLDER payment, so nothing locks.
 
@@ -411,9 +412,8 @@ class TestWhatTheEditFormEmits:
         assert "disabled" not in _starts_on_input_tag(html)
         assert "disabled" not in _end_mode_select_tag(html)
 
-    def test_a_settings_carrying_second_payment_is_pinned_too(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_settings_carrying_second_payment_is_pinned_too(self, app, auth_client, seed_user):
         """The R-R76 union's other arm: pinned, though its rows are OPEN.
 
         A generic recurring transfer is the loan's standing payment (older
@@ -445,9 +445,8 @@ class TestWhatTheEditFormEmits:
             "a second payment's Starts on row is the owner's: the pin is not the lock"
         )
 
-    def test_an_unpinned_form_shows_no_pin_sentence(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_unpinned_form_shows_no_pin_sentence(self, app, auth_client, seed_user):
         """CONTROL: the sentence and the help element appear only when pinned."""
         with app.app_context():
             template = _template_into(
@@ -461,9 +460,8 @@ class TestWhatTheEditFormEmits:
         assert 'id="to-account-help"' not in html
         assert "disabled" not in _destination_select_tag(html)
 
-    def test_both_help_rows_carry_both_sentences(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_both_help_rows_carry_both_sentences(self, app, auth_client, seed_user):
         """The edit form's two help rows are swappable, because its rows can lock without a reload.
 
         The script swaps each row's help between the two sentences the
@@ -486,9 +484,8 @@ class TestWhatTheEditFormEmits:
             assert "data-locked-text=" in tag, help_id
             assert "data-open-text=" in tag, help_id
 
-    def test_the_transaction_form_ships_no_sets(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_transaction_form_ships_no_sets(self, app, auth_client, seed_user):
         """NEGATIVE CONTROL: the attributes belong to the transfer form alone.
 
         A transaction template has no destination, so its form emits no set to
@@ -516,8 +513,9 @@ class TestWhatThePinnedFormPosts:
     name-collision flash).
     """
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_rename_without_a_destination_key_saves_and_moves_nothing(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """An absent ``to_account_id`` is "not moving": the save proceeds, the column stays."""
         with app.app_context():
@@ -544,8 +542,9 @@ class TestWhatThePinnedFormPosts:
         pytest.param(True, id="the pinned standing payment (no destination key at all)"),
         pytest.param(False, id="a partial update of a one-time transfer (destination key omitted)"),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_stored_destination_chosen_as_the_source_is_refused(
-        self, app, auth_client, seed_user, seed_periods, repeats,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, repeats,
     ):
         """Source set to the stored destination, no destination key: refused with the schema's sentence.
 
@@ -600,9 +599,8 @@ class TestWhatThePinnedFormPosts:
 class TestWhatTheArchivedFormPosts:
     """Ruling **R-R86** at the door: the archived form posts nothing, and a crafted bound is refused."""
 
-    def test_a_rename_saves_and_touches_neither_bound(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_rename_saves_and_touches_neither_bound(self, app, auth_client, seed_user):
         """What the locked archived form emits: the stored bounds ride through untouched.
 
         The archived transfer stores an owner's start and stop (it was a
@@ -648,9 +646,8 @@ class TestWhatTheArchivedFormPosts:
             {"recurrence_end_mode": "on_date", "end_date": "2027-01-01"}, id="a stop",
         ),
     ])
-    def test_a_crafted_bound_is_refused(
-        self, app, auth_client, seed_user, seed_periods, crafted,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_crafted_bound_is_refused(self, app, auth_client, seed_user, crafted):
         """REC-522's door: a bound posted for an archived would-be payment is refused.
 
         The rows are disabled, so a key for either is a crafted POST, and
@@ -691,7 +688,8 @@ class TestWhatTheArchivedFormPosts:
 class TestTheEditProducer:
     """``loan_destination_locks_for_edit`` read directly, off a pass."""
 
-    def test_the_unpinned_shapes(self, app, seed_user, seed_periods):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_unpinned_shapes(self, app, seed_user):
         """Savings, a second transfer and a one-off all ship the payment-less loans.
 
         Ascending by account id.  MOVED BY RULING at plan step R7d-g-2
@@ -716,9 +714,8 @@ class TestTheEditProducer:
             assert loan_destination_locks_for_edit(second, ctx) == expected
             assert loan_destination_locks_for_edit(one_off, ctx) == expected
 
-    def test_a_pinned_definition_by_any_identity(
-        self, app, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_pinned_definition_by_any_identity(self, app, seed_user):
         """Every arm of the R-R76 union answers the pinned value, set empty.
 
         The standing payment, a settings-carrying second payment, and --
@@ -743,9 +740,8 @@ class TestTheEditProducer:
             assert loan_destination_locks_for_edit(settings_carrying, ctx) == pinned
             assert loan_destination_locks_for_edit(archived, ctx) == pinned
 
-    def test_the_archived_reading_of_the_identity(
-        self, app, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_archived_reading_of_the_identity(self, app, seed_user):
         """``bounds_are_the_loans``, every arm (ruling **R-R86**).
 
         True for the standing payment, for a recurring transfer archived
@@ -791,7 +787,8 @@ class TestTheEditProducer:
             assert bounds_are_the_loans(archived_one_off, ctx) is False
             assert bounds_are_the_loans(archived_savings, ctx) is False
 
-    def test_an_owner_with_no_loan(self, app, seed_user, seed_periods):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_owner_with_no_loan(self, app, seed_user):
         """An empty set and no pin: the script listens for nothing."""
         with app.app_context():
             template = _template_into(

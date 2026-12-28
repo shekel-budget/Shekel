@@ -35,7 +35,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
     passes.
     """
 
-    def test_it_releases_an_anchor_worked_out_over_the_changed_day(self, app, seed_user):
+    def test_it_releases_an_anchor_worked_out_over_the_changed_day(self, seed_user):
         """A line recorded inside an anchor's window was not in its solve."""
         row = _seed_import(
             seed_user["account"], stated="1085.00",
@@ -62,7 +62,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         assert release.lines_changed_from == date(2026, 3, 2)
         assert standing_bank_levels(seed_user["account"].id) == []
 
-    def test_it_LEAVES_an_anchor_that_predates_the_change(self, app, seed_user):
+    def test_it_LEAVES_an_anchor_that_predates_the_change(self, seed_user):
         """A line after an anchor's day says nothing about days before it."""
         row = _seed_import(
             seed_user["account"], stated="1100.00",
@@ -83,7 +83,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         assert level.observed_on == date(2026, 3, 1)
         assert release is None
 
-    def test_the_recording_import_is_EXCLUDED_from_its_own_release(self, app, seed_user):
+    def test_the_recording_import_is_EXCLUDED_from_its_own_release(self, seed_user):
         """It solved against its own COMPLETE line list, so nothing undercuts it."""
         row = _seed_import(
             seed_user["account"], stated="1085.00",
@@ -100,7 +100,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         assert level.observed_on == date(2026, 3, 3)
         assert release is None
 
-    def test_it_is_scoped_to_ITS_OWN_account(self, app, seed_user, seed_second_user):
+    def test_it_is_scoped_to_ITS_OWN_account(self, seed_user, seed_second_user):
         """Another owner's anchors are not this owner's to release."""
         other = _seed_import(
             seed_second_user["account"], stated="9000.00",
@@ -122,7 +122,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         assert level.observed_on == date(2026, 3, 3)
         assert release is None
 
-    def test_a_released_level_is_released_ONCE(self, app, seed_user):
+    def test_a_released_level_is_released_ONCE(self, seed_user):
         """A withdrawn level rests on nothing: a second change releases nothing.
 
         ``resting_on`` reads STANDING levels, so the second door finds none,
@@ -154,7 +154,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         _level, release = _placement(row)
         assert release.released_by_import_id == first.id
 
-    def test_deleting_the_CAUSE_keeps_the_release_and_nulls_the_cause(self, app, seed_user):
+    def test_deleting_the_CAUSE_keeps_the_release_and_nulls_the_cause(self, seed_user):
         """The one UPDATE the append-only refusal admits: the key's SET NULL.
 
         The level stays withdrawn -- nothing re-instates it -- and the release
@@ -205,7 +205,7 @@ class TestWhichPlacementsRestOnAChangedDay:
     takes for ``_merchants``.
     """
 
-    def test_a_placement_ON_the_changed_day_itself_rests_on_it(self, app, seed_user):
+    def test_a_placement_ON_the_changed_day_itself_rests_on_it(self, seed_user):
         """The boundary is inclusive: a placement at *d* rests on *d*'s lines.
 
         A placement rests on the days that were imported when it was worked
@@ -227,7 +227,7 @@ class TestWhichPlacementsRestOnAChangedDay:
         ] == [row.id]
         assert resting_on(standing, LineChange(days=(date(2026, 3, 4),))) == []
 
-    def test_standing_bank_levels_holds_the_PLACED_ones_only(self, app, seed_user):
+    def test_standing_bank_levels_holds_the_PLACED_ones_only(self, seed_user):
         """A claim with no placement owns no level and is not fetched.
 
         And the OWNER's own levels are not bank levels: an assertion typed
@@ -259,7 +259,7 @@ class TestWhichPlacementsRestOnAChangedDay:
             for one in standing_bank_levels(seed_user["account"].id)
         ] == [placed.id]
 
-    def test_the_exclusion_leaves_the_named_import_and_no_other(self, app, seed_user):
+    def test_the_exclusion_leaves_the_named_import_and_no_other(self, seed_user):
         """Two placements rest on the day; naming one leaves exactly the other."""
         first = _seed_import(
             seed_user["account"], stated="1085.00",

@@ -371,9 +371,8 @@ class TestTooltipContent:
             r'<span class="txn-open"[^>]*title="([^"]*)"', html,
         )
 
-    def test_tooltip_contains_full_amount_with_cents(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_contains_full_amount_with_cents(self, app, auth_client, seed_user):
         """Tooltip shows the full dollar amount with two decimal places,
         including comma-separated thousands (e.g. $1,234.56).
         """
@@ -404,9 +403,8 @@ class TestTooltipContent:
                 t.startswith("$1,235 ") or t == "$1,235" for t in titles
             ), "Tooltip should show cents, not rounded amount"
 
-    def test_tooltip_shows_actual_vs_estimated_when_different(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_shows_actual_vs_estimated_when_different(self, app, auth_client, seed_user):
         """When actual_amount differs from estimated_amount, the tooltip shows
         both: '$487.32 (est: $500.00)'.
         """
@@ -434,9 +432,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "$487.32" in t and "(est: $500.00)" in t]
             assert matching, f"Expected '$487.32 (est: $500.00)', got: {titles}"
 
-    def test_tooltip_hides_estimate_when_amounts_equal(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_hides_estimate_when_amounts_equal(self, app, auth_client, seed_user):
         """When actual_amount equals estimated_amount, the tooltip shows only
         the amount without the '(est: ...)' comparison.
         """
@@ -467,9 +464,8 @@ class TestTooltipContent:
                 "Tooltip should not show '(est:' when amounts are equal"
             )
 
-    def test_tooltip_includes_paid_status(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_includes_paid_status(self, app, auth_client, seed_user):
         """Tooltip includes '-- Paid' for transactions with Paid status."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -495,9 +491,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "-- Paid" in t]
             assert matching, f"Expected tooltip with '-- Paid', got: {titles}"
 
-    def test_tooltip_includes_projected_status(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_includes_projected_status(self, app, auth_client, seed_user):
         """Tooltip includes '-- Projected' for projected transactions."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -522,9 +517,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "-- Projected" in t]
             assert matching, f"Expected tooltip with '-- Projected', got: {titles}"
 
-    def test_tooltip_includes_notes(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_includes_notes(self, app, auth_client, seed_user):
         """Tooltip includes notes when present on the transaction."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -550,9 +544,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "-- Auto-pay on the 15th" in t]
             assert matching, f"Expected notes in tooltip, got: {titles}"
 
-    def test_tooltip_no_trailing_separator_when_no_notes(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_no_trailing_separator_when_no_notes(self, app, auth_client, seed_user):
         """When notes are empty/None, the tooltip does not have a trailing
         '-- ' separator with nothing after it.
         """
@@ -586,9 +579,8 @@ class TestTooltipContent:
                     f"Tooltip has trailing separator: '{title}'"
                 )
 
-    def test_tooltip_handles_zero_amount(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_handles_zero_amount(self, app, auth_client, seed_user):
         """Tooltip renders $0.00 correctly for a zero-amount transaction."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -613,9 +605,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "$0.00" in t]
             assert matching, f"Expected tooltip with $0.00, got: {titles}"
 
-    def test_tooltip_handles_large_amount(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_handles_large_amount(self, app, auth_client, seed_user):
         """Tooltip formats large amounts with comma-separated thousands."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -640,9 +631,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "$12,345.67" in t]
             assert matching, f"Expected tooltip with $12,345.67, got: {titles}"
 
-    def test_tooltip_survives_htmx_cell_update(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_survives_htmx_cell_update(self, app, auth_client, seed_user):
         """After a PATCH update via quick edit, the re-rendered cell includes
         a title attribute with the updated amount (server-side rendering).
         """
@@ -678,9 +668,8 @@ class TestTooltipContent:
                 f"Expected $95.50 in PATCH response title, got: {html[:500]}"
             )
 
-    def test_tooltip_no_redundant_name(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_no_redundant_name(self, app, auth_client, seed_user):
         """The tooltip does NOT contain the transaction name (it moved to
         the row header in Commit #15).
         """

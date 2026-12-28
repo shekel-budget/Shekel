@@ -6,6 +6,8 @@ from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 
@@ -289,7 +291,8 @@ class TestThirdPaycheckDetection:
 class TestYearOverview:
     """Tests for the year overview aggregation."""
 
-    def test_year_overview_12_months(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_year_overview_12_months(self, app, seed_user):
         """YearOverview has exactly 12 MonthSummary entries."""
         with app.app_context():
             result = calendar_service.get_year_overview(

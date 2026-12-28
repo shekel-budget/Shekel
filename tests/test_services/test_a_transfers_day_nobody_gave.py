@@ -178,9 +178,8 @@ class TestEveryStoredState:
     """The app's reading of 315 payments into a card, against another's writing of the rule."""
 
     @pytest.mark.parametrize("side", ["card", "checking"])
-    def test_each_reads_the_day_the_rule_gives_it(self, app, seed_user, seed_periods, side):
+    def test_each_reads_the_day_the_rule_gives_it(self, seed_user, seed_periods, side):
         """Read together, as a balance reads them, and each against :mod:`tests._events`."""
-        del app
         planted = plant_sides_with_no_day(seed_user, seed_periods[1])
         account = getattr(planted, side)
         read = {
@@ -210,9 +209,8 @@ def _to_savings(seed_user, *, opened_on, settled_on=None):
 class TestTheOpeningOfTheAccountItReached:
     """A worked-out day is never on or before the day the account's records start."""
 
-    def test_a_day_typed_for_the_other_side_may_not_carry_it_there(self, app, seed_user):
+    def test_a_day_typed_for_the_other_side_may_not_carry_it_there(self, seed_user):
         """Savings opens on day 5.  Day 5 typed for checking would put savings' side there."""
-        del app
         start = seed_user["bootstrap_period"].start_date
         opened_on = start + timedelta(days=5)
         savings, transfer = _to_savings(seed_user, opened_on=opened_on)
@@ -238,9 +236,8 @@ class TestTheOpeningOfTheAccountItReached:
             after, HowKnown.WORKED_OUT,
         )
 
-    def test_it_is_the_first_day_that_opening_may_not_reach(self, app, seed_user):
+    def test_it_is_the_first_day_that_opening_may_not_reach(self, seed_user):
         """Checking's day is typed as day 7, so savings' records may not start by day 7."""
-        del app
         start = seed_user["bootstrap_period"].start_date
         savings, transfer = _to_savings(seed_user, opened_on=start)
         assert earliest_recorded_movement_day(savings.id) == (
@@ -262,14 +259,11 @@ class TestATypedDaySpeaksForTheOtherSide:
     @pytest.mark.parametrize("known, after, kept", [
         (an_entered_day, 5, True), (an_entered_day, 6, False), (an_observed_day, 6, True),
     ])
-    def test_it_ends_a_balance_that_had_not_got_the_money(
-        self, app, seed_user, known, after, kept,
-    ):
+    def test_it_ends_a_balance_that_had_not_got_the_money(self, seed_user, known, after, kept):
         """Day 5 typed for checking says nothing against it; day 6 is after it, so it ends.
 
         Checking's bank showing day 6 says nothing of savings, so what he said stands.
         """
-        del app
         start = seed_user["bootstrap_period"].start_date
         savings, transfer = _to_savings(
             seed_user, opened_on=start, settled_on=start + timedelta(days=2),

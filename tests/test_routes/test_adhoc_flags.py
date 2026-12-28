@@ -319,9 +319,8 @@ class TestOneOffFlagUI:
             assert income.status_code == 200
             assert b"leftover_answer_id" not in income.data
 
-    def test_add_transaction_modal_renders_flag_controls(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_add_transaction_modal_renders_flag_controls(self, app, auth_client):
         """The grid's Add Transaction modal opens with nothing picked.
 
         Its fieldset carries what ``leftover_setting.js`` reads to turn it off
@@ -574,7 +573,7 @@ class TestOneOffCompanionVisibility:
     """A companion sees a one-off by its definition's companion_visible flag."""
 
     def test_companion_sees_a_visible_one_off(
-        self, app, seed_user, seed_periods_today, seed_companion, companion_client,
+        self, app, seed_user, seed_periods_today, companion_client,
     ):
         """A one-off whose definition is companion_visible appears in the companion view."""
         with app.app_context():
@@ -589,7 +588,7 @@ class TestOneOffCompanionVisibility:
             assert b"Shared Dinner" in resp.data
 
     def test_companion_cannot_see_a_hidden_one_off(
-        self, app, seed_user, seed_periods_today, seed_companion, companion_client,
+        self, app, seed_user, seed_periods_today, companion_client,
     ):
         """A one-off whose definition is not companion_visible is hidden."""
         with app.app_context():
@@ -604,7 +603,7 @@ class TestOneOffCompanionVisibility:
             assert b"Secret Gift" not in resp.data
 
     def test_companion_entry_access_on_a_visible_one_off(
-        self, app, seed_user, seed_periods_today, seed_companion, companion_client,
+        self, app, seed_user, seed_periods_today, companion_client,
     ):
         """A companion may read entries on a visible one-off envelope."""
         with app.app_context():
@@ -618,7 +617,7 @@ class TestOneOffCompanionVisibility:
             assert b"Lunch" in resp.data
 
     def test_companion_entry_access_denied_on_a_hidden_one_off(
-        self, app, seed_user, seed_periods_today, seed_companion, companion_client,
+        self, app, seed_user, seed_periods_today, companion_client,
     ):
         """A companion cannot read entries on a hidden one-off (404)."""
         with app.app_context():

@@ -498,9 +498,7 @@ class TestSeedUserSubprocessScrub:
         env.update(overrides)
         return env
 
-    def test_subprocess_does_not_print_password_after_seed(
-        self, app,  # pylint: disable=unused-argument
-    ):
+    def test_subprocess_does_not_print_password_after_seed(self):
         """``python -m scripts.seed_user`` does not echo the password.
 
         The script's print/log statements were already redacted in

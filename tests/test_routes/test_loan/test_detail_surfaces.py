@@ -7,6 +7,7 @@ import re
 from datetime import date, time
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import event
 
 from app.enums import AcctTypeEnum, StatusEnum
@@ -85,7 +86,8 @@ class TestPaymentBreakdown:
     edge cases, and renders the progress bar with accurate percentages.
     """
 
-    def test_breakdown_shows_on_dashboard(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_shows_on_dashboard(self, auth_client, seed_user):
         """Mortgage with escrow: breakdown card shows P/I/E amounts.
 
         Setup: $250,000 mortgage at 6.5%, 360 months, origination 2023-06-01.
@@ -113,7 +115,8 @@ class TestPaymentBreakdown:
         # Escrow = $800/mo (9600/12).
         assert "800.00" in html
 
-    def test_breakdown_no_escrow(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_no_escrow(self, auth_client, seed_user):
         """Auto loan with no escrow: only P/I shown, escrow line absent."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
@@ -125,7 +128,8 @@ class TestPaymentBreakdown:
         # Escrow line should not appear.
         assert "to escrow" not in html
 
-    def test_breakdown_proportions_sum_to_100(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_proportions_sum_to_100(self, auth_client, seed_user):
         """Displayed percentages sum to exactly 100.0%.
 
         Parse the three percentage values from the HTML and verify
@@ -146,7 +150,8 @@ class TestPaymentBreakdown:
             f"Percentages sum to {total}, expected 100.0"
         )
 
-    def test_breakdown_hidden_no_params(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_hidden_no_params(self, auth_client, seed_user):
         """Loan without LoanParams: breakdown card not shown."""
         # Create a bare account with no params.
         loan_type = db.session.query(AccountType).filter_by(
@@ -209,7 +214,8 @@ class TestPaymentBreakdown:
         # the confirmed payment's row would show "Confirmed" badge.
         assert "Payment allocation" in html
 
-    def test_breakdown_escrow_zero_hidden(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_escrow_zero_hidden(self, auth_client, seed_user):
         """Mortgage where all escrow components are inactive: escrow hidden.
 
         Even though the loan type typically has escrow, if all components
@@ -244,7 +250,8 @@ class TestPaymentBreakdown:
         assert "Payment allocation" in html
         assert "to principal" in html
 
-    def test_breakdown_escrow_inflation_note(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_escrow_inflation_note(self, auth_client, seed_user):
         """O-3: Escrow with inflation_rate shows projected increase note.
 
         When escrow components have non-null inflation rates, the
@@ -262,8 +269,9 @@ class TestPaymentBreakdown:
         html = resp.data.decode()
         assert "inflation estimates" in html
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_breakdown_sums_the_coming_months_payments_and_skips_catch_ups(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """The bar is the coming installment MONTH: every payment due in it, summed.
 
@@ -310,9 +318,8 @@ class TestPaymentBreakdown:
         pcts = re.findall(r'data-progress-pct="([0-9.]+)"', html)
         assert sum(Decimal(p) for p in pcts) == Decimal("100.0")
 
-    def test_breakdown_names_an_overdue_month_by_its_own_installment(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_names_an_overdue_month_by_its_own_installment(self, auth_client, seed_user):
         """Feb 1 and Mar 1 unpaid on Mar 20: the bar is February's, not the day it lands.
 
         A $250k / 6.5% / 360-month mortgage from 2026-01-01 with no recurring
@@ -331,7 +338,8 @@ class TestPaymentBreakdown:
         card = html[html.index("Feb 2026 payment"):]
         assert "$1,580.17" in card and "$226.00" in card and "$1,354.17" in card
 
-    def test_breakdown_no_inflation_note_when_zero(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_no_inflation_note_when_zero(self, auth_client, seed_user):
         """Escrow with zero or null inflation_rate: no inflation note."""
         acct = _create_mortgage(seed_user, db.session)
         _add_escrow(
@@ -448,8 +456,9 @@ class TestLoanDetailMeasuredSurfaces:
         )
         assert control == 1
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_loan_with_no_confirmed_payment_shows_no_payment_history(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """A configured loan with no payment hides the table and reads "Projected".
 
@@ -474,7 +483,8 @@ class TestLoanDetailMeasuredSurfaces:
         assert "Projected from schedule" in html
         assert "Balance anchors" in html
 
-    def test_no_duplicate_oob_chip_ids_on_initial_load(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_duplicate_oob_chip_ids_on_initial_load(self, auth_client, seed_user):
         """The band chips' OOB ids appear exactly once on the initial page load.
 
         The escrow / rate-history partials emit their out-of-band chip copies

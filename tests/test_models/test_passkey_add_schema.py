@@ -111,7 +111,7 @@ def _trigger_count():
 class TestTheColumns:
     """Eight columns; the passkey made is empty until the registration makes it."""
 
-    def test_it_carries_exactly_the_eight_columns(self, app):
+    def test_it_carries_exactly_the_eight_columns(self):
         """Named rather than counted, so a rename is as visible as an add.
 
         No ``ceremony`` column: whether the registration has completed is
@@ -123,7 +123,7 @@ class TestTheColumns:
             "credential_id", "public_key", "sign_count", "name",
         }
 
-    def test_only_the_passkey_made_is_nullable_in_the_database(self, app):
+    def test_only_the_passkey_made_is_nullable_in_the_database(self):
         """Asked of ``information_schema``, not the model."""
         nullable = db.session.execute(sqlalchemy.text(
             "SELECT column_name FROM information_schema.columns "
@@ -133,7 +133,7 @@ class TestTheColumns:
 
         assert nullable == ["credential_id", "name", "public_key", "sign_count"]
 
-    def test_the_account_is_found_by_a_unique_index(self, app):
+    def test_the_account_is_found_by_a_unique_index(self):
         """The one-per-account constraint is the index the lookup by account uses."""
         definition = db.session.execute(sqlalchemy.text(
             "SELECT indexdef FROM pg_indexes "
@@ -149,47 +149,47 @@ class TestTheColumns:
 class TestTheKeys:
     """Each refusal, fired and named, beside the edge it admits."""
 
-    def test_an_add_whose_registration_is_in_flight_is_admitted(self, app, seed_user):
+    def test_an_add_whose_registration_is_in_flight_is_admitted(self, seed_user):
         """The control: a challenge and its moment, no passkey made yet."""
         assert _admitted(_an_add(seed_user["user"].id))
 
-    def test_an_add_whose_sign_in_is_in_flight_is_admitted(self, app, seed_user):
+    def test_an_add_whose_sign_in_is_in_flight_is_admitted(self, seed_user):
         """The control: the passkey made, all four filled."""
         assert _admitted(_an_add(seed_user["user"].id, made=True))
 
     @pytest.mark.parametrize("column", sorted(_MADE))
-    def test_a_passkey_made_missing_one_part_is_refused(self, app, seed_user, column):
+    def test_a_passkey_made_missing_one_part_is_refused(self, seed_user, column):
         """Three of the four: the keeping would copy a passkey with a hole in it."""
         add = _an_add(seed_user["user"].id, made=True, **{column: None})
 
         assert _refusal_of(add) == "ck_passkey_adds_made_together"
 
     @pytest.mark.parametrize("column", sorted(_MADE))
-    def test_one_part_of_a_passkey_alone_is_refused(self, app, seed_user, column):
+    def test_one_part_of_a_passkey_alone_is_refused(self, seed_user, column):
         """One of the four with no passkey made."""
         add = _an_add(seed_user["user"].id, **{column: _MADE[column]})
 
         assert _refusal_of(add) == "ck_passkey_adds_made_together"
 
-    def test_a_challenge_shorter_than_webauthn_advises_is_refused(self, app, seed_user):
+    def test_a_challenge_shorter_than_webauthn_advises_is_refused(self, seed_user):
         """15 bytes, one short of 16."""
         add = _an_add(seed_user["user"].id, challenge=b"\x07" * (CHALLENGE_MIN_BYTES - 1))
 
         assert _refusal_of(add) == "ck_passkey_adds_challenge_length"
 
-    def test_a_challenge_of_16_bytes_is_admitted(self, app, seed_user):
+    def test_a_challenge_of_16_bytes_is_admitted(self, seed_user):
         """The control: the edge the CHECK admits."""
         assert _admitted(_an_add(
             seed_user["user"].id, challenge=b"\x07" * CHALLENGE_MIN_BYTES,
         ))
 
-    def test_an_empty_credential_id_is_refused(self, app, seed_user):
+    def test_an_empty_credential_id_is_refused(self, seed_user):
         """``auth.passkeys`` would refuse it at the keeping."""
         add = _an_add(seed_user["user"].id, made=True, credential_id=b"")
 
         assert _refusal_of(add) == "ck_passkey_adds_credential_id_length"
 
-    def test_a_credential_id_past_webauthns_bound_is_refused(self, app, seed_user):
+    def test_a_credential_id_past_webauthns_bound_is_refused(self, seed_user):
         """1024 bytes is one past the 1023 WebAuthn allows."""
         add = _an_add(
             seed_user["user"].id, made=True,
@@ -198,44 +198,44 @@ class TestTheKeys:
 
         assert _refusal_of(add) == "ck_passkey_adds_credential_id_length"
 
-    def test_a_credential_id_at_webauthns_bound_is_admitted(self, app, seed_user):
+    def test_a_credential_id_at_webauthns_bound_is_admitted(self, seed_user):
         """The control: 1023 bytes flushes."""
         assert _admitted(_an_add(
             seed_user["user"].id, made=True,
             credential_id=b"\x03" * CREDENTIAL_ID_MAX_BYTES,
         ))
 
-    def test_an_empty_public_key_is_refused(self, app, seed_user):
+    def test_an_empty_public_key_is_refused(self, seed_user):
         """No signature can be checked against nothing."""
         add = _an_add(seed_user["user"].id, made=True, public_key=b"")
 
         assert _refusal_of(add) == "ck_passkey_adds_public_key_not_empty"
 
-    def test_a_negative_count_is_refused(self, app, seed_user):
+    def test_a_negative_count_is_refused(self, seed_user):
         """The counter is unsigned."""
         add = _an_add(seed_user["user"].id, made=True, sign_count=-1)
 
         assert _refusal_of(add) == "ck_passkey_adds_sign_count_range"
 
-    def test_a_count_past_32_bits_is_refused(self, app, seed_user):
+    def test_a_count_past_32_bits_is_refused(self, seed_user):
         """The authenticator's field is 32 bits, so 2**32 cannot be read from one."""
         add = _an_add(seed_user["user"].id, made=True, sign_count=SIGN_COUNT_MAX + 1)
 
         assert _refusal_of(add) == "ck_passkey_adds_sign_count_range"
 
-    def test_the_largest_32_bit_count_is_admitted(self, app, seed_user):
+    def test_the_largest_32_bit_count_is_admitted(self, seed_user):
         """The control: 2**32 - 1 flushes."""
         assert _admitted(_an_add(
             seed_user["user"].id, made=True, sign_count=SIGN_COUNT_MAX,
         ))
 
-    def test_a_blank_name_is_refused(self, app, seed_user):
+    def test_a_blank_name_is_refused(self, seed_user):
         """Spaces alone label nothing on the Security page."""
         add = _an_add(seed_user["user"].id, made=True, name="   ")
 
         assert _refusal_of(add) == "ck_passkey_adds_name_not_blank"
 
-    def test_a_name_past_its_length_is_refused(self, app, seed_user):
+    def test_a_name_past_its_length_is_refused(self, seed_user):
         """The column holds :data:`NAME_MAX_LENGTH` characters and no more."""
         db.session.add(_an_add(
             seed_user["user"].id, made=True, name="x" * (NAME_MAX_LENGTH + 1),
@@ -244,25 +244,25 @@ class TestTheKeys:
             db.session.flush()
         db.session.rollback()
 
-    def test_one_account_holds_one_add(self, app, seed_user):
+    def test_one_account_holds_one_add(self, seed_user):
         """A second row for the account is refused: a newer add replaces the row instead."""
         db.session.add(_an_add(seed_user["user"].id))
         db.session.flush()
 
         assert _refusal_of(_an_add(seed_user["user"].id)) == "uq_passkey_adds_user_id"
 
-    def test_two_accounts_each_hold_one(self, app, seed_user, second_user):
+    def test_two_accounts_each_hold_one(self, seed_user, second_user):
         """The control: the constraint is per account."""
         db.session.add(_an_add(seed_user["user"].id))
         db.session.flush()
 
         assert _admitted(_an_add(second_user["user"].id))
 
-    def test_an_add_of_no_user_is_refused(self, app):
+    def test_an_add_of_no_user_is_refused(self):
         """``user_id`` names a user that exists."""
         assert _refusal_of(_an_add(987654321)) == "fk_passkey_adds_user_id"
 
-    def test_a_deleted_users_add_goes_with_them(self, app, bare_user):
+    def test_a_deleted_users_add_goes_with_them(self, bare_user):
         """``ON DELETE CASCADE``: no add outlives its user."""
         user_id = bare_user["user"].id
         db.session.add(_an_add(user_id, made=True))
@@ -281,21 +281,21 @@ class TestTheKeys:
 class TestAddsAreAudited:
     """Each add begun, registered and kept is on the trail."""
 
-    def test_the_table_is_in_the_audited_list(self, app):
+    def test_the_table_is_in_the_audited_list(self):
         """``app.audit_infrastructure.AUDITED_TABLES`` names it."""
         assert ("auth", "passkey_adds") in AUDITED_TABLES
 
-    def test_the_migration_and_the_audit_list_agree(self, app):
+    def test_the_migration_and_the_audit_list_agree(self):
         """Two lists that must agree are two lists that can drift."""
         audited = {name for schema, name in AUDITED_TABLES if schema == "auth"}
 
         assert _MIGRATION._NEW_TABLE in audited
 
-    def test_the_table_carries_its_trigger(self, app):
+    def test_the_table_carries_its_trigger(self):
         """Under the name the deploy's trigger census counts by."""
         assert _trigger_count() == 1
 
-    def test_beginning_an_add_writes_its_row_to_the_audit_log(self, app, seed_user):
+    def test_beginning_an_add_writes_its_row_to_the_audit_log(self, seed_user):
         """The INSERT row carries the add's account and its moment."""
         add = _an_add(seed_user["user"].id)
         db.session.add(add)

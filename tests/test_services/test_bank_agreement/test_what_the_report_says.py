@@ -3,6 +3,8 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import cash_ledger
 from app.services.scenario_resolver import get_baseline_scenario
@@ -14,9 +16,8 @@ from ._helpers import _UNCORROBORATED, _ZERO, _settled, _agreement, _day
 class TestWhichSideRestsOnAnAssumption:
     """Ruling R-GF, finding N-342."""
 
-    def test_no_anchor_means_no_bank_balance_and_no_constant_offset(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_anchor_means_no_bank_balance_and_no_constant_offset(self, app, seed_user):
         """The state BOTH of the developer's real imports are in.
 
         The movement half still answers -- it needs no anchor -- which is why
@@ -118,9 +119,8 @@ class TestWhichSideRestsOnAnAssumption:
 class TestThePageCannotClaimAWalkItDidNotPerform:
     """A derivation named over a column of dashes."""
 
-    def test_days_in_the_GAP_between_two_anchored_runs_are_counted(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_days_in_the_GAP_between_two_anchored_runs_are_counted(self, app, seed_user):
         """Reproduced by adversarial review 2026-08-24; half of it since fixed.
 
         A ``file_chain`` anchor in an old run was the STRONGEST, so it was
@@ -169,9 +169,8 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
                 "500.00",
             )
 
-    def test_an_account_with_NO_anchor_reports_zero_unpriced_days(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_with_NO_anchor_reports_zero_unpriced_days(self, app, seed_user):
         """One absence must not be reported as two.
 
         With no anchor the page already says no statement places a balance;
@@ -201,7 +200,8 @@ class TestTheReportCarriesTheRuns:
     so the spans are read off the runs themselves.
     """
 
-    def test_runs_carry_each_anchor_and_each_span(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_runs_carry_each_anchor_and_each_span(self, app, seed_user):
         """Two anchored runs: two anchors, two spans, and one source of both.
 
         The hero (``headline``) walks back to the latest day both records
@@ -247,7 +247,8 @@ class TestTheReportCarriesTheRuns:
                 - Decimal("500.00")
             )
 
-    def test_a_checkpoint_rides_on_its_run_and_moves_no_day(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_checkpoint_rides_on_its_run_and_moves_no_day(self, app, seed_user):
         """The disagreeing statement is listed; the column is the anchor's walk."""
         with app.app_context():
             _seed_import(
@@ -276,8 +277,9 @@ class TestTheReportCarriesTheRuns:
                 "975.00",
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_run_with_no_level_counts_its_days_unpriced_beside_an_anchored_one(
-        self, app, seed_user, seed_periods,
+        self, app, seed_user,
     ):
         """Ruling **R-BAL64** on the report: the count names both causes.
 

@@ -49,7 +49,8 @@ class TestPayoffCalculator:
     """Tests for the payoff calculator."""
 
     @pytest.mark.parametrize("create_fn", [_create_auto_loan, _create_mortgage])
-    def test_payoff_extra_payment(self, auth_client, seed_user, seed_periods, create_fn):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_payoff_extra_payment(self, auth_client, seed_user, create_fn):
         """POST extra payment mode returns results for any loan type."""
         acct = create_fn(seed_user, db.session)
         resp = auth_client.post(
@@ -59,7 +60,8 @@ class TestPayoffCalculator:
         assert resp.status_code == 200
         assert b"Months Saved" in resp.data
 
-    def test_payoff_target_date(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_payoff_target_date(self, auth_client, seed_user):
         """POST target date mode returns payment data."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -69,7 +71,8 @@ class TestPayoffCalculator:
         assert resp.status_code == 200
         assert b"$" in resp.data
 
-    def test_payoff_validation(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_payoff_validation(self, auth_client, seed_user):
         """Invalid mode returns error."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -79,7 +82,8 @@ class TestPayoffCalculator:
         assert resp.status_code == 200
         assert b"Please correct the highlighted errors" in resp.data
 
-    def test_payoff_idor(self, auth_client, second_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods")
+    def test_payoff_idor(self, auth_client, second_user):
         """Payoff calc to another user's loan returns 404."""
         other = _create_other_loan(second_user, db.session)
         resp = auth_client.post(
@@ -288,9 +292,8 @@ class TestPayoffChartShape:
             "slices."
         )
 
-    def test_no_payment_history_chart_starts_at_origination(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_payment_history_chart_starts_at_origination(self, auth_client, seed_user):
         """C4-5: Loan with zero confirmed payments still renders a full band chart.
 
         With no confirmed payments the band still splits at TODAY, not at a
@@ -329,7 +332,8 @@ class TestPayoffChartShape:
         assert overlay[:2] == [None, None]
         assert overlay[2] is not None
 
-    def test_target_date_mode_unchanged(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_target_date_mode_unchanged(self, auth_client, seed_user):
         """C4-6: target_date branch behavior unaffected by Commit 4.
 
         Commit 4 modifies only the extra_payment branch; the
@@ -614,9 +618,8 @@ class TestMultiScenarioVisualization:
     and display original, committed, floor, and accelerated scenarios.
     """
 
-    def test_dashboard_chart_no_payments_shows_contractual(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_chart_no_payments_shows_contractual(self, auth_client, seed_user):
         """Dashboard with no transfers: the band splits at today, the past the ledger's.
 
         With no payments there is no confirmed history, yet the band still
@@ -732,7 +735,8 @@ class TestMultiScenarioVisualization:
         assert "data-overlay=" in html
         assert "Months Saved" in html
 
-    def test_payoff_no_transfer_degrades(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_payoff_no_transfer_degrades(self, auth_client, seed_user):
         """Payoff with no transfers still renders the overlay, without the plan comparison.
 
         With no payments the accelerated overlay still renders (from the
@@ -749,7 +753,8 @@ class TestMultiScenarioVisualization:
         assert "data-overlay=" in html
         assert "Current plan vs. original" not in html
 
-    def test_payoff_what_if_zero(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_payoff_what_if_zero(self, auth_client, seed_user):
         """extra_monthly=0 renders without error and still carries the overlay."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -760,7 +765,8 @@ class TestMultiScenarioVisualization:
         html = resp.data.decode()
         assert "data-overlay=" in html
 
-    def test_payoff_target_date_still_works(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_payoff_target_date_still_works(self, auth_client, seed_user):
         """Target date mode is unaffected by multi-scenario changes.
 
         The existing target_date mode should continue to return
@@ -773,7 +779,8 @@ class TestMultiScenarioVisualization:
         )
         assert resp.status_code == 200
 
-    def test_dashboard_arm_band_renders(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_arm_band_renders(self, auth_client, seed_user):
         """ARM loan: the band renders its balance line and ARM tag.
 
         With no payments the band's past points are the ledger's (the

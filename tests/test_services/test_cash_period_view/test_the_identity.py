@@ -190,9 +190,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         assert {index for index, value in book.items() if value} == {0, 4}
         assert len({figures[p.id].balance for p in seed_periods}) > 1
 
-    def test_a_gapped_window_is_REFUSED_rather_than_reported_over(
-        self, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_gapped_window_is_REFUSED_rather_than_reported_over(self, seed_periods):
         """The NEGATIVE CONTROL for plan finding **P32**, shown firing.
 
         This assertion is the INVERSE of the one it replaced at plan step

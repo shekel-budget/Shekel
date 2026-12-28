@@ -164,7 +164,7 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
     and the NEXT import would auto-file it with no press at all.
     """
 
-    def test_a_line_the_door_REFUSED_earns_no_offer(self, app, seed_user):
+    def test_a_line_the_door_REFUSED_earns_no_offer(self, seed_user):
         """One OK'd, one refused: only the one that landed is offered.
 
         The second line is already explained by a match, so the create door
@@ -191,7 +191,7 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
             "the offer counted a purchase the door refused"
         )
 
-    def test_a_pass_that_applied_NOTHING_offers_NOTHING(self, app, seed_user):
+    def test_a_pass_that_applied_NOTHING_offers_NOTHING(self, seed_user):
         """The whole-pass shape of the same rule: both refused, no offer."""
         envelope, first, second = _two_swipes(seed_user)
         garden = an_envelope(seed_user, name="Garden")
@@ -219,7 +219,7 @@ class TestOneMerchantIsAskedAboutOnce:
     Walmart 13, Food Lion 12.
     """
 
-    def test_two_lines_into_one_envelope_are_ONE_answer(self, app, seed_user):
+    def test_two_lines_into_one_envelope_are_ONE_answer(self, seed_user):
         """A rule keys on the TEMPLATE, so two periods' rows are one answer.
 
         This is why the measured contradiction rate on the developer's own
@@ -248,7 +248,7 @@ class TestOneMerchantIsAskedAboutOnce:
         assert offer.answers[0].statement.answer is RuleAnswer.TEMPLATE
         assert offer.answers[0].statement.template_id == envelope.template_id
 
-    def test_two_envelopes_are_a_SPLIT_the_owner_must_choose_between(self, app, seed_user):
+    def test_two_envelopes_are_a_SPLIT_the_owner_must_choose_between(self, seed_user):
         """Splitting a merchant is a real thing to do, not an error.
 
         What it means for the OFFER is that the app cannot know which should
@@ -280,7 +280,7 @@ class TestOneMerchantIsAskedAboutOnce:
 class TestTheOfferNamesTheDestinationTheWayARuleMEANSIt:
     """A standing answer applies to EVERY pay period, so its name must too."""
 
-    def test_a_template_answer_is_named_without_its_pay_period(self, app, seed_user):
+    def test_a_template_answer_is_named_without_its_pay_period(self, seed_user):
         """The card's label and the offer's label are different questions.
 
         ``PurchaseDestination.label`` carries the period -- *Groceries
@@ -321,7 +321,7 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
     docstrings say it has closed four times.
     """
 
-    def test_a_template_the_rule_door_does_not_offer_is_BLOCKED(self, app, seed_user):
+    def test_a_template_the_rule_door_does_not_offer_is_BLOCKED(self, seed_user):
         """Offered as a destination, refused as a standing answer."""
         envelope, first, second = _two_swipes(seed_user)
         scope = a_scope(seed_user)
@@ -346,7 +346,7 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
         assert "no longer offered" in offer.unofferable[0].blocked
         assert offer.filed_count == 2, "the receipt lost what it filed"
 
-    def test_a_new_envelope_under_an_ARCHIVED_category_is_BLOCKED(self, app, seed_user):
+    def test_a_new_envelope_under_an_ARCHIVED_category_is_BLOCKED(self, seed_user):
         """The second arm, which the register's own control does not cover."""
         _, first, _ = _two_swipes(seed_user)
         scope = a_scope(seed_user)
@@ -370,7 +370,7 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
         assert offer.offerable == ()
         assert "archived" in offer.unofferable[0].blocked
 
-    def test_an_ACCEPTED_answer_carries_no_block(self, app, seed_user):
+    def test_an_ACCEPTED_answer_carries_no_block(self, seed_user):
         """The control's other side: the ordinary case is still offered.
 
         Without this, a version that blocked EVERYTHING would pass both cases
@@ -399,7 +399,7 @@ class TestWhatTheWireCannotCarryIsNAMEDAndNotDropped:
     reported, because the receipt says what it filed and where.
     """
 
-    def test_a_second_new_envelope_is_reported_but_not_offered(self, app, seed_user):
+    def test_a_second_new_envelope_is_reported_but_not_offered(self, seed_user):
         """The narrow case, stated so the counts still add up."""
         _, first, second = _two_swipes(seed_user)
         scope = a_scope(seed_user)

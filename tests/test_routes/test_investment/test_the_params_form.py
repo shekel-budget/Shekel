@@ -6,6 +6,8 @@ type, a negative return rate.
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
 from app.extensions import db
@@ -21,7 +23,8 @@ from ._helpers import (
 class TestInvestmentParams:
     """Tests for creating/updating investment params."""
 
-    def test_create_params(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_params(self, auth_client, seed_user):
         """POST creates new investment params."""
         acct = _create_investment_account(seed_user, db.session)
         resp = auth_client.post(
@@ -40,7 +43,8 @@ class TestInvestmentParams:
         assert params is not None
         assert params.assumed_annual_return == Decimal("0.07000")
 
-    def test_update_params(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_update_params(self, auth_client, seed_user):
         """POST updates existing investment params."""
         acct = _create_investment_account(seed_user, db.session)
         _create_investment_params(db.session, acct.id)
@@ -59,9 +63,8 @@ class TestInvestmentParams:
         ).first()
         assert params.assumed_annual_return == Decimal("0.08000")
 
-    def test_update_params_clears_contribution_limit(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_update_params_clears_contribution_limit(self, auth_client, seed_user):
         """Emptied limit inputs clear the stored cap and its year.
 
         The nullable-field clear rule: ``annual_contribution_limit``
@@ -87,9 +90,8 @@ class TestInvestmentParams:
         assert params.annual_contribution_limit is None
         assert params.contribution_limit_year is None
 
-    def test_update_params_percent_normalized_by_schema(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_update_params_percent_normalized_by_schema(self, auth_client, seed_user):
         """C12-1 (F-17 / Commit 12): investment-params update schema's
         @pre_load converts every declared percent field to its
         fraction equivalent before the route persists.  Arithmetic:
@@ -120,7 +122,8 @@ class TestInvestmentParams:
         # Hand-computed: 6 / 100 = 0.06.
         assert params.employer_match_cap_percentage == Decimal("0.0600")
 
-    def test_create_params_with_employer_match(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_params_with_employer_match(self, auth_client, seed_user):
         """POST with employer match config."""
         acct = _create_investment_account(seed_user, db.session)
         resp = auth_client.post(
@@ -147,7 +150,8 @@ class TestInvestmentParams:
         assert params.employer_match_percentage == Decimal("1.0000")
         assert params.employer_match_cap_percentage == Decimal("0.0600")
 
-    def test_params_idor(self, auth_client, second_user, seed_periods_today):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods_today")
+    def test_params_idor(self, auth_client, second_user):
         """POST to another user's investment params returns 404 (security)
         and does not create any InvestmentParams row."""
         # Phase A: Setup victim's account with no params.
@@ -173,7 +177,8 @@ class TestInvestmentParams:
             "IDOR attack created InvestmentParams on victim's account!"
         )
 
-    def test_validation_error(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_validation_error(self, auth_client, seed_user):
         """Invalid data flashes error, redirects, and creates no params."""
         acct = _create_investment_account(seed_user, db.session)
         resp = auth_client.post(
@@ -198,14 +203,16 @@ class TestInvestmentParams:
 class TestInvestmentNegativePaths:
     """Negative-path and boundary tests for investment routes."""
 
-    def test_dashboard_login_required(self, client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_login_required(self, client, seed_user):
         """Unauthenticated GET to investment dashboard redirects to login."""
         acct = _create_investment_account(seed_user, db.session)
         resp = client.get(f"/accounts/{acct.id}/investment")
         assert resp.status_code == 302
         assert "/login" in resp.headers["Location"]
 
-    def test_params_login_required(self, client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_params_login_required(self, client, seed_user):
         """Unauthenticated POST to investment params redirects to login."""
         acct = _create_investment_account(seed_user, db.session)
         resp = client.post(
@@ -218,7 +225,8 @@ class TestInvestmentNegativePaths:
         assert resp.status_code == 302
         assert "/login" in resp.headers["Location"]
 
-    def test_params_update_idor_db_unchanged(self, auth_client, second_user, seed_periods_today):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods_today")
+    def test_params_update_idor_db_unchanged(self, auth_client, second_user):
         """IDOR POST to investment params with existing params is rejected and DB unchanged."""
         other_acct = _create_other_investment(second_user, db.session)
         # Create params on victim's account to test update path.
@@ -247,7 +255,8 @@ class TestInvestmentNegativePaths:
             "IDOR attack modified assumed_annual_return!"
         )
 
-    def test_validation_error_db_unchanged(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_validation_error_db_unchanged(self, auth_client, seed_user):
         """Invalid data on existing params preserves original values."""
         acct = _create_investment_account(seed_user, db.session)
         _create_investment_params(db.session, acct.id)
@@ -267,7 +276,8 @@ class TestInvestmentNegativePaths:
         after = db.session.query(InvestmentParams).filter_by(account_id=acct.id).one()
         assert after.assumed_annual_return == orig_return
 
-    def test_params_update_nonexistent_account(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_params_update_nonexistent_account(self, auth_client):
         """POST to nonexistent account returns 404 (security: 404 for not-found and not-yours)."""
         resp = auth_client.post(
             "/accounts/999999/investment/params",
@@ -278,7 +288,8 @@ class TestInvestmentNegativePaths:
         )
         assert resp.status_code == 404
 
-    def test_params_update_wrong_account_type(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_params_update_wrong_account_type(self, auth_client, seed_user):
         """POST investment params to checking account redirects with flash."""
         checking_acct = seed_user["account"]
         resp = auth_client.post(
@@ -295,7 +306,8 @@ class TestInvestmentNegativePaths:
         # So this may actually succeed. Let's assert what actually happens.
         assert resp.status_code == 302
 
-    def test_params_update_negative_return_rate(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_params_update_negative_return_rate(self, auth_client, seed_user):
         """Negative return rate as percentage input: -5 converts to -0.05, within Range(-1,1)."""
         acct = _create_investment_account(seed_user, db.session)
         # _convert_percentage_inputs converts -5 to -0.05, which is within Range(-1, 1).

@@ -363,7 +363,6 @@ class TestIsOnBalanceAccount:
     a bill on the card is counted once, by the card's payment out of checking.
     """
 
-    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_row_is_counted_on_its_own_accounts_line_only(
         self, app, seed_user, seed_periods_today,
     ):
@@ -383,7 +382,6 @@ class TestIsOnBalanceAccount:
             assert from_card.is_on_balance_account(phone) is True
             assert from_card.is_on_balance_account(rent) is False
 
-    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_payment_into_the_card_is_the_drawn_sides(self, app, seed_user, seed_periods_today):
         """A checking -> card payment is drawn from the line's side, and that side counts.
 
@@ -408,7 +406,6 @@ class TestIsOnBalanceAccount:
                 assert leg.account_id == side.id
                 assert cash_flow.is_on_balance_account(leg) is True
 
-    @pytest.mark.usefixtures("seed_periods_today")
     def test_an_item_on_no_member_is_refused(self, app, seed_user, seed_periods_today):
         """A savings row is no member's, so the set has no answer and says so."""
         with app.app_context():

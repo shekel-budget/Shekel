@@ -49,7 +49,7 @@ class TestACreationNamesExactlyOneAppRow:
     test below asserts it.
     """
 
-    def test_naming_no_subject_is_refused(self, app, seed_user):
+    def test_naming_no_subject_is_refused(self, seed_user):
         """A creation of nothing is a row the undo would have to skip."""
         match = _a_match(seed_user)
 
@@ -58,7 +58,7 @@ class TestACreationNamesExactlyOneAppRow:
 
         assert "ck_statement_match_creations_one_subject" in str(caught.value)
 
-    def test_naming_two_subjects_is_refused(self, app, seed_user):
+    def test_naming_two_subjects_is_refused(self, seed_user):
         """One record cannot say two rows were created by one act."""
         match = _a_match(seed_user)
         transaction = _a_transaction(seed_user)
@@ -73,7 +73,7 @@ class TestACreationNamesExactlyOneAppRow:
 
         assert "ck_statement_match_creations_one_subject" in str(caught.value)
 
-    def test_a_zero_revision_is_refused(self, app, seed_user):
+    def test_a_zero_revision_is_refused(self, seed_user):
         """``OptimisticLockMixin`` starts every counter at 1.
 
         A zero would compare equal to nothing the row could ever carry, so an
@@ -93,7 +93,7 @@ class TestACreationNamesExactlyOneAppRow:
             "ck_statement_match_creations_version_positive" in str(caught.value)
         )
 
-    def test_naming_one_subject_is_accepted(self, app, seed_user):
+    def test_naming_one_subject_is_accepted(self, seed_user):
         """The control: the arm admits the only shape a creation may take."""
         match = _a_match(seed_user)
         transaction = _a_transaction(seed_user)
@@ -102,7 +102,7 @@ class TestACreationNamesExactlyOneAppRow:
 
         assert db.session.query(StatementMatchCreation).count() == 1
 
-    def test_naming_a_row_AND_a_transfer_is_refused(self, app, seed_user):
+    def test_naming_a_row_AND_a_transfer_is_refused(self, seed_user):
         """The third term counts: a transfer is no second subject beside a row."""
         match = _a_match(seed_user)
         transaction = _a_transaction(seed_user)
@@ -116,7 +116,7 @@ class TestACreationNamesExactlyOneAppRow:
 
         assert "ck_statement_match_creations_one_subject" in str(caught.value)
 
-    def test_naming_a_transfer_ALONE_is_accepted(self, app, seed_user):
+    def test_naming_a_transfer_ALONE_is_accepted(self, seed_user):
         """The Transfer button's record: the transfer, nothing else."""
         match = _a_match(seed_user)
         transfer = _a_transfer(seed_user)
@@ -138,7 +138,7 @@ class TestASubjectIsCreatedByAtMostOneAct:
     it, and the second undo would find it gone.
     """
 
-    def test_one_transaction_created_by_two_acts_is_refused(self, app, seed_user):
+    def test_one_transaction_created_by_two_acts_is_refused(self, seed_user):
         """The partial unique index, shown to fire."""
         transaction = _a_transaction(seed_user)
         _a_creation(_a_match(seed_user), transaction_id=transaction.id)
@@ -150,7 +150,7 @@ class TestASubjectIsCreatedByAtMostOneAct:
 
         assert "uq_statement_match_creations_transaction" in str(caught.value)
 
-    def test_two_creations_naming_no_entry_do_not_collide(self, app, seed_user):
+    def test_two_creations_naming_no_entry_do_not_collide(self, seed_user):
         """The index is PARTIAL: a NULL is not a claim.
 
         Without the ``WHERE`` clause the second transaction-creation here
@@ -165,7 +165,7 @@ class TestASubjectIsCreatedByAtMostOneAct:
 
         assert db.session.query(StatementMatchCreation).count() == 2
 
-    def test_one_TRANSFER_made_by_two_acts_is_refused(self, app, seed_user):
+    def test_one_TRANSFER_made_by_two_acts_is_refused(self, seed_user):
         """``uq_statement_match_creations_transfer``: two undos would each take it."""
         transfer = _a_transfer(seed_user)
         _a_creation(_a_match(seed_user), transfer_id=transfer.id)
@@ -189,9 +189,7 @@ class TestACreatedRowIsTheActsOwners:
     confirmation 2026-12-20 (rule 5), asked with the migration: "Approve both".
     """
 
-    def test_a_creation_naming_another_OWNERS_row_is_refused(
-        self, app, seed_user, seed_second_user,
-    ):
+    def test_a_creation_naming_another_OWNERS_row_is_refused(self, seed_user, seed_second_user):
         """Shown to fire against a row that really exists."""
         match = _a_match(seed_user)
         foreign = _a_transaction(seed_second_user, name="Elsewhere")
@@ -204,7 +202,7 @@ class TestACreatedRowIsTheActsOwners:
             in str(caught.value)
         )
 
-    def test_a_row_on_ANOTHER_ACCOUNT_of_the_owners_is_held_and_LOADS(self, app, seed_user):
+    def test_a_row_on_ANOTHER_ACCOUNT_of_the_owners_is_held_and_LOADS(self, seed_user):
         """Read back through the relationship, which is what the undo reads.
 
         A key moved without its join would store the row and load ``None``,
@@ -220,7 +218,7 @@ class TestACreatedRowIsTheActsOwners:
         db.session.expire_all()
         assert creation.transaction is elsewhere
 
-    def test_the_creations_owner_is_its_accounts_owner(self, app, seed_user, seed_second_user):
+    def test_the_creations_owner_is_its_accounts_owner(self, seed_user, seed_second_user):
         """``fk_statement_match_creations_owner``: a co-located key, not a copy."""
         match = _a_match(seed_user)
         foreign = _a_transaction(seed_second_user, name="Elsewhere")
@@ -233,7 +231,7 @@ class TestACreatedRowIsTheActsOwners:
 
         assert "fk_statement_match_creations_owner" in str(caught.value)
 
-    def test_a_created_PURCHASE_is_still_held_to_the_statements_account(self, app, seed_user):
+    def test_a_created_PURCHASE_is_still_held_to_the_statements_account(self, seed_user):
         """The money the bank showed moved on the statement's account."""
         other = _another_account(seed_user)
         match = _a_match(seed_user, account=other)
@@ -249,7 +247,7 @@ class TestACreatedRowIsTheActsOwners:
         )
 
     def test_a_creation_naming_another_OWNERS_transfer_is_refused(
-        self, app, seed_user, seed_second_user,
+        self, seed_user, seed_second_user,
     ):
         """``fk_statement_match_creations_transfer_owner``, against a real transfer."""
         match = _a_match(seed_user)
@@ -262,7 +260,7 @@ class TestACreatedRowIsTheActsOwners:
             "fk_statement_match_creations_transfer_owner" in str(caught.value)
         )
 
-    def test_a_transfer_is_held_and_LOADS_from_its_OTHER_sides_act(self, app, seed_user):
+    def test_a_transfer_is_held_and_LOADS_from_its_OTHER_sides_act(self, seed_user):
         """Keyed to the owner, so an act on either account loads it.
 
         The act is on the transfer's TO side: keyed to the statement's
@@ -289,7 +287,7 @@ class TestASubjectTakesItsCreationRecordWithIt:
     deleting is the dead end finding **N-302** records one table over.
     """
 
-    def test_deleting_the_created_row_removes_the_record(self, app, seed_user):
+    def test_deleting_the_created_row_removes_the_record(self, seed_user):
         """Read from the DATABASE, not the identity map."""
         match = _a_match(seed_user)
         transaction = _a_transaction(seed_user, name="Vanishing")
@@ -306,7 +304,7 @@ class TestASubjectTakesItsCreationRecordWithIt:
             "budget.statement_match_creations", creation_id,
         ) == 0
 
-    def test_deleting_the_created_TRANSFER_removes_the_record(self, app, seed_user):
+    def test_deleting_the_created_TRANSFER_removes_the_record(self, seed_user):
         """The transfer's key cascades as the row's does."""
         transfer = _a_transfer(seed_user)
         creation = _a_creation(
@@ -324,7 +322,7 @@ class TestASubjectTakesItsCreationRecordWithIt:
             "budget.statement_match_creations", creation_id,
         ) == 0
 
-    def test_deleting_the_ACT_removes_the_record(self, app, seed_user):
+    def test_deleting_the_ACT_removes_the_record(self, seed_user):
         """The act's own key cascades too, so a release leaves nothing."""
         match = _a_match(seed_user)
         transaction = _a_transaction(seed_user, name="Kept")

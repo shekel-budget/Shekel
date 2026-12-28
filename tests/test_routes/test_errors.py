@@ -25,21 +25,22 @@ class TestErrorPages:
     the switch itself.
     """
 
-    def test_404_renders_custom_page(self, app, auth_client):
+    def test_404_renders_custom_page(self, auth_client):
         """GET /nonexistent-path returns 404 with custom template."""
         response = auth_client.get("/this-page-does-not-exist")
         assert response.status_code == 404
         html = response.data.decode()
         assert "Page Not Found" in html
 
-    def test_404_contains_navigation(self, app, auth_client):
+    def test_404_contains_navigation(self, auth_client):
         """404 page contains a recovery link back to the dashboard."""
         response = auth_client.get("/this-page-does-not-exist")
         html = response.data.decode()
         assert "/dashboard" in html
         assert "Back to Dashboard" in html
 
-    def test_429_renders_custom_page(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_429_renders_custom_page(self, app):
         """Rate-limited request returns 429 with custom template.
 
         ``try``/``finally`` cleanup: the limiter is reset and disabled
@@ -93,7 +94,8 @@ class TestErrorPages:
                     limiter.reset()
                 limiter.enabled = False
 
-    def test_429_includes_retry_after_header(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_429_includes_retry_after_header(self, app):
         """429 response includes a Retry-After header near 15 minutes.
 
         The header is computed by Flask-Limiter as
@@ -144,7 +146,8 @@ class TestErrorPages:
                     limiter.reset()
                 limiter.enabled = False
 
-    def test_429_emits_rate_limit_exceeded_event(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_429_emits_rate_limit_exceeded_event(self):
         """429 handler emits a structured ``rate_limit_exceeded`` event.
 
         Audit Commit C-15 / finding F-146.  Without this event, a slow

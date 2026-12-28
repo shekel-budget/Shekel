@@ -119,7 +119,6 @@ def _plant_rule(seed_user, starts_on, nominal_day=None):
     }).scalar_one()
 
 
-@pytest.mark.usefixtures("app")
 def test_the_nominal_day_guard_names_the_rule_before_the_ddl_runs(seed_user):
     """``refuse_inconsistent_nominal_days`` finds the row and says which.
 
@@ -156,7 +155,6 @@ def test_the_nominal_day_guard_names_the_rule_before_the_ddl_runs(seed_user):
     db.session.rollback()
 
 
-@pytest.mark.usefixtures("app")
 def test_the_nominal_day_guard_admits_a_real_clamp(seed_user):
     """The control: the guard grades the pair, not the presence of a day.
 
@@ -177,7 +175,6 @@ def test_the_nominal_day_guard_admits_a_real_clamp(seed_user):
     db.session.rollback()
 
 
-@pytest.mark.usefixtures("app")
 def test_the_calendar_window_guard_names_the_rule_before_the_ddl_runs(seed_user):
     """``refuse_out_of_range_starts`` finds a date past the app's calendar.
 
@@ -209,7 +206,6 @@ def test_the_calendar_window_guard_names_the_rule_before_the_ddl_runs(seed_user)
     db.session.rollback()
 
 
-@pytest.mark.usefixtures("app")
 def test_the_calendar_window_guard_admits_a_date_inside_it(seed_user):
     """The control: a date the application's calendar reaches passes.
 

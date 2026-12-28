@@ -50,7 +50,8 @@ class TestAccountCategory:
     """The one classifier: ``category_id`` -> ``AcctCategoryEnum | None``."""
 
     @pytest.mark.parametrize("category", list(AcctCategoryEnum))
-    def test_each_category_id_resolves_to_its_member(self, app, seed_user, category):
+    @pytest.mark.usefixtures("seed_user")
+    def test_each_category_id_resolves_to_its_member(self, app, category):
         """Every modelled category's cached id classifies back to its member.
 
         Parameterised over the enum itself rather than over a hand-written
@@ -62,7 +63,8 @@ class TestAccountCategory:
                 _account_in(category),
             ) is category
 
-    def test_no_account_type_has_no_category(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_no_account_type_has_no_category(self, app):
         """A ``None`` account_type classifies as no modelled category.
 
         The transient / partially-built object: ``accounts.account_type_id``
@@ -75,7 +77,8 @@ class TestAccountCategory:
                 SimpleNamespace(account_type=None),
             ) is None
 
-    def test_an_unmodelled_category_id_has_no_category(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_an_unmodelled_category_id_has_no_category(self, app):
         """A ``category_id`` outside the four members classifies as ``None``.
 
         Reachable only with a FIFTH ``ref.account_type_categories`` row
@@ -100,7 +103,8 @@ class TestAccountCategory:
 class TestIsLiabilityAccount:
     """Tests for ``is_liability_account`` (asset-vs-liability classifier)."""
 
-    def test_none_account_type_is_asset(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_none_account_type_is_asset(self, app):
         """An account with no ``account_type`` classifies as a non-liability.
 
         The degenerate / partially-loaded guard: a ``None`` account_type
@@ -119,7 +123,8 @@ class TestIsLiabilityAccount:
             ) is False
 
     @pytest.mark.parametrize("category", list(AcctCategoryEnum))
-    def test_exactly_the_liability_category_answers_true(self, app, seed_user, category):
+    @pytest.mark.usefixtures("seed_user")
+    def test_exactly_the_liability_category_answers_true(self, app, category):
         """Only the LIABILITY category is a liability, and it always is.
 
         The value assertion the derivation could get wrong in either
@@ -143,9 +148,8 @@ class TestTheTypeAnswersWhatItsAccountAnswers:
     """
 
     @pytest.mark.parametrize("category", list(AcctCategoryEnum))
-    def test_each_category_classifies_the_same_by_type_and_by_account(
-        self, app, seed_user, category,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_each_category_classifies_the_same_by_type_and_by_account(self, app, category):
         """Every category: the type's answer IS its account's, both rules."""
         with app.app_context():
             account = _account_in(category)
@@ -160,7 +164,8 @@ class TestTheTypeAnswersWhatItsAccountAnswers:
                 category is AcctCategoryEnum.LIABILITY
             )
 
-    def test_no_type_has_no_category_and_is_no_liability(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_no_type_has_no_category_and_is_no_liability(self, app):
         """A ``None`` type: no category, and not a liability (the safe side)."""
         with app.app_context():
             assert account_category.account_type_category(None) is None
@@ -233,7 +238,8 @@ class TestTheTwoSpellingsAreOneAnswer:
             _display._CATEGORY_ORDER,  # pylint: disable=protected-access
         )
 
-    def test_a_key_with_no_display_slot_fails_the_grouping_loudly(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_key_with_no_display_slot_fails_the_grouping_loudly(self, app):
         """A band outside the display order raises rather than losing money.
 
         The negative control for the arm above, planted against the REAL
@@ -265,7 +271,8 @@ class TestTheTwoSpellingsAreOneAnswer:
             ) == ["asset"]
 
     @pytest.mark.parametrize("category", list(AcctCategoryEnum))
-    def test_the_key_and_the_predicate_agree_for_every_category(self, app, seed_user, category):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_key_and_the_predicate_agree_for_every_category(self, app, category):
         """``key == LIABILITY_KEY`` iff ``is_liability_account`` -- all four.
 
         The property the Horizon's partition depends on, exercised over every
@@ -281,7 +288,8 @@ class TestTheTwoSpellingsAreOneAnswer:
                 is account_category.is_liability_account(account)
             )
 
-    def test_they_agree_for_an_account_with_no_category(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_they_agree_for_an_account_with_no_category(self, app):
         """The no-category state agrees too: ``"other"``, and not a liability.
 
         The arm a partition would drop an account through: ``"other"`` is a

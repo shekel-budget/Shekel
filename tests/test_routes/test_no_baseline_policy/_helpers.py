@@ -618,8 +618,8 @@ def _is_answered_by_its_own_row(rule):
 #:
 #: That 0.270 s splits, on matched serial probes of 30 items each the same day:
 #: **0.160 s (59%) is this package's own seven-account fixture** and 0.110 s
-#: (41%) is the per-test chain it inherits, whose floor is the autouse ``db``
-#: fixture dropping and re-cloning the per-worker database.  Two earlier
+#: (41%) is the per-test chain it inherits, whose floor is the autouse
+#: ``own_database`` fixture dropping and re-cloning the per-worker database.  Two earlier
 #: readings of the sweep blamed the clone for the whole of it; both were
 #: confounded -- one divided an xdist wall clock by an item count, charging the
 #: fixed worker bootstrap to the items, and one compared against items that

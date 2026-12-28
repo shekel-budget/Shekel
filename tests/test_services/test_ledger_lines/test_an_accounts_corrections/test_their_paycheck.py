@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import balance_at
 from app.services.pay_calendar import PayCalendarError
@@ -74,8 +74,8 @@ class TestCorrectionPeriodAttribution:
             user_id=seed_user["user"].id,
             start_date=date(2026, 3, 21),
         )
-        _db.session.add(period)
-        _db.session.flush()
+        db.session.add(period)
+        db.session.flush()
         return period
 
     def _period_after_the_day(self, seed_user):
@@ -84,8 +84,8 @@ class TestCorrectionPeriodAttribution:
             user_id=seed_user["user"].id,
             start_date=date(2026, 4, 4),
         )
-        _db.session.add(period)
-        _db.session.flush()
+        db.session.add(period)
+        db.session.flush()
         return period
 
     def test_a_correction_on_a_paychecks_last_day_files_in_that_paycheck(
@@ -127,7 +127,7 @@ class TestCorrectionPeriodAttribution:
             # the day after it.
             assert to_display_date(at) == to_display_date(at + _ONE_HOUR)
             assert following.start_date > self._ASSERTION_DAY
-            _db.session.commit()
+            db.session.commit()
 
             assert _trueup_net_in_period(
                 account, scenario_id, containing.id,
@@ -137,11 +137,11 @@ class TestCorrectionPeriodAttribution:
             ) == Decimal("0.00")
             assert {
                 line.entry_date for line in trueup_lines(
-                    _db.session, linked_key_of(_db.session, account.id), scenario_id,
+                    db.session, linked_key_of(db.session, account.id), scenario_id,
                 )
             } == {self._ASSERTION_DAY}
             assert account_net(
-                _db.session, account.id, scenario_id,
+                db.session, account.id, scenario_id,
             ) == Decimal("550.00")
 
     def test_a_period_appearing_around_the_day_refiles_the_correction(
@@ -172,13 +172,13 @@ class TestCorrectionPeriodAttribution:
             _add_assertion(
                 account, "600.00", settle_instant_on(self._ASSERTION_DAY),
             )
-            _db.session.commit()
+            db.session.commit()
             assert _trueup_net_in_period(
                 account, scenario_id, fallback.id,
             ) == Decimal("100.00")
 
             containing = self._period_containing_the_day(seed_user)
-            _db.session.commit()
+            db.session.commit()
 
             assert _trueup_net_in_period(
                 account, scenario_id, fallback.id,
@@ -187,7 +187,7 @@ class TestCorrectionPeriodAttribution:
                 account, scenario_id, containing.id,
             ) == Decimal("100.00")
             assert account_net(
-                _db.session, account.id, scenario_id,
+                db.session, account.id, scenario_id,
             ) == Decimal("600.00")
 
     def test_the_cash_and_loan_halves_file_one_day_under_one_period(
@@ -231,23 +231,23 @@ class TestCorrectionPeriodAttribution:
             # the act that was always meant, and it is a production door
             # (plan step X-f3c-2b-2a).
             restate_account_opening(
-                _db.session, account, self._PRE_SCHEDULE_DAY,
+                db.session, account, self._PRE_SCHEDULE_DAY,
             )
-            _db.session.commit()
+            db.session.commit()
 
             create_loan_account(
-                seed_user, _db.session,
+                seed_user, db.session,
                 LoanSpec(
                     name="Pre-schedule Loan", principal=Decimal("200000.00"), rate=Decimal("0.06"),
                     origination_date=self._PRE_SCHEDULE_DAY,
                 ),
             )
-            _db.session.commit()
+            db.session.commit()
 
             # Filtered on the DAY: what files there is the books the case
             # restated, and the question is the paycheck those lines name.  Each
             # half's opening is told by the equity it books against.
-            lines = scenario_lines(_db.session, scenario_id)
+            lines = scenario_lines(db.session, scenario_id)
             for equity in (
                 LedgerAccountKindEnum.ANCHOR_EQUITY,
                 LedgerAccountKindEnum.EQUITY_OPENING,
@@ -285,11 +285,11 @@ class TestCorrectionPeriodAttribution:
             owner_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
             account = _make_account(seed_user, "500.00")
-            _db.session.query(PayPeriod).filter_by(user_id=owner_id).delete()
-            _db.session.commit()
+            db.session.query(PayPeriod).filter_by(user_id=owner_id).delete()
+            db.session.commit()
 
             (opening,) = opening_lines(
-                _db.session, linked_key_of(_db.session, account.id), scenario_id,
+                db.session, linked_key_of(db.session, account.id), scenario_id,
             )
             assert opening.amount == Decimal("500.00")
             with pytest.raises(
@@ -348,8 +348,8 @@ class TestLedgerAgreesWithTheGridOnAssertionPeriods:
                 user_id=seed_user["user"].id,
                 start_date=date(2026, 4, 4),
             )
-            _db.session.add_all([first, second])
-            _db.session.flush()
+            db.session.add_all([first, second])
+            db.session.flush()
             _add_assertion(
                 account, "600.00", settle_instant_on(date(2026, 3, 25)),
             )
@@ -359,13 +359,13 @@ class TestLedgerAgreesWithTheGridOnAssertionPeriods:
             _add_assertion(
                 account, "800.00", settle_instant_on(date(2026, 4, 10)),
             )
-            _db.session.commit()
+            db.session.commit()
 
             ctx = balance_at.BalanceContext.build(
                 seed_user["user"].id, as_of=date(2026, 4, 17),
             )
             periods = (
-                _db.session.query(PayPeriod)
+                db.session.query(PayPeriod)
                 .filter_by(user_id=seed_user["user"].id)
                 .order_by(PayPeriod.start_date)
                 .all()

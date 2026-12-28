@@ -19,8 +19,7 @@ from ._helpers import _law
 def _owner(request, seed_user, tax_law):
     """The module docstring's owner, committed: ``{"profile", "health", "phone"}``.
 
-    ``app`` and ``seed_periods`` are asked for their side effects, the app
-    context and the owner's 2026 paydays.
+    ``seed_periods`` is asked for its side effect, the owner's 2026 paydays.
     """
     request.getfixturevalue("seed_periods")
     tax_law(_law())

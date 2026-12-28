@@ -126,9 +126,8 @@ def _derived_income_row(seed_user, account, period, amount):
 def _make_hysa(seed_user, anchor_period, balance):
     """Create an HYSA account (INTEREST) via the shared factory (5% APY daily).
 
-    Thin adapter over :func:`tests._test_helpers.create_hysa_account` that
-    keeps this suite's ``(db, seed_user, ...)`` call convention while the HYSA
-    construction itself lives in the one shared home.
+    Thin adapter over :func:`tests._test_helpers.create_hysa_account`, the one
+    shared home of the HYSA construction, handing it the suite's session.
     """
     return create_hysa_account(seed_user, db.session, anchor_period, balance)
 

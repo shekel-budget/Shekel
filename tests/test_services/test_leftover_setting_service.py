@@ -15,7 +15,7 @@ import pytest
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum, TxnTypeEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.leftover_answer_change import LeftoverAnswerChange
 from app.models.transaction_template import TransactionTemplate
 from app.services.leftover_setting_service import (
@@ -42,31 +42,31 @@ def _save(template, answer, period, *, type_enum=TxnTypeEnum.EXPENSE):
         type_id=ref_cache.txn_type_id(type_enum),
         payday=period.start_date,
     ))
-    _db.session.commit()
+    db.session.commit()
 
 
 def _groceries(seed_user, periods, *, is_envelope=True):
     """Return a committed item with one row in each of *periods*."""
     template = make_expense_template(
-        _db.session, seed_user, amount="600.00", name="Groceries",
+        db.session, seed_user, amount="600.00", name="Groceries",
         category_key="Groceries", is_envelope=is_envelope,
     )
     rows = [generate_row_of(template, period) for period in periods]
-    _db.session.commit()
+    db.session.commit()
     return template, rows
 
 
 def _spent_in(row, period, amount="45.00"):
     """Record a purchase under *row*, made on *period*'s first day."""
     _events.bought(row, Decimal(amount), period.start_date)
-    _db.session.commit()
+    db.session.commit()
 
 
 def _stored(template):
     """Return the item's answers as a new read of the database gives them."""
     template_id = template.id
-    _db.session.expire_all()
-    fresh = _db.session.get(TransactionTemplate, template_id)
+    db.session.expire_all()
+    fresh = db.session.get(TransactionTemplate, template_id)
     return (
         ref_cache.leftover_answer_member(fresh.leftover_answer_id),
         [
@@ -107,7 +107,7 @@ class TestWhatASaveStores:
             template, rows = _groceries(seed_user, seed_periods[:3])
             for row in rows[:2]:
                 delete_transaction(row, seed_user["user"].id)
-            _db.session.commit()
+            db.session.commit()
 
             _save(template, _BACK, seed_periods[2])
 
@@ -118,7 +118,7 @@ class TestWhatASaveStores:
         with app.app_context():
             template, rows = _groceries(seed_user, seed_periods[2:4])
             delete_transaction(rows[1], seed_user["user"].id)
-            _db.session.commit()
+            db.session.commit()
 
             _save(template, _BACK, seed_periods[2])
 
@@ -133,7 +133,7 @@ class TestWhatASaveStores:
             delete_transaction(rows[0], seed_user["user"].id)
             (month,) = template.deleted_occurrences
             month.place_in_line, month.occurs_on = None, date(2026, 1, 2)
-            _db.session.commit()
+            db.session.commit()
 
             _save(template, _BACK, seed_periods[2])
 
@@ -144,7 +144,7 @@ class TestWhatASaveStores:
         with app.app_context():
             template, rows = _groceries(seed_user, [seed_periods[0], seed_periods[2]])
             rows[0].is_deleted = True
-            _db.session.commit()
+            db.session.commit()
 
             _save(template, _BACK, seed_periods[2])
 
@@ -171,7 +171,7 @@ class TestWhatASaveStores:
             _save(template, _OVER, seed_periods[2])
 
             assert _stored(template) == (_OVER, [])
-            assert _db.session.query(LeftoverAnswerChange).count() == 0
+            assert db.session.query(LeftoverAnswerChange).count() == 0
 
     def test_one_of_two_changes_goes_and_the_other_stays(self, app, seed_user, seed_periods):
         """Back from Jan 16 and unpaid from Jan 30; over from Jan 16 leaves Jan 30's."""
@@ -208,7 +208,7 @@ class TestWhatASaveStores:
             assert template.leftover_setting.envelope_paychecks() == EnvelopePaychecks(
                 turns=(EnvelopeTurn(date(2026, 1, 30), True),),
             )
-            _db.session.commit()
+            db.session.commit()
             assert _stored(template) == (_UNPAID, [
                 (date(2026, 1, 30), _OVER), (date(2026, 2, 13), _BACK),
             ])
@@ -239,7 +239,7 @@ class TestTheItemsCounter:
                 payday=seed_periods[2].start_date,
             ))
             template.name = "Food"
-            _db.session.commit()
+            db.session.commit()
 
             assert template.version_id == before + 1
 
@@ -338,7 +338,7 @@ class TestAnEnvelopeHoldingPurchases:
         with app.app_context():
             template, rows = _groceries(seed_user, seed_periods[:3], is_envelope=False)
             _events.paid(rows[0], on=seed_periods[0].start_date)
-            _db.session.commit()
+            db.session.commit()
             _save(template, _OVER, seed_periods[0])
             assert _stored(template) == (_OVER, []), "precondition: an envelope now"
 

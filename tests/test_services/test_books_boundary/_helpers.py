@@ -9,7 +9,7 @@ import sqlalchemy as sa
 
 from app.enums import AccountOpeningSourceEnum
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app import ref_cache
 from app.services.cash_ledger import account_opening_fact
@@ -68,7 +68,7 @@ def _record_two_restatements(account, first, second, *, same_instant):
             ``id`` can break the tie; when false the second is recorded a
             second later.
     """
-    _db.session.execute(sa.text(_RECORD_TWO_RESTATEMENTS), {
+    db.session.execute(sa.text(_RECORD_TWO_RESTATEMENTS), {
         "a": account.id,
         "s": account_opening_fact(account.id).source_id,
         "first": first,
@@ -76,7 +76,7 @@ def _record_two_restatements(account, first, second, *, same_instant):
         "first_offset": timedelta(seconds=1),
         "second_offset": timedelta(seconds=1 if same_instant else 2),
     })
-    _db.session.commit()
+    db.session.commit()
 
 
 def _an_account_with_no_movement(seed_user, name, opened_on):
@@ -96,9 +96,9 @@ def _an_account_with_no_movement(seed_user, name, opened_on):
     Returns:
         The committed :class:`~app.models.account.Account`.
     """
-    account = account_never_asserted(seed_user, _db.session, name=name)
-    _db.session.flush()
-    _db.session.add(AccountOpening(
+    account = account_never_asserted(seed_user, db.session, name=name)
+    db.session.flush()
+    db.session.add(AccountOpening(
         account_id=account.id,
         opened_on=opened_on,
         opening_equity=Decimal("10.00"),
@@ -106,7 +106,7 @@ def _an_account_with_no_movement(seed_user, name, opened_on):
             AccountOpeningSourceEnum.USER_DECLARED,
         ),
     ))
-    _db.session.commit()
+    db.session.commit()
     return account
 
 

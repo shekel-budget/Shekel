@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ForeignAccountError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.scenario import Scenario
 from app.services.balance_at import BalanceContext
@@ -45,7 +45,7 @@ def _captured_read(seed_user):
     The owner's and scenario's ids are read before the capture starts, so a
     refresh of an expired fixture row is not counted as the read's own.
     """
-    ctx = scenario_pass(_db.session, seed_user["scenario"].id)
+    ctx = scenario_pass(db.session, seed_user["scenario"].id)
     return capture_sql_statements(lambda: worked_out_lines(ctx))
 
 
@@ -74,7 +74,7 @@ class TestTheReadWritesNothing:
                 category=seed_user["categories"]["Groceries"],
             )
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Quiet Savings",
+                seed_user, db.session, "Savings", "Quiet Savings",
             )
             create_settled_transfer(
                 seed_user, seed_user["account"], savings,
@@ -85,16 +85,16 @@ class TestTheReadWritesNothing:
                 seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             lines, statements = _captured_read(seed_user)
 
             assert lines
             assert statements
             assert _writes_in(statements) == []
-            assert not _db.session.new
-            assert not _db.session.dirty
-            assert not _db.session.deleted
+            assert not db.session.new
+            assert not db.session.dirty
+            assert not db.session.deleted
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_pending_change_is_read_as_flushed_and_is_its_one_write(self, app, seed_user):
@@ -113,13 +113,13 @@ class TestTheReadWritesNothing:
         with app.app_context():
             checking = make_its_typed_balance_set_it(seed_user["account"])
             checking_id = checking.id
-            ctx = scenario_pass(_db.session, seed_user["scenario"].id)
+            ctx = scenario_pass(db.session, seed_user["scenario"].id)
             pending = AccountAnchorHistory(
                 account_id=checking_id, anchor_balance=Decimal("1100.00"),
                 observed_on=_TODAY, recorded_on=_TODAY,
             )
-            _db.session.add(pending)
-            assert pending in _db.session.new
+            db.session.add(pending)
+            assert pending in db.session.new
 
             lines, statements = capture_sql_statements(
                 lambda: worked_out_lines(ctx),
@@ -127,7 +127,7 @@ class TestTheReadWritesNothing:
 
             (write,) = _writes_in(statements)
             assert write.startswith("INSERT INTO budget.account_anchor_history")
-            assert pending not in _db.session.new
+            assert pending not in db.session.new
             assert LedgerLine(
                 linked_key(checking), None, _TODAY, Decimal("100.00"),
             ) in lines
@@ -147,12 +147,12 @@ class TestWhoseRecordsItReads:
         with app.app_context():
             owner_id = bare_user["user"].id
             scenario = Scenario(user_id=owner_id, name="Baseline", is_baseline=True)
-            _db.session.add(scenario)
-            _db.session.flush()
+            db.session.add(scenario)
+            db.session.flush()
             with pytest.raises(PayCalendarError):
                 calendar_for(owner_id)
 
-            assert worked_out_lines(scenario_pass(_db.session, scenario.id)) == []
+            assert worked_out_lines(scenario_pass(db.session, scenario.id)) == []
 
     @pytest.mark.usefixtures("bare_periods")
     def test_an_owner_whose_one_account_is_a_loan_reads_its_loan_lines(self, app, bare_user):
@@ -166,11 +166,11 @@ class TestWhoseRecordsItReads:
         with app.app_context():
             owner_id = bare_user["user"].id
             scenario = Scenario(user_id=owner_id, name="Baseline", is_baseline=True)
-            _db.session.add(scenario)
-            _db.session.flush()
+            db.session.add(scenario)
+            db.session.flush()
             loan = _trued_up_loan(bare_user, "Only Loan")
 
-            lines = worked_out_lines(scenario_pass(_db.session, scenario.id))
+            lines = worked_out_lines(scenario_pass(db.session, scenario.id))
 
             assert lines == _loan_anchor_lines(loan)
 
@@ -190,9 +190,9 @@ class TestWhoseRecordsItReads:
         """
         with app.app_context():
             owner_id = seed_user["user"].id
-            checking = _db.session.get(Account, seed_user["account"].id)
-            strip_owner_schedule(_db.session, owner_id)
-            _db.session.commit()
+            checking = db.session.get(Account, seed_user["account"].id)
+            strip_owner_schedule(db.session, owner_id)
+            db.session.commit()
             with pytest.raises(PayCalendarError):
                 calendar_for(owner_id)
 
@@ -234,13 +234,13 @@ class TestWhoseRecordsItReads:
                 Decimal("77.77"),
             )
             other_savings = create_account_of_type(
-                seed_second_user, _db.session, "Savings", "Other Savings",
+                seed_second_user, db.session, "Savings", "Other Savings",
             )
             create_settled_transfer(
                 seed_second_user, seed_second_user["account"],
                 other_savings, seed_second_periods[0], amount=Decimal("250.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             owner_id = seed_user["user"].id
             other_scenario_id = seed_second_user["scenario"].id
 
@@ -250,7 +250,7 @@ class TestWhoseRecordsItReads:
 
             # The bill's -77.77 / +77.77; each transfer side's -250.00 and
             # +250.00 against the owner's Transfers in transit.
-            assert _moved(scenario_lines(_db.session, other_scenario_id)) == [
+            assert _moved(scenario_lines(db.session, other_scenario_id)) == [
                 Decimal("-250.00"), Decimal("-250.00"), Decimal("-77.77"),
                 Decimal("77.77"), Decimal("250.00"), Decimal("250.00"),
             ]
@@ -282,7 +282,7 @@ class TestItsStatementsDoNotGrowWithItsSources:
         with app.app_context():
             checking = seed_user["account"]
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Counted Savings",
+                seed_user, db.session, "Savings", "Counted Savings",
             )
             loan = _trued_up_loan(seed_user, "Counted Loan")
 
@@ -300,8 +300,8 @@ class TestItsStatementsDoNotGrowWithItsSources:
                         seed_user, checking, loan, period,
                         amount=Decimal("1000.00"),
                     )
-                _db.session.commit()
-                _db.session.expire_all()
+                db.session.commit()
+                db.session.expire_all()
 
             _add_sources(seed_periods[1:2])
             few, few_statements = _captured_read(seed_user)
@@ -331,15 +331,15 @@ class TestItsStatementsDoNotGrowWithItsSources:
                 """Add *count* Savings accounts, each paid into once."""
                 for number in range(first, first + count):
                     savings = create_account_of_type(
-                        seed_user, _db.session, "Savings",
+                        seed_user, db.session, "Savings",
                         f"Counted Savings {number}",
                     )
                     create_settled_transfer(
                         seed_user, checking, savings,
                         seed_periods[1], amount=Decimal("25.00"),
                     )
-                _db.session.commit()
-                _db.session.expire_all()
+                db.session.commit()
+                db.session.expire_all()
 
             _add_accounts(1, 1)
             two, two_statements = _captured_read(seed_user)
@@ -377,8 +377,8 @@ class TestItsStatementsDoNotGrowWithItsSources:
                         seed_user, checking, loan,
                         seed_periods[1], amount=Decimal("1000.00"),
                     )
-                _db.session.commit()
-                _db.session.expire_all()
+                db.session.commit()
+                db.session.expire_all()
 
             _add_loans(1, 1)
             one, one_statements = _captured_read(seed_user)

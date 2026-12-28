@@ -38,11 +38,18 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   where another in the list, or an autouse fixture, sets it up already.
 - **The order is pytest's**: autouse fixtures, then the lists (the test's, its class's, its file's),
   then the parameters. So a stopped clock goes in the list, ahead of the rows it dates, and two
-  owners stand in the order they are made.
+  owners stand in the order they are made. A test's own list runs before its class's: a test with a
+  list of its own, under a class whose list stops the clock, names that clock again, first.
+- **A name may stand in the list and among the parameters**, to hold its place in that order, and is
+  no duplicate: `test_failed_login` reads `client` and lists it, since a list of `seed_user` alone
+  would make the user before the browser.
 - **`db` is imported**, `from app.extensions import db`, and never asked for. Every test has a
   database of its own by the autouse `own_database`, and runs inside the app's context.
 - **A fixture that wants another only for its effect asks for it in its body**, first:
-  `request.getfixturevalue("seed_periods")`. Its parameters are what it reads.
+  `request.getfixturevalue("seed_periods")`. Its parameters are what it reads, and they are set up
+  before its body runs. So where something it does not read must come before something it does, a
+  stopped clock before the rows it dates, it asks for all of them in its body, in order: `the_card`,
+  `tests/test_routes/test_card_books_open_inside_a_paycheck.py`.
 - **A fixture used in its own file is named apart from its function**:
   `@pytest.fixture(name="card")` over `def _card(...)`, so that no parameter hides the function.
 - **A name something else fixes and the body does not read takes an underscore**: a listener's

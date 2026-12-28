@@ -44,7 +44,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
@@ -73,7 +73,7 @@ def _family_nets(transfer, scenario_id):
 
     Both sides file in the transfer's one paycheck, and the unpacking says so.
     """
-    ((period_id, nets),) = budgeted_nets_by_period(_db.session, scenario_id).items()
+    ((period_id, nets),) = budgeted_nets_by_period(db.session, scenario_id).items()
     assert period_id == transfer.pay_period_id
     return nets
 
@@ -128,7 +128,7 @@ def _assert_reconciles(scenario_id, *accounts):
     from independent producers so a divergence fails loudly.
     """
     for account in accounts:
-        posted = account_net(_db.session, account.id, scenario_id)
+        posted = account_net(db.session, account.id, scenario_id)
         effect = settled_transfer_effect(account.id, scenario_id)
         opening = cash_ledger.resolve_anchor(account).balance
         assert posted == opening + effect, (
@@ -148,9 +148,9 @@ def _savings(seed_user):
     went at task#3133.
     """
     acct = create_account_of_type(
-        seed_user, _db.session, "Savings", "Lifecycle Savings",
+        seed_user, db.session, "Savings", "Lifecycle Savings",
     )
-    _db.session.commit()
+    db.session.commit()
     return acct
 
 
@@ -179,10 +179,10 @@ class TestSettleBooksBothSides:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             assert _family_nets(transfer, scenario_id) == {
                 linked_key(checking): Decimal("-100.00"),
@@ -190,7 +190,7 @@ class TestSettleBooksBothSides:
                 transit_key(): Decimal("0.00"),
             }
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("200.00")
             _assert_reconciles(scenario_id, checking, savings)
 
@@ -208,18 +208,18 @@ class TestSettleBooksBothSides:
             transfer = _create_projected_transfer(
                 seed_user, seed_user["account"], savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
                 status_id=ref_cache.status_id(StatusEnum.DONE),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("200.00")
             _assert_reconciles(scenario_id, seed_user["account"], savings)
 
@@ -248,18 +248,18 @@ class TestRevertReverses:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
             _assert_reconciles(scenario_id, checking, savings)
 
@@ -287,16 +287,16 @@ class TestCancelPostsNothing:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
                 status_id=ref_cache.status_id(StatusEnum.CANCELLED),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
             _assert_reconciles(scenario_id, checking, savings)
 
@@ -330,18 +330,18 @@ class TestDeleteAndRestore:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
             transfer_id = transfer.id
 
             transfer_service.delete_transfer(transfer_id, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             # The transfer row is gone.
-            assert _db.session.get(Transfer, transfer_id) is None
+            assert db.session.get(Transfer, transfer_id) is None
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
 
 
@@ -381,22 +381,22 @@ class TestZeroCorrectionWithdrawsTheLegs:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             transfer_service.update_transfer(
                 transfer.id, user_id, figure=typed(Decimal("0.00")),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
-            assert ledger_net(_db.session, transit_key(), scenario_id) == 0
+            assert ledger_net(db.session, transit_key(), scenario_id) == 0
             assert not events_of(transfer)
             _assert_reconciles(scenario_id, checking, savings)
 
@@ -423,15 +423,15 @@ class TestDoubleMarkDoneIdempotent:
             transfer = _create_projected_transfer(
                 seed_user, seed_user["account"], savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("200.00")
             _assert_reconciles(scenario_id, seed_user["account"], savings)
 
@@ -468,16 +468,16 @@ class TestSettleWithActualSameCall:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             # Settle and record the actual in ONE call (the trap).
             _settle(transfer, user_id, figure=typed(Decimal("88.00")))
-            _db.session.commit()
+            db.session.commit()
 
             nets = _family_nets(transfer, scenario_id)
             assert nets[linked_key(checking)] == Decimal("-88.00")
             assert nets[linked_key(savings)] == Decimal("88.00")
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("188.00")
             _assert_reconciles(scenario_id, checking, savings)

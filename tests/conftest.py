@@ -286,8 +286,8 @@ def pytest_sessionfinish():
         context would require either keeping the session-scoped app
         alive via module-level state or building a new app, both
         of which add complexity for the same end state.  The per-
-        test ``own_database`` fixture already calls ``_db.session.remove`` and
-        ``_db.engine.dispose`` inside its app context after every
+        test ``own_database`` fixture already calls ``db.session.remove`` and
+        ``db.engine.dispose`` inside its app context after every
         test, so by the time this hook runs there are no live
         SQLAlchemy connections to release -- and the
         ``WITH (FORCE)`` clause severs any backend that did

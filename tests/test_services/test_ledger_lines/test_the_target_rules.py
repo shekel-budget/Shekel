@@ -30,7 +30,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.services.ledger_lines import (
     LedgerLine,
@@ -72,7 +72,7 @@ from tests._test_helpers import (
 
 def _assert_nothing_is_staged():
     """Assert the rule left no new object pending in the session."""
-    assert not _db.session.new
+    assert not db.session.new
 
 
 def _booked(lines):
@@ -83,7 +83,7 @@ def _booked(lines):
 def _opened_money_market(seed_user, name):
     """Return a Money Market (an INTEREST account) opened 3 days ago at $1,000."""
     return create_account_of_type(
-        seed_user, _db.session, "Money Market", name,
+        seed_user, db.session, "Money Market", name,
         anchor_balance=Decimal("1000.00"),
         observed_on=display_today() - timedelta(days=3),
     )
@@ -100,20 +100,20 @@ def _assert_on(account, balance, *, days_after_opening, seconds):
             which orders two assertions observed on one day.
     """
     opening = (
-        _db.session.query(AccountAnchorHistory)
+        db.session.query(AccountAnchorHistory)
         .filter_by(account_id=account.id)
         .order_by(AccountAnchorHistory.observed_on, AccountAnchorHistory.id)
         .first()
     )
     observed_on = opening.observed_on + timedelta(days=days_after_opening)
-    _db.session.add(AccountAnchorHistory(
+    db.session.add(AccountAnchorHistory(
         account_id=account.id,
         anchor_balance=Decimal(balance),
         created_at=opening.created_at + timedelta(seconds=seconds),
         observed_on=observed_on,
         recorded_on=observed_on,
     ))
-    _db.session.flush()
+    db.session.flush()
 
 
 class TestTheMovementRuleNamesKeys:
@@ -154,7 +154,7 @@ class TestTheMovementRuleNamesKeys:
         """
         with app.app_context():
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Keys Savings",
+                seed_user, db.session, "Savings", "Keys Savings",
             )
             xfer = create_settled_transfer(
                 seed_user, seed_user["account"], savings,
@@ -238,7 +238,7 @@ class TestTheLoanRulesNameKeys:
         """
         with app.app_context():
             loan = create_loan_with_trueup(
-                seed_user, _db.session,
+                seed_user, db.session,
                 LoanSpec(
                     name="Keys Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
                     term=360, origination_date=date(2025, 1, 1),
@@ -299,7 +299,7 @@ class TestTheLoanRulesNameKeys:
         """
         with app.app_context():
             loan = create_loan_with_trueup(
-                seed_user, _db.session,
+                seed_user, db.session,
                 LoanSpec(
                     name="Payoff Keys Loan", principal=Decimal("250000.00"),
                     rate=Decimal("0.06000"), term=360, origination_date=date(2025, 1, 1),
@@ -398,7 +398,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
             scenario_id = seed_user["scenario"].id
             accounts = [
                 create_account_of_type(
-                    seed_user, _db.session, type_name, type_name,
+                    seed_user, db.session, type_name, type_name,
                     anchor_balance=Decimal("1000.00"),
                     observed_on=display_today() - timedelta(days=3),
                 )
@@ -407,7 +407,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
             for account in (seed_user["account"], *accounts):
                 _assert_on(account, "1150.00", days_after_opening=1, seconds=1)
             loan = create_loan_with_trueup(
-                seed_user, _db.session,
+                seed_user, db.session,
                 LoanSpec(
                     name="Own Lines Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
                     term=360, origination_date=date(2025, 1, 1),
@@ -443,7 +443,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                     leg for side in transfer_sides(xfer)
                     for leg in purchase_target(share_of(side.record)).items()
                 ),
-            ]) == _sorted_lines(_booked(worked_out_lines(scenario_pass(_db.session, scenario_id))))
+            ]) == _sorted_lines(_booked(worked_out_lines(scenario_pass(db.session, scenario_id))))
 
     def test_the_assertion_fires_on_a_leg_on_another_accounts_line(self, app, seed_user):
         """The pin's negative control: a counter leg on another account's line."""

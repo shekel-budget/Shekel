@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
@@ -54,7 +54,7 @@ def _movements(row_id):
 
 def _status_name(row_id):
     """Return *row_id*'s status name, read fresh (display only, never logic)."""
-    return _db.session.execute(
+    return db.session.execute(
         text("SELECT s.name FROM budget.transactions t "
              "JOIN ref.statuses s ON s.id = t.status_id WHERE t.id = :i"),
         {"i": row_id},
@@ -380,10 +380,10 @@ class TestASaveWhoseRowGoesBeforeItsAnswer:
         with app.app_context():
             savings = add_savings(seed_user)
             template = make_transfer_template(
-                _db.session, seed_user, savings, amount="75.00",
+                db.session, seed_user, savings, amount="75.00",
             )
             transfer = generate_transfer_of(template, seed_user["bootstrap_period"])
-            _db.session.commit()
+            db.session.commit()
             transfer_id, version = transfer.id, transfer.version_id
             one, two = signed_in_clients(app)
 
@@ -399,8 +399,8 @@ class TestASaveWhoseRowGoesBeforeItsAnswer:
             assert save.response.status_code in (200, 404)
             assert delete.waited
             assert delete.response.status_code == 200
-            _db.session.expire_all()
-            assert _db.session.get(Transfer, transfer_id) is None
+            db.session.expire_all()
+            assert db.session.get(Transfer, transfer_id) is None
             assert len(template.deleted_occurrences) == 1
 
     def test_a_purchases_change(self, app, seed_user):
@@ -409,7 +409,7 @@ class TestASaveWhoseRowGoesBeforeItsAnswer:
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
             assert _purchase(one, row_id)().status_code == 200
-            [purchase] = purchases_of(_db.session.get(Transaction, row_id))
+            [purchase] = purchases_of(db.session.get(Transaction, row_id))
             entry_id = purchase.ref
             delete_the_row = _delete(two, row_id)
 

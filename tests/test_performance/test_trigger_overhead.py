@@ -35,7 +35,7 @@ import time
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._audit_trigger_workloads import WORKLOADS, audit_triggers_off
 
 # Number of timing iterations for more stable measurements.
@@ -136,7 +136,7 @@ class TestAuditTriggerOverheadReport:
             start = time.perf_counter()
             workload.act()
             elapsed_ms = (time.perf_counter() - start) * 1000
-            _db.session.commit()
+            db.session.commit()
             return elapsed_ms
 
         _report(capsys, workload.label, *_paired_overhead(_sample))

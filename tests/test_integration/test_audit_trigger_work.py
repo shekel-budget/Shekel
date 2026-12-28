@@ -32,7 +32,7 @@ from collections import Counter
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._audit_trigger_workloads import (
     PINNED_COST_FINGERPRINT,
     WORKLOADS,
@@ -51,8 +51,8 @@ def _owner():
 def _transactions_by_id():
     """Return every ``budget.transactions`` row as JSON, keyed by id."""
     return dict(
-        _db.session.execute(
-            _db.text("SELECT id, to_jsonb(t) FROM budget.transactions AS t")
+        db.session.execute(
+            db.text("SELECT id, to_jsonb(t) FROM budget.transactions AS t")
         ).all()
     )
 
@@ -82,8 +82,8 @@ def _changes(before, after):
 
 def _last_audit_id():
     """Return the newest ``system.audit_log`` id, or 0 when it is empty."""
-    return _db.session.execute(
-        _db.text("SELECT coalesce(max(id), 0) FROM system.audit_log")
+    return db.session.execute(
+        db.text("SELECT coalesce(max(id), 0) FROM system.audit_log")
     ).scalar_one()
 
 
@@ -98,8 +98,8 @@ def _audit_rows_since(mark):
         Counter: ``(schema, table, operation, row_id)`` to the number of audit
         rows carrying it.
     """
-    rows = _db.session.execute(
-        _db.text(
+    rows = db.session.execute(
+        db.text(
             "SELECT table_schema, table_name, operation, row_id "
             "FROM system.audit_log WHERE id > :mark"
         ),
@@ -132,7 +132,7 @@ class TestEveryChangedRowIsAuditedOnce:
             workload.act()
             changed = _changes(before, _transactions_by_id())
             audited = _audit_rows_since(mark)
-            _db.session.commit()
+            db.session.commit()
             expected = Counter(
                 ("budget", "transactions", operation, row_id)
                 for operation, row_id in changed

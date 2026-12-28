@@ -86,7 +86,7 @@ def _make_transaction_with_null_account_id(
     deletes the seeded account first and needs its definition on another.
     The backfill under test reads ``pay_period_id`` and never the link.
 
-    Writes through the module's session (``_db``), the one every raw probe
+    Writes through the module's session (``db``), the one every raw probe
     in this file reads, so the helper carries only what varies per case.
     """
     projected = (

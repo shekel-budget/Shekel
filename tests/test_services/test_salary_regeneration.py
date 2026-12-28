@@ -84,8 +84,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             db.session.commit()
             seen = {}
 
-            def _conflict(template, _schedule, _scenario_id, **_from):
-                seen["template"] = template
+            def _conflict(template, _schedule, _scenario_id, *, effective_from):
+                seen.update(template=template, effective_from=effective_from)
                 raise RecurrenceConflict(overridden=[1], retained=[7, 9])
 
             monkeypatch.setattr(
@@ -98,6 +98,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
             assert retained == [7, 9]
             assert seen["template"] is profile.template
+            assert seen["effective_from"] == ctx.as_of
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_clean_regeneration_returns_nothing_kept(self, app, seed_user):

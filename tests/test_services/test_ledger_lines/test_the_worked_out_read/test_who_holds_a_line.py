@@ -12,7 +12,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.category import Category
 from app.models.scenario import Scenario
 from app.services import transfer_service
@@ -30,7 +30,7 @@ from tests._test_helpers import (
 def _empty_account(owner, name="Empty"):
     """Return an account of *owner*'s holding a $0.00 opening, which books nothing."""
     return create_account_of_type(
-        owner, _db.session, "Savings", name, anchor_balance=Decimal("0.00"),
+        owner, db.session, "Savings", name, anchor_balance=Decimal("0.00"),
     )
 
 
@@ -41,7 +41,7 @@ class TestEachKindOfRecordMakesALine:
         """A non-zero opening books on the account's own line and its counter."""
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Savings", "Opened",
+                seed_user, db.session, "Savings", "Opened",
                 anchor_balance=Decimal("500.00"),
             )
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is True
@@ -62,7 +62,7 @@ class TestEachKindOfRecordMakesALine:
         """A configured loan's opening comes from its terms."""
         with app.app_context():
             loan = create_loan_account(
-                seed_user, _db.session,
+                seed_user, db.session,
                 LoanSpec(name="Loan", principal=Decimal("20000.00"), rate=Decimal("0.05000")),
             )
             assert accounts_hold_lines([loan], route_pass(seed_user["user"].id)) is True
@@ -124,8 +124,8 @@ class TestALineMustBeTheAccountsOwn:
                 id=account.id, user_id=seed_user["user"].id,
                 group_name="Shared", item_name="Number",
             )
-            _db.session.add(category)
-            _db.session.flush()
+            db.session.add(category)
+            db.session.flush()
             create_settled_cash_transaction(
                 seed_user, seed_user["bootstrap_period"],
                 Decimal("70.00"), category=category,
@@ -148,8 +148,8 @@ class TestTheBaselineIsWhatIsAsked:
             whatif = Scenario(
                 user_id=seed_user["user"].id, name="What-if", is_baseline=False,
             )
-            _db.session.add(whatif)
-            _db.session.flush()
+            db.session.add(whatif)
+            db.session.flush()
             create_settled_cash_transaction(
                 seed_user, seed_user["bootstrap_period"],
                 Decimal("70.00"), account=account, scenario=whatif,
@@ -186,6 +186,6 @@ class TestADeletedRecordLeavesNoLine:
             )
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is True
             transfer_service.delete_transfer(transfer.id, seed_user["user"].id)
-            _db.session.flush()
+            db.session.flush()
 
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is False

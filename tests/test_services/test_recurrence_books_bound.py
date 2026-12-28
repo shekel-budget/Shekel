@@ -45,7 +45,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum, TxnTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import account_service, obligations_aggregator
@@ -547,11 +547,11 @@ class TestGenerationStopsAtTheBooks:
             recurrence_engine.generate_for_template(
                 late, schedule, seed_user["scenario"].id,
             )
-            _db.session.flush()
+            db.session.flush()
 
             def due_days(template):
                 return sorted(
-                    row.due_date for row in _db.session.query(Transaction)
+                    row.due_date for row in db.session.query(Transaction)
                     .filter_by(template_id=template.id, is_deleted=False)
                 )
 
@@ -744,11 +744,11 @@ class TestTheEnvelopeFlagIsTheDefinitions:
                 recurrence_engine.generate_for_template(
                     template, schedule, seed_user["scenario"].id,
                 )
-            _db.session.flush()
+            db.session.flush()
 
             def first_due(template):
                 return min(
-                    row.due_date for row in _db.session.query(Transaction)
+                    row.due_date for row in db.session.query(Transaction)
                     .filter_by(template_id=template.id, is_deleted=False)
                 )
 
@@ -888,7 +888,7 @@ def _account_opened_on(seed_user, name, opened_on):
             observed_on=opened_on,
         ),
     )
-    _db.session.flush()
+    db.session.flush()
     return account
 
 
@@ -902,8 +902,8 @@ def _transaction_template(seed_user, name, *, account_id=None, is_envelope=False
         name=name,
         leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     # A generated row stores no figure and is priced by this series on its own
     # due date (plan step balance:X-au-e), so a template must state one.
     state_template_price(template, Decimal("10.00"))
@@ -917,7 +917,7 @@ def _monthly_rule(template, starts_on, *, cadence=MONTHLY):
     occurrence) or ``MONTHLY_FIRST`` (by the first starting on or after it).
     """
     rule = make_cadence_rule(template, cadence, starts_on=starts_on)
-    _db.session.refresh(template)
+    db.session.refresh(template)
     return rule
 
 
@@ -933,8 +933,8 @@ def _count_bounded_monthly_rule(template, starts_on, *, times):
         calendar_for(template.user_id),
         template,
     )
-    _db.session.flush()
-    _db.session.refresh(template)
+    db.session.flush()
+    db.session.refresh(template)
     return rule
 
 
@@ -948,5 +948,5 @@ def _every_paycheck_template(
     make_cadence_rule(
         template, EVERY_PERIOD, starts_on=seed_periods[0].start_date,
     )
-    _db.session.refresh(template)
+    db.session.refresh(template)
     return template

@@ -32,7 +32,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.services import definition_unarchive, planned_rows_books, status_seam
@@ -97,7 +97,7 @@ class TestTheOldAccountsRestatement:
             old, rows = _account_with_projected_rows(seed_user, seed_periods)
             (first, second), template = _orphaned(rows)
             _moved_to_a_new_account(seed_user, template)
-            _db.session.commit()
+            db.session.commit()
 
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
@@ -119,7 +119,7 @@ class TestTheOldAccountsRestatement:
             _old, rows = _account_with_projected_rows(seed_user, seed_periods)
             new = _moved_to_a_new_account(seed_user, rows[0].template)
             first_due = min(row.due_date for row in rows)
-            _db.session.commit()
+            db.session.commit()
 
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
@@ -150,7 +150,7 @@ class TestTheOldAccountsRestatement:
             later = _account_opened_early(seed_user, name="Later books")
             _open_books_directly(later, first_due)
             rows[0].template.newest_account_id = later.id
-            _db.session.commit()
+            db.session.commit()
 
             outcome = apply_opening_restatement(
                 account=_fresh(old),
@@ -173,7 +173,7 @@ class TestTheOldAccountsRestatement:
             old, rows = _account_with_projected_rows(seed_user, seed_periods)
             moved_id = rows[0].template_id
             _moved_to_a_new_account(seed_user, rows[0].template)
-            _db.session.commit()
+            db.session.commit()
             real = planned_rows_books.authored_line
 
             def unreadable_for_the_moved(rule):
@@ -208,7 +208,7 @@ class TestTheOldAccountsRestatement:
                 auth_client, seed_user, seed_periods,
             )
             new = _moved_to_a_new_account(seed_user, _fresh_template(template_id))
-            _db.session.commit()
+            db.session.commit()
             day = first.due_date.isoformat()
 
             with pytest.raises(ValidationError) as refused:
@@ -240,7 +240,7 @@ class TestTheOldAccountsRestatement:
             new = _moved_to_a_new_account(seed_user, rows[0].template)
             first_due = min(row.due_date for row in rows)
             _open_books_directly(old, first_due)
-            _db.session.commit()
+            db.session.commit()
 
             outcome = apply_opening_restatement(
                 account=_fresh(new),
@@ -263,7 +263,7 @@ class TestTheEditDoor:
             later = _account_opened_on(seed_user, "Later books", first_due)
             template = rows[0].template
             template.newest_account_id = later.id
-            _db.session.flush()
+            db.session.flush()
 
             refusal = definition_edit_refusal(
                 template, BalanceContext.build(seed_user["user"].id), None,
@@ -294,7 +294,7 @@ class TestTheEditDoor:
             _open_books_directly(later, first_due - _ONE_DAY)
             template = rows[0].template
             template.newest_account_id = later.id
-            _db.session.flush()
+            db.session.flush()
 
             assert definition_edit_refusal(
                 template, BalanceContext.build(seed_user["user"].id), None,
@@ -362,7 +362,7 @@ class TestTheUnarchive:
             )
             _moved_to_a_new_account(seed_user, _fresh_template(template_id))
             _open_books_directly(old, second.due_date)
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -387,7 +387,7 @@ class TestTheUnarchive:
             )
             new = _moved_to_a_new_account(seed_user, _fresh_template(template_id))
             _open_books_directly(old, second.due_date)
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -408,7 +408,7 @@ class TestTheUnarchive:
             )
             later = _account_opened_on(seed_user, "Later books", second.due_date)
             _fresh_template(template_id).newest_account_id = later.id
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -435,7 +435,7 @@ class TestTheUnarchive:
             )
             later = _account_opened_on(seed_user, "Later books", second.due_date)
             _fresh_template(template_id).newest_account_id = later.id
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -478,8 +478,8 @@ class TestEachArmOfTheDoors:
             savings, first_id, first_due = _paid_first_transfer(
                 auth_client, seed_user, seed_periods,
             )
-            _orphan_transfers(_db.session.get(Transfer, first_id).transfer_template_id)
-            _db.session.commit()
+            _orphan_transfers(db.session.get(Transfer, first_id).transfer_template_id)
+            db.session.commit()
             _restate_directly(savings, first_due)
 
             resp = auth_client.patch(
@@ -497,11 +497,11 @@ class TestEachArmOfTheDoors:
             savings, first_id, first_due = _paid_first_transfer(
                 auth_client, seed_user, seed_periods,
             )
-            undated = _db.session.get(Transfer, first_id)
+            undated = db.session.get(Transfer, first_id)
             # An undated transfer answers no place either (the table refuses one).
             undated.place_in_line = None
             undated.occurs_on = None
-            _db.session.commit()
+            db.session.commit()
             _restate_directly(savings, first_due)
 
             resp = auth_client.patch(
@@ -578,7 +578,7 @@ class TestEachArmOfTheDoors:
             # An undated row answers no place either (the table refuses one).
             first.place_in_line = None
             first.occurs_on = None
-            _db.session.flush()
+            db.session.flush()
 
             outcome = apply_opening_restatement(
                 account=account,
@@ -627,7 +627,7 @@ class TestTheLoadersPrefilter:
             last_day = seed_periods[1].start_date - _ONE_DAY
             _open_books_directly(account, last_day)
             first.stated_due_date = seed_periods[-1].start_date
-            _db.session.flush()
+            db.session.flush()
 
             held = rows_held_where_they_sit(
                 first.template, (_row_is(first),),
@@ -645,7 +645,7 @@ class TestTheLoadersPrefilter:
             first = min(rows, key=lambda row: row.due_date)
             _open_books_directly(account, first.due_date)
             first.pay_period_id = seed_periods[-1].id
-            _db.session.flush()
+            db.session.flush()
 
             held = rows_held_where_they_sit(
                 first.template, (_row_is(first),),
@@ -667,7 +667,7 @@ def _cancelled_first_row_left_on_the_old_account(seed_user, seed_periods):
         first, ref_cache.status_id(StatusEnum.CANCELLED),
     )
     _moved_to_a_new_account(seed_user, first.template)
-    _db.session.flush()
+    db.session.flush()
     return old, first
 
 
@@ -687,25 +687,25 @@ def _archived_then_moved(
         ``(template_id, old, (first, second))``.
     """
     old, rows = _account_with_projected_rows(seed_user, seed_periods)
-    _db.session.commit()
+    db.session.commit()
     template_id = rows[0].template_id
     assert auth_client.post(f"/templates/{template_id}/archive").status_code == 302
-    _db.session.expire_all()
+    db.session.expire_all()
     ordered = sorted(_rows_of(template_id), key=lambda row: row.occurs_on)
     for row in ordered[:2]:
         row.is_override = changed_by_hand
-    _db.session.commit()
+    db.session.commit()
     return template_id, old, (ordered[0], ordered[1])
 
 
 def _fresh_template(template_id):
     """The rent's definition, re-read."""
-    return _db.session.get(TransactionTemplate, template_id)
+    return db.session.get(TransactionTemplate, template_id)
 
 
 def _assert_only_deleted(template_id, deleted_ids):
     """Every row of the definition is live except *deleted_ids*."""
-    _db.session.expire_all()
+    db.session.expire_all()
     for row in _rows_of(template_id):
         assert row.is_deleted is (row.id in deleted_ids), row.occurs_on
 
@@ -717,13 +717,13 @@ def _orphan_transfers(template_id):
         The transfers in date order.
     """
     ordered = sorted(
-        _db.session.query(Transfer)
+        db.session.query(Transfer)
         .filter(Transfer.transfer_template_id == template_id)
         .all(),
         key=lambda row: row.occurs_on,
     )
     ordered[0].template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
-    _db.session.flush()
+    db.session.flush()
     return ordered
 
 
@@ -740,7 +740,7 @@ def _paid_first_transfer(auth_client, seed_user, seed_periods):
     assert auth_client.post(
         f"/transfers/instance/{first_id}/mark-done",
     ).status_code == 200
-    _db.session.expire_all()
+    db.session.expire_all()
     return _fresh(savings), first_id, first_due
 
 

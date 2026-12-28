@@ -7,7 +7,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.enums import LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.scenario import Scenario
 from app.services import transaction_service
@@ -84,7 +84,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             scenario_id = seed_user["scenario"].id
             account = _make_account_as_created(seed_user, "500.00")
             history_row = (
-                _db.session.query(AccountAnchorHistory)
+                db.session.query(AccountAnchorHistory)
                 .filter_by(account_id=account.id)
                 .one()
             )
@@ -93,7 +93,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             )
             filed_in = _period_containing(account.user_id, history_row.observed_on)
 
-            own = linked_key_of(_db.session, account.id)
+            own = linked_key_of(db.session, account.id)
             for key, amount in (
                 (own, Decimal("500.00")),
                 (_equity_key(account), Decimal("-500.00")),
@@ -101,12 +101,12 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 assert [
                     (line.amount, line.entry_date,
                      filed_period_id(line, account.user_id))
-                    for line in opening_lines(_db.session, key, scenario_id)
+                    for line in opening_lines(db.session, key, scenario_id)
                 ] == [(amount, history_row.observed_on, filed_in)]
             assert account_net(
-                _db.session, account.id, scenario_id,
+                db.session, account.id, scenario_id,
             ) == Decimal("500.00")
-            assert trueup_lines(_db.session, own, scenario_id) == []
+            assert trueup_lines(db.session, own, scenario_id) == []
 
     def test_zero_anchor_books_nothing(self, app, seed_user):
         """A $0.00 opening books no line, on the account's own line or on its equity."""
@@ -115,10 +115,10 @@ class TestTheCorrectionsBookTheAssertedBalance:
             account = _make_account(seed_user, "0.00")
 
             assert opening_lines(
-                _db.session, linked_key_of(_db.session, account.id), scenario_id,
+                db.session, linked_key_of(db.session, account.id), scenario_id,
             ) == []
             assert [
-                line for line in scenario_lines(_db.session, scenario_id)
+                line for line in scenario_lines(db.session, scenario_id)
                 if line.key == _equity_key(account)
             ] == []
 
@@ -149,17 +149,17 @@ class TestTheCorrectionsBookTheAssertedBalance:
             _settle_expense(
                 seed_user, account, "100.00", origin + timedelta(days=3),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, account.id, scenario_id,
+                db.session, account.id, scenario_id,
             ) == Decimal("250.00")
             assert ledger_net(
-                _db.session, _equity_key(account), scenario_id,
+                db.session, _equity_key(account), scenario_id,
             ) == Decimal("-500.00")
             assert _linked_net(trueup_lines, account, scenario_id) == Decimal("50.00")
             assert ledger_net(
-                _db.session, _interest_key(account), scenario_id,
+                db.session, _interest_key(account), scenario_id,
             ) == Decimal("-50.00")
 
     def test_a_pre_trueup_revert_re_bases_the_trueup(
@@ -191,7 +191,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             _settle_expense(
                 seed_user, account, "100.00", origin + timedelta(days=3),
             )
-            _db.session.commit()
+            db.session.commit()
             assert _linked_net(
                 trueup_lines, account, scenario_id,
             ) == Decimal("50.00"), "CONTROL: the true-up before the revert"
@@ -199,10 +199,10 @@ class TestTheCorrectionsBookTheAssertedBalance:
             # The settle wrote a movement that carries the money, and only an
             # undo releases it.
             reopened(txn)
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, account.id, scenario_id,
+                db.session, account.id, scenario_id,
             ) == Decimal("250.00")
             assert _linked_net(trueup_lines, account, scenario_id) == Decimal("-150.00")
 
@@ -234,7 +234,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             _add_assertion(
                 account, "350.00", settle_instant_on(origin + timedelta(days=2)),
             )
-            _db.session.commit()
+            db.session.commit()
             assert _linked_net(
                 trueup_lines, account, scenario_id,
             ) == Decimal("50.00"), "CONTROL: the true-up before the revert"
@@ -244,13 +244,13 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 seed_user, account, "150.00",
                 origin + timedelta(days=1),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, account.id, scenario_id,
+                db.session, account.id, scenario_id,
             ) == Decimal("350.00")
             assert trueup_lines(
-                _db.session, linked_key_of(_db.session, account.id), scenario_id,
+                db.session, linked_key_of(db.session, account.id), scenario_id,
             ) == []
 
     def test_same_day_trueups_book_a_line_each_landing_later(
@@ -275,14 +275,14 @@ class TestTheCorrectionsBookTheAssertedBalance:
             _add_assertion(account, "550.00", day + _ONE_HOUR)
             # The precondition the case rests on: ONE civil day for both.
             assert to_display_date(day) == to_display_date(day + _ONE_HOUR)
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, account.id, scenario_id,
+                db.session, account.id, scenario_id,
             ) == Decimal("550.00")
             assert [
                 line.amount for line in trueup_lines(
-                    _db.session, linked_key_of(_db.session, account.id), scenario_id,
+                    db.session, linked_key_of(db.session, account.id), scenario_id,
                 )
             ] == [Decimal("100.00"), Decimal("-50.00")]
 
@@ -301,10 +301,10 @@ class TestTheCorrectionsBookTheAssertedBalance:
             )
 
             assert account_net(
-                _db.session, account.id, scenario_id,
+                db.session, account.id, scenario_id,
             ) == Decimal("-500.00")
             assert ledger_net(
-                _db.session, _equity_key(account), scenario_id,
+                db.session, _equity_key(account), scenario_id,
             ) == Decimal("500.00")
 
 
@@ -354,7 +354,7 @@ class TestASettleDayMoveAcrossAnAssertion:
             )
             trueup_day = today - timedelta(days=5)
             _add_assertion(account, "350.00", settle_instant_on(trueup_day))
-            _db.session.commit()
+            db.session.commit()
             trueup_period = _period_containing(seed_user["user"].id, trueup_day)
 
             def read_both():
@@ -364,7 +364,7 @@ class TestASettleDayMoveAcrossAnAssertion:
                     [correction.ledger_before for correction in walked[1:]],
                     _trueup_net_in_period(account, scenario_id, trueup_period),
                     account_net(
-                        _db.session, account.id, scenario_id,
+                        db.session, account.id, scenario_id,
                     ),
                 )
 
@@ -389,7 +389,7 @@ class TestASettleDayMoveAcrossAnAssertion:
                 transaction_service.apply_requested_status(
                     txn, txn.status_id, settle_day=an_entered_day(moved_to),
                 )
-                _db.session.commit()
+                db.session.commit()
                 assert payment_of(txn).happened_on == moved_to, (
                     "PRECONDITION: the door moved the movement's day"
                 )
@@ -415,8 +415,8 @@ class TestEachScenarioAndALoan:
                 user_id=seed_user["user"].id, name="What-if",
                 is_baseline=False,
             )
-            _db.session.add(what_if)
-            _db.session.flush()
+            db.session.add(what_if)
+            db.session.flush()
             account = _make_account_as_created(seed_user, "500.00")
             origin = _origin_day(account)
             create_settled_cash_transaction(
@@ -424,13 +424,13 @@ class TestEachScenarioAndALoan:
                 Decimal("40.00"), account=account, scenario=what_if,
                 settled_on=origin + timedelta(days=1),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, account.id, baseline_id,
+                db.session, account.id, baseline_id,
             ) == Decimal("500.00")
             assert account_net(
-                _db.session, account.id, what_if.id,
+                db.session, account.id, what_if.id,
             ) == Decimal("460.00")
             for scenario_id in (baseline_id, what_if.id):
                 assert _linked_net(opening_lines, account, scenario_id) == Decimal("500.00")
@@ -449,17 +449,17 @@ class TestEachScenarioAndALoan:
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
-            loan = create_loan_account(seed_user, _db.session)
-            _db.session.commit()
-            terms = loan_params_for(_db.session, loan.id)
+            loan = create_loan_account(seed_user, db.session)
+            db.session.commit()
+            terms = loan_params_for(db.session, loan.id)
 
             assert Counter(
                 (line.key, line.budgeted_period_id, line.entry_date, line.amount)
-                for line in scenario_lines(_db.session, scenario_id)
+                for line in scenario_lines(db.session, scenario_id)
                 if chart_record_type(line.key) is Account
                 and line.key.record_id == loan.id
             ) == Counter([
-                (linked_key_of(_db.session, loan.id), None,
+                (linked_key_of(db.session, loan.id), None,
                  terms.origination_date, -terms.original_principal),
                 (loan_key(LedgerAccountKindEnum.EQUITY_OPENING, loan.id), None,
                  terms.origination_date, terms.original_principal),
@@ -493,10 +493,10 @@ class TestEachScenarioAndALoan:
                 seed_user, account, "200.00",
                 seed_user["bootstrap_period"].start_date,
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, account.id, scenario_id,
+                db.session, account.id, scenario_id,
             ) == Decimal("500.00")
             assert _linked_net(opening_lines, account, scenario_id) == Decimal("500.00")
             assert _linked_net(trueup_lines, account, scenario_id) == Decimal("200.00")

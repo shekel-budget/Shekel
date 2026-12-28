@@ -34,7 +34,7 @@ from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 from werkzeug.test import TestResponse
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._test_helpers import owner_lock_key
 from tests._seed_owner_fixtures import log_in_seed_user
 
@@ -148,14 +148,14 @@ def race_two_requests(owner_id, first, second):
         two.start()
         deadline = time.monotonic() + RACE_WAIT_SECONDS
         while time.monotonic() < deadline and two.is_alive():
-            if _db.session.execute(
+            if db.session.execute(
                 _WAITING_ON_THE_OWNER,
                 {"namespace": namespace, "owner": owner_key},
             ).scalar_one():
                 answers[1].waited = True
                 break
             time.sleep(0.02)
-        _db.session.rollback()
+        db.session.rollback()
         release.set()
         one.join(RACE_WAIT_SECONDS * 3)
         two.join(RACE_WAIT_SECONDS * 3)
@@ -167,5 +167,5 @@ def race_two_requests(owner_id, first, second):
         event.remove(Session, "before_commit", hold_the_first_commit)
     if errors:
         raise errors[0]
-    _db.session.expire_all()
+    db.session.expire_all()
     return answers

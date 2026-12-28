@@ -34,7 +34,7 @@ from contextlib import contextmanager
 # body, so they stay in it (``tests/_app_fixtures.py``), and the
 # summary must be printed from ``pytest_sessionfinish``, a
 # conftest-level hook, so that call stays in ``tests/conftest.py``.
-# The helpers they call need neither ``_db`` nor the fixture's local
+# The helpers they call need neither ``db`` nor the fixture's local
 # state, so they live here.
 #
 # Why the flag is checked once at module load (not per-test): we want

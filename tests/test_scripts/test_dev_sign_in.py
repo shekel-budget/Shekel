@@ -67,7 +67,8 @@ class _ScriptedPage:
 
     It records what was typed into each field, and its ``wait_for_url``
     raises Playwright's own timeout when the page is not where the predicate
-    asks, as a real page does once its wait runs out.
+    asks, as a real page does once its wait runs out.  Each names the keyword
+    Playwright's own takes, so a misspelled one is refused here too.
     """
 
     def __init__(self, *landings):
@@ -76,8 +77,9 @@ class _ScriptedPage:
         self.typed = {}
         self._landings = list(landings)
 
-    def goto(self, url, **_options):
-        """Open *url*; a page here has nothing to wait for, whatever is asked."""
+    def goto(self, url, *, wait_until):
+        """Open *url*, which here has loaded by the time it is asked for."""
+        assert wait_until in ("commit", "domcontentloaded", "load", "networkidle")
         self.url = url
 
     def fill(self, selector, value):
@@ -88,13 +90,10 @@ class _ScriptedPage:
         """Submit the page's one form: the page lands on the next landing."""
         self.url = _DEV_APP + self._landings.pop(0)
 
-    def wait_for_url(self, predicate, **_options):
-        """Return at once when *predicate* holds of the page, else time out.
-
-        The page here never moves on its own, so how long to wait changes nothing.
-        """
+    def wait_for_url(self, predicate, *, timeout):
+        """Return at once when *predicate* holds of the page, else time out."""
         if not predicate(self.url):
-            raise PlaywrightTimeoutError(f"still at {self.url}")
+            raise PlaywrightTimeoutError(f"still at {self.url} after {timeout} ms")
 
 
 #: The dev app's origin the stand-in page answers for.

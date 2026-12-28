@@ -398,7 +398,7 @@ def _drop_worker_database(db_name):
     there (ruling#3870).
 
     ``WITH (FORCE)`` (PostgreSQL 13+) terminates any backend that
-    escaped this test's ``_db.engine.dispose()``, such as one a test
+    escaped this test's ``db.engine.dispose()``, such as one a test
     opened itself; without it a stuck transaction would block the drop.  Identifier
     interpolation goes through :mod:`psycopg.sql` so the
     ``shekel_test_*`` name stays safely quoted even though it comes

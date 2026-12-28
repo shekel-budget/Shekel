@@ -18,7 +18,7 @@ from app.enums import (
     StatusEnum,
 )
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.loan_params import LoanParams
 from app.services import entry_service, transaction_service, transfer_service
@@ -62,7 +62,7 @@ def _true_ups_of(lines, account):
 def _bill(seed_user, period):
     """Return a fresh $148.32 Rent bill generated into *period*, Projected."""
     template = make_expense_template(
-        _db.session, seed_user, amount="148.32", name="Electric",
+        db.session, seed_user, amount="148.32", name="Electric",
         category_key="Rent",
     )
     return generate_row_of(template, period)
@@ -71,7 +71,7 @@ def _bill(seed_user, period):
 def _envelope(seed_user, period, amount):
     """Return a fresh Groceries envelope of *amount* generated into *period*."""
     template = make_expense_template(
-        _db.session, seed_user, amount=amount, name="Groceries Run",
+        db.session, seed_user, amount=amount, name="Groceries Run",
         category_key="Groceries", is_envelope=True,
     )
     return generate_row_of(template, period)
@@ -92,7 +92,7 @@ def _revert(txn):
 def _revert_then_cancel(txn):
     """Revert *txn*, then cancel it through the status door."""
     _revert(txn)
-    _db.session.flush()
+    db.session.flush()
     transaction_service.apply_requested_status(
         txn, ref_cache.status_id(StatusEnum.CANCELLED),
     )
@@ -132,11 +132,11 @@ def _checked_today(checking):
     The cases that call it make the seeded Checking an account its typed balance sets,
     since on Checking one corrects nothing (step#1226) and there is no true-up to move.
     """
-    _db.session.add(AccountAnchorHistory(
+    db.session.add(AccountAnchorHistory(
         account_id=checking.id, anchor_balance=Decimal("5000.00"),
         observed_on=_TODAY, recorded_on=_TODAY,
     ))
-    _db.session.flush()
+    db.session.flush()
 
 
 class TestASourceThatLeftHasNoLine:
@@ -184,7 +184,7 @@ class TestASourceThatLeftHasNoLine:
             transaction_service.settle_transaction(
                 txn, settle_day=an_entered_day(_TODAY - timedelta(days=1)),
             )
-            _db.session.flush()
+            db.session.flush()
             settled = _read(seed_user)
             assert sorted(
                 line.amount for line in _budgeted(settled)
@@ -192,7 +192,7 @@ class TestASourceThatLeftHasNoLine:
             assert _true_ups_of(settled, checking) == [Decimal("4148.32")]
 
             leave(txn)
-            _db.session.flush()
+            db.session.flush()
 
             assert _read(seed_user) == before
 
@@ -212,9 +212,9 @@ class TestASourceThatLeftHasNoLine:
         """
         with app.app_context():
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Left Savings",
+                seed_user, db.session, "Savings", "Left Savings",
             )
-            _db.session.flush()
+            db.session.flush()
             before = _read(seed_user)
             xfer = create_settled_transfer(
                 seed_user, seed_user["account"], savings,
@@ -223,7 +223,7 @@ class TestASourceThatLeftHasNoLine:
             assert len(_budgeted(_read(seed_user))) == 4
 
             leave(xfer)
-            _db.session.flush()
+            db.session.flush()
 
             assert _read(seed_user) == before
 
@@ -260,7 +260,7 @@ class TestASourceThatLeftHasNoLine:
             assert _true_ups_of(posted, checking) == [Decimal("4040.00")]
 
             leave(purchase)
-            _db.session.flush()
+            db.session.flush()
 
             assert _read(seed_user) == before
 
@@ -292,14 +292,14 @@ class TestAMovedSettleDayIsReadWhereItLands:
         with app.app_context():
             checking = make_its_typed_balance_set_it(seed_user["account"])
             txn = _bill(seed_user, seed_periods[0])
-            _db.session.add(AccountAnchorHistory(
+            db.session.add(AccountAnchorHistory(
                 account_id=checking.id, anchor_balance=Decimal("5000.00"),
                 observed_on=date(2026, 5, 13), recorded_on=date(2026, 5, 13),
             ))
             transaction_service.settle_transaction(
                 txn, settle_day=an_entered_day(date(2026, 5, 12)),
             )
-            _db.session.flush()
+            db.session.flush()
             first = _read(seed_user)
             assert _true_ups_of(first, checking) == [Decimal("4148.32")]
 
@@ -310,7 +310,7 @@ class TestAMovedSettleDayIsReadWhereItLands:
                 transaction_service.apply_requested_status(
                     txn, txn.status_id, settle_day=an_entered_day(moved_to),
                 )
-                _db.session.flush()
+                db.session.flush()
                 lines = _read(seed_user)
                 assert {
                     line.entry_date for line in _budgeted(lines)
@@ -354,7 +354,7 @@ class TestATransferHasOneRule:
         with app.app_context():
             checking = seed_user["account"]
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "One Rule Savings",
+                seed_user, db.session, "Savings", "One Rule Savings",
             )
             xfer = create_settled_transfer(
                 seed_user, checking, savings, seed_periods[0],
@@ -432,7 +432,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
             envelope = _envelope(seed_user, seed_periods[0], "163.95")
             _purchase(envelope, "367.62")
             transaction_service.settle_transaction(envelope)
-            _db.session.flush()
+            db.session.flush()
 
             lines = _budgeted(_read(seed_user))
 
@@ -468,7 +468,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
             checking = seed_user["account"]
             envelope = _envelope(seed_user, seed_periods[0], "163.95")
             transaction_service.settle_transaction(envelope)
-            _db.session.flush()
+            db.session.flush()
             assert payment_of(envelope).amount == Decimal("163.95")
             with pytest.raises(ValidationError, match="records a fixed figure"):
                 _purchase(envelope, "367.62")
@@ -511,9 +511,9 @@ class TestALoansTermsAreReadAsTheyStand:
         """
         with app.app_context():
             loan = create_account_of_type(
-                seed_user, _db.session, "Auto Loan", "Van Loan",
+                seed_user, db.session, "Auto Loan", "Van Loan",
             )
-            _db.session.commit()
+            db.session.commit()
             assert _read(seed_user) is not None
             assert loan.loan_params is None
             params = LoanParams(
@@ -524,14 +524,14 @@ class TestALoansTermsAreReadAsTheyStand:
                 term_months=60, origination_date=date(2026, 1, 15),
                 payment_day=15,
             )
-            _db.session.add(params)
-            _db.session.flush()
+            db.session.add(params)
+            db.session.flush()
             insert_origination_rate(params, Decimal("0.05000"))
-            _db.session.flush()
+            db.session.flush()
 
             in_the_session = _read(seed_user)
-            _db.session.commit()
-            _db.session.expire_all()
+            db.session.commit()
+            db.session.expire_all()
             fresh = _read(seed_user)
 
             assert in_the_session == fresh

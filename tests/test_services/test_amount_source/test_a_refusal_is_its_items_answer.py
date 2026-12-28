@@ -13,7 +13,7 @@ raise cannot overtake it.
 import pytest
 
 from app.exceptions import AmountUnresolvable, UnsupportedStateError
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import transaction_service
 from app.services.cash_ledger import (
     amounts_by_key,
@@ -58,7 +58,7 @@ def _a_refusal_between_two_prices(seed_user, seed_periods):
         _template_row(seed_periods[0], _seriesless_template(seed_user)),
         _template_row(seed_periods[_PAYCHECK_UNDER_NEW_PRICE], priced),
     ]
-    _db.session.commit()
+    db.session.commit()
     return rows
 
 
@@ -110,7 +110,7 @@ class TestTheOwnFormStopsAtItsFirstRefusal:
         salary, profile = _salary_template(seed_user)
         profile.state_code = "QQ"
         paycheck = _template_row(seed_periods[0], salary)
-        _db.session.commit()
+        db.session.commit()
         own, per_item = _PAIRS[door]
         basis = _basis_for(seed_user)
 

@@ -441,12 +441,14 @@ class TestItsItemsOtherRows:
         return request.param
 
     @pytest.fixture(name="pair")
-    def _pair(self, request, kind, seed_user, seed_periods):
+    def _pair(self, request, kind):
         """Two rows of one item on the card in Jan 16's paycheck, given Jan 23 and Jan 25.
 
-        *client* orders the sign-in before the rows.
+        *client* is asked for first, so the sign-in comes before the rows.
         """
         request.getfixturevalue("client")
+        seed_user = request.getfixturevalue("seed_user")
+        seed_periods = request.getfixturevalue("seed_periods")
         card = _card(seed_user)
         if kind == "bill":
             template = make_expense_template(

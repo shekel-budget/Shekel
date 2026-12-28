@@ -28,7 +28,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.side_band_infrastructure import (
     BAND_ARM,
@@ -63,7 +63,7 @@ def _day(seed_user):
 def _transfer(seed_user):
     """A Projected $500.00 Checking -> Savings transfer, committed."""
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "Band Savings",
+        seed_user, db.session, "Savings", "Band Savings",
         anchor_balance=Decimal("2000.00"),
         observed_on=seed_user["bootstrap_period"].start_date,
     )
@@ -71,13 +71,13 @@ def _transfer(seed_user):
         seed_user, seed_user["account"], savings,
         seed_user["bootstrap_period"], amount=Decimal("500.00"),
     )
-    _db.session.commit()
+    db.session.commit()
     return xfer
 
 
 def _set_status(xfer, status):
     """Write *xfer*'s status in raw SQL, around the seam."""
-    _db.session.execute(
+    db.session.execute(
         text("UPDATE budget.transfers SET status_id = :status WHERE id = :id"),
         {"status": ref_cache.status_id(status), "id": xfer.id},
     )
@@ -90,7 +90,7 @@ def _set_figure(xfer, figure):
     planted with records states it here; the band's figure arm grades it
     beside the band at commit.
     """
-    _db.session.execute(
+    db.session.execute(
         text(
             "UPDATE budget.transfers SET settled_figure = :figure, "
             "settled_figure_source_id = :source WHERE id = :id"
@@ -107,7 +107,7 @@ def _set_figure(xfer, figure):
 
 def _clear_figure(xfer):
     """Empty *xfer*'s settled figure and its source in raw SQL, as an undo does."""
-    _db.session.execute(
+    db.session.execute(
         text(
             "UPDATE budget.transfers SET settled_figure = NULL, "
             "settled_figure_source_id = NULL WHERE id = :id"
@@ -135,15 +135,15 @@ def _record(xfer, seed_user, *, income=False, dated=True):
         settled_on=day if dated else None,
         settled_day_basis_id=an_observed_day(day).basis_id if dated else None,
     )
-    _db.session.add(entry)
+    db.session.add(entry)
     return entry
 
 
 def _commit_refused(match):
     """Expect the next COMMIT to be refused by the band rule's *match*, then roll back."""
     with refused_by_database_rule(match):
-        _db.session.commit()
-    _db.session.rollback()
+        db.session.commit()
+    db.session.rollback()
 
 
 class TestAnUnsettledTransferHoldsNoRecord:
@@ -163,7 +163,7 @@ class TestAnUnsettledTransferHoldsNoRecord:
         _record(xfer, seed_user)
         _record(xfer, seed_user, income=True)
         _set_figure(xfer, Decimal("500.00"))
-        _db.session.commit()
+        db.session.commit()
 
         _set_status(xfer, StatusEnum.PROJECTED)
         _commit_refused(_UNSETTLED_REFUSED)
@@ -175,13 +175,13 @@ class TestAnUnsettledTransferHoldsNoRecord:
         expense = _record(xfer, seed_user)
         income = _record(xfer, seed_user, income=True)
         _set_figure(xfer, Decimal("500.00"))
-        _db.session.commit()
+        db.session.commit()
 
         _set_status(xfer, StatusEnum.PROJECTED)
         for record in (expense, income):
-            _db.session.delete(record)
+            db.session.delete(record)
         _clear_figure(xfer)
-        _db.session.commit()
+        db.session.commit()
 
 
 class TestASettledTransferRecordsBothSidesOrNeither:
@@ -200,7 +200,7 @@ class TestASettledTransferRecordsBothSidesOrNeither:
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
         _set_figure(xfer, Decimal("0.00"))
-        _db.session.commit()
+        db.session.commit()
 
     @pytest.mark.parametrize(
         "dated", [(True, True), (True, False), (False, True), (False, False)],
@@ -213,7 +213,7 @@ class TestASettledTransferRecordsBothSidesOrNeither:
         _record(xfer, seed_user, dated=dated[0])
         _record(xfer, seed_user, income=True, dated=dated[1])
         _set_figure(xfer, Decimal("500.00"))
-        _db.session.commit()
+        db.session.commit()
 
 
 class TestTheFigureAgreesWithTheRecords:
@@ -274,7 +274,7 @@ class TestTheFigureAgreesWithTheRecords:
         index takes it).
         """
         xfer = _transfer(seed_user)
-        _db.session.execute(
+        db.session.execute(
             text(
                 "INSERT INTO budget.transfers "
                 "SELECT (jsonb_populate_record(NULL::budget.transfers, "
@@ -297,7 +297,7 @@ class TestTheRulesAttachments:
         The one without a ``WHEN`` is the figure arm's transfer INSERT: a
         ``WHEN`` cannot read whether a status settles (the module docstring).
         """
-        found = _db.session.execute(text(
+        found = db.session.execute(text(
             "SELECT t.tgname, c.relnamespace::regnamespace::text || '.' "
             "|| c.relname, t.tgqual IS NOT NULL, t.tgdeferrable, "
             "t.tginitdeferred "
@@ -364,10 +364,10 @@ class TestTheRevisionsCensus:
         """A dated record under a Projected transfer, staged but not committed, is named."""
         xfer = _transfer(seed_user)
         _record(xfer, seed_user)
-        _db.session.flush()
+        db.session.flush()
         with pytest.raises(RuntimeError, match=rf"\({xfer.id}, False, 1, 0\)"):
-            _MIGRATION.refuse_off_band_transfers(_db.session.connection())
-        _db.session.rollback()
+            _MIGRATION.refuse_off_band_transfers(db.session.connection())
+        db.session.rollback()
 
     def test_a_clean_database_passes_the_census(self, seed_user):
         """CONTROL: a settled pair, in band, refuses nothing."""
@@ -376,5 +376,5 @@ class TestTheRevisionsCensus:
         _record(settled, seed_user)
         _record(settled, seed_user, income=True)
         _set_figure(settled, Decimal("500.00"))
-        _db.session.commit()
-        _MIGRATION.refuse_off_band_transfers(_db.session.connection())
+        db.session.commit()
+        _MIGRATION.refuse_off_band_transfers(db.session.connection())

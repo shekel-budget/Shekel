@@ -91,8 +91,8 @@ _STATE = Decimal("304.00")
 def _owner(request, seed_user, tax_law):
     """The module docstring's owner, committed, priced under the law as published through 2026.
 
-    ``app`` and ``seed_periods`` are asked for their side effects, the app
-    context and the owner's paydays from 2026-01-02.
+    ``seed_periods`` is asked for its side effect, the owner's paydays from
+    2026-01-02.
     """
     request.getfixturevalue("seed_periods")
     tax_law(TaxLaw(years=tuple(

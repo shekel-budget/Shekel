@@ -20,7 +20,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._test_helpers import (
     create_account_of_type,
     create_transfer,
@@ -47,14 +47,14 @@ _CASES = (
 
 def _table_absent(table):
     """Return whether *table* is missing from the test database."""
-    return _db.session.execute(
+    return db.session.execute(
         text("SELECT to_regclass(:table) IS NULL"), {"table": table},
     ).scalar_one()
 
 
 def _transfers():
     """Return every stored transfer's ``(id, amount, due_date, is_deleted)``, by id."""
-    return _db.session.execute(text(
+    return db.session.execute(text(
         "SELECT id, amount, due_date, is_deleted FROM budget.transfers ORDER BY id"
     )).all()
 
@@ -79,21 +79,21 @@ class TestADowngradeWithNoSnapshot:
         filename, table, line = case
         with app.app_context():
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Snapshot Savings",
+                seed_user, db.session, "Savings", "Snapshot Savings",
             )
             create_transfer(
                 seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("40.00"),
                 due_date=date(2026, 1, 5),
             )
-            _db.session.execute(text(f"DROP TABLE {table}"))
-            _db.session.commit()
+            db.session.execute(text(f"DROP TABLE {table}"))
+            db.session.commit()
             before = _transfers()
             assert len(before) == 1
             assert _table_absent(table) is True
 
             run_migration_callable(
-                load_migration_module(filename).downgrade, _db.session,
+                load_migration_module(filename).downgrade, db.session,
             )
 
             assert _transfers() == before

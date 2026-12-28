@@ -23,8 +23,8 @@ def test_a_clone_a_lookup_and_a_drop_read_no_setting_the_test_made(monkeypatch):
     ``PGSERVICE`` naming a service that no service file holds makes every
     connection opened under it fail at once, with no network involved
     (``definition of service ... not found``), so a helper that opened a
-    connection of its own would raise here.  This test's own ``db`` teardown
-    runs under the setting too, as every test's runs under its own.
+    connection of its own would raise here.  This test's own database
+    is dropped under the setting too, as every test's is under its own.
     """
     monkeypatch.setenv("PGSERVICE", "no_service_file_defines_this_one")
     worker_database._clone_worker_database(_PROBE)

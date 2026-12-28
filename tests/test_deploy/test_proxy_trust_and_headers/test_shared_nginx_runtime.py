@@ -302,11 +302,11 @@ class TestSharedNginxRuntimeHeaders:
         ``33197999790`` (2026-08-28) and ``33376022611`` attempt 1
         (2026-08-31), each **one** error -- ``12065 passed ... 1
         error`` -- on ``test_server_header_does_not_leak_version_
-        on_200``, with the other nine cases passing.  Naming this
-        dependency puts the real constraint in the fixture graph,
-        where pytest enforces it, instead of leaving it to the
-        scheduler.  ``running_stack``'s readiness poll cannot help:
-        the stack IS ready, and the upstream is dead on purpose.
+        on_200``, with the other nine cases passing.  Asking for
+        it first in the body has pytest build it before the kill,
+        whatever order the scheduler hands the cases out in.
+        ``running_stack``'s readiness poll cannot help: the stack
+        IS ready, and the upstream is dead on purpose.
 
         ``headers_200`` is asked for so pytest builds it first, as above; its
         value is never read.

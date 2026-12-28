@@ -14,7 +14,7 @@ from sqlalchemy import event, text
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
@@ -94,7 +94,7 @@ def _race_statements(
     def second_click():
         with app.app_context():
             try:
-                pid_box["pid"] = _db.session.execute(
+                pid_box["pid"] = db.session.execute(
                     text("SELECT pg_backend_pid()"),
                 ).scalar_one()
                 acted_ok = False
@@ -105,17 +105,17 @@ def _race_statements(
                     acted.set()
                 if acted_ok:
                     go.wait(_WAIT)
-                    _db.session.commit()
+                    db.session.commit()
                     second_outcome.result = "committed"
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 # A race test records whatever the loser raised -- the
                 # trigger's raw error above all -- so the assertion can say
                 # which; narrowing it would turn the very failure the test
                 # grades into an unreported thread crash.
-                _db.session.rollback()
+                db.session.rollback()
                 second_outcome.result = exc
             finally:
-                _db.session.remove()
+                db.session.remove()
                 done.set()
 
     first()
@@ -124,7 +124,7 @@ def _race_statements(
     deadline = time.monotonic() + _WAIT
     while time.monotonic() < deadline and not acted.is_set():
         pid = pid_box.get("pid")
-        if pid is not None and _db.session.execute(
+        if pid is not None and db.session.execute(
             text("SELECT EXISTS (SELECT 1 FROM pg_locks "
                  "WHERE pid = :pid AND NOT granted)"),
             {"pid": pid},
@@ -145,17 +145,17 @@ def _race_statements(
         )
         then()
     try:
-        _db.session.commit()
+        db.session.commit()
         first_outcome.result = "committed"
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # The first click's commit can itself be the loser (the hiding arm
         # refusing at COMMIT); recorded for the assertion, as above.
-        _db.session.rollback()
+        db.session.rollback()
         first_outcome.result = exc
     go.set()
     assert done.wait(_WAIT * 2), "the second click never finished"
     worker.join(_WAIT)
-    _db.session.expire_all()
+    db.session.expire_all()
     return first_outcome, second_outcome
 
 
@@ -175,7 +175,7 @@ def _posted_groceries(seed_user):
             settle_day=an_entered_day(day),
         ),
     )
-    _db.session.commit()
+    db.session.commit()
     return row_id
 
 
@@ -191,7 +191,7 @@ class TestTheDatabaseLocksTheRow:
         )
 
         def click():
-            _db.session.execute(
+            db.session.execute(
                 text(
                     f"INSERT INTO budget.transaction_entries "
                     f"(transaction_id, {copied}) "
@@ -206,7 +206,7 @@ class TestTheDatabaseLocksTheRow:
     def _raw_hide(row_id):
         """Return a click hiding *row_id* with a raw ``UPDATE``."""
         def click():
-            _db.session.execute(
+            db.session.execute(
                 text("UPDATE budget.transactions SET is_deleted = TRUE "
                      "WHERE id = :i"),
                 {"i": row_id},
@@ -218,11 +218,11 @@ class TestTheDatabaseLocksTheRow:
         """An empty Groceries row, and a Pantry envelope row holding the purchase to copy."""
         _template, row_id = _groceries(seed_user)
         pantry = make_expense_template(
-            _db.session, seed_user, amount="50.00", name="Pantry",
+            db.session, seed_user, amount="50.00", name="Pantry",
             category_key="Groceries", is_envelope=True,
         )
         source_id = generate_row_of(pantry, seed_user["bootstrap_period"]).id
-        _db.session.commit()
+        db.session.commit()
         entry_service.create_entry(
             source_id, seed_user["user"].id,
             entry_service.EntryDetails(
@@ -232,7 +232,7 @@ class TestTheDatabaseLocksTheRow:
                 ),
             ),
         )
-        _db.session.commit()
+        db.session.commit()
         return row_id, source_id
 
     def test_hide_first_the_insert_waits_and_is_refused(self, app, seed_user):
@@ -288,9 +288,9 @@ class TestTheDatabaseLocksTheRowForItsPayment:
         """A Groceries row closed at $0.00, and a write copying a paid Hotel's payment onto it."""
         _template, row_id = _groceries(seed_user)
         transaction_service.settle_transaction(
-            _db.session.get(Transaction, row_id), submitted=typed(Decimal("0.00")),
+            db.session.get(Transaction, row_id), submitted=typed(Decimal("0.00")),
         )
-        _db.session.commit()
+        db.session.commit()
         return row_id, TestTheDatabaseLocksTheRow.raw_insert(
             row_id, _paid_hotel(seed_user),
         )
@@ -299,11 +299,11 @@ class TestTheDatabaseLocksTheRowForItsPayment:
     def _flipped(seed_user):
         """A Groceries row closed from its one purchase, and a write making that its payment."""
         row_id = _posted_groceries(seed_user)
-        transaction_service.settle_transaction(_db.session.get(Transaction, row_id))
-        _db.session.commit()
+        transaction_service.settle_transaction(db.session.get(Transaction, row_id))
+        db.session.commit()
 
         def flip():
-            _db.session.execute(
+            db.session.execute(
                 text("UPDATE budget.transaction_entries SET covers_settlement = TRUE "
                      "WHERE transaction_id = :i"),
                 {"i": row_id},
@@ -315,7 +315,7 @@ class TestTheDatabaseLocksTheRowForItsPayment:
         """Return a click making the payment's *write*, then firing its deferred check."""
         def click():
             write()
-            _db.session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+            db.session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         return click
 
     @staticmethod
@@ -327,7 +327,7 @@ class TestTheDatabaseLocksTheRowForItsPayment:
         projected = ref_cache.status_id(StatusEnum.PROJECTED)
 
         def click():
-            _db.session.execute(
+            db.session.execute(
                 text("UPDATE budget.transactions SET status_id = :s, closed_on = NULL "
                      "WHERE id = :i"),
                 {"s": projected, "i": row_id},
@@ -337,7 +337,7 @@ class TestTheDatabaseLocksTheRowForItsPayment:
     @staticmethod
     def _paid_and_payments(row_id):
         """Return ``(is the row paid, how many payments it holds)`` as stored."""
-        return tuple(_db.session.execute(
+        return tuple(db.session.execute(
             text("SELECT s.is_settled, (SELECT count(*) "
                  "  FROM budget.transaction_entries e "
                  "  WHERE e.transaction_id = t.id AND e.covers_settlement) "
@@ -387,14 +387,14 @@ class TestTheDatabaseLocksTheTransfer:
     def _transfer(seed_user):
         """A Projected $500.00 Checking -> Savings transfer: ``(id, from, to, owner)`` ids."""
         savings = create_account_of_type(
-            seed_user, _db.session, "Savings", "Race Savings",
+            seed_user, db.session, "Savings", "Race Savings",
         )
-        _db.session.commit()
+        db.session.commit()
         xfer = create_transfer(
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("500.00"),
         )
-        _db.session.commit()
+        db.session.commit()
         return xfer.id, xfer.from_account_id, xfer.to_account_id, xfer.user_id
 
     @staticmethod
@@ -413,7 +413,7 @@ class TestTheDatabaseLocksTheTransfer:
         day = display_today()
 
         def click():
-            _db.session.execute(
+            db.session.execute(
                 text(
                     "INSERT INTO budget.transaction_entries (expense_transfer_id, "
                     "income_transfer_id, account_id, owner_id, user_id, "
@@ -441,7 +441,7 @@ class TestTheDatabaseLocksTheTransfer:
         *then*), the wait it measures is on the arrival arm's lock alone.
         """
         def click():
-            _db.session.execute(
+            db.session.execute(
                 text("UPDATE budget.transfers SET settled_figure = 500.00, "
                      "settled_figure_source_id = :s, status_id = :paid "
                      "WHERE id = :t"),
@@ -459,7 +459,7 @@ class TestTheDatabaseLocksTheTransfer:
     def _raw_hide(transfer_id):
         """Return a click hiding the transfer with a raw ``UPDATE``."""
         def click():
-            _db.session.execute(
+            db.session.execute(
                 text("UPDATE budget.transfers SET is_deleted = TRUE WHERE id = :t"),
                 {"t": transfer_id},
             )
@@ -468,7 +468,7 @@ class TestTheDatabaseLocksTheTransfer:
     @staticmethod
     def _state(transfer_id):
         """Return ``(is_deleted, side records held)`` for the transfer, read fresh."""
-        return tuple(_db.session.execute(
+        return tuple(db.session.execute(
             text("SELECT x.is_deleted, (SELECT count(*) FROM "
                  "budget.transaction_entries e WHERE e.expense_transfer_id = x.id "
                  "OR e.income_transfer_id = x.id) "
@@ -562,14 +562,14 @@ class TestTheOwnersLockComesFirst:
                 # Re-raised below, on the test's thread, with its traceback.
                 errors.append(exc)
 
-        event.listen(_db.engine, "before_cursor_execute", record)
+        event.listen(db.engine, "before_cursor_execute", record)
         try:
             worker = threading.Thread(target=run)
             worker.start()
             worker.join(_WAIT * 3)
             assert not worker.is_alive(), "the request never finished"
         finally:
-            event.remove(_db.engine, "before_cursor_execute", record)
+            event.remove(db.engine, "before_cursor_execute", record)
         if errors:
             raise errors[0]
         return box["response"], seen

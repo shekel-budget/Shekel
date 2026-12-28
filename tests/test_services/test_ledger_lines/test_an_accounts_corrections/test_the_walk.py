@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 # The account walk's framing is package-private in the worked-out ledger, the
 # read's own composition over each account's walk (task#3155 deleted
@@ -111,7 +111,7 @@ class TestTheAccountWalk:
             _settle_expense(
                 seed_user, account, "200.00", origin - timedelta(days=1),
             )
-            _db.session.commit()
+            db.session.commit()
 
             corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 2
@@ -172,7 +172,7 @@ class TestTheAccountWalk:
             settle = _settle_expense(
                 seed_user, account, "200.00", _PINNED_OPENING_DAY,
             )
-            _db.session.commit()
+            db.session.commit()
 
             # The precondition the whole case rests on: ONE civil day for both
             # events.  Without it this grades a different partition entirely,
@@ -205,7 +205,7 @@ class TestTheAccountWalk:
                 seed_user, account, "200.00",
                 seed_user["bootstrap_period"].start_date,
             )
-            _db.session.commit()
+            db.session.commit()
 
             corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert corrections[1].ledger_before == Decimal("300.00")
@@ -238,14 +238,14 @@ class TestTheAccountWalk:
             scenario_id = seed_user["scenario"].id
             posted_on = seed_user["bootstrap_period"].start_date
             envelope = create_envelope_txn(
-                seed_user, _db.session, seed_user["bootstrap_period"],
+                seed_user, db.session, seed_user["bootstrap_period"],
                 "Repairs", Decimal("300.00"),
             )
             purchase = bought(
                 envelope, Decimal("200.00"), posted_on,
                 account=account, bank_day=posted_on, description="Hardware store",
             )
-            _db.session.commit()
+            db.session.commit()
             dated = records_corrections(account.id, scenario_id)
             assert dated[1].ledger_before == Decimal("300.00"), (
                 "CONTROL: dated, the movement is inside the assertion"
@@ -254,7 +254,7 @@ class TestTheAccountWalk:
             entry_service.update_entry(
                 purchase.ref, seed_user["user"].id, settle_day=None,
             )
-            _db.session.commit()
+            db.session.commit()
 
             dayless = records_corrections(account.id, scenario_id)
             assert dayless[1].ledger_before == Decimal("500.00")
@@ -318,14 +318,14 @@ class TestTheAccountWalk:
                 checking, "1000.00", _PINNED_OPENING_AT + timedelta(days=40),
             )
             income_record = transfer_side_record(
-                _db.session, transfer.id, savings.id,
+                db.session, transfer.id, savings.id,
             )
             later_savings = _add_assertion(
                 savings, "900.00", _PINNED_OPENING_AT + timedelta(days=50),
             )
             # Written here: off a card, the list a balance opens offers no side already dated.
             income_record.reconciled_by_id = later_savings.id
-            _db.session.commit()
+            db.session.commit()
 
             checking_corrections = (
                 records_corrections(checking.id, seed_user["scenario"].id)
@@ -366,7 +366,7 @@ class TestTheAccountWalk:
             period = seed_user["bootstrap_period"]
             posted_on = _origin_day(checking) + timedelta(days=1)
             txn = create_envelope_txn(
-                seed_user, _db.session, period, "Groceries", Decimal("500.00"),
+                seed_user, db.session, period, "Groceries", Decimal("500.00"),
             )
             made = bought(
                 txn, Decimal("40.00"), posted_on,
@@ -377,7 +377,7 @@ class TestTheAccountWalk:
             governing = _add_assertion(
                 checking, "2000.00", day_at + timedelta(hours=8),
             )
-            _db.session.commit()
+            db.session.commit()
 
             control = records_corrections(checking.id, scenario_id)
             assert [c.ledger_before for c in control[-2:]] == [
@@ -388,8 +388,8 @@ class TestTheAccountWalk:
             )
 
             # Written here: off a card, the list a balance opens offers no purchase already dated.
-            _db.session.get(TransactionEntry, made.ref).reconciled_by_id = governing.id
-            _db.session.commit()
+            db.session.get(TransactionEntry, made.ref).reconciled_by_id = governing.id
+            db.session.commit()
 
             corrections = records_corrections(checking.id, scenario_id)
             assert [c.ledger_before for c in corrections[-2:]] == [
@@ -424,7 +424,7 @@ class TestTheAccountWalk:
                 seed_user["bootstrap_period"], amount=Decimal("150.00"),
                 settled_on=origin + timedelta(days=1), name="Post-anchor",
             )
-            _db.session.commit()
+            db.session.commit()
 
             corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 2
@@ -470,7 +470,7 @@ class TestTheAccountWalk:
             _settle_expense(
                 seed_user, account, "100.00", origin + timedelta(days=3),
             )
-            _db.session.commit()
+            db.session.commit()
 
             corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 3
@@ -538,7 +538,7 @@ class TestTheAccountWalk:
             settle = _settle_expense(seed_user, account, "75.00", day)
             trueup_at = settle_instant_on(day) + 3 * _ONE_HOUR
             _add_assertion(account, "425.00", trueup_at)
-            _db.session.commit()
+            db.session.commit()
 
             # ONE civil day for all three events -- the precondition that makes
             # the two figures below a statement about the RULE rather than
@@ -583,7 +583,7 @@ class TestTheAccountWalk:
             # undo releases it.
             reopened(txn)
             _add_assertion(account, "480.00", settle_instant_on(origin + timedelta(days=2)))
-            _db.session.commit()
+            db.session.commit()
 
             corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert corrections[1].ledger_before == Decimal("500.00")

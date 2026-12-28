@@ -31,7 +31,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_anchor_withdrawal import LoanAnchorWithdrawal
 from app.models.loan_features import RateHistory
 from app.services import loan_loaders
@@ -78,7 +78,7 @@ def _two_loans_and_an_unconfigured_one(seed_user, seed_periods):
     """
     checking = seed_user["account"]
     first = create_loan_with_trueup(
-        seed_user, _db.session,
+        seed_user, db.session,
         LoanSpec(
             name="First Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"), term=360,
             origination_date=date(2025, 1, 1),
@@ -86,31 +86,31 @@ def _two_loans_and_an_unconfigured_one(seed_user, seed_periods):
         escrow_annual=Decimal("2400.00"),
     )
     add_escrow_line(
-        _db.session, first.id, "Insurance", Decimal("1200.00"),
+        db.session, first.id, "Insurance", Decimal("1200.00"),
         effective_date=date(2026, 2, 1),
     )
-    _db.session.add(RateHistory(
+    db.session.add(RateHistory(
         account_id=first.id, effective_date=date(2026, 3, 1),
         interest_rate=Decimal("0.07000"), monthly_pi=None,
     ))
     second = create_loan_with_trueup(
-        seed_user, _db.session,
+        seed_user, db.session,
         LoanSpec(
             name="Second Loan", principal=Decimal("50000.00"), rate=Decimal("0.04000"), term=360,
             origination_date=date(2025, 6, 1),
         ), StatedBalance(Decimal("45000.00"), date(2026, 1, 20)),
     )
     withdrawn = insert_trueup_event(
-        loan_params_for(_db.session, second.id), Decimal("44000.00"),
+        loan_params_for(db.session, second.id), Decimal("44000.00"),
         anchor_date=date(2026, 2, 20),
     )
-    _db.session.add(LoanAnchorWithdrawal(
+    db.session.add(LoanAnchorWithdrawal(
         account_id=second.id, anchor_event_id=withdrawn.id,
     ))
     unconfigured = create_account_of_type(
-        seed_user, _db.session, "Auto Loan", "Unconfigured Loan",
+        seed_user, db.session, "Auto Loan", "Unconfigured Loan",
     )
-    _db.session.commit()
+    db.session.commit()
     for period in (seed_periods[1], seed_periods[3]):
         create_settled_transfer(
             seed_user, checking, first, period,
@@ -124,8 +124,8 @@ def _two_loans_and_an_unconfigured_one(seed_user, seed_periods):
         seed_user, checking, second, seed_periods[2],
         amount=Decimal("500.00"),
     )
-    _db.session.commit()
-    _db.session.expire_all()
+    db.session.commit()
+    db.session.expire_all()
     return first, second, unconfigured
 
 
@@ -254,7 +254,7 @@ class TestTheReadBooksEachLoanOffItsOwnWalk:
             )
             scenario_id = seed_user["scenario"].id
 
-            lines = worked_out_lines(scenario_pass(_db.session, scenario_id))
+            lines = worked_out_lines(scenario_pass(db.session, scenario_id))
 
             expected = {
                 loan.id: _booked(loan_correction_lines(

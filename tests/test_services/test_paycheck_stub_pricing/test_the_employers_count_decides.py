@@ -51,8 +51,7 @@ _JANUARY = date(2027, 1, 1)
 def _nine_thousand(request, seed_user, tax_law):
     """The ``$9,000.00`` owner with no lines, on the package's law: ``{"profile": ...}``.
 
-    ``app`` and ``seed_periods`` are asked for their side effects, the app
-    context and the owner's 2026 paydays.
+    ``seed_periods`` is asked for its side effect, the owner's 2026 paydays.
     """
     request.getfixturevalue("seed_periods")
     tax_law(_law())

@@ -387,7 +387,7 @@ def own_database(app, request):
                 # the explicit reseat covers the edge case where a
                 # future migration changes the seeded ID set and an
                 # unaware test would otherwise hit a Jinja Undefined.
-                # First access to _db.session here triggers a fresh
+                # First access to db.session here triggers a fresh
                 # pool connection to the cloned DB at the (unchanged)
                 # URL the engine has been bound to since app-create.
                 _refresh_ref_cache_and_jinja_globals(app)

@@ -35,7 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from app import ref_cache
 from app.audit_infrastructure import AUDITED_TABLES
 from app.enums import InterestAccrualConventionEnum, LoanAnchorSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_anchor_event import (
     LoanAnchorEvent,
     LoanAnchorEventImmutableError,
@@ -135,16 +135,16 @@ class TestSchemaShape:
         """
         with app.app_context():
             with pytest.raises(IntegrityError):
-                _db.session.execute(_db.text(
+                db.session.execute(db.text(
                     "INSERT INTO budget.loan_anchor_events "
                     "  (account_id, anchor_date, anchor_balance, source_id) "
                     "VALUES (NULL, :d, 100.00, :s)"
                 ), {
                     "d": date(2024, 1, 1),
-                    "s": _origination_source_id(_db.session),
+                    "s": _origination_source_id(db.session),
                 })
-                _db.session.flush()
-            _db.session.rollback()
+                db.session.flush()
+            db.session.rollback()
 
     def test_negative_balance_rejected_by_check_constraint(self, app, seed_user):
         """A negative ``anchor_balance`` trips ``ck_loan_anchor_events_balance_nonneg``.
@@ -154,19 +154,19 @@ class TestSchemaShape:
         constraint, not a Marshmallow validator.
         """
         with app.app_context():
-            account, _ = _create_loan_account(seed_user, _db.session)
+            account, _ = _create_loan_account(seed_user, db.session)
             with pytest.raises(IntegrityError):
-                _db.session.execute(_db.text(
+                db.session.execute(db.text(
                     "INSERT INTO budget.loan_anchor_events "
                     "  (account_id, anchor_date, anchor_balance, source_id) "
                     "VALUES (:a, :d, -1.00, :s)"
                 ), {
                     "a": account.id,
                     "d": date(2024, 1, 1),
-                    "s": _origination_source_id(_db.session),
+                    "s": _origination_source_id(db.session),
                 })
-                _db.session.flush()
-            _db.session.rollback()
+                db.session.flush()
+            db.session.rollback()
 
     def test_zero_balance_is_accepted(self, app, seed_user):
         """Zero is a value, not "missing" -- the CHECK permits it.
@@ -177,15 +177,15 @@ class TestSchemaShape:
         terminal state and must round-trip cleanly.
         """
         with app.app_context():
-            account, _ = _create_loan_account(seed_user, _db.session)
+            account, _ = _create_loan_account(seed_user, db.session)
             evt = LoanAnchorEvent(
                 account_id=account.id,
                 anchor_date=date(2024, 1, 1),
                 anchor_balance=Decimal("0.00"),
-                source_id=_origination_source_id(_db.session),
+                source_id=_origination_source_id(db.session),
             )
-            _db.session.add(evt)
-            _db.session.commit()
+            db.session.add(evt)
+            db.session.commit()
             assert evt.id is not None
             assert evt.anchor_balance == Decimal("0.00")
 
@@ -214,19 +214,19 @@ class TestSchemaShape:
         ``TestApplyAnchorTrueUpModuleContract`` grades against ``pg_index``.
         """
         with app.app_context():
-            account, _ = _create_loan_account(seed_user, _db.session)
-            source_id = _origination_source_id(_db.session)
+            account, _ = _create_loan_account(seed_user, db.session)
+            source_id = _origination_source_id(db.session)
             for _ in range(2):
-                _db.session.add(LoanAnchorEvent(
+                db.session.add(LoanAnchorEvent(
                     account_id=account.id,
                     anchor_date=date(2024, 1, 1),
                     anchor_balance=Decimal("250000.00"),
                     source_id=source_id,
                 ))
-            _db.session.commit()
+            db.session.commit()
 
             rows = (
-                _db.session.query(LoanAnchorEvent)
+                db.session.query(LoanAnchorEvent)
                 .filter_by(
                     account_id=account.id,
                     anchor_date=date(2024, 1, 1),
@@ -248,24 +248,24 @@ class TestSchemaShape:
         same ``account_id``, both insertable and both read back.
         """
         with app.app_context():
-            account, _ = _create_loan_account(seed_user, _db.session)
-            source_id = _origination_source_id(_db.session)
+            account, _ = _create_loan_account(seed_user, db.session)
+            source_id = _origination_source_id(db.session)
             today = date(2024, 1, 1)
-            _db.session.add(LoanAnchorEvent(
+            db.session.add(LoanAnchorEvent(
                 account_id=account.id,
                 anchor_date=today,
                 anchor_balance=Decimal("250000.00"),
                 source_id=source_id,
             ))
-            _db.session.add(LoanAnchorEvent(
+            db.session.add(LoanAnchorEvent(
                 account_id=account.id,
                 anchor_date=today,
                 anchor_balance=Decimal("249000.00"),
                 source_id=source_id,
             ))
-            _db.session.commit()
+            db.session.commit()
             rows = (
-                _db.session.query(LoanAnchorEvent)
+                db.session.query(LoanAnchorEvent)
                 .filter_by(account_id=account.id, anchor_date=today)
                 .order_by(LoanAnchorEvent.anchor_balance.desc())
                 .all()
@@ -284,29 +284,29 @@ class TestSchemaShape:
         sibling ``test_orm_delete_blocked`` covers the ORM path.
         """
         with app.app_context():
-            account, _ = _create_loan_account(seed_user, _db.session)
+            account, _ = _create_loan_account(seed_user, db.session)
             # Capture the PK to a local before any DELETE, since
             # SQLAlchemy will refuse to lazy-reload ``account.id``
             # once the row has been removed under it.
             account_id = account.id
-            _db.session.add(LoanAnchorEvent(
+            db.session.add(LoanAnchorEvent(
                 account_id=account_id,
                 anchor_date=date(2024, 1, 1),
                 anchor_balance=Decimal("250000.00"),
-                source_id=_origination_source_id(_db.session),
+                source_id=_origination_source_id(db.session),
             ))
-            _db.session.commit()
-            assert _db.session.query(LoanAnchorEvent).filter_by(
+            db.session.commit()
+            assert db.session.query(LoanAnchorEvent).filter_by(
                 account_id=account_id,
             ).count() == 1
             # Bypass the ORM so the ORM event listener does not fire;
             # the database CASCADE is what we want to exercise.
-            _db.session.expunge(account)
-            _db.session.execute(_db.text(
+            db.session.expunge(account)
+            db.session.execute(db.text(
                 "DELETE FROM budget.accounts WHERE id = :a"
             ), {"a": account_id})
-            _db.session.commit()
-            assert _db.session.query(LoanAnchorEvent).filter_by(
+            db.session.commit()
+            assert db.session.query(LoanAnchorEvent).filter_by(
                 account_id=account_id,
             ).count() == 0
 
@@ -403,26 +403,26 @@ class TestAppendOnlyEnforcement:
         and the session rolls back cleanly.
         """
         with app.app_context():
-            account, _ = _create_loan_account(seed_user, _db.session)
+            account, _ = _create_loan_account(seed_user, db.session)
             evt = LoanAnchorEvent(
                 account_id=account.id,
                 anchor_date=date(2024, 1, 1),
                 anchor_balance=Decimal("250000.00"),
-                source_id=_origination_source_id(_db.session),
+                source_id=_origination_source_id(db.session),
             )
-            _db.session.add(evt)
-            _db.session.commit()
+            db.session.add(evt)
+            db.session.commit()
             evt_id = evt.id
             assert evt_id is not None
 
             evt.anchor_balance = Decimal("999999.99")
             with pytest.raises(LoanAnchorEventImmutableError):
-                _db.session.flush()
-            _db.session.rollback()
+                db.session.flush()
+            db.session.rollback()
 
             # Verify the DB row is unchanged after rollback.
             stored = (
-                _db.session.query(LoanAnchorEvent).filter_by(id=evt_id).one()
+                db.session.query(LoanAnchorEvent).filter_by(id=evt_id).one()
             )
             assert stored.anchor_balance == Decimal("250000.00")
 
@@ -437,24 +437,24 @@ class TestAppendOnlyEnforcement:
         exercises that path).
         """
         with app.app_context():
-            account, _ = _create_loan_account(seed_user, _db.session)
+            account, _ = _create_loan_account(seed_user, db.session)
             evt = LoanAnchorEvent(
                 account_id=account.id,
                 anchor_date=date(2024, 1, 1),
                 anchor_balance=Decimal("250000.00"),
-                source_id=_origination_source_id(_db.session),
+                source_id=_origination_source_id(db.session),
             )
-            _db.session.add(evt)
-            _db.session.commit()
+            db.session.add(evt)
+            db.session.commit()
 
-            _db.session.delete(evt)
+            db.session.delete(evt)
             with pytest.raises(LoanAnchorEventImmutableError):
-                _db.session.flush()
-            _db.session.rollback()
+                db.session.flush()
+            db.session.rollback()
 
             # Verify the row is still present after rollback.
             assert (
-                _db.session.query(LoanAnchorEvent)
+                db.session.query(LoanAnchorEvent)
                 .filter_by(account_id=account.id)
                 .count() == 1
             )
@@ -487,7 +487,7 @@ class TestAuditTableRegistration:
         same DROP IF EXISTS + CREATE TRIGGER pattern as every other
         audited table.  pg_trigger ought to contain it.
         """
-        count = _db.session.execute(_db.text(
+        count = db.session.execute(db.text(
             "SELECT count(*) FROM pg_trigger t "
             " JOIN pg_class c ON c.oid = t.tgrelid "
             " JOIN pg_namespace n ON n.oid = c.relnamespace "
@@ -513,22 +513,22 @@ class TestAuditTableRegistration:
         """
         with app.app_context():
             # Capture the baseline audit row count for this test's table.
-            baseline = _db.session.execute(_db.text(
+            baseline = db.session.execute(db.text(
                 "SELECT count(*) FROM system.audit_log "
                 " WHERE table_schema = 'budget' "
                 "   AND table_name = 'loan_anchor_events'"
             )).scalar()
 
-            account, _ = _create_loan_account(seed_user, _db.session)
-            _db.session.add(LoanAnchorEvent(
+            account, _ = _create_loan_account(seed_user, db.session)
+            db.session.add(LoanAnchorEvent(
                 account_id=account.id,
                 anchor_date=date(2024, 1, 1),
                 anchor_balance=Decimal("250000.00"),
-                source_id=_origination_source_id(_db.session),
+                source_id=_origination_source_id(db.session),
             ))
-            _db.session.commit()
+            db.session.commit()
 
-            after = _db.session.execute(_db.text(
+            after = db.session.execute(db.text(
                 "SELECT count(*) FROM system.audit_log "
                 " WHERE table_schema = 'budget' "
                 "   AND table_name = 'loan_anchor_events' "

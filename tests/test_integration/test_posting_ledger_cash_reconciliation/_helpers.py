@@ -9,7 +9,7 @@ from collections import Counter
 from decimal import Decimal
 
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
@@ -55,7 +55,7 @@ def _opening_anchor(account_id: int) -> Decimal:
     # R-EH deleted the ``accounts.current_anchor_balance`` column this queried,
     # which was a copy of the same row.
     return cash_ledger.resolve_anchor(
-        _db.session.get(Account, account_id),
+        db.session.get(Account, account_id),
     ).balance
 
 
@@ -86,7 +86,7 @@ def _independent_movement_effect(account_id: int, scenario_id: int) -> Decimal:
     return sum(
         (
             cash
-            for txn in _db.session.query(Transaction).filter_by(scenario_id=scenario_id)
+            for txn in db.session.query(Transaction).filter_by(scenario_id=scenario_id)
             for moved_through, _day, cash in counted_moves(txn)
             if moved_through == account_id
         ),
@@ -146,10 +146,10 @@ def _assert_linked_accounts_reconcile(scenario_id: int) -> None:
     oracle's job.  Holds over every such account, not only the ones a given test
     hand-computes.
     """
-    owner_id = _db.session.get(Scenario, scenario_id).user_id
+    owner_id = db.session.get(Scenario, scenario_id).user_id
     account_ids = [
         account_id for (account_id,) in (
-            _db.session.query(Account.id)
+            db.session.query(Account.id)
             .join(AccountType, Account.account_type_id == AccountType.id)
             .filter(
                 AccountType.has_amortization.is_(False),
@@ -165,7 +165,7 @@ def _assert_linked_accounts_reconcile(scenario_id: int) -> None:
         "(expected at least the Checking account)"
     )
     for account_id in account_ids:
-        ledger = account_net(_db.session, account_id, scenario_id)
+        ledger = account_net(db.session, account_id, scenario_id)
         effect = _independent_combined_source_effect(account_id, scenario_id)
         opening = _opening_anchor(account_id)
         assert ledger == opening + effect, (
@@ -189,7 +189,7 @@ def _expected_counter_lines(scenario_id: int) -> Counter:
     the signed cash, dated the day it counts from.
     """
     expected = Counter()
-    for txn in _db.session.query(Transaction).filter_by(scenario_id=scenario_id):
+    for txn in db.session.query(Transaction).filter_by(scenario_id=scenario_id):
         ledger_class = (
             LedgerAccountClassEnum.INCOME if txn.is_income
             else LedgerAccountClassEnum.EXPENSE
@@ -198,7 +198,7 @@ def _expected_counter_lines(scenario_id: int) -> Counter:
             expected[(
                 category_key(txn.category_id, ledger_class), txn.pay_period_id, day, -cash,
             )] += 1
-    for transfer in _db.session.query(Transfer).filter_by(scenario_id=scenario_id):
+    for transfer in db.session.query(Transfer).filter_by(scenario_id=scenario_id):
         for moved in events_of(transfer):
             left, reached = moved.sides
             for side, counter in ((left, moved.amount), (reached, -moved.amount)):
@@ -226,7 +226,7 @@ def _assert_counter_accounts_reconcile(scenario_id: int) -> None:
     """
     booked = Counter(
         (line.key, line.budgeted_period_id, line.entry_date, line.amount)
-        for line in scenario_lines(_db.session, scenario_id)
+        for line in scenario_lines(db.session, scenario_id)
         if line.key.kind is not LedgerAccountKindEnum.LINKED
         and line.key.kind not in _ACCOUNT_COUNTER_KINDS
     )
@@ -247,4 +247,4 @@ def _assert_full_reconciliation(scenario_id: int) -> None:
     """
     _assert_linked_accounts_reconcile(scenario_id)
     _assert_counter_accounts_reconcile(scenario_id)
-    assert trial_balance(_db.session) == Decimal("0")
+    assert trial_balance(db.session) == Decimal("0")

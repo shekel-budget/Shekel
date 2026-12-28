@@ -66,7 +66,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
@@ -114,7 +114,7 @@ def _opening_anchor(account_id: int) -> Decimal:
     # R-EH deleted the ``accounts.current_anchor_balance`` column this queried,
     # which was a copy of the same row.
     return cash_ledger.resolve_anchor(
-        _db.session.get(Account, account_id),
+        db.session.get(Account, account_id),
     ).balance
 
 
@@ -131,13 +131,13 @@ def _assert_full_reconciliation(scenario_id: int) -> None:
     account, not only the ones a given test hand-computes.
     """
     scenario_owner_id = (
-        _db.session.query(Scenario.user_id)
+        db.session.query(Scenario.user_id)
         .filter(Scenario.id == scenario_id)
         .scalar()
     )
     account_ids = [
         account_id for (account_id,) in (
-            _db.session.query(Account.id)
+            db.session.query(Account.id)
             .join(AccountType, Account.account_type_id == AccountType.id)
             .filter(
                 AccountType.has_amortization.is_(False),
@@ -156,7 +156,7 @@ def _assert_full_reconciliation(scenario_id: int) -> None:
         "(expected at least the Checking account)"
     )
     for account_id in account_ids:
-        ledger = account_net(_db.session, account_id, scenario_id)
+        ledger = account_net(db.session, account_id, scenario_id)
         effect = paid_transfers_effect(account_id, scenario_id)
         opening = _opening_anchor(account_id)
         assert ledger == opening + effect, (
@@ -185,12 +185,12 @@ def _build_asset_and_liability_books(seed_user) -> tuple:
     checking = seed_user["account"]
     period = seed_user["bootstrap_period"]
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "Oracle Savings",
+        seed_user, db.session, "Savings", "Oracle Savings",
     )
     mortgage = create_account_of_type(
-        seed_user, _db.session, "Mortgage", "Oracle Mortgage",
+        seed_user, db.session, "Mortgage", "Oracle Mortgage",
     )
-    _db.session.commit()
+    db.session.commit()
 
     create_settled_transfer(
         seed_user, checking, savings, period,
@@ -214,7 +214,7 @@ def _build_asset_and_liability_books(seed_user) -> tuple:
             category_id=None,
         ),
     )
-    _db.session.commit()
+    db.session.commit()
     return savings, mortgage
 
 
@@ -255,7 +255,7 @@ class TestPerAccountReconciliation:
             for account_id, (want_ledger, want_effect) in expected.items():
                 # (a) hand-computed literal == the worked-out read.
                 assert account_net(
-                    _db.session, account_id, scenario_id,
+                    db.session, account_id, scenario_id,
                 ) == want_ledger
                 # (b) independent txn-table query == the hand-computed effect
                 #     (the read reconciles to the transaction source of truth
@@ -283,27 +283,27 @@ class TestPerAccountReconciliation:
             scenario_id = seed_user["scenario"].id
             checking = seed_user["account"]
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Revert Savings",
+                seed_user, db.session, "Savings", "Revert Savings",
             )
-            _db.session.commit()
+            db.session.commit()
             transfer = create_settled_transfer(
                 seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             # Revert to Projected.
             transfer_service.update_transfer(
                 transfer.id, seed_user["user"].id,
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
-            _db.session.commit()
+            db.session.commit()
 
             for account_id, opening in (
                 (checking.id, Decimal("1000.00")),
                 (savings.id, Decimal("100.00")),
             ):
                 assert account_net(
-                    _db.session, account_id, scenario_id,
+                    db.session, account_id, scenario_id,
                 ) == opening
                 assert paid_transfers_effect(
                     account_id, scenario_id,
@@ -338,15 +338,15 @@ class TestPerAccountReconciliation:
             scenario_id = seed_user["scenario"].id
             checking = seed_user["account"]
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Divergent Savings",
+                seed_user, db.session, "Savings", "Divergent Savings",
             )
-            _db.session.commit()
+            db.session.commit()
             create_settled_transfer(
                 seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_amount=Decimal("97.50"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             # effective = COALESCE(97.50, 100.00) = 97.50 (actual over estimate),
             # NOT the $100 nominal amount; the ledger carries it on each
@@ -357,7 +357,7 @@ class TestPerAccountReconciliation:
             }
             for account_id, (want_ledger, want_effect) in expected.items():
                 assert account_net(
-                    _db.session, account_id, scenario_id,
+                    db.session, account_id, scenario_id,
                 ) == want_ledger
                 assert paid_transfers_effect(
                     account_id, scenario_id,
@@ -391,7 +391,7 @@ class TestEverySettledTransferPosts:
         with app.app_context():
             _build_asset_and_liability_books(seed_user)
             settled = (
-                _db.session.query(Transfer)
+                db.session.query(Transfer)
                 .filter(
                     Transfer.user_id == seed_user["user"].id,
                     Transfer.is_deleted.is_(False),
@@ -407,8 +407,8 @@ class TestEverySettledTransferPosts:
             assert len(set(moved.values())) == 2
             for xfer in settled:
                 booked = [
-                    line for line in budgeted_lines(_db.session, xfer.scenario_id)
-                    if line.key == linked_key_of(_db.session, xfer.to_account_id)
+                    line for line in budgeted_lines(db.session, xfer.scenario_id)
+                    if line.key == linked_key_of(db.session, xfer.to_account_id)
                     and line.budgeted_period_id == xfer.pay_period_id
                     and line.amount == moved[xfer]
                 ]
@@ -436,7 +436,7 @@ class TestTrialBalance:
             _build_asset_and_liability_books(seed_user)
 
             # Whole-ledger trial balance is zero.
-            assert trial_balance(_db.session) == Decimal("0.00")
+            assert trial_balance(db.session) == Decimal("0.00")
 
 
 # ---------------------------------------------------------------------------
@@ -463,15 +463,15 @@ class TestMultiScenarioIsolation:
             baseline = seed_user["scenario"]
             checking = seed_user["account"]
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Scenario Savings",
+                seed_user, db.session, "Savings", "Scenario Savings",
             )
             # A second, non-baseline scenario for the same user (the partial
             # unique index permits only one baseline, so is_baseline=False).
             whatif = Scenario(
                 user_id=user_id, name="What-if", is_baseline=False,
             )
-            _db.session.add(whatif)
-            _db.session.commit()
+            db.session.add(whatif)
+            db.session.commit()
 
             create_settled_transfer(
                 seed_user, checking, savings,
@@ -483,22 +483,22 @@ class TestMultiScenarioIsolation:
                 seed_user["bootstrap_period"], amount=Decimal("70.00"),
                 scenario=whatif,
             )
-            _db.session.commit()
+            db.session.commit()
 
             # Savings: opening + 100 in baseline, opening + 70 in the
             # what-if -- never the cross-scenario 270.
             assert account_net(
-                _db.session, savings.id, baseline.id,
+                db.session, savings.id, baseline.id,
             ) == Decimal("200.00")
             assert account_net(
-                _db.session, savings.id, whatif.id,
+                db.session, savings.id, whatif.id,
             ) == Decimal("170.00")
             # Checking mirrors on its $1000 opening: 900 baseline, 930 what-if.
             assert account_net(
-                _db.session, checking.id, baseline.id,
+                db.session, checking.id, baseline.id,
             ) == Decimal("900.00")
             assert account_net(
-                _db.session, checking.id, whatif.id,
+                db.session, checking.id, whatif.id,
             ) == Decimal("930.00")
             # Each scenario reconciles alone.
             _assert_full_reconciliation(baseline.id)
@@ -526,34 +526,34 @@ class TestOwnerIsolation:
         with app.app_context():
             # Owner 1.
             savings1 = create_account_of_type(
-                seed_user, _db.session, "Savings", "Owner1 Savings",
+                seed_user, db.session, "Savings", "Owner1 Savings",
             )
-            _db.session.commit()
+            db.session.commit()
             create_settled_transfer(
                 seed_user, seed_user["account"], savings1,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             # Owner 2 (fully independent user, accounts, scenario).
             savings2 = create_account_of_type(
-                seed_second_user, _db.session, "Savings", "Owner2 Savings",
+                seed_second_user, db.session, "Savings", "Owner2 Savings",
             )
-            _db.session.commit()
+            db.session.commit()
             create_settled_transfer(
                 seed_second_user, seed_second_user["account"], savings2,
                 seed_second_user["bootstrap_period"], amount=Decimal("200.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             scenario1 = seed_user["scenario"].id
             scenario2 = seed_second_user["scenario"].id
             # No leakage: each owner's Savings ledger holds only their own.
             assert account_net(
-                _db.session, savings1.id, scenario1,
+                db.session, savings1.id, scenario1,
             ) == Decimal("200.00")
             assert account_net(
-                _db.session, savings2.id, scenario2,
+                db.session, savings2.id, scenario2,
             ) == Decimal("300.00")
 
             _assert_full_reconciliation(scenario1)
@@ -597,20 +597,20 @@ class TestOracleIsNotVacuous:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Wrong Read Savings",
+                seed_user, db.session, "Savings", "Wrong Read Savings",
             )
-            _db.session.commit()
+            db.session.commit()
             create_settled_transfer(
                 seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             _assert_full_reconciliation(scenario_id)
 
             _ledger_reads.keep_only(monkeypatch, lambda line: line.budgeted_period_id is None)
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
             with pytest.raises(AssertionError, match="settled-shadow effect"):
                 _assert_full_reconciliation(scenario_id)
@@ -624,19 +624,19 @@ class TestOracleIsNotVacuous:
         """
         with app.app_context():
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Wrong Read Savings",
+                seed_user, db.session, "Savings", "Wrong Read Savings",
             )
-            _db.session.commit()
+            db.session.commit()
             create_settled_transfer(
                 seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
-            _db.session.commit()
-            assert trial_balance(_db.session) == Decimal("0.00")
+            db.session.commit()
+            assert trial_balance(db.session) == Decimal("0.00")
 
             savings_key = linked_key(savings)
             _ledger_reads.keep_only(monkeypatch, lambda line: not (
                 line.key == savings_key and line.budgeted_period_id is not None
             ))
 
-            assert trial_balance(_db.session) == Decimal("-100.00")
+            assert trial_balance(db.session) == Decimal("-100.00")

@@ -80,8 +80,7 @@ def _the_cards_law():
 def _plain(request, seed_user, tax_law):
     """The module docstring's owner on the card's law: its salary profile, committed.
 
-    ``app`` and ``seed_periods`` are asked for their side effects, the app
-    context and the owner's 2026 paydays.
+    ``seed_periods`` is asked for its side effect, the owner's 2026 paydays.
     """
     request.getfixturevalue("seed_periods")
     tax_law(_the_cards_law())

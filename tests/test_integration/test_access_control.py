@@ -14,7 +14,7 @@ investment routes are ``test_access_control_planning_pages.py``'s.
 """
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.models.transaction import Transaction
@@ -480,8 +480,8 @@ class TestDataIntegrityAfterBlockedAccess:
             )
             _assert_not_found(response, "POST /accounts/<id>")
 
-            _db.session.expire_all()
-            account = _db.session.get(Account, target_id)
+            db.session.expire_all()
+            account = db.session.get(Account, target_id)
             assert account.name == original_name, (
                 f"Account name changed from '{original_name}' "
                 f"to '{account.name}' after blocked update"
@@ -507,8 +507,8 @@ class TestDataIntegrityAfterBlockedAccess:
                 response, "POST /transactions/<id>/mark-done",
             )
 
-            _db.session.expire_all()
-            txn = _db.session.get(Transaction, target_id)
+            db.session.expire_all()
+            txn = db.session.get(Transaction, target_id)
             assert txn.status_id == original_status, (
                 "Transaction status changed after blocked mark-done"
             )
@@ -528,8 +528,8 @@ class TestDataIntegrityAfterBlockedAccess:
                 response, "POST /templates/<id>/archive",
             )
 
-            _db.session.expire_all()
-            template = _db.session.get(
+            db.session.expire_all()
+            template = db.session.get(
                 TransactionTemplate, target_id,
             )
             assert template.is_active == original_active, (
@@ -547,7 +547,7 @@ class TestDataIntegrityAfterBlockedAccess:
             )
 
             count_before = (
-                _db.session.query(Category)
+                db.session.query(Category)
                 .filter_by(user_id=user_a_id)
                 .count()
             )
@@ -559,9 +559,9 @@ class TestDataIntegrityAfterBlockedAccess:
                 response, "POST /categories/<id>/delete",
             )
 
-            _db.session.expire_all()
+            db.session.expire_all()
             count_after = (
-                _db.session.query(Category)
+                db.session.query(Category)
                 .filter_by(user_id=user_a_id)
                 .count()
             )

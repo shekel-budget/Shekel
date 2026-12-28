@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from psycopg import sql
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._worker_database import (
     _ADMIN_CONNECTION,
     _SNAPSHOT_INFIX,
@@ -328,15 +328,15 @@ def _build_seeded_snapshot(name, app):
                 # The seed's own audit rows are not a test's to see -- same
                 # contract, and same reason, as the template builder's
                 # post-seed TRUNCATE.
-                _db.session.execute(_db.text("TRUNCATE system.audit_log"))
-                _db.session.commit()
+                db.session.execute(db.text("TRUNCATE system.audit_log"))
+                db.session.commit()
             finally:
                 # ``CREATE DATABASE ... TEMPLATE src`` is refused while any
                 # session holds ``src``; releasing the engine here is what
                 # makes the freeze below legal, exactly as it is for the
                 # per-test DROP.
-                _db.session.remove()
-                _db.engine.dispose()
+                db.session.remove()
+                db.engine.dispose()
 
         with _ADMIN_CONNECTION.cursor() as cur:
             cur.execute(
@@ -481,7 +481,7 @@ def _refresh_ref_cache_and_jinja_globals(app):
     from app import ref_cache
     from app.jinja_globals import register_ref_id_globals
 
-    ref_cache.init(_db.session)
+    ref_cache.init(db.session)
     # ``init`` SELECTs every ``ref`` table and writes nothing, and the session
     # it ran on is the fixture's OUTER one, which a test body's nested
     # ``app.app_context()`` cannot reach.  Left as it is, that session sits
@@ -492,5 +492,5 @@ def _refresh_ref_cache_and_jinja_globals(app):
     # ``test_pay_era.py`` directly) then waits on the cluster's
     # ``lock_timeout`` and fails.  Ending the read-only transaction here
     # releases the locks and changes nothing else.
-    _db.session.rollback()
+    db.session.rollback()
     register_ref_id_globals(app)

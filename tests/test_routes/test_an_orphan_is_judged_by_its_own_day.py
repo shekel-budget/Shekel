@@ -27,7 +27,7 @@ import pytest
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -113,14 +113,14 @@ class TestTheOpeningDoor:
         """
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
+            db.session.commit()
             first = min(rows, key=lambda row: row.occurs_on)
             first_due, template_id = first.due_date, first.template_id
             assert auth_client.post(
                 f"/templates/{template_id}/archive",
             ).status_code == 302
-            _db.session.expire_all()
-            template = _db.session.get(TransactionTemplate, template_id)
+            db.session.expire_all()
+            template = db.session.get(TransactionTemplate, template_id)
             _orphaned(_rows_of(template_id))
 
             with pytest.raises(ValidationError) as refused:
@@ -153,17 +153,17 @@ class TestTheUnarchive:
         """
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
+            db.session.commit()
             template_id = rows[0].template_id
             assert auth_client.post(
                 f"/templates/{template_id}/archive",
             ).status_code == 302
-            _db.session.expire_all()
+            db.session.expire_all()
             (first, second), _template = _orphaned(_rows_of(template_id))
             orphan_ids = {first.id, second.id}
             first_due, second_due = first.due_date, second.due_date
             _open_books_directly(account, second_due)
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -175,7 +175,7 @@ class TestTheUnarchive:
                 f"{second_due.isoformat()} stay deleted: they fall inside "
                 f"{account.name}'s books, which open {second_due.isoformat()}."
             ) in resp.data
-            _db.session.expire_all()
+            db.session.expire_all()
             for row in _rows_of(template_id):
                 assert row.is_deleted is (row.id in orphan_ids), row.occurs_on
 
@@ -231,7 +231,7 @@ class TestTheEditDoor:
                 seed_user, seed_periods, day_before=False,
             )
             ordered[0].template.leftover_answer_id = leftover_answer_for()
-            _db.session.flush()
+            db.session.flush()
 
             refusal = definition_edit_refusal(
                 ordered[0].template,
@@ -257,7 +257,7 @@ class TestTheEditDoor:
                 seed_user, seed_periods, day_before=True,
             )
             ordered[0].template.leftover_answer_id = leftover_answer_for()
-            _db.session.flush()
+            db.session.flush()
 
             assert definition_edit_refusal(
                 ordered[0].template,
@@ -275,9 +275,9 @@ class TestTheRevert:
         """Setting a cancelled orphan back to projected inside its books is refused (400)."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
+            db.session.commit()
             (first, _second), _template = _orphaned(rows)
-            _db.session.commit()
+            db.session.commit()
             first_id, first_due, name = first.id, first.due_date, first.name
             assert auth_client.post(
                 f"/transactions/{first_id}/cancel",
@@ -292,8 +292,8 @@ class TestTheRevert:
             assert _rendered(
                 f'"{name}" is due {first_due.isoformat()}, on or before '
             ) in resp.data
-            _db.session.expire_all()
-            assert _db.session.get(Transaction, first_id).status_id == (
+            db.session.expire_all()
+            assert db.session.get(Transaction, first_id).status_id == (
                 ref_cache.status_id(StatusEnum.CANCELLED)
             )
 
@@ -303,9 +303,9 @@ class TestTheRevert:
         """The other side of the orphan's own day."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
+            db.session.commit()
             (first, _second), _template = _orphaned(rows)
-            _db.session.commit()
+            db.session.commit()
             first_id, first_due = first.id, first.due_date
             assert auth_client.post(
                 f"/transactions/{first_id}/cancel",
@@ -317,8 +317,8 @@ class TestTheRevert:
             )
 
             assert resp.status_code == 200
-            _db.session.expire_all()
-            assert _db.session.get(Transaction, first_id).status_id == _projected()
+            db.session.expire_all()
+            assert db.session.get(Transaction, first_id).status_id == _projected()
 
     def test_an_envelope_is_named_by_its_paychecks_last_day(
         self, app, auth_client, seed_user, seed_periods,
@@ -328,7 +328,7 @@ class TestTheRevert:
             account, rows = _account_with_projected_rows(
                 seed_user, seed_periods, is_envelope=True,
             )
-            _db.session.commit()
+            db.session.commit()
             first = min(rows, key=lambda row: row.due_date)
             first_id, name = first.id, first.name
             last_day = seed_periods[1].start_date - _ONE_DAY
@@ -429,7 +429,7 @@ def _orphaned(rows):
     ordered = sorted(rows, key=lambda row: row.occurs_on)
     template = ordered[0].template
     template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
-    _db.session.flush()
+    db.session.flush()
     return (ordered[0], ordered[1]), template
 
 
@@ -440,7 +440,7 @@ def _first_row_cancelled(seed_user, seed_periods):
     status_seam.apply_status_change(
         ordered[0], ref_cache.status_id(StatusEnum.CANCELLED),
     )
-    _db.session.flush()
+    db.session.flush()
     return ordered
 
 
@@ -449,13 +449,13 @@ def _edited_onto(ordered, account):
     template = ordered[0].template
     template.newest_account_id = account.id
     template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
-    _db.session.flush()
+    db.session.flush()
     return template
 
 
 def _rows_of(template_id):
     """Every transaction of the definition, deleted or not."""
-    return _db.session.query(Transaction).filter(
+    return db.session.query(Transaction).filter(
         Transaction.template_id == template_id,
     ).all()
 
@@ -467,7 +467,7 @@ def _open_books_directly(account, day):
     written without the refusal, for the scope tests that judge a state as it
     stands.
     """
-    _db.session.add(AccountOpening(
+    db.session.add(AccountOpening(
         account_id=account.id,
         opened_on=day,
         opening_equity=Decimal("0.00"),
@@ -475,7 +475,7 @@ def _open_books_directly(account, day):
             AccountOpeningSourceEnum.USER_DECLARED,
         ),
     ))
-    _db.session.flush()
+    db.session.flush()
 
 
 def _rule_less_hidden_envelope(seed_user, seed_periods):
@@ -506,15 +506,15 @@ def _first_row_of_a_monthly_first_bill(seed_user, seed_periods, account, starts_
         leftover_answer_id=leftover_answer_for(),
         name="Monthly-first bill",
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     state_template_price(template, Decimal("10.00"))
     make_cadence_rule(template, MONTHLY_FIRST, starts_on=starts_on)
-    _db.session.refresh(template)
+    db.session.refresh(template)
     rows = recurrence_engine.generate_for_template(
         template, _schedule(seed_user, seed_periods), seed_user["scenario"].id,
     )
-    _db.session.commit()
+    db.session.commit()
     assert rows, "the fixture must generate rows"
     return min(rows, key=lambda row: row.occurs_on)
 

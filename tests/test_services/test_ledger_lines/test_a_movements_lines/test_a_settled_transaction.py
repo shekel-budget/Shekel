@@ -7,7 +7,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.enums import LedgerAccountClassEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
 from app.services import entry_service
@@ -45,13 +45,13 @@ class TestTransactionSettleBooksTwoLines:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             add_txn(
-                _db.session, seed_user, period, "Salary", "2000.00",
+                db.session, seed_user, period, "Salary", "2000.00",
                 status_enum=StatusEnum.RECEIVED, is_income=True,
                 category_key="Salary",
             )
-            _db.session.commit()
+            db.session.commit()
 
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("2000.00"),
                     category_key(
@@ -72,13 +72,13 @@ class TestTransactionSettleBooksTwoLines:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             add_txn(
-                _db.session, seed_user, period, "Groceries", "50.00",
+                db.session, seed_user, period, "Groceries", "50.00",
                 status_enum=StatusEnum.DONE, category_key="Groceries",
                 settled_amount="45.00",
             )
-            _db.session.commit()
+            db.session.commit()
 
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("-45.00"),
                     _groceries(seed_user): Decimal("45.00"),
@@ -99,25 +99,25 @@ class TestTransactionSettleBooksTwoLines:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             txn = create_envelope_txn(
-                seed_user, _db.session, period, "Groceries Env",
+                seed_user, db.session, period, "Groceries Env",
                 Decimal("200.00"),
             )
             sixty = _add_txn_entry(txn, "60.00")
             fifty = _add_txn_entry(txn, "50.00")
             _add_txn_entry(txn, "40.00")
             paid(txn)
-            _db.session.commit()
+            db.session.commit()
 
             # The close: nothing books, the purchases are in flight.
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {}
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {}
 
             for purchase in (sixty, fifty):
                 entry_service.update_entry(
                     purchase.ref, seed_user["user"].id,
                     settle_day=an_entered_day(display_today()),
                 )
-            _db.session.commit()
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
+            db.session.commit()
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("-110.00"),
                     _groceries(seed_user): Decimal("110.00"),
@@ -158,26 +158,26 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             txn = create_envelope_txn(
-                seed_user, _db.session, period, "Refund-Heavy Env",
+                seed_user, db.session, period, "Refund-Heavy Env",
                 Decimal("200.00"),
             )
             one = _add_txn_entry(txn, "1.00")
             refund = _add_txn_entry(txn, "-50.00")
             paid(txn)
-            _db.session.commit()
+            db.session.commit()
 
             # The figure is DERIVED, never recorded -- see the class docstring.
             assert txn.covering_movements == []
 
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {}
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {}
             for purchase in (one, refund):
                 entry_service.update_entry(
                     purchase.ref, seed_user["user"].id,
                     settle_day=an_entered_day(display_today()),
                 )
-            _db.session.commit()
+            db.session.commit()
 
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("49.00"),
                     _groceries(seed_user): Decimal("-49.00"),
@@ -199,23 +199,23 @@ class TestTransactionReversal:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             txn = add_txn(
-                _db.session, seed_user, period, "Groceries", "100.00",
+                db.session, seed_user, period, "Groceries", "100.00",
                 status_enum=StatusEnum.DONE, category_key="Groceries",
             )
-            _db.session.commit()
+            db.session.commit()
             # The settle books its expense, so the act below has a line to move.
             assert ledger_net(
-                _db.session, _groceries(seed_user), _scenario_id(seed_user),
+                db.session, _groceries(seed_user), _scenario_id(seed_user),
             ) == Decimal("100.00")
 
             reopened(txn)
-            _db.session.commit()
+            db.session.commit()
 
             assert ledger_net(
-                _db.session, _groceries(seed_user), _scenario_id(seed_user),
+                db.session, _groceries(seed_user), _scenario_id(seed_user),
             ) == Decimal("0.00")
             assert account_net(
-                _db.session, seed_user["account"].id, _scenario_id(seed_user),
+                db.session, seed_user["account"].id, _scenario_id(seed_user),
             ) == Decimal("1000.00")
 
     def test_revert_recategorize_resettle_posts_new_zeroes_old(self, app, seed_user):
@@ -238,37 +238,37 @@ class TestTransactionReversal:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             txn = add_txn(
-                _db.session, seed_user, period, "Groceries", "100.00",
+                db.session, seed_user, period, "Groceries", "100.00",
                 status_enum=StatusEnum.DONE, category_key="Groceries",
             )
-            _db.session.commit()
+            db.session.commit()
             # The settle books its expense, so the act below has a line to move.
             assert ledger_net(
-                _db.session, _groceries(seed_user), _scenario_id(seed_user),
+                db.session, _groceries(seed_user), _scenario_id(seed_user),
             ) == Decimal("100.00")
 
             # 2. Revert, then recategorize to B.
             reopened(txn)
             txn.category_id = seed_user["categories"]["Rent"].id
-            _db.session.commit()
+            db.session.commit()
 
             # 3. Re-settle with the new category, on the day it first settled
             #    (period start); the seam writes a new movement.
             paid(txn, on=period.start_date)
-            _db.session.commit()
+            db.session.commit()
 
             assert ledger_net(
-                _db.session, _groceries(seed_user), _scenario_id(seed_user),
+                db.session, _groceries(seed_user), _scenario_id(seed_user),
             ) == Decimal("0.00")
             assert ledger_net(
-                _db.session,
+                db.session,
                 category_key(
                     seed_user["categories"]["Rent"].id, LedgerAccountClassEnum.EXPENSE,
                 ),
                 _scenario_id(seed_user),
             ) == Decimal("100.00")
             assert account_net(
-                _db.session, seed_user["account"].id, _scenario_id(seed_user),
+                db.session, seed_user["account"].id, _scenario_id(seed_user),
             ) == Decimal("900.00")
 
     def test_recategorize_while_settled_posts_cashless_reclassification(self, app, seed_user):
@@ -283,29 +283,29 @@ class TestTransactionReversal:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             txn = add_txn(
-                _db.session, seed_user, period, "Groceries", "100.00",
+                db.session, seed_user, period, "Groceries", "100.00",
                 status_enum=StatusEnum.DONE, category_key="Groceries",
             )
-            _db.session.commit()
+            db.session.commit()
             # The settle books its expense, so the act below has a line to move.
             assert ledger_net(
-                _db.session, _groceries(seed_user), _scenario_id(seed_user),
+                db.session, _groceries(seed_user), _scenario_id(seed_user),
             ) == Decimal("100.00")
 
             # Recategorize WITHOUT reverting.
             txn.category_id = seed_user["categories"]["Rent"].id
-            _db.session.commit()
+            db.session.commit()
 
             assert ledger_net(
-                _db.session, _groceries(seed_user), _scenario_id(seed_user),
+                db.session, _groceries(seed_user), _scenario_id(seed_user),
             ) == Decimal("0.00")
             assert ledger_net(
-                _db.session,
+                db.session,
                 category_key(
                     seed_user["categories"]["Rent"].id, LedgerAccountClassEnum.EXPENSE,
                 ),
                 _scenario_id(seed_user),
             ) == Decimal("100.00")
             assert account_net(
-                _db.session, seed_user["account"].id, _scenario_id(seed_user),
+                db.session, seed_user["account"].id, _scenario_id(seed_user),
             ) == Decimal("900.00")

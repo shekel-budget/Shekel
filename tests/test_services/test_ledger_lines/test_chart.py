@@ -21,7 +21,7 @@ writer's own tests when the writer went (step#2914).
 import pytest
 
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.models.transaction import Transaction
@@ -67,7 +67,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
         """
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, type_name, "Chart Own Line",
+                seed_user, db.session, type_name, "Chart Own Line",
             )
 
             key = linked_key(account)
@@ -94,7 +94,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
         with app.app_context():
             groceries = seed_user["categories"]["Groceries"]
             txn = add_txn(
-                _db.session, seed_user, seed_periods[0], "Chart Category Row",
+                db.session, seed_user, seed_periods[0], "Chart Category Row",
                 "40.00", is_income=is_income, category_key="Groceries",
             )
 
@@ -115,7 +115,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
         """No category is the owner's Uncategorized bucket in the row's class."""
         with app.app_context():
             txn = add_txn(
-                _db.session, seed_user, seed_periods[0], "Chart Bare Row",
+                db.session, seed_user, seed_periods[0], "Chart Bare Row",
                 "15.00", is_income=is_income,
             )
             assert txn.category_id is None
@@ -153,7 +153,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
         """Each correction counter is classed by its kind, labelled by its account."""
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Checking", "Chart Counter",
+                seed_user, db.session, "Checking", "Chart Counter",
             )
 
             key = account_counter_key(kind, account.id)
@@ -177,7 +177,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
         """Each loan component is classed by its kind, labelled by its loan."""
         with app.app_context():
             loan = create_account_of_type(
-                seed_user, _db.session, "Mortgage", "Chart Loan",
+                seed_user, db.session, "Mortgage", "Chart Loan",
             )
 
             key = loan_key(kind, loan.id)
@@ -226,15 +226,15 @@ class TestLabelsAreTodaysNames:
         """
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Checking", "Old Checking",
+                seed_user, db.session, "Checking", "Old Checking",
             )
             loan = create_account_of_type(
-                seed_user, _db.session, "Mortgage", "Old Loan",
+                seed_user, db.session, "Mortgage", "Old Loan",
             )
 
             account.name = "New Checking"
             loan.name = "New Loan"
-            _db.session.flush()
+            db.session.flush()
 
             assert chart_label(
                 account_counter_key(
@@ -258,8 +258,8 @@ class TestLabelsAreTodaysNames:
                 user_id=seed_user["user"].id,
                 group_name="G" * 100, item_name="I" * 100,
             )
-            _db.session.add(long_category)
-            _db.session.flush()
+            db.session.add(long_category)
+            db.session.flush()
 
             label = chart_label(
                 category_key(long_category.id, LedgerAccountClassEnum.EXPENSE),
@@ -286,23 +286,23 @@ class TestADeletedCategoryIsNamedByNoKey:
             doomed = Category(
                 user_id=user_id, group_name="Chart", item_name="Doomed",
             )
-            _db.session.add(doomed)
-            _db.session.flush()
+            db.session.add(doomed)
+            db.session.flush()
             txn = add_txn(
-                _db.session, seed_user, seed_periods[0], "Chart Orphaned Row",
+                db.session, seed_user, seed_periods[0], "Chart Orphaned Row",
                 "25.00",
             )
             txn.category_id = doomed.id
             txn_id = txn.id
-            _db.session.commit()
+            db.session.commit()
 
-            _db.session.execute(_db.text(
+            db.session.execute(db.text(
                 "DELETE FROM budget.categories WHERE id = :c"
             ), {"c": doomed.id})
-            _db.session.commit()
-            _db.session.expire_all()
+            db.session.commit()
+            db.session.expire_all()
 
-            txn = _db.session.get(Transaction, txn_id)
+            txn = db.session.get(Transaction, txn_id)
             assert category_key(
                 txn.category_id, ledger_class_of(txn),
             ) == ChartKey(
@@ -364,10 +364,10 @@ class TestTheLabelRefusesARecordTheKeyDoesNotName:
         """Each mismatch raises, naming the key and what it was handed."""
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Checking", "Chart Mismatch",
+                seed_user, db.session, "Checking", "Chart Mismatch",
             )
             other = create_account_of_type(
-                seed_user, _db.session, "Savings", "Chart Other",
+                seed_user, db.session, "Savings", "Chart Other",
             )
             groceries = seed_user["categories"]["Groceries"]
             key = linked_key(account)

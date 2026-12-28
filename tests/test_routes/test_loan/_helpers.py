@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import AcctTypeEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.ref import Status
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import ClosesOn
@@ -282,7 +282,7 @@ def _create_transfer_to_loan(seed_user, loan_account, period, amount,
     so the settle refuses ``RECEIVED``, which no transfer door writes.
     """
     status_id = ref_cache.status_id(status_enum)
-    settled = _db.session.get(Status, status_id).is_settled
+    settled = db.session.get(Status, status_id).is_settled
     transfer = create_transfer(
         TransferSpec(
             user_id=seed_user["user"].id,
@@ -502,7 +502,7 @@ def _assert_column_untouched_and_stop_derived(rule, template, seed_user):
     answer -- a real closing date, read through the same door generation
     reads -- rather than anything stored.
     """
-    _db.session.refresh(rule)
+    db.session.refresh(rule)
     assert rule.end_date is None, (
         f"a chokepoint wrote end_date={rule.end_date}: a writer survived R7d-g"
     )

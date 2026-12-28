@@ -11,7 +11,7 @@ and "not yours", and a deleted row handed back for its caller to refuse.
 import pytest
 
 from app.exceptions import NotFoundError
-from app.extensions import db as _db
+from app.extensions import db
 from app.services.owned_transaction import load_owned_transaction
 from tests._test_helpers import generate_row_of, make_expense_template
 
@@ -19,11 +19,11 @@ from tests._test_helpers import generate_row_of, make_expense_template
 def _hotel(seed_user):
     """A recurring $120.00 Hotel occurrence, committed; returns its id."""
     template = make_expense_template(
-        _db.session, seed_user, amount="120.00", name="Hotel",
+        db.session, seed_user, amount="120.00", name="Hotel",
         category_key="Rent",
     )
     row = generate_row_of(template, seed_user["bootstrap_period"])
-    _db.session.commit()
+    db.session.commit()
     return row.id
 
 
@@ -55,8 +55,8 @@ class TestLoadOwnedTransaction:
             row_id = _hotel(seed_user)
             txn = load_owned_transaction(row_id, seed_user["user"].id)
             txn.is_deleted = True
-            _db.session.commit()
-            _db.session.expire_all()
+            db.session.commit()
+            db.session.expire_all()
             assert load_owned_transaction(
                 row_id, seed_user["user"].id,
             ).is_deleted is True

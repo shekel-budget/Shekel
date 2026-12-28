@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
 from tests._events import event_of, side_on
@@ -58,9 +58,9 @@ class TestASettledTransferBooksEachSideAgainstTransit:
                 seed_user, checking, savings,
                 period, amount=Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(checking): Decimal("-100.00"),
                     linked_key(savings): Decimal("100.00"),
@@ -69,7 +69,7 @@ class TestASettledTransferBooksEachSideAgainstTransit:
             }
             # Two lines per side, its account and transit, on its own record's
             # recorded day.
-            lines = budgeted_lines(_db.session, _scenario_id(seed_user))
+            lines = budgeted_lines(db.session, _scenario_id(seed_user))
             moved = event_of(transfer)
             assert Counter(
                 (line.key, line.entry_date, line.amount) for line in lines
@@ -94,16 +94,16 @@ class TestASettledTransferBooksEachSideAgainstTransit:
         """
         with app.app_context():
             mortgage = create_account_of_type(
-                seed_user, _db.session, "Mortgage", "Posting Mortgage",
+                seed_user, db.session, "Mortgage", "Posting Mortgage",
             )
-            _db.session.commit()
+            db.session.commit()
             create_settled_transfer(
                 seed_user, seed_user["account"], mortgage,
                 seed_user["bootstrap_period"], amount=Decimal("250.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {
                 seed_user["bootstrap_period"].id: {
                     linked_key(seed_user["account"]): Decimal("-250.00"),
                     linked_key(mortgage): Decimal("250.00"),
@@ -126,9 +126,9 @@ class TestASettledTransferBooksEachSideAgainstTransit:
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_amount=Decimal("97.50"),
             )
-            _db.session.commit()
+            db.session.commit()
 
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {
                 seed_user["bootstrap_period"].id: {
                     linked_key(seed_user["account"]): Decimal("-97.50"),
                     linked_key(savings): Decimal("97.50"),
@@ -182,11 +182,11 @@ class TestASettledTransfersDay:
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_on=_A_RECORDED_SETTLE_DAY,
             )
-            _db.session.commit()
+            db.session.commit()
             # Each side's lines are dated by ITS record's recorded day; the
             # helper presses Paid on the one day, which both sides then borrow.
             # The recorded day, verbatim -- no conversion, no fallback.
-            assert net_booked_by_day(_db.session, _scenario_id(seed_user)) == {
+            assert net_booked_by_day(db.session, _scenario_id(seed_user)) == {
                 _A_RECORDED_SETTLE_DAY: Decimal("100.00"),
             }
 
@@ -213,17 +213,17 @@ class TestARevertAndAReSettle:
                 seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             scenario_id = _scenario_id(seed_user)
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
-            _db.session.commit()
+            db.session.commit()
             # The revert leaves Savings on its opening.
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
 
             # Edit the amount while Projected, then re-settle.
@@ -234,16 +234,16 @@ class TestARevertAndAReSettle:
                 transfer.id, user_id,
                 status_id=ref_cache.status_id(StatusEnum.DONE),
             )
-            _db.session.commit()
+            db.session.commit()
 
             # 100 (opening) + 150 (re-settle) = +250.
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("250.00")
             assert settled_transfer_effect(
                 savings.id, scenario_id,
             ) == Decimal("150.00")
-            assert ledger_net(_db.session, transit_key(), scenario_id) == Decimal("0.00")
+            assert ledger_net(db.session, transit_key(), scenario_id) == Decimal("0.00")
 
 
 # ---------------------------------------------------------------------------
@@ -270,18 +270,18 @@ class TestTheOracleAgreesWithTheRead:
                 seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             scenario_id = _scenario_id(seed_user)
             checking = seed_user["account"]
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("200.00")
             assert settled_transfer_effect(
                 savings.id, scenario_id,
             ) == Decimal("100.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("900.00")
             assert settled_transfer_effect(
                 checking.id, scenario_id,
@@ -301,13 +301,13 @@ class TestTheOracleAgreesWithTheRead:
                 seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
-            _db.session.commit()
+            db.session.commit()
 
             scenario_id = _scenario_id(seed_user)
             for account, opening in (
@@ -315,7 +315,7 @@ class TestTheOracleAgreesWithTheRead:
                 (seed_user["account"], Decimal("1000.00")),
             ):
                 assert account_net(
-                    _db.session, account.id, scenario_id,
+                    db.session, account.id, scenario_id,
                 ) == opening
                 assert settled_transfer_effect(
                     account.id, scenario_id,
@@ -334,12 +334,12 @@ class TestTheOracleAgreesWithTheRead:
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_amount=Decimal("97.50"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             scenario_id = _scenario_id(seed_user)
             assert settled_transfer_effect(
                 savings.id, scenario_id,
             ) == Decimal("97.50")
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("197.50")

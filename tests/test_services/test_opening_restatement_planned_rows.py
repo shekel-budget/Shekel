@@ -22,7 +22,7 @@ import pytest
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
@@ -121,7 +121,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             status_seam.apply_status_change(
                 first, ref_cache.status_id(StatusEnum.CANCELLED),
             )
-            _db.session.flush()
+            db.session.flush()
 
             outcome = apply_opening_restatement(
                 account=account,
@@ -136,7 +136,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
             first.is_deleted = True
-            _db.session.flush()
+            db.session.flush()
 
             outcome = apply_opening_restatement(
                 account=account,
@@ -161,7 +161,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
                 scenario_id=seed_user["scenario"].id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             )
-            _db.session.flush()
+            db.session.flush()
             assert one_off.template_id is not None
             assert one_off.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
@@ -191,18 +191,18 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
                 newest_to_account_id=account.id,
                 name="Monthly save",
             )
-            _db.session.add(template)
-            _db.session.flush()
+            db.session.add(template)
+            db.session.flush()
             state_template_price(template, Decimal("50.00"))
             make_cadence_rule(
                 template, EVERY_PERIOD, starts_on=seed_periods[0].start_date,
             )
-            _db.session.refresh(template)
+            db.session.refresh(template)
             created = transfer_recurrence.generate_for_template(
                 template, _schedule(seed_user, seed_periods),
                 seed_user["scenario"].id,
             )
-            _db.session.flush()
+            db.session.flush()
             first_due = min(transfer.due_date for transfer in created)
 
             with pytest.raises(ValidationError, match=r"Monthly save"):
@@ -234,7 +234,7 @@ class TestWhichRowsTheRefusalIsOver:
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
             first.is_override = True
-            _db.session.flush()
+            db.session.flush()
 
             with pytest.raises(ValidationError, match=r"Recurring rent"):
                 apply_opening_restatement(
@@ -481,16 +481,16 @@ class TestAScheduleThatCannotBeWalkedRefusesTheRestatement:
 
 def _opening_count(account):
     """Return how many opening records *account* carries."""
-    return _db.session.query(AccountOpening).filter_by(
+    return db.session.query(AccountOpening).filter_by(
         account_id=account.id,
     ).count()
 
 
 def _account_opened_early(seed_user, name="Planned-rows account"):
     """Return a never-asserted account whose books open before the schedule."""
-    account = account_never_asserted(seed_user, _db.session, name=name)
-    _db.session.flush()
-    _db.session.add(AccountOpening(
+    account = account_never_asserted(seed_user, db.session, name=name)
+    db.session.flush()
+    db.session.add(AccountOpening(
         account_id=account.id,
         opened_on=_EARLY_OPENING,
         opening_equity=Decimal("0.00"),
@@ -498,7 +498,7 @@ def _account_opened_early(seed_user, name="Planned-rows account"):
             AccountOpeningSourceEnum.USER_DECLARED,
         ),
     ))
-    _db.session.flush()
+    db.session.flush()
     return account
 
 
@@ -511,7 +511,7 @@ def _moved_to_a_new_account(seed_user, template):
     """
     account = _account_opened_early(seed_user, name="Moved-to account")
     template.newest_account_id = account.id
-    _db.session.flush()
+    db.session.flush()
     return account
 
 
@@ -539,16 +539,16 @@ def _account_with_projected_rows(seed_user, seed_periods, *, is_envelope=False):
         name="Groceries" if is_envelope else "Recurring rent",
         leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     state_template_price(template, Decimal("10.00"))
     make_cadence_rule(
         template, EVERY_PERIOD, starts_on=seed_periods[0].start_date,
     )
-    _db.session.refresh(template)
+    db.session.refresh(template)
     rows = recurrence_engine.generate_for_template(
         template, _schedule(seed_user, seed_periods), seed_user["scenario"].id,
     )
-    _db.session.flush()
+    db.session.flush()
     assert rows, "the fixture must generate rows for the rule to bound"
     return account, rows

@@ -28,7 +28,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import (
     balance_at,
     cash_anchor_service,
@@ -267,7 +267,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             ),
             {purchase.ref for purchase in purchases_of(envelope)},
         )
-        _db.session.commit()
+        db.session.commit()
         return recorded
 
     def _seed(self, seed_user, period):
@@ -278,15 +278,15 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         override_anchor(
-            _db.session, account, period, _ANCHOR,
+            db.session, account, period, _ANCHOR,
         )
         envelope = create_envelope_txn(
-            seed_user, _db.session, period, "Groceries", _ENVELOPE_BUDGET,
+            seed_user, db.session, period, "Groceries", _ENVELOPE_BUDGET,
         )
         add_txn(
-            _db.session, seed_user, period, "Every other bill", _OTHER_BILLS,
+            db.session, seed_user, period, "Every other bill", _OTHER_BILLS,
         )
-        _db.session.commit()
+        db.session.commit()
         return account, envelope
 
     @pytest.mark.usefixtures("seed_periods_today")
@@ -317,7 +317,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             assert before == _PROJECTED_END
 
             bought(envelope, _PURCHASE, display_today())
-            _db.session.commit()
+            db.session.commit()
 
             assert _projected_end_balance(
                 account, user_id, period,
@@ -356,7 +356,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             ) == _PROJECTED_END
 
             bought(envelope, _PURCHASE, display_today())
-            _db.session.commit()
+            db.session.commit()
             cash_anchor_service.apply_anchor_true_up(
                 account=account,
                 new_balance=_ANCHOR_AFTER,
@@ -416,7 +416,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
                 new_balance=_ANCHOR_AFTER,
             )
             bought(envelope, _PURCHASE, display_today())
-            _db.session.commit()
+            db.session.commit()
 
             # Before the tick the projection is the OLD defect's figure.
             assert _projected_end_balance(
@@ -460,14 +460,14 @@ class TestOnCheckingTypingABalanceMovesNothing:
             user_id = seed_user["user"].id
             period = _current_period(user_id)
             account = seed_user["account"]
-            restate_opening_equity(_db.session, account, _ANCHOR)
+            restate_opening_equity(db.session, account, _ANCHOR)
             envelope = create_envelope_txn(
-                seed_user, _db.session, period, "Groceries", _ENVELOPE_BUDGET,
+                seed_user, db.session, period, "Groceries", _ENVELOPE_BUDGET,
             )
             add_txn(
-                _db.session, seed_user, period, "Every other bill", _OTHER_BILLS,
+                db.session, seed_user, period, "Every other bill", _OTHER_BILLS,
             )
-            _db.session.commit()
+            db.session.commit()
 
             def take(step):
                 """Do one step of the session through the door that does it, and commit."""
@@ -483,7 +483,7 @@ class TestOnCheckingTypingABalanceMovesNothing:
                         purchase.ref, user_id,
                         settle_day=an_entered_day(display_today()),
                     )
-                _db.session.commit()
+                db.session.commit()
 
             read = [_projected_end_balance(account, user_id, period)]
             for step in steps:
@@ -549,23 +549,23 @@ class TestTheProjectionIgnoresTheOrderOfABookkeepingSession:
             cleared = (Decimal("300.00"), Decimal("200.00"))
 
             anchor_first = create_account_of_type(
-                seed_user, _db.session, "HYSA", "Anchor first",
+                seed_user, db.session, "HYSA", "Anchor first",
                 anchor_balance=Decimal("0.00"),
                 observed_on=period.start_date - timedelta(days=1),
             )
             settles_first = create_account_of_type(
-                seed_user, _db.session, "HYSA", "Settles first",
+                seed_user, db.session, "HYSA", "Settles first",
                 anchor_balance=Decimal("0.00"),
                 observed_on=period.start_date - timedelta(days=1),
             )
-            _db.session.commit()
+            db.session.commit()
 
             # ORDER A: the anchor is recorded BEFORE the payments are ticked.
             override_anchor(
-                _db.session, anchor_first, period, _ANCHOR,
+                db.session, anchor_first, period, _ANCHOR,
                 at=noon,
             )
-            _db.session.flush()
+            db.session.flush()
             for index, amount in enumerate(cleared):
                 create_settled_cash_transaction(
                     seed_user, period, amount,
@@ -581,16 +581,16 @@ class TestTheProjectionIgnoresTheOrderOfABookkeepingSession:
                     settled_on=observed_day_of(noon),
                 )
             override_anchor(
-                _db.session, settles_first, period, _ANCHOR,
+                db.session, settles_first, period, _ANCHOR,
                 at=noon + timedelta(hours=3),
             )
 
             for account in (anchor_first, settles_first):
                 add_txn(
-                    _db.session, seed_user, period, "Every other bill",
+                    db.session, seed_user, period, "Every other bill",
                     _OTHER_BILLS, account=account,
                 )
-            _db.session.commit()
+            db.session.commit()
 
             # The precondition the whole case rests on: every event in both
             # sessions is on ONE civil day, so what differs between the two

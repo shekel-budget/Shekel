@@ -6,7 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services.cash_ledger import account_opening_fact
 from app.services.ledger_lines import (
@@ -92,16 +92,16 @@ class TestTheLinesAreTheRules:
         with app.app_context():
             asserted_on = _TODAY - timedelta(days=3)
             account = create_account_of_type(
-                seed_user, _db.session, "Money Market", "Filed Money Market",
+                seed_user, db.session, "Money Market", "Filed Money Market",
                 anchor_balance=Decimal("1000.00"), observed_on=asserted_on,
             )
             opened_on = account_opening_fact(account.id).opened_on
             trued_on = asserted_on + timedelta(days=1)
-            _db.session.add(AccountAnchorHistory(
+            db.session.add(AccountAnchorHistory(
                 account_id=account.id, anchor_balance=Decimal("1150.00"),
                 observed_on=trued_on, recorded_on=trued_on,
             ))
-            _db.session.flush()
+            db.session.flush()
             calendar = calendar_for(seed_user["user"].id)
 
             lines = [
@@ -149,16 +149,16 @@ class TestTheLinesAreTheRules:
         with app.app_context():
             opened_on = _TODAY - timedelta(days=3)
             account = create_account_of_type(
-                seed_user, _db.session, "Money Market", "Cancel Money Market",
+                seed_user, db.session, "Money Market", "Cancel Money Market",
                 anchor_balance=Decimal("1000.00"), observed_on=opened_on,
             )
             trued_on = opened_on + timedelta(days=1)
             for balance in ("1150.00", "1000.00"):
-                _db.session.add(AccountAnchorHistory(
+                db.session.add(AccountAnchorHistory(
                     account_id=account.id, anchor_balance=Decimal(balance),
                     observed_on=trued_on, recorded_on=trued_on,
                 ))
-                _db.session.flush()
+                db.session.flush()
 
             trued_up = [
                 line for line in _read(seed_user)
@@ -186,12 +186,12 @@ class TestTheLinesAreTheRules:
         """
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Savings", "Archived Savings",
+                seed_user, db.session, "Savings", "Archived Savings",
                 anchor_balance=Decimal("500.00"),
                 observed_on=_TODAY - timedelta(days=3),
             )
             account.is_active = False
-            _db.session.flush()
+            db.session.flush()
 
             amounts = sorted(
                 line.amount for line in _read(seed_user)

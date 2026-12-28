@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._test_helpers import create_account_of_type
 
 
@@ -18,7 +18,7 @@ def savings(seed_user):
     net starts from.
     """
     acct = create_account_of_type(
-        seed_user, _db.session, "Savings", "Posting Savings",
+        seed_user, db.session, "Savings", "Posting Savings",
     )
-    _db.session.commit()
+    db.session.commit()
     return acct

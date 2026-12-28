@@ -38,7 +38,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum, LoanAnchorSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.models.ref import AccountType
@@ -140,10 +140,10 @@ def _drop_anchor_events_for_account(account_id):
     state) before exercising the backfill helpers on a freshly
     created loan.  Direct SQL bypasses the ORM listener.
     """
-    _db.session.execute(_db.text(
+    db.session.execute(db.text(
         "DELETE FROM budget.loan_anchor_events WHERE account_id = :a"
     ), {"a": account_id})
-    _db.session.commit()
+    db.session.commit()
 
 
 def _run_origination_backfill():
@@ -152,8 +152,8 @@ def _run_origination_backfill():
     The SQL is exposed as a module-level constant so tests can re-
     run it on engineered fixtures without duplicating the text.
     """
-    _db.session.execute(_db.text(_M_LOAN_BACKFILL._BACKFILL_ORIGINATION_SQL))
-    _db.session.commit()
+    db.session.execute(db.text(_M_LOAN_BACKFILL._BACKFILL_ORIGINATION_SQL))
+    db.session.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -174,13 +174,13 @@ class TestOriginationBackfill:
         with the ``origination`` ref ID, and creates exactly one row.
         """
         with app.app_context():
-            account, params = _create_loan_account(seed_user, _db.session)
+            account, params = _create_loan_account(seed_user, db.session)
             _drop_anchor_events_for_account(account.id)
 
             _run_origination_backfill()
 
             events = (
-                _db.session.query(LoanAnchorEvent)
+                db.session.query(LoanAnchorEvent)
                 .filter_by(account_id=account.id)
                 .all()
             )
@@ -198,14 +198,14 @@ class TestOriginationBackfill:
         must leave exactly one row.
         """
         with app.app_context():
-            account, _ = _create_loan_account(seed_user, _db.session)
+            account, _ = _create_loan_account(seed_user, db.session)
             _drop_anchor_events_for_account(account.id)
 
             _run_origination_backfill()
             _run_origination_backfill()
 
             count = (
-                _db.session.query(LoanAnchorEvent)
+                db.session.query(LoanAnchorEvent)
                 .filter_by(
                     account_id=account.id,
                     source_id=_origination_id(),
@@ -224,13 +224,13 @@ class TestOriginationBackfill:
         with app.app_context():
             # Create two loans so the assertion is non-trivial.
             account1, params1 = _create_loan_account(
-                seed_user, _db.session, name="Loan A",
+                seed_user, db.session, name="Loan A",
                 original_principal=Decimal("180000.00"),
                 anchor_balance=Decimal("180000.00"),
                 origination_date=date(2024, 6, 1),
             )
             account2, params2 = _create_loan_account(
-                seed_user, _db.session, type_name="Auto Loan",
+                seed_user, db.session, type_name="Auto Loan",
                 name="Loan B",
                 original_principal=Decimal("30000.00"),
                 anchor_balance=Decimal("30000.00"),
@@ -245,7 +245,7 @@ class TestOriginationBackfill:
 
             for account, params in [(account1, params1), (account2, params2)]:
                 rows = (
-                    _db.session.query(LoanAnchorEvent)
+                    db.session.query(LoanAnchorEvent)
                     .filter_by(
                         account_id=account.id,
                         source_id=_origination_id(),

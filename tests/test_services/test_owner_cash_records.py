@@ -29,7 +29,7 @@ import pytest
 from sqlalchemy import or_
 
 from app.enums import AccountOpeningSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction_entry import TransactionEntry
 from app.services import opening_service
@@ -73,10 +73,10 @@ def _owner_with_records(seed_user, seed_periods):
     """
     checking = seed_user["account"]
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "Owned Savings",
+        seed_user, db.session, "Savings", "Owned Savings",
     )
     loan = create_loan_with_trueup(
-        seed_user, _db.session,
+        seed_user, db.session,
         LoanSpec(
             name="Owned Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"), term=360,
             origination_date=date(2025, 1, 1),
@@ -92,7 +92,7 @@ def _owner_with_records(seed_user, seed_periods):
         source=AccountOpeningSourceEnum.USER_DECLARED,
     )
     trued_on = _TODAY - timedelta(days=1)
-    _db.session.add(AccountAnchorHistory(
+    db.session.add(AccountAnchorHistory(
         account_id=savings.id, anchor_balance=Decimal("400.00"),
         observed_on=trued_on, recorded_on=trued_on,
     ))
@@ -108,8 +108,8 @@ def _owner_with_records(seed_user, seed_periods):
         seed_user, checking, loan, period,
         amount=Decimal("1000.00"),
     )
-    _db.session.commit()
-    _db.session.expire_all()
+    db.session.commit()
+    db.session.expire_all()
     return checking, savings, loan
 
 
@@ -165,7 +165,7 @@ class TestEachWalkIsItsAccountsOwn:
         """
         with app.app_context():
             account = account_never_asserted(
-                seed_user, _db.session, name="Unchecked Checking",
+                seed_user, db.session, name="Unchecked Checking",
             )
             opening_service.stage_account_opening(
                 account=account,
@@ -179,7 +179,7 @@ class TestEachWalkIsItsAccountsOwn:
                 seed_user, seed_periods[1], Decimal("40.00"),
                 account=account,
             )
-            _db.session.commit()
+            db.session.commit()
             scenario_id = seed_user["scenario"].id
 
             records = owner_cash_records(
@@ -211,7 +211,7 @@ class TestEachWalkIsItsAccountsOwn:
                 seed_second_user, seed_second_periods[1],
                 Decimal("75.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             owner_id = seed_user["user"].id
 
             records = owner_cash_records(
@@ -222,7 +222,7 @@ class TestEachWalkIsItsAccountsOwn:
             )
 
             held = sorted(
-                entry.id for entry in _db.session.query(TransactionEntry)
+                entry.id for entry in db.session.query(TransactionEntry)
                 .filter(
                     TransactionEntry.owner_id == owner_id,
                     # A purchase the bank has not taken: a payment always moved.
@@ -266,9 +266,9 @@ class TestTheLoadRefusesWhatItCannotWalk:
         """An account carrying no ``AccountOpening`` row: the reader's refusal."""
         with app.app_context():
             account = account_never_asserted(
-                seed_user, _db.session, name="Doomed Checking",
+                seed_user, db.session, name="Doomed Checking",
             )
-            _db.session.commit()
+            db.session.commit()
 
             with pytest.raises(RuntimeError, match="zero AccountOpening rows"):
                 owner_cash_records(

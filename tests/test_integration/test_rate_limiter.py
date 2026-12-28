@@ -40,7 +40,7 @@ import pytest
 from limits.storage import MemoryStorage
 
 from app import create_app
-from app.extensions import db as _db
+from app.extensions import db
 from app.rate_limits import limiter, rate_limit_key
 from app.utils.log_events import EVT_RATE_LIMIT_EXCEEDED
 from tests._configurations import suite_app_with
@@ -112,7 +112,7 @@ def _disable_limiter(rate_app):
     shekel-audits/security-2026-04-15/c-38-followups.md Issue 2a.
     """
     with rate_app.app_context():
-        _db.engine.dispose()
+        db.engine.dispose()
     # ``limiter.reset()`` asserts ``_storage is not None`` internally;
     # the helper is only ever called after ``_enable_limiter_on_fresh_
     # app`` has run ``init_app`` (which populates ``_storage``), so the

@@ -34,7 +34,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
@@ -62,12 +62,12 @@ def _accounts(seed_user):
     """
     opened = seed_user["bootstrap_period"].start_date
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "Side Savings", observed_on=opened,
+        seed_user, db.session, "Savings", "Side Savings", observed_on=opened,
     )
     van = create_account_of_type(
-        seed_user, _db.session, "Savings", "Side Van Fund", observed_on=opened,
+        seed_user, db.session, "Savings", "Side Van Fund", observed_on=opened,
     )
-    _db.session.commit()
+    db.session.commit()
     return seed_user["account"], savings, van
 
 
@@ -77,7 +77,7 @@ def _transfer(seed_user, from_account, to_account):
         seed_user, from_account, to_account,
         seed_user["bootstrap_period"], amount=Decimal("500.00"),
     )
-    _db.session.commit()
+    db.session.commit()
     return xfer
 
 
@@ -109,7 +109,7 @@ def _record(xfer, *, income=False, account_id=None, covers=True, row_id=None):
         covers_settlement=covers,
         **settle_day_columns(day),
     )
-    _db.session.add(entry)
+    db.session.add(entry)
     return entry
 
 
@@ -132,8 +132,8 @@ def _paid_pair(xfer):
 def _refused_by(constraint):
     """Expect the next flush to raise an IntegrityError on *constraint*."""
     with pytest.raises(sa_exc.IntegrityError) as excinfo:
-        _db.session.flush()
-    _db.session.rollback()
+        db.session.flush()
+    db.session.rollback()
     assert constraint_name_from(excinfo.value) == constraint
 
 
@@ -145,9 +145,9 @@ class TestTheSideKeys:
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
 
-        stored = _db.session.execute(text(
+        stored = db.session.execute(text(
             "SELECT expense_transfer_id, income_transfer_id, account_id "
             "FROM budget.transaction_entries "
             "WHERE coalesce(expense_transfer_id, income_transfer_id) = :t "
@@ -190,7 +190,7 @@ class TestTheSideKeys:
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         _record(xfer, income=income)
         _refused_by(
             "uq_transaction_entries_one_income_side_record" if income
@@ -206,10 +206,10 @@ class TestOneParent:
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         row = create_envelope_txn(
-            seed_user, _db.session, seed_user["bootstrap_period"],
+            seed_user, db.session, seed_user["bootstrap_period"],
             "Side Groceries", Decimal("80.00"),
         )
-        _db.session.commit()
+        db.session.commit()
         _record(xfer, row_id=row.id)
         _refused_by("ck_transaction_entries_one_parent")
 
@@ -250,11 +250,11 @@ class TestTheTransferOwnerKeys:
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         with pytest.raises(sa_exc.IntegrityError) as excinfo:
-            _db.session.execute(
+            db.session.execute(
                 text(f"UPDATE budget.transfers SET {side} = :a WHERE id = :t"),
                 {"a": second_user["account"].id, "t": xfer.id},
             )
-        _db.session.rollback()
+        db.session.rollback()
         assert constraint_name_from(excinfo.value) == (
             "fk_transfers_owner_from_account" if side == "from_account_id"
             else "fk_transfers_owner_to_account"
@@ -264,12 +264,12 @@ class TestTheTransferOwnerKeys:
         """CONTROL: re-pointing onto another of the owner's own accounts lands."""
         checking, savings, van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
-        _db.session.execute(
+        db.session.execute(
             text("UPDATE budget.transfers SET to_account_id = :a WHERE id = :t"),
             {"a": van.id, "t": xfer.id},
         )
-        _db.session.commit()
-        assert _db.session.get(Transfer, xfer.id).to_account_id == van.id
+        db.session.commit()
+        assert db.session.get(Transfer, xfer.id).to_account_id == van.id
 
 
 class TestTheSideKeysCarryAndKeep:
@@ -285,16 +285,16 @@ class TestTheSideKeysCarryAndKeep:
         checking, savings, van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         expense, income = _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         expense_id, income_id = expense.id, income.id
 
-        _db.session.execute(
+        db.session.execute(
             text("UPDATE budget.transfers SET from_account_id = :a WHERE id = :t"),
             {"a": van.id, "t": xfer.id},
         )
-        _db.session.commit()
+        db.session.commit()
 
-        accounts = dict(_db.session.execute(text(
+        accounts = dict(db.session.execute(text(
             "SELECT id, account_id FROM budget.transaction_entries "
             "WHERE id IN (:e, :i)"
         ), {"e": expense_id, "i": income_id}).all())
@@ -316,13 +316,13 @@ class TestTheSideKeysCarryAndKeep:
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _record(xfer, income=income)
-        _db.session.flush()
+        db.session.flush()
         with pytest.raises(sa_exc.IntegrityError) as excinfo:
-            _db.session.execute(
+            db.session.execute(
                 text("DELETE FROM budget.transfers WHERE id = :t"),
                 {"t": xfer.id},
             )
-        _db.session.rollback()
+        db.session.rollback()
         assert constraint_name_from(excinfo.value) == (
             "fk_transaction_entries_income_side" if income
             else "fk_transaction_entries_expense_side"
@@ -334,11 +334,11 @@ class TestTheSideKeysCarryAndKeep:
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         xfer_id = xfer.id
-        _db.session.execute(
+        db.session.execute(
             text("DELETE FROM budget.transfers WHERE id = :t"), {"t": xfer_id},
         )
-        _db.session.commit()
-        assert _db.session.execute(text(
+        db.session.commit()
+        assert db.session.execute(text(
             "SELECT count(*) FROM budget.transfers WHERE id = :t"
         ), {"t": xfer_id}).scalar_one() == 0
 
@@ -361,24 +361,24 @@ class TestTheSideKeysCarryAndKeep:
         checking, savings, van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         from_record, to_record = _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         record_id = (to_record if income else from_record).id
         _hide_transfer(xfer.id)
         endpoint = "to_account_id" if income else "from_account_id"
-        _db.session.execute(
+        db.session.execute(
             text(f"UPDATE budget.transfers SET {endpoint} = :a WHERE id = :t"),
             {"a": van.id, "t": xfer.id},
         )
-        assert _db.session.execute(text(
+        assert db.session.execute(text(
             "SELECT account_id FROM budget.transaction_entries WHERE id = :e"
         ), {"e": record_id}).scalar_one() == van.id
         _take_the_pair_off(xfer.id)
-        _db.session.commit()
+        db.session.commit()
 
 
 def _hide_transfer(xfer_id):
     """Stage ``UPDATE ... SET is_deleted`` on transfer *xfer_id*; the caller commits."""
-    _db.session.execute(
+    db.session.execute(
         text("UPDATE budget.transfers SET is_deleted = TRUE WHERE id = :t"),
         {"t": xfer_id},
     )
@@ -391,12 +391,12 @@ def _take_the_pair_off(xfer_id):
     the transfer's figure and Paid status released with them (a transfer
     holding no record states no figure above zero, and a paid one states one).
     """
-    _db.session.execute(
+    db.session.execute(
         text("DELETE FROM budget.transaction_entries "
              "WHERE expense_transfer_id = :t OR income_transfer_id = :t"),
         {"t": xfer_id},
     )
-    _db.session.execute(
+    db.session.execute(
         text("UPDATE budget.transfers SET settled_figure = NULL, "
              "settled_figure_source_id = NULL, status_id = :projected "
              "WHERE id = :t"),
@@ -431,7 +431,7 @@ def _sharing_the_side(seed_user, accounts, income):
 def _re_point(income, off_id, onto_id):
     """Stage one side's record moved by its link from transfer *off_id* onto *onto_id*."""
     link = _side_link(income)
-    _db.session.execute(
+    db.session.execute(
         text(f"UPDATE budget.transaction_entries SET {link} = :onto WHERE {link} = :off"),
         {"onto": onto_id, "off": off_id},
     )
@@ -454,11 +454,11 @@ class TestTheDeletedRowTransferArm:
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _hide_transfer(xfer.id)
-        _db.session.commit()
+        db.session.commit()
         _record(xfer, income=income)
         with refused_by_database_rule(_ARRIVAL_REFUSED):
-            _db.session.flush()
-        _db.session.rollback()
+            db.session.flush()
+        db.session.rollback()
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
     def test_a_record_re_pointed_onto_a_deleted_transfer_is_refused(self, seed_user, income):
@@ -480,10 +480,10 @@ class TestTheDeletedRowTransferArm:
         _paid_pair(live)
         hidden = _sharing_the_side(seed_user, accounts, income)
         _hide_transfer(hidden.id)
-        _db.session.commit()
+        db.session.commit()
         with refused_by_database_rule(_ARRIVAL_REFUSED):
             _re_point(income, live.id, hidden.id)
-        _db.session.rollback()
+        db.session.rollback()
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
     def test_a_record_re_pointed_onto_a_live_transfer_passes_the_arrival_arm(
@@ -507,11 +507,11 @@ class TestTheDeletedRowTransferArm:
         _paid_pair(first)
         second = _sharing_the_side(seed_user, accounts, income)
         _re_point(income, first.id, second.id)
-        assert _db.session.execute(text(
+        assert db.session.execute(text(
             "SELECT count(*) FROM budget.transaction_entries "
             f"WHERE {_side_link(income)} = :s"
         ), {"s": second.id}).scalar_one() == 1
-        _db.session.rollback()
+        db.session.rollback()
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
     def test_hiding_a_transfer_that_holds_a_record_is_refused_at_commit(self, seed_user, income):
@@ -537,32 +537,32 @@ class TestTheDeletedRowTransferArm:
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         _hide_transfer(xfer.id)
-        _db.session.execute(
+        db.session.execute(
             text("DELETE FROM budget.transaction_entries "
                  f"WHERE {_side_link(not income)} = :t"),
             {"t": xfer.id},
         )
         with refused_by_database_rule(_HIDING_REFUSED):
-            _db.session.commit()
-        _db.session.rollback()
+            db.session.commit()
+        db.session.rollback()
 
     def test_taking_the_record_off_and_hiding_in_one_save_commits(self, seed_user):
         """CONTROL: the delete door's own shape -- money off, transfer hidden, one save."""
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         _hide_transfer(xfer.id)
         _take_the_pair_off(xfer.id)
-        _db.session.commit()
-        assert _db.session.get(Transfer, xfer.id).is_deleted
+        db.session.commit()
+        assert db.session.get(Transfer, xfer.id).is_deleted
 
     def test_an_empty_transfer_hides(self, seed_user):
         """CONTROL: a transfer holding nothing hides as it always did."""
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _hide_transfer(xfer.id)
-        _db.session.commit()
-        assert _db.session.get(Transfer, xfer.id).is_deleted
+        db.session.commit()
+        assert db.session.get(Transfer, xfer.id).is_deleted

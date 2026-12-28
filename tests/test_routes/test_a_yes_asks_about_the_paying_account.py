@@ -542,7 +542,8 @@ class TestWhatEndsANo:
     def test_a_day_checking_borrowed_leaves_it(self, client, seed_user, sent, checking):
         """Settled by the card's line alone, so checking follows the card's day, back to Jan 12.
 
-        That day says nothing of checking's bank: the $2,000.00 still held it.
+        That day says nothing of checking's bank: the $2,000.00 of Jan 13 still held it, so it
+        leaves checking on Jan 13 at the earliest (step#7251's Decision).
         """
         projected = ref_cache.status_id(StatusEnum.PROJECTED)
         transfer_service.update_transfer(sent.id, sent.user_id, status_id=projected)
@@ -559,7 +560,7 @@ class TestWhatEndsANo:
         db.session.commit()
 
         assert side_on(event_of(sent), seed_user["account"]).bank_day == BankDay(
-            _JAN_12, HowKnown.WORKED_OUT,
+            _JAN_13, HowKnown.WORKED_OUT,
         )
         assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 

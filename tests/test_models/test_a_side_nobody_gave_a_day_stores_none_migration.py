@@ -5,6 +5,11 @@ the money is read.  Its downgrade works them out in SQL for the app before it, w
 them.  That is two spellings of one rule, so they are compared over every state a card's side
 can be in: what the downgrade stores is what :mod:`tests._events` works out, and
 ``test_a_transfers_day_nobody_gave.py`` holds the app to the same.
+
+**The app has changed the rule since, in one state** (step#7251's Decision, against
+ruling#4906): where the owner typed checking's day and said the payment was not in a later
+balance of the card, the card's side counted from checking's day and now counts from the
+balance's.  The downgrade stores a day for the app of its own revision, which read the first.
 """
 
 from decimal import Decimal
@@ -57,6 +62,17 @@ def _read():
     }
 
 
+def _at_this_revision(paying, arriving):
+    """The two sides' days as the app of this revision read them.
+
+    A day the owner typed for checking was the card's day too, whatever he had said of a
+    balance.
+    """
+    if arriving.known is HowKnown.WORKED_OUT and paying.known is HowKnown.OWNER:
+        return paying.day, paying.day
+    return paying.day, arriving.day
+
+
 class TestEveryState:
     """Down and up again over every state a card's side can be in."""
 
@@ -76,8 +92,10 @@ class TestEveryState:
         run_migration_callable(_MIGRATION.downgrade, db.session)
         for transfer_id, sides in _stored().items():
             assert sides == [
-                (day.day, "borrowed", day.day) if held[0] is None else held
-                for day, held in zip(read[transfer_id], given[transfer_id], strict=True)
+                (day, "borrowed", day) if held[0] is None else held
+                for day, held in zip(
+                    _at_this_revision(*read[transfer_id]), given[transfer_id], strict=True,
+                )
             ], transfer_id
 
         run_migration_callable(_MIGRATION.upgrade, db.session)

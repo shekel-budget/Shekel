@@ -24,7 +24,9 @@ the bill was paid, and the box says which account it really went on.  Worked:
 Checking holds $1,000.00 and the Visa owes $0.00; an $80.00 bill recorded paid
 from Checking on Oct 9 leaves $920.00, and moved to the Visa, Checking holds
 $1,000.00 again and the Visa owes $80.00, bought Oct 9.  Paid on a row waiting
-to be paid, and a purchase, name :func:`paid_from_accounts` alone.
+to be paid names :func:`paid_from_accounts` alone.  A purchase names those or a
+card the CC tick could mean (:func:`purchase_accounts`): the popup asks by two
+controls and a phone's form by one (step#7082's Decision).
 
 **What "Paid from" may name there is the picker's predicate** (ruling#3227,
 developer 2026-11-10, which replaces rulings **R-CC37** and **R-CC39**): the
@@ -68,9 +70,9 @@ The refusals below the 404 are the predicate's consequences, each given the
 sentence that names its remedy: an ARCHIVED account is not an active one (the
 row doors admit an archived account, a pre-existing admission ruling
 **R-CC31**'s review named and a new door does not copy); a CARD is named by
-Credit or the CC tick, not by Paid or a purchase's "Paid from" (ruling#3225:
-Paid means the bill was paid, Credit that it went on a card), so a hand-built
-post naming one is refused rather than settled on the card; an account that is neither the
+Credit, not by Paid (ruling#3225: Paid means the bill was paid, Credit that it
+went on a card), so a hand-built payment naming one is refused rather than settled
+on the card; an account that is neither the
 row's nor one holding cash -- a loan, a 401(k) -- is not one money can be
 recorded as paid from, nor, on money coming in, received into unless it is a
 card.
@@ -257,6 +259,27 @@ def payment_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, .
     return _its_own_first(txn, owner.cash + owner.cards)
 
 
+def purchase_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
+    """Return every account a NEW purchase under *txn* may be filed on, its own first.
+
+    The two answers the add forms offer, as one list: the cash "Paid from" lists
+    (:func:`paid_from_accounts`) and the cards the CC tick could mean
+    (:func:`credit_cards`).  A phone's form asks both by one group of buttons that
+    post the account (step#7082's Decision), so its gate
+    (:func:`admitted_purchase_account_id`) admits both; the popup's "Paid from"
+    still lists no card (ruling#3227), its tick naming those.
+
+    Args:
+        txn: The row, its ``account`` a joined load, so this reads no query.
+        owner: The row OWNER's :class:`OwnerAccounts`.
+
+    Returns:
+        The row's own account, the owner's cash accounts, then their other cards;
+        never empty.
+    """
+    return (*paid_from_accounts(txn, owner), *credit_cards(txn, owner))
+
+
 def _its_own_first(
     txn: Transaction, accounts: tuple[Account, ...],
 ) -> tuple[Account, ...]:
@@ -301,8 +324,8 @@ def admitted_payment_account_id(txn: Transaction, account_id: int) -> int:
 def admitted_purchase_account_id(txn: Transaction, account_id: int) -> int:
     """Return *account_id* once a purchase under *txn* may name it.
 
-    The purchase door's gate, over the list the add-purchase form draws
-    (:func:`paid_from_accounts`).
+    The purchase door's gate, over what the two add forms offer
+    (:func:`purchase_accounts`).
 
     Args:
         txn: The purchase's row, already proven the caller's.
@@ -313,10 +336,10 @@ def admitted_purchase_account_id(txn: Transaction, account_id: int) -> int:
 
     Raises:
         NotFoundError: The account does not exist or is not the ROW's owner's.
-        ValidationError: The account is archived, is a credit card other than
-            the row's own, or is not one :func:`paid_from_accounts` lists.
+        ValidationError: The account is archived, or is not one
+            :func:`purchase_accounts` lists: a loan, a 401(k).
     """
-    return _admitted(txn, account_id, paid_from_accounts, movement="purchase")
+    return _admitted(txn, account_id, purchase_accounts, movement="purchase")
 
 
 def _admitted(
@@ -596,12 +619,12 @@ class PurchaseChoices:
 
     Attributes:
         accounts: The accounts "Paid from" offers, the row's own first
-            (:func:`paid_from_accounts`, the set
-            :func:`admitted_purchase_account_id` admits); the picker is drawn
-            only when there are two or more (ruling **R-CC34**).
+            (:func:`paid_from_accounts`); the picker is drawn only when there
+            are two or more (ruling **R-CC34**).
         cards: The cards a purchase could go on instead of its row's account
             (:func:`credit_cards`), which the CC tick offers: no tick when
-            empty, a pick beside it when two or more.
+            empty, a pick beside it when two or more.  With *accounts*, all that
+            :func:`admitted_purchase_account_id` admits.
         by_id: Every account of the owner's (:attr:`OwnerAccounts.by_id`): what a
             purchase already recorded was paid from, offered still or not.
     """

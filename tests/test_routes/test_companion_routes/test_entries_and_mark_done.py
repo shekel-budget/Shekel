@@ -377,11 +377,11 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
     #: rendered form can only have come from ``display_today``.
     _SENTINEL = date(2019, 7, 4)
 
-    def test_the_companion_card_form_defaults_to_the_users_civil_day(
+    def test_the_companion_card_form_takes_no_day_after_the_users_own(
         self, app, db, seed_user, seed_periods_today, seed_companion,
         monkeypatch,
     ):
-        """The companion's add-purchase input comes from ``display_today``.
+        """The last day the companion's form takes comes from ``display_today``.
 
         Both halves are asserted.  The positive alone would pass a build that
         rendered the sentinel somewhere unrelated; the negative alone would
@@ -389,7 +389,7 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
 
         Negative control (standard 4): restoring ``today=date.today()`` in
         ``_build_partial_context`` fails this on
-        ``assert 'value="2019-07-04"' in html``.
+        ``assert 'max="2019-07-04"' in html``.
         """
         # pylint: disable=import-outside-toplevel
         from app.routes import companion as companion_routes
@@ -415,6 +415,8 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
         assert 'name="purchased_on"' in html, (
             "the add-purchase form must actually have rendered"
         )
-        assert f'value="{self._SENTINEL.isoformat()}"' in html
+        # The day is drawn EMPTY (step#7082's Decision): the door dates a purchase
+        # with none, so a page left open overnight posts no stale one.
+        assert f'value="{self._SENTINEL.isoformat()}"' not in html
         assert f'max="{self._SENTINEL.isoformat()}"' in html
         assert date.today().isoformat() not in html

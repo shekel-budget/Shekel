@@ -410,14 +410,14 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
         db.session.commit()
         return txn
 
-    def test_the_mobile_card_form_defaults_to_the_users_civil_day(
+    def test_the_mobile_card_form_takes_no_day_after_the_users_own(
         self, app, auth_client, seed_user, seed_periods_today, monkeypatch,
     ):
-        """The rendered add-purchase input comes from ``display_today``.
+        """The last day the rendered form takes comes from ``display_today``.
 
         ``render_mobile_card`` is driven directly, on a PROJECTED envelope.
-        Its add-purchase input must read ``value`` and ``max`` off the
-        substituted ``display_today``, and must not carry the process's own
+        Its add-purchase input must read ``max`` off the substituted
+        ``display_today``, and must not carry the process's own
         ``date.today()``.
 
         **It drove the ``mark-done`` ROUTE until plan step X-au-c3, and the
@@ -439,7 +439,8 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
 
         Negative-controlled (Section 7.3): restoring ``today=date.today()`` in
         the card renderer fails this with
-        ``assert 'value="2019-07-04"' in ...``, measured 2026-08-01 on
+        ``assert 'max="2019-07-04"' in ...``, measured 2026-08-01 (on the
+        ``value`` the form held until step#7082) on
         ``routes/transactions/_helpers._render_mobile_card`` and again
         2026-10-28 on ``routes/_mobile_card.render_mobile_card``, the one
         renderer for a row's card and a transfer side's since
@@ -473,6 +474,8 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
         assert 'name="purchased_on"' in html, (
             "the add-purchase form must actually have rendered"
         )
-        assert f'value="{self._SENTINEL.isoformat()}"' in html
+        # The day is drawn EMPTY (step#7082's Decision): the door dates a purchase
+        # with none, so a page left open overnight posts no stale one.
+        assert f'value="{self._SENTINEL.isoformat()}"' not in html
         assert f'max="{self._SENTINEL.isoformat()}"' in html
         assert date.today().isoformat() not in html

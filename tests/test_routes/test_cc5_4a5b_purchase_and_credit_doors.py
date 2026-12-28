@@ -11,7 +11,9 @@ shown first"): *"On the companion page a matched purchase has no X; in its
 place: 'Matched to the bank statement: only the account owner can delete
 it.' A page drawn before the match still shows the X; pressing it is
 refused: 'Kroger is matched to a line on the bank statement, so only the
-account owner can delete it.'"*  Its last-card-purchase case went with the
+account owner can delete it.'"*  Since ruling#7345 the X's place holds a
+lock, and what a lock means is said once for the list.  Its last-card-purchase
+case went with the
 CC payback at step#1034, and so did its two Credit doors' cases (Undo CC and
 Status leaving Credit naming an old Credit row's CC Payback line, ruling#5552).
 
@@ -58,6 +60,8 @@ from tests._cards import add_card
 #: The bank's own words for the Kroger line -- distinct from the purchase's
 #: description, so a page that leaked the line would be caught naming it.
 _KROGER_LINE = "KROGER #4471 ATLANTA GA"
+#: What a companion's list says of its locks, once (ruling#7345, answer 6A).
+_LOCK_NOTE = "A lock means the bank has it, so only the account owner can delete it."
 
 def _committed():
     """End the request's work and read everything afresh, as a new page would."""
@@ -276,7 +280,10 @@ class TestACompanionIsNeverShownTheOwnersLines:
     def test_a_matched_purchase_has_no_x_and_says_why(
         self, app, companion_client, seed_user,
     ):
-        """No X over Kroger, the ruling's note in its place, and the line named nowhere."""
+        """No X over Kroger, a note saying why below the list, and the line named nowhere.
+
+        The note's words are ruling#7345's, said once for the list.
+        """
         with app.app_context():
             txn, kroger, _line = _matched_kroger(
                 seed_user, companion_visible=True,
@@ -288,10 +295,7 @@ class TestACompanionIsNeverShownTheOwnersLines:
             ).get_data(as_text=True)
 
             assert _x(page, txn.id, kroger.ref) is None
-            assert (
-                "Matched to the bank statement: only the account owner can "
-                "delete it." in " ".join(page.split())
-            )
+            assert _LOCK_NOTE in " ".join(page.split())
             assert _KROGER_LINE not in page
             assert "unexplained" not in page
             plain = _x(page, txn.id, publix.ref)
@@ -345,10 +349,12 @@ class TestACompanionIsNeverShownTheOwnersLines:
 
         It was refused (R-CC132) while the add form's card refund could bring
         an old flagged line's card total to zero and delete the payback whose
-        payment a match named.  Since task#2930 the form's CC tick files the
-        refund ON the owner's card (ruling#2888), a credit on the card; the
-        old line and its payback went at step#1034, so the envelope here holds
-        one plain $60.00 purchase beside it.
+        payment a match named.  Since task#2930 the form files the refund ON
+        the owner's card (ruling#2888), a credit on the card: by the CC tick
+        until step#7082, whose Decision gives a phone's form one "Paid with"
+        that posts the account.  The old line and its payback went at
+        step#1034, so the envelope here holds one plain $60.00 purchase beside
+        it.
         """
         with app.app_context():
             txn = _groceries(seed_user, companion_visible=True)
@@ -359,11 +365,11 @@ class TestACompanionIsNeverShownTheOwnersLines:
                 f"/companion/period/{txn.pay_period_id}",
             ).get_data(as_text=True)
             fields, offerable, url = _add_form(page, txn.id)
-            assert ("is_credit", "true") in offerable
+            assert ("account_id", str(visa.id)) in offerable
             posted = dict(fields)
             posted.update(
                 amount="60.00", direction="refund", description="Return",
-                is_credit="true",
+                account_id=str(visa.id),
             )
 
             admitted = companion_client.post(url, data=posted)
@@ -405,10 +411,7 @@ class TestACompanionIsNeverShownTheOwnersLines:
             body = response.get_data(as_text=True)
             assert "Kroger" in body, "the card and its purchase list are drawn"
             assert _x(body, txn.id, kroger.ref) is None
-            assert (
-                "Matched to the bank statement: only the account owner can "
-                "delete it." in " ".join(body.split())
-            )
+            assert _LOCK_NOTE in " ".join(body.split())
             assert "shown_lines" not in body
             assert "unexplained" not in body
             assert _KROGER_LINE not in body

@@ -750,16 +750,23 @@ class TestSavingsGoalRegression:
             db.session.commit()
 
             # User A tries to access User B's goal edit form.
-            resp = auth_client.get(f"/savings/goals/{other_goal.id}/edit")
-            assert resp.status_code == 404
+            theirs = auth_client.get(f"/savings/goals/{other_goal.id}/edit")
+            missing = auth_client.get("/savings/goals/999999/edit")
+            assert theirs.status_code == 404
+            assert missing.status_code == 404
+            assert theirs.data == missing.data
 
             # User A tries to update User B's goal.
-            resp = auth_client.post(f"/savings/goals/{other_goal.id}", data={
+            submitted = {
                 "name": "Hijacked",
                 "target_amount": "1.00",
                 "account_id": str(other_acct.id),
-            })
-            assert resp.status_code == 404
+            }
+            theirs = auth_client.post(f"/savings/goals/{other_goal.id}", data=submitted)
+            missing = auth_client.post("/savings/goals/999999", data=submitted)
+            assert theirs.status_code == 404
+            assert missing.status_code == 404
+            assert theirs.data == missing.data
 
             # Goal must be unchanged.
             db.session.refresh(other_goal)

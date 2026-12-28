@@ -428,6 +428,21 @@ class TestLoanDashboardRegression:
         AcctTypeEnum.HELOC: "$502.07",
     }
 
+    #: Each type's New Payoff, Months Saved and Interest Saved at $200.00 more a month,
+    #: walked by hand from the table's balance on 2026-01-01.  Each installment charges a
+    #: twelfth of the rate on what is owed, to the cent; February's and March's are past on
+    #: the frozen day and pay :attr:`_MONTHLY_PAYMENT` alone; from April $200.00 is on top;
+    #: and the contract's last installment takes all that is left.  The car loan saves no
+    #: month: $25,000.00 at month 24 of 60 is behind its schedule, so the $200.00 only
+    #: shrinks a last payment that is still January 2029's.
+    _WITH_200_MORE = {
+        AcctTypeEnum.MORTGAGE: ("May 2047", "80", "$84,342.39"),
+        AcctTypeEnum.AUTO_LOAN: ("Jan 2029", "0", "$488.96"),
+        AcctTypeEnum.STUDENT_LOAN: ("Feb 2032", "23", "$2,943.76"),
+        AcctTypeEnum.PERSONAL_LOAN: ("Sep 2027", "4", "$294.08"),
+        AcctTypeEnum.HELOC: ("Dec 2033", "58", "$10,850.16"),
+    }
+
     @pytest.mark.parametrize("account_type,principal,rate,term", _AMORTIZING_TYPES)
     def test_dashboard_renders_for_all_amortizing_types(
         self, auth_client, seed_user, db, seed_periods,
@@ -458,8 +473,8 @@ class TestLoanDashboardRegression:
     ):
         """Payoff calculator extra-payment mode works for all amortizing types.
 
-        Verifies months saved, interest saved, and new payoff date are
-        present in the response.
+        The result shows the new payoff date, the months saved and the
+        interest saved, each the loan's own.
         """
         acct = _create_loan_account(
             seed_user, db.session, account_type, f"Test {account_type.value}",
@@ -471,8 +486,14 @@ class TestLoanDashboardRegression:
         )
         assert resp.status_code == 200
         html = resp.data.decode()
-        # Response must contain savings metrics.
-        assert "saved" in html.lower() or "interest" in html.lower()
+        chips = dict(re.findall(
+            r'loan-result-chip__label">([^<]*)</div>\s*<div[^>]*>\s*([^<]*?)\s*</div>', html,
+        ))
+        assert chips == dict(zip(
+            ("New Payoff", "Months Saved", "Interest Saved"),
+            self._WITH_200_MORE[account_type],
+            strict=True,
+        ))
 
     def test_payoff_target_date_returns_required_payment(
         self, auth_client, seed_user, db, seed_periods,
@@ -595,12 +616,12 @@ class TestLoanDashboardRegression:
             Decimal("200000.00"), Decimal("0.06000"), 360,
             date(2024, 1, 1), 1,
         )
-        # User A tries to access User B's dashboard.
-        resp = auth_client.get(f"/accounts/{other_acct.id}/loan")
-        # Must not return 200 -- should redirect or return 404.
-        assert resp.status_code in (302, 404)
-        if resp.status_code == 200:
-            pytest.fail("IDOR: User A could view User B's loan dashboard")
+        theirs = auth_client.get(f"/accounts/{other_acct.id}/loan")
+        missing = auth_client.get("/accounts/999999/loan")
+
+        assert theirs.status_code == 404
+        assert missing.status_code == 404
+        assert theirs.data == missing.data
 
 
 class TestLoanDashboardWithPayments:

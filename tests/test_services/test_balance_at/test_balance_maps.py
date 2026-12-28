@@ -27,6 +27,7 @@ from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     add_txn,
     all_periods,
+    capture_sql_statements,
     last_covered_day,
     make_appreciating_account,
     make_investment_account,
@@ -717,10 +718,16 @@ class TestBalanceMapEdgeCases:
     def test_build_maps_empty_accounts_is_empty(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """build_maps over no accounts returns an empty dict (no query needed)."""
+        """build_maps over no accounts returns an empty dict, and asks nothing."""
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
-            assert balance_at.build_maps([], bctx) == {}
+
+            maps, asked = capture_sql_statements(
+                lambda: balance_at.build_maps([], bctx),
+            )
+
+            assert maps == {}
+            assert not asked
 
     def test_an_owner_with_no_periods_gets_an_empty_map_not_None(
         self, app, db, seed_user, seed_periods_today,

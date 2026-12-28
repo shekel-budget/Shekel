@@ -341,10 +341,14 @@ class TestASourceNamesOneLinePerId:
     def test_a_file_with_no_ids_asks_nothing(self, app, db, seed_user):
         """SECU's CSV carries none; the lookup issues no statement."""
         secu = ref_cache.statement_source_id(_SECU)
+        account_id = seed_user["account"].id
 
-        assert _held_ids(
-            seed_user["account"].id, secu, [_incoming("COFFEE")],
-        ) == {}
+        held, asked = capture_sql_statements(
+            lambda: _held_ids(account_id, secu, [_incoming("COFFEE")]),
+        )
+
+        assert held == {}
+        assert not asked
 
 
 class TestTheDoorEndToEnd:

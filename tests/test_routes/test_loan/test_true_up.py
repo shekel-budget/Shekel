@@ -422,6 +422,8 @@ class TestLoanBalanceTrueUp:
             "A resubmit of the governing (date, balance) must write nothing, "
             "so exactly one row survives."
         )
+        page = auth_client.get(f"/accounts/{acct.id}/loan")
+        assert b"Loan balance already recorded for that date." in page.data
 
 
 # ── Click-to-Edit Balance Hero (D14 port, polish audit P-DT8) ────────

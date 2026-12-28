@@ -12,11 +12,12 @@ re-typed after a settle (the symptom-#3 frozen-principal bug).
 Commit 15 routes every display surface through
 ``loan_resolver.resolve_loan`` so the same dollar appears on every
 card.  These tests lock that invariant: render the loan dashboard
-card, the /savings debt card row, and the resolver-derived
-net-worth liability against the same fixture and assert they all
-report the same Decimal.  Plus C15-6 (settled-transfer-reduces-
-card, deferred from Commit 14) and C15-2 (ARM fixed-window payment
-stability across surfaces).
+card and read the /savings debt card's total against the same
+fixture, and assert both report the same Decimal.  (The year-end
+page's liability was a third until that page was deleted,
+``3aecceb00``.)  Plus C15-6 (settled-transfer-reduces-card, deferred
+from Commit 14) and C15-2 (ARM fixed-window payment stability across
+surfaces).
 
 Hand-computed expectations follow the same arithmetic conventions
 as ``tests/test_integration/test_loan_principal_settles.py`` so the
@@ -222,7 +223,7 @@ def _savings_debt_card_total_debt(user_id):
 # -- C15-1 / C15-6 fixed-rate cross-surface tests --------------------------
 
 
-def test_fixed_loan_card_equals_savings_equals_resolver_before_settle(
+def test_fixed_loan_card_equals_savings_before_settle(
     app, auth_client, seed_user, seed_periods, db,
 ):
     """C15-1 (pre-settle): every surface displays the same $300,000 anchor.

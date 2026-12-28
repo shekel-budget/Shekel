@@ -319,18 +319,29 @@ class TestMovingATransferBetweenAccounts:
 
         The service tier checks its own ownership so a caller that skips the
         route cannot re-point a transfer across an ownership line, and the
-        message is identical to a missing account's -- no existence oracle.
+        message is a missing account's, the id asked for aside -- no existence
+        oracle.
         """
         with app.app_context():
             td = transfer_data
-            xfer = _create_basic_transfer(td)
+            transfer_id = _create_basic_transfer(td).id
+            db.session.commit()
+            user_id = td["user"].id
+            theirs = seed_second_user["account"].id
 
-            with pytest.raises(NotFoundError):
-                transfer_service.update_transfer(
-                    xfer.id, td["user"].id,
-                    to_account_id=seed_second_user["account"].id,
-                )
-            db.session.rollback()
+            refusals = {}
+            for asked_for in (theirs, theirs + 100_000):
+                with pytest.raises(NotFoundError) as refused:
+                    transfer_service.update_transfer(
+                        transfer_id, user_id, to_account_id=asked_for,
+                    )
+                db.session.rollback()
+                refusals[asked_for] = str(refused.value)
+
+            assert refusals == {
+                asked_for: f"Destination account {asked_for} not found."
+                for asked_for in (theirs, theirs + 100_000)
+            }
 
     def test_a_refused_amount_does_not_move_the_transfer_first(
         self, app, transfer_data

@@ -15,10 +15,9 @@ module refuses nothing, which is also what keeps
 ``tests/test_routes/test_form_errors.py``'s census of that module's refusals
 whole.
 """
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from app.services.recurrence import RecurrenceSubmission
+from app.services.recurrence import UNSET, RecurrenceSubmission, SubmittedCadence
 
 
 #: The ONE key a route reads off a recurrence form's loaded payload (plan step
@@ -143,14 +142,6 @@ def consume_recurrence_submission(data: dict[str, Any]) -> "RecurrenceSubmission
     Returns:
         The :class:`~app.services.recurrence.RecurrenceSubmission`.
     """
-    # Pylint: ``import-outside-toplevel`` -- see
-    # :meth:`~app.schemas.validation._recurrence.RecurrenceUnitField._member_for`.
-    from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-        UNSET,
-        RecurrenceSubmission,
-        SubmittedCadence,
-    )
-
     unit = data.pop("recurrence_unit", UNSET)
     if unit is UNSET or unit is None:
         cadence = unit

@@ -1,0 +1,98 @@
+{# A phone card's add form (ruling#7345), first in the card because it is what the
+   card is opened for (`_purchase_add.html` includes it): a large amount, the
+   store, one answer to where the money went, and one wide button.
+
+   Reads `txn`, `purchase_list`, `today` and the list's host, as the popup's form
+   (`_popup_purchase_form.html`) does.  What it asks differently:
+
+     * **Paid with** is one group of buttons posting `account_id`, where the popup
+       has "Paid from" and the CC tick: the row's own account, picked to begin
+       with, and each card the tick could mean.  The owner's other accounts are
+       further buttons of the same group, behind the link; a companion is offered
+       none.  With one account to name there is nothing to ask, and the door files
+       the purchase on the row's (ruling R-CC34).
+     * **The day** is empty and behind the link, and the door dates a purchase
+       with none the day it is saved: a page left open overnight would otherwise
+       post yesterday from where nobody sees it.  `max` is the user's today, since
+       the service refuses a later one (ruling R-M).
+     * **A refund** is a tick behind the link.  `direction` is absent without it,
+       which the schema reads as a charge.  The button says which it is.
+
+   Nothing typed is under 16 px, or an iPhone zooms the page in.
+#}
+{% set own = purchase_list.accounts[0] %}
+{% set cards = purchase_list.tick_cards %}
+{% set others = purchase_list.accounts[1:] if purchase_list.owner_viewing else () %}
+{% set one_card = cards|length == 1 and not purchase_list.own_is_card %}
+
+{% macro pay_button(account, label, icon, picked=false) %}
+<div class="col-6 d-grid">
+  <input type="radio" class="btn-check" autocomplete="off" name="account_id" value="{{ account.id }}"
+         id="pay-{{ entry_list_host_id }}-{{ account.id }}"{{ ' checked' if picked }}>
+  <label class="btn btn-touch-44 d-flex align-items-center justify-content-center"
+         for="pay-{{ entry_list_host_id }}-{{ account.id }}"><i class="bi bi-{{ icon }} me-2" aria-hidden="true"></i>{{ label }}</label>
+</div>
+{% endmacro %}
+
+<form class="purchase-form pt-3 pb-2"
+      hx-post="{{ url_for('entries.create_entry', txn_id=txn.id, host=entry_list_host) }}"
+      hx-target="#{{ entry_list_host_id }}"
+      hx-swap="outerHTML"
+      hx-disabled-elt="find button[type=submit]">
+  <label class="form-label small text-muted mb-1" for="amount-{{ entry_list_host_id }}">Amount</label>
+  <div class="input-group input-group-lg mb-3">
+    <span class="input-group-text">$</span>
+    <input type="number" step="0.01" min="0.01" inputmode="decimal" name="amount" required
+           id="amount-{{ entry_list_host_id }}" placeholder="0.00"
+           class="form-control font-mono fw-semibold fs-3">
+  </div>
+
+  <label class="form-label small text-muted mb-1" for="store-{{ entry_list_host_id }}">Store</label>
+  <input type="text" name="description" required id="store-{{ entry_list_host_id }}"
+         class="form-control form-control-lg mb-3">
+
+  {% if cards %}
+  <fieldset class="mb-3">
+    <legend class="form-label small text-muted mb-1">Paid with</legend>
+    <div class="row g-2">
+      {{ pay_button(own, own.name, 'credit-card' if purchase_list.own_is_card else 'bank', picked=true) }}
+      {% for card in cards %}
+      {{ pay_button(card, 'Credit card' if one_card else card.name, 'credit-card') }}
+      {% endfor %}
+    </div>
+  </fieldset>
+  {% endif %}
+
+  <div class="collapse" id="more-{{ entry_list_host_id }}">
+    {% if others %}
+    <fieldset class="mb-3">
+      <legend class="form-label small text-muted mb-1">{{ 'Or paid with' if cards else 'Paid with' }}</legend>
+      <div class="row g-2">
+        {% if not cards %}
+        {{ pay_button(own, own.name, 'credit-card' if purchase_list.own_is_card else 'bank', picked=true) }}
+        {% endif %}
+        {% for account in others|sort(attribute='name') %}
+        {{ pay_button(account, account.name, 'bank') }}
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% endif %}
+    <div class="form-check d-flex align-items-center gap-2 btn-touch-44 mb-2">
+      <input type="checkbox" class="form-check-input mt-0" name="direction" value="refund"
+             id="refund-{{ entry_list_host_id }}">
+      <label class="form-check-label flex-fill" for="refund-{{ entry_list_host_id }}">This is a refund</label>
+    </div>
+    <label class="form-label small text-muted mb-1" for="day-{{ entry_list_host_id }}">Day, if it was not today</label>
+    <input type="date" name="purchased_on" max="{{ today }}" id="day-{{ entry_list_host_id }}"
+           class="form-control form-control-lg mb-3">
+  </div>
+
+  <button type="submit" class="btn btn-primary btn-lg w-100">
+    <span class="purchase-form-charge">Add purchase</span><span class="purchase-form-refund">Add refund</span>
+  </button>
+  <button type="button" class="btn btn-link w-100 btn-touch-44" data-bs-toggle="collapse"
+          data-bs-target="#more-{{ entry_list_host_id }}" aria-expanded="false"
+          aria-controls="more-{{ entry_list_host_id }}">
+    {{ 'Refund, another day or another account' if others else 'Refund, or another day' }}
+  </button>
+</form>

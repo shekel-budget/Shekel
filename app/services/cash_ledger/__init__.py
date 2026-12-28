@@ -203,8 +203,7 @@ in, frozen dataclasses out; no Flask symbol, no writes.  All money is
 # The producer-free half of the valuation lives a tier DOWN
 # (:mod:`app.services.row_valuation`), because the loan stack needs it and can
 # never name this package.  Re-exported here so a consumer asking what a row's
-# money DID names the same module it asks what the row's amount IS -- the same
-# reason ``_amounts`` re-exports ``settled_contribution``.
+# money DID names the same module it asks what the row's amount IS.
 from app.services.row_valuation import settled_amounts_by_key
 # What money that moved is worth lives a tier down for the same reason, and is
 # re-exported for the statement packages that ask it beside a row's worth.
@@ -265,7 +264,6 @@ from ._amounts import (
     contributed_amount,
     contributions_by_key,
     contributions_by_key_or_none,
-    settled_contribution,
     whole_amounts_by_key,
 )
 from ._inputs import load_definition_inputs, load_settlement_inputs
@@ -373,7 +371,6 @@ __all__ = [
     "own_amounts_by_key",
     "own_amounts_by_key_or_none",
     "owner_cash_records",
-    "settled_contribution",
     "planned_cash_rows",
     "planned_deltas",
     "posted_purchase_sum",

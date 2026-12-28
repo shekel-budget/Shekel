@@ -23,10 +23,10 @@ class TestEntryDataInHTML:
 
     @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
     def test_tracked_txn_with_entries_shows_progress(self, app, seed_user, seed_periods_today):
-        """Visible tracked transaction with entries shows "$X / $Y" progress.
+        """An envelope bought from says what is left of it (ruling#7349, 3A).
 
-        Arithmetic: entries=$200, estimated=$500.  HTML contains
-        "200 / 500" (the {:,.0f} format without dollar signs in the span).
+        Arithmetic: $500 planned less $200 bought leaves $300.  What is spent
+        over what is planned is the owner's figure, no longer drawn here.
         """
         template = _make_template(
             seed_user, companion_visible=True, track=True, name="Groceries",
@@ -39,8 +39,9 @@ class TestEntryDataInHTML:
         resp = comp.get(f"/companion/period/{seed_periods_today[0].id}")
         assert resp.status_code == 200
         html = resp.data.decode()
-        assert "$200 / $500" in html
         assert "$300 left" in html
+        assert "of $500" in html
+        assert "$200 / $500" not in html
 
     @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
     def test_tracked_txn_without_entries_shows_estimated(self, app, seed_user, seed_periods_today):
@@ -81,10 +82,9 @@ class TestEntryDataInHTML:
 
     @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
     def test_over_budget_shows_over_indicator(self, app, seed_user, seed_periods_today):
-        """Over-budget transaction shows "over" indicator with danger styling.
+        """An overspent envelope says by how much, in red (ruling#7349, 3A).
 
-        Arithmetic: estimated=$100, entries=$120.  HTML contains
-        "$120 / $100" and "$20 over".
+        Arithmetic: $120 bought of $100 planned is $20 over.
         """
         template = _make_template(
             seed_user, companion_visible=True, track=True, name="Gas",
@@ -98,8 +98,8 @@ class TestEntryDataInHTML:
         resp = comp.get(f"/companion/period/{seed_periods_today[0].id}")
         assert resp.status_code == 200
         html = resp.data.decode()
-        assert "$120 / $100" in html
         assert "$20 over" in html
+        assert "of $100" in html
         assert "text-danger" in html
 
     @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
@@ -142,10 +142,13 @@ class TestEntryDataInHTML:
 
 
 class TestMarkPaidButtonVisibility:
-    """Verify the Mark Paid affordance appears only for PROJECTED transactions.
+    """Verify a BILL's Mark Paid appears only for PROJECTED transactions.
+
+    An envelope has "Close this envelope" in its place (ruling#7349), which
+    ``test_closing_an_envelope`` grades.
 
     Re-pinned in mobile-first v3 plan Commit 13 / D-B: companion adopted
-    the shared ``grid/_mobile_this_period.html`` partial + ``render_row_card``
+    the shared ``render_row_card``
     macro + ``_mobile_card_actions.html`` action bar, which use the shorter
     "Mark Paid" button label and the ``badge-done`` settled badge.  The
     legacy companion ``_transaction_card.html`` (removed in the mobile

@@ -99,12 +99,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ROW or TRANSFER is worth -- none folds, dates, sums, or reads an
     # anchor, and the batch is a dict keyed by a row's id or a transfer
     # leg's ``(transfer id, account id)`` rather than anything per account.
-    # ``settled_contribution`` is ruled with them,
-    # under :data:`_ROW_VALUATION_MODULES` -- it is DEFINED one module
-    # down and only re-exported here, and this fence keys on where a
-    # function is DEFINED.  (It was ``owned_contribution`` until plan step
-    # X-bx renamed it; its budget twin ``owned_amount`` was ruled there too
-    # until plan step X-bu deleted the accessor.)
+    # ``settled_contribution`` is ruled one module down, where it is defined
+    # (:data:`_ROW_VALUATION_MODULES`).
     # Their leg twins -- ``planned_leg_contribution`` (plan step X-bi-6a),
     # ``leg_contribution_of`` and ``leg_contributions_by_key`` (leaf
     # X-bi-6-1b) -- were ruled here until leaf ``balance:X-bi-6-5`` 4

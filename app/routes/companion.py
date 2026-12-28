@@ -26,15 +26,15 @@ Rendering pipeline (mobile-first v3 plan Commit 13):
   * ``entry_service.build_entry_sums_dict`` produces the unified
     entry aggregate (credit, total, count, left, over,
     over_budget, pct) consumed by the mobile progress bar.
-  * The shared ``grid/_mobile_this_period.html`` partial renders
-    the cards via ``render_row_card`` with ``can_edit=False``
-    so the per-card inline action bar drops Edit Amount / Open
-    Full while keeping Mark Paid (R-7).  The partial's own
-    period-nav header is suppressed via ``show_period_nav=False``
-    because companion's prev/next URLs target
-    ``/companion/period/<id>`` (rendered by ``companion/index.html``
-    directly above the include) rather than the partial's
-    ``/grid?periods=1&offset=N`` shape.
+  * ``companion/_paycheck.html`` renders the cards via the owner's own
+    ``render_row_card`` with ``can_edit`` false, which drops Open Full,
+    says what is left of an envelope and asks before one is closed
+    (ruling#7349).  It shared the whole panel round them with the owner's
+    phone page, ``grid/_mobile_this_period.html``, until step#7082, whose
+    tidier page left nothing of that panel in common but the cards.
+
+``/companion/coming-up`` is the other page: everything still to come, by
+paycheck (``companion_service.get_coming_up``).
 """
 
 import logging
@@ -46,7 +46,7 @@ from app import ref_cache
 from app.enums import RoleEnum
 from app.extensions import db
 from app.models.category import Category
-from app.services import companion_service, grid_view_service
+from app.services import companion_service, grid_view_service, transaction_service
 from app.services.movement_account import owner_accounts
 from app.services.cash_ledger import (
     baseline_amount_basis,
@@ -60,6 +60,10 @@ from app.exceptions import NotFoundError
 logger = logging.getLogger(__name__)
 
 companion_bp = Blueprint("companion", __name__, url_prefix="/companion")
+
+# How many paychecks "Coming up" shows before "Show the whole year": what the
+# mockup they picked from showed (ruling#7349), about a phone's screen and a half.
+_PAYCHECKS_SHOWN = 3
 
 
 def _companion_or_redirect():
@@ -78,7 +82,7 @@ def _companion_or_redirect():
 def _build_partial_context(
     view: companion_service.CompanionPageRead,
 ) -> dict:
-    """Assemble the ``_mobile_this_period.html`` context for companion.
+    """Assemble the ``companion/_paycheck.html`` context for one paycheck.
 
     Centralises the rendering inputs shared by :func:`index` and
     :func:`period_view`: row-key generation, cell-match dict, and
@@ -87,24 +91,12 @@ def _build_partial_context(
     set (active + archived) so transactions on archived categories
     still render in their original group.
 
-    **The period it publishes is a
-    :class:`~app.services.pay_calendar.DerivedPeriod` since plan step
-    C2-f2b**, which is what keeps ``grid/_mobile_this_period.html`` ONE
-    partial: the owner's mobile grid moved to derived periods in that step,
-    and a shared partial reading ``period.period_id`` from one caller and
-    ``period.id`` from the other is not shared, it is forked.
-
     Args:
         view: The page's :class:`~app.services.companion_service.CompanionPageRead`.
 
     Returns:
-        Dict with the keys the shared partial expects, ready to
-        unpack into ``render_template``.  Notably absent: ``columns``
-        (companion shows no money summary per Q-2 (c), and the partial's
-        ``columns is defined`` guard is what suppresses it);
-        ``all_periods`` / ``start_offset``
-        (the partial's jump-to and prev/next are suppressed via
-        ``show_period_nav=False``).
+        Dict with the keys the partial reads, ready to unpack into
+        ``render_template``, and ``is_current`` for the buttons above it.
     """
     transactions = view.transactions
     owner_id = current_user.data_owner_id
@@ -179,8 +171,6 @@ def _build_partial_context(
         current_user.id,
     )
     return {
-        "periods": [view.period],
-        "current_period": view.period,
         "income_row_keys": income_row_keys,
         "expense_row_keys": expense_row_keys,
         "matched_by_row_period": matched_by_row_period,
@@ -191,21 +181,21 @@ def _build_partial_context(
         "payment_notes": {},
         "entry_sums": entry_sums,
         "entry_lists": entry_lists,
+        # Which closed envelope is theirs to reopen, or why it is not
+        # (step#7082, ruling#7345).
+        "reopen_refusals": transaction_service.companion_reopen_refusals(
+            transactions,
+        ),
         # The USER's civil day, never the process's.  This reaches
-        # ``grid/_transaction_entries.html``'s add-purchase form as the
-        # ``purchased_on`` default and both date pickers' ``max``, and
-        # ``entry_service._reject_future_purchase_date`` judges that field
-        # against ``display_today()`` (ruling R-M).  With ``date.today()``
+        # ``grid/_transaction_entries.html``'s date pickers as their ``max``,
+        # and ``entry_service._reject_future_purchase_date`` judges what they
+        # post against ``display_today()`` (ruling R-M).  With ``date.today()``
         # here -- which is what this passed until plan step C2-f2b -- the two
         # clocks disagree on any process not pinned to ``America/New_York``,
-        # and the companion's own form defaulted to a date its own server
-        # rejects.  The owner's mobile card path
-        # (``routes/transactions/_helpers._render_mobile_card``) had already
-        # been corrected; this was the same two-clock shape left on the
-        # surface that shares its macro.
+        # and the form offered a date its own server rejects.
         "today": display_today(),
-        "can_edit": False,
-        "show_period_nav": False,
+        # On another paycheck's page "This paycheck" is the way back to it.
+        "is_current": view.period.covers(display_today()),
     }
 
 
@@ -216,8 +206,7 @@ def index():
     Redirects owner users to the grid.  For companions, loads the
     current pay period's transactions (filtered by companion
     visibility), computes the shared row-key + match-dict +
-    entry-sums context, and renders the companion view via the
-    shared ``_mobile_this_period.html`` partial.
+    entry-sums context, and renders the companion view.
     """
     redir = _companion_or_redirect()
     if redir is not None:
@@ -276,4 +265,35 @@ def period_view(period_id):
         prev_period=view.previous,
         next_period=view.next_period,
         **_build_partial_context(view),
+    )
+
+
+@companion_bp.route("/coming-up")
+def coming_up():
+    """Everything still to come for a companion, by paycheck (step#7082, ruling#7349).
+
+    Priced by the one call the paycheck pages use, over one read pass, so an
+    envelope reads the same here and on the page its row opens.  An envelope
+    already bought from says what is left of it, as its card does.
+    Redirects owner users to the grid.
+    """
+    redir = _companion_or_redirect()
+    if redir is not None:
+        return redir
+
+    try:
+        ahead = companion_service.get_coming_up(current_user.id)
+    except NotFoundError:
+        # No current period or misconfigured companion, as on the landing page.
+        return render_template("companion/coming_up.html", soon=None, later=None)
+
+    owner_id = current_user.data_owner_id
+    rows = [txn for paycheck in ahead for txn in paycheck.rows]
+    budgets = amounts_by_key(rows, baseline_amount_basis(owner_id))
+    return render_template(
+        "companion/coming_up.html",
+        soon=ahead[:_PAYCHECKS_SHOWN],
+        later=ahead[_PAYCHECKS_SHOWN:],
+        budgets=budgets,
+        entry_sums=build_entry_sums_dict(rows, budgets, owner_accounts(owner_id)),
     )

@@ -25,6 +25,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
     create_transfer,
+    paycheck_holding,
     settle_instant_on,
     typed,
 )
@@ -49,10 +50,11 @@ _LOCKED = MODULES / "a_matched_items_boxes_are_locked.py"
 class _Bills:
     """Bills planned at 45.00 and paid 40.00, the ticked ones in a balance typed three days ago."""
 
-    def __init__(self, seed_user, period):
-        """Hold whose they are and the paycheck they are in."""
-        self.owner, self.period = seed_user, period
+    def __init__(self, seed_user, periods):
+        """Hold whose they are, and the paycheck of the balance's day, which they are in."""
+        self.owner = seed_user
         self.day = display_today() - timedelta(days=3)
+        self.period = paycheck_holding(periods, self.day)
 
     def planned(self, name, amount="45.00"):
         """One unpaid."""
@@ -104,8 +106,8 @@ class _Bills:
 
 @pytest.fixture(name="bills")
 def _bills(seed_user, seed_periods_today):
-    """The bills of this module's cases, in the paycheck of today."""
-    return _Bills(seed_user, seed_periods_today[4])
+    """The bills of this module's cases, in the paycheck of the balance's day."""
+    return _Bills(seed_user, seed_periods_today)
 
 
 @dataclass(frozen=True)

@@ -113,7 +113,7 @@ def is_schema_behind_code(exc: DBAPIError) -> bool:
     """Return True when the database refused a statement because its schema is behind the code.
 
     The one test the two bootstrap tolerances apply
-    (``app._seed_ref_tables`` and ``app.ref_cache._state._load_rows``),
+    (``app._seed_ref_tables`` and ``app.ref_loader._load_rows``),
     which can run before a pending migration has created a table or
     added a column the models already name -- ``flask db upgrade`` builds
     the app before it migrates.

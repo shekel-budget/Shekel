@@ -15,8 +15,8 @@ measured: ``run_worked_out_ledger_on_dump.py`` and ``verify_worked_out_ledger.py
 task#3077, and ``run_deploy_rewrites_on_dump.py``, which ran the probe on each copy it
 deployed, at task#3080.  However carefully each chose its own statuses, unarmed it read every
 crash as figures that moved: on a dump older than head's migrations
-``measure_worked_out_read.py`` raised in ``ref_cache.init`` before it read a row, and exited as
-if a count had moved (measured 2026-11-04, ``PRE_FICA_DEDUCTION``, finding#2826).
+``measure_worked_out_read.py`` raised as the reference cache loaded, before it read a row, and
+exited as if a count had moved (measured 2026-11-04, ``PRE_FICA_DEDUCTION``, finding#2826).
 
 :func:`arm` takes that one status out of the interpreter's hands, before the script's other
 imports, so it holds for an import that fails, an app that will not start, a report that cannot

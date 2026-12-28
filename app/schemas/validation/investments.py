@@ -75,7 +75,7 @@ class InvestmentParamsCreateSchema(BaseSchema):
     )
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -133,7 +133,7 @@ class InvestmentParamsCreateSchema(BaseSchema):
     salary_profile_id = RowId(load_default=None, allow_none=True)
 
     @validates_schema
-    def validate_employer_contribution_type(self, data, **kwargs):
+    def validate_employer_contribution_type(self, data, **_kwargs):
         """Reject an employer-contribution-type id outside the ref table."""
         type_id = data.get("employer_contribution_type_id")
         if type_id is not None and (
@@ -145,7 +145,7 @@ class InvestmentParamsCreateSchema(BaseSchema):
             )
 
     @post_load
-    def default_employer_contribution_type(self, data, **kwargs):
+    def default_employer_contribution_type(self, data, **_kwargs):
         """Default a missing employer-contribution type to NONE.
 
         Preserves the prior schema's ``load_default="none"`` semantics
@@ -175,7 +175,7 @@ class InvestmentParamsUpdateSchema(BaseSchema):
     )
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -232,7 +232,7 @@ class InvestmentParamsUpdateSchema(BaseSchema):
     salary_profile_id = RowId(allow_none=True)
 
     @validates_schema
-    def validate_employer_contribution_type(self, data, **kwargs):
+    def validate_employer_contribution_type(self, data, **_kwargs):
         """Reject an employer-contribution-type id outside the ref table.
 
         Only fires when the field is present -- a partial update that

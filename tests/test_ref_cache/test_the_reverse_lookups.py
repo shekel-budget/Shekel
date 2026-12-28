@@ -4,7 +4,7 @@ status) and the amount model's discriminator.
 
 import pytest
 
-from app import ref_cache
+from app import ref_cache, ref_loader
 from app.ref_cache import _state
 from app.enums import AcctCategoryEnum, AmountSourceEnum, FilingStatusEnum, RaiseTypeEnum
 from app.extensions import db
@@ -60,7 +60,7 @@ class TestAcctCategoryMemberRefCache:
         which raises on a member it cannot resolve.  That accessor takes a
         member of a CLOSED set, this application's own enum, so one it cannot
         resolve is a programming error.  This one takes an id read from
-        ``ref.account_type_categories``, where ``init`` requires the four
+        ``ref.account_type_categories``, where the load requires the four
         enum rows and does not forbid a fifth -- so an unmodelled category is a
         state the schema permits, and the application's answer for it is "no
         category I model" (bucketed ``other``, never a liability), not a 500 on
@@ -72,7 +72,7 @@ class TestAcctCategoryMemberRefCache:
             }
             assert ref_cache.acct_category_member(max(known) + 1000) is None
 
-    def test_requires_initialization(self, app):
+    def test_requires_initialization(self, app, monkeypatch):
         """An uninitialized cache raises rather than answering ``None``.
 
         The ``None`` above means "no such category"; a ``None`` from an
@@ -81,18 +81,9 @@ class TestAcctCategoryMemberRefCache:
         the net-worth hero would report every liability as an asset.
         """
         with app.app_context():
-            # The cache itself lives in the package's ``_state`` module since
-            # plan step ``bank_import:X-f6e-1`` split ``ref_cache`` in two.
-            # Reached directly rather than re-exported: it is private, and a
-            # public alias for it would be a second name for the one thing the
-            # split exists to keep behind a door.
-            # pylint: disable=protected-access
-            _state._cache.initialized = False
-            try:
-                with pytest.raises(RuntimeError):
-                    ref_cache.acct_category_member(1)
-            finally:
-                ref_cache.init(db.session)
+            monkeypatch.setattr(_state.held, "rows", None)
+            with pytest.raises(RuntimeError, match="not initialized"):
+                ref_cache.acct_category_member(1)
 
 
 class TestRaiseTypeMemberRefCache:
@@ -162,7 +153,7 @@ class TestFilingStatusMemberRefCache:
             known = {row.id for row in db.session.query(FilingStatus).all()}
             assert ref_cache.filing_status_member(max(known) + 1000) is None
 
-    def test_requires_initialization(self, app):
+    def test_requires_initialization(self, app, monkeypatch):
         """An uninitialized cache raises rather than answering ``None``.
 
         ``None`` means "no status the law models"; from an unloaded cache it
@@ -170,13 +161,9 @@ class TestFilingStatusMemberRefCache:
         federal rules.
         """
         with app.app_context():
-            # pylint: disable=protected-access
-            _state._cache.initialized = False
-            try:
-                with pytest.raises(RuntimeError):
-                    ref_cache.filing_status_member(1)
-            finally:
-                ref_cache.init(db.session)
+            monkeypatch.setattr(_state.held, "rows", None)
+            with pytest.raises(RuntimeError, match="not initialized"):
+                ref_cache.filing_status_member(1)
 
 
 class TestAmountSourceRefCache:
@@ -186,7 +173,7 @@ class TestAmountSourceRefCache:
     row does not state it itself.  Nothing in ``app/`` declares a source yet --
     the per-kind cutovers (plan steps X-au-d..X-au-i) are the first writers -- so
     what these tests protect is the dual-seed contract and the enum<->row parity
-    that ``ref_cache.init()`` turns into a fatal startup error.
+    that ``ref_loader.load()`` turns into a fatal startup error.
 
     The parity is asserted in BOTH directions: a value in the enum with no row is
     that fatal error, and a row with no member is a value no reader can resolve
@@ -233,7 +220,7 @@ class TestAmountSourceRefCache:
             )
 
     def test_ref_cache_fails_on_missing_amount_source(self, app):
-        """``ref_cache.init()`` raises when an amount-source row is missing.
+        """``ref_loader.load()`` raises when an amount-source row is missing.
 
         The parity gate fires for this vocabulary as it does for every other:
         deleting the ``template`` row leaves ``AmountSourceEnum.TEMPLATE``
@@ -248,8 +235,8 @@ class TestAmountSourceRefCache:
             db.session.flush()
 
             with pytest.raises(RuntimeError, match="TEMPLATE"):
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
 
             # Roll back so other tests aren't affected, then re-init clean.
             db.session.rollback()
-            ref_cache.init(db.session)
+            ref_loader.load(db.session)

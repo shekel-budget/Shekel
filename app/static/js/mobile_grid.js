@@ -138,8 +138,8 @@
     // filters compile via Function(), which the CSP blocks (script-src
     // 'self', no unsafe-eval).  768 matches the app's mobile breakpoint
     // (Bootstrap's `d-md-none`, grid_edit.js bottom-sheet checks).  The
-    // companion page has no `#phone-read`: it loads itself again
-    // (companion.js).
+    // companion page has no `#phone-read`: each press there is answered
+    // with its whole card.
     var narrow = window.matchMedia('(max-width: 767.98px)');
     var changed = false;
     document.body.addEventListener('balanceChanged', function() {

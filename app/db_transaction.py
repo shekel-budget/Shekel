@@ -354,7 +354,7 @@ def _is_query_request() -> bool:
 
 
 @event.listens_for(Session, "after_begin")
-def _bind_transaction_mode(session, transaction, connection) -> None:
+def _bind_transaction_mode(_session, transaction, connection) -> None:
     """Bind the mode of every transaction this process opens.
 
     Registered on the ``Session`` CLASS at import, which is what makes it
@@ -367,13 +367,9 @@ def _bind_transaction_mode(session, transaction, connection) -> None:
     first statement) no matter which module issued that statement.
 
     Args:
-        session: The :class:`~sqlalchemy.orm.Session` beginning a transaction.
-        transaction: Its ``SessionTransaction``.
+        transaction: The ``SessionTransaction`` that has begun.
         connection: The connection the transaction was begun on.
     """
-    # Pylint: ``unused-argument`` -- ``session`` / ``transaction`` are part of
-    # SQLAlchemy's ``after_begin`` signature; only the connection is needed.
-    # pylint: disable=unused-argument
     if transaction.nested:
         # A SAVEPOINT, not a transaction: PostgreSQL refuses ``SET TRANSACTION``
         # once a statement has run (``25001``), and the actor is already bound
@@ -407,7 +403,7 @@ def _bind_transaction_mode(session, transaction, connection) -> None:
         take_owner_write_lock(connection, owner)
 
 
-def _open_this_request_s_own_transaction(sender: Flask, **extra) -> None:
+def _open_this_request_s_own_transaction(_sender: Flask, **_extra) -> None:
     """Decide this request's mode, then give a query its own transaction.
 
     **The ONE site that reads ``request.method``**, which is why it records the
@@ -445,20 +441,14 @@ def _open_this_request_s_own_transaction(sender: Flask, **extra) -> None:
     declines to discard are still there when the caller looks.  Recording first
     and refusing second would have the boundary destroy them a moment later.
 
-    Args:
-        sender: The Flask application the signal was sent from.  Unused: the
-            mode comes from the REQUEST, and the connection is per-app anyway
-            (:func:`register_transaction_boundary`), so the sender is always
-            the application this receiver was registered for.
-        **extra: Blinker's forward-compatibility keywords.
+    The sender goes unread: the mode comes from the REQUEST, and the receiver is
+    connected per app (:func:`register_transaction_boundary`), so the sender is
+    always the application it was registered for.
 
     Raises:
         UncommittedWriteAtRequestStart: A query request arrived on a
             transaction that has already written.
     """
-    # Pylint: ``unused-argument`` -- ``sender`` / ``**extra`` are blinker's
-    # receiver signature; the mode is read off the request, not off the sender.
-    # pylint: disable=unused-argument
     if request.method not in _QUERY_METHODS:
         setattr(g, _MODE_KEY, _COMMAND)
         return
@@ -528,7 +518,7 @@ def register_transaction_boundary(app: Flask) -> None:
     app.before_request(_take_the_request_owner_s_lock)
 
     @app.teardown_request
-    def _close_this_request_s_own_transaction(exc) -> None:
+    def _close_this_request_s_own_transaction(_exc) -> None:
         """End the request's transaction and retire the request's mode.
 
         **Both kinds of request, for two different reasons** (ruling
@@ -582,14 +572,9 @@ def register_transaction_boundary(app: Flask) -> None:
         lock, which a test racing two connections would then wait on from its
         own main one.
 
-        Args:
-            exc: The unhandled exception Flask is tearing down for, if any.
-                Unused: the disposition is the same either way.
+        The exception Flask is tearing down for, if any, goes unread: the
+        disposition is the same either way.
         """
-        # Pylint: ``unused-argument`` -- ``exc`` is Flask's ``teardown_request``
-        # signature; the transaction is ended identically whether the request
-        # succeeded or raised, as production's app-context teardown ends it.
-        # pylint: disable=unused-argument
         if not has_app_context():
             return
         try:

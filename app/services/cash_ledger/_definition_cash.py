@@ -72,6 +72,7 @@ from app.exceptions import AmountUnresolvable
 from app.services import template_amount_service
 from app.services.definition_accounts import accounts_of
 from app.services.recurring_transfer_query import loan_payment_config
+from app.services.salary_row_pricing import salary_net_on
 from app.utils.money import round_money
 
 from ._amount_basis import AmountBasis
@@ -732,11 +733,6 @@ def _transaction_occurrence_cash(
             row.template, row.due_date, subject,
             series_number=row.series_number, to_account_id=None,
         )
-    # Pylint: ``import-outside-toplevel`` -- the paycheck / tax stack stays off
-    # this module's load path (finding N-267), as at
-    # ``_rule_answers._salary_answer``.
-    # pylint: disable=import-outside-toplevel
-    from app.services.salary_row_pricing import salary_net_on
     net = salary_net_on(
         row.template.id, row.period, basis_source().salary,
         is_income=row.template.is_income,

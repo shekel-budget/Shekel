@@ -22,7 +22,7 @@ class CategoryEditSchema(BaseSchema):
     item_name = fields.String(required=True, validate=validate.Length(min=1, max=100))
 
     @pre_load
-    def take_the_new_group(self, data, **kwargs):
+    def take_the_new_group(self, data, **_kwargs):
         """Answer the group typed where the list is on "+ Add new group".
 
         A group picked in the list wins over a name left in the box, which the page hides

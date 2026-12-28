@@ -15,7 +15,7 @@ from datetime import date, datetime
 
 from sqlalchemy import ColumnElement, inspect
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import declared_attr
+from sqlalchemy.orm import Mapped, declared_attr
 
 from app.extensions import db
 from app.utils.bearer_tokens import TOKEN_HASH_LENGTH
@@ -113,6 +113,26 @@ class UserScopedMixin:
     )
 
 
+def _owner_key_named_for(model: type) -> Mapped[int]:
+    """Return a ``user_id`` column whose foreign key carries *model*'s own table name.
+
+    Args:
+        model: The class being mapped.
+
+    Returns:
+        The column.
+    """
+    return db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "auth.users.id",
+            name=f"fk_{model.__tablename__}_user_id",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+
+
 class BrowserTokenMixin:
     """The owning user and the token hash of a row a browser's cookie names.
 
@@ -132,41 +152,16 @@ class BrowserTokenMixin:
     identical declarations of these columns a pylint ``duplicate-code``
     finding, the same cleanup :class:`SoftDeleteOverridableMixin` is.
 
-    ``user_id`` is declared through ``@declared_attr`` because its foreign key
-    carries a per-table NAME: a shared ``ForeignKey`` object would give both tables one constraint
-    name.  The hash's UNIQUE and CHECK stay in each table's
-    ``__table_args__``, whose names are per table too.  Same mid-table reorder
-    and order-independence argument as :class:`UserScopedMixin`.
+    ``user_id`` is worked out for each class (:func:`_owner_key_named_for`)
+    because its foreign key carries a per-table NAME: a shared ``ForeignKey``
+    object would give both tables one constraint name.  The hash's UNIQUE and
+    CHECK stay in each table's ``__table_args__``, whose names are per table
+    too.  Same mid-table reorder and order-independence argument as
+    :class:`UserScopedMixin`.
     """
 
     token_hash = db.Column(db.String(TOKEN_HASH_LENGTH), nullable=False)
-
-    @declared_attr
-    def user_id(cls):  # pylint: disable=no-self-argument
-        """Map the owning user so each table names its own foreign key.
-
-        Pylint: ``no-self-argument`` -- ``declared_attr`` passes the mapped
-        CLASS, not an instance, and SQLAlchemy's own documented signature for
-        the decorator names that parameter ``cls``.  The same disable
-        :meth:`OptimisticLockMixin.__mapper_args__` carries for the same
-        reason.
-
-        Args:
-            cls: The mapped class, supplied by ``declared_attr``.  Its
-                ``__tablename__`` is what makes the constraint name per-table.
-
-        Returns:
-            The ``user_id`` :class:`sqlalchemy.Column` for *cls*.
-        """
-        return db.Column(
-            db.Integer,
-            db.ForeignKey(
-                "auth.users.id",
-                name=f"fk_{cls.__tablename__}_user_id",
-                ondelete="CASCADE",
-            ),
-            nullable=False,
-        )
+    user_id = declared_attr(_owner_key_named_for)
 
 
 class AccountScopedMixin:
@@ -507,13 +502,9 @@ class OptimisticLockMixin:
     )
 
     @declared_attr
-    def __mapper_args__(cls):  # pylint: disable=no-self-argument
-        """Map the version counter so each subclass locks on its own copy.
-
-        Pylint: ``no-self-argument`` -- declared_attr passes the mapped
-        class, not an instance; the ``cls`` name is the
-        SQLAlchemy-mandated convention here.
-        """
+    @classmethod
+    def __mapper_args__(cls):
+        """Map the version counter so each subclass locks on its own copy."""
         return {"version_id_col": cls.version_id}
 
     def bump_for_its_rows(self) -> None:

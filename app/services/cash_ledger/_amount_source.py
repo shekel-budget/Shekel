@@ -169,7 +169,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from decimal import Decimal
-from typing import TYPE_CHECKING
 
 from app.exceptions import AmountUnresolvable
 from app.models.transfer import Transfer
@@ -181,15 +180,6 @@ from ._carry import _carries_into
 from ._input_graph import PRICING
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 from ._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
-
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    # Named for the annotation alone.  A runtime import would put the paycheck
-    # / tax stack on this module's load path, which is the cycle the salary
-    # rule's call site defers to avoid (finding N-267).  The LOAN half was
-    # named here for the same reason until plan step X-au-g-2a; rule 4's
-    # producer is a module of THIS package now, so nothing about it needs
-    # deferring and there is no import to keep.
-    from app.services.salary_row_pricing import SalaryPricing
 
 
 def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:

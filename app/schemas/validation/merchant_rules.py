@@ -188,7 +188,7 @@ class MerchantRuleSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -230,12 +230,12 @@ class MerchantRuleBatchSchema(Schema):
     )
 
     @validates_schema
-    def validate_pass_is_not_too_large(self, data, **kwargs):
+    def validate_pass_is_not_too_large(self, data, **_kwargs):
         """Refuse a submission answering for more merchants than one may carry.
 
         Args:
             data: The deserialized payload.
-            **kwargs: Marshmallow's context, unused.
+            **_kwargs: Marshmallow's context, unused.
 
         Raises:
             ValidationError: When it names more than :data:`_MAX_RULE_ITEMS`.

@@ -22,6 +22,7 @@ from app.schemas.validation._leftover import (
 )
 from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
+from app.services.recurrence import follows_card_due_dates
 from app.utils.leftover import CHOOSE_WHAT_HAPPENS
 
 
@@ -64,7 +65,7 @@ class TemplateCreateSchema(
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None.
 
         HTML forms always submit every <input> element, even hidden ones,
@@ -93,7 +94,7 @@ class TemplateCreateSchema(
     # due day (ruling R-R96: a rule's own day is the day its rows are due).
 
     @validates_schema
-    def validate_a_cadence_is_chosen(self, data, **kwargs):
+    def validate_a_cadence_is_chosen(self, data, **_kwargs):
         """Refuse a transaction template stated with no cadence (**R-BAL23**).
 
         On a CREATE the unit is required outright: absent and empty are the
@@ -110,7 +111,7 @@ class TemplateCreateSchema(
             raise ValidationError(A_CADENCE_IS_REQUIRED, "recurrence_unit")
 
     @validates_schema
-    def validate_no_card_due_dates(self, data, **kwargs):
+    def validate_no_card_due_dates(self, data, **_kwargs):
         """Refuse an expense or income definition on a card's due dates.
 
         A due date is a day a card's terms decide, and this definition pays no
@@ -122,13 +123,6 @@ class TemplateCreateSchema(
             ValidationError: On the ``recurrence_unit`` field, with
                 :data:`ONLY_A_TRANSFER_REPEATS_ON_DUE_DATES`.
         """
-        # Pylint: ``import-outside-toplevel`` -- this schema module must not
-        # pull the recurrence service package in at import time, the reason
-        # ``_recurrence.RecurrenceUnitField._member_for`` gives.
-        from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-            follows_card_due_dates,
-        )
-
         unit = data.get("recurrence_unit")
         if unit is not None and follows_card_due_dates(unit):
             raise ValidationError(
@@ -163,7 +157,7 @@ class TemplateUpdateSchema(NextDueFieldsMixin, TemplateCreateSchema):
     leftover_start_period_id = RowId()
 
     @validates_schema
-    def validate_a_cadence_is_chosen(self, data, **kwargs):
+    def validate_a_cadence_is_chosen(self, data, **_kwargs):
         """Refuse CLEARING the cadence; an omitted unit leaves it alone.
 
         The update half of :meth:`TemplateCreateSchema.validate_a_cadence_is_chosen`.

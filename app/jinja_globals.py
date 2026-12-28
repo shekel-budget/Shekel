@@ -13,7 +13,7 @@ registered unconditionally -- see
 Called from two places:
 
   1. ``app.create_app()`` once per app construction, after
-     ``ref_cache.init(...)`` succeeds, so templates rendered by a
+     ``ref_loader.load(...)`` succeeds, so templates rendered by a
      normal request can read the constants without a database hit.
   2. ``tests/_seeded_start_states.py::_refresh_ref_cache_and_jinja_globals``
      once per test, after the per-test drop+reclone has truncated
@@ -283,7 +283,7 @@ def register_ref_id_globals(app: Flask) -> None:
     no externally observable side effect beyond the final dict
     state.
 
-    Pre-condition: ``ref_cache.init(...)`` has completed successfully
+    Pre-condition: ``ref_loader.load(...)`` has completed successfully
     against the current session.  If the caller observed any
     unavailable ref tables (the bootstrap-window branch in
     ``create_app``), it MUST skip this call -- the accessors in

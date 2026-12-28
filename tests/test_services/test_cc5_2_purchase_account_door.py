@@ -122,6 +122,30 @@ class TestWhichAccountAPurchaseNames:
             ]
             assert on_checking == []
 
+    def test_naming_the_card_files_what_the_tick_does(self, app, seed_user, seed_periods):
+        """A phone's "Paid with" posts the card itself, where the popup ticks CC.
+
+        It was refused, in a sentence sending the owner to the tick, until
+        step#7082's Decision made the phone's form one group of buttons.  Each of
+        the two $60.00 purchases is a movement on the card, on its way there, so
+        together they add $120.00 to what is owed and nothing leaves checking.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            row = _envelope(seed_user, seed_periods[0])
+            named = _swipe(row, seed_user["user"].id, account_id=card.id)
+            ticked = _swipe(row, seed_user["user"].id, on_card=True)
+            db.session.flush()
+
+            assert named.side.account_id == ticked.side.account_id == card.id
+            assert spent_on(row) == Decimal("120.00")
+            scenario_id = seed_user["scenario"].id
+            assert [
+                (one.side.id, one.amount)
+                for one in money_moved.on_its_way(card.id, scenario_id)
+            ] == [(named.ref, Decimal("-60.00")), (ticked.ref, Decimal("-60.00"))]
+            assert money_moved.on_its_way(seed_user["account"].id, scenario_id) == []
+
     def test_a_companion_files_the_owners_swipe_on_the_owners_card(
         self, app, seed_user, seed_periods, seed_companion,
     ):
@@ -180,29 +204,6 @@ class TestWhatTheDoorRefuses:
             db.session.flush()
             row = _envelope(seed_user, seed_periods[0])
             with pytest.raises(ValidationError, match=r"archived"):
-                _swipe(row, seed_user["user"].id, account_id=card.id)
-            assert not events_of(row)
-
-    def test_a_card_other_than_the_rows_is_refused_naming_credit_and_cc(
-        self, app, seed_user, seed_periods,
-    ):
-        """"Paid from" never names a card other than the row's own (ruling#3227).
-
-        Credit puts a bill on a card and the CC tick puts a purchase on one,
-        so a hand-built post naming the card under "Paid from" is refused in
-        a sentence naming them, rather than filed on the card.
-        """
-        with app.app_context():
-            card = _card(seed_user)
-            row = _envelope(seed_user, seed_periods[0])
-            with pytest.raises(
-                ValidationError,
-                match=(
-                    r"^'Rewards Card' is a credit card, so a purchase cannot be "
-                    r"paid from it: Credit puts a bill on a card, and CC puts a "
-                    r"purchase on one\.$"
-                ),
-            ):
                 _swipe(row, seed_user["user"].id, account_id=card.id)
             assert not events_of(row)
 

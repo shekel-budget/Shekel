@@ -110,7 +110,7 @@ class TestTheArchiveIsGoneFromTheLiveSchema:
 
         The BOTH-ways assertion, because each direction fails differently and
         only one of them fails loudly.  A member with no row makes
-        ``ref_cache.init`` raise at startup, so it cannot ship unnoticed.  A
+        ``ref_loader.load`` raise at startup, so it cannot ship unnoticed.  A
         ROW with no member is silent: nothing resolves it, no screen offers it,
         and it sits in the table being dead vocabulary -- which is exactly the
         state ``Settled`` was in for the whole of its life, carrying zero rows

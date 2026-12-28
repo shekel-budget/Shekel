@@ -76,7 +76,7 @@ class LoanParamsCreateSchema(BaseSchema):
     _PERCENT_FIELDS = ("interest_rate",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -108,7 +108,7 @@ class LoanParamsCreateSchema(BaseSchema):
     arm_adjustment_interval_months = fields.Integer(allow_none=True)
 
     @validates_schema
-    def validate_not_future(self, data, **kwargs):
+    def validate_not_future(self, data, **_kwargs):
         """Reject an ``anchor_date`` strictly after today (see the module rule)."""
         _reject_future_anchor_date(data)
 
@@ -131,7 +131,7 @@ class LoanParamsUpdateSchema(BaseSchema):
     _PERCENT_FIELDS = ("interest_rate",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions.
 
         See :class:`LoanParamsCreateSchema` for the E-28 fraction-
@@ -186,7 +186,7 @@ class LoanAnchorTrueupSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -197,7 +197,7 @@ class LoanAnchorTrueupSchema(BaseSchema):
     )
 
     @validates_schema
-    def validate_not_future(self, data, **kwargs):
+    def validate_not_future(self, data, **_kwargs):
         """Reject ``anchor_date`` strictly after today (see the module rule)."""
         _reject_future_anchor_date(data)
 
@@ -213,7 +213,7 @@ class RateChangeSchema(BaseSchema):
     _PERCENT_FIELDS = ("interest_rate",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -262,7 +262,7 @@ class EscrowComponentSchema(BaseSchema):
     _PERCENT_FIELDS = ("inflation_rate",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -325,7 +325,7 @@ class PayoffCalculatorSchema(BaseSchema):
     """Validates POST data for payoff scenario analysis."""
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -349,7 +349,7 @@ class RefinanceSchema(BaseSchema):
     _PERCENT_FIELDS = ("new_rate",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -383,7 +383,7 @@ class LoanPaymentTransferSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Map an empty ``extra_principal`` field to its 0.00 default."""
         return _normalize_empty_inputs(self, data)
 
@@ -407,7 +407,7 @@ class LoanPaymentExtraSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Map an empty ``extra_principal`` field to its 0.00 default."""
         return _normalize_empty_inputs(self, data)
 

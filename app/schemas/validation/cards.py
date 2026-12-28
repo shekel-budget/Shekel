@@ -160,7 +160,7 @@ class CreditCardTermsSchema(BaseSchema):
     _PERCENT_FIELDS = ("min_payment_percent", "cashback_rate")
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions.
 
         An empty ``auto_redeem_threshold`` or ``credit_limit`` becomes ``None``
@@ -177,7 +177,7 @@ class CreditCardTermsSchema(BaseSchema):
         return _normalize_percent_fields(cleaned, self._PERCENT_FIELDS)
 
     @post_load
-    def read_the_statement_dates(self, data, **kwargs):
+    def read_the_statement_dates(self, data, **_kwargs):
         """Work out the two terms the two statement dates say.
 
         Both dates are consumed here: neither is stored (Decision 5).
@@ -265,7 +265,7 @@ class CardAprSchema(BaseSchema):
     _PERCENT_FIELDS = ("interest_rate",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert the percent field to a fraction."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -309,7 +309,7 @@ class StatementPaymentSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map an empty amount box to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -341,7 +341,7 @@ class CashBackRedemptionSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs, so a blank box is a missing one."""
         return _normalize_empty_inputs(self, data)
 
@@ -365,7 +365,7 @@ class CashBackReadingSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs, so a blank box is a missing one."""
         return _normalize_empty_inputs(self, data)
 

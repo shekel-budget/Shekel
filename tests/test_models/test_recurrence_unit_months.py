@@ -30,7 +30,7 @@ from decimal import Decimal
 import pytest
 import sqlalchemy
 
-from app import ref_cache
+from app import ref_cache, ref_loader
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.ref import RecurrenceUnit
@@ -212,14 +212,14 @@ class TestTheEngineReadsTheRow:
                 "UPDATE ref.recurrence_units SET months_per_unit = 24 "
                 "WHERE name = 'year'"
             ))
-            ref_cache.init(db.session)
+            ref_loader.load(db.session)
             try:
                 # 24 months a year-unit, times an interval of 2.
                 assert _months.months_per_step(RecurrenceUnitEnum.YEAR, 2) == 48
                 assert has_day_of_month_coordinate(RecurrenceUnitEnum.YEAR)
             finally:
                 db.session.rollback()
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
             assert _months.months_per_step(RecurrenceUnitEnum.YEAR, 1) == 12
 
     def test_the_flag_follows_a_span_changed_on_the_row(self, app):
@@ -235,12 +235,12 @@ class TestTheEngineReadsTheRow:
                 "UPDATE ref.recurrence_units SET months_per_unit = 1 "
                 "WHERE name = 'week'"
             ))
-            ref_cache.init(db.session)
+            ref_loader.load(db.session)
             try:
                 assert has_day_of_month_coordinate(RecurrenceUnitEnum.WEEK)
             finally:
                 db.session.rollback()
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
             assert not has_day_of_month_coordinate(RecurrenceUnitEnum.WEEK)
 
     def test_the_rewrite_to_years_follows_a_span_changed_on_the_row(self, app):
@@ -255,14 +255,14 @@ class TestTheEngineReadsTheRow:
                 "UPDATE ref.recurrence_units SET months_per_unit = 2 "
                 "WHERE name = 'month'"
             ))
-            ref_cache.init(db.session)
+            ref_loader.load(db.session)
             try:
                 assert canonical_cadence(6, RecurrenceUnitEnum.MONTH) == Cadence(
                     interval_n=1, unit=RecurrenceUnitEnum.YEAR,
                 )
             finally:
                 db.session.rollback()
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
             assert canonical_cadence(6, RecurrenceUnitEnum.MONTH) == Cadence(
                 interval_n=6, unit=RecurrenceUnitEnum.MONTH,
             )
@@ -284,11 +284,11 @@ class TestTheEngineReadsTheRow:
                 "UPDATE ref.recurrence_units SET months_per_unit = 24 "
                 "WHERE name = 'year'"
             ))
-            ref_cache.init(db.session)
+            ref_loader.load(db.session)
             try:
                 # 12 months a year over 24 months a unit.
                 assert yearly.units_per_year(biweekly) == Decimal("0.5")
             finally:
                 db.session.rollback()
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
             assert yearly.units_per_year(biweekly) == Decimal("1")

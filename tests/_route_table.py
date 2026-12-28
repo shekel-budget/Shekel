@@ -12,7 +12,7 @@ def route_table_app():
     **Why not ``create_app``.**  The table this sweep needs is settled by
     blueprint registration, but ``create_app`` under the testing config also
     ensures schemas, seeds ``ref.*`` and populates ``ref_cache``
-    (its dev/test arm and its `ref_cache.init`, `app/__init__.py`) -- 151 SQL
+    (its dev/test arm and its `ref_loader.load`, `app/__init__.py`) -- 151 SQL
     statements over 3 connections including 5 ``CREATE SCHEMA IF NOT EXISTS``,
     measured 2026-08-29.  That work is orthogonal to ``url_map`` and it would
     run at COLLECTION here, where a database failure is a collection ERROR:

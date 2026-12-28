@@ -82,7 +82,7 @@ class TestAccountCategory:
         """A ``category_id`` outside the four members classifies as ``None``.
 
         Reachable only with a FIFTH ``ref.account_type_categories`` row
-        inserted outside the application -- ``ref_cache.init`` requires the
+        inserted outside the application -- ``ref_loader.load`` requires the
         four named rows and does not forbid others.  The answer must be
         ``None`` (bucketed ``"other"``, not a liability), never a crash and
         never a silent match on the first member.

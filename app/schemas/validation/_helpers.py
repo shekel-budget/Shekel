@@ -576,7 +576,7 @@ class ShownLinesSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Map an empty ``shown_lines`` to ``None``: a page that named nothing."""
         return _normalize_empty_inputs(self, data)
 

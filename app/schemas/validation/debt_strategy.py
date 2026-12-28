@@ -64,7 +64,7 @@ class DebtStrategyCalculateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -86,7 +86,7 @@ class DebtStrategyCalculateSchema(BaseSchema):
     )
 
     @validates_schema
-    def validate_custom_requires_order(self, data, **kwargs):
+    def validate_custom_requires_order(self, data, **_kwargs):
         """Require ``custom_order`` when ``strategy == 'custom'``.
 
         Mirrors the cross-field rule the route enforced inline

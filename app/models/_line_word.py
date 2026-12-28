@@ -42,7 +42,6 @@ from sqlalchemy import (
     or_,
     select,
 )
-from sqlalchemy.orm import column_property
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
@@ -212,20 +211,6 @@ def _line_amount_of_a_transfer() -> ScalarSelect:
     )
 
 
-# Mapped here and not in the two classes' bodies, because each reads tables declared after it.
-# The names are double-underscored and written in their mangled form for the seal
-# ``BankStatementLine.merchant_id`` states: a ``column_property`` takes an assignment in
-# silence, and the read-only properties over these refuse one.
-#
-# ``expire_on_flush=False``: a save of the row itself never changes what its line says.  With
-# the default, every record or transfer saved would be read again, one statement each.
-TransactionEntry.__mapper__.add_property(
-    "_TransactionEntry__line_day", column_property(_line_day(), expire_on_flush=False),
-)
-TransactionEntry.__mapper__.add_property(
-    "_TransactionEntry__line_amount", column_property(_line_amount(), expire_on_flush=False),
-)
-Transfer.__mapper__.add_property(
-    "_Transfer__line_amount",
-    column_property(_line_amount_of_a_transfer(), expire_on_flush=False),
-)
+# Here and not in the two classes' bodies, because each reads tables declared after it.
+TransactionEntry.map_its_line(_line_day(), _line_amount())
+Transfer.map_its_line(_line_amount_of_a_transfer())

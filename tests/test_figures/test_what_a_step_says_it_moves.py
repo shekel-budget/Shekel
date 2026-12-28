@@ -567,7 +567,9 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
     for account, holds in ((card, "-300.00"), (checking, "2000.00")):
         cash_anchor_service.apply_anchor_true_up(
             account=account, new_balance=Decimal(holds), observed_on=read_on)
-        statement = an_import(seed_user, account)
+        statement = an_import(
+            seed_user, account, declared=(read_on, read_on + timedelta(days=1)),
+        )
         statement.stated_balance = Decimal("1.00")
         statement.stated_balance_on = read_on + timedelta(days=1)
         db.session.flush()

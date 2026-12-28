@@ -6,8 +6,8 @@ idempotent seeding function that materialises it.
 
 Two exports:
 
-* ``ACCT_TYPE_SEEDS`` -- the canonical account-type tuple list used
-  to populate ``ref.account_types``.
+* ``ACCT_TYPE_SEEDS`` -- the built-in account types, an :class:`AcctTypeSeed`
+  each, that populate ``ref.account_types``.
 * ``seed_reference_data(session, *, verbose=False)`` -- the idempotent
   upsert routine that populates every ref-schema table to a
   byte-identical state on every call.  Used by the application
@@ -23,73 +23,75 @@ divergence (one used dict-based ``REF_DATA``, another a list-based
 ``REF_DATA``, the third inlined the table list); a single function
 eliminates the drift risk that a future migration adding a new ref
 row could be applied in two call sites but not the third.
-
-Each ``ACCT_TYPE_SEEDS`` entry: (name, category_name, has_parameters,
-has_amortization, has_interest, is_pretax, is_liquid, has_appreciation,
-has_revolving_credit, icon_class, max_term_months)
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import NamedTuple
 
+from sqlalchemy.orm import Session
+
+from app.models import ref as ref_models
 from app.utils.dates import MONTHS_PER_YEAR
 
-if TYPE_CHECKING:
-    # Typing-only imports: keep this module side-effect free at import
-    # time (see the deferred ``app.models.ref`` import inside
-    # ``seed_reference_data``).  ``from __future__ import annotations``
-    # makes every annotation a lazy string, so neither the SQLAlchemy
-    # ORM nor the model layer is imported when ``app.ref_seeds`` loads.
-    from types import ModuleType
 
-    from sqlalchemy.orm import Session
+class AcctTypeSeed(NamedTuple):
+    """One built-in account type: a row of ``ref.account_types``, its columns named.
 
-# fmt: off
-# Pylint: ``line-too-long`` -- columnar alignment is intentional for
-# readability: each row is one account type and the columns correspond
-# to the tuple docstring above.  Wrapping individual rows harms
-# scannability.
-# pylint: disable=line-too-long
+    A flag is false unless a row says otherwise.  ``category_name`` finds the row's
+    ``category_id``; every other field is the column of its name.
+    """
 
-ACCT_TYPE_SEEDS = [
-    # name              category      params amort  interest pretax liquid appr   revolv icon               max_term
-    ("Checking",        "Asset",      False, False, False, False, True,  False, False, "bi-wallet2",        None),
-    ("Savings",         "Asset",      False, False, False, False, True,  False, False, "bi-piggy-bank",     None),
-    ("HYSA",            "Asset",      True,  False, True,  False, True,  False, False, "bi-piggy-bank",     None),
-    ("Money Market",    "Asset",      True,  False, True,  False, True,  False, False, "bi-cash-stack",     None),
-    ("CD",              "Asset",      True,  False, True,  False, False, False, False, "bi-safe",           None),
-    ("HSA",             "Asset",      True,  False, True,  False, False, False, False, "bi-heart-pulse",    None),
-    ("Credit Card",     "Liability",  False, False, False, False, False, False, True,  "bi-credit-card",    None),
-    ("Mortgage",        "Liability",  True,  True,  False, False, False, False, False, "bi-house",          600),
-    ("Auto Loan",       "Liability",  True,  True,  False, False, False, False, False, "bi-car-front",      120),
-    ("Student Loan",    "Liability",  True,  True,  False, False, False, False, False, "bi-mortarboard",    300),
-    ("Personal Loan",   "Liability",  True,  True,  False, False, False, False, False, "bi-cash-coin",      120),
-    ("HELOC",           "Liability",  True,  True,  False, False, False, False, False, "bi-bank",           360),
-    ("401(k)",          "Retirement", True,  False, False, True,  False, False, False, "bi-graph-up-arrow", None),
-    ("Roth 401(k)",     "Retirement", True,  False, False, False, False, False, False, "bi-graph-up-arrow", None),
-    ("Traditional IRA", "Retirement", True,  False, False, True,  False, False, False, "bi-graph-up-arrow", None),
-    ("Roth IRA",        "Retirement", True,  False, False, False, False, False, False, "bi-graph-up-arrow", None),
-    ("Brokerage",       "Investment", True,  False, False, False, False, False, False, "bi-bar-chart-line", None),
-    ("529 Plan",        "Investment", True,  False, False, False, False, False, False, "bi-mortarboard",    None),
-    ("Property",        "Asset",      True,  False, False, False, False, True,  False, "bi-houses",         None),
-]
-# pylint: enable=line-too-long
-# fmt: on
+    name: str
+    category_name: str
+    icon_class: str
+    has_parameters: bool = False
+    has_amortization: bool = False
+    has_interest: bool = False
+    is_pretax: bool = False
+    is_liquid: bool = False
+    has_appreciation: bool = False
+    has_revolving_credit: bool = False
+    max_term_months: int | None = None
 
-# The ``AccountType`` metadata columns each ``ACCT_TYPE_SEEDS`` row carries
-# after its (name, category_name) head, IN THE ROW'S ORDER -- the one place
-# that order is stated in code, read by ``_seed_account_types``.
-_ACCT_TYPE_METADATA_COLUMNS = (
-    "has_parameters",
-    "has_amortization",
-    "has_interest",
-    "is_pretax",
-    "is_liquid",
-    "has_appreciation",
-    "has_revolving_credit",
-    "icon_class",
-    "max_term_months",
+
+ACCT_TYPE_SEEDS = (
+    AcctTypeSeed("Checking", "Asset", "bi-wallet2", is_liquid=True),
+    AcctTypeSeed("Savings", "Asset", "bi-piggy-bank", is_liquid=True),
+    AcctTypeSeed("HYSA", "Asset", "bi-piggy-bank",
+                 has_parameters=True, has_interest=True, is_liquid=True),
+    AcctTypeSeed("Money Market", "Asset", "bi-cash-stack",
+                 has_parameters=True, has_interest=True, is_liquid=True),
+    AcctTypeSeed("CD", "Asset", "bi-safe",
+                 has_parameters=True, has_interest=True),
+    AcctTypeSeed("HSA", "Asset", "bi-heart-pulse",
+                 has_parameters=True, has_interest=True),
+    AcctTypeSeed("Credit Card", "Liability", "bi-credit-card",
+                 has_revolving_credit=True),
+    AcctTypeSeed("Mortgage", "Liability", "bi-house",
+                 has_parameters=True, has_amortization=True, max_term_months=600),
+    AcctTypeSeed("Auto Loan", "Liability", "bi-car-front",
+                 has_parameters=True, has_amortization=True, max_term_months=120),
+    AcctTypeSeed("Student Loan", "Liability", "bi-mortarboard",
+                 has_parameters=True, has_amortization=True, max_term_months=300),
+    AcctTypeSeed("Personal Loan", "Liability", "bi-cash-coin",
+                 has_parameters=True, has_amortization=True, max_term_months=120),
+    AcctTypeSeed("HELOC", "Liability", "bi-bank",
+                 has_parameters=True, has_amortization=True, max_term_months=360),
+    AcctTypeSeed("401(k)", "Retirement", "bi-graph-up-arrow",
+                 has_parameters=True, is_pretax=True),
+    AcctTypeSeed("Roth 401(k)", "Retirement", "bi-graph-up-arrow",
+                 has_parameters=True),
+    AcctTypeSeed("Traditional IRA", "Retirement", "bi-graph-up-arrow",
+                 has_parameters=True, is_pretax=True),
+    AcctTypeSeed("Roth IRA", "Retirement", "bi-graph-up-arrow",
+                 has_parameters=True),
+    AcctTypeSeed("Brokerage", "Investment", "bi-bar-chart-line",
+                 has_parameters=True),
+    AcctTypeSeed("529 Plan", "Investment", "bi-mortarboard",
+                 has_parameters=True),
+    AcctTypeSeed("Property", "Asset", "bi-houses",
+                 has_parameters=True, has_appreciation=True),
 )
 
 
@@ -106,20 +108,18 @@ _ACCT_TYPE_METADATA_COLUMNS = (
 # wholesale from the previous three call sites' dict literals is the
 # canonical form -- changing any column here must be matched by a
 # database migration.
-# fmt: off
-# Pylint: ``line-too-long`` -- the ``Status`` rows are columnar-aligned
-# dict literals (one row per status, columns aligned to the boolean
-# flags) for the same scannability reason as ``ACCT_TYPE_SEEDS`` above;
-# wrapping individual rows harms readability.
-# pylint: disable=line-too-long
 _REF_TABLE_SEEDS = (
     # (model_attr_name, list of entries)
     ("TransactionType", ["Income", "Expense"]),
     ("Status", [
-        {"name": "Projected", "is_settled": False, "is_immutable": False, "excludes_from_balance": False},
-        {"name": "Paid",      "is_settled": True,  "is_immutable": True,  "excludes_from_balance": False},
-        {"name": "Received",  "is_settled": True,  "is_immutable": True,  "excludes_from_balance": False},
-        {"name": "Cancelled", "is_settled": False, "is_immutable": True,  "excludes_from_balance": True},
+        {"name": "Projected", "is_settled": False, "is_immutable": False,
+         "excludes_from_balance": False},
+        {"name": "Paid", "is_settled": True, "is_immutable": True,
+         "excludes_from_balance": False},
+        {"name": "Received", "is_settled": True, "is_immutable": True,
+         "excludes_from_balance": False},
+        {"name": "Cancelled", "is_settled": False, "is_immutable": True,
+         "excludes_from_balance": True},
     ]),
     ("FilingStatus", [
         "single", "married_jointly", "married_separately",
@@ -160,7 +160,7 @@ _REF_TABLE_SEEDS = (
     # those are already known wrong (N-275, N-379) -- which is why the split is
     # a financial statement rather than a label.  Seeded HERE as well as in the
     # migration for the reason the twin above is: the create_all path never
-    # runs a migration, and ``ref_cache.init()`` treats a missing row in an
+    # runs a migration, and ``ref_loader.load()`` treats a missing row in an
     # existing table as fatal.
     ("AccountOpeningSource", ["user_declared", "migration_derived"]),
     # ``EmployerContributionType`` / ``CompoundingFrequency`` (#38) --
@@ -229,7 +229,7 @@ _REF_TABLE_SEEDS = (
     # Every test database is migration-built and then reseeded, so a value
     # present in the enum and the migration but missing HERE fails only on the
     # ``create_all`` + ``seed_reference_data`` bootstrap (dev / test first-run,
-    # and the production deploy reseed) -- where ``ref_cache.init`` finds the
+    # and the production deploy reseed) -- where ``ref_loader.load`` finds the
     # table present and the row absent and raises, refusing to boot.  A dict
     # entry rather than a bare name because this table carries a display label
     # the upload form reads.
@@ -316,8 +316,6 @@ _REF_TABLE_SEEDS = (
         {"name": "Unpaid until paid", "is_pooled": False},
     ]),
 )
-# pylint: enable=line-too-long
-# fmt: on
 
 
 #: The one transaction type whose money left over may go back or carry over.
@@ -366,37 +364,20 @@ def seed_reference_data(session: Session, *, verbose: bool = False) -> None:
             by the deploy and ``scripts/seed_ref_tables.py`` to give
             the operator an audit trail.  Default False so test
             paths run silently.
-
-    Returns:
-        None.
     """
-    # Pylint: ``import-outside-toplevel`` -- deferred import:
-    # ``app.models.ref`` imports ``app.extensions`` which constructs the
-    # SQLAlchemy() singleton -- importing at module load would force
-    # ``app`` initialisation as a side-effect of ``import
-    # app.ref_seeds``, which the test bootstrap (which needs to set
-    # environment variables before app import) cannot tolerate.  The
-    # deferred import keeps this module side-effect free at import time.
-    # ``ref_models`` is threaded into the per-step helpers so they
-    # inherit the same deferral (no module-level import).
-    # pylint: disable=import-outside-toplevel
-    from app.models import ref as ref_models
-
-    _seed_account_type_categories(session, ref_models, verbose=verbose)
+    _seed_account_type_categories(session, verbose=verbose)
     # Flush so the category PKs are visible to the AccountType FK in
     # step 2.  Without this, those INSERTs would either fail with NOT
     # NULL on ``category_id`` or pick up stale IDs from a prior session.
     session.flush()
-    _seed_account_types(session, ref_models, verbose=verbose)
-    _seed_other_ref_tables(session, ref_models, verbose=verbose)
+    _seed_account_types(session, verbose=verbose)
+    _seed_other_ref_tables(session, verbose=verbose)
     # The pairs name a type and an answer by key, so both must be in.
     session.flush()
-    _seed_leftover_pairs(session, ref_models, verbose=verbose)
+    _seed_leftover_pairs(session, verbose=verbose)
 
 
-def _seed_account_type_categories(
-    session: Session, ref_models: ModuleType, *, verbose: bool = False
-) -> None:
+def _seed_account_type_categories(session: Session, *, verbose: bool = False) -> None:
     """Insert the 4 fixed ``AccountTypeCategory`` rows (idempotent).
 
     Asset / Liability / Retirement / Investment.  Existing rows are
@@ -406,8 +387,6 @@ def _seed_account_type_categories(
 
     Args:
         session: SQLAlchemy session bound to the target database.
-        ref_models: The ``app.models.ref`` module (passed in to keep
-            the deferred-import discipline of the public entry point).
         verbose: When True, prints one line per inserted row.
     """
     for cat_name in _ACCT_TYPE_CATEGORY_SEEDS:
@@ -422,9 +401,7 @@ def _seed_account_type_categories(
                 print(f"  + account_type_categories: {cat_name}")
 
 
-def _seed_account_types(
-    session: Session, ref_models: ModuleType, *, verbose: bool = False
-) -> None:
+def _seed_account_types(session: Session, *, verbose: bool = False) -> None:
     """Upsert the 19 ``AccountType`` rows from ``ACCT_TYPE_SEEDS``.
 
     Missing rows are INSERTed; existing rows have their metadata
@@ -435,13 +412,9 @@ def _seed_account_types(
     ``AccountTypeCategory`` rows to already be flushed -- their PKs back
     the ``category_id`` FK.
 
-    The metadata columns are named ONCE, in :data:`_ACCT_TYPE_METADATA_COLUMNS`,
-    and zipped against each row's trailing fields, so the INSERT arm and the
-    refresh arm cannot disagree about which columns a seed row carries (they
-    were two hand-written lists of the same names until plan step
-    credit_card:CC-1 added ``has_revolving_credit``).  ``strict=True`` makes a
-    row with a missing or extra field fail here, loudly, rather than seed a
-    column with its neighbour's value.  ``category_id`` is written on INSERT
+    The metadata columns are the fields of :class:`AcctTypeSeed` after its name
+    and category, so the INSERT arm and the refresh arm cannot disagree about
+    which columns a seed row carries.  ``category_id`` is written on INSERT
     only: an existing row keeps its category, as it always has.
 
     **The lookup is scoped to the BUILT-IN row** (``user_id IS NULL``), which
@@ -456,15 +429,16 @@ def _seed_account_types(
 
     Args:
         session: SQLAlchemy session bound to the target database.
-        ref_models: The ``app.models.ref`` module.
         verbose: When True, prints one line per inserted row.
     """
     cat_lookup = {
         c.name: c.id
         for c in session.query(ref_models.AccountTypeCategory).all()
     }
-    for name, cat_name, *metadata in ACCT_TYPE_SEEDS:
-        values = dict(zip(_ACCT_TYPE_METADATA_COLUMNS, metadata, strict=True))
+    for seed in ACCT_TYPE_SEEDS:
+        values = seed._asdict()
+        name = values.pop("name")
+        category_name = values.pop("category_name")
         existing = (
             session.query(ref_models.AccountType)
             .filter_by(name=name, user_id=None)
@@ -473,7 +447,7 @@ def _seed_account_types(
         if existing is None:
             session.add(ref_models.AccountType(
                 name=name,
-                category_id=cat_lookup[cat_name],
+                category_id=cat_lookup[category_name],
                 **values,
             ))
             if verbose:
@@ -483,9 +457,7 @@ def _seed_account_types(
                 setattr(existing, column, value)
 
 
-def _seed_other_ref_tables(
-    session: Session, ref_models: ModuleType, *, verbose: bool = False
-) -> None:
+def _seed_other_ref_tables(session: Session, *, verbose: bool = False) -> None:
     """Insert any missing rows in the non-AccountType ref tables.
 
     Driven by ``_REF_TABLE_SEEDS``.  Existing rows are left untouched, so
@@ -507,7 +479,6 @@ def _seed_other_ref_tables(
 
     Args:
         session: SQLAlchemy session bound to the target database.
-        ref_models: The ``app.models.ref`` module.
         verbose: When True, prints one line per inserted row.
     """
     for model_attr_name, entries in _REF_TABLE_SEEDS:
@@ -528,9 +499,7 @@ def _seed_other_ref_tables(
                         print(f"  + {model.__tablename__}: {entry}")
 
 
-def _seed_leftover_pairs(
-    session: Session, ref_models: ModuleType, *, verbose: bool = False
-) -> None:
+def _seed_leftover_pairs(session: Session, *, verbose: bool = False) -> None:
     """Insert the missing rows of ``ref.leftover_answers_by_type`` (step#6530).
 
     An expense may have every answer for money left over, and any other type
@@ -540,7 +509,6 @@ def _seed_leftover_pairs(
     Args:
         session: SQLAlchemy session bound to the target database, its
             transaction types and answers flushed.
-        ref_models: The ``app.models.ref`` module.
         verbose: When True, prints one line per inserted row.
     """
     pair = ref_models.LeftoverAnswerByType

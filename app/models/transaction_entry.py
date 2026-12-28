@@ -10,8 +10,9 @@ the remaining budget and the checking balance impact.
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy import ScalarSelect
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import InstrumentedAttribute, validates
+from sqlalchemy.orm import InstrumentedAttribute, column_property, validates
 
 from app.extensions import db
 from app.models.mixins import (
@@ -748,6 +749,25 @@ class TransactionEntry(
     READS_OFF_ITS_LINE = (
         "_TransactionEntry__line_day", "_TransactionEntry__line_amount",
     )
+
+    @classmethod
+    def map_its_line(cls, day: ScalarSelect, amount: ScalarSelect) -> None:
+        """Map what the bank line matched to a record says of it, read with the record.
+
+        Called once, by :mod:`app.models._line_word`, which writes the SQL when every table
+        it reads exists.  The two are private to this class: a ``column_property`` takes an
+        assignment in silence, and :attr:`line_day` and :attr:`moved`, which read them, refuse
+        one.
+
+        ``expire_on_flush=False``: a save of the row itself never changes what its line says.
+        With the default, every record saved would be read again, one statement each.
+
+        Args:
+            day: The SQL of the day the line posted.
+            amount: The SQL of what the line leaves for the record.
+        """
+        cls.__line_day = column_property(day, expire_on_flush=False)
+        cls.__line_amount = column_property(amount, expire_on_flush=False)
 
     @hybrid_property
     def line_day(self) -> date | None:

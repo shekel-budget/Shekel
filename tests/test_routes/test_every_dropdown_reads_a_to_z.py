@@ -43,14 +43,15 @@ _NAMES = [name for name, _type in _ACCOUNTS]
 
 
 @pytest.fixture(name="ids")
-def _ids(seed_user, seed_periods_today):  # pylint: disable=unused-argument
+def _ids(request, seed_user):
     """An owner whose accounts and jobs mix capitals, made in an order no sort gives.
 
-    Pylint: ``unused-argument`` -- ``seed_periods_today`` is asked for its rows.
+    ``seed_periods_today`` is asked for its rows.
 
     Returns:
         ``fund`` and ``job``, the ids the pages of one account and of one job are asked for by.
     """
+    request.getfixturevalue("seed_periods_today")
     add_card(seed_user, "Visa")
     add_savings(seed_user, "zelda savings")
     create_account_of_type(seed_user, db.session, "Property", "Boat")

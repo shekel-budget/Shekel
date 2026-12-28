@@ -77,12 +77,13 @@ def _the_cards_law():
 
 
 @pytest.fixture(name="plain")
-def _plain(app, seed_user, seed_periods, tax_law):  # pylint: disable=unused-argument
+def _plain(request, seed_user, tax_law):
     """The module docstring's owner on the card's law: its salary profile, committed.
 
-    Pylint: ``unused-argument`` -- ``app`` and ``seed_periods`` are asked for
-    their side effects, the app context and the owner's 2026 paydays.
+    ``app`` and ``seed_periods`` are asked for their side effects, the app
+    context and the owner's 2026 paydays.
     """
+    request.getfixturevalue("seed_periods")
     tax_law(_the_cards_law())
     profile = make_salary_profile(
         seed_user, db.session, name="Plain Job", pay=Decimal("3000.00"),

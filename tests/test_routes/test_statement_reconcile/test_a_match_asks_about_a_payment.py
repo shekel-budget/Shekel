@@ -90,10 +90,8 @@ def _on_jan_22():
 
 
 @pytest.fixture(name="client")
-def _client(on_jan_22, request):  # pylint: disable=unused-argument
+def _client(request):
     """The signed-in client.
-
-    Pylint: ``unused-argument`` -- *on_jan_22* orders the clock before the sign-in.
     """
     return request.getfixturevalue("auth_client")
 
@@ -113,11 +111,12 @@ def _the_balance(card):
 
 
 @pytest.fixture(name="payment")
-def _the_payment(seed_user, seed_periods, card, balance):  # pylint: disable=unused-argument
+def _the_payment(request, seed_user, seed_periods, card):
     """$200.00 from checking to the card, dated Jan 17, added after the balance was typed.
 
-    Pylint: ``unused-argument`` -- *balance* orders the typing before the payment.
+    *balance* orders the typing before the payment.
     """
+    request.getfixturevalue("balance")
     return _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
 
 
@@ -636,11 +635,12 @@ class TestAnAutomaticPayment:
     """The payoff the card works out, which came after the balance until its amount is another."""
 
     @pytest.fixture(name="payoff")
-    def _payoff_of_jan_16(self, seed_user, card, balance):  # pylint: disable=unused-argument
+    def _payoff_of_jan_16(self, request, seed_user, card):
         """The card's payoff dated Jan 16, asking the $800.00.
 
-        Pylint: ``unused-argument`` -- *balance* orders the typing before the payoff.
+        *balance* orders the typing before the payoff.
         """
+        request.getfixturevalue("balance")
         row = _row_of(_payoff(seed_user, card), _JAN_16)
         db.session.commit()
         return row

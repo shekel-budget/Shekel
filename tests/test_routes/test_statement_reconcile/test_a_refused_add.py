@@ -34,14 +34,15 @@ MERCHANT = "Food Lion"
 
 
 @pytest.fixture(name="groceries")
-def _groceries(app, seed_user):  # pylint: disable=unused-argument
+def _groceries(seed_user):
     """Where the charge goes."""
     return an_envelope(seed_user)
 
 
 @pytest.fixture(name="line")
-def _line(app, seed_user, groceries):  # pylint: disable=unused-argument
+def _line(request, seed_user):
     """A ``$54.12`` Food Lion charge, and an inbox with nothing beside it."""
+    request.getfixturevalue("groceries")
     line = a_bank_line(
         seed_user, an_import(seed_user), amount="-54.12", merchant=MERCHANT,
         posted_on=seed_user["bootstrap_period"].start_date + timedelta(days=1),

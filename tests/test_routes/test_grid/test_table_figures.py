@@ -55,11 +55,12 @@ def _drawn(html):
 
 
 @pytest.fixture(name="paycheck")
-def _paycheck(seed_user, seed_periods_today):  # pylint: disable=unused-argument
+def _paycheck(request, seed_user):
     """This paycheck, with the income and the rent of the module's docstring.
 
-    Pylint: ``unused-argument`` -- the schedule must be there before its paycheck is asked for.
+    The schedule must be there before its paycheck is asked for.
     """
+    request.getfixturevalue("seed_periods_today")
     now = current_pay_period(seed_user["user"].id)
     add_txn(db.session, seed_user, now, "Paycheck", "2000.00", is_income=True)
     add_txn(db.session, seed_user, now, "Rent", "1400.00")

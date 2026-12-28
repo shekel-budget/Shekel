@@ -54,7 +54,7 @@ _OWED = Decimal("-500.00")
 
 
 @pytest.fixture(name="card")
-def _card(app, seed_user):  # pylint: disable=unused-argument
+def _card(seed_user):
     """The owner's one credit card, owing $500.00."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
@@ -65,7 +65,7 @@ def _card(app, seed_user):  # pylint: disable=unused-argument
 
 
 @pytest.fixture(name="savings")
-def _savings(app, seed_user):  # pylint: disable=unused-argument
+def _savings(seed_user):
     """An account of the owner's outside checking and its cards."""
     savings = create_account_of_type(
         seed_user, db.session, "Savings", "Rainy Day",

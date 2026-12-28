@@ -66,11 +66,12 @@ def _calendar(spec, paydays, *eras, started=None):
 
 
 @pytest.fixture(name="every_paycheck")
-def _every_paycheck(app, seed_user, seed_periods):  # pylint: disable=unused-argument
+def _every_paycheck(request, app, seed_user):
     """The stored spec of an every-paycheck bill, for a case to date as it needs.
 
-    Pylint: ``unused-argument`` -- *seed_periods* is asked for only so the paychecks exist.
+    *seed_periods* is asked for only so the paychecks exist.
     """
+    request.getfixturevalue("seed_periods")
     with app.app_context():
         return recurrence_spec(
             make_expense_template(db.session, seed_user).recurrence_rule,

@@ -31,8 +31,8 @@ from tests._events import event_of, side_on
 # ── Fixture ─────────────────────────────────────────────────────────
 
 
-@pytest.fixture()
-def transfer_data(seed_full_user_data):
+@pytest.fixture(name="transfer_data")
+def _transfer_data(seed_full_user_data):
     """Provide everything the transfer service needs for these tests.
 
     Adds the default Transfers: Incoming and Transfers: Outgoing

@@ -146,12 +146,13 @@ def _raises_of(profile):
 
 
 @pytest.fixture(name="profile")
-def profile_fixture(seed_user, seed_periods):  # pylint: disable=unused-argument
+def profile_fixture(request, seed_user):
     """A salary profile on the seeded calendar, with no raise.
 
-    Pylint: ``unused-argument`` -- ``seed_periods`` is the calendar the
-    profile's paychecks are generated over, needed for its rows, never read.
+    ``seed_periods`` is the calendar the profile's paychecks are generated
+    over, needed for its rows, never read.
     """
+    request.getfixturevalue("seed_periods")
     return _create_profile(seed_user)
 
 

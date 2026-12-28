@@ -21,8 +21,6 @@ that test's clone, which the next test's setup drops with them.  The tests
 reach the role by ``SET ROLE``, which the suite's connecting role may do as the
 image's superuser.
 """
-# Pylint: ``redefined-outer-name`` -- pytest fixture pattern
-# pylint: disable=redefined-outer-name
 from __future__ import annotations
 
 from decimal import Decimal
@@ -80,8 +78,8 @@ def _audit_function_exists(session) -> bool:
     )).scalar()
 
 
-@pytest.fixture
-def session_executor():
+@pytest.fixture(name="session_executor")
+def _session_executor():
     """Return a callable suitable as ``apply_audit_infrastructure(executor)``.
 
     The closure runs each statement on the test session.  Tests must
@@ -286,8 +284,8 @@ class TestUserIdCapture:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def shekel_app_role():
+@pytest.fixture(name="shekel_app_role")
+def _shekel_app_role():
     """Grant the cluster's ``shekel_app`` role its runtime posture in this test's clone.
 
     The role is the cluster's from its start (the module docstring), so this

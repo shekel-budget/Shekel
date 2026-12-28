@@ -156,7 +156,7 @@ def _migration_refused_at_commit(tmp_path, monkeypatch) -> str:
 
 
 @pytest.fixture(name="unseeded_ref_row")
-def _unseeded_ref_row(app) -> None:
+def _unseeded_ref_row() -> None:
     """Delete, committed, one ref row nothing in the per-test database references.
 
     ``ref.statement_sources`` 'secu_checking_csv' backs an enum member

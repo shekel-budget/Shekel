@@ -76,13 +76,13 @@ def _into(envelope, line):
     )
 
 
-def _press(seed_user, *creations, matches=(), incomes=(),
+def _press(seed_user, *creations, pairs=(), incomes=(),
            consent=Consent.TICKED):
     """Apply one pass exactly as submitted: nothing here answers for anything."""
     return apply_reviewed(
         ReviewedBatch(
             transfers=(),
-            consent=consent, matches=tuple(matches), skips=(),
+            consent=consent, matches=tuple(pairs), skips=(),
             creations=tuple(creations), incomes=tuple(incomes),
         ),
         a_scope(seed_user),
@@ -111,13 +111,13 @@ def _refused(outcome):
 
 
 @pytest.fixture(name="groceries")
-def _groceries(app, seed_user):  # pylint: disable=unused-argument
+def _groceries(seed_user):
     """The envelope the charges go in."""
     return an_envelope(seed_user)
 
 
 @pytest.fixture(name="logged")
-def _logged(app, seed_user, groceries):  # pylint: disable=unused-argument
+def _logged(seed_user, groceries):
     """``$50.00`` at Food Lion, written down by hand and matched to nothing."""
     return a_purchase(
         seed_user, groceries, amount="50.00", description=MERCHANT,
@@ -125,7 +125,7 @@ def _logged(app, seed_user, groceries):  # pylint: disable=unused-argument
 
 
 @pytest.fixture(name="statement")
-def _statement(app, seed_user):  # pylint: disable=unused-argument
+def _statement(seed_user):
     """The import the charges came in."""
     return an_import(seed_user)
 
@@ -474,7 +474,7 @@ class TestOnePress:
             seed_user, groceries, logged, statement,
         )
 
-        outcome = _press(seed_user, sent, matches=(match,))
+        outcome = _press(seed_user, sent, pairs=(match,))
 
         assert outcome.refused == ()
         assert [item.line_ids for item in outcome.applied] == [
@@ -514,7 +514,7 @@ class TestOnePress:
             {replace(row, version_id=row.version_id + 1)},
         ))
 
-        outcome = _press(seed_user, sent, matches=(stale,))
+        outcome = _press(seed_user, sent, pairs=(stale,))
 
         assert outcome.applied == ()
         assert [item.line_ids for item in outcome.refused] == [
@@ -564,12 +564,12 @@ class TestAnEnvelopeThisPressSettled:
     """
 
     @pytest.fixture(name="later")
-    def _later(self, app, seed_user):  # pylint: disable=unused-argument
+    def _later(self, seed_user):
         """The paycheck after the one Shop was made in."""
         return a_later_period(seed_user)
 
     @pytest.fixture(name="shop")
-    def _shop(self, app, seed_user):  # pylint: disable=unused-argument
+    def _shop(self, seed_user):
         """The one-off, and the rule that asks for an envelope of its name."""
         shop = a_one_off_envelope(seed_user, name="Shop")
         a_rule(

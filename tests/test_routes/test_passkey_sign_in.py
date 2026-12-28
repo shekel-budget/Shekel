@@ -549,15 +549,12 @@ class TestTheFormToken:
     """With the form token checked, as production checks it: what passkey.js sends is enough."""
 
     @pytest.fixture(name="guarded")
-    def _guarded(self, app):
+    def _guarded(self):
         """A fresh app that checks the form token.
 
         Yields:
             The app.
         """
-        # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
-        # built first, as ``tests/_limited_app.py`` says each fresh app needs.
-        # pylint: disable=unused-argument
         guarded = suite_app_with(WTF_CSRF_ENABLED=True)
         try:
             yield guarded
@@ -599,15 +596,12 @@ class TestTheLimit:
     """The sign-in is limited per internet address as ``/login`` is (ruling#3469)."""
 
     @pytest.fixture(name="rate_app")
-    def _rate_app(self, app):
+    def _rate_app(self):
         """A fresh app with the limiter on from the start, as in production.
 
         Yields:
             The app.
         """
-        # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
-        # built first: the last app built decides whether the one limiter is on.
-        # pylint: disable=unused-argument
         with limited_app() as limited:
             yield limited
 

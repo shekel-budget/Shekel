@@ -135,7 +135,7 @@ def _neutralize_seed_checking(seed_user, anchor_period):
 
 
 @pytest.fixture()
-def seed_cross_page_account(app, seed_user):
+def seed_cross_page_account(seed_user):
     """Factory fixture for the PT-01 cross-page balance equality lock (HIGH-01).
 
     Returns a callable ``build(anchor_balance, expense_amount, entries)``

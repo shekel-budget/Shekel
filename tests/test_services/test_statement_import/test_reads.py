@@ -109,8 +109,8 @@ def _history(owner_id, account_id):
     return import_history(owner_id, account_id, bank_record(account_id)).records
 
 
-@pytest.fixture()
-def two_accounts(seed_user):
+@pytest.fixture(name="two_accounts")
+def _two_accounts(seed_user):
     """Return the seeded account plus a SECOND one owned by the same user."""
     checking_type = (
         db.session.query(AccountType).filter_by(name="Checking").one()

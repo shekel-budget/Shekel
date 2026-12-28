@@ -143,7 +143,7 @@ def _build_full_user_data(seed_user, periods):
 
 
 @pytest.fixture()
-def seed_full_user_data(app, seed_user, seed_periods):
+def seed_full_user_data(seed_user, seed_periods):
     """Create a rich dataset for User A (the primary test user).
 
     Includes transaction template, transaction, savings goal, savings
@@ -163,7 +163,7 @@ def seed_full_user_data(app, seed_user, seed_periods):
 
 
 @pytest.fixture()
-def seed_full_user_data_today(app, seed_user, seed_periods_today):
+def seed_full_user_data_today(seed_user, seed_periods_today):
     """Today-relative variant of seed_full_user_data.
 
     Identical payload to ``seed_full_user_data`` except the periods
@@ -180,7 +180,7 @@ def seed_full_user_data_today(app, seed_user, seed_periods_today):
 
 
 @pytest.fixture()
-def seed_full_second_user_data(app, seed_second_user, seed_second_periods):
+def seed_full_second_user_data(seed_second_user, seed_second_periods):
     """Create a rich dataset for User B (the second test user).
 
     Mirrors seed_full_user_data but with distinguishable names and
@@ -289,7 +289,7 @@ def seed_full_second_user_data(app, seed_second_user, seed_second_periods):
 
 
 @pytest.fixture()
-def seed_entry_template(app, seed_user, seed_periods):
+def seed_entry_template(seed_user, seed_periods):
     """Create a template with is_envelope=True and a transaction.
 
     The template is an expense-type template tied to the seed_user's checking

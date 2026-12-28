@@ -100,12 +100,13 @@ def _record(profile, payday):
 
 
 @pytest.fixture(name="profile")
-def profile_fixture(seed_user, seed_periods):  # pylint: disable=unused-argument
+def profile_fixture(request, seed_user):
     """A salary profile on the seeded calendar, its one pay entry from 2026-01-02, with no raise.
 
-    Pylint: ``unused-argument`` -- ``seed_periods`` is the calendar the
-    profile's paychecks and pay periods are read from, never read here.
+    ``seed_periods`` is the calendar the profile's paychecks and pay periods
+    are read from, never read here.
     """
+    request.getfixturevalue("seed_periods")
     return _create_profile(seed_user)
 
 

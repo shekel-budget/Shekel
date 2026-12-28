@@ -154,8 +154,8 @@ def each_request_has_its_own_g():
         yield
 
 
-@pytest.fixture(scope="session")
-def app():
+@pytest.fixture(scope="session", name="app")
+def _app():
     """Create the Flask application configured for testing."""
     application = create_app("testing")
     yield application
@@ -455,7 +455,7 @@ def owner_client(client):
 
 
 @pytest.fixture()
-def seeded_world(request, app):  # pylint: disable=unused-argument
+def seeded_world(request):
     """The world this test declared, as the plain data its builder returned.
 
     ``own_database`` has run by then, as it does before anything a test asks
@@ -486,8 +486,8 @@ def seeded_world(request, app):  # pylint: disable=unused-argument
     return dict(ids)
 
 
-@pytest.fixture()
-def client(app):
+@pytest.fixture(name="client")
+def _client(app):
     """Provide a Flask test client."""
     return app.test_client()
 

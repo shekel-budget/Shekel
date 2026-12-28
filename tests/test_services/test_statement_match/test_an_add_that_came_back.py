@@ -46,7 +46,7 @@ MERCHANT = "Food Lion"
 
 
 @pytest.fixture(name="statement")
-def _statement(app, seed_user):  # pylint: disable=unused-argument
+def _statement(seed_user):
     """The import the charges came in."""
     return an_import(seed_user)
 

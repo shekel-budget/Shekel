@@ -439,13 +439,8 @@ class TestEachClientHasItsOwnCounter:
     """Requests through nginx count per client, and no header buys another count."""
 
     @pytest.fixture
-    def rate_client(self, app):  # pylint: disable=unused-argument
+    def rate_client(self):
         """A client of a fresh app with the limiter on.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's
-        app is built before this one: each ``create_app`` re-initialises the
-        one global limiter, and the last app built decides whether it is on
-        (``tests/_limited_app.py``).
 
         Yields:
             The test client.
@@ -547,7 +542,7 @@ class TestEachAccountHasItsOwnCounter:
     """
 
     @pytest.fixture
-    def counted_app(self, app):  # pylint: disable=unused-argument
+    def counted_app(self):
         """A fresh app with the limiter on and an undecorated gated route.
 
         The limiter is on from the start of ``create_app``, as in production,
@@ -558,9 +553,6 @@ class TestEachAccountHasItsOwnCounter:
 
         The route costs nothing to answer and carries only the default
         ceiling, so its 30-a-minute clause is what a test spends.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's
-        app is built before this one, for the reason ``rate_client`` gives.
 
         Yields:
             The app.

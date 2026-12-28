@@ -9,7 +9,7 @@ from tests._test_helpers import create_account_of_type
 
 
 @pytest.fixture()
-def savings(app, seed_user):  # pylint: disable=unused-argument
+def savings(seed_user):
     """A second (Savings) account so a transfer has a destination.
 
     Created in the ``own_database`` fixture's app context (no nested context) so the

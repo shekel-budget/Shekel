@@ -73,10 +73,8 @@ class TestAStatementsPayment:
     """Jan 27's, overdue on Feb 2, when the payment is made each payday from Jan 30."""
 
     @pytest.fixture(name="overdue")
-    def _overdue(self, on_feb_2, auth_client, seed_user, seed_periods):  # pylint: disable=unused-argument
+    def _overdue(self, auth_client, seed_user, seed_periods):
         """Jan 27's payment, left by the switch.
-
-        Pylint: ``unused-argument`` -- *on_feb_2* orders the clock before the sign-in.
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)

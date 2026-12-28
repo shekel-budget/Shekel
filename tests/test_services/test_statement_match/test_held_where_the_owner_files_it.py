@@ -35,7 +35,7 @@ MERCHANT = "Food Lion"
 
 
 @pytest.fixture(name="charge")
-def _charge(app, seed_user):  # pylint: disable=unused-argument
+def _charge(seed_user):
     """A ``$54.12`` Food Lion charge nothing explains."""
     return a_bank_line(
         seed_user, an_import(seed_user), amount="-54.12", merchant=MERCHANT,
@@ -45,13 +45,13 @@ def _charge(app, seed_user):  # pylint: disable=unused-argument
 
 
 @pytest.fixture(name="groceries")
-def _groceries(app, seed_user):  # pylint: disable=unused-argument
+def _groceries(seed_user):
     """The envelope a rule would name."""
     return an_envelope(seed_user)
 
 
 @pytest.fixture(name="household")
-def _household(app, seed_user):  # pylint: disable=unused-argument
+def _household(seed_user):
     """Another envelope, holding ``$50.00`` logged under another store's name."""
     household = an_envelope(seed_user, name="Household")
     a_purchase(seed_user, household, amount="50.00", description="Target")
@@ -161,7 +161,7 @@ class TestWhatCountsAsAnAnswer:
     """The box says something about the rows it was shown beside, and no others."""
 
     @pytest.fixture(name="held")
-    def _held(self, app, seed_user, charge, household):
+    def _held(self, seed_user, charge, household):
         """Two rows in the picked envelope: ``$50.00`` and ``$12.00``."""
         a_purchase(seed_user, household, amount="12.00", description="Kroger")
         held = review_set(a_scope(seed_user)).held_if_added(PurchaseCreation(

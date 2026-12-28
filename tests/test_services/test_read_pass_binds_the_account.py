@@ -71,9 +71,8 @@ def _pass_for(seed, as_of=_AS_OF):
     return BalanceContext.build(seed["user"].id, as_of=as_of)
 
 
-@pytest.fixture()
-def foreign_loan(seed_second_user, seed_second_periods):
-    # pylint: disable=unused-argument
+@pytest.fixture(name="foreign_loan")
+def _foreign_loan(request, seed_second_user):
     """Return a CONFIGURED loan belonging to the second owner.
 
     The four loan funnels are graded against a real loan rather than against
@@ -85,6 +84,7 @@ def foreign_loan(seed_second_user, seed_second_periods):
     resolved schedule were the binding removed -- which is the state being
     refused.
     """
+    request.getfixturevalue("seed_second_periods")
     return create_loan_account(
         seed_second_user, db.session,
         LoanSpec(
@@ -330,10 +330,14 @@ class TestThePublicSeamInheritsTheBinding:
     """
 
     @pytest.fixture()
-    def foreign(self, seed_user, seed_periods, seed_second_user):
-        # pylint: disable=unused-argument
-        """Return ``(this owner's pass, the other owner's account)``."""
-        return _pass_for(seed_user), seed_second_user["account"]
+    def foreign(self, request, seed_user):
+        """Return ``(this owner's pass, the other owner's account)``.
+
+        This owner's paychecks are saved before the other owner is made.
+        """
+        request.getfixturevalue("seed_periods")
+        second = request.getfixturevalue("seed_second_user")
+        return _pass_for(seed_user), second["account"]
 
     def test_cash_balance_map_refuses(self, foreign):
         """The per-period cash map."""

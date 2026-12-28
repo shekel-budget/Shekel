@@ -235,7 +235,7 @@ class TestPickingAnotherEnvelopeAsksAgain:
     """The server answers; nothing on the page works it out."""
 
     @pytest.fixture(name="household")
-    def _household(self, app, seed_user):  # pylint: disable=unused-argument
+    def _household(self, seed_user):
         """An envelope holding ``$50.00`` under another store's name."""
         household = an_envelope(seed_user, name="Household")
         a_purchase(seed_user, household, amount="50.00", description="Target")
@@ -393,7 +393,7 @@ class TestARowOnAnotherAccountIsAskedAboutToo:
     """A card's page, and a purchase written down as paid from Checking (step#5197)."""
 
     @pytest.fixture(name="card_account")
-    def _card_account(self, app, seed_user):  # pylint: disable=unused-argument
+    def _card_account(self, seed_user):
         """The owner's credit card, whose statement the charge is on."""
         return add_card(seed_user, "Everyday Card")
 

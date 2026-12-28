@@ -51,8 +51,8 @@ from tests.test_routes.test_transfers._helpers import (
 )
 
 
-@pytest.fixture()
-def frozen_today(monkeypatch):
+@pytest.fixture(name="frozen_today")
+def _frozen_today(monkeypatch):
     """Pin the rule's clock so an "ended period" case is not a moving target.
 
     Returns:

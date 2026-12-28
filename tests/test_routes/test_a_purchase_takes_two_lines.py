@@ -35,10 +35,8 @@ _CUTS = ("text-truncate", "text-nowrap", "overflow-hidden", "mw-", "w-")
 
 
 @pytest.fixture(name="groceries")
-def _groceries(app, seed_user):  # pylint: disable=unused-argument
+def _groceries(seed_user):
     """A Projected $300.00 Groceries envelope on checking, which the companion sees too.
-
-    Pylint: ``unused-argument`` -- *app* is asked for its database, not read.
     """
     row = generate_row_of(
         make_expense_template(

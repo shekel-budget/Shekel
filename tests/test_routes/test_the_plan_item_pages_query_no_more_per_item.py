@@ -106,8 +106,8 @@ def _add_kinds(seed_user, periods, savings, first, count):
     db.session.commit()
 
 
-@pytest.fixture()
-def items_loaded(monkeypatch):
+@pytest.fixture(name="items_loaded")
+def _items_loaded(monkeypatch):
     """Count the plan items every call of the plan-item loader answers.
 
     The loader is patched on every ``app`` module that imported it by name,

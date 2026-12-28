@@ -40,8 +40,9 @@ ORIGINATION = date(2026, 3, 1)
 
 
 @pytest.fixture(name="loan_and_checking")
-def _loan_and_checking(seed_user, seed_periods):
+def _loan_and_checking(request, seed_user):
     """A mortgage originating 2026-03-01 (payment day 1) and its funding account."""
+    request.getfixturevalue("seed_periods")
     acct = create_loan_account(
         seed_user, db.session,
         LoanSpec(

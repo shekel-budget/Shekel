@@ -53,8 +53,8 @@ BARE_USER_PASSWORD = "barepass-12345"
 # --- Data Fixtures --------------------------------------------------------
 
 
-@pytest.fixture()
-def bare_user(app):
+@pytest.fixture(name="bare_user")
+def _bare_user():
     """A minimal user fixture: User + UserSettings only.
 
     No account, no pay periods, no scenario.  Tests that exercise
@@ -86,7 +86,7 @@ def bare_user(app):
 
 
 @pytest.fixture()
-def bare_auth_client(app, client, bare_user):  # pylint: disable=unused-argument
+def bare_auth_client(request, client):
     """Provide an authenticated test client for the bare user.
 
     Companion to ``auth_client``: bare_user has no account, no
@@ -96,6 +96,7 @@ def bare_auth_client(app, client, bare_user):  # pylint: disable=unused-argument
     data.  It signs in through the shared sign-in, on a browser the user
     trusts.
     """
+    request.getfixturevalue("bare_user")
     return sign_in_from_a_trusted_browser(
         client, BARE_USER_EMAIL, BARE_USER_PASSWORD, OWNERS_PAGE,
     )
@@ -136,7 +137,7 @@ def bare_user_with_cadence(bare_user):
 
 
 @pytest.fixture()
-def bare_periods(app, bare_user):
+def bare_periods(bare_user):
     """Generate 10 pay periods for ``bare_user`` starting 2026-01-02.
 
     The bare_user-companion to ``seed_periods`` for tests that test
@@ -375,8 +376,8 @@ def build_seed_user():
     }
 
 
-@pytest.fixture()
-def seed_user(app):  # pylint: disable=unused-argument
+@pytest.fixture(name="seed_user")
+def _seed_user():
     """Create and return a test user with settings, account, and scenario.
 
     Returns:
@@ -452,7 +453,7 @@ def _reset_seed_calendar(owner, first_payday, num_periods, cadence_days):
 
 
 @pytest.fixture()
-def seed_periods(app, seed_user):
+def seed_periods(seed_user):
     """Rebuild the seeded owner's schedule as 10 pay periods from 2026-01-02.
 
     The owner opens with one period at :data:`SEED_USER_BOOTSTRAP_START`, and
@@ -509,7 +510,7 @@ def build_periods_today(seed_user):
 
 
 @pytest.fixture()
-def seed_periods_today(app, seed_user):  # pylint: disable=unused-argument
+def seed_periods_today(seed_user):
     """Generate 10 biweekly pay periods so today falls in period 4.
 
     Use this fixture when the test exercises a code path that asks which
@@ -528,7 +529,7 @@ def seed_periods_today(app, seed_user):  # pylint: disable=unused-argument
 
 
 @pytest.fixture()
-def seed_schedule_at_cadence(app, seed_user):
+def seed_schedule_at_cadence(seed_user):
     """Return a factory that seeds the owner a schedule at a CHOSEN cadence.
 
     The parameterised sibling of :func:`seed_periods_today`, which is fixed at
@@ -549,8 +550,6 @@ def seed_schedule_at_cadence(app, seed_user):
     stated rather than left as a claim that happens to hold.
 
     Args:
-        app: The Flask app fixture (for the application context the writer
-            needs).
         seed_user: The owner these periods belong to.
 
     Returns:
@@ -583,16 +582,17 @@ def seed_schedule_at_cadence(app, seed_user):
 
 
 @pytest.fixture()
-def auth_client(app, client, seed_user):  # pylint: disable=unused-argument
+def auth_client(request, client):
     """Provide an authenticated test client.
 
     Logs in via the login form to get a proper session.
     """
+    request.getfixturevalue("seed_user")
     return log_in_seed_user(client)
 
 
 @pytest.fixture()
-def no_two_factor_client(app, client, seed_user):  # pylint: disable=unused-argument
+def no_two_factor_client(client, seed_user):
     """A browser signed in as the seed owner, whose two-factor a reset took away.
 
     The owner an account without two-factor is: one the reset act cleared
@@ -607,7 +607,7 @@ def no_two_factor_client(app, client, seed_user):  # pylint: disable=unused-argu
 
 
 @pytest.fixture()
-def seed_periods_52(app, seed_user):
+def seed_periods_52(seed_user):
     """Rebuild the seeded owner's schedule as 52 pay periods from 2026-01-02.
 
     :func:`seed_periods` at a two-year horizon, for the FIN cases that need

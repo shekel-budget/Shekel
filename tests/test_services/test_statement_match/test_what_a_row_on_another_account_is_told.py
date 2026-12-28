@@ -64,13 +64,13 @@ _CHANGE_IT = _change_it_to("Everyday Card")
 
 
 @pytest.fixture(name="card")
-def _card(app, seed_user):  # pylint: disable=unused-argument
+def _card(seed_user):
     """The owner's credit card, whose statement these lines are on."""
     return add_card(seed_user, "Everyday Card")
 
 
 @pytest.fixture(name="groceries")
-def _groceries(app, seed_user):  # pylint: disable=unused-argument
+def _groceries(seed_user):
     """Groceries, on Checking, where a card's charge is filed too."""
     return an_envelope(seed_user)
 

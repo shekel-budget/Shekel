@@ -31,11 +31,12 @@ _TOTALS = {
 
 
 @pytest.fixture(name="figures")
-def _figures(app, world):  # pylint: disable=unused-argument
+def _figures(request, app):
     """The small owner's daily balances, paycheck totals and grid cells.
 
-    Pylint: ``unused-argument`` -- ``world`` is asked for so its rows are there to read.
+    ``world`` is asked for so its rows are there to read.
     """
+    request.getfixturevalue("world")
     return read_figures(app, _DAILY)
 
 

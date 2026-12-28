@@ -27,7 +27,6 @@ The Alembic ``MigrationContext`` bootstrap mirrors
 ``test_c41_baseline_unique_migration.py``, which is this repository's
 established pattern for driving a migration's own callables from a test.
 """
-# pylint: disable=redefined-outer-name,unused-argument
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern.
 # ``unused-argument`` is unavoidable for ``restore_dropped_column``, which
 # yields nothing and is requested purely so its teardown reaches the cleanup
@@ -134,7 +133,7 @@ def with_the_pay_period_derived_columns():
 
 
 @pytest.fixture
-def without_the_schedule_key(with_the_pay_period_derived_columns):
+def without_the_schedule_key(request):
 
     """Run the schema DOWN to where R-F16's downgrade actually meets it.
 
@@ -160,6 +159,7 @@ def without_the_schedule_key(with_the_pay_period_derived_columns):
     ``tests/test_models/test_c4b2_pay_period_schedule_key.py`` runs
     ``downgrade`` then ``upgrade`` and checks the key comes back.
     """
+    request.getfixturevalue("with_the_pay_period_derived_columns")
     _run(_M_C4B2.downgrade, db.session)
     yield
 

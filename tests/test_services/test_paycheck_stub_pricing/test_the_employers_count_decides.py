@@ -48,12 +48,13 @@ _JANUARY = date(2027, 1, 1)
 
 
 @pytest.fixture(name="nine_thousand")
-def _nine_thousand(app, seed_user, seed_periods, tax_law):  # pylint: disable=unused-argument
+def _nine_thousand(request, seed_user, tax_law):
     """The ``$9,000.00`` owner with no lines, on the package's law: ``{"profile": ...}``.
 
-    Pylint: ``unused-argument`` -- ``app`` and ``seed_periods`` are asked for
-    their side effects, the app context and the owner's 2026 paydays.
+    ``app`` and ``seed_periods`` are asked for their side effects, the app
+    context and the owner's 2026 paydays.
     """
+    request.getfixturevalue("seed_periods")
     tax_law(_law())
     profile = make_salary_profile(
         seed_user, db.session, name="Big Job", pay=Decimal("9000.00"),

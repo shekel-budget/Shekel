@@ -141,8 +141,8 @@ def _settled(seed_user, period, name, amount, day):
     )
 
 
-@pytest.fixture()
-def a_disagreement(seed_user, seed_periods):
+@pytest.fixture(name="a_disagreement")
+def _a_disagreement(seed_user, seed_periods):
     """Seed the shape the whole design turns on, and return its day.
 
     A ``$100.00`` row the bank never posted, on books that opened ``$100.00``

@@ -77,8 +77,8 @@ def _record_len(calendar, sink):
     return calendar
 
 
-@pytest.fixture()
-def observed_modes(app):
+@pytest.fixture(name="observed_modes")
+def _observed_modes():
     """Record the isolation mode of every transaction opened while active.
 
     Registered AFTER :mod:`app.db_transaction`'s own ``after_begin`` listener,
@@ -107,8 +107,8 @@ def observed_modes(app):
         event.remove(Session, "after_begin", _record)
 
 
-@pytest.fixture()
-def observed_statements(app):
+@pytest.fixture(name="observed_statements")
+def _observed_statements():
     """Record every statement the engine executes while active.
 
     On the ``Engine`` class rather than on this app's engine, for the reason

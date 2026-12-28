@@ -112,10 +112,8 @@ def _today(request):
 
 
 @pytest.fixture(name="client")
-def _client(today, request):  # pylint: disable=unused-argument
+def _client(request):
     """The signed-in client.
-
-    Pylint: ``unused-argument`` -- *today* orders the clock before the sign-in.
     """
     return request.getfixturevalue("auth_client")
 

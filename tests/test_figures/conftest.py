@@ -27,11 +27,12 @@ def _records(seed_user, seed_periods_today, world):
 
 
 @pytest.fixture(name="earner")
-def _earner(seed_user, seed_periods_today, world):  # pylint: disable=unused-argument
+def _earner(request, seed_user, seed_periods_today):
     """The same owner with an account that earns interest beside the ones that earn none.
 
-    Pylint: ``unused-argument`` -- ``world`` is asked for so its rows are there first.
+    ``world`` is asked for so its rows are there first.
     """
+    request.getfixturevalue("world")
     return add_earner(seed_user, seed_periods_today)
 
 

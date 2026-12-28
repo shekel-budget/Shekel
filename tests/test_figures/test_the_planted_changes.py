@@ -143,11 +143,12 @@ class _Shop:
 
 
 @pytest.fixture(name="shop")
-def _shop(seed_user, periods, world):  # pylint: disable=unused-argument
+def _shop(request, seed_user, periods):
     """The purchase, its day and the next in one month, beside ``world``.
 
-    Pylint: ``unused-argument`` -- ``world`` is asked for so its rows are there to read.
+    ``world`` is asked for so its rows are there to read.
     """
+    request.getfixturevalue("world")
     return _open_the_shop(seed_user, periods[2], bank=("7.00", "993.00"))
 
 

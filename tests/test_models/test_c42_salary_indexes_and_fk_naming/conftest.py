@@ -27,7 +27,7 @@ from ._helpers import _M_C42
 
 
 @pytest.fixture(autouse=True)
-def _c42_schema(app, seed_user):  # pylint: disable=unused-argument
+def _c42_schema(request, app):
     """Run every case here under plan step ``salary:R18-a``'s downgrade.
 
     Two of the six C-42 indexes and two of its four FK renames live on
@@ -43,7 +43,7 @@ def _c42_schema(app, seed_user):  # pylint: disable=unused-argument
     The owner is built before the rewind, since the app builds one at head:
     recording a payday reads the payroll lines (step#5216).
 
-    Pylint: ``unused-argument`` -- *seed_user* is asked for only so it is built first.
+    *seed_user* is asked for only so it is built first.
 
     Nothing is replayed: the ``own_database`` fixture re-clones the per-worker
     database for every test, and no case here reads a line through the
@@ -59,6 +59,7 @@ def _c42_schema(app, seed_user):  # pylint: disable=unused-argument
     newest, runs before both
     (:func:`~tests._test_helpers.step_down_through_the_old_credit_drop`).
     """
+    request.getfixturevalue("seed_user")
     with app.app_context():
         step_down_through_the_old_credit_drop(db.session)
         rewind_the_per_user_tax_tables(db.session)

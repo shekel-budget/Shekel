@@ -48,7 +48,7 @@ _CHARGED = "Interest Charge Purchases"
 
 
 @pytest.fixture(name="card")
-def _card(app, seed_user):  # pylint: disable=unused-argument
+def _card(seed_user):
     """The owner's one credit card, owing $800.00."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",

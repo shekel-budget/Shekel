@@ -120,10 +120,10 @@ from tests._shard import SHARD_ENV, apply_shard, parse_shard
 from tests._app_fixtures import (
     _calendar_sweep,
     _seeded_snapshots,
-    app,
+    _app,
     below_the_old_credit_drop,
     below_the_transfer_column_drop,
-    client,
+    _client,
     each_request_has_its_own_g,
     fast_bcrypt,
     own_database,
@@ -136,14 +136,14 @@ from tests._seed_owner_fixtures import (
     auth_client,
     bare_auth_client,
     bare_periods,
-    bare_user,
+    _bare_user,
     bare_user_with_cadence,
     no_two_factor_client,
     seed_periods,
     seed_periods_52,
     seed_periods_today,
     seed_schedule_at_cadence,
-    seed_user,
+    _seed_user,
 )
 from tests._cross_page_fixtures import (
     cross_page_investment_ctx,
@@ -161,7 +161,7 @@ from tests._other_user_fixtures import (
     second_user,
     seed_companion,
     seed_second_periods,
-    seed_second_user,
+    _seed_second_user,
 )
 from tests._dataset_fixtures import (
     seed_entry_template,

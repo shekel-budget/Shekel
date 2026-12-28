@@ -11,7 +11,7 @@ from app.models.ref import Status
 
 
 @pytest.fixture()
-def transfer_data(app, seed_full_user_data):
+def transfer_data(seed_full_user_data):
     """Provide everything the transfer service needs for creation tests.
 
     Adds the default Transfers: Incoming and Transfers: Outgoing

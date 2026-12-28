@@ -84,7 +84,7 @@ class TestARowTheLineCouldBe:
     """$450.00 planned to Savings near the day; the bank shows $500.00 leaving."""
 
     @pytest.fixture(name="savings")
-    def _savings(self, app, seed_user):  # pylint: disable=unused-argument
+    def _savings(self, seed_user):
         """The account at the other end."""
         return a_savings(seed_user)
 

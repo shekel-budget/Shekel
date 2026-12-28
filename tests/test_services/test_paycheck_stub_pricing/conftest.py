@@ -16,12 +16,13 @@ from ._helpers import _law
 
 
 @pytest.fixture(name="owner")
-def _owner(app, seed_user, seed_periods, tax_law):  # pylint: disable=unused-argument
+def _owner(request, seed_user, tax_law):
     """The module docstring's owner, committed: ``{"profile", "health", "phone"}``.
 
-    Pylint: ``unused-argument`` -- ``app`` and ``seed_periods`` are asked for
-    their side effects, the app context and the owner's 2026 paydays.
+    ``app`` and ``seed_periods`` are asked for their side effects, the app
+    context and the owner's 2026 paydays.
     """
+    request.getfixturevalue("seed_periods")
     tax_law(_law())
     profile = make_salary_profile(
         seed_user, db.session, name="Day Job", pay=Decimal("3000.00"),

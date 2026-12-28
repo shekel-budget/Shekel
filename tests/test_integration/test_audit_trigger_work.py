@@ -43,11 +43,8 @@ from tests._audit_trigger_workloads import (
 
 
 @pytest.fixture(name="owner")
-def _owner(app):  # pylint: disable=unused-argument
+def _owner():
     """The owner every workload writes as (:func:`build_owner`).
-
-    Pylint: ``unused-argument`` -- ``app`` and ``db`` are requested for the
-    application context and the test's own database the builder writes into.
     """
     return build_owner()
 

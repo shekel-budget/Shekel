@@ -78,7 +78,7 @@ _WHY = (
 
 
 @pytest.fixture(name="card")
-def _card(app, seed_user):  # pylint: disable=unused-argument
+def _card(seed_user):
     """The module's Visa: $0.00 owed and $30.00 of cash back, redeemed by hand."""
     start = seed_user["bootstrap_period"].start_date
     card = create_account_of_type(

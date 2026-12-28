@@ -687,15 +687,12 @@ class TestTheCodeFormIsLimitedByThePendingAccount:
     """
 
     @pytest.fixture
-    def rate_app(self, app):
+    def rate_app(self):
         """A fresh app with the limiter on from the start, as in production.
 
         Yields:
             The app.
         """
-        # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
-        # built first: the last app built decides whether the one limiter is on.
-        # pylint: disable=unused-argument
         with limited_app() as limited:
             yield limited
 

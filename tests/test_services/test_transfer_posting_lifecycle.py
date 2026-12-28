@@ -36,7 +36,6 @@ AFTER the origination assertion -- so the settled effect is exactly the
 post-assertion effect riding on top of the opening.  All money is ``Decimal``
 from strings, with the arithmetic shown per the testing standard.
 """
-# pylint: disable=redefined-outer-name
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture
 # pattern; test bodies bind fixtures by name.
 from __future__ import annotations
@@ -140,8 +139,8 @@ def _assert_reconciles(scenario_id, *accounts):
         )
 
 
-@pytest.fixture()
-def savings(app, seed_user):  # pylint: disable=unused-argument
+@pytest.fixture(name="savings")
+def _savings(seed_user):
     """A second (Savings) account so a transfer has a destination.
 
     Created in the ``own_database`` fixture's app context (no nested context) so the

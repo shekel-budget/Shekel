@@ -28,13 +28,14 @@ _NEEDS_TWO = "A transfer needs two accounts"
 
 
 @pytest.fixture(name="accounts")
-def _accounts(seed_user, seed_periods_today):  # pylint: disable=unused-argument
+def _accounts(request, seed_user):
     """The owner's Checking, a Savings, a card and a loan, by the name each test calls it.
 
     The card's name comes first, as Capital One does before Checking on Josh's own list.
 
-    Pylint: ``unused-argument`` -- ``seed_periods_today`` is asked for its rows.
+    ``seed_periods_today`` is asked for its rows.
     """
+    request.getfixturevalue("seed_periods_today")
     held = {
         "Checking": seed_user["account"],
         "Savings": add_savings(seed_user, "Savings"),

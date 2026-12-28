@@ -357,13 +357,14 @@ class TransferUpdateSchema(BaseSchema):
     def complete_the_answer(self, data, **_kwargs):
         """Put on a Yes the day and the amount sent, and the paying account's answer.
 
-        And put what is said of the two openings together, empty where nothing is: this door
-        hears a person, so the service refuses a Paid that lacks one.
+        And put what is said of the two openings together.
         """
-        data["opening_answers"] = tuple(
+        openings = tuple(
             answer for field in ("opening_answer_from", "opening_answer_to")
             if (answer := data.pop(field, None)) is not None
         )
+        if openings:
+            data["opening_answers"] = openings
         said = {
             "sent_on": data.pop("balance_sent_on", None),
             "amount": data.pop("balance_sent_amount", None),

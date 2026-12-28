@@ -369,11 +369,13 @@ class TestWhatShowsAfterwards:
         ("out_of", False, "Went out after you opened Savings with $1,000.00 on Jan 16."),
     ])
     def test_what_he_said(self, request, account, already, says):
-        """In plain words, with Change."""
+        """In plain words, with Change, and the question itself put away."""
         popup = request.getfixturevalue(account)
         popup.pays(_said(popup.savings, already))
 
-        assert f"{says} Change this answer for Savings" in popup.says()
+        shows = popup.says()
+        assert f"{says} Change this answer for Savings" in shows
+        assert "with on Jan 16?" not in shows
 
     @pytest.mark.parametrize("arrives, says", [
         (True, "Counted on top of the $1,000.00 you opened Savings with on Jan 16."),
@@ -401,6 +403,22 @@ class TestWhatShowsAfterwards:
         words = into.says()
         assert "Already in the $1,000.00" in words
         assert words.count("(a guess)") == 1
+
+    @pytest.mark.parametrize("already", [True, False])
+    def test_undone_with_the_question_open(self, into, already):
+        """Change, an answer, then Undo: the payment goes, and what was said over it with it.
+
+        Every button posts the open question.  Heard, a Yes would mark it Paid again.
+        """
+        into.pays(_said(into.savings, True))
+
+        response = into.press(
+            "Undo payment", opening_answer_to=_said(into.savings, already).posted,
+        )
+
+        assert response.status_code == 200
+        assert is_projected(into.row)
+        assert into.row.after_balance_id is None
 
     def test_a_yes_shows_beside_the_line_its_bank_posted_later(self, into):
         """Savings' own line of Jan 17: it was in the $1,000.00 all the same, and he may say no."""

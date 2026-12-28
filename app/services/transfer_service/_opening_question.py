@@ -79,7 +79,6 @@ from app.services.transfer_service._opening_reach import (
 from app.services.transfer_service._side_days import PairDays
 from app.utils.balance_predicates import (
     enters_settled_band,
-    is_projected,
     settled_status_ids,
 )
 from app.utils.dates import day_with_year_if_not_this
@@ -442,7 +441,7 @@ def _both_sides(transfer: Transfer) -> tuple[_SideAsked, ...]:
 
 
 def mark_as_moved(transfer: Transfer, updates: "dict[str, object]") -> None:
-    """Turn a Yes about an unpaid transfer into the Paid it means (this step's Decision).
+    """Turn a Yes about a transfer not paid into the Paid it means (this step's Decision).
 
     The $200.00 was already in the $1,000.00 savings was opened with, so it had moved.  Kept
     on a transfer still to come it would be counted twice, $1,200.00.  A payment into a card
@@ -451,12 +450,13 @@ def mark_as_moved(transfer: Transfer, updates: "dict[str, object]") -> None:
 
     Args:
         transfer: The transfer, before any write.
-        updates: The save's fields, mutated in place: the status becomes Paid.
+        updates: The save's fields, mutated in place: the status becomes Paid, which the
+            save refuses of a cancelled one.
 
     Raises:
         AnswerRefused: The save also cancels the transfer.
     """
-    if not is_projected(transfer) or not any(
+    if transfer.status_id in settled_status_ids() or not any(
         answer.already_in for answer in updates.get("opening_answers", ())
     ):
         return

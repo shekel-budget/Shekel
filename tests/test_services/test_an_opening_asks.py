@@ -28,6 +28,7 @@ from app.services.balance_at import BalanceContext, balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening
 from app.services.pay_calendar import calendar_for
+from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service import (
     AnswerRefused,
     BalanceAnswer,
@@ -131,6 +132,11 @@ class _Asked:
         """Mark it Paid that day, with what he says."""
         self.save(on, *answers, status_id=ref_cache.status_id(StatusEnum.DONE), **changes)
 
+    def undo(self):
+        """Undo its payment."""
+        transfer_service.undo_transfer(self.transfer.id, self.transfer.user_id, press=None)
+        db.session.commit()
+
     def refuses(self, kind, act, *args, **changes):
         """Have *act* refused, and return what it says."""
         with pytest.raises(kind) as refused:
@@ -217,6 +223,9 @@ class TestWhenItIsAsked:
 
         assert asked.asks(3) == {}
         assert asked.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
+
+        asked.undo()
+        assert asked.asks(3) == {"The Savings": None}
 
 
 class TestWhatPaidDoesWithIt:
@@ -313,10 +322,7 @@ class TestWhatPaidDoesWithIt:
         savings = asked.open()
         asked.plan(savings)
         asked.pay(3, (savings, True))
-        transfer_service.undo_transfer(
-            asked.transfer.id, asked.transfer.user_id, press=None,
-        )
-        db.session.commit()
+        asked.undo()
 
         assert asked.asks(3) == {"The Savings": None}
         asked.refuses(OpeningUnanswered, asked.pay, 3)
@@ -354,6 +360,19 @@ class TestAnsweredBeforePaid:
         )
         assert is_projected(asked.transfer)
 
+    def test_a_yes_about_a_cancelled_one_is_refused(self, asked):
+        """Not Paid, and never kept as the No an unpaid one keeps."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.save(0, status_id=ref_cache.status_id(StatusEnum.CANCELLED))
+
+        with pytest.raises(ValidationError, match="Cancelled"):
+            asked.save(3, (savings, True))
+        db.session.rollback()
+
+        assert asked.transfer.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+        assert asked.transfer.after_balance_id is None
+
     def test_a_yes_for_one_account_asks_of_the_other(self, asked):
         """It is Paid now, and Paid waits for both."""
         savings, checking = asked.open(), asked.open("Checking")
@@ -368,7 +387,10 @@ class TestAnsweredBeforePaid:
 
     @pytest.mark.parametrize("arrives, reads", [(True, _WITH_IT), (False, _LESS_IT)])
     def test_a_no_is_kept_until_paid_and_through_an_undo(self, asked, arrives, reads):
-        """He says it once, of either account: Paid with nobody asked, undone, and Paid again."""
+        """He says it once, of either account: Paid with nobody asked, undone, and Paid again.
+
+        Paid the day it opened, and three days on.  One place holds it at a time.
+        """
         savings = asked.open()
         accounts = {"to_account": savings} if arrives else {
             "to_account": asked.checking, "from_account": savings,
@@ -377,19 +399,22 @@ class TestAnsweredBeforePaid:
 
         asked.save(0, (savings, False))
         assert is_projected(asked.transfer)
-        for _ in range(2):
+        opened_with = account_opening_fact(savings.id).balance_id
+        for paid_on in (0, 3):
             assert asked.asks(3) == {"The Savings": False}
-            with asked.held(3):
+            [leg] = [
+                leg for leg in transfer_sides(asked.transfer) if leg.account_id == savings.id
+            ]
+            assert leg.after_balance_id == opened_with
+            with asked.held(paid_on):
                 transfer_service.press_paid(asked.transfer.id, asked.transfer.user_id)
                 db.session.commit()
             side = side_on(event_of(asked.transfer), savings)
-            assert side.after_balance_id == account_opening_fact(savings.id).balance_id
+            assert side.after_balance_id == opened_with
+            assert asked.transfer.paying_after_balance_id is None
             assert asked.asks(3) == {"The Savings": False}
-            assert asked.reads(savings, 0, 3) == [_THOUSAND, reads]
-            transfer_service.undo_transfer(
-                asked.transfer.id, asked.transfer.user_id, press=None,
-            )
-            db.session.commit()
+            assert asked.reads(savings, 3) == [reads]
+            asked.undo()
 
     def test_a_no_changed_to_a_yes(self, asked):
         """The Yes is what he says now, and the record keeps that alone."""

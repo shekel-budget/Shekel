@@ -21,7 +21,6 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from tests.test_figures._expecting import MODULES, amounts, expect
-from tools.ci.exit_status import NOTHING_MEASURED
 
 _DRAWN = MODULES / "a_cancelled_item_is_drawn.py"
 
@@ -264,7 +263,7 @@ def test_a_grid_that_does_not_say_what_its_cells_do_ends_the_run(
         f"page/grid/on-{seed_user['account'].id}": amounts(
             "1000.00", *["0.00"] * 10, "31.00, 31.00, 31.00"),
     })
-    assert done.returncode == NOTHING_MEASURED, done.stderr
+    assert done.returncode == 1, done.stderr
     assert "the page does not say [Decimal('30.00'), Decimal('30.00'), Decimal('30')]" in (
         done.stderr)
     assert not written.exists()

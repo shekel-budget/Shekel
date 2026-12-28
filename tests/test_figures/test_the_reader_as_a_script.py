@@ -1,4 +1,4 @@
-"""``tests/figures/read.py`` run as the runner will run it: by path, as a child, under production.
+"""``tests/figures/read.py`` run as the runner runs it: a module, as a child, under production.
 
 The child's clock is frozen at this test's own instant, as the release kit's side probes freeze
 theirs (``tools/rehearsal/side/deploy.py``), so the two agree under the calendar sweep.  It
@@ -18,7 +18,6 @@ from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import enable_mfa, rebuild_calendar
 from tests.figures.families import FAMILIES
-from tools.ci.exit_status import NOTHING_MEASURED
 
 #: Every family but two, by the run that reads it: the long ones apart, so that none nears the
 #: suite's time limit.  The past days and the pages have a test each, of an owner with two
@@ -26,14 +25,14 @@ from tools.ci.exit_status import NOTHING_MEASURED
 _LONG = ("balance", "spending")
 _RUNS = (_LONG, tuple(word for word in FAMILIES if word not in ("page", "past", *_LONG)))
 
-#: Freeze the clock, refuse ``pytest``, then run the script as ``python read.py OUT`` has it.
+#: Freeze the clock, refuse ``pytest``, then run it as ``python -m tests.figures.read OUT`` does.
 _CHILD = """
 import datetime, runpy, sys
 import time_machine
-instant, *sys.argv = sys.argv[1:]
+instant = sys.argv.pop(1)
 sys.modules["pytest"] = None
 with time_machine.travel(datetime.datetime.fromisoformat(instant), tick=False):
-    runpy.run_path(sys.argv[0], run_name="__main__")
+    runpy.run_module("tests.figures.read", run_name="__main__", alter_sys=True)
 """
 
 
@@ -45,7 +44,7 @@ def _read(written, *words):
     return subprocess.run(
         [
             sys.executable, "-c", _CHILD, datetime.now(timezone.utc).isoformat(),
-            str(REPO_ROOT / "tests" / "figures" / "read.py"), str(written), *words,
+            str(written), *words,
         ],
         env=production_env(db.engine.url.render_as_string(hide_password=False)),
         cwd=REPO_ROOT, capture_output=True, text=True, timeout=40, check=False,
@@ -114,7 +113,7 @@ def test_asked_for_all_but_some_it_reads_every_other_family(tmp_path):
 def test_asked_for_none_it_reads_every_family(tmp_path):
     """No loan is paid in ``World``, so it ends at the eighth family, having read seven."""
     done = _read(tmp_path / "figures.json")
-    assert done.returncode == NOTHING_MEASURED, done.stderr
+    assert done.returncode == 1, done.stderr
     assert "NothingMeasured: the family loan found no figure" in done.stderr
 
 
@@ -148,10 +147,10 @@ def test_words_it_does_not_take_are_refused(tmp_path, words):
 
 
 @pytest.mark.usefixtures("bare_user")
-def test_a_run_that_measured_nothing_exits_two_and_writes_no_file(tmp_path):
+def test_a_run_that_measured_nothing_exits_one_and_writes_no_file(tmp_path):
     """No user holds a scenario: the reason on stderr, and no part of a file."""
     written = tmp_path / "figures.json"
     done = _read(written)
-    assert done.returncode == NOTHING_MEASURED, done.stderr
+    assert done.returncode == 1, done.stderr
     assert "NothingMeasured: no user holds a scenario" in done.stderr
     assert not written.exists()

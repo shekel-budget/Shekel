@@ -19,10 +19,11 @@ the same line of code, where it is in none), in the same words.  No path is part
 file moved or split adds nothing.  What finds no such fault may still be an old one its author
 edited: one of the same rule in the same file, when both are in one test, or when the old test
 or line is gone from that file and the new one was not in it.  So a test renamed adds nothing,
-and no file gains a fault by it.  An import of private code is known by what it reaches and its
-file (:data:`_REACH`): pylint places one inside a function by the function and one at the top by
-its line, and moving it adds no reach (step#7457).  Pylint's own figure ("Too many arguments
-(7/5)") is left out of the words and compared as a number, which may fall and never rise.
+and no file gains a fault by it.  An import of private code is known by the private module it
+reaches and its file (:data:`_REACH`): pylint places one inside a function by the function and
+one at the top by its line, and moving it adds no reach (step#7457).  Pylint's own figure ("Too
+many arguments (7/5)") is left out of the words and compared as a number, which may fall and
+never rise.
 
 **A disable hides nothing from it.**  Each message a disable comment silences is counted as a
 fault of its own (pylint's ``suppressed-message``), so neither a new disable nor a new fault
@@ -77,7 +78,7 @@ TESTS, MANUAL = "tests/", "tests/manual/"
 _RULES = (".pylintrc", "tools/pylint")
 #: The rules pylint can only answer over the whole tree.
 _COPIED, _CYCLE = _WHOLE_TREE = ("duplicate-code", "cyclic-import")
-#: The rule that a file imports what another package keeps private.  Its words name what.
+#: The rule that a file imports what another package keeps private.  Its words name the module.
 _REACH = "shekel-private-module-import"
 #: What the folder an older tree is laid out in is named by.
 _SCRATCH = "shekel-tests-lint-"

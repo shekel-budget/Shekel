@@ -57,7 +57,7 @@ def _a_card_payment_and_a_payback_another_period_holds(seed_user):
     pass's ``held_rows`` is already bounded to the span the recorded
     lines cover (``_covered.covered_paychecks``), so without a line in
     the earlier period the row there is not offered by ANY surface and
-    this class would be grading the bound rather than the reach.
+    a test of it would be grading the bound rather than the reach.
 
     Returns:
         ``(line, the_earlier_row_name)``.

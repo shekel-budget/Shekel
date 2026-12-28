@@ -42,9 +42,9 @@ class TestTheReconcileRoute:
     one already recorded) is graded in full at the service, in
     ``test_services/test_reconcile_service/test_the_outstanding_set.py``.  What
     is graded here is the ROUTE: that it finds the assertion's day itself,
-    refuses a non-owner, leaves another account's purchases alone, and commits.
-    The prompt after a true-up is ``test_reconcile_prompt.py``'s, and the write
-    door ``test_reconcile_writes.py``'s.
+    leaves another account's purchases alone, and commits.  That it refuses
+    anyone but the owner is ``test_reconcile_writes.py``'s, with the rest of the
+    write door, and the prompt after a true-up ``test_reconcile_prompt.py``'s.
     """
 
     def test_a_true_up_alone_records_no_posting_day(

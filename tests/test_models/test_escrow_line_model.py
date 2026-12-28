@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion, EscrowLine
 from tests._test_helpers import create_loan_account, LoanSpec
 
@@ -26,7 +27,6 @@ _ORIGINATION = date(2018, 12, 1)
 
 def _make_line(loan_id, name="Property Tax & Insurance"):
     """Insert and flush one escrow line for ``loan_id``; return it."""
-    from app.extensions import db
 
     line = EscrowLine(account_id=loan_id, name=name)
     db.session.add(line)
@@ -36,7 +36,6 @@ def _make_line(loan_id, name="Property Tax & Insurance"):
 
 def _make_version(line_id, effective_date, annual, *, is_removed=False):
     """Insert and flush one version under ``line_id``; return it."""
-    from app.extensions import db
 
     version = EscrowComponentVersion(
         line_id=line_id, effective_date=effective_date,
@@ -50,7 +49,7 @@ def _make_version(line_id, effective_date, annual, *, is_removed=False):
 class TestVersionConstraints:
     """The version table enforces the supersession invariants at the DB tier."""
 
-    def test_unique_line_effective_date(self, app, db, seed_user):
+    def test_unique_line_effective_date(self, app, seed_user):
         """Two versions of ONE line on the SAME effective date are rejected.
 
         ``uq_escrow_versions_line_effective`` -- a same-day correction edits the
@@ -63,7 +62,7 @@ class TestVersionConstraints:
             with pytest.raises(IntegrityError):
                 _make_version(line.id, _ORIGINATION, Decimal("8003.88"))
 
-    def test_same_effective_date_across_lines_allowed(self, app, db, seed_user):
+    def test_same_effective_date_across_lines_allowed(self, app, seed_user):
         """Two DIFFERENT lines may each carry a version on the same date.
 
         The uniqueness is per line (tax + insurance both starting at origination
@@ -79,7 +78,7 @@ class TestVersionConstraints:
             db.session.commit()
             assert db.session.query(EscrowComponentVersion).count() == 2
 
-    def test_negative_annual_amount_rejected(self, app, db, seed_user):
+    def test_negative_annual_amount_rejected(self, app, seed_user):
         """``ck_escrow_versions_nonneg_annual_amount`` rejects a negative amount."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Neg Loan"))
@@ -87,7 +86,7 @@ class TestVersionConstraints:
             with pytest.raises(IntegrityError):
                 _make_version(line.id, _ORIGINATION, Decimal("-1.00"))
 
-    def test_inflation_rate_above_one_rejected(self, app, db, seed_user):
+    def test_inflation_rate_above_one_rejected(self, app, seed_user):
         """``ck_escrow_versions_valid_inflation_rate`` rejects a fraction > 1."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Infl Loan"))
@@ -101,7 +100,7 @@ class TestVersionConstraints:
             with pytest.raises(IntegrityError):
                 db.session.flush()
 
-    def test_tombstone_with_nonzero_amount_rejected(self, app, db, seed_user):
+    def test_tombstone_with_nonzero_amount_rejected(self, app, seed_user):
         """``ck_escrow_component_versions_tombstone_zero_amount`` -- a removal carries no amount.
 
         A tombstone (``is_removed = True``) contributes nothing, so a non-zero
@@ -115,7 +114,7 @@ class TestVersionConstraints:
                     line.id, _ORIGINATION, Decimal("5.00"), is_removed=True,
                 )
 
-    def test_tombstone_with_zero_amount_allowed(self, app, db, seed_user):
+    def test_tombstone_with_zero_amount_allowed(self, app, seed_user):
         """A tombstone with ``annual_amount = 0`` is the valid removal form."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Tombstone Zero Loan"))
@@ -128,7 +127,7 @@ class TestVersionConstraints:
             assert version.is_removed is True
             assert version.annual_amount == Decimal("0.00")
 
-    def test_is_removed_defaults_false(self, app, db, seed_user):
+    def test_is_removed_defaults_false(self, app, seed_user):
         """Omitting ``is_removed`` stores a real (non-tombstone) version."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Default Loan"))
@@ -146,7 +145,7 @@ class TestVersionConstraints:
 class TestLineRelationship:
     """The line/version parent-child relationship and its cascade."""
 
-    def test_cascade_delete_line_removes_versions(self, app, db, seed_user):
+    def test_cascade_delete_line_removes_versions(self, app, seed_user):
         """Deleting a line deletes its versions (``ondelete=CASCADE`` + orphan)."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Cascade Loan"))
@@ -160,7 +159,7 @@ class TestLineRelationship:
             db.session.commit()
             assert db.session.query(EscrowComponentVersion).count() == 0
 
-    def test_line_id_fk_carries_the_convention_name(self, app, db):
+    def test_line_id_fk_carries_the_convention_name(self, app):
         """The ``line_id`` FK is named ``fk_escrow_component_versions_line_id``.
 
         The project's manual FK-naming convention (``app/extensions.py``,

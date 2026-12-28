@@ -23,6 +23,8 @@ module-level constant for that reason -- the half that DECIDES is the half a
 suite can run, against real rows.
 """
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from tests._test_helpers import (
@@ -48,9 +50,8 @@ def _count_colliding(table, fk):
 class TestTheDowngradeRefusesAnUnrestorablePair:
     """``downgrade()`` names what it cannot store rather than destroying it."""
 
-    def test_a_clean_schedule_counts_no_collision(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_clean_schedule_counts_no_collision(self, app):
         """The ordinary case: one row per paycheck, so the guard is silent.
 
         The control that keeps the case below from being vacuous -- a predicate
@@ -61,9 +62,7 @@ class TestTheDowngradeRefusesAnUnrestorablePair:
             assert _count_colliding("transactions", "template_id") == 0
             assert _count_colliding("transfers", "transfer_template_id") == 0
 
-    def test_two_occurrences_in_one_paycheck_are_counted(
-        self, app, db, seed_user,
-    ):
+    def test_two_occurrences_in_one_paycheck_are_counted(self, app, seed_user):
         """The state the paycheck-keyed index cannot hold is REFUSED, not lost.
 
         Two rows, one paycheck, two occurrences -- exactly what plan step R17
@@ -102,9 +101,7 @@ class TestTheDowngradeRefusesAnUnrestorablePair:
             db.session.flush()
             assert _count_colliding("transactions", "template_id") == 0
 
-    def test_an_override_sibling_is_not_a_collision(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_override_sibling_is_not_a_collision(self, app, seed_user, seed_periods):
         """The predicate is the restored index's exact complement.
 
         The undated generation index is partial over ``is_override = FALSE``

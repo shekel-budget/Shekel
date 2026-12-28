@@ -31,6 +31,8 @@ still shows its banner, which the rendering cases below grade.
 import re
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.extensions import db
 from app.models.user import User
 from app.services import mfa_service
@@ -57,9 +59,7 @@ def _reload(user_id: int) -> User:
 class TestChangePasswordStampsSecurityEvent:
     """``/change-password`` writes ``password_changed`` to the user row."""
 
-    def test_successful_password_change_stamps_event(
-        self, app, auth_client, seed_user,
-    ):
+    def test_successful_password_change_stamps_event(self, auth_client, seed_user):
         """After a valid change, the row carries the right kind + timestamp."""
         user_id = seed_user["user"].id
         before = datetime.now(timezone.utc)
@@ -77,9 +77,7 @@ class TestChangePasswordStampsSecurityEvent:
         assert before <= user.last_security_event_at <= after
         assert user.last_security_event_acknowledged_at is None
 
-    def test_failed_password_change_does_not_stamp(
-        self, app, auth_client, seed_user,
-    ):
+    def test_failed_password_change_does_not_stamp(self, auth_client, seed_user):
         """A wrong-current-password failure leaves the columns untouched."""
         user_id = seed_user["user"].id
         auth_client.post("/change-password", data={
@@ -97,7 +95,7 @@ class TestMfaConfirmStampsSecurityEvent:
     """``/mfa/confirm`` writes ``mfa_enabled`` to the user row."""
 
     def test_successful_mfa_confirm_stamps_event(
-        self, app, no_two_factor_client, seed_user, monkeypatch,
+        self, no_two_factor_client, seed_user, monkeypatch,
     ):
         """Initial MFA enrolment surfaces an mfa_enabled banner."""
         user_id = seed_user["user"].id
@@ -119,7 +117,7 @@ class TestMfaConfirmStampsSecurityEvent:
         assert before <= user.last_security_event_at <= after
 
     def test_invalid_mfa_confirm_does_not_stamp(
-        self, app, no_two_factor_client, seed_user, monkeypatch,
+        self, no_two_factor_client, seed_user, monkeypatch,
     ):
         """A bad code keeps the row clean."""
         user_id = seed_user["user"].id
@@ -139,9 +137,7 @@ class TestMfaConfirmStampsSecurityEvent:
 class TestRegenerateBackupCodesStampsSecurityEvent:
     """``/mfa/regenerate-backup-codes`` writes ``backup_codes_regenerated``."""
 
-    def test_successful_regenerate_stamps_event(
-        self, app, auth_client, seed_user,
-    ):
+    def test_successful_regenerate_stamps_event(self, auth_client, seed_user):
         """Regen surfaces a backup_codes_regenerated banner."""
         user_id = seed_user["user"].id
         before = datetime.now(timezone.utc)
@@ -169,9 +165,7 @@ class TestDismissEndpoint:
         )
         db.session.commit()
 
-    def test_dismiss_writes_acknowledged_at(
-        self, app, auth_client, seed_user,
-    ):
+    def test_dismiss_writes_acknowledged_at(self, auth_client, seed_user):
         """A POST stamps acknowledged_at to the current moment."""
         user_id = seed_user["user"].id
         self._stamp(user_id, when=datetime.now(timezone.utc) - timedelta(minutes=5))
@@ -185,9 +179,7 @@ class TestDismissEndpoint:
         assert user.last_security_event_acknowledged_at is not None
         assert before <= user.last_security_event_acknowledged_at <= after
 
-    def test_htmx_dismiss_returns_204_empty_body(
-        self, app, auth_client, seed_user,
-    ):
+    def test_htmx_dismiss_returns_204_empty_body(self, auth_client, seed_user):
         """An HTMX request gets a 204 with an empty body for outerHTML swap."""
         self._stamp(seed_user["user"].id)
 
@@ -198,9 +190,7 @@ class TestDismissEndpoint:
         assert response.status_code == 204
         assert response.data == b""
 
-    def test_non_htmx_dismiss_redirects_to_referer(
-        self, app, auth_client, seed_user,
-    ):
+    def test_non_htmx_dismiss_redirects_to_referer(self, auth_client, seed_user):
         """A normal POST goes back to the page the banner was dismissed on."""
         self._stamp(seed_user["user"].id)
 
@@ -213,9 +203,7 @@ class TestDismissEndpoint:
         # The page's own path: the Referer's address is never sent as given.
         assert response.headers["Location"] == "/settings"
 
-    def test_dismiss_with_unsafe_referer_falls_back_to_dashboard(
-        self, app, auth_client, seed_user,
-    ):
+    def test_dismiss_with_unsafe_referer_falls_back_to_dashboard(self, auth_client, seed_user):
         """A javascript: Referer is rejected and the user lands on dashboard."""
         self._stamp(seed_user["user"].id)
 
@@ -229,9 +217,7 @@ class TestDismissEndpoint:
         assert "javascript" not in location.lower()
         assert location.endswith("/dashboard")
 
-    def test_dismiss_without_visible_banner_is_noop(
-        self, app, auth_client, seed_user,
-    ):
+    def test_dismiss_without_visible_banner_is_noop(self, auth_client, seed_user):
         """No banner -> no DB write; response still succeeds.
 
         The handler's defensive guard short-circuits the
@@ -252,7 +238,7 @@ class TestDismissEndpoint:
         after_ack = _reload(user_id).last_security_event_acknowledged_at
         assert before_ack == after_ack  # Both None.
 
-    def test_dismiss_requires_login(self, app, client):
+    def test_dismiss_requires_login(self, client):
         """Anonymous request is bounced to login."""
         response = client.post(
             "/security-event/dismiss", follow_redirects=False,
@@ -267,9 +253,7 @@ class TestDismissEndpoint:
 class TestBannerRendering:
     """The banner element appears on authenticated pages when visible."""
 
-    def test_banner_present_after_password_change(
-        self, app, auth_client, seed_user,
-    ):
+    def test_banner_present_after_password_change(self, auth_client):
         """``GET /`` renders the banner after a fresh password change.
 
         The C-16 banner partial is included from base.html, so any
@@ -288,17 +272,13 @@ class TestBannerRendering:
         assert b"Your password was changed" in response.data
         assert b"security-event-banner" in response.data
 
-    def test_banner_absent_when_no_event_recorded(
-        self, app, auth_client, seed_user,
-    ):
+    def test_banner_absent_when_no_event_recorded(self, auth_client):
         """No event -> banner element absent from rendered HTML."""
         response = auth_client.get("/dashboard")
         assert response.status_code == 200
         assert b"security-event-banner" not in response.data
 
-    def test_banner_absent_after_dismiss(
-        self, app, auth_client, seed_user,
-    ):
+    def test_banner_absent_after_dismiss(self, auth_client, seed_user):
         """After dismiss, the next GET no longer carries the banner."""
         # Stamp an event then dismiss it.
         user = seed_user["user"]
@@ -319,9 +299,7 @@ class TestBannerRendering:
         second = auth_client.get("/dashboard")
         assert b"security-event-banner" not in second.data
 
-    def test_banner_kind_specific_copy_renders(
-        self, app, no_two_factor_client, seed_user, monkeypatch,
-    ):
+    def test_banner_kind_specific_copy_renders(self, no_two_factor_client, monkeypatch):
         """The MFA-enabled banner uses the mfa_enabled copy, not generic."""
         monkeypatch.setattr(
             mfa_service, "verify_totp_setup_code", lambda s, c: 12345,
@@ -355,9 +333,7 @@ class TestBannerRendering:
         assert b"re-enable two-factor authentication immediately" in response.data
         assert b"Your password was changed" not in response.data
 
-    def test_banner_dismiss_form_includes_csrf_token(
-        self, app, auth_client, seed_user,
-    ):
+    def test_banner_dismiss_form_includes_csrf_token(self, auth_client, seed_user):
         """The dismiss form carries a CSRF token field.
 
         Locates the form element by its action URL (which is unique to
@@ -465,9 +441,8 @@ class TestBannerCrossUserIsolation:
     fixture quirks).
     """
 
-    def test_logged_in_second_user_does_not_see_first_users_banner(
-        self, app, db, seed_user, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_user", "second_user")
+    def test_logged_in_second_user_does_not_see_first_users_banner(self, app, seed_user):
         """Stamping seed_user's row does not surface a banner for second_user.
 
         Builds a dedicated test_client, logs in as the SECOND user

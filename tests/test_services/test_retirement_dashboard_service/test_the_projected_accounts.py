@@ -5,8 +5,11 @@ against the seam's own, the projection that continues it, and the paychecks it r
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
@@ -38,9 +41,8 @@ class TestRetirementProjectionEntryAware:
     inputs.
     """
 
-    def test_retirement_projection_entry_aware(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_retirement_projection_entry_aware(self, app, seed_user):
         """C8-4: ``current_balance`` in projections == canonical producer value.
 
         Reproduction:
@@ -206,7 +208,7 @@ class TestTheProjectionContinuesAnOldBalance:
     """
 
     def test_the_headline_and_the_projection_are_one_years_growth(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """$100,000.00 entered on the first payday, 7% a year, nothing paid in.
 
@@ -289,7 +291,6 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
     @staticmethod
     def _axis_for(user_id, horizon):
         """Return the axis the retirement projection would run over."""
-        # pylint: disable=import-outside-toplevel
         # The pass carries the owner's calendar, so the two period arguments
         # this took went with pay-calendar plan step C2-f2d-3.
         ctx = retirement_projection.build_projection_context(
@@ -297,9 +298,7 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
         )
         return retirement_projection.resolve_projection_axis(ctx)
 
-    def test_a_monthly_owner_gets_monthly_paychecks_not_biweekly_ones(
-        self, app, db, seed_user,
-    ):  # pylint: disable=unused-argument
+    def test_a_monthly_owner_gets_monthly_paychecks_not_biweekly_ones(self, app, seed_user):
         """The P20 count, at the axis rather than in dollars.
 
         A monthly schedule bracketing today, and a horizon a year out.  Every
@@ -309,7 +308,6 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
         whatever the schedule said.
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
             user_id = seed_user["user"].id
             as_of = BalanceContext.build(user_id).as_of
             record_paydays_across_a_hole(
@@ -337,9 +335,7 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
             assert len(axis) == 13
             assert len(axis) < 26
 
-    def test_the_axis_projects_past_the_saved_schedule_at_that_cadence(
-        self, app, db, seed_user,
-    ):  # pylint: disable=unused-argument
+    def test_the_axis_projects_past_the_saved_schedule_at_that_cadence(self, app, seed_user):
         """Ledger row **P7**: the calendar ANSWERS past the last payday.
 
         Past the schedule the periods are projections -- no ``period_id``, so
@@ -373,7 +369,7 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
             assert len(set(ordinals)) == len(axis)
 
     def test_with_no_retirement_date_the_axis_runs_to_the_saved_horizon(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The two arms collapsed into one expression at plan step C2-e.
 
@@ -391,9 +387,8 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
             assert axis[-1].end_date == last_covered_day(seed_periods[-1])
             assert all(period.period_id is not None for period in axis)
 
-    def test_a_retirement_date_already_past_gives_an_EMPTY_axis(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_retirement_date_already_past_gives_an_EMPTY_axis(self, app, seed_user):
         """The lever page's ``past_horizon`` state, and it must not raise.
 
         A stored plan date ages; the settings schema refuses a new past date

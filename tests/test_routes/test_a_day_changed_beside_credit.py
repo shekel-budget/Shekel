@@ -65,11 +65,12 @@ def _savings(seed_user):
 
 
 @pytest.fixture(name="bill")
-def _bill(seed_user, seed_periods_today, savings):  # pylint: disable=unused-argument
+def _bill(request, seed_user, seed_periods_today):
     """A ``$50.00`` one-time bill on checking due five days ago, with two cards to pick from.
 
-    Pylint: ``unused-argument`` -- *savings* is there so the popup draws "Paid from".
+    *savings* is there so the popup draws "Paid from".
     """
+    request.getfixturevalue("savings")
     add_card(seed_user)
     add_card(seed_user, name="Amex")
     row = add_txn(

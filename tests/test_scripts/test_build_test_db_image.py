@@ -632,7 +632,7 @@ class TestTheBakeRunsInMemory:
         """
         ran: list[list[str]] = []
 
-        def _record(command: list[str], **kwargs: object) -> object:
+        def _record(command: list[str], **_kwargs: object) -> object:
             """Record each docker command; the bake's container ends well."""
             ran.append(command)
             return subprocess.CompletedProcess(command, 0, "false 0\n", "")
@@ -683,7 +683,7 @@ class TestTheBakeRunsInMemory:
         """
         ran: list[str] = []
 
-        def _record(command: list[str], **kwargs: object) -> object:
+        def _record(command: list[str], **_kwargs: object) -> object:
             """Record each docker command; the copy ran out of disk."""
             ran.append(command[1])
             said = {
@@ -789,7 +789,7 @@ class TestTheFaultVerdictLineHoldsAtEverySite:
         """
         removed: list[list[str]] = []
 
-        def _record(command: list[str], **kwargs: object) -> object:
+        def _record(command: list[str], **_kwargs: object) -> object:
             """Record docker invocations without running any."""
             removed.append(command)
             return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()

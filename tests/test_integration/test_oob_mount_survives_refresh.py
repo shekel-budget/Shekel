@@ -147,8 +147,9 @@ class TestOutOfBandMountsSurviveTheirOwnTrigger:
         ["dashboard.page", "grid.index", "savings.dashboard"],
         ids=["dashboard", "grid", "savings-cockpit"],
     )
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_acknowledgement_mount_has_no_self_refreshing_ancestor(
-        self, app, auth_client, seed_user, seed_periods_today, endpoint,
+        self, app, auth_client, endpoint,
     ):
         """The toast mount survives the refresh its own response triggers.
 
@@ -182,9 +183,8 @@ class TestOutOfBandMountsSurviveTheirOwnTrigger:
                 "finding N-199, on a second mount"
             )
 
-    def test_the_probe_fires_on_the_caption_that_is_inside_the_pulse(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_probe_fires_on_the_caption_that_is_inside_the_pulse(self, app, auth_client):
         """The negative control: the detector reports a REAL enclosed element.
 
         ``#anchor-as-of`` on the dashboard genuinely lives inside

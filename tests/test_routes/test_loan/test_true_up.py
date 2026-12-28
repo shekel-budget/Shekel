@@ -6,6 +6,9 @@ Split from ``tests/test_routes/test_loan.py`` by ``tools/split`` (ruling R-BAL30
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service
 
@@ -24,7 +27,8 @@ class TestLoanBalanceTrueUp:
     """
 
     # C16-1
-    def test_trueup_appends_event(self, auth_client, seed_user, db, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trueup_appends_event(self, auth_client, seed_user):
         """POST trueup creates a new LoanAnchorEvent; no prior row mutated.
 
         Hand-check: the ``_create_auto_loan`` fixture writes ONE stored
@@ -105,9 +109,8 @@ class TestLoanBalanceTrueUp:
         assert new_event.anchor_date == date(2026, 3, 20)
 
     # C16-2
-    def test_trueup_changes_loan_card_balance(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trueup_changes_loan_card_balance(self, auth_client, seed_user):
         """After a trueup, the loan dashboard renders the new balance.
 
         The page shows the seam's balance, the fold of the loan's walk
@@ -143,9 +146,8 @@ class TestLoanBalanceTrueUp:
         assert b"$23,500.00" in resp_post.data
 
     # C16-3
-    def test_trueup_rejects_future_date(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trueup_rejects_future_date(self, auth_client, seed_user):
         """POST anchor_date strictly in the future -> rejected, no event written.
 
         Schema validation rejects future dates as a validation error;
@@ -180,9 +182,8 @@ class TestLoanBalanceTrueUp:
         )
 
     # C16-4
-    def test_trueup_rejects_pre_origination(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trueup_rejects_pre_origination(self, auth_client, seed_user):
         """POST anchor_date before origination -> rejected with explanatory flash.
 
         Hand-check: ``_create_auto_loan`` uses ``origination_date =
@@ -219,9 +220,8 @@ class TestLoanBalanceTrueUp:
         )
 
     # C16-5
-    def test_trueup_rejects_negative_balance(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trueup_rejects_negative_balance(self, auth_client, seed_user):
         """POST anchor_balance < 0 -> rejected, no event written.
 
         Schema-tier ``Range(min=0)`` plus the CHECK
@@ -253,9 +253,8 @@ class TestLoanBalanceTrueUp:
         assert after == before
 
     # C16-6
-    def test_trueup_is_append_only(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trueup_is_append_only(self, auth_client, seed_user):
         """Two distinct trueups produce two new rows; prior rows untouched.
 
         Hand-check: starting from the seeded ONE event (the true-up;
@@ -314,9 +313,8 @@ class TestLoanBalanceTrueUp:
             ), f"Append-only invariant violated: event id={e_id} mutated."
 
     # C16-7
-    def test_trueup_form_includes_csrf_token(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trueup_form_includes_csrf_token(self, auth_client, seed_user):
         """The Record Loan Balance form renders the csrf_token hidden input.
 
         The suite's configuration disables CSRF enforcement so a runtime token
@@ -341,9 +339,8 @@ class TestLoanBalanceTrueUp:
         # csrf_token to prove the template includes the call.
         assert b'name="csrf_token"' in resp.data or 'csrf_token' in html
 
-    def test_trueup_idor_returns_404(
-        self, auth_client, second_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods")
+    def test_trueup_idor_returns_404(self, auth_client, second_user):
         """POST trueup against another user's loan returns 404 (security).
 
         Cross-owner trueup must not write a row and must not leak the
@@ -375,9 +372,8 @@ class TestLoanBalanceTrueUp:
         )
         assert after == before
 
-    def test_trueup_resubmit_is_idempotent(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_trueup_resubmit_is_idempotent(self, auth_client, seed_user):
         """Submitting the same (date, balance) twice is idempotent.
 
         The second submit asserts what the first made governing, so
@@ -441,9 +437,8 @@ class TestLoanBalanceHeroClickToEdit:
     by ``_freeze_today_inside_seed_range``.
     """
 
-    def test_dashboard_hero_is_click_to_edit(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_hero_is_click_to_edit(self, auth_client, seed_user):
         """The dashboard hero carries the editor opener AND keeps the form.
 
         The developer's S8 ruling keeps BOTH recording surfaces: the
@@ -459,9 +454,8 @@ class TestLoanBalanceHeroClickToEdit:
         # The keep-both ruling: the guidance-carrying form card stays.
         assert "Record balance" in html
 
-    def test_balance_hero_renders_display_cell(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_balance_hero_renders_display_cell(self, auth_client, seed_user):
         """GET (HX) returns the seam's balance and the editor opener.
 
         The cell renders ``ctx.current_owed``, the fold of the loan's walk
@@ -479,18 +473,16 @@ class TestLoanBalanceHeroClickToEdit:
         assert 'id="loan-balance-hero"' in html
         assert f'hx-get="/accounts/{acct.id}/loan/anchor-form"' in html
 
-    def test_balance_hero_redirects_without_htmx(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_balance_hero_redirects_without_htmx(self, auth_client, seed_user):
         """GET without HX-Request redirects to the loan dashboard page."""
         acct = _create_fresh_mortgage(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan/balance-hero")
         assert resp.status_code == 302
         assert f"/accounts/{acct.id}/loan" in resp.headers.get("Location", "")
 
-    def test_balance_hero_idor(
-        self, auth_client, second_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods")
+    def test_balance_hero_idor(self, auth_client, second_user):
         """GET another user's loan hero returns 404 and leaks nothing."""
         other = _create_other_loan(second_user, db.session)
         resp = auth_client.get(
@@ -500,9 +492,8 @@ class TestLoanBalanceHeroClickToEdit:
         assert resp.status_code == 404
         assert b"Other Loan" not in resp.data
 
-    def test_balance_hero_unconfigured_loan_404s(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_balance_hero_unconfigured_loan_404s(self, auth_client, seed_user):
         """A params-less loan has no dashboard hero: the fragment 404s.
 
         The full page renders setup.html for an unconfigured loan, so no
@@ -529,9 +520,8 @@ class TestLoanBalanceHeroClickToEdit:
         )
         assert resp.status_code == 404
 
-    def test_anchor_form_renders_dated_editor(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_anchor_form_renders_dated_editor(self, auth_client, seed_user):
         """GET (HX) returns the inline editor with correct bounds + prefill.
 
         The date input is floored at origination (2026-02-01 for the
@@ -556,18 +546,16 @@ class TestLoanBalanceHeroClickToEdit:
         assert f'hx-get="/accounts/{acct.id}/loan/balance-hero"' in html
         assert 'name="csrf_token"' in html
 
-    def test_anchor_form_redirects_without_htmx(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_anchor_form_redirects_without_htmx(self, auth_client, seed_user):
         """GET without HX-Request redirects to the loan dashboard page."""
         acct = _create_fresh_mortgage(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan/anchor-form")
         assert resp.status_code == 302
         assert f"/accounts/{acct.id}/loan" in resp.headers.get("Location", "")
 
-    def test_anchor_form_idor(
-        self, auth_client, second_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods")
+    def test_anchor_form_idor(self, auth_client, second_user):
         """GET another user's loan editor returns 404 and leaks nothing."""
         other = _create_other_loan(second_user, db.session)
         resp = auth_client.get(

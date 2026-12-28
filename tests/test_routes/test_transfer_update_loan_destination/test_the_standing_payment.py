@@ -33,9 +33,8 @@ class TestTheStandingPaymentCannotChangeDestination:
         return template, template.recurrence_rule.newest.starts_on
 
     @pytest.mark.parametrize("elsewhere", ["savings", "another loan"])
-    def test_moved_off_its_loan_is_refused(
-        self, auth_client, seed_user, seed_periods, elsewhere,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_moved_off_its_loan_is_refused(self, auth_client, seed_user, elsewhere):
         """Whatever the new destination is, and nothing is changed.
 
         What the browser posts for the standing payment: the cadence, and
@@ -69,9 +68,8 @@ class TestTheStandingPaymentCannotChangeDestination:
         assert template.recurrence_rule.newest.starts_on == stored_start
         assert _generated_into(destination) == []
 
-    def test_a_settings_carrying_second_payment_may_not_move_either(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_settings_carrying_second_payment_may_not_move_either(self, auth_client, seed_user):
         """The union the twin refusal covers, not the identity alone (**R-R76**).
 
         A generic recurring transfer is the loan's standing payment (older
@@ -108,9 +106,8 @@ class TestTheStandingPaymentCannotChangeDestination:
         pytest.param({}, id="a partial submission with no cadence key"),
         pytest.param({"recurrence_unit": ""}, id="a clear beside the move"),
     ])
-    def test_the_move_is_refused_before_the_cadence_is_read(
-        self, auth_client, seed_user, seed_periods, shape,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_move_is_refused_before_the_cadence_is_read(self, auth_client, seed_user, shape):
         """Rule 1 speaks first, whatever the submission says about the cadence.
 
         A partial submission moving the standing payment is refused before
@@ -134,9 +131,8 @@ class TestTheStandingPaymentCannotChangeDestination:
         assert template.newest_to_account_id == loan.id
         assert template.recurrence_rule.newest.starts_on == stored_start
 
-    def test_a_second_transfer_into_a_paid_loan_may_move(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_second_transfer_into_a_paid_loan_may_move(self, auth_client, seed_user):
         """CONTROL for the identity: only the STANDING payment is held.
 
         A second recurring transfer into a paid loan is not the loan's
@@ -158,9 +154,8 @@ class TestTheStandingPaymentCannotChangeDestination:
         assert _reload(second).newest_to_account_id == savings.id, _flashes(auth_client)
         assert _reload(standing).newest_to_account_id == loan.id
 
-    def test_an_edit_that_keeps_the_destination_is_not_a_move(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_edit_that_keeps_the_destination_is_not_a_move(self, auth_client, seed_user):
         """CONTROL: a destination posted UNCHANGED is not a move.
 
         What every rename posted until plan step R7d-f-5; since then the
@@ -193,8 +188,9 @@ class TestTheStandingPaymentCannotChangeDestination:
 class TestTheDestinationIsOwnerCheckedBeforeItIsRead:
     """The settle reads the destination's loan terms, so ownership comes first."""
 
+    @pytest.mark.usefixtures("auth_client", "seed_second_user", "seed_periods")
     def test_a_foreign_loan_as_the_new_destination_is_refused_unread(
-        self, auth_client, seed_user, seed_second_user, seed_periods, monkeypatch,  # pylint: disable=unused-argument
+        self, auth_client, seed_user, seed_second_user, monkeypatch,
     ):
         """Another owner's loan is refused before its terms are loaded.
 

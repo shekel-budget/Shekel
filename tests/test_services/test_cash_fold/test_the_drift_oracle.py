@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services.balance_at._cash_fold import assembled_fold, period_balances
 from tests._settle_days import display_instant
 from tests._test_helpers import (
@@ -475,7 +476,7 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
     """
 
     def test_every_period_end_matches_the_independent_running_total(
-        self, db, seed_user, seed_periods_52,
+        self, seed_user, seed_periods_52,
     ):
         """All 52 columns, each against the oracle's own figure.
 
@@ -500,9 +501,7 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
                 f"{actual[period.id] - expected[period.id]}"
             )
 
-    def test_the_named_columns_are_the_hand_computed_figures(
-        self, db, seed_user, seed_periods_52,
-    ):
+    def test_the_named_columns_are_the_hand_computed_figures(self, seed_user, seed_periods_52):
         """Eight columns computed by hand, one per structural feature.
 
         The oracle above is a loop; these are arithmetic written out, so an

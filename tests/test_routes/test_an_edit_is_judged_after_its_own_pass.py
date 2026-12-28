@@ -43,7 +43,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
@@ -221,7 +221,7 @@ class TestTheEnvelopeUntickedAndMoved:
             row = _live_row_answering(template, _FIFTH_PAYCHECK)
             state_own_amount(row, Decimal("120.00"))
             row.is_override = True
-            _db.session.commit()
+            db.session.commit()
             early = _account_opened_early(seed_user, name="Early books")
 
             resp = auth_client.post(
@@ -330,7 +330,7 @@ class TestARowThePassMovesToAnotherDay:
             assert _REFUSED.encode() not in resp.data
             saved = _reload(TransactionTemplate, template.id)
             assert is_an_envelope(saved) is False
-            assert _db.session.get(Transaction, old_id).due_date == date(2026, 2, 28)
+            assert db.session.get(Transaction, old_id).due_date == date(2026, 2, 28)
             assert sorted(row.due_date for row in _live_rows(saved)) == [
                 date(2026, 2, 28), date(2026, 3, 28), date(2026, 4, 28),
             ]
@@ -397,7 +397,7 @@ class TestARowTheRewriteLeavesInItsPaycheck:
                 period.id for period in seed_periods
                 if period.start_date == _FIFTH_PAYCHECK
             )
-            _db.session.commit()
+            db.session.commit()
             new = _account_opened_on(seed_user, "New books", _FIFTH_PAYCHECK_ENDS)
 
             resp = auth_client.post(
@@ -427,14 +427,14 @@ def _sweep(seed_user, source, destination):
         category_id=seed_user["categories"]["Rent"].id,
         name="Sweep",
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     state_template_price(template, Decimal("200.00"))
     make_cadence_rule(template, EVERY_PERIOD)
     transfer_recurrence.generate_for_template(
         template, _schedule(template.user_id), seed_user["scenario"].id,
     )
-    _db.session.commit()
+    db.session.commit()
     return template
 
 
@@ -455,7 +455,7 @@ def _sweep_inside_its_source_books(seed_user):
     destination = _account_opened_early(seed_user, name="Early savings")
     template = _sweep(seed_user, source, destination)
     _open_books_directly(source, _FIFTH_PAYCHECK)
-    _db.session.commit()
+    db.session.commit()
     return template, _account_opened_early(seed_user, name="New source")
 
 
@@ -482,7 +482,7 @@ class TestTheTransferDoor:
             assert _REFUSED.encode() not in resp.data
             assert {
                 row.from_account_id
-                for row in _db.session.query(Transfer).filter(
+                for row in db.session.query(Transfer).filter(
                     Transfer.transfer_template_id == template.id,
                     is_projected_clause(Transfer),
                     Transfer.is_deleted.is_(False),

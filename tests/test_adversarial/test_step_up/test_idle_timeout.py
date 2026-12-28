@@ -61,7 +61,8 @@ def _idle_for(browser, idle):
 class TestIdleTimeoutAcceptance:
     """The loader accepts fresh sessions (control tests)."""
 
-    def test_first_request_after_login_passes(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_first_request_after_login_passes(self, app, client):
         """A request immediately after /login is accepted.
 
         ``load_user`` refuses a session with no
@@ -81,7 +82,8 @@ class TestIdleTimeoutAcceptance:
                 f"{check.status_code} ({check.headers.get('Location')!r})."
             )
 
-    def test_recent_activity_passes(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_recent_activity_passes(self, app, client):
         """Activity stamped 1 minute ago still passes the 12-hour window.
 
         Boundary-control: without this test, a regression that always
@@ -103,7 +105,8 @@ class TestIdleTimeoutAcceptance:
 class TestIdleTimeoutRejection:
     """The loader rejects sessions whose activity is stale or tampered."""
 
-    def test_stale_activity_rejected(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_stale_activity_rejected(self, app, client):
         """Activity older than IDLE_TIMEOUT_MINUTES bounces to /login.
 
         The canonical F-006 attack: an attacker reaches the
@@ -128,7 +131,8 @@ class TestIdleTimeoutRejection:
                 f"{check.headers.get('Location')!r}."
             )
 
-    def test_malformed_activity_rejected(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_malformed_activity_rejected(self, app, client):
         """A non-ISO-8601 activity stamp is treated as stale.
 
         ``datetime.fromisoformat`` raises ``ValueError`` on garbage.
@@ -144,7 +148,8 @@ class TestIdleTimeoutRejection:
             assert check.status_code == 302
             assert "/login" in check.headers.get("Location", "")
 
-    def test_naive_activity_rejected(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_naive_activity_rejected(self, app, client):
         """A timezone-naive activity stamp is treated as stale.
 
         Naive datetimes raise ``TypeError`` on the timezone-aware
@@ -161,9 +166,8 @@ class TestIdleTimeoutRejection:
             assert check.status_code == 302
             assert "/login" in check.headers.get("Location", "")
 
-    def test_future_dated_activity_treated_as_fresh(
-        self, app, client, seed_user,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_future_dated_activity_treated_as_fresh(self, app, client):
         """A future-dated activity stamp is treated as fresh, not stale.
 
         The two real-world causes of ``elapsed < 0`` are a backwards
@@ -271,9 +275,8 @@ class TestTheOneIdleRule:
 class TestActivityRefreshHook:
     """The ``before_request`` hook keeps an active session alive."""
 
-    def test_activity_advances_with_every_request(
-        self, app, client, seed_user,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_activity_advances_with_every_request(self, app, client):
         """Each authenticated request bumps ``_session_last_activity_at``.
 
         Without this hook, the very first stamp written at login

@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services import pay_history_write, pay_period_write, pay_schedule_service
 from app.routes import settings as settings_routes
 from tests._test_helpers import rhythm_of, add_txn, all_periods, record_paydays_across_a_hole
@@ -27,9 +28,7 @@ class TestOwnerOnlyAndUi:
             )
             assert resp.status_code == 404
 
-    def test_settings_section_renders_manage_ui(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_settings_section_renders_manage_ui(self, app, auth_client, seed_user):
         """The pay-periods section shows the period list and action forms."""
         with app.app_context():
             _future_periods(db.session, seed_user, count=3)
@@ -47,9 +46,7 @@ class TestOwnerOnlyAndUi:
             assert b"When your paychecks started" in resp.data
             assert b'name="history_opens_on"' in resp.data
 
-    def test_the_truncate_select_offers_ids_not_ordinals(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_truncate_select_offers_ids_not_ordinals(self, app, auth_client, seed_user):
         """The destructive select's option VALUES are pay-period ids.
 
         Finding **P13**'s gate at the surface that produces it.  The service
@@ -82,7 +79,7 @@ class TestOwnerOnlyAndUi:
                 assert f'<option value="{period.id}">'.encode() in resp.data
 
     def test_the_history_card_is_prefilled_from_the_schedule_row(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """A stored opening comes back in the control, not as a blank box.
 
@@ -103,7 +100,7 @@ class TestOwnerOnlyAndUi:
             assert b'value="2023-06-03"' in resp.data
 
     def test_the_history_card_renders_empty_when_nothing_is_stored(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """THE CONTROL: the prefill is read, not a literal in the template."""
         with app.app_context():
@@ -119,9 +116,7 @@ class TestOwnerOnlyAndUi:
             assert b'id="history_opens_on"' in resp.data
             assert b'value="2023-06-03"' not in resp.data
 
-    def test_rolling_controls_prefilled_from_schedule(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_rolling_controls_prefilled_from_schedule(self, app, auth_client, seed_user):
         """The rolling controls reflect the saved schedule (checked + target)."""
         with app.app_context():
             _future_periods(db.session, seed_user, count=3)
@@ -136,9 +131,7 @@ class TestOwnerOnlyAndUi:
             assert b"checked" in resp.data
             assert b'value="40"' in resp.data
 
-    def test_reset_form_shown_when_no_settled(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_reset_form_shown_when_no_settled(self, app, auth_client, seed_user):
         """With no settled txns, the full-reset form (with confirm) is offered."""
         with app.app_context():
             _future_periods(db.session, seed_user, count=3)
@@ -148,9 +141,7 @@ class TestOwnerOnlyAndUi:
             assert b'name="confirm"' in resp.data
             assert b"/pay-periods/reset" in resp.data
 
-    def test_reset_form_hidden_when_settled(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_reset_form_hidden_when_settled(self, app, auth_client, seed_user):
         """A settled txn hides the reset form and shows the Regenerate note."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=3)
@@ -182,9 +173,7 @@ class TestTheManageListIsTheDerivation:
     DERIVATION rules against each other instead.*
     """
 
-    def test_the_label_ends_a_period_at_the_next_payday(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_label_ends_a_period_at_the_next_payday(self, app, auth_client, seed_user):
         """A period's label ends the day before its successor's payday.
 
         **The schedule is deliberately OFF-CADENCE, and that is the whole
@@ -219,7 +208,7 @@ class TestTheManageListIsTheDerivation:
             assert "07/03 - 07/16" not in html
 
     def test_the_past_badge_follows_the_owners_civil_day(
-        self, app, db, auth_client, seed_user, monkeypatch,
+        self, app, auth_client, seed_user, monkeypatch,
     ):
         """"Past" is decided on ``display_today``, ruled 2026-08-19.
 

@@ -5,6 +5,7 @@ it through the account too.
 import pytest
 import sqlalchemy.exc
 
+from app.extensions import db
 from app.models.statement_match import StatementMatchCreation, StatementMatchMember
 
 from ._helpers import _a_line, _a_match, _a_member, _a_transaction, _an_entry
@@ -13,16 +14,16 @@ from ._helpers import _a_line, _a_match, _a_member, _a_transaction, _an_entry
 class TestAMemberNamesExactlyOneSubject:
     """``ck_statement_match_members_one_subject`` -- the exclusive arc."""
 
-    def test_naming_no_subject_is_refused(self, app, db, seed_user):
+    def test_naming_no_subject_is_refused(self, seed_user):
         """A membership of nothing is a row every reader has to skip."""
-        match = _a_match(db, seed_user)
+        match = _a_match(seed_user)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_member(db, match)
+            _a_member(match)
 
         assert "ck_statement_match_members_one_subject" in str(caught.value)
 
-    def test_naming_two_subjects_is_refused(self, app, db, seed_user):
+    def test_naming_two_subjects_is_refused(self, seed_user):
         """A member on both sides makes the match's two halves unreadable.
 
         The app's side is a MOVEMENT since the row column went (plan step
@@ -31,27 +32,27 @@ class TestAMemberNamesExactlyOneSubject:
         Developer confirmation 2026-09-22 (rule 5): "Confirm all four groups -- all four are
         rule-5 re-expressions under R-CC45."
         """
-        match = _a_match(db, seed_user)
-        line = _a_line(db, seed_user)
+        match = _a_match(seed_user)
+        line = _a_line(seed_user)
         movement = _an_entry(
-            db, seed_user, _a_transaction(db, seed_user), covers_settlement=True,
+            seed_user, _a_transaction(seed_user), covers_settlement=True,
         )
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_member(
-                db, match,
+                match,
                 bank_statement_line_id=line.id,
                 transaction_entry_id=movement.id,
             )
 
         assert "ck_statement_match_members_one_subject" in str(caught.value)
 
-    def test_naming_one_subject_is_accepted(self, app, db, seed_user):
+    def test_naming_one_subject_is_accepted(self, seed_user):
         """The control: the arm admits the only shape a member may take."""
-        match = _a_match(db, seed_user)
-        line = _a_line(db, seed_user)
+        match = _a_match(seed_user)
+        line = _a_line(seed_user)
 
-        _a_member(db, match, bank_statement_line_id=line.id)
+        _a_member(match, bank_statement_line_id=line.id)
 
         assert db.session.query(StatementMatchMember).filter_by(
             bank_statement_line_id=line.id,
@@ -61,21 +62,19 @@ class TestAMemberNamesExactlyOneSubject:
 class TestASubjectBelongsToAtMostOneMatch:
     """The two partial unique indexes."""
 
-    def test_one_line_in_two_matches_is_refused(self, app, db, seed_user):
+    def test_one_line_in_two_matches_is_refused(self, seed_user):
         """One bank line explained twice, with both acts looking complete."""
-        line = _a_line(db, seed_user)
-        _a_member(db, _a_match(db, seed_user), bank_statement_line_id=line.id)
+        line = _a_line(seed_user)
+        _a_member(_a_match(seed_user), bank_statement_line_id=line.id)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_member(
-                db, _a_match(db, seed_user), bank_statement_line_id=line.id,
+                _a_match(seed_user), bank_statement_line_id=line.id,
             )
 
         assert "uq_statement_match_members_line" in str(caught.value)
 
-    def test_one_movement_in_two_matches_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_one_movement_in_two_matches_is_refused(self, seed_user):
         """One app movement claimed by two statements.
 
         It asked the same of a ROW and ``uq_statement_match_members_transaction``
@@ -86,22 +85,20 @@ class TestASubjectBelongsToAtMostOneMatch:
         rule-5 re-expressions under R-CC45."
         """
         movement = _an_entry(
-            db, seed_user, _a_transaction(db, seed_user), covers_settlement=True,
+            seed_user, _a_transaction(seed_user), covers_settlement=True,
         )
         _a_member(
-            db, _a_match(db, seed_user), transaction_entry_id=movement.id,
+            _a_match(seed_user), transaction_entry_id=movement.id,
         )
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_member(
-                db, _a_match(db, seed_user), transaction_entry_id=movement.id,
+                _a_match(seed_user), transaction_entry_id=movement.id,
             )
 
         assert "uq_statement_match_members_entry" in str(caught.value)
 
-    def test_two_members_naming_no_line_do_not_collide(
-        self, app, db, seed_user,
-    ):
+    def test_two_members_naming_no_line_do_not_collide(self, seed_user):
         """The index is PARTIAL, and this is what that buys.
 
         Every member leaves one of the two columns NULL, so a non-partial
@@ -113,12 +110,12 @@ class TestASubjectBelongsToAtMostOneMatch:
         rule-5 re-expressions under R-CC45."
         """
         movement = _an_entry(
-            db, seed_user, _a_transaction(db, seed_user), covers_settlement=True,
+            seed_user, _a_transaction(seed_user), covers_settlement=True,
         )
-        line = _a_line(db, seed_user)
+        line = _a_line(seed_user)
 
-        match = _a_match(db, seed_user, holding=movement)
-        _a_member(db, match, bank_statement_line_id=line.id)
+        match = _a_match(seed_user, holding=movement)
+        _a_member(match, bank_statement_line_id=line.id)
 
         assert db.session.query(StatementMatchMember).count() == 2
 
@@ -159,13 +156,10 @@ class TestASubjectIsReachedThroughItsScopeToo:
         (StatementMatchCreation, "transaction", "transactions", "user_id"),
         (StatementMatchCreation, "entry", "transaction_entries", "account_id"),
     ])
-    def test_the_join_carries_the_scope(
-        self, app, model, relation, target, scope,
-    ):
+    def test_the_join_carries_the_scope(self, model, relation, target, scope):
         """The scope column is one of the two the join pairs.
 
         Args:
-            app: The application, for the mapper configuration.
             model: The mapped class holding the relationship.
             relation: Its attribute name.
             target: The table the relationship reaches.
@@ -194,7 +188,7 @@ class TestASubjectIsReachedThroughItsScopeToo:
         (StatementMatchCreation, "transaction"),
         (StatementMatchCreation, "entry"),
     ])
-    def test_the_relationship_writes_nothing(self, app, model, relation):
+    def test_the_relationship_writes_nothing(self, model, relation):
         """It is a READ projection of a key the writer states in columns.
 
         A writable second path to the same column pair is how the id and the
@@ -203,7 +197,6 @@ class TestASubjectIsReachedThroughItsScopeToo:
         fact read back rather than a second way to state it.
 
         Args:
-            app: The application, for the mapper configuration.
             model: The mapped class holding the relationship.
             relation: Its attribute name.
         """

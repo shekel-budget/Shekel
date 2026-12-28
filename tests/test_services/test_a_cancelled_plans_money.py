@@ -13,6 +13,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import RowKind
@@ -60,7 +61,7 @@ def _purchases_offered(seed_user):
     ids=["the bank took it", "still on its way"],
 )
 def test_a_cancel_moves_only_what_was_still_expected(
-    db, seed_user, seed_periods_today, at_the_bank, today_reads,
+    seed_user, seed_periods_today, at_the_bank, today_reads,
 ):
     """Today's balance stands, and the forecast gives back the unspent $60.00 alone.
 

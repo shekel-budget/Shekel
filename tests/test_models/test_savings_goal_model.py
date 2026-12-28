@@ -18,13 +18,14 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import GoalModeEnum, IncomeUnitEnum
+from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 
 
 class TestSavingsGoalDefaults:
     """Tests for goal_mode_id default behavior."""
 
-    def test_existing_goals_default_to_fixed(self, app, db, seed_user):
+    def test_existing_goals_default_to_fixed(self, app, seed_user):
         """Goals created without specifying goal_mode_id get Fixed (ID 1).
 
         Verifies backward compatibility: the server_default and Python
@@ -50,7 +51,7 @@ class TestSavingsGoalDefaults:
 class TestSavingsGoalConstraints:
     """Tests for database-level constraints on income-relative columns."""
 
-    def test_check_constraint_multiplier_rejects_negative(self, app, db, seed_user):
+    def test_check_constraint_multiplier_rejects_negative(self, app, seed_user):
         """CHECK constraint ck_savings_goals_multiplier_positive rejects
         negative income_multiplier at the database level.
 
@@ -72,7 +73,7 @@ class TestSavingsGoalConstraints:
                 db.session.flush()
             db.session.rollback()
 
-    def test_check_constraint_multiplier_rejects_zero(self, app, db, seed_user):
+    def test_check_constraint_multiplier_rejects_zero(self, app, seed_user):
         """CHECK constraint rejects income_multiplier=0."""
         with app.app_context():
             ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
@@ -90,7 +91,7 @@ class TestSavingsGoalConstraints:
                 db.session.flush()
             db.session.rollback()
 
-    def test_fk_constraint_rejects_invalid_goal_mode_id(self, app, db, seed_user):
+    def test_fk_constraint_rejects_invalid_goal_mode_id(self, app, seed_user):
         """FK constraint rejects goal_mode_id that does not exist in
         ref.goal_modes.
         """
@@ -107,7 +108,7 @@ class TestSavingsGoalConstraints:
                 db.session.flush()
             db.session.rollback()
 
-    def test_fk_constraint_rejects_invalid_income_unit_id(self, app, db, seed_user):
+    def test_fk_constraint_rejects_invalid_income_unit_id(self, app, seed_user):
         """FK constraint rejects income_unit_id that does not exist in
         ref.income_units.
         """
@@ -130,7 +131,7 @@ class TestSavingsGoalConstraints:
 class TestSavingsGoalRelationships:
     """Tests for eager loading of goal_mode and income_unit relationships."""
 
-    def test_relationship_eager_loading(self, app, db, seed_user):
+    def test_relationship_eager_loading(self, app, seed_user):
         """goal_mode and income_unit are eagerly loaded (lazy='joined').
 
         After creating an income-relative goal and querying it,

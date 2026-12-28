@@ -53,9 +53,7 @@ def _statements_issued(read):
 class TestTheScreenNamesWhatTheUndoWouldRemove:
     """One derivation: what the panel prints is what the door does."""
 
-    def test_the_accepted_panel_names_the_rows_and_the_figure(
-        self, app, db, seed_user,
-    ):
+    def test_the_accepted_panel_names_the_rows_and_the_figure(self, seed_user):
         """The Undo button destroys money records, so the row says which.
 
         A control naming a count and no figure is the bare consent box ruling
@@ -80,9 +78,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
             False, True,
         ]
 
-    def test_the_preview_and_the_door_remove_the_SAME_rows(
-        self, app, db, seed_user,
-    ):
+    def test_the_preview_and_the_door_remove_the_SAME_rows(self, seed_user):
         """Two derivations would let the screen promise what the button does not.
 
         The panel is rendered, then the door is run, and the ids the panel
@@ -108,9 +104,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
                 f"the panel promised {kind} {row_id} would go and it did not"
             )
 
-    def test_a_match_whose_row_was_EDITED_names_the_REFUSAL_not_a_removal(
-        self, app, db, seed_user,
-    ):
+    def test_a_match_whose_row_was_EDITED_names_the_REFUSAL_not_a_removal(self, seed_user):
         """The disagreement one derivation exists to prevent.
 
         A created purchase the owner has edited stops the undo, so a panel
@@ -145,9 +139,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
             _release(seed_user, created.match_id)
         assert str(caught.value) == group.removes.refusal
 
-    def test_a_container_cannot_be_put_BEYOND_the_purchase_door(
-        self, app, db, seed_user,
-    ):
+    def test_a_container_cannot_be_put_BEYOND_the_purchase_door(self, seed_user):
         """The state this case once drove is unrepresentable since ruling R-BAL78.
 
         Through plan step ``X-bi-3e`` the owner could put the budget line this
@@ -231,9 +223,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         assert event(created.entry_id) is not None
         assert db.session.get(Transaction, created.transaction_id) is not None
 
-    def test_a_match_that_created_nothing_names_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_match_that_created_nothing_names_nothing(self, seed_user):
         """An act between rows that already existed removes nothing.
 
         What the SCREEN does with that is ruling **bank_import:R-GY**'s and it
@@ -304,9 +294,7 @@ class TestTheBulkPreviewDoesNotScaleWithTheAccount:
             seed_user["user"].id, seed_user["account"].id, match_ids,
         ))
 
-    def test_the_query_count_is_FLAT_in_the_number_of_acts(
-        self, app, db, seed_user,
-    ):
+    def test_the_query_count_is_FLAT_in_the_number_of_acts(self, seed_user):
         """Two acts and eight acts cost the same handful of statements.
 
         A count asserted against a constant would drift with any unrelated
@@ -372,9 +360,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
             seed_user["user"].id, seed_user["account"].id, None,
         ))
 
-    def test_the_query_count_is_FLAT_in_the_number_of_acts(
-        self, app, db, seed_user,
-    ):
+    def test_the_query_count_is_FLAT_in_the_number_of_acts(self, seed_user):
         """Two acts and eight acts cost the same handful of statements.
 
         **Shown to fire**: dropping the member-subject chains from
@@ -390,9 +376,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
             f"register's fold is paying per act"
         )
 
-    def test_matches_of_money_already_recorded_are_flat_too(
-        self, app, db, seed_user,
-    ):
+    def test_matches_of_money_already_recorded_are_flat_too(self, seed_user):
         """A bill's payment, a purchase and a transfer, one of each and then four.
 
         The case above records its purchases from their lines, so what an act MADE
@@ -422,7 +406,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
             # No two one-off transfers of a paycheck share a figure.
             sent = Decimal("20.00") + ordinal
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings, period,
+                seed_user, seed_user["account"], savings, period,
                 amount=sent, settled_on=day,
             )
             for amount, named in (
@@ -508,9 +492,7 @@ class TestTheRegisterBoundsWhatItRenders:
         db.session.flush()
         return act, txn
 
-    def test_it_renders_the_LIMIT_and_says_what_it_withheld(
-        self, app, db, seed_user,
-    ):
+    def test_it_renders_the_LIMIT_and_says_what_it_withheld(self, seed_user):
         """Three acts, a bound of one: the newest rendered, two counted.
 
         The limit is a PARAMETER here rather than the shipped 50, because what
@@ -528,9 +510,7 @@ class TestTheRegisterBoundsWhatItRenders:
         assert [act.match_id for act in register.shown] == [newest.match_id]
         assert register.withheld_count == 2
 
-    def test_a_bill_renamed_since_it_was_matched_reads_by_its_name_now(
-        self, app, db, seed_user,
-    ):
+    def test_a_bill_renamed_since_it_was_matched_reads_by_its_name_now(self, seed_user):
         """Its payment keeps the name it was paid under, which is not what the bill is called."""
         _, bill = self._an_act(seed_user, 0)
         bill.name = "Water and sewer"
@@ -541,7 +521,7 @@ class TestTheRegisterBoundsWhatItRenders:
 
         assert shown.labels == ("Water and sewer",)
 
-    def test_NO_bound_renders_the_whole_record(self, app, db, seed_user):
+    def test_NO_bound_renders_the_whole_record(self, seed_user):
         """What the *show everything* link asks for."""
         for ordinal in range(3):
             self._an_act(seed_user, ordinal)

@@ -55,7 +55,7 @@ def _agreed_through_jan_5(seed_user, seed_periods):
     _spend(seed_user, card, seed_periods[0], "50.00", _JAN_3)
     bill = db.session.query(Transaction).filter_by(account_id=card.id).one()
     _seed_import(
-        db, card, stated="-50.00", effective_on=_JAN_5, proved=True,
+        card, stated="-50.00", effective_on=_JAN_5, proved=True,
         lines=[(_JAN_3, "-50.00")], period=(_JAN_2, _JAN_5), file_name="jan.ofx",
     )
     db.session.flush()

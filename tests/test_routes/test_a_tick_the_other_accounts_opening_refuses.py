@@ -57,9 +57,9 @@ def _on_jan_22():
 
 
 @pytest.fixture(name="second")
-def _second(seed_user, seed_periods):
+def _second(request, seed_user):
     """Second Checking, its books opening Jan 10."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
     account = create_account_of_type(
         seed_user, db.session, "Checking", "Second Checking",
         anchor_balance=Decimal("1000.00"), observed_on=_JAN_10,
@@ -71,9 +71,9 @@ def _second(seed_user, seed_periods):
 
 
 @pytest.fixture(name="card")
-def _the_card(second, seed_user):
+def _the_card(request, seed_user):
     """The Visa, owing nothing."""
-    del second
+    request.getfixturevalue("second")
     card = _card(seed_user)
     db.session.commit()
     return card

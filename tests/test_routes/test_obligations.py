@@ -13,21 +13,21 @@ The monthly-equivalent arithmetic these tests used to assert now lives in
 ``tests/test_routes/test_recurring_list.py`` (rendered surface).
 """
 
+import pytest
+
 
 class TestObligationsRedirect:
     """The retired page forwards to the unified Recurring surface."""
 
-    def test_redirects_to_recurring_surface(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_redirects_to_recurring_surface(self, auth_client):
         """GET /obligations 302-redirects to /templates for a logged-in user."""
         resp = auth_client.get("/obligations")
         assert resp.status_code == 302
         assert resp.headers["Location"].endswith("/templates")
 
-    def test_followed_redirect_lands_on_recurring(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_followed_redirect_lands_on_recurring(self, auth_client):
         """Following the redirect renders the unified Recurring surface."""
         resp = auth_client.get("/obligations", follow_redirects=True)
         assert resp.status_code == 200

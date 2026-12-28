@@ -107,9 +107,7 @@ class TestApplyRequestedStatusTheDoorVerb:
             db.session, seed_user["account"].id, seed_user["scenario"].id,
         ) == Decimal("1000.00")
 
-    def test_a_cancel_leaves_the_ledger_flat(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_cancel_leaves_the_ledger_flat(self, app, seed_user, seed_periods):
         """Cancelling a Projected row posts nothing.
 
         The non-settled arm.  A Projected row has never posted, so Cancelled
@@ -130,9 +128,7 @@ class TestApplyRequestedStatusTheDoorVerb:
             assert payment_of(txn) is None
             assert self._ledger_nets(seed_user["user"].id) == ledger_before
 
-    def test_an_illegal_transition_raises_and_posts_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_illegal_transition_raises_and_posts_nothing(self, app, seed_user, seed_periods):
         """A refused transition leaves both the row and the ledger untouched.
 
         Cancelled -> Paid is not in the transaction workflow: a cancelled row
@@ -252,7 +248,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
             ) == {day: Decimal("87.10")}
 
     def test_a_REVERT_carrying_a_figure_is_refused_and_changes_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two contradictory facts in one call is a programming error, not a save.
 
@@ -287,9 +283,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
                 "a refused request posted to the ledger anyway"
             )
 
-    def test_an_ECHO_leaves_the_derived_basis_standing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_ECHO_leaves_the_derived_basis_standing(self, app, seed_user, seed_periods):
         """Re-posting the prefilled figure must not manufacture a correction.
 
         The echo rule's firing control at this tier: the movement's source is

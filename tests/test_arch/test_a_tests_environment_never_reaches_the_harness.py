@@ -4,8 +4,8 @@ ruling#3900.  libpq reads its connection settings from the environment
 (``PGHOSTADDR``, ``PGSERVICE`` and dozens more) each time a connection opens, and
 a test sets them with ``monkeypatch`` to test code that reads them
 (``tests/test_scripts/test_dev_two_factor.py``).  pytest-flask's autouse fixtures
-take the shared ``monkeypatch`` before ``db``, so a test's settings are still in
-force when ``db``'s teardown drops its database.  Every clone, drop and catalog
+take the shared ``monkeypatch`` before ``own_database``, so a test's settings are
+still in force when that one's teardown drops its database.  Every clone, drop and catalog
 read of the harness goes over the worker's one admin connection, opened before
 any test (``tests/_worker_database.py``), so none of them reads those settings.
 """
@@ -23,8 +23,8 @@ def test_a_clone_a_lookup_and_a_drop_read_no_setting_the_test_made(monkeypatch):
     ``PGSERVICE`` naming a service that no service file holds makes every
     connection opened under it fail at once, with no network involved
     (``definition of service ... not found``), so a helper that opened a
-    connection of its own would raise here.  This test's own ``db`` teardown
-    runs under the setting too, as every test's runs under its own.
+    connection of its own would raise here.  This test's own database
+    is dropped under the setting too, as every test's is under its own.
     """
     monkeypatch.setenv("PGSERVICE", "no_service_file_defines_this_one")
     worker_database._clone_worker_database(_PROBE)

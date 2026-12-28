@@ -8,7 +8,10 @@ R-BAL301).
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.services import balance_at, savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
@@ -35,7 +38,7 @@ class TestUnclearingDebtHasNoDebtFreeDate:
     happen: ``LoanState.payoff_date`` was non-nullable.
     """
 
-    def _never_clearing_loan(self, seed_user, db_session, periods):
+    def _never_clearing_loan(self, seed_user, db_session):
         """A loan whose recurring level payment cannot cover its own monthly interest.
 
         Trued up to $900,000 against a $240,000/30yr contract (a $1,438.92
@@ -66,12 +69,11 @@ class TestUnclearingDebtHasNoDebtFreeDate:
         db_session.commit()
         return acct
 
-    def test_the_debt_summary_reports_no_debt_free_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_debt_summary_reports_no_debt_free_date(self, app, seed_user):
         """The date is ``None`` and the reason is flagged, not silently dropped."""
         with app.app_context():
-            acct = self._never_clearing_loan(seed_user, db.session, seed_periods)
+            acct = self._never_clearing_loan(seed_user, db.session)
 
             ctx = BalanceContext.build(seed_user["user"].id)
             figures = balance_at.loan_figures(acct, ctx)
@@ -90,9 +92,8 @@ class TestUnclearingDebtHasNoDebtFreeDate:
             )
             assert summary.payoff_outlook.never_clears is True
 
-    def test_a_clearing_loan_beside_it_does_not_supply_the_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_clearing_loan_beside_it_does_not_supply_the_date(self, app, seed_user):
         """The healthy loan's payoff must NOT stand in as the debt-free date.
 
         The measured shape: a $12,000 loan that clears in 2028 alongside a
@@ -100,7 +101,7 @@ class TestUnclearingDebtHasNoDebtFreeDate:
         clear yields 2028 -- a date at which the borrower still owes $900,000.
         """
         with app.app_context():
-            self._never_clearing_loan(seed_user, db.session, seed_periods)
+            self._never_clearing_loan(seed_user, db.session)
             create_loan_account(
                 seed_user, db.session,
                 LoanSpec(
@@ -115,9 +116,8 @@ class TestUnclearingDebtHasNoDebtFreeDate:
             )
             assert data["debt_summary"].payoff_outlook.all_clear_on is None
 
-    def test_the_horizon_is_not_loan_free(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_horizon_is_not_loan_free(self, app, seed_user):
         """The Horizon plants no "Debt-free" flag and does not go loan-free.
 
         Two assertions on two producers, because plan step X-q2 put each fact
@@ -138,7 +138,7 @@ class TestUnclearingDebtHasNoDebtFreeDate:
             from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
                 _resolve_horizon_domain,
             )
-            self._never_clearing_loan(seed_user, db.session, seed_periods)
+            self._never_clearing_loan(seed_user, db.session)
 
             data = savings_dashboard_service.compute_dashboard_data(
                 BalanceContext.build(seed_user["user"].id),
@@ -205,7 +205,7 @@ class TestARetiredLoanHasNoDebtLine:
     # at that year's end.
     _CLEARING_DOMAIN_END = date(2029, 12, 31)
 
-    def _two_loans(self, seed_user, db_session, periods):
+    def _two_loans(self, seed_user, db_session):
         """A loan retired by a lump-sum true-up, beside one that still clears.
 
         The retired loan has ZERO settled payment rows -- the shape the app's
@@ -240,9 +240,8 @@ class TestARetiredLoanHasNoDebtLine:
         db_session.commit()
         return retired, clearing
 
-    def test_the_retired_loan_is_not_a_debt_line(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_retired_loan_is_not_a_debt_line(self, app, seed_user):
         """The debt-free date is the SURVIVING loan's payoff, and it is flagged.
 
         End to end through ``compute_dashboard_data``: the domain runs to the
@@ -261,7 +260,7 @@ class TestARetiredLoanHasNoDebtLine:
                 _resolve_horizon_domain,
             )
             retired, clearing = self._two_loans(
-                seed_user, db.session, seed_periods,
+                seed_user, db.session,
             )
 
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -300,9 +299,8 @@ class TestARetiredLoanHasNoDebtLine:
                 self._CLEARING_PAYOFF
             )
 
-    def test_the_badging_predicate_loses_the_debt_free_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_badging_predicate_loses_the_debt_free_date(self, app, seed_user):
         """FIRING CONTROL: the replaced predicate, on the same real data.
 
         ``_debt_line.debt_line_loans`` selects on ``is_retired``; before plan
@@ -318,7 +316,7 @@ class TestARetiredLoanHasNoDebtLine:
             from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
                 _resolve_horizon_domain,
             )
-            self._two_loans(seed_user, db.session, seed_periods)
+            self._two_loans(seed_user, db.session)
 
             data = savings_dashboard_service.compute_dashboard_data(
                 BalanceContext.build(seed_user["user"].id),
@@ -341,9 +339,8 @@ class TestARetiredLoanHasNoDebtLine:
                 "cannot tell them apart"
             )
 
-    def test_a_user_whose_only_loan_is_retired_is_loan_free(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_user_whose_only_loan_is_retired_is_loan_free(self, app, seed_user):
         """One loan, retired by a true-up: the user IS loan-free.
 
         The single-loan half of the same defect.  ``is_loan_free`` separates
@@ -448,7 +445,7 @@ class TestTheDebtFreeDateIsOneDerivation:
     # from its opening anchor to the contractual last installment.
     _MORTGAGE_PAYOFF = date(2056, 6, 1)
 
-    def _car_now_and_mortgage_later(self, seed_user, db_session, periods):
+    def _car_now_and_mortgage_later(self, seed_user, db_session):
         """A loan already running, beside a mortgage that closes in June."""
         create_loan_account(
             seed_user, db_session,
@@ -466,9 +463,8 @@ class TestTheDebtFreeDateIsOneDerivation:
         )
         db_session.commit()
 
-    def test_an_unclosed_mortgage_sets_the_date_on_both_surfaces(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_unclosed_mortgage_sets_the_date_on_both_surfaces(self, app, seed_user):
         """Both surfaces report the mortgage's payoff, not the car loan's."""
         with app.app_context():
             # Pylint: ``import-outside-toplevel`` -- the private producers
@@ -481,7 +477,7 @@ class TestTheDebtFreeDateIsOneDerivation:
                 _resolve_horizon_domain,
             )
             self._car_now_and_mortgage_later(
-                seed_user, db.session, seed_periods,
+                seed_user, db.session,
             )
 
             data = savings_dashboard_service.compute_dashboard_data(
@@ -532,9 +528,8 @@ class TestTheDebtFreeDateIsOneDerivation:
                 Decimal("526.46")
             )
 
-    def test_the_balance_rule_reports_the_wrong_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_balance_rule_reports_the_wrong_date(self, app, seed_user):
         """FIRING CONTROL: the replaced membership rule, on the same data.
 
         Before plan step X-q the caption's date was derived inside the
@@ -556,7 +551,7 @@ class TestTheDebtFreeDateIsOneDerivation:
                 loan_payoff_outlook,
             )
             self._car_now_and_mortgage_later(
-                seed_user, db.session, seed_periods,
+                seed_user, db.session,
             )
 
             account_data = savings_dashboard_service.compute_dashboard_data(
@@ -578,9 +573,8 @@ class TestTheDebtFreeDateIsOneDerivation:
                 self._MORTGAGE_PAYOFF
             )
 
-    def test_a_past_payoff_is_reported_but_cannot_size_the_axis(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_past_payoff_is_reported_but_cannot_size_the_axis(self, app, seed_user):
         """The developer's ruling on a payoff date that is already behind us.
 
         The derived payoff is the DUE date the balance first folds to
@@ -618,7 +612,7 @@ class TestTheDebtFreeDateIsOneDerivation:
                 _resolve_horizon_domain,
             )
             self._car_now_and_mortgage_later(
-                seed_user, db.session, seed_periods,
+                seed_user, db.session,
             )
 
             account_data = savings_dashboard_service.compute_dashboard_data(
@@ -639,9 +633,8 @@ class TestTheDebtFreeDateIsOneDerivation:
                 "``_milestone_axis_x`` to clamp onto Today"
             )
 
-    def test_a_revolving_balance_is_named_beside_the_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_revolving_balance_is_named_beside_the_date(self, app, seed_user):
         """A card the payoff date cannot cover is reported, not implied away.
 
         Developer ruling on finding N-99 (plan step X-q3): the derivation
@@ -689,9 +682,8 @@ class TestTheDebtFreeDateIsOneDerivation:
             # It IS named, at its owed magnitude.
             assert summary.debt_without_payoff_date == Decimal("500.00")
 
-    def test_the_narrow_producer_reports_the_same_debt_without_payoff_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_narrow_producer_reports_the_same_debt_without_payoff_date(self, app, seed_user):
         """The two paths to the debt summary agree on EVERY key.
 
         ``compute_debt_summary`` promises "identical figures to

@@ -6,6 +6,8 @@ import html
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import TransactionType
 from app.utils.dates import display_today
@@ -22,10 +24,7 @@ from ._helpers import _add_entry, _create_other_user_txn
 class TestListEntries:
     """Tests for GET /transactions/<txn_id>/entries."""
 
-    def test_returns_partial_with_entries(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_returns_partial_with_entries(self, app, auth_client, seed_entry_template):
         """GET with entries returns 200 and HTML containing descriptions and amounts."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -39,10 +38,7 @@ class TestListEntries:
             assert b"50.00" in resp.data
             assert b"30.00" in resp.data
 
-    def test_empty_state_message(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_empty_state_message(self, app, auth_client, seed_entry_template):
         """GET with no entries shows empty state message."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -50,10 +46,7 @@ class TestListEntries:
             assert resp.status_code == 200
             assert b"No purchases recorded yet" in resp.data
 
-    def test_shows_remaining_balance(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_shows_remaining_balance(self, app, auth_client, seed_entry_template):
         """GET shows correct remaining balance (estimated - sum of entries)."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -65,10 +58,7 @@ class TestListEntries:
             assert b"300.00" in resp.data
             assert b"Remaining" in resp.data
 
-    def test_remaining_negative_overspent(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_remaining_negative_overspent(self, app, auth_client, seed_entry_template):
         """Overspent remaining is displayed with text-danger class."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -81,17 +71,15 @@ class TestListEntries:
             assert b"text-danger" in resp.data
             assert b"30.00" in resp.data
 
-    def test_nonexistent_transaction_returns_404(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_nonexistent_transaction_returns_404(self, app, auth_client):
         """GET for nonexistent transaction returns 404."""
         with app.app_context():
             resp = auth_client.get("/transactions/999999/entries")
             assert resp.status_code == 404
 
-    def test_other_user_transaction_returns_404(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_other_user_transaction_returns_404(self, app, auth_client):
         """GET for another user's transaction returns 404 (IDOR guard)."""
         with app.app_context():
             other = _create_other_user_txn()
@@ -100,10 +88,7 @@ class TestListEntries:
             )
             assert resp.status_code == 404
 
-    def test_html_contains_entry_list_container(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_html_contains_entry_list_container(self, app, auth_client, seed_entry_template):
         """Response HTML contains the #entry-list-{txn_id} container div."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -111,10 +96,7 @@ class TestListEntries:
             assert resp.status_code == 200
             assert f'id="entry-list-{txn.id}"'.encode() in resp.data
 
-    def test_editing_param_shows_edit_form(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_editing_param_shows_edit_form(self, app, auth_client, seed_entry_template):
         """GET with ?editing=<entry_id> renders an inline edit form."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -127,10 +109,7 @@ class TestListEntries:
             # Edit form uses hx-patch for submission.
             assert b"hx-patch" in resp.data
 
-    def test_out_of_period_entry_shows_warning(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_out_of_period_entry_shows_warning(self, app, auth_client, seed_entry_template):
         """Entries with dates outside the pay period show a warning icon."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -148,10 +127,7 @@ class TestListEntries:
 class TestCreateEntry:
     """Tests for POST /transactions/<txn_id>/entries."""
 
-    def test_create_with_valid_data(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_create_with_valid_data(self, app, auth_client, seed_entry_template):
         """POST with valid form data creates an entry and returns updated list."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -172,10 +148,7 @@ class TestCreateEntry:
             assert entry.amount == Decimal("50.00")
             assert entry.description == "Kroger"
 
-    def test_create_credit_entry(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_create_credit_entry(self, app, auth_client, seed_user, seed_entry_template):
         """POST with the CC tick files the purchase ON the owner's card.
 
         task#2930, ruling#2888: the form's tick (posted as
@@ -200,10 +173,7 @@ class TestCreateEntry:
             assert event_of(txn).side.account_id == card.id
             assert b'title="On Visa"' in resp.data
 
-    def test_create_minimum_fields(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_create_minimum_fields(self, app, auth_client, seed_entry_template):
         """POST with only required fields files the purchase on its row's account."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -221,10 +191,7 @@ class TestCreateEntry:
             assert entry.side.account_id == txn.account_id
             assert entry.amount == Decimal("25.50")
 
-    def test_validation_error_zero_amount(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_validation_error_zero_amount(self, app, auth_client, seed_entry_template):
         """POST with amount=0 returns 422 validation error."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -238,10 +205,7 @@ class TestCreateEntry:
             )
             assert resp.status_code == 422
 
-    def test_validation_error_negative_amount(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_validation_error_negative_amount(self, app, auth_client, seed_entry_template):
         """POST with negative amount returns 422 validation error."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -255,10 +219,7 @@ class TestCreateEntry:
             )
             assert resp.status_code == 422
 
-    def test_validation_error_missing_fields(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_validation_error_missing_fields(self, app, auth_client, seed_entry_template):
         """POST with no form data returns 422 (missing required fields)."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -268,10 +229,7 @@ class TestCreateEntry:
             )
             assert resp.status_code == 422
 
-    def test_validation_error_empty_description(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_validation_error_empty_description(self, app, auth_client, seed_entry_template):
         """POST with empty description returns 422 (stripped by pre_load, then missing)."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -317,10 +275,7 @@ class TestCreateEntry:
             )
             assert resp.status_code == 400
 
-    def test_hx_trigger_balance_changed(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_hx_trigger_balance_changed(self, app, auth_client, seed_entry_template):
         """POST returns HX-Trigger: balanceChanged header."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -336,8 +291,7 @@ class TestCreateEntry:
             assert resp.headers.get("HX-Trigger") == "balanceChanged"
 
     def test_entry_user_id_matches_current_user(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """The created entry is recorded by the authenticated user."""
         with app.app_context():
@@ -370,8 +324,7 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
     """
 
     def test_post_with_a_future_date_is_refused_and_writes_nothing(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_entry_template,
     ):
         """POST a tomorrow-dated purchase -> 400, no row, reason shown."""
         with app.app_context():
@@ -391,10 +344,7 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
             assert b"cannot be in the future" in resp.data
             assert not events_of(txn)
 
-    def test_post_with_todays_date_succeeds(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_post_with_todays_date_succeeds(self, app, auth_client, seed_entry_template):
         """The add form posts exactly today, so today must be accepted.
 
         The complement of the refusal above: without it, a guard that rejected
@@ -417,10 +367,7 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
             assert resp.status_code == 200
             assert event_of(txn).happened_on == today
 
-    def test_patch_moving_a_date_forward_is_refused(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_patch_moving_a_date_forward_is_refused(self, app, auth_client, seed_entry_template):
         """PATCH an existing entry's date into the future -> 400, unchanged."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -440,8 +387,7 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
             assert event(entry.ref).happened_on == original
 
     def test_the_edit_picker_is_bounded_at_the_users_today(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_entry_template,
     ):
         """The rendered date input carries max=<display today>.
 
@@ -489,8 +435,7 @@ class TestASignIsPICKEDAndNeverTyped:
     """
 
     def test_a_typed_MINUS_is_refused_on_the_EDIT_form(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_entry_template,
     ):
         """The keystroke that silently booked a refund.
 
@@ -512,10 +457,7 @@ class TestASignIsPICKEDAndNeverTyped:
                 "the refused edit must not have written anything"
             )
 
-    def test_a_typed_MINUS_is_refused_on_the_ADD_form(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_a_typed_MINUS_is_refused_on_the_ADD_form(self, app, auth_client, seed_entry_template):
         """The control the edit form was measured against, unchanged."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -531,10 +473,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert resp.status_code == 422
             assert not all_events()
 
-    def test_PICKING_refund_is_what_stores_a_negative(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_PICKING_refund_is_what_stores_a_negative(self, app, auth_client, seed_entry_template):
         """The deliberate act, which must still work -- on the ADD form.
 
         Without this the two refusals above are satisfied by a door that
@@ -558,8 +497,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert entry.amount == Decimal("-45.00")
 
     def test_FLIPPING_the_control_flips_a_stored_purchase(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_entry_template,
     ):
         """*This was actually a refund* is a real edit, and it is the control.
 
@@ -579,8 +517,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert event(entry.ref).amount == Decimal("-50.00")
 
     def test_an_AMOUNT_without_its_DIRECTION_is_refused(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_entry_template,
     ):
         """The pair travels together, and a half-submission is not guessed.
 
@@ -602,10 +539,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert resp.status_code == 422
             assert event(entry.ref).amount == Decimal("50.00")
 
-    def test_an_edit_touching_NEITHER_still_works(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_an_edit_touching_NEITHER_still_works(self, app, auth_client, seed_entry_template):
         """The other half of "both or neither", and the case that keeps the
         refusal from being a blanket one.
 
@@ -626,10 +560,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert renamed.description == "Kroger Market"
             assert renamed.amount == Decimal("50.00")
 
-    def test_BOTH_forms_render_the_direction_control(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_BOTH_forms_render_the_direction_control(self, app, auth_client, seed_entry_template):
         """The control has to EXIST, or every case above grades a payload
         no screen can produce.
 
@@ -684,7 +615,7 @@ class TestTheAddFormNamesAnAccount:
         )
 
     def test_a_purchase_posted_paid_from_savings_is_stored_on_savings(
-        self, app, auth_client, seed_user, seed_periods, seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """The written purchase names Savings; its row stays on checking."""
         with app.app_context():
@@ -708,8 +639,7 @@ class TestTheAddFormNamesAnAccount:
             assert txn.account_id == seed_user["account"].id
 
     def test_another_owners_account_is_404_as_a_designed_fragment(
-        self, app, auth_client, seed_user, seed_periods, seed_entry_template,
-        second_user,
+        self, app, auth_client, seed_entry_template, second_user,
     ):
         """404 for "not yours", rendered so the surface reads the reason.
 
@@ -735,7 +665,7 @@ class TestTheAddFormNamesAnAccount:
             assert not events_of(txn)
 
     def test_the_cc_box_beside_the_card_is_refused(
-        self, app, auth_client, seed_user, seed_periods, seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """The CC tick beside "Paid from" naming the card is refused: two controls, one fact.
 

@@ -89,11 +89,8 @@ def _on_jan_17():
 
 
 @pytest.fixture(name="client")
-def _client(on_jan_17, request):  # pylint: disable=unused-argument
-    """The signed-in client.
-
-    Pylint: ``unused-argument`` -- *on_jan_17* orders the clock before the sign-in.
-    """
+def _client(request):
+    """The signed-in client."""
     return request.getfixturevalue("auth_client")
 
 
@@ -112,11 +109,12 @@ def _the_payment(seed_user, seed_periods, card):
 
 
 @pytest.fixture(name="balance")
-def _the_balance(card, extra):  # pylint: disable=unused-argument
+def _the_balance(request, card):
     """$800.00 typed for the card for Jan 17.
 
-    Pylint: ``unused-argument`` -- *extra* is planned before the balance is typed.
+    *extra* is planned before the balance is typed.
     """
+    request.getfixturevalue("extra")
     return _typed(card, "800.00")
 
 

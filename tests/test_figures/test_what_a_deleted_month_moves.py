@@ -56,7 +56,7 @@ def test_each_deleted_month_is_on_its_items_page(auth_client, seed_user, kind, t
         hidden = [*gone, *(_row_of(water, day) for day in _DELETED)]
         _as_the_version_before(hidden, archived=water)
 
-        done, written = expect(db, tmp_path, _LISTED.read_text(encoding="utf-8"), figures)
+        done, written = expect(tmp_path, _LISTED.read_text(encoding="utf-8"), figures)
 
         assert done.returncode == 0, done.stderr
         assert figures[rent_page] == "50.00, 60.00, 50.00"

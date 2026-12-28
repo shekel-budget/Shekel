@@ -115,9 +115,8 @@ class TestEmergencyFundCommittedBaseline:
     reflected without waiting for settlement history to accumulate.
     """
 
-    def test_emergency_fund_includes_transfer_templates(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_emergency_fund_includes_transfer_templates(self, app, auth_client, seed_user):
         """Transfer templates debiting checking are included in the
         committed monthly baseline.  A $1,500 every-period transfer
         produces committed = $1,500 * 26/12 = $3,250/month.
@@ -286,9 +285,8 @@ class TestEmergencyFundCommittedBaseline:
                 "emergency-fund average (would read $910/mo if counted)"
             )
 
-    def test_emergency_fund_with_no_history_uses_committed(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_emergency_fund_with_no_history_uses_committed(self, app, auth_client, seed_user):
         """With zero settled transactions, the committed baseline from
         active templates is used instead of the historical $0 average.
         """
@@ -321,9 +319,8 @@ class TestEmergencyFundCommittedBaseline:
                 "Expected $2,000/mo from committed monthly baseline"
             )
 
-    def test_emergency_fund_no_templates_no_history(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_emergency_fund_no_templates_no_history(self, app, auth_client, seed_user):
         """With no templates and no settled transactions, avg_monthly_expenses
         stays at $0 and coverage metrics show zero.
         """
@@ -402,9 +399,8 @@ class TestEmergencyFundCommittedBaseline:
                 f"Expected {expected} (once excluded), got {result}"
             )
 
-    def test_emergency_fund_excludes_inactive_templates(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_emergency_fund_excludes_inactive_templates(self, app, auth_client, seed_user):
         """Inactive templates are filtered out by the route and do not
         contribute to the committed monthly baseline.
         """

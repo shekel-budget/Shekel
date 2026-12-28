@@ -7,10 +7,13 @@ import logging
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.models.transaction_template import TransactionTemplate
 from app.services import carry_forward_service, pay_period_write, recurrence_engine
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.log_events import (
@@ -44,7 +47,7 @@ from tests._test_helpers import (
 class TestPayPeriodServiceLogging:
     """``pay_period_service.generate_pay_periods`` emits ``pay_periods_generated``."""
 
-    def test_generate_emits_event(self, app, db, bare_user):
+    def test_generate_emits_event(self, app, bare_user):
         """Generating periods emits one event with user_id and count.
 
         A ``bare_user`` -- one with no opening payday -- so the batch is the
@@ -83,7 +86,7 @@ class TestPayPeriodServiceLogging:
 class TestRecurrenceEngineLogging:
     """recurrence_engine emits generate / regenerate / resolve events."""
 
-    def test_generate_emits_event(self, app, db, seed_user, _recurrence_setup, seed_periods):
+    def test_generate_emits_event(self, app, seed_user, _recurrence_setup, seed_periods):
         """generate_for_template emits ``recurrence_generated`` with count."""
         with app.app_context(), LogCapture(
             "app.services.recurrence_engine",
@@ -104,7 +107,7 @@ class TestRecurrenceEngineLogging:
         assert record.user_id == seed_user["user"].id
 
     def test_regenerate_emits_THIS_engines_event_and_not_the_other(
-        self, app, db, seed_user, _recurrence_setup, seed_periods,
+        self, app, seed_user, _recurrence_setup, seed_periods,
     ):
         """regenerate_for_template emits ``recurrence_regenerated``.
 
@@ -146,9 +149,8 @@ class TestRecurrenceEngineLogging:
             "engine's here means the two PassReporting records are swapped"
         )
 
-    def test_archiving_a_salary_profile_emits_its_frozen_count(
-        self, app, db, seed_user, _recurrence_setup, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("_recurrence_setup")
+    def test_archiving_a_salary_profile_emits_its_frozen_count(self, app, seed_user, seed_periods):
         """Archiving a salary profile emits ``salary_rows_frozen``.
 
         Plan step **balance:X-au-d**: the archive records what each row it
@@ -197,7 +199,7 @@ class TestRecurrenceEngineLogging:
             db.session.add(salary)
             start_test_pay_list(salary, Decimal("4000.00"))  # $104,000.00 a year / 26
             db.session.flush()
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             created = recurrence_engine.generate_for_template(
                 template, GenerationSchedule.for_period_ids(
                     BalanceContext.build(seed_user["user"].id),
@@ -219,8 +221,7 @@ class TestRecurrenceEngineLogging:
             assert record.template_id == template.id
 
     def test_cross_user_blocked_emits_event(
-        self, app, db, seed_user, _recurrence_setup, seed_periods,
-        seed_second_user,
+        self, app, seed_user, _recurrence_setup, seed_periods, seed_second_user,
     ):
         """A scenario from another user emits ``cross_user_blocked``."""
         with app.app_context(), LogCapture(
@@ -241,7 +242,7 @@ class TestRecurrenceEngineLogging:
         assert record.template_user_id == seed_user["user"].id
         assert record.scenario_id == seed_second_user["scenario"].id
 
-    def test_resolve_conflicts_keep_emits_event(self, app, db, seed_user):
+    def test_resolve_conflicts_keep_emits_event(self, app, seed_user):
         """resolve_conflicts(action='keep') emits the resolution event."""
         with app.app_context(), LogCapture(
             "app.services.recurrence_engine",
@@ -254,8 +255,9 @@ class TestRecurrenceEngineLogging:
         assert record is not None
         assert record.action == "keep"
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_resolve_conflicts_cross_user_emits_access_event(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """A cross-user transaction id emits ``access_denied_cross_user``.
 
@@ -309,9 +311,7 @@ class TestRecurrenceEngineLogging:
 class TestCarryForwardLogging:
     """carry_forward_unpaid emits ``carry_forward`` with breakdown counts."""
 
-    def test_carry_forward_emits_event(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_carry_forward_emits_event(self, app, seed_user, seed_periods):
         """A successful carry-forward emits the structured event."""
         from app.models.ref import TransactionType  # noqa: WPS433
         expense_type = db.session.query(

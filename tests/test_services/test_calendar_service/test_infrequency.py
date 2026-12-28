@@ -8,6 +8,7 @@ from datetime import date
 from unittest.mock import patch
 
 from app.enums import RecurrenceUnitEnum
+from app.extensions import db
 from app.services import calendar_infrequency, calendar_service
 from tests._test_helpers import (
     add_txn,
@@ -44,7 +45,7 @@ class TestIsInfrequent:
     and ``TestInfrequencyIsDerivedNotEnumerated`` is where it does.
     """
 
-    def test_infrequent_annual(self, app, seed_user, seed_periods, db):
+    def test_infrequent_annual(self, app, seed_user, seed_periods):
         """Template with Annual pattern is infrequent."""
         with app.app_context():
             template = _make_template_with_cadence(
@@ -54,7 +55,7 @@ class TestIsInfrequent:
             db.session.commit()
             assert _is_infrequent(txn, _BIWEEKLY) is True
 
-    def test_infrequent_quarterly(self, app, seed_user, seed_periods, db):
+    def test_infrequent_quarterly(self, app, seed_user, seed_periods):
         """Template with Quarterly pattern is infrequent."""
         with app.app_context():
             template = _make_template_with_cadence(
@@ -64,7 +65,7 @@ class TestIsInfrequent:
             db.session.commit()
             assert _is_infrequent(txn, _BIWEEKLY) is True
 
-    def test_infrequent_semi_annual(self, app, seed_user, seed_periods, db):
+    def test_infrequent_semi_annual(self, app, seed_user, seed_periods):
         """Template with Semi-Annual pattern is infrequent."""
         with app.app_context():
             template = _make_template_with_cadence(
@@ -74,9 +75,7 @@ class TestIsInfrequent:
             db.session.commit()
             assert _is_infrequent(txn, _BIWEEKLY) is True
 
-    def test_a_yearly_bill_left_from_before_it_was_monthly(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_yearly_bill_left_from_before_it_was_monthly(self, app, seed_user, seed_periods):
         """Made monthly from its second bill: the first is still a yearly one (step#5218)."""
         with app.app_context():
             template = _make_template_with_cadence(
@@ -95,7 +94,7 @@ class TestIsInfrequent:
             assert txn.place_in_line == 1
             assert _is_infrequent(txn, _BIWEEKLY) is True
 
-    def test_non_repeating_not_infrequent(self, app, seed_user, seed_periods, db):
+    def test_non_repeating_not_infrequent(self, app, seed_user, seed_periods):
         """A template that does not repeat is NOT infrequent.
 
         "Infrequent" means "less frequent than monthly", which is a statement
@@ -119,7 +118,7 @@ class TestIsInfrequent:
             assert template.recurrence_rule is None
             assert _is_infrequent(txn, _BIWEEKLY) is False
 
-    def test_monthly_not_infrequent(self, app, seed_user, seed_periods, db):
+    def test_monthly_not_infrequent(self, app, seed_user, seed_periods):
         """Template with Monthly pattern is NOT infrequent."""
         with app.app_context():
             template = _make_template_with_cadence(
@@ -129,7 +128,7 @@ class TestIsInfrequent:
             db.session.commit()
             assert _is_infrequent(txn, _BIWEEKLY) is False
 
-    def test_every_period_not_infrequent(self, app, seed_user, seed_periods, db):
+    def test_every_period_not_infrequent(self, app, seed_user, seed_periods):
         """Template with Every Period pattern is NOT infrequent."""
         with app.app_context():
             template = _make_template_with_cadence(
@@ -139,7 +138,7 @@ class TestIsInfrequent:
             db.session.commit()
             assert _is_infrequent(txn, _BIWEEKLY) is False
 
-    def test_no_template_not_infrequent(self, app, seed_user, seed_periods, db):
+    def test_no_template_not_infrequent(self, app, seed_user, seed_periods):
         """Manual transaction (template=None) is NOT infrequent."""
         with app.app_context():
             txn = add_txn(
@@ -159,9 +158,7 @@ class TestInfrequencyIsDerivedNotEnumerated:
     classes the enumeration structurally could not reach.
     """
 
-    def test_every_three_paychecks_is_infrequent(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_every_three_paychecks_is_infrequent(self, app, seed_user, seed_periods):
         """Every 3 paychecks fires 8.67 times a year, so it IS infrequent.
 
         The enumeration said otherwise -- ``EVERY_N_PERIODS`` was not one of
@@ -178,7 +175,7 @@ class TestInfrequencyIsDerivedNotEnumerated:
             assert _is_infrequent(txn, _BIWEEKLY) is True
 
     def test_every_two_paychecks_is_frequent_at_a_biweekly_cadence(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Every 2 paychecks is 13 a year biweekly -- just over the line.
 
@@ -196,7 +193,7 @@ class TestInfrequencyIsDerivedNotEnumerated:
             assert _is_infrequent(txn, _BIWEEKLY) is False
 
     def test_the_same_rule_answers_differently_for_a_monthly_paid_owner(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Every 2 paychecks is 6 a year when you are paid monthly.
 
@@ -215,9 +212,7 @@ class TestInfrequencyIsDerivedNotEnumerated:
             assert _is_infrequent(txn, _BIWEEKLY) is False
             assert _is_infrequent(txn, _MONTHLY_PAID) is True
 
-    def test_a_monthly_bill_is_never_infrequent_at_any_cadence(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_monthly_bill_is_never_infrequent_at_any_cadence(self, app, seed_user, seed_periods):
         """A MONTH-unit cadence fires 12 times a year whoever owns it.
 
         The control that the per-owner half is scoped to paycheck space: a
@@ -247,7 +242,7 @@ class TestTheBadgeReadsTheOWNERSStoredCadence:
     """
 
     def test_the_same_row_badges_differently_when_the_schedule_moves(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An every-2-paychecks bill: frequent at 14 days, infrequent at 30.
 
@@ -286,9 +281,7 @@ class TestTheBadgeReadsTheOWNERSStoredCadence:
             db.session.commit()
             assert _badges() == [True]
 
-    def test_a_month_of_manual_rows_resolves_no_cadence_at_all(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_month_of_manual_rows_resolves_no_cadence_at_all(self, app, seed_user, seed_periods):
         """Nothing repeats, so the build must not read the pay schedule.
 
         ``badge_cadence``'s contract is "a page must not fail for a fact it

@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account
 from app.models.scenario import Scenario
 from app.services import balance_at, loan_ledger
@@ -122,7 +122,7 @@ def _make_loan(
     :data:`_ORIGINATION_BEFORE_P1` as *origination_date* (ruling R-R101).
     """
     return create_loan_with_trueup(
-        user, _db.session,
+        user, db.session,
         LoanSpec(
             name=name, principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
             origination_date=origination_date, payment_day=payment_day,
@@ -173,11 +173,11 @@ def _page_confirmed_rows_at(loan_account_id, scenario_id, as_of):
     Returns:
         The chronological confirmed ``AmortizationRow`` list.
     """
-    loan = _db.session.get(Account, loan_account_id)
+    loan = db.session.get(Account, loan_account_id)
     return [
         row for row in balance_at.loan_schedule_rows(loan, BalanceContext(
             user_id=loan.user_id,
-            scenario=_db.session.get(Scenario, scenario_id),
+            scenario=db.session.get(Scenario, scenario_id),
             as_of=as_of,
         )) if row.is_confirmed
     ]
@@ -202,7 +202,7 @@ def _settle(
     explicit ``settled_on`` civil date.
     """
     return create_settled_transfer(
-        user, _db.session, user["account"], loan, period,
+        user, user["account"], loan, period,
         amount=amount, scenario=scenario,
         settled_on=period.start_date if settled_on is None else settled_on,
     )
@@ -228,7 +228,7 @@ def _per_loan_correction_net(loan_account_id: int, scenario_id: int) -> Decimal:
     """
     return sum(
         (
-            line.amount for line in scenario_lines(_db.session, scenario_id)
+            line.amount for line in scenario_lines(db.session, scenario_id)
             if line.key.kind in _LOAN_KINDS and line.key.record_id == loan_account_id
         ),
         Decimal("0.00"),
@@ -254,7 +254,7 @@ def _ledger_balance(loan_account_id: int, scenario_id: int) -> Decimal:
     principal is subsumed by the true-up's owed_before), so -- unlike the Step-4
     formula -- there is no pre-anchor exclusion to assume away.
     """
-    return -account_net(_db.session, loan_account_id, scenario_id)
+    return -account_net(db.session, loan_account_id, scenario_id)
 
 
 def _posted_balance(
@@ -312,7 +312,7 @@ def _assert_completeness(loan_account_id: int, scenario_id: int) -> None:
         non_principal = split.interest + split.escrow + split.excess
         transfer_id = split.source.transfer.id
         lines = loan_correction_lines(
-            _db.session, transfer_id, loan_account_id,
+            db.session, transfer_id, loan_account_id,
         )
         if non_principal != Decimal("0"):
             assert lines, (
@@ -352,7 +352,7 @@ def _assert_loan_reconciles(loan, scenario_id: int) -> None:
     cash (a) and (b) read is what flowed in.
     """
     loan_id = loan.id
-    linked_read = account_net(_db.session, loan_id, scenario_id)
+    linked_read = account_net(db.session, loan_id, scenario_id)
     per_loan = _per_loan_correction_net(loan_id, scenario_id)
     income_independent = paid_transfers_effect(loan_id, scenario_id)
     income_reader = settled_transfer_effect(loan_id, scenario_id)
@@ -370,4 +370,4 @@ def _assert_loan_reconciles(loan, scenario_id: int) -> None:
     # (c) completeness.
     _assert_completeness(loan_id, scenario_id)
     # (d) the read's trial balance.
-    assert trial_balance(_db.session) == Decimal("0")
+    assert trial_balance(db.session) == Decimal("0")

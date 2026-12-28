@@ -27,13 +27,6 @@ The Alembic ``MigrationContext`` bootstrap mirrors
 ``test_c41_baseline_unique_migration.py``, which is this repository's
 established pattern for driving a migration's own callables from a test.
 """
-# pylint: disable=redefined-outer-name,unused-argument
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern.
-# ``unused-argument`` is unavoidable for ``restore_dropped_column``, which
-# yields nothing and is requested purely so its teardown reaches the cleanup
-# phase even when the body raises -- without it a failed test would leave the
-# column in place and every later test in the same per-worker database would
-# run against a schema that is not head.
 from __future__ import annotations
 
 import logging
@@ -46,7 +39,7 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import text
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.pay_schedule import PaySchedule
 from app.models.salary_profile import SalaryProfile
 from app.services import pay_era_write
@@ -91,7 +84,7 @@ def _run(callable_, session):
 
 
 @pytest.fixture
-def restore_dropped_column(db):
+def restore_dropped_column():
     """Leave the schema at head however the test body ends.
 
     The per-worker database is built by running the migrations, so it starts
@@ -113,7 +106,7 @@ def restore_dropped_column(db):
 
 
 @pytest.fixture
-def with_the_pay_period_derived_columns(db):
+def with_the_pay_period_derived_columns():
     """Run the schema DOWN to where R-F16's downgrade can read what it reads.
 
     R-F16's ``downgrade()`` derives the paycheck count it restores from
@@ -127,14 +120,14 @@ def with_the_pay_period_derived_columns(db):
     from the migration in silence.
 
     It restores nothing afterwards, for the reason that fixture gives: the
-    ``db`` fixture re-clones the per-worker database for every test.
+    ``own_database`` fixture re-clones the per-worker database for every test.
     """
     restore_pay_period_derived_columns(db.session)
     yield
 
 
 @pytest.fixture
-def without_the_schedule_key(db, with_the_pay_period_derived_columns):
+def without_the_schedule_key(request):
 
     """Run the schema DOWN to where R-F16's downgrade actually meets it.
 
@@ -152,7 +145,7 @@ def without_the_schedule_key(db, with_the_pay_period_derived_columns):
     order is safe" from an argument in a docstring into something this suite
     measures.
 
-    **It restores nothing, deliberately.**  The ``db`` fixture clones the
+    **It restores nothing, deliberately.**  The ``own_database`` fixture clones the
     per-worker database for EVERY test and drops it when the test ends
     (``setup_clone_template``, then ``teardown``), so a schema left short of
     head cannot reach the next test.  The round trip is worth asserting on its own terms rather than
@@ -160,11 +153,12 @@ def without_the_schedule_key(db, with_the_pay_period_derived_columns):
     ``tests/test_models/test_c4b2_pay_period_schedule_key.py`` runs
     ``downgrade`` then ``upgrade`` and checks the key comes back.
     """
+    request.getfixturevalue("with_the_pay_period_derived_columns")
     _run(_M_C4B2.downgrade, db.session)
     yield
 
 
-def _profile(db, seed_user, name="R-F16"):
+def _profile(seed_user, name="R-F16"):
     """Add and flush a salary profile for the seeded owner."""
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -180,7 +174,7 @@ def _profile(db, seed_user, name="R-F16"):
     return profile
 
 
-def _set_cadence(db, user_id, cadence_days):
+def _set_cadence(user_id, cadence_days):
     """Force the owner's persisted cadence on the REWOUND schedule row.
 
     Every case that calls this runs under
@@ -201,7 +195,7 @@ def _set_cadence(db, user_id, cadence_days):
     db.session.flush()
 
 
-def _stored_count(db, profile_id):
+def _stored_count(profile_id):
     """Read the restored column straight out of the table."""
     return db.session.execute(
         text(
@@ -218,10 +212,10 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
     @pytest.mark.parametrize("cadence_days,expected", [
         (7, 52), (14, 26), (15, 24), (30, 12), (365, 1),
     ])
-    def test_the_restored_count_is_the_derived_one(
-        self, app, db, seed_user, restore_dropped_column,
-        with_the_pay_period_derived_columns, cadence_days, expected,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_the_restored_count_is_the_derived_one(self, app, seed_user, cadence_days, expected):
         """Downgrade backfills ``round(365.2425 / cadence_days)``.
 
         Input: an owner at each authorable cadence, with a salary profile.
@@ -232,19 +226,17 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
         rolling back to protect.
         """
         with app.app_context():
-            profile = _profile(db, seed_user, name=f"Cadence {cadence_days}")
-            _set_cadence(db, seed_user["user"].id, cadence_days)
+            profile = _profile(seed_user, name=f"Cadence {cadence_days}")
+            _set_cadence(seed_user["user"].id, cadence_days)
             db.session.commit()
 
             _run(_M_RF16.downgrade, db.session)
 
             assert _column_present(db.session)
-            assert _stored_count(db, profile.id) == expected
+            assert _stored_count(profile.id) == expected
 
-    def test_an_owner_with_periods_but_no_schedule_row_is_reached(
-        self, app, db, seed_user, restore_dropped_column,
-        without_the_schedule_key,
-    ):
+    @pytest.mark.usefixtures("seed_user", "restore_dropped_column", "without_the_schedule_key")
+    def test_an_owner_with_periods_but_no_schedule_row_is_reached(self, app, seed_user):
         """The backfill INFERS a cadence from the last period, as the app does.
 
         Input: a legacy owner with 7-day pay periods and no
@@ -271,7 +263,7 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _profile(db, seed_user, name="Legacy weekly")
+            profile = _profile(seed_user, name="Legacy weekly")
             # The era is a second child of the row since plan step C17-a
             # (``fk_pay_eras_schedule``); it goes before the parent too.
             pay_era_write.retire_eras(user_id, ())
@@ -293,12 +285,12 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
 
             _run(_M_RF16.downgrade, db.session)
 
-            assert _stored_count(db, profile.id) == 52
+            assert _stored_count(profile.id) == 52
 
-    def test_an_owner_with_no_cadence_keeps_the_default(
-        self, app, db, seed_user, restore_dropped_column,
-        with_the_pay_period_derived_columns,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_an_owner_with_no_cadence_keeps_the_default(self, app, seed_user):
         """A schedule-less owner lands on the column's own server default.
 
         Input: a profile whose owner has no ``budget.pay_schedule`` row and no
@@ -314,7 +306,7 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
             # its first pay entry must be dated on one (plan step
             # salary:X-av-3a); the entry references no pay period, so the
             # deletes below leave the state this case names.
-            profile = _profile(db, seed_user, name="No schedule")
+            profile = _profile(seed_user, name="No schedule")
             # PERIODS FIRST, then the schedule row.  Since plan step
             # ``pay_calendar:C4-b-2`` that order is the only legal one:
             # ``fk_pay_periods_schedule`` is ``ON DELETE RESTRICT``, so
@@ -333,16 +325,16 @@ class TestTheDowngradeRestoresWhatTheApplicationUses:
 
             _run(_M_RF16.downgrade, db.session)
 
-            assert _stored_count(db, profile.id) == 26
+            assert _stored_count(profile.id) == 26
 
 
 class TestTheRoundTripIsAFixedPoint:
     """Down then up leaves the schema exactly where it started."""
 
-    def test_down_then_up_drops_the_column_and_its_check(
-        self, app, db, seed_user, restore_dropped_column,
-        with_the_pay_period_derived_columns,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_down_then_up_drops_the_column_and_its_check(self, app, seed_user):
         """The pair is re-runnable, and the CHECK travels with the column.
 
         Why: a CHECK left behind on a dropped column is what makes the NEXT
@@ -350,8 +342,8 @@ class TestTheRoundTripIsAFixedPoint:
         name.  Asked of ``pg_constraint`` rather than of the model.
         """
         with app.app_context():
-            _profile(db, seed_user, name="Round trip")
-            _set_cadence(db, seed_user["user"].id, 14)
+            _profile(seed_user, name="Round trip")
+            _set_cadence(seed_user["user"].id, 14)
             db.session.commit()
 
             _run(_M_RF16.downgrade, db.session)
@@ -372,10 +364,10 @@ class TestTheRoundTripIsAFixedPoint:
 class TestTheUpgradeReportsWhatItCorrects:
     """A disagreeing row is named in the log, and is not a refusal."""
 
-    def test_a_disagreeing_row_is_reported_and_dropped_anyway(
-        self, app, db, seed_user, restore_dropped_column, caplog,
-        with_the_pay_period_derived_columns,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_a_disagreeing_row_is_reported_and_dropped_anyway(self, app, seed_user, caplog):
         """26 stored beside a 7-day cadence logs the correction and proceeds.
 
         Input: the exact F-16 shape -- a stored 26 on an owner paid weekly.
@@ -386,8 +378,8 @@ class TestTheUpgradeReportsWhatItCorrects:
         a figure moved, which is what a MOVES MONEY step owes its operator.
         """
         with app.app_context():
-            profile = _profile(db, seed_user, name="Mismatched")
-            _set_cadence(db, seed_user["user"].id, 7)
+            profile = _profile(seed_user, name="Mismatched")
+            _set_cadence(seed_user["user"].id, 7)
             db.session.commit()
 
             _run(_M_RF16.downgrade, db.session)
@@ -417,10 +409,10 @@ class TestTheUpgradeReportsWhatItCorrects:
             assert "7-day cadence" in reported[0]
             assert "derives 52" in reported[0]
 
-    def test_an_agreeing_row_is_not_reported(
-        self, app, db, seed_user, restore_dropped_column, caplog,
-        with_the_pay_period_derived_columns,
-    ):
+    @pytest.mark.usefixtures(
+        "seed_user", "restore_dropped_column", "with_the_pay_period_derived_columns",
+    )
+    def test_an_agreeing_row_is_not_reported(self, app, seed_user, caplog):
         """THE CONTROL: a consistent owner produces no warning.
 
         Why: without this, the assertion above could pass on a migration that
@@ -430,8 +422,8 @@ class TestTheUpgradeReportsWhatItCorrects:
         "zero rows move" claim.
         """
         with app.app_context():
-            _profile(db, seed_user, name="Consistent")
-            _set_cadence(db, seed_user["user"].id, 14)
+            _profile(seed_user, name="Consistent")
+            _set_cadence(seed_user["user"].id, 14)
             db.session.commit()
 
             _run(_M_RF16.downgrade, db.session)

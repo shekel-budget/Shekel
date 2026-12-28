@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from app.extensions import db
 from tests._production_child import production_env
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -25,7 +26,7 @@ _NOTHING_THERE = "postgresql://nobody@127.0.0.1:1/nothing"
     [(True, 0), (False, 3)],
     ids=["the-one-given", "else-the-environments"],
 )
-def test_the_database_given_is_checked_whatever_the_environment_names(db, given, exit_code):
+def test_the_database_given_is_checked_whatever_the_environment_names(given, exit_code):
     """With both variables naming a dead address, the database given is checked, and passes.
 
     Without the option the same environment's address is the one tried, so the check cannot

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.utils.dates import display_today
@@ -32,7 +32,7 @@ def _state(row_id):
     Asked once a race has ended: its reads take part in none.
     """
     return (
-        _db.session.execute(
+        db.session.execute(
             text("SELECT is_deleted FROM budget.transactions WHERE id = :i"),
             {"i": row_id},
         ).scalar_one_or_none(),
@@ -43,41 +43,41 @@ def _state(row_id):
 def _groceries(seed_user):
     """A recurring $300.00 Groceries envelope occurrence, committed; returns ``(template, row_id)``."""
     template = make_expense_template(
-        _db.session, seed_user, amount="300.00", name="Groceries",
+        db.session, seed_user, amount="300.00", name="Groceries",
         category_key="Groceries", is_envelope=True,
     )
     row = generate_row_of(template, seed_user["bootstrap_period"])
-    _db.session.commit()
+    db.session.commit()
     return template, row.id
 
 
 def _hotel(seed_user):
     """A recurring $120.00 Hotel occurrence (no purchases), committed; returns ``(template, row_id)``."""
     template = make_expense_template(
-        _db.session, seed_user, amount="120.00", name="Hotel",
+        db.session, seed_user, amount="120.00", name="Hotel",
         category_key="Rent",
     )
     row = generate_row_of(template, seed_user["bootstrap_period"])
-    _db.session.commit()
+    db.session.commit()
     return template, row.id
 
 
 def _dinner(seed_user, seed_periods):
     """A recurring $80.00 Dinner occurrence with a next period to repay in; returns its id."""
     template = make_expense_template(
-        _db.session, seed_user, amount="80.00", name="Dinner",
+        db.session, seed_user, amount="80.00", name="Dinner",
         category_key="Rent",
     )
     row = generate_row_of(template, seed_periods[0])
-    _db.session.commit()
+    db.session.commit()
     return row.id
 
 
 def _paid_hotel(seed_user):
     """The $120.00 Hotel, settled and committed; returns its id."""
     _template, row_id = _hotel(seed_user)
-    transaction_service.settle_transaction(_db.session.get(Transaction, row_id))
-    _db.session.commit()
+    transaction_service.settle_transaction(db.session.get(Transaction, row_id))
+    db.session.commit()
     return row_id
 
 

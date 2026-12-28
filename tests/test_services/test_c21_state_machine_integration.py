@@ -31,8 +31,8 @@ from tests._events import event_of, side_on
 # ── Fixture ─────────────────────────────────────────────────────────
 
 
-@pytest.fixture()
-def transfer_data(seed_full_user_data):
+@pytest.fixture(name="transfer_data")
+def _transfer_data(seed_full_user_data):
     """Provide everything the transfer service needs for these tests.
 
     Adds the default Transfers: Incoming and Transfers: Outgoing
@@ -88,7 +88,7 @@ class TestTransferServiceLegalTransitions:
     state_machine.  The transfer's status is the one status both sides
     show, and a settle dates each side's payment record."""
 
-    def test_projected_to_done_propagates(self, app, db, transfer_data):
+    def test_projected_to_done_propagates(self, app, transfer_data):
         """projected -> done is legal and reaches both sides.
 
         The transfer's status is the one status, and each side's payment
@@ -112,7 +112,7 @@ class TestTransferServiceLegalTransitions:
             for account_id in (xfer.from_account_id, xfer.to_account_id):
                 assert side_on(event_of(xfer), account_id).bank_day is not None
 
-    def test_done_to_projected_revert_propagates(self, app, db, transfer_data):
+    def test_done_to_projected_revert_propagates(self, app, transfer_data):
         """done -> projected (revert) is legal."""
         td = transfer_data
         with app.app_context():
@@ -133,7 +133,7 @@ class TestTransferServiceLegalTransitions:
             db.session.refresh(xfer)
             assert xfer.status_id == projected_id
 
-    def test_identity_transition_succeeds(self, app, db, transfer_data):
+    def test_identity_transition_succeeds(self, app, transfer_data):
         """projected -> projected on a still-projected transfer is a no-op."""
         td = transfer_data
         with app.app_context():
@@ -168,7 +168,7 @@ class TestTransferServiceIllegalTransitions:
     asymmetry the transfer map exists for.
     """
 
-    def test_projected_to_received_rejected(self, app, db, transfer_data):
+    def test_projected_to_received_rejected(self, app, transfer_data):
         """A transfer may never be Received, whatever its current status.
 
         The refusal the transfer map exists for: Received is an income row's
@@ -199,7 +199,7 @@ class TestTransferServiceIllegalTransitions:
             db.session.refresh(xfer)
             assert xfer.status_id == projected_id
 
-    def test_done_to_cancelled_rejected(self, app, db, transfer_data):
+    def test_done_to_cancelled_rejected(self, app, transfer_data):
         """done -> cancelled would erase the Paid audit trail."""
         td = transfer_data
         with app.app_context():

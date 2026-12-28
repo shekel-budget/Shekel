@@ -48,7 +48,7 @@ def _seeded_types():
 class TestTheSeedFlagsOneType:
     """Exactly one built-in is revolving, and it carries no engine flag."""
 
-    def test_credit_card_is_the_one_revolving_seed(self, app, db):
+    def test_credit_card_is_the_one_revolving_seed(self, app):
         """``Credit Card`` carries the flag; the other 18 built-ins do not.
 
         Both halves matter: the predicate ``is_revolving`` gates every card
@@ -64,7 +64,7 @@ class TestTheSeedFlagsOneType:
             )
             assert revolving == ["Credit Card"]
 
-    def test_the_revolving_seed_is_plain(self, app, db):
+    def test_the_revolving_seed_is_plain(self, app):
         """The Credit Card row carries none of the four engine flags.
 
         The CHECK below guarantees this on INSERT; this pins that the seed
@@ -82,9 +82,7 @@ class TestTheCheckMakesTheBothFlagsTypeUnrepresentable:
     """``ck_account_types_revolving_is_plain`` refuses a revolving engine type."""
 
     @pytest.mark.parametrize("engine_flag", ENGINE_FLAGS)
-    def test_a_revolving_type_with_an_engine_flag_is_refused(
-        self, app, db, seed_user, engine_flag,
-    ):
+    def test_a_revolving_type_with_an_engine_flag_is_refused(self, app, seed_user, engine_flag):
         """A revolving type carrying *engine_flag* fails the CHECK on INSERT.
 
         One case per flag, because the CHECK is a disjunction and a clause
@@ -108,9 +106,7 @@ class TestTheCheckMakesTheBothFlagsTypeUnrepresentable:
             db.session.rollback()
             assert CHECK_NAME in str(excinfo.value)
 
-    def test_a_revolving_type_with_no_engine_flag_is_admitted(
-        self, app, db, seed_user,
-    ):
+    def test_a_revolving_type_with_no_engine_flag_is_admitted(self, app, seed_user):
         """The control: a revolving type carrying none of the four flags is stored.
 
         Without this the four refusal cases above could be satisfied by a
@@ -188,9 +184,7 @@ class TestTheFlagIsSeedOnly:
             ).one()
             assert row.has_revolving_credit is False
 
-    def test_a_reseed_flags_the_built_in_and_leaves_a_users_namesake_alone(
-        self, app, db, seed_user,
-    ):
+    def test_a_reseed_flags_the_built_in_and_leaves_a_users_namesake_alone(self, app, seed_user):
         """``seed_reference_data`` writes the flag onto the BUILT-IN row only.
 
         An owner may name a custom type after a seed (C-28: "HYSA" is the

@@ -12,8 +12,6 @@ fourth, which pays the first of them on 05-14.
 
 from datetime import date
 
-import pytest
-
 from app.services.recurrence import DueOn, occurrence_placements, resolve
 from tests.oracles.recurrence_baseline import EVERY_N_PERIODS, EVERY_PERIOD, MONTHLY
 from tests.test_services.test_recurrence_resolution import (
@@ -22,7 +20,6 @@ from tests.test_services.test_recurrence_resolution import (
     spec_for,
 )
 
-pytestmark = pytest.mark.usefixtures("app")
 
 
 def _walked(cadence, starts_on, **overrides):

@@ -3,6 +3,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.statement_match import skip_line, unskip_line
 from app.services.statement_match._accepted_view import REGISTER_LIMIT
 from app.services.statement_match._skipping import skipped_acts, skipped_count
@@ -23,12 +24,11 @@ class TestTheReaderOverWhatTheDoorsRecorded:
     tab did not render.
     """
 
-    def _skipped_line(self, seed_user, db, **fields):
+    def _skipped_line(self, seed_user, **fields):
         """Stage one line, skip it, and return the line and the act.
 
         Args:
             seed_user: The seeded user bundle.
-            db: The session fixture.
             **fields: Passed to :func:`a_bank_line`.
 
         Returns:
@@ -38,9 +38,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         db.session.flush()
         return line, _skip(seed_user, line)
 
-    def test_it_carries_the_act_id_the_undo_door_accepts(
-        self, app, db, seed_user,
-    ):
+    def test_it_carries_the_act_id_the_undo_door_accepts(self, seed_user):
         """The pairing the whole tab rests on.
 
         A card offers ``skip_id`` and :func:`unskip_line` takes it, so a reader
@@ -51,7 +49,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         than the pairing.
         """
         owner_id, account_id = _owner(seed_user)
-        line, recorded = self._skipped_line(seed_user, db)
+        line, recorded = self._skipped_line(seed_user)
 
         listed = skipped_acts(owner_id, account_id).shown
 
@@ -59,9 +57,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         assert unskip_line(listed[0].skip_id, owner_id, account_id) == line.id
         assert skipped_acts(owner_id, account_id).shown == ()
 
-    def test_a_line_TWO_imports_sighted_is_one_act_and_the_bound_counts_it_once(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_TWO_imports_sighted_is_one_act_and_the_bound_counts_it_once(self, seed_user):
         """The window count and the bound are over LINES, not joined rows.
 
         The line's ``sightings`` ride its query as a JOIN (plan step
@@ -73,7 +69,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         owner_id, account_id = _owner(seed_user)
         lines = [
             self._skipped_line(
-                seed_user, db, amount="-9.99", sequence_in_group=ordinal,
+                seed_user, amount="-9.99", sequence_in_group=ordinal,
                 description=f"LINE {ordinal}",
             )[0]
             for ordinal in range(2)
@@ -94,9 +90,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
             "LINE 0 AGAIN", "LINE 1 AGAIN",
         }
 
-    def test_it_carries_the_BANK_facts_the_card_prints(
-        self, app, db, seed_user,
-    ):
+    def test_it_carries_the_BANK_facts_the_card_prints(self, seed_user):
         """Every field the card renders, from the line the skip names.
 
         **The MERCHANT is the one worth naming.**  It is not a column on the
@@ -106,7 +100,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         """
         owner_id, account_id = _owner(seed_user)
         line, _recorded = self._skipped_line(
-            seed_user, db, amount="-9.99", merchant="Target",
+            seed_user, amount="-9.99", merchant="Target",
             description="POINT OF SALE DEBIT L340 TARGET",
             source_category="Retail/Department Store",
         )
@@ -121,9 +115,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         assert act.line.description == "POINT OF SALE DEBIT L340 TARGET"
         assert act.line.source_category == "Retail/Department Store"
 
-    def test_the_NEWEST_bank_day_is_first_and_a_tie_is_stable(
-        self, app, db, seed_user,
-    ):
+    def test_the_NEWEST_bank_day_is_first_and_a_tie_is_stable(self, seed_user):
         """The locked direction's order, and what happens on one day.
 
         **Three lines over two days**, because a two-line case cannot tell a
@@ -137,13 +129,13 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         older = seed_user["bootstrap_period"].start_date
         newer = older + timedelta(days=1)
         first, _a = self._skipped_line(
-            seed_user, db, posted_on=older, sequence_in_group=0,
+            seed_user, posted_on=older, sequence_in_group=0,
         )
         same_day_a, _b = self._skipped_line(
-            seed_user, db, posted_on=newer, sequence_in_group=1,
+            seed_user, posted_on=newer, sequence_in_group=1,
         )
         same_day_b, _c = self._skipped_line(
-            seed_user, db, posted_on=newer, sequence_in_group=2,
+            seed_user, posted_on=newer, sequence_in_group=2,
         )
 
         listed = skipped_acts(owner_id, account_id).shown
@@ -152,16 +144,14 @@ class TestTheReaderOverWhatTheDoorsRecorded:
             same_day_b.id, same_day_a.id, first.id,
         ]
 
-    def test_it_returns_NOTHING_of_another_owners(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_it_returns_NOTHING_of_another_owners(self, seed_user, seed_second_user):
         """The ownership narrowing, with a real row on the other side.
 
         **Both owners really have a skip**, so an unfiltered reader returns two
         and this fails; a case where only one owner had ever skipped anything
         would pass with the filter deleted.
         """
-        mine, _a = self._skipped_line(seed_user, db)
+        mine, _a = self._skipped_line(seed_user)
         theirs = a_bank_line(seed_second_user, an_import(seed_second_user))
         db.session.flush()
         skip_line(
@@ -178,9 +168,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
             seed_second_user["user"].id, seed_second_user["account"].id,
         ) == 1
 
-    def test_the_owner_id_is_a_FILTER_and_not_a_decoration(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_the_owner_id_is_a_FILTER_and_not_a_decoration(self, seed_user, seed_second_user):
         """FIRING CONTROL for the ``user_id`` term of :func:`_mine`.
 
         The sibling above passes each owner their OWN account, which the
@@ -203,9 +191,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         assert skipped_acts(*crossed).shown == ()
         assert skipped_count(*crossed) == 0
 
-    def test_the_COUNT_equals_the_LIST_at_every_size(
-        self, app, db, seed_user,
-    ):
+    def test_the_COUNT_equals_the_LIST_at_every_size(self, seed_user):
         """Finding **N-389**'s defect, refused before it can happen.
 
         The caption is one query and the cards are another, so the two could
@@ -220,14 +206,14 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         assert skipped_acts(owner_id, account_id).shown == ()
 
         for expected in range(1, 4):
-            self._skipped_line(seed_user, db, sequence_in_group=expected)
+            self._skipped_line(seed_user, sequence_in_group=expected)
             register = skipped_acts(owner_id, account_id)
 
             assert skipped_count(owner_id, account_id) == expected
             assert len(register.shown) == expected
             assert register.withheld_count == 0
 
-    def test_an_UNDONE_skip_leaves_both_readers(self, app, db, seed_user):
+    def test_an_UNDONE_skip_leaves_both_readers(self, seed_user):
         """Ruling **R-JG**: undoing DELETES the row, so the tab empties.
 
         **The pair is the point.**  A reader that answered from a cache, or one
@@ -237,7 +223,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         would show it.
         """
         owner_id, account_id = _owner(seed_user)
-        _line, recorded = self._skipped_line(seed_user, db)
+        _line, recorded = self._skipped_line(seed_user)
         assert skipped_count(owner_id, account_id) == 1
 
         unskip_line(recorded.skip_id, owner_id, account_id)
@@ -272,12 +258,11 @@ class TestTheSkippedTabIsBOUNDEDAndSaysWhatItWithheld:
     bound in force.
     """
 
-    def _skips(self, seed_user, db, how_many):
+    def _skips(self, seed_user, how_many):
         """Record *how_many* skips on the seeded account.
 
         Args:
             seed_user: The seeded user bundle.
-            db: The session fixture.
             how_many: How many lines to stage and skip.
 
         Returns:
@@ -292,9 +277,7 @@ class TestTheSkippedTabIsBOUNDEDAndSaysWhatItWithheld:
             skip_line(line.id, owner_id, account_id)
         db.session.commit()
 
-    def test_it_CUTS_at_the_limit_and_says_how_many_it_withheld(
-        self, app, db, seed_user,
-    ):
+    def test_it_CUTS_at_the_limit_and_says_how_many_it_withheld(self, seed_user):
         """One skip past the boundary, so the bound must actually fire.
 
         **An equal pair of counts would be satisfied by an account that never
@@ -304,7 +287,7 @@ class TestTheSkippedTabIsBOUNDEDAndSaysWhatItWithheld:
         whole record.
         """
         owner_id, account_id = _owner(seed_user)
-        self._skips(seed_user, db, REGISTER_LIMIT + 1)
+        self._skips(seed_user, REGISTER_LIMIT + 1)
 
         register = skipped_acts(owner_id, account_id)
 
@@ -314,25 +297,21 @@ class TestTheSkippedTabIsBOUNDEDAndSaysWhatItWithheld:
             skipped_count(owner_id, account_id)
         )
 
-    def test_None_LIFTS_the_bound_and_withholds_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_None_LIFTS_the_bound_and_withholds_nothing(self, seed_user):
         """What the *show the other N* link asks for.
 
         The whole record, and a withheld count of zero -- which is what tells
         the surface it may stop offering the link.
         """
         owner_id, account_id = _owner(seed_user)
-        self._skips(seed_user, db, REGISTER_LIMIT + 1)
+        self._skips(seed_user, REGISTER_LIMIT + 1)
 
         register = skipped_acts(owner_id, account_id, limit=None)
 
         assert len(register.shown) == REGISTER_LIMIT + 1
         assert register.withheld_count == 0
 
-    def test_what_it_KEEPS_is_the_newest_and_what_it_drops_is_the_oldest(
-        self, app, db, seed_user,
-    ):
+    def test_what_it_KEEPS_is_the_newest_and_what_it_drops_is_the_oldest(self, seed_user):
         """The bound cuts the OLD end, which is what makes it survivable.
 
         A bound that dropped the newest would hide the skip the owner just
@@ -369,9 +348,7 @@ class TestTheSkippedTabIsBOUNDEDAndSaysWhatItWithheld:
         assert opens not in days
         assert opens + timedelta(days=1) not in days
 
-    def test_the_bound_and_the_COUNT_answer_different_questions(
-        self, app, db, seed_user,
-    ):
+    def test_the_bound_and_the_COUNT_answer_different_questions(self, seed_user):
         """The tab bar states the whole record; the tab renders part of it.
 
         **This is the caption-over-a-count defect finding N-389 measured**, in
@@ -385,7 +362,7 @@ class TestTheSkippedTabIsBOUNDEDAndSaysWhatItWithheld:
         # two cases asserting the same triple over the same fixture are one
         # case with two names -- a remainder greater than 1 also catches an
         # off-by-one that a remainder OF 1 cannot distinguish from a constant.
-        self._skips(seed_user, db, REGISTER_LIMIT + 7)
+        self._skips(seed_user, REGISTER_LIMIT + 7)
 
         register = skipped_acts(owner_id, account_id)
 

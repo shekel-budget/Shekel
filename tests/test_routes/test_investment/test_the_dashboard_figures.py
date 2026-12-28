@@ -5,8 +5,11 @@ Employer Per Period card fed the limit-capped employee contribution.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.services import balance_at, growth_engine
@@ -36,9 +39,8 @@ class TestInvestmentEntryAwareRouting:
     structural for these routes.
     """
 
-    def test_investment_holdings_entry_aware(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_investment_holdings_entry_aware(self, app, auth_client, seed_user):
         """C8-2: dashboard current_balance == canonical producer value.
 
         Reproduction of the symptom on /investment:
@@ -125,9 +127,8 @@ class TestInvestmentEntryAwareRouting:
             assert f"{displayed:,.2f}".encode() in resp.data
             assert b"49,500.00" not in resp.data
 
-    def test_investment_growth_chart_entry_aware(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_investment_growth_chart_entry_aware(self, app, auth_client, seed_user):
         """C8-3: growth_chart() seeds the projection from the entries-aware balance.
 
         Same setup as C8-2.  The growth-chart route projects a
@@ -339,7 +340,7 @@ class TestEmployerMatchCapped:
         )
 
     def test_card_uses_capped_contribution_at_binding_limit(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """C25-1: card per-period employer match equals the chart/year-end
         capped value when the annual limit binds.
@@ -392,7 +393,7 @@ class TestEmployerMatchCapped:
         )
 
     def test_card_matches_a_transfer_in_as_the_balance_does(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The same $200.00 of room, left by a transfer into this paycheck: $240.00.
 
@@ -423,9 +424,8 @@ class TestEmployerMatchCapped:
         assert b"+$240.00" in resp.data
         assert b"+$100.00" not in resp.data
 
-    def test_card_unchanged_when_well_below_limit(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_card_unchanged_when_well_below_limit(self, auth_client, seed_user):
         """C25-3: well below limit, the card value is unchanged (regression
         guard).
 
@@ -483,7 +483,7 @@ class TestTheLimitCardCountsPayroll:
     """The card's year-to-date is the year's deductions and transfers (finding#4205)."""
 
     def test_it_counts_every_payday_of_the_year_so_far(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """$500.00 a paycheck and one $250.00 transfer, against $23,500.00.
 

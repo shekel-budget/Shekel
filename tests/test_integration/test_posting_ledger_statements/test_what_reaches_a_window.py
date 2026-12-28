@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import ledger_report_service
 from app.services.ledger_report_service import StatementWindow
@@ -31,9 +32,7 @@ from ._helpers import (
 class TestRevertAndResidueDropped:
     """A reverted source disappears from both statements."""
 
-    def test_reverted_expense_leaves_no_statement_footprint(
-        self, app, db, seed_user,
-    ):
+    def test_reverted_expense_leaves_no_statement_footprint(self, app, seed_user):
         """Settling then reverting a $400 expense removes it from both statements.
 
         A $400.00 Groceries expense settled in 2099 posts, then is reverted via
@@ -81,9 +80,7 @@ class TestRevertAndResidueDropped:
 class TestAttributionEdgeCases:
     """L9's display-timezone rule and the NULL / early-settled attributions."""
 
-    def test_dec31_evening_eastern_attributes_to_prior_year(
-        self, app, db, seed_user,
-    ):
+    def test_dec31_evening_eastern_attributes_to_prior_year(self, app, seed_user):
         """An 8:05pm-ET Dec-31 settle lands in that year on both statements.
 
         A $500.00 Groceries expense settled on 2098-12-31, the user's wall-clock
@@ -124,9 +121,7 @@ class TestAttributionEdgeCases:
             assert sheet.tie_out.in_balance is True
             _assert_ledger_self_consistent()
 
-    def test_a_settle_on_the_period_start_attributes_to_that_day(
-        self, app, db, seed_user,
-    ):
+    def test_a_settle_on_the_period_start_attributes_to_that_day(self, app, seed_user):
         """A settle dated on its pay period's start attributes to that day.
 
         A $150.00 Groceries expense settled 2099-08-03, in a period starting
@@ -174,9 +169,7 @@ class TestAttributionEdgeCases:
             ).amount == Decimal("850.00")
             _assert_ledger_self_consistent()
 
-    def test_early_settled_source_appears_in_its_paid_year(
-        self, app, db, seed_user,
-    ):
+    def test_early_settled_source_appears_in_its_paid_year(self, app, seed_user):
         """An early-settled future-period source lands in its paid calendar year.
 
         A $250.00 Groceries expense settled with a paid date in 2099-11 but

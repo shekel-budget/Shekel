@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import BusinessDayShiftEnum
+from app.extensions import db
 from app.services import pay_rhythm
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
@@ -31,7 +32,7 @@ from tests._test_helpers import (
 )
 
 
-def _build_cross_page_calendar_periods(db, user):
+def _build_cross_page_calendar_periods(user):
     """Build 36 calendar-monthly pay periods for the cross-page lock fixtures.
 
     The shared period-construction step behind ``seed_cross_page_account``
@@ -63,7 +64,6 @@ def _build_cross_page_calendar_periods(db, user):
     answers 12 paychecks a year and exactly *n* within *n* months.
 
     Args:
-        db: The SQLAlchemy ``db`` fixture.
         user: The owning :class:`~app.models.user.User` (its ``id`` scopes
             the periods).
 
@@ -95,7 +95,7 @@ def _build_cross_page_calendar_periods(db, user):
     return all_periods, anchor_period
 
 
-def _neutralize_seed_checking(db, seed_user, anchor_period):
+def _neutralize_seed_checking(seed_user, anchor_period):
     """Have the ``seed_user`` Checking account hold $0, and say so at *anchor_period*.
 
     The per-kind cross-page fixtures isolate a single non-cash account so
@@ -115,7 +115,6 @@ def _neutralize_seed_checking(db, seed_user, anchor_period):
     ``seed_cross_page_account`` performs for its own anchor override).
 
     Args:
-        db: The SQLAlchemy ``db`` fixture.
         seed_user: The ``seed_user`` fixture dict.
         anchor_period: The period to re-anchor the Checking account to (the
             current / anchor period of the per-kind fixture).
@@ -136,7 +135,7 @@ def _neutralize_seed_checking(db, seed_user, anchor_period):
 
 
 @pytest.fixture()
-def seed_cross_page_account(app, db, seed_user):
+def seed_cross_page_account(seed_user):
     """Factory fixture for the PT-01 cross-page balance equality lock (HIGH-01).
 
     Returns a callable ``build(anchor_balance, expense_amount, entries)``
@@ -225,7 +224,7 @@ def seed_cross_page_account(app, db, seed_user):
         # month containing today via the shared period builder, whose reset
         # retires the seed_user bootstrap period.
         all_periods, anchor_period = _build_cross_page_calendar_periods(
-            db, user,
+            user,
         )
 
         # Override the anchor balance with a newer history row.  The
@@ -307,7 +306,7 @@ def seed_cross_page_account(app, db, seed_user):
 
 
 @pytest.fixture()
-def cross_page_loan_ctx(db, seed_user):
+def cross_page_loan_ctx(seed_user):
     """Single isolated amortizing loan for the cross-page equality lock.
 
     Builds the shared calendar-monthly period grid, neutralises the
@@ -334,8 +333,8 @@ def cross_page_loan_ctx(db, seed_user):
 
     user = seed_user["user"]
     scenario = seed_user["scenario"]
-    all_periods, anchor_period = _build_cross_page_calendar_periods(db, user)
-    _neutralize_seed_checking(db, seed_user, anchor_period)
+    all_periods, anchor_period = _build_cross_page_calendar_periods(user)
+    _neutralize_seed_checking(seed_user, anchor_period)
 
     today = date.today()
     original_principal = Decimal("240000.00")  # P
@@ -377,7 +376,7 @@ def cross_page_loan_ctx(db, seed_user):
 
 
 @pytest.fixture()
-def cross_page_loan_unpaid_ctx(db, seed_user):
+def cross_page_loan_unpaid_ctx(seed_user):
     """An amortizing loan originated in the PAST with NO payment and NO true-up.
 
     The loan shape the cross-page lock could not previously see: the one in which
@@ -409,8 +408,8 @@ def cross_page_loan_unpaid_ctx(db, seed_user):
     """
     user = seed_user["user"]
     scenario = seed_user["scenario"]
-    all_periods, anchor_period = _build_cross_page_calendar_periods(db, user)
-    _neutralize_seed_checking(db, seed_user, anchor_period)
+    all_periods, anchor_period = _build_cross_page_calendar_periods(user)
+    _neutralize_seed_checking(seed_user, anchor_period)
 
     today = date.today()
     original_principal = Decimal("240000.00")  # P -- never paid down
@@ -444,7 +443,7 @@ def cross_page_loan_unpaid_ctx(db, seed_user):
 
 
 @pytest.fixture()
-def cross_page_loan_off_schedule_ctx(db, seed_user):
+def cross_page_loan_off_schedule_ctx(seed_user):
     """A GENESIS loan with an OFF-SCHEDULE confirmed payment (the read switch).
 
     Unlike ``cross_page_loan_ctx``, whose loan holds no payment, this loan's
@@ -472,8 +471,8 @@ def cross_page_loan_off_schedule_ctx(db, seed_user):
     user = seed_user["user"]
     scenario = seed_user["scenario"]
     today = date.today()
-    all_periods, anchor_period = _build_cross_page_calendar_periods(db, user)
-    _neutralize_seed_checking(db, seed_user, anchor_period)
+    all_periods, anchor_period = _build_cross_page_calendar_periods(user)
+    _neutralize_seed_checking(seed_user, anchor_period)
 
     # One OFF-SCHEDULE payment ($5,000 cash vs ~$1,499 scheduled P&I) two months
     # before today, so its pay period has begun and the ledger books the extra
@@ -501,7 +500,7 @@ def cross_page_loan_off_schedule_ctx(db, seed_user):
     # Settled on its own period start (a past date), so it is visible today under
     # C2's settled-date clock regardless of the UTC/display-tz offset.
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, payment_period,
+        seed_user, seed_user["account"], loan, payment_period,
         amount=Decimal("5000.00"),
         settled_on=payment_period.start_date,
     )
@@ -527,7 +526,7 @@ def cross_page_loan_off_schedule_ctx(db, seed_user):
 
 
 @pytest.fixture()
-def cross_page_property_ctx(db, seed_user):
+def cross_page_property_ctx(seed_user):
     """Single isolated appreciating Property, anchor == current period.
 
     Builds the shared period grid, neutralises the seed_user Checking to
@@ -545,8 +544,8 @@ def cross_page_property_ctx(db, seed_user):
     """
     user = seed_user["user"]
     scenario = seed_user["scenario"]
-    all_periods, anchor_period = _build_cross_page_calendar_periods(db, user)
-    _neutralize_seed_checking(db, seed_user, anchor_period)
+    all_periods, anchor_period = _build_cross_page_calendar_periods(user)
+    _neutralize_seed_checking(seed_user, anchor_period)
 
     value = Decimal("400000.00")  # V
     prop = make_appreciating_account(
@@ -568,7 +567,7 @@ def cross_page_property_ctx(db, seed_user):
 
 
 @pytest.fixture()
-def cross_page_investment_ctx(db, seed_user):
+def cross_page_investment_ctx(seed_user):
     """Single isolated Investment, anchor == current period, no contribution.
 
     Builds the shared period grid, neutralises the seed_user Checking to
@@ -584,8 +583,8 @@ def cross_page_investment_ctx(db, seed_user):
     """
     user = seed_user["user"]
     scenario = seed_user["scenario"]
-    all_periods, anchor_period = _build_cross_page_calendar_periods(db, user)
-    _neutralize_seed_checking(db, seed_user, anchor_period)
+    all_periods, anchor_period = _build_cross_page_calendar_periods(user)
+    _neutralize_seed_checking(seed_user, anchor_period)
 
     value = Decimal("100000.00")  # V
     inv = make_investment_account(seed_user, db.session, anchor_period, value)
@@ -605,7 +604,7 @@ def cross_page_investment_ctx(db, seed_user):
 
 
 @pytest.fixture()
-def cross_page_investment_past_anchor_ctx(db, seed_user):
+def cross_page_investment_past_anchor_ctx(seed_user):
     """Single isolated Investment anchored 6 monthly periods IN THE PAST.
 
     The model-from-anchor divergence fixture the Level 1 savings-tile reroute
@@ -634,8 +633,8 @@ def cross_page_investment_past_anchor_ctx(db, seed_user):
     """
     user = seed_user["user"]
     scenario = seed_user["scenario"]
-    all_periods, anchor_period = _build_cross_page_calendar_periods(db, user)
-    _neutralize_seed_checking(db, seed_user, anchor_period)
+    all_periods, anchor_period = _build_cross_page_calendar_periods(user)
+    _neutralize_seed_checking(seed_user, anchor_period)
 
     # Anchor the investment 6 monthly periods before today's period so the
     # model-from-anchor map compounds it forward across that gap.  The grid
@@ -668,7 +667,7 @@ def cross_page_investment_past_anchor_ctx(db, seed_user):
 
 
 @pytest.fixture()
-def cross_page_secured_ctx(db, seed_user):
+def cross_page_secured_ctx(seed_user):
     """Property (PV) secured by a mortgage (MC) for the home-equity relationship.
 
     Builds the shared period grid, neutralises the seed_user Checking to
@@ -694,8 +693,8 @@ def cross_page_secured_ctx(db, seed_user):
 
     user = seed_user["user"]
     scenario = seed_user["scenario"]
-    all_periods, anchor_period = _build_cross_page_calendar_periods(db, user)
-    _neutralize_seed_checking(db, seed_user, anchor_period)
+    all_periods, anchor_period = _build_cross_page_calendar_periods(user)
+    _neutralize_seed_checking(seed_user, anchor_period)
 
     today = date.today()
     property_value = Decimal("400000.00")    # PV

@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
@@ -69,7 +71,7 @@ class TestTheSetIsGroupedByItsParent:
         )
 
     def test_each_envelope_is_one_block_carrying_its_own_purchases(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """Two envelopes, three purchases, two blocks -- and no crossover.
 
@@ -130,7 +132,7 @@ class TestTheSetIsGroupedByItsParent:
             ]
 
     def test_one_envelope_in_two_periods_is_two_blocks_the_heading_can_tell_apart(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The recurrence engine gives one template one row PER PERIOD.
 
@@ -180,7 +182,7 @@ class TestTheSetIsGroupedByItsParent:
             ]
 
     def test_blocks_are_ordered_by_their_oldest_outstanding_purchase(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The block a user is most likely looking for is first.
 
@@ -204,9 +206,7 @@ class TestTheSetIsGroupedByItsParent:
                 "Gas", "Weekly Groceries",
             ]
 
-    def test_purchases_within_a_block_are_oldest_first(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-    ):
+    def test_purchases_within_a_block_are_oldest_first(self, app, seed_user, seed_entry_template):
         """Within a block the purchase order is the account's own timeline.
 
         The id breaks a same-day tie, so the sort is total: a nondeterministic
@@ -230,9 +230,8 @@ class TestTheSetIsGroupedByItsParent:
                 first.ref, entered_first.ref, entered_last.ref,
             ]
 
-    def test_an_account_with_nothing_outstanding_reports_itself_empty(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("seed_entry_template")
+    def test_an_account_with_nothing_outstanding_reports_itself_empty(self, app, seed_user):
         """No block, no count, no money -- and ``is_empty`` says so.
 
         The steady state for a user who reconciles as they go, and the state
@@ -257,9 +256,8 @@ class TestTheSetIsGroupedByItsParent:
             assert result.purchase_total == Decimal("0.00")
             assert result.settles == {}
 
-    def test_empty_is_read_off_the_COUNTS_not_off_the_purchase_count(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("seed_entry_template")
+    def test_empty_is_read_off_the_COUNTS_not_off_the_purchase_count(self, app, seed_user):
         """A panel offering only a BILL is not empty.
 
         ``is_empty`` was ``purchase_count == 0`` until plan step X-f2-c2, and
@@ -287,9 +285,8 @@ class TestTheSetIsGroupedByItsParent:
             assert result.settles[SettleNoun.PAYMENT].count == 1
             assert result.is_empty is False
 
-    def test_the_empty_constructor_matches_a_genuinely_empty_read(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("seed_entry_template")
+    def test_the_empty_constructor_matches_a_genuinely_empty_read(self, app, seed_user):
         """``OutstandingSet.empty()`` is the route's shape for "no assertion".
 
         A route reaching for it must get exactly what the producer would have
@@ -327,7 +324,7 @@ class TestTheTransactionArm:
     _settle = staticmethod(_transaction_arm_settle)
 
     def test_an_overdue_row_is_offered_and_settles_on_the_statement_day(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The happy path, so every refusal below is a real discrimination.
 
@@ -350,7 +347,7 @@ class TestTheTransactionArm:
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
 
     def test_a_tick_records_WHICH_statement_showed_the_row(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The transaction arm writes the clearing fact beside the settle.
 
@@ -374,7 +371,7 @@ class TestTheTransactionArm:
             assert side.bank_day.day == statement.observed_on
 
     def test_a_row_that_is_not_yet_overdue_is_neither_offered_nor_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The date bound, from both doors.
 
@@ -395,7 +392,7 @@ class TestTheTransactionArm:
             assert not db.session.get(Transaction, txn.id).status.is_settled
 
     def test_the_bound_is_the_DUE_DATE_when_the_row_carries_one(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The landing day is ``attribution_day``, not the period's start.
 
@@ -422,7 +419,7 @@ class TestTheTransactionArm:
             assert offered[earlier.id].attributed_on == date(2026, 1, 8)
 
     def test_a_settled_row_is_neither_offered_nor_re_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """Only a PROJECTED row is waiting on the bank.
 
@@ -440,8 +437,7 @@ class TestTheTransactionArm:
             assert self._settle(seed_user, [txn.id]) == 0
 
     def test_another_users_row_is_neither_offered_nor_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-        seed_second_user,
+        self, app, seed_user, seed_entry_template, seed_second_user,
     ):
         """Ownership, from both doors -- a REAL second budget.
 
@@ -481,7 +477,7 @@ class TestTheTransactionArm:
             assert not db.session.get(Transaction, txn.id).status.is_settled
 
     def test_another_accounts_row_is_neither_offered_nor_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """A statement declares ONE account's balance.
 
@@ -525,7 +521,7 @@ class TestTheTransactionArm:
             assert not db.session.get(Transaction, txn.id).status.is_settled
 
     def test_a_soft_deleted_row_is_neither_offered_nor_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """A deleted row is not money this account owes."""
         with app.app_context():
@@ -541,7 +537,7 @@ class TestTheTransactionArm:
             assert self._settle(seed_user, [txn.id]) == 0
 
     def test_an_envelope_still_being_spent_is_neither_offered_nor_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The VALUE half of the bound, from both doors.
 
@@ -577,7 +573,7 @@ class TestTheTransactionArm:
             assert status_seam.recorded_settlement(reloaded) is None
 
     def test_an_envelope_spent_only_BEFORE_the_statement_is_still_offered(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The negative control for the refusal above.
 
@@ -597,7 +593,7 @@ class TestTheTransactionArm:
             assert self._settle(seed_user, [txn.id]) == 1
 
     def test_a_row_with_no_entries_is_unaffected_by_the_value_bound(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A bill answers the value bound over an empty set.
 
@@ -613,9 +609,8 @@ class TestTheTransactionArm:
             assert bill.id in self._offered(seed_user)
             assert self._settle(seed_user, [bill.id]) == 1
 
-    def test_an_empty_submission_is_a_no_op(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("seed_entry_template")
+    def test_an_empty_submission_is_a_no_op(self, app, seed_user):
         """Ticking nothing settles nothing, and looks for no item.
 
         Neither the row arm nor the transfer arm asks the database for one.

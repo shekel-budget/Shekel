@@ -15,6 +15,7 @@ balance:X-bi-6-5 dropped both, so their four cases went with them
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.ref import Status
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -29,7 +30,7 @@ from tests._test_helpers import leftover_answer_for
 class TestTransferCategoryId:
     """Tests for the category_id column on Transfer."""
 
-    def test_transfer_model_has_category_id(self, app, db, seed_full_user_data):
+    def test_transfer_model_has_category_id(self, app, seed_full_user_data):
         """Transfer with category_id saves and resolves the relationship."""
         with app.app_context():
             projected = db.session.query(Status).filter_by(name="Projected").one()
@@ -54,7 +55,7 @@ class TestTransferCategoryId:
             assert xfer.category is not None
             assert xfer.category.item_name == "Rent"
 
-    def test_transfer_category_id_nullable(self, app, db, seed_full_user_data):
+    def test_transfer_category_id_nullable(self, app, seed_full_user_data):
         """Transfer with category_id=None saves without error."""
         with app.app_context():
             projected = db.session.query(Status).filter_by(name="Projected").one()
@@ -81,9 +82,7 @@ class TestTransferCategoryId:
 class TestTransferTemplateCategoryId:
     """Tests for the category_id column on TransferTemplate."""
 
-    def test_transfer_template_model_has_category_id(
-        self, app, db, seed_full_user_data
-    ):
+    def test_transfer_template_model_has_category_id(self, app, seed_full_user_data):
         """TransferTemplate with category_id saves and resolves the relationship."""
         with app.app_context():
             data = seed_full_user_data
@@ -103,9 +102,7 @@ class TestTransferTemplateCategoryId:
             assert tpl.category is not None
             assert tpl.category.item_name == "Rent"
 
-    def test_transfer_template_category_id_nullable(
-        self, app, db, seed_full_user_data
-    ):
+    def test_transfer_template_category_id_nullable(self, app, seed_full_user_data):
         """TransferTemplate with category_id=None saves without error."""
         with app.app_context():
             data = seed_full_user_data

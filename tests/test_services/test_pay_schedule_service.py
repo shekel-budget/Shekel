@@ -33,6 +33,7 @@ from sqlalchemy.exc import IntegrityError
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.pay_era import CADENCE_DAYS_MIN
 from app.models.pay_schedule import PaySchedule
 from app.services.pay_rhythm import FixedDays
@@ -82,9 +83,7 @@ class TestTheEraDoors:
             assert schedule.rolling_target_periods == 52
             assert schedule.eras == []
 
-    def test_ensure_schedule_row_never_disturbs_an_existing_row(
-        self, app, db, bare_user,
-    ):
+    def test_ensure_schedule_row_never_disturbs_an_existing_row(self, app, bare_user):
         """A second call is inert: rolling config and identity survive."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -118,9 +117,7 @@ class TestTheEraDoors:
             )
             assert facts.rhythm == rhythm_of(14, BusinessDayShiftEnum.PRIOR)
 
-    def test_a_second_era_is_a_second_row_and_the_latest_answers(
-        self, app, db, bare_user,
-    ):
+    def test_a_second_era_is_a_second_row_and_the_latest_answers(self, app, bare_user):
         """Two eras, ascending; the rhythm every reader takes is the latest's.
 
         The old row was OVERWRITTEN by every batch (ledger row **N-492**);
@@ -141,7 +138,7 @@ class TestTheEraDoors:
             assert facts.latest_era.rhythm.cadence.days == 7
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(7)
 
-    def test_retire_eras_keeps_the_standing_set_or_nothing(self, app, db, bare_user):
+    def test_retire_eras_keeps_the_standing_set_or_nothing(self, app, bare_user):
         """``standing`` names the eras to KEEP; an empty tuple retires all.
 
         Since plan step ``C17-b-2`` the door takes the standing set rather
@@ -281,7 +278,7 @@ class TestSetRolling:
                     bare_user["user"].id, enabled=True, target_periods=10,
                 )
 
-    def test_a_later_era_never_resets_the_rolling_config(self, app, db, bare_user):
+    def test_a_later_era_never_resets_the_rolling_config(self, app, bare_user):
         """A later era mint never resets the user's rolling settings.
 
         set_rolling turns rolling on; a subsequent era (e.g. regenerate
@@ -323,9 +320,7 @@ class TestResolveCadence:
             restate_fixture_era(user_id, date(2026, 1, 2), 10)
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(10)
 
-    def test_an_owner_with_paydays_cannot_lose_their_cadence(
-        self, app, db, bare_user,
-    ):
+    def test_an_owner_with_paydays_cannot_lose_their_cadence(self, app, bare_user):
         """Plan step **C4-b-2**: the inferring arm's input is unstorable now.
 
         This case REPLACES ``test_infers_from_last_period_when_no_schedule``,
@@ -425,9 +420,7 @@ class TestResolveSchedule:
                 == FixedDays(7)
             )
 
-    def test_both_facts_come_from_the_row_and_neither_is_derived(
-        self, app, db, bare_user,
-    ):
+    def test_both_facts_come_from_the_row_and_neither_is_derived(self, app, bare_user):
         """Both fields read the stored row, and the pay history is why.
 
         This case REPLACES
@@ -518,7 +511,7 @@ class TestResolveSchedule:
                 history_opens_on=impossible.history_opens_on,
             )
 
-    def test_the_facts_value_names_the_calendar_columns(self, app, db, bare_user):
+    def test_the_facts_value_names_the_calendar_columns(self, app, bare_user):
         """``ScheduleFacts.of`` is where "which columns" is stated.
 
         The rolling configuration lives on the same row and is deliberately
@@ -645,7 +638,7 @@ class TestTheRhythmIsAPairAndIsJudgedAsOne:
             assert row.shift_id == ref_cache.business_day_shift_id(shift)
 
     def test_shortening_the_cadence_while_switching_the_convention_off_passes(
-        self, app, db, bare_user,
+        self, app, bare_user,
     ):
         """The regression this whole design exists for: judge the END state.
 
@@ -679,9 +672,7 @@ class TestTheRhythmIsAPairAndIsJudgedAsOne:
                 user_id,
             ).rhythm == rhythm_of(2, BusinessDayShiftEnum.NONE)
 
-    def test_lengthening_the_cadence_while_switching_one_on_passes(
-        self, app, db, bare_user,
-    ):
+    def test_lengthening_the_cadence_while_switching_one_on_passes(self, app, bare_user):
         """The mirror of the case above, and the other order's hole.
 
         A two-day schedule with no convention becomes fortnightly WITH one.
@@ -704,9 +695,7 @@ class TestTheRhythmIsAPairAndIsJudgedAsOne:
                 BusinessDayShiftEnum.NEXT,
             )
 
-    def test_an_illegal_pair_leaves_the_stored_rhythm_untouched(
-        self, app, db, bare_user,
-    ):
+    def test_an_illegal_pair_leaves_the_stored_rhythm_untouched(self, app, bare_user):
         """A refused write changes NEITHER half, which one row gives.
 
         The failure this rules out is a writer that persisted the cadence and
@@ -853,7 +842,7 @@ class TestTheStoredConventionReachesTheCalendar:
             BusinessDayShiftEnum.NEXT,
         ],
     )
-    def test_it_round_trips_every_member(self, app, db, bare_user, shift):
+    def test_it_round_trips_every_member(self, app, bare_user, shift):
         """Written as a member, stored as an id, read back as the member.
 
         All three, because a reader built on a two-branch conditional answers
@@ -879,9 +868,7 @@ class TestTheStoredConventionReachesTheCalendar:
             assert calendar_for(user_id).eras == facts.eras
             assert calendar_for(user_id).eras[-1].rhythm == facts.rhythm
 
-    def test_an_unmodelled_id_is_refused_rather_than_read_as_none(
-        self, app, db, bare_user,
-    ):
+    def test_an_unmodelled_id_is_refused_rather_than_read_as_none(self, app, bare_user):
         """A convention this application cannot name is an error, not ``none``.
 
         ``fk_pay_eras_shift_id`` admits only seeded ids, so the era is built

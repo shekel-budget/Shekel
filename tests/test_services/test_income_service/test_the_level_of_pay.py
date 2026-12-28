@@ -16,6 +16,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import WithholdingKindEnum
+from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.paycheck_calculator import project_salary, year_at_terms_of
 from app.tax_law import TaxLaw
@@ -45,7 +46,7 @@ _TWO_YEARS = TaxLaw(years=(
 ))
 
 
-def _profile(db, seed_user, pay="2000.00"):
+def _profile(seed_user, pay="2000.00"):
     """The seed owner's one active profile, paying *pay* from their first saved payday."""
     profile = _create_profile(seed_user["user"].id, seed_user["scenario"].id, pay=pay)
     db.session.commit()
@@ -56,10 +57,10 @@ def _profile(db, seed_user, pay="2000.00"):
 class TestThePricersLevel:
     """``ProfilePaychecks.level`` over the one ``Payroll`` it holds."""
 
-    def test_a_year_is_priced_once_however_often_it_is_asked(self, db, seed_user, tax_law):
+    def test_a_year_is_priced_once_however_often_it_is_asked(self, seed_user, tax_law):
         """26 paychecks for the first ask and none for the second: 26 x 2,000.00 = $52,000.00."""
         tax_law(NO_TAX_LAW)
-        profile = _profile(db, seed_user)
+        profile = _profile(seed_user)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 7, 20))
         pricer = ctx.paychecks().for_profile(profile)
         period = ctx.calendar().span_containing(date(2026, 7, 20))
@@ -72,16 +73,14 @@ class TestThePricersLevel:
 
         assert first.annual_net == Decimal("52000.00")
 
-    def test_holding_the_terms_leaves_the_pricers_own_paychecks_alone(
-        self, db, seed_user, tax_law,
-    ):
+    def test_holding_the_terms_leaves_the_pricers_own_paychecks_alone(self, seed_user, tax_law):
         """After a level at 2026-12-18, 2027-01-01's own paycheck is still on 2027's law.
 
         2,000.00 - 144.00 - 29.00 = $1,827.00, where the level's year is on
         2026's 6.2%: 26 x (2,000.00 - 124.00 - 29.00) = $48,022.00.
         """
         tax_law(_TWO_YEARS)
-        profile = _profile(db, seed_user)
+        profile = _profile(seed_user)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 12, 18))
         pricer = ctx.paychecks().for_profile(profile)
         calendar = ctx.calendar()
@@ -92,9 +91,7 @@ class TestThePricersLevel:
         assert level.annual_net == Decimal("48022.00")
         assert new_year.earnings.net_pay == Decimal("1827.00")
 
-    def test_a_pay_stub_of_the_year_before_keeps_its_own_years_law(
-        self, db, seed_user, tax_law,
-    ):
+    def test_a_pay_stub_of_the_year_before_keeps_its_own_years_law(self, seed_user, tax_law):
         """A stub of 2026-12-04 printing $124.50 Social Security, asked about on 2027-01-01.
 
         2026's rule on $2,000.00 is $124.00, so the employer takes $0.50 more
@@ -104,7 +101,7 @@ class TestThePricersLevel:
         for good, and the year $48,009.00.
         """
         tax_law(_TWO_YEARS)
-        profile = _profile(db, seed_user)
+        profile = _profile(seed_user)
         add_test_pay_stub(profile, date(2026, 12, 4), "2000.00", {
             WithholdingKindEnum.FEDERAL_INCOME: "0.00",
             WithholdingKindEnum.STATE_INCOME: "0.00",
@@ -120,7 +117,7 @@ class TestThePricersLevel:
 
         assert level.annual_net == Decimal("47489.00")
 
-    def test_a_pay_stub_typed_before_its_payday_waits_for_it(self, db, seed_user, tax_law):
+    def test_a_pay_stub_typed_before_its_payday_waits_for_it(self, seed_user, tax_law):
         """2027-01-01's stub, printing $144.50 Social Security, on file by 2026-12-30.
 
         December 18's paycheck is the current one until then, so the year is
@@ -129,7 +126,7 @@ class TestThePricersLevel:
         144.50 - 29.00) = $47,489.00.
         """
         tax_law(_TWO_YEARS)
-        profile = _profile(db, seed_user)
+        profile = _profile(seed_user)
         add_test_pay_stub(profile, date(2027, 1, 1), "2000.00", {
             WithholdingKindEnum.FEDERAL_INCOME: "0.00",
             WithholdingKindEnum.STATE_INCOME: "0.00",
@@ -146,9 +143,7 @@ class TestThePricersLevel:
             )
             assert level.annual_net == Decimal(annual), day
 
-    def test_a_pay_stub_not_due_yet_is_out_of_the_years_social_security_count(
-        self, db, seed_user,
-    ):
+    def test_a_pay_stub_not_due_yet_is_out_of_the_years_social_security_count(self, seed_user):
         """$5,000.00 a paycheck, 6.2% to $100,000.00: 310.00 on twenty of the year, then none.
 
         The one stub the terms of 2026-12-18 hold is 12-04's, whose Social
@@ -157,7 +152,7 @@ class TestThePricersLevel:
         date.  Its $10.00 on any paycheck, or its year to date begun from,
         would end the charges at a different figure.
         """
-        profile = _profile(db, seed_user, pay="5000.00")
+        profile = _profile(seed_user, pay="5000.00")
         exact = {
             WithholdingKindEnum.FEDERAL_INCOME: "0.00",
             WithholdingKindEnum.STATE_INCOME: "0.00",
@@ -190,12 +185,10 @@ class TestThePricersLevel:
 class TestTheSalaryRowsLevel:
     """``SalaryPricing.level_on``: from a recurring definition to what its job pays."""
 
-    def test_it_is_the_level_of_the_profile_the_definition_belongs_to(
-        self, db, seed_user, tax_law,
-    ):
+    def test_it_is_the_level_of_the_profile_the_definition_belongs_to(self, seed_user, tax_law):
         """The pass's own pricer's answer, the same object."""
         tax_law(NO_TAX_LAW)
-        profile = _profile(db, seed_user)
+        profile = _profile(seed_user)
         template = _make_salary_template(seed_user, profile)
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 7, 20))
@@ -206,10 +199,10 @@ class TestTheSalaryRowsLevel:
         assert level is ctx.paychecks().for_profile(profile).level(period)
         assert level.annual_net == Decimal("52000.00")
 
-    def test_a_definition_no_job_drives_has_none(self, db, seed_user, tax_law):
+    def test_a_definition_no_job_drives_has_none(self, seed_user, tax_law):
         """An income definition of the owner's that no active profile names answers ``None``."""
         tax_law(NO_TAX_LAW)
-        profile = _profile(db, seed_user)
+        profile = _profile(seed_user)
         template = _make_salary_template(seed_user, profile)
         profile.is_active = False
         db.session.commit()

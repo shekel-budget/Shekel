@@ -56,7 +56,7 @@ def _savings(seed_user, periods):
 def _paid_500(seed_user, periods):
     """A $500.00 Checking -> Savings transfer in today's period, Paid today."""
     xfer = create_settled_transfer(
-        seed_user, db.session, seed_user["account"],
+        seed_user, seed_user["account"],
         _savings(seed_user, periods), periods[4],
         amount=Decimal("500.00"), settled_on=display_today(),
     )
@@ -67,9 +67,7 @@ def _paid_500(seed_user, periods):
 class TestThePeriodLock:
     """The classifier reads a transfer's own status."""
 
-    def test_a_paid_transfer_alone_locks_its_period(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_paid_transfer_alone_locks_its_period(self, app, seed_user, seed_periods_today):
         """No row of the period is settled; the $500.00 transfer is.
 
         A transfer's status lives in its one row since plan step
@@ -117,9 +115,7 @@ class TestTheLockReadsTheTransfersOwnStatus:
     the case closes the transfer at ``$0.00`` through its settle door.
     """
 
-    def test_a_transfer_closed_at_zero_is_settled(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_transfer_closed_at_zero_is_settled(self, app, seed_user, seed_periods_today):
         """The $500.00 transfer marked Paid at $0.00: no record, and its period locked as settled.
 
         A ``$0.00`` close stores no record on either side (rulings
@@ -174,7 +170,7 @@ class TestTheResetCounts:
         return caught.value
 
     def test_a_paid_transfer_counts_once_beside_a_paid_row(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """One Received $2,000.00 paycheck + one Paid $500.00 transfer = 2.
 

@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.recurrence_stretch import RecurrenceStretch
 from app.services.pay_calendar import calendar_for
@@ -163,7 +163,7 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_owning_arc_is_written_and_exclusive(self, seed_user, db):
+    def test_the_owning_arc_is_written_and_exclusive(self, seed_user):
         """``author_rule`` fills exactly one arm of the arc, for either kind.
 
         The behavioural stand-in for the AST census above, which cannot see
@@ -183,7 +183,6 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
 
         Args:
             seed_user: The owner fixture.
-            db: The session fixture.
         """
         # pylint: disable=import-outside-toplevel
         from app.models.paycheck_line import PaycheckLine
@@ -205,7 +204,7 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         )
         db.session.add(deduction)
         db.session.flush()
-        make_line_cadence_rule(db.session, deduction, 24)
+        make_line_cadence_rule(deduction, 24)
 
         arms = ("transaction_template_id", "transfer_template_id", "paycheck_line_id")
         for owner, filled in (
@@ -233,7 +232,8 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
                 "the derived user_id does not read through to the owner's"
             )
 
-    def test_the_derived_columns_equal_the_resolver(self, seed_user, db, seed_periods):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_derived_columns_equal_the_resolver(self, seed_user):
         """Every DERIVED column holds what the resolver answers, per cadence.
 
         **What this proves, stated narrowly because an adversarial review of
@@ -254,8 +254,6 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
 
         Args:
             seed_user: The owner fixture.
-            db: The session fixture.
-            seed_periods: The owner's schedule.
         """
         user_id = seed_user["user"].id
         calendar = calendar_for(user_id)
@@ -378,9 +376,7 @@ class TestEveryCadenceAuthorsAndResolves:
     @pytest.mark.parametrize(
         "cadence", BASELINE_CADENCES, ids=lambda c: c.label,
     )
-    def test_an_authored_rule_resolves_and_round_trips(
-        self, seed_user, db, seed_periods, cadence,
-    ):
+    def test_an_authored_rule_resolves_and_round_trips(self, seed_user, seed_periods, cadence):
         """Every cadence resolves completely, and re-authoring is a no-op.
 
         Parametrised over the whole shared vocabulary rather than a sample.
@@ -404,7 +400,7 @@ class TestEveryCadenceAuthorsAndResolves:
         assert_resolves_completely(rule)
         assert_reauthoring_changes_nothing(rule)
 
-    @pytest.mark.usefixtures("db", "seed_periods")
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_rule_is_flushed_with_an_id_the_caller_can_link(
         self, seed_user,
     ):
@@ -416,8 +412,8 @@ class TestEveryCadenceAuthorsAndResolves:
                 user_id=user_id,
             ),
             calendar_for(user_id),
-            bare_expense_template(_db.session, seed_user),
+            bare_expense_template(db.session, seed_user),
         )
 
         assert rule.id is not None
-        assert _db.session.get(RecurrenceRule, rule.id) is rule
+        assert db.session.get(RecurrenceRule, rule.id) is rule

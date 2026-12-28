@@ -80,11 +80,8 @@ def _on_jan_22():
 
 
 @pytest.fixture(name="client")
-def _client(on_jan_22, request):  # pylint: disable=unused-argument
-    """The signed-in client.
-
-    Pylint: ``unused-argument`` -- *on_jan_22* orders the clock before the sign-in.
-    """
+def _client(request):
+    """The signed-in client."""
     return request.getfixturevalue("auth_client")
 
 
@@ -444,11 +441,14 @@ class TestItsItemsOtherRows:
         return request.param
 
     @pytest.fixture(name="pair")
-    def _pair(self, kind, client, seed_user, seed_periods):  # pylint: disable=unused-argument
+    def _pair(self, request, kind):
         """Two rows of one item on the card in Jan 16's paycheck, given Jan 23 and Jan 25.
 
-        Pylint: ``unused-argument`` -- *client* orders the sign-in before the rows.
+        *client* is asked for first, so the sign-in comes before the rows.
         """
+        request.getfixturevalue("client")
+        seed_user = request.getfixturevalue("seed_user")
+        seed_periods = request.getfixturevalue("seed_periods")
         card = _card(seed_user)
         if kind == "bill":
             template = make_expense_template(

@@ -16,6 +16,7 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app.enums import StatementSourceEnum
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
 from tests._card_items import held_cash_back_item
@@ -61,7 +62,7 @@ _TAKEN_BACK_WORDS = (
 
 
 @pytest.fixture(name="card")
-def _card(app, db, seed_user):  # pylint: disable=unused-argument
+def _card(seed_user):
     """The owner's one credit card, owing $800.00."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
@@ -72,8 +73,7 @@ def _card(app, db, seed_user):  # pylint: disable=unused-argument
 
 
 def _money_in(
-    db, seed_user, card, merchant, amount,
-    *, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+    seed_user, card, merchant, amount, *, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
 ):
     """Commit one line of money coming in on the card's statement."""
     line = a_bank_line(
@@ -102,7 +102,7 @@ class TestWhatEachKindOfLineIsOffered:
     """One pane each, and none of them is income."""
 
     def test_a_PAYMENT_opens_its_TRANSFER_pane_and_offers_no_ADD(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """No ADD control could record it; its Transfer pane picks Checking.
 
@@ -110,7 +110,7 @@ class TestWhatEachKindOfLineIsOffered:
         TRANSFER had no door* (task#5274 of step#5047, the developer's word
         2026-12-21).
         """
-        line = _money_in(db, seed_user, card, _PAYMENT, "800.00")
+        line = _money_in(seed_user, card, _PAYMENT, "800.00")
 
         page = _rendered(auth_client, _url(card.id))
 
@@ -126,14 +126,14 @@ class TestWhatEachKindOfLineIsOffered:
         assert f'name="destination-{line.id}"' not in page
 
     def test_CASH_BACK_is_a_redemption_the_pages_own_bytes_record(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """The page is read and posted back as a browser would.
 
         A redemption under the card's Cash back item since step#1038
         (ruling#5568, the owner's word that it changed).
         """
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
         page = _rendered(auth_client, _url(card.id))
         assert _REDEMPTION_WORDS in _said(page)
         assert _INCOME_WORDS not in page
@@ -152,16 +152,14 @@ class TestWhatEachKindOfLineIsOffered:
         assert row.status.is_settled
         assert row.category_id is None
 
-    def test_a_TICKED_redemption_s_receipt_line_names_the_item(
-        self, auth_client, db, seed_user, card,
-    ):
+    def test_a_TICKED_redemption_s_receipt_line_names_the_item(self, auth_client, seed_user, card):
         """What the press did says cash back, under the item, and never a deposit.
 
         step#1038, task#5697: the deposit line's caption (money "your records
         did not hold") is false of a row of the card's Cash back item, so a
         redemption is a line of its own.
         """
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
         page = _rendered(auth_client, _url(card.id))
 
         answered = auth_client.post(
@@ -179,15 +177,13 @@ class TestWhatEachKindOfLineIsOffered:
         ) in said
         assert "recorded as money that arrived" not in said
 
-    def test_the_pass_s_event_counts_the_redemption(
-        self, auth_client, db, seed_user, card, caplog,
-    ):
+    def test_the_pass_s_event_counts_the_redemption(self, auth_client, seed_user, card, caplog):
         """A press that recorded $15.00 of cash back and nothing else logs it.
 
         Every other count is zero, so without its own the event said one act
         landed and nothing was recorded, over money it had moved.
         """
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
         page = _rendered(auth_client, _url(card.id))
 
         with caplog.at_level(
@@ -213,7 +209,7 @@ class TestWhatEachKindOfLineIsOffered:
         "ruled, clause", [(False, ", 1 of them with no category yet"), (True, "")],
     )
     def test_a_TICKED_deposit_s_receipt_line_counts_what_has_no_category(
-        self, auth_client, db, seed_user, ruled, clause,
+        self, auth_client, seed_user, ruled, clause,
     ):
         """The deposit line says it of the ones that have none, and of no other.
 
@@ -228,7 +224,7 @@ class TestWhatEachKindOfLineIsOffered:
                 income_category_id=seed_user["categories"]["Salary"].id,
             )
         line = _money_in(
-            db, seed_user, account, name, "15.00",
+            seed_user, account, name, "15.00",
             source=StatementSourceEnum.SECU_CHECKING_CSV,
         )
         page = _rendered(auth_client, _url(account.id))
@@ -247,14 +243,14 @@ class TestWhatEachKindOfLineIsOffered:
         ) in _said(answered.get_data(as_text=True))
 
     def test_a_REDEMPTION_pane_says_the_items_category_and_never_a_rules(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """A rule naming a category for cash back changes neither the pane nor the row.
 
         step#1038: the row is filed under the Cash back item's own category
         (none, until the owner gives it one), whatever was answered.
         """
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
         no_category = "with <strong>no category</strong> until you give it one."
         a_rule(
             seed_user, "CASH BACK", account=card,
@@ -282,7 +278,7 @@ class TestWhatEachKindOfLineIsOffered:
         assert row.category_id is None
 
     def test_cash_back_TAKEN_BACK_raises_what_is_owed_and_picks_no_envelope(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """task#5679: the pane says which way it goes, and its bytes record it.
 
@@ -292,7 +288,7 @@ class TestWhatEachKindOfLineIsOffered:
         a_transaction(
             seed_user, name="Groceries", amount="200.00", is_envelope=True,
         )
-        line = _money_in(db, seed_user, card, "CASH BACK", "-15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "-15.00")
         page = _rendered(auth_client, _url(card.id))
         said = _said(page)
         assert f'{_TAKEN_BACK_WORDS} dated <span class="font-mono">' in said
@@ -316,10 +312,8 @@ class TestWhatEachKindOfLineIsOffered:
         assert row.template_id == held_cash_back_item(card.id).id
         assert redeemed.amount == Decimal("15.00")
 
-    def test_the_pane_says_which_CATEGORY_the_press_files_it_under(
-        self, auth_client, db, seed_user,
-        card,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "card")
+    def test_the_pane_says_which_CATEGORY_the_press_files_it_under(self, auth_client, seed_user):
         """None until the owner's rule names one, and then that one.
 
         Interest on Checking.  The income pane said *no category* over a rule
@@ -330,7 +324,7 @@ class TestWhatEachKindOfLineIsOffered:
         account = seed_user["account"]
         name = "Dividend Paid"
         line = _money_in(
-            db, seed_user, account, name, "15.00",
+            seed_user, account, name, "15.00",
             source=StatementSourceEnum.SECU_CHECKING_CSV,
         )
         no_category = "with <strong>no category</strong> until you give it one."
@@ -357,14 +351,12 @@ class TestWhatEachKindOfLineIsOffered:
         (row,) = db.session.query(Transaction).all()
         assert row.category_id == category.id
 
-    def test_a_REFUND_goes_into_the_envelope_the_owner_picks(
-        self, auth_client, db, seed_user, card,
-    ):
+    def test_a_REFUND_goes_into_the_envelope_the_owner_picks(self, auth_client, seed_user, card):
         """Checking's envelope, offered and taken with no rule stated."""
         envelope = a_transaction(
             seed_user, name="Groceries", amount="200.00", is_envelope=True,
         )
-        line = _money_in(db, seed_user, card, "Corner Market", "35.00")
+        line = _money_in(seed_user, card, "Corner Market", "35.00")
         page = _rendered(auth_client, _url(card.id))
         assert "Add records this as a refund back into a budget line" in _said(
             page,
@@ -389,11 +381,11 @@ class TestTheMerchantsListSaysWhy:
     """The one control that could have answered for a payment."""
 
     def test_a_card_payment_takes_only_never_and_the_row_says_so(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """No income option is rendered; a store's row beside it has them."""
-        _money_in(db, seed_user, card, _PAYMENT, "800.00")
-        _money_in(db, seed_user, card, "Corner Market", "35.00")
+        _money_in(seed_user, card, _PAYMENT, "800.00")
+        _money_in(seed_user, card, "Corner Market", "35.00")
         income = 'label="Money coming IN from this merchant"'
 
         def row(merchant):
@@ -414,11 +406,9 @@ class TestTheMerchantsListSaysWhy:
 class TestTheMerchantsPageSaysCashBackTakesOnlyNever:
     """step#1038: the row says why, and offers no income answer."""
 
-    def test_the_row_says_why_and_offers_no_income_category(
-        self, auth_client, db, seed_user, card,
-    ):
+    def test_the_row_says_why_and_offers_no_income_category(self, auth_client, seed_user, card):
         """Every other answer would be refused, so none is offered as a choice."""
-        _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        _money_in(seed_user, card, "CASH BACK", "15.00")
         merchant_id = the_merchant_id(seed_user, "CASH BACK", account=card)
         url = f"/accounts/{card.id}/statements/merchants?edit={merchant_id}"
 
@@ -451,14 +441,14 @@ class TestACashBackLinesOtherPanes:
         return answered.get_data(as_text=True)
 
     def test_MATCH_lists_the_redemption_and_not_the_income_beside_it(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """$12.00 redeemed by hand and $14.00 of income, for a $15.00 line.
 
         A search for the income row says no cash back matches, where the
         ordinary sentence, "no unexplained row matches", would be false.
         """
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
         redeemed_by_hand(seed_user, card, "12.00", on=line.posted_on)
         a_transaction(
             seed_user, name="Rewards", amount="14.00", income=True, account=card,
@@ -478,11 +468,9 @@ class TestACashBackLinesOtherPanes:
         assert "No cash back with no bank line yet matches that." in searched
         assert "No unexplained row on this account matches that." not in searched
 
-    def test_what_two_redemptions_leave_over_offers_no_new_row(
-        self, auth_client, db, seed_user, card,
-    ):
+    def test_what_two_redemptions_leave_over_offers_no_new_row(self, auth_client, seed_user, card):
         """$5.00 + $6.00 for $15.00 leaves $4.00: three choices drawn, the first shut."""
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
         for amount in ("5.00", "6.00"):
             redeemed_by_hand(seed_user, card, amount, on=line.posted_on)
         rows = _row_tokens(self._pane(auth_client, card, line), line.id)
@@ -498,13 +486,13 @@ class TestACashBackLinesOtherPanes:
         ) in unescape(_said(pane))
 
     def test_with_no_redemption_the_card_says_why_MATCH_and_TRANSFER_are_shut(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """An income row waits on the card, so "no unexplained row" would be false."""
         a_transaction(
             seed_user, name="Rewards", amount="15.00", income=True, account=card,
         )
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
 
         page = _rendered(auth_client, _url(card.id))
         said = _said(page)
@@ -522,11 +510,11 @@ class TestACashBackLinesOtherPanes:
         assert "Change that row on the grid" not in said
 
     def test_the_question_a_TRANSFER_pane_asks_is_not_answered_for_one(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """No pane is drawn, so its own route answers as for any line without one."""
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
-        refund = _money_in(db, seed_user, card, "Hardware Store", "14.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
+        refund = _money_in(seed_user, card, "Hardware Store", "14.00")
         checking = seed_user["account"].id
 
         asked = {
@@ -541,10 +529,10 @@ class TestACashBackLinesOtherPanes:
         assert asked == {line.id: 404, refund.id: 200}
 
     def test_opened_with_no_script_its_own_suggestion_is_all_there_is(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """The redemption is drawn ticked, and nothing else is left to pick."""
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
         redeemed_by_hand(seed_user, card, "15.00", on=line.posted_on)
 
         page = _rendered(auth_client, _open_url(card.id, line.id))
@@ -556,10 +544,10 @@ class TestACashBackLinesOtherPanes:
         assert "Nothing on this account is still unexplained" not in page
 
     def test_a_pane_whose_form_was_REFUSED_still_says_what_it_lists(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """A tick no page could send: the pane comes back with the refusal in it."""
-        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        line = _money_in(seed_user, card, "CASH BACK", "15.00")
 
         answered = auth_client.post(
             _match_url(card.id, line.id),

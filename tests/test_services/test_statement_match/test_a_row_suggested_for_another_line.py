@@ -31,10 +31,10 @@ from app.services.statement_match import (
     Verb,
     review_set,
 )
-from app.services.statement_match._card_sections import (  # pylint: disable=protected-access
+from app.services.statement_match._card_sections import (
     to_explain_sections,
 )
-from app.services.statement_match._pairing import (  # pylint: disable=protected-access
+from app.services.statement_match._pairing import (
     DAY_WINDOW,
 )
 
@@ -107,9 +107,7 @@ def _the_line(seed_user, line, *, taken_by, row_id):
 class TestTheRowCountsForTheStoreItNames:
     """The mix-up itself."""
 
-    def test_a_charge_NO_rule_reaches_is_told_of_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_charge_NO_rule_reaches_is_told_of_it(self, seed_user):
         """The row, its figure, and which line the app suggested it for."""
         logged = a_purchase(
             seed_user, an_envelope(seed_user), amount="50.00",
@@ -127,9 +125,7 @@ class TestTheRowCountsForTheStoreItNames:
         assert held.total == Decimal("-50.00")
         assert held.suggested_for(held.rows[0]).line_id == shell.id
 
-    def test_a_RULE_does_not_file_the_charge_beside_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_RULE_does_not_file_the_charge_beside_it(self, seed_user):
         """`$54.12` filed beside `$50.00` is `$104.12` for one shop.
 
         The sentence says the owner has matched the row to nothing, and not
@@ -151,9 +147,7 @@ class TestTheRowCountsForTheStoreItNames:
             "twice"
         )
 
-    def test_it_is_counted_beside_a_row_nothing_explains(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_counted_beside_a_row_nothing_explains(self, seed_user):
         """`$50.00` suggested away and `$51.00` still free: `$101.00`, two
         rows, each once, and only the first says whose suggestion it is."""
         groceries = an_envelope(seed_user)
@@ -177,7 +171,7 @@ class TestTheRowCountsForTheStoreItNames:
 class TestOnlyTheNameTakesARowBack:
     """Each way a suggested row is left where the suggestion put it."""
 
-    def test_a_row_that_names_NEITHER_store_is_left(self, app, db, seed_user):
+    def test_a_row_that_names_NEITHER_store_is_left(self, seed_user):
         """``weekly shop`` in the rule's own envelope: the exact figure is the
         better evidence, and the envelope holds every store's purchases."""
         groceries = an_envelope(seed_user)
@@ -191,7 +185,7 @@ class TestOnlyTheNameTakesARowBack:
 
         assert item.already_held is None
 
-    def test_a_row_that_names_BOTH_lines_is_left(self, app, db, seed_user):
+    def test_a_row_that_names_BOTH_lines_is_left(self, seed_user):
         """Two swipes at one store on one day: the first matched the figure."""
         logged = a_purchase(
             seed_user, an_envelope(seed_user), amount="50.00",
@@ -206,9 +200,7 @@ class TestOnlyTheNameTakesARowBack:
     @pytest.mark.parametrize("days_apart, counts", [
         (DAY_WINDOW, True), (DAY_WINDOW + 1, False),
     ])
-    def test_a_row_BEYOND_the_window_is_left(
-        self, app, db, seed_user, days_apart, counts,
-    ):
+    def test_a_row_BEYOND_the_window_is_left(self, seed_user, days_apart, counts):
         """The purchase is on the first day; Food Lion posted 14 or 15 later."""
         a_later_period(seed_user)
         logged = a_purchase(
@@ -222,9 +214,7 @@ class TestOnlyTheNameTakesARowBack:
 
         assert (item.already_held is not None) is counts
 
-    def test_a_PLAN_the_statements_could_not_have_shown_is_left(
-        self, app, db, seed_user,
-    ):
+    def test_a_PLAN_the_statements_could_not_have_shown_is_left(self, seed_user):
         """**ruling#4889**, kept for a suggested row: next paycheck's bill.
 
         Both charges posted on this paycheck's first day, so the recorded
@@ -248,9 +238,7 @@ class TestOnlyTheNameTakesARowBack:
 class TestTheMatchPaneOffersIt:
     """Where the warning sends the owner."""
 
-    def test_the_line_it_names_may_take_it_and_the_search_finds_it(
-        self, app, db, seed_user,
-    ):
+    def test_the_line_it_names_may_take_it_and_the_search_finds_it(self, seed_user):
         """In the pass's own order, beside the rows nothing explains."""
         groceries = an_envelope(seed_user)
         logged = a_purchase(
@@ -277,9 +265,7 @@ class TestTheMatchPaneOffersIt:
         assert set(purchases) == {logged.ref, free.ref}
         assert [row.row_id for row in offered.matching("50.00")] == [logged.ref]
 
-    def test_the_line_it_was_suggested_FOR_is_not_offered_it_again(
-        self, app, db, seed_user,
-    ):
+    def test_the_line_it_was_suggested_FOR_is_not_offered_it_again(self, seed_user):
         """Its own pane draws the row ticked, from the suggestion."""
         logged = a_purchase(
             seed_user, an_envelope(seed_user), amount="50.00",
@@ -300,7 +286,7 @@ class TestTheMatchPaneOffersIt:
             if row.kind is RowKind.PURCHASE
         }
 
-    def test_MATCH_is_open_on_that_row_ALONE(self, app, db, seed_user):
+    def test_MATCH_is_open_on_that_row_ALONE(self, seed_user):
         """A bill is the only row the account holds, and Shell's charge took
         it.  Food Lion's card was told there was nothing to match against."""
         bill = a_transaction(seed_user, name=MERCHANT, amount="50.00")

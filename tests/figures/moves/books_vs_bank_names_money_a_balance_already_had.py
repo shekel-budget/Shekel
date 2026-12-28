@@ -14,12 +14,8 @@ an amount, the balances between the two days move by it, and it is the owner's t
 """
 
 
-def expected(figures, records):  # pylint: disable=unused-argument
-    """Return *figures* with both amounts on every day compared.
-
-    Pylint: ``unused-argument`` -- every step's function is asked the same way, and this one
-    needs no record.
-    """
+def expected(figures, _records):
+    """Return *figures* with both amounts on every day compared; no record is needed."""
     becomes = dict(figures)
     for name, value in figures.items():
         family, *_, figure = name.split("/")

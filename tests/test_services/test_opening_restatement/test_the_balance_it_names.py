@@ -18,7 +18,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.account_opening import AccountOpening
 from app.services import anchor_service, cash_anchor_service
@@ -53,9 +53,9 @@ def _opened_on(seed_periods):
 def _card(seed_user, opened_on):
     """A card added as the app adds one, owing $250.00 on *opened_on*."""
     card = create_account_via_service(
-        seed_user, _db.session, "Credit Card", "Visa", Decimal("-250.00"), opened_on,
+        seed_user, db.session, "Credit Card", "Visa", Decimal("-250.00"), opened_on,
     )
-    _db.session.commit()
+    db.session.commit()
     return card
 
 
@@ -63,7 +63,7 @@ def _typed(account):
     """Every balance stored for *account*, oldest typed first, as (day, figure)."""
     return [
         (row.observed_on, row.anchor_balance)
-        for row in _db.session.query(AccountAnchorHistory)
+        for row in db.session.query(AccountAnchorHistory)
         .filter_by(account_id=account.id).order_by(AccountAnchorHistory.id)
     ]
 
@@ -81,7 +81,7 @@ def _restated(account, day, figure, rewards=None):
     outcome = apply_opening_restatement(
         account=account, opening=BooksOpening(day, Decimal(figure), rewards=rewards),
     )
-    _db.session.commit()
+    db.session.commit()
     return outcome
 
 
@@ -90,10 +90,10 @@ class TestWhatAnOpeningNames:
 
     def test_adding_an_account_types_one_balance_and_names_it(self, card, opened_on):
         """$250.00 owed: one balance, and an opening holding nothing but its name."""
-        balance = _db.session.query(AccountAnchorHistory).filter_by(
+        balance = db.session.query(AccountAnchorHistory).filter_by(
             account_id=card.id,
         ).one()
-        row = _db.session.query(AccountOpening).filter_by(account_id=card.id).one()
+        row = db.session.query(AccountOpening).filter_by(account_id=card.id).one()
 
         assert (row.balance_id, row.opened_on, row.opening_equity) == (balance.id, None, None)
         opening = account_opening_fact(card.id)
@@ -103,12 +103,12 @@ class TestWhatAnOpeningNames:
 
     def test_the_database_reads_the_same_day(self, card, opened_on):
         """The boundary's own function answers the named balance's day, moved or not."""
-        in_sql = _db.session.execute(sa.text(_OPENED_ON_IN_SQL), {"a": card.id}).scalar()
+        in_sql = db.session.execute(sa.text(_OPENED_ON_IN_SQL), {"a": card.id}).scalar()
         assert in_sql == opened_on == account_opening_fact(card.id).opened_on
 
         _restated(card, opened_on - _ONE_DAY, "-250.00")
 
-        in_sql = _db.session.execute(sa.text(_OPENED_ON_IN_SQL), {"a": card.id}).scalar()
+        in_sql = db.session.execute(sa.text(_OPENED_ON_IN_SQL), {"a": card.id}).scalar()
         assert in_sql == opened_on - _ONE_DAY == account_opening_fact(card.id).opened_on
 
     def test_the_cash_back_alone_leaves_the_balance_named(self, card, opened_on):
@@ -133,9 +133,9 @@ class TestWhatAnOpeningNames:
         """Typed as a balance for ten days on, then stated as the opening: one balance of it."""
         later = opened_on + timedelta(days=10)
         balance = append_balance_assertion(
-            _db.session, card, Decimal("-90.00"), settle_instant_on(later),
+            db.session, card, Decimal("-90.00"), settle_instant_on(later),
         )
-        _db.session.commit()
+        db.session.commit()
 
         _restated(card, later, "-90.00")
 
@@ -192,9 +192,9 @@ class TestTheBalancesAreReadFromIt:
         """One he typed ten days on is no opening's: the books may not open past it."""
         checked = opened_on + timedelta(days=10)
         append_balance_assertion(
-            _db.session, card, Decimal("-90.00"), settle_instant_on(checked),
+            db.session, card, Decimal("-90.00"), settle_instant_on(checked),
         )
-        _db.session.commit()
+        db.session.commit()
 
         assert earliest_assertion_day(card.id) == checked
         with pytest.raises(ValidationError, match="already recorded a balance"):

@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.statement_import import AccountExternalIdentity, BankStatementLine, StatementImport
 from app.services.statement_import import StatementAccountMismatch, StatementLineConflict
 
@@ -16,9 +17,7 @@ from ._helpers import _ENTRIES, _file, _record, _second_account, _TWINS, _LATER
 class TestTheAccountMappingIsAFactNotAGuess:
     """Ruling R-FP: the first import records it, every import after checks it."""
 
-    def test_the_first_import_records_what_the_source_calls_the_account(
-        self, app, db, seed_user,
-    ):
+    def test_the_first_import_records_what_the_source_calls_the_account(self, seed_user):
         """The mapping exists because the user stated it, not because the app
         inferred it."""
         _record(seed_user, _file())
@@ -27,18 +26,14 @@ class TestTheAccountMappingIsAFactNotAGuess:
         assert identity.account_id == seed_user["account"].id
         assert identity.external_account_id == build.ACCOUNT_IDENTITY
 
-    def test_a_second_import_of_the_same_account_records_no_second_mapping(
-        self, app, db, seed_user,
-    ):
+    def test_a_second_import_of_the_same_account_records_no_second_mapping(self, seed_user):
         """One account has ONE identity per source."""
         _record(seed_user, _file())
         _record(seed_user, _file(), file_name="again.csv")
 
         assert db.session.query(AccountExternalIdentity).count() == 1
 
-    def test_a_file_for_a_DIFFERENT_account_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_file_for_a_DIFFERENT_account_is_refused(self, seed_user):
         """Importing the card's export into checking, the case R-FP names."""
         _record(seed_user, _file())
 
@@ -51,9 +46,7 @@ class TestTheAccountMappingIsAFactNotAGuess:
         assert caught.value.submitted == "Checking ******9999"
         assert caught.value.recorded == build.ACCOUNT_IDENTITY
 
-    def test_the_identity_carries_the_account_NAME_not_just_the_mask(
-        self, app, db, seed_user,
-    ):
+    def test_the_identity_carries_the_account_NAME_not_just_the_mask(self, seed_user):
         """The mask alone cannot tell two of one owner's accounts apart.
 
         SECU masks the number to its last four digits, so two accounts whose
@@ -72,9 +65,7 @@ class TestTheAccountMappingIsAFactNotAGuess:
                 file_name="savings.csv",
             )
 
-    def test_a_file_another_account_already_claims_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_file_another_account_already_claims_is_refused(self, seed_user):
         """The arm a one-directional check would miss.
 
         Comparing only against THIS account's recorded identity would let a
@@ -83,15 +74,13 @@ class TestTheAccountMappingIsAFactNotAGuess:
         twice, under two accounts.
         """
         _record(seed_user, _file())
-        other = _second_account(db, seed_user)
+        other = _second_account(seed_user)
         db.session.flush()
 
         with pytest.raises(StatementAccountMismatch):
             _record(seed_user, _file(), account=other)
 
-    def test_the_claimed_arm_names_the_account_holding_the_pairing(
-        self, app, db, seed_user,
-    ):
+    def test_the_claimed_arm_names_the_account_holding_the_pairing(self, seed_user):
         """The repair is on the OTHER account, so the sentence names it.
 
         Until step#1241 this arm passed a phrase where the other passes a
@@ -100,7 +89,7 @@ class TestTheAccountMappingIsAFactNotAGuess:
         before": false, since this account has no pairing at all.
         """
         _record(seed_user, _file())
-        other = _second_account(db, seed_user)
+        other = _second_account(seed_user)
         db.session.flush()
         holder = seed_user["account"].name
 
@@ -120,7 +109,7 @@ class TestTheAccountMappingIsAFactNotAGuess:
             f"pairing with it."
         )
 
-    def test_a_refused_import_stages_nothing(self, app, db, seed_user):
+    def test_a_refused_import_stages_nothing(self, seed_user):
         """"Nothing was imported" is true BEFORE the rollback, not because of it.
 
         Asserted without rolling back deliberately: the door validates
@@ -145,9 +134,7 @@ class TestTheAccountMappingIsAFactNotAGuess:
 class TestARecordedLineMayNotBeQuietlyRestated:
     """An observation rewritten is what ruling R-FL exists to prevent."""
 
-    def test_a_changed_description_at_a_known_identity_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_changed_description_at_a_known_identity_is_refused(self, seed_user):
         """Same day, same amount, same ordinal -- different text."""
         _record(seed_user, _file())
 
@@ -160,9 +147,7 @@ class TestARecordedLineMayNotBeQuietlyRestated:
         assert caught.value.posted_on == date(2026, 3, 2)
         assert caught.value.submitted == "SOMETHING ELSE ENTIRELY"
 
-    def test_a_changed_running_balance_is_NOT_a_conflict(
-        self, app, db, seed_user,
-    ):
+    def test_a_changed_running_balance_is_NOT_a_conflict(self, seed_user):
         """A running balance is not a fact about a line, so it cannot restate one.
 
         It is a prefix sum over the bank's LISTING ORDER, and SECU lists a
@@ -181,9 +166,7 @@ class TestARecordedLineMayNotBeQuietlyRestated:
 
         assert second.recorded_count == 0
 
-    def test_an_unchanged_re_import_is_NOT_a_conflict(
-        self, app, db, seed_user,
-    ):
+    def test_an_unchanged_re_import_is_NOT_a_conflict(self, seed_user):
         """The refusal must not fire on the ordinary case.
 
         A guard that refuses the correct write is worse than none, and the
@@ -200,9 +183,7 @@ class TestARecordedLineMayNotBeQuietlyRestated:
 class TestAGroupIsReconciledAsASet:
     """Plan step X-f6a-4: the ordinal is a surrogate, not a comparison term."""
 
-    def test_the_same_two_lines_in_the_OTHER_order_record_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_the_same_two_lines_in_the_OTHER_order_record_nothing(self, seed_user):
         """FIRING CONTROL: the bank re-orders one day's two equal debits.
 
         Measured against the positional code 2026-08-20, this refused the whole
@@ -219,9 +200,7 @@ class TestAGroupIsReconciledAsASet:
         assert second.recorded_count == 0
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_reorder_does_not_cost_the_file_its_GENUINELY_new_lines(
-        self, app, db, seed_user,
-    ):
+    def test_a_reorder_does_not_cost_the_file_its_GENUINELY_new_lines(self, seed_user):
         """MONEY: what a false refusal actually costs is the rest of the export.
 
         The re-ordered pair is two lines; the file also carries a line the app
@@ -241,9 +220,7 @@ class TestAGroupIsReconciledAsASet:
             posted_on=date(2026, 3, 5),
         ).one().amount == Decimal("-99.00")
 
-    def test_a_NEW_line_the_bank_lists_FIRST_is_recorded_as_the_new_one(
-        self, app, db, seed_user,
-    ):
+    def test_a_NEW_line_the_bank_lists_FIRST_is_recorded_as_the_new_one(self, seed_user):
         """FIRING CONTROL: a swipe finalizes onto an already-recorded day.
 
         SECU INSERTS such a line into that day's block rather than appending it
@@ -268,9 +245,7 @@ class TestAGroupIsReconciledAsASet:
         }
         assert rows == {_TWINS[0][2]: 0, _TWINS[1][2]: 1}
 
-    def test_a_second_IDENTICAL_charge_is_recorded_rather_than_dropped(
-        self, app, db, seed_user,
-    ):
+    def test_a_second_IDENTICAL_charge_is_recorded_rather_than_dropped(self, seed_user):
         """MONEY: the same coffee twice at the same shop is two movements.
 
         This is what the ordinal exists for, asked of the set-wise
@@ -289,9 +264,7 @@ class TestAGroupIsReconciledAsASet:
             for row in db.session.query(BankStatementLine).all()
         ) == [0, 1]
 
-    def test_a_RESTATED_line_in_a_shared_group_is_still_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_RESTATED_line_in_a_shared_group_is_still_refused(self, seed_user):
         """The refusal the policy is FOR survives the reconciliation change.
 
         One of the two lines keeps its wording and pairs; the other's wording
@@ -312,9 +285,7 @@ class TestAGroupIsReconciledAsASet:
         assert caught.value.submitted == "SOMETHING ELSE ENTIRELY"
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_restatement_names_EVERY_recorded_line_in_the_way(
-        self, app, db, seed_user,
-    ):
+    def test_a_restatement_names_EVERY_recorded_line_in_the_way(self, seed_user):
         """Both twins are unstated, so both must go: the refusal names both.
 
         One left beside the unaccounted-for line refuses the file again, so
@@ -343,9 +314,7 @@ class TestAGroupIsReconciledAsASet:
             "file again."
         )
 
-    def test_a_SHORTER_export_over_a_shared_group_refuses_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_SHORTER_export_over_a_shared_group_refuses_nothing(self, seed_user):
         """A file covering less than the app holds contradicts nothing.
 
         The app holds both twins and the file states one.  Under the positional

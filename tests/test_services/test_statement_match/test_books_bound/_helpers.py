@@ -6,14 +6,14 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import account_service, opening_service
 
 
-def _books_open_on(db, seed_user, day, equity="1000.00"):
+def _books_open_on(seed_user, day, equity="1000.00"):
     """Restate the seeded account's books onto *day*, through the ONE writer.
 
     Args:
-        db: The test ``db`` fixture.
         seed_user: The seeded user bundle.
         day: The civil day the books should open on.
         equity: What they open holding.
@@ -39,22 +39,21 @@ def _books_open_on(db, seed_user, day, equity="1000.00"):
     return day
 
 
-def _the_calendars_first_day(db, seed_user):
+def _the_calendars_first_day(seed_user):
     """Open the books ON the pay calendar's first day -- production's shape.
 
     Args:
-        db: The test ``db`` fixture.
         seed_user: The seeded user bundle.
 
     Returns:
         That day.
     """
     return _books_open_on(
-        db, seed_user, seed_user["bootstrap_period"].start_date,
+        seed_user, seed_user["bootstrap_period"].start_date,
     )
 
 
-def _an_account_opening_inside_the_calendar(db, seed_user, days_in):
+def _an_account_opening_inside_the_calendar(seed_user, days_in):
     """Return an account whose books open *days_in* days after the calendar.
 
     **Account 10's production shape**: Fidelity Money Market Savings opens
@@ -67,7 +66,6 @@ def _an_account_opening_inside_the_calendar(db, seed_user, days_in):
     a later ``observed_on`` instead, which is how the real one got there.
 
     Args:
-        db: The test ``db`` fixture.
         seed_user: The seeded user bundle.
         days_in: How far into the calendar the books open.
 

@@ -42,7 +42,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import LoanAnchorSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from tests._test_helpers import (
     create_loan_account,
@@ -60,7 +60,7 @@ _M_R20 = load_migration_module(
 
 def _column_row(column_name):
     """Return the ``information_schema`` row for a ``loan_params`` column, or None."""
-    return _db.session.execute(text(
+    return db.session.execute(text(
         "SELECT is_nullable FROM information_schema.columns "
         "WHERE table_schema = 'budget' "
         "  AND table_name = 'loan_params' "
@@ -70,7 +70,7 @@ def _column_row(column_name):
 
 def _check_names():
     """Return the CHECK constraint names on ``budget.loan_params``."""
-    rows = _db.session.execute(text(
+    rows = db.session.execute(text(
         "SELECT conname FROM pg_constraint "
         "WHERE conrelid = 'budget.loan_params'::regclass "
         "  AND contype = 'c'"
@@ -136,7 +136,7 @@ def _tracking_starts(account_id):
         LoanAnchorSourceEnum.TRACKING_START,
     )
     rows = (
-        _db.session.query(LoanAnchorEvent)
+        db.session.query(LoanAnchorEvent)
         .filter_by(account_id=account_id, source_id=source_id)
         .order_by(LoanAnchorEvent.id)
         .all()
@@ -144,9 +144,7 @@ def _tracking_starts(account_id):
     return [(r.anchor_date, r.anchor_balance) for r in rows]
 
 
-def test_r20_backfill_records_the_unasserted_stated_balance_once(
-    app, db, seed_user,
-):
+def test_r20_backfill_records_the_unasserted_stated_balance_once(app, seed_user):
     """The backfill writes ONE tracking_start per unasserted mid-life loan and nothing else.
 
     Round trip on the live test database: the downgrade's literal SQL re-adds

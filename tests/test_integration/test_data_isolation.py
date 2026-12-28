@@ -11,12 +11,9 @@ leaks, and any other path that would expose one user's financial data
 to another user.
 """
 
-# Fixture parameters are injected by pytest and intentionally not
-# referenced in the function body when they only need to trigger
-# data creation.
-# pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
-
 from datetime import date
+
+import pytest
 
 from tests._test_helpers import freeze_today
 
@@ -38,10 +35,8 @@ def _freeze_today_to_period_5(monkeypatch):
 class TestGridIsolation:
     """Verify the budget grid (/grid) shows only the logged-in user's transactions."""
 
-    def test_user_a_sees_own_transactions(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data,
-        monkeypatch,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_user_a_sees_own_transactions(self, app, auth_client, monkeypatch):
         """User A sees 'Rent Payment' but not 'Second User Rent' on the grid."""
         _freeze_today_to_period_5(monkeypatch)
         with app.app_context():
@@ -57,10 +52,10 @@ class TestGridIsolation:
             # Negative: User B's transaction name is absent.
             assert b"Second User Rent" not in response.data
 
-    def test_user_b_sees_own_transactions(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data,
-        monkeypatch,
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_user_b_sees_own_transactions(self, app, second_auth_client, monkeypatch):
         """User B sees 'Second User Rent' but not 'Rent Payment' on the grid."""
         _freeze_today_to_period_5(monkeypatch)
         with app.app_context():
@@ -79,9 +74,8 @@ class TestGridIsolation:
 class TestAccountsIsolation:
     """Verify accounts pages show only the logged-in user's data."""
 
-    def test_user_a_savings_dashboard(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_user_a_savings_dashboard(self, app, auth_client):
         """User A sees 'Emergency Fund' goal but not 'Vacation Fund' on savings."""
         with app.app_context():
             response = auth_client.get("/savings")
@@ -95,9 +89,10 @@ class TestAccountsIsolation:
             # Negative: User B's savings goal is absent.
             assert b"Vacation Fund" not in response.data
 
-    def test_user_b_savings_dashboard(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_user_b_savings_dashboard(self, app, second_auth_client):
         """User B sees 'Vacation Fund' goal but not User A's goals on savings."""
         with app.app_context():
             response = second_auth_client.get("/savings")
@@ -167,9 +162,8 @@ class TestAccountsIsolation:
 class TestTemplatesIsolation:
     """Verify the templates list shows only the logged-in user's templates."""
 
-    def test_user_a_sees_own_templates(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_user_a_sees_own_templates(self, app, auth_client):
         """User A sees 'Rent Payment' but not 'Second User Rent' on templates."""
         with app.app_context():
             response = auth_client.get("/templates")
@@ -181,9 +175,10 @@ class TestTemplatesIsolation:
             # Negative: User B's template name is absent.
             assert b"Second User Rent" not in response.data
 
-    def test_user_b_sees_own_templates(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_user_b_sees_own_templates(self, app, second_auth_client):
         """User B sees 'Second User Rent' but not 'Rent Payment' on templates."""
         with app.app_context():
             response = second_auth_client.get("/templates")
@@ -199,9 +194,8 @@ class TestTemplatesIsolation:
 class TestTransfersIsolation:
     """Verify the transfers list shows only the logged-in user's transfers."""
 
-    def test_user_a_sees_own_transfers(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_user_a_sees_own_transfers(self, app, auth_client):
         """User A sees 'Monthly Savings' but not 'Bi-Weekly Savings' on transfers."""
         with app.app_context():
             # /transfers forwards to the unified Recurring surface.
@@ -214,9 +208,10 @@ class TestTransfersIsolation:
             # Negative: User B's transfer template name is absent.
             assert b"Bi-Weekly Savings" not in response.data
 
-    def test_user_b_sees_own_transfers(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_user_b_sees_own_transfers(self, app, second_auth_client):
         """User B sees 'Bi-Weekly Savings' but not 'Monthly Savings' on transfers."""
         with app.app_context():
             # /transfers forwards to the unified Recurring surface.
@@ -233,9 +228,8 @@ class TestTransfersIsolation:
 class TestSalaryIsolation:
     """Verify the salary list shows only the logged-in user's profiles."""
 
-    def test_user_a_sees_own_profiles(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_user_a_sees_own_profiles(self, app, auth_client):
         """User A sees 'Day Job' but not 'Second Job' on salary."""
         with app.app_context():
             response = auth_client.get("/salary")
@@ -247,9 +241,10 @@ class TestSalaryIsolation:
             # Negative: User B's salary profile name is absent.
             assert b"Second Job" not in response.data
 
-    def test_user_b_sees_own_profiles(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_user_b_sees_own_profiles(self, app, second_auth_client):
         """User B sees 'Second Job' but not 'Day Job' on salary."""
         with app.app_context():
             response = second_auth_client.get("/salary")
@@ -265,9 +260,8 @@ class TestSalaryIsolation:
 class TestSavingsGoalsIsolation:
     """Verify savings goals on /savings show only the logged-in user's goals."""
 
-    def test_user_a_sees_own_goals(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_user_a_sees_own_goals(self, app, auth_client):
         """User A sees 'Emergency Fund' goal but not 'Vacation Fund'."""
         with app.app_context():
             response = auth_client.get("/savings")
@@ -279,9 +273,10 @@ class TestSavingsGoalsIsolation:
             # Negative: User B's savings goal is absent.
             assert b"Vacation Fund" not in response.data
 
-    def test_user_b_sees_own_goals(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_user_b_sees_own_goals(self, app, second_auth_client):
         """User B sees 'Vacation Fund' goal but not User A's goals."""
         with app.app_context():
             response = second_auth_client.get("/savings")
@@ -297,9 +292,8 @@ class TestSavingsGoalsIsolation:
 class TestCategoriesIsolation:
     """Verify the categories section shows only the logged-in user's categories."""
 
-    def test_user_a_sees_own_categories(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_user_a_sees_own_categories(self, app, auth_client):
         """User A's categories page loads and shows the Categories heading."""
         with app.app_context():
             response = auth_client.get("/settings?section=categories")
@@ -311,9 +305,10 @@ class TestCategoriesIsolation:
             # Positive: a known category item is present.
             assert b"Groceries" in response.data
 
-    def test_user_b_sees_own_categories(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_user_b_sees_own_categories(self, app, second_auth_client):
         """User B's categories page loads and shows the Categories heading."""
         with app.app_context():
             response = second_auth_client.get("/settings?section=categories")
@@ -325,10 +320,10 @@ class TestCategoriesIsolation:
             # Positive: a known category item is present.
             assert b"Groceries" in response.data
 
-    def test_categories_not_doubled(
-        self, app, auth_client, second_auth_client,
-        seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "auth_client", "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_categories_not_doubled(self, app, auth_client, second_auth_client):
         """Each user sees exactly 5 category delete buttons, not 10."""
         with app.app_context():
             response_a = auth_client.get("/settings?section=categories")
@@ -352,18 +347,18 @@ class TestCategoriesIsolation:
 class TestChartsIsolation:
     """Verify /charts redirects to /analytics (Section 8 cleanup)."""
 
-    def test_charts_redirects_for_user_a(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_charts_redirects_for_user_a(self, app, auth_client):
         """User A gets 301 redirect from /charts to /analytics."""
         with app.app_context():
             response = auth_client.get("/charts")
             assert response.status_code == 301
             assert "/analytics" in response.headers["Location"]
 
-    def test_charts_redirects_for_user_b(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_charts_redirects_for_user_b(self, app, second_auth_client):
         """User B gets 301 redirect from /charts to /analytics."""
         with app.app_context():
             response = second_auth_client.get("/charts")
@@ -374,9 +369,8 @@ class TestChartsIsolation:
 class TestSettingsIsolation:
     """Verify settings pages show only the logged-in user's data."""
 
-    def test_user_a_sees_own_display_name(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_user_a_sees_own_display_name(self, app, auth_client):
         """User A's settings page shows 'Test User' (via navbar) not 'Second User'."""
         with app.app_context():
             response = auth_client.get("/settings")
@@ -388,9 +382,10 @@ class TestSettingsIsolation:
             # Negative: User B's display name is absent.
             assert b"Second User" not in response.data
 
-    def test_user_b_sees_own_display_name(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_user_b_sees_own_display_name(self, app, second_auth_client):
         """User B's settings page shows 'Second User' (via navbar) not 'Test User'."""
         with app.app_context():
             response = second_auth_client.get("/settings")
@@ -406,9 +401,8 @@ class TestSettingsIsolation:
 class TestRetirementIsolation:
     """Verify the retirement dashboard loads per-user with no cross-user leaks."""
 
-    def test_user_a_retirement_loads(
-        self, app, auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data", "seed_full_second_user_data")
+    def test_user_a_retirement_loads(self, app, auth_client):
         """User A can load the retirement dashboard."""
         with app.app_context():
             response = auth_client.get("/retirement")
@@ -417,9 +411,10 @@ class TestRetirementIsolation:
             # Positive: the retirement page heading is present.
             assert b"Retirement" in response.data
 
-    def test_user_b_retirement_loads(
-        self, app, second_auth_client, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_user_b_retirement_loads(self, app, second_auth_client):
         """User B can load the retirement dashboard."""
         with app.app_context():
             response = second_auth_client.get("/retirement")
@@ -428,10 +423,10 @@ class TestRetirementIsolation:
             # Positive: the retirement page heading is present.
             assert b"Retirement" in response.data
 
-    def test_retirement_no_cross_user_data(
-        self, app, auth_client, second_auth_client,
-        seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures(
+        "auth_client", "second_auth_client", "seed_full_user_data", "seed_full_second_user_data",
+    )
+    def test_retirement_no_cross_user_data(self, app, auth_client, second_auth_client):
         """Neither user's retirement page leaks the other user's salary data."""
         with app.app_context():
             response_a = auth_client.get("/retirement")

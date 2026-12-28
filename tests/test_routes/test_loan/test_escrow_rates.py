@@ -6,7 +6,10 @@ Split from ``tests/test_routes/test_loan.py`` by ``tools/split`` (ruling R-BAL30
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.escrow_line import EscrowLine
 from app.models.loan_params import LoanParams
 from app.models.loan_features import RateHistory
@@ -27,9 +30,7 @@ from ._helpers import (
 class TestAnEscrowWrite:
     """An escrow write on a loan's settled history moves none of its money."""
 
-    def test_a_clean_escrow_write_moves_no_money(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_clean_escrow_write_moves_no_money(self, auth_client, seed_user, seed_periods):
         """A future-dated escrow line leaves the loan's ledger unmoved (E1b).
 
         Under the forward-only guard an escrow change never moves a settled split.
@@ -41,7 +42,7 @@ class TestAnEscrowWrite:
         loan = _make_clean_split_loan(seed_user, db.session)
         scenario_id = seed_user["scenario"].id
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan, seed_periods[1],
+            seed_user, seed_user["account"], loan, seed_periods[1],
             amount=Decimal("1000.00"), settled_on=date(2026, 1, 20),
         )
         db.session.commit()
@@ -70,7 +71,8 @@ class TestAnEscrowWrite:
 class TestRateHistory:
     """Tests for ARM rate change recording."""
 
-    def test_rate_change_create(self, auth_client, seed_user, db, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rate_change_create(self, auth_client, seed_user):
         """POST rate change creates a RateHistory row at the effective date.
 
         DH-#56: the prior ``params.interest_rate`` mirror-write is gone --
@@ -100,9 +102,8 @@ class TestRateHistory:
         )
         assert entry.interest_rate == Decimal("0.07000")
 
-    def test_rate_change_records_monthly_pi(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rate_change_records_monthly_pi(self, auth_client, seed_user):
         """An optional monthly_pi pins the period's recast P&I (E-18 setup capture).
 
         The lender's stated recast payment is stored on the RateHistory
@@ -134,9 +135,8 @@ class TestRateHistory:
         assert entry.interest_rate == Decimal("0.07000")
         assert entry.monthly_pi == Decimal("2600.00")
 
-    def test_rate_change_without_monthly_pi_is_null(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rate_change_without_monthly_pi_is_null(self, auth_client, seed_user):
         """Omitting monthly_pi leaves it NULL so the period P&I is derived."""
         acct = _create_mortgage(seed_user, db.session)
         params = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
@@ -156,7 +156,8 @@ class TestRateHistory:
         )
         assert entry.monthly_pi is None
 
-    def test_rate_change_validation(self, auth_client, seed_user, db, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rate_change_validation(self, auth_client, seed_user):
         """Invalid rate returns 400."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -165,9 +166,8 @@ class TestRateHistory:
         )
         assert resp.status_code == 400
 
-    def test_rate_change_before_origination_rejected(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rate_change_before_origination_rejected(self, auth_client, seed_user):
         """A rate change dated before origination is rejected (400), no row.
 
         DH-#56: the origination RateHistory row is the loan's period-0 /
@@ -203,7 +203,8 @@ class TestRateHistory:
         )
         assert after == before
 
-    def test_rate_change_idor(self, auth_client, second_user, db, seed_periods):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods")
+    def test_rate_change_idor(self, auth_client, second_user):
         """Rate change to another user's loan returns 404 with no side effects."""
         other = _create_other_loan(second_user, db.session, AcctTypeEnum.MORTGAGE)
         # DH-#56: the fixture seeds an origination RateHistory row, so the
@@ -219,9 +220,8 @@ class TestRateHistory:
         after = db.session.query(RateHistory).filter_by(account_id=other.id).count()
         assert after == before
 
-    def test_rate_change_same_date_double_submit(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rate_change_same_date_double_submit(self, auth_client, seed_user):
         """F-104 / C-22: same effective_date double-submit produces one row.
 
         The composite unique ``uq_rate_history_account_effective_date``
@@ -260,9 +260,8 @@ class TestRateHistory:
             f"found {count}; F-104 dedupe failed."
         )
 
-    def test_rate_change_different_date_allowed(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rate_change_different_date_allowed(self, auth_client, seed_user):
         """F-104 / C-22: different effective dates both succeed."""
         acct = _create_mortgage(seed_user, db.session)
         params = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
@@ -297,9 +296,8 @@ class TestRateHistory:
         )
         assert count == 2
 
-    def test_rate_change_refreshes_band(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rate_change_refreshes_band(self, auth_client, seed_user):
         """A successful ARM rate change carries a fresh band series for the client.
 
         loan_audit deferred follow-up #1: the band's balance line is always
@@ -341,9 +339,8 @@ class TestRateHistory:
         # carried series is not the pre-change one.
         assert refreshed["balance"] != pre["balance"]
 
-    def test_duplicate_rate_submit_omits_band_refresh(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_rate_submit_omits_band_refresh(self, auth_client, seed_user):
         """A rejected duplicate rate submit carries no band-refresh carrier.
 
         loan_audit deferred follow-up #1: the same-effective-date second submit
@@ -381,9 +378,8 @@ class TestARMRateHistoryIntegration:
     and pass them to the amortization engine.
     """
 
-    def test_arm_dashboard_passes_rate_history(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_arm_dashboard_passes_rate_history(self, auth_client, seed_user):
         """ARM mortgage with rate history: dashboard projection differs
         from a fixed-rate projection.
 
@@ -410,9 +406,8 @@ class TestARMRateHistoryIntegration:
         # Dashboard should render with the rate history visible.
         assert "Balance owed" in html
 
-    def test_non_arm_dashboard_ignores_rate_history(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_non_arm_dashboard_ignores_rate_history(self, auth_client, seed_user):
         """Non-ARM loan with rate history entries: rate_changes not passed.
 
         Defensively verifies that rate history entries on a non-ARM loan

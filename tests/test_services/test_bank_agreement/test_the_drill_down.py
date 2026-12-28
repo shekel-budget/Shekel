@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
@@ -24,9 +25,7 @@ from ._helpers import _settled, _agreement, _day
 class TestTheDrillDownNamesWhatMakesUpADay:
     """A number a reader can act on, rather than one they must go and chase."""
 
-    def test_it_lists_both_sides_with_their_match_state(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_it_lists_both_sides_with_their_match_state(self, app, seed_user, seed_periods):
         """The 2026-06-02 shape again: six app rows, no bank line.
 
         Every row and every line is listed rather than only the unmatched
@@ -35,7 +34,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
@@ -60,9 +59,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
             ]
             assert detail.rows[0].matched is False
 
-    def test_each_item_names_the_record_it_is(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_each_item_names_the_record_it_is(self, app, seed_user, seed_periods):
         """A line carries its statement line's id and a row its movement's.
 
         Each item names its own record: two lines of one day and figure, or
@@ -72,7 +69,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00"),
                        (date(2026, 3, 3), "-40.00")],
@@ -111,9 +108,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
             assert {row.entry_id for row in detail.rows} == entry_ids
             assert len(entry_ids) == 2
 
-    def test_the_rows_it_lists_SUM_to_the_days_recorded_total(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_rows_it_lists_SUM_to_the_days_recorded_total(self, app, seed_user, seed_periods):
         """The items shown explain exactly the figure they sit under.
 
         Listing the account's transactions by ``settled_on`` instead of reading
@@ -123,7 +118,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
@@ -161,13 +156,12 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                 "A", "B", "C",
             }
 
-    def test_a_day_with_nothing_on_it_answers_with_empty_lists(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_with_nothing_on_it_answers_with_empty_lists(self, app, seed_user):
         """"Neither of us has anything" is an answer a reader asked for."""
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
@@ -186,9 +180,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
 class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
     """The match flag, and the envelope-purchase branch beside it."""
 
-    def test_a_MATCHED_line_and_a_MATCHED_row_are_marked(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_MATCHED_line_and_a_MATCHED_row_are_marked(self, app, seed_user, seed_periods):
         """Both flags, against a real accepted match.
 
         A FIRING control: with the flag hardcoded ``False`` the whole
@@ -205,7 +197,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
@@ -234,7 +226,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         ids=["a covered bill", "a covered paycheck"],
     )
     def test_a_COVERED_row_matched_by_its_PAYMENT_reads_matched(
-        self, app, seed_user, seed_periods, db, is_income, amount, line_amount,
+        self, app, seed_user, seed_periods, is_income, amount, line_amount,
     ):
         """The mirror's match state is its own: the act names the payment.
 
@@ -253,7 +245,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), line_amount)],
             )
@@ -282,9 +274,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             assert [row.amount for row in detail.rows] == [Decimal(line_amount)]
             assert [row.matched for row in detail.rows] == [True]
 
-    def test_an_ENVELOPE_PURCHASE_is_named_from_its_ENTRY(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_an_ENVELOPE_PURCHASE_is_named_from_its_ENTRY(self, app, seed_user, seed_periods):
         """The two-subject split, which no other test reaches.
 
         A purchase is a cash fact in its own right, carrying an ``entry_id``,
@@ -296,7 +286,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
@@ -321,9 +311,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             assert "Food Lion" in named
             assert "(unnamed)" not in named
 
-    def test_the_biggest_movement_reads_FIRST(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_biggest_movement_reads_FIRST(self, app, seed_user, seed_periods):
         """The item explaining most of a day's difference leads.
 
         Unpinned, the ordering is whatever the walk happened to produce, and
@@ -332,7 +320,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )

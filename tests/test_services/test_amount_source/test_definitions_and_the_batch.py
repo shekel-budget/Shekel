@@ -11,6 +11,7 @@ import pytest
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
+from app.extensions import db
 from app.routes.grid._items import build_amount_maps
 from app.services import salary_row_pricing
 from app.services.cash_ledger import (
@@ -82,7 +83,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
     """
 
     def test_a_series_priced_definition_answers_the_rows_rule_3_figure(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Rule 3: the definition's series as of the row's due date, $178.00."""
         template = _priced_transfer_template(seed_user)
@@ -96,9 +97,8 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         assert estimate == _OLD_PRICE
         assert not is_loan_payment_definition(xfer.template)
 
-    def test_a_derive_mode_loan_payment_answers_the_rows_rule_4_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_derive_mode_loan_payment_answers_the_rows_rule_4_figure(self, seed_user):
         """Rule 4, derive arm: P&I $1,199.10 + escrow $300.00 = $1,499.10."""
         xfer = _loan_payment(seed_user, derive=True)
         basis = _basis_for(seed_user)
@@ -110,9 +110,8 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         assert estimate == Decimal("1499.10")
         assert is_loan_payment_definition(xfer.template)
 
-    def test_a_manual_loan_payment_with_an_extra_answers_the_rows_rule_4_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_manual_loan_payment_with_an_extra_answers_the_rows_rule_4_figure(self, seed_user):
         """Rule 4, manual arm: the stated $1,300.00 plus the standing $150.00."""
         xfer = _loan_payment(
             seed_user, derive=False, extra=Decimal("150.00"),
@@ -125,9 +124,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         assert estimate == priced_alone(amounts_by_key, xfer, basis)
         assert estimate == Decimal("1450.00")
 
-    def test_an_empty_series_refuses_and_names_the_subject(
-        self, app, seed_user, seed_periods,
-    ):
+    def test_an_empty_series_refuses_and_names_the_subject(self, seed_user, seed_periods):
         """No contract fallback: the estimate refuses exactly where the row would.
 
         ``standing_installment_cash`` answered the CONTRACT for a definition
@@ -150,9 +147,8 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
             _estimate(row, basis, "template 7's occurrence 2026-02-01")
         assert "template 7's occurrence 2026-02-01" in str(caught.value)
 
-    def test_a_derive_mode_definition_with_no_loan_behind_it_refuses(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_derive_mode_definition_with_no_loan_behind_it_refuses(self, seed_user):
         """The derive arm's refusal fires for an occurrence exactly as for a row."""
         xfer = _derive_mode_payment_to_a_non_loan(seed_user)
         basis = _basis_for(seed_user)
@@ -199,9 +195,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
 class TestTheBatchTier:
     """``amount_basis``, and the merged map that is now derived from it."""
 
-    def test_the_basis_keeps_the_two_derivations_apart(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_basis_keeps_the_two_derivations_apart(self, seed_user, seed_periods):
         """Salary answers and loan answers come from their own derivations.
 
         Which rule prices a row is a fact about the row; merging the two first
@@ -240,9 +234,7 @@ class TestTheBatchTier:
         ) != Decimal(_NOT_AN_ANSWER)
         assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
 
-    def test_a_basis_answers_for_a_row_it_was_not_built_over(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_basis_answers_for_a_row_it_was_not_built_over(self, seed_user, seed_periods):
         """A basis is pinned to an OWNER and a SCENARIO, never to a row set.
 
         This replaces the membership refusal plan step X-au-c2b deleted.  That
@@ -273,7 +265,7 @@ class TestTheBatchTier:
         assert priced_alone(amounts_by_key, other, stale) == Decimal("60.00")
 
     def test_ONE_map_prices_a_paycheck_a_loan_payment_and_an_owner_together(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The map a screen reads covers every row, each by its own rule.
 
@@ -345,9 +337,7 @@ class TestABudgetIsNotAContribution:
     variance on the very number it is being compared against.
     """
 
-    def test_a_cancelled_envelopes_budget_is_still_its_budget(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_cancelled_envelopes_budget_is_still_its_budget(self, seed_user, seed_periods):
         """The batch answers the amount; the contribution answers zero.
 
         Both are correct answers to their own question, which is why the reader
@@ -364,9 +354,7 @@ class TestABudgetIsNotAContribution:
         assert amounts_by_key([txn], basis) == {txn.id: Decimal("400.00")}
         assert contributions_by_key([txn], basis) == {txn.id: Decimal("0")}
 
-    def test_an_entered_actual_does_not_move_the_budget(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_entered_actual_does_not_move_the_budget(self, seed_user, seed_periods):
         """What a row RECORDED is what it cost, never what it was budgeted.
 
         The control on the surprises list: its two terms are the plan and the
@@ -399,9 +387,7 @@ class TestABudgetIsNotAContribution:
         assert settled_contribution(txn) == Decimal("81.40")
         assert amounts_by_key([txn], basis) == {txn.id: Decimal("60.00")}
 
-    def test_a_derived_rows_budget_is_ANSWERED_rather_than_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_derived_rows_budget_is_ANSWERED_rather_than_refused(self, seed_user, seed_periods):
         """A row carrying no figure of its own still has a budget.
 
         **This test asserted the opposite until plan step X-bu, and the
@@ -461,9 +447,7 @@ class TestOneRowHasOneDisplayedFigure:
     to disagree with.
     """
 
-    def test_a_declared_paycheck_displays_its_profiles_net(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_declared_paycheck_displays_its_profiles_net(self, seed_user, seed_periods):
         """A paycheck the definition prices shows what the definition pays.
 
         The discriminator is the ROW's own column: it is empty, so a resolver
@@ -481,9 +465,7 @@ class TestOneRowHasOneDisplayedFigure:
         assert paycheck.estimated_amount is None
         assert displayed > Decimal("0")
 
-    def test_a_paycheck_a_HUMAN_repriced_displays_the_typed_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_paycheck_a_HUMAN_repriced_displays_the_typed_figure(self, seed_user, seed_periods):
         """Ownership decides, not the template's kind (finding **N-262**).
 
         The partner the case above needs: without it, a resolver answering
@@ -501,9 +483,7 @@ class TestOneRowHasOneDisplayedFigure:
             paycheck.id: Decimal(_NOT_AN_ANSWER),
         }
 
-    def test_an_ordinary_row_displays_what_it_resolves_to(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_ordinary_row_displays_what_it_resolves_to(self, seed_user, seed_periods):
         """The non-salary, non-derived case, so the map is total over kinds."""
         txn = add_txn(db.session, seed_user, seed_periods[0], "Rent", "1200.00")
         db.session.flush()

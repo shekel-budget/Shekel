@@ -26,7 +26,7 @@ class TestTaxConfig:
     the app writes it.
     """
 
-    def test_tax_config_redirects_to_settings(self, app, auth_client, seed_user):
+    def test_tax_config_redirects_to_settings(self, app, auth_client):
         """GET /salary/tax-config returns 302 redirect to settings dashboard."""
         with app.app_context():
             response = auth_client.get("/salary/tax-config")
@@ -43,7 +43,7 @@ class TestTaxConfigLayout:
     Tax Brackets third (collapsed by default with per-year grouping).
     """
 
-    def test_tax_config_section_order(self, app, auth_client, seed_user):
+    def test_tax_config_section_order(self, app, auth_client):
         """Sections appear in order: State Tax, FICA, Federal Tax Brackets."""
         with app.app_context():
             response = auth_client.get("/settings?section=tax")
@@ -58,7 +58,7 @@ class TestTaxConfigLayout:
                 f"< Federal ({federal_pos})"
             )
 
-    def test_federal_brackets_collapsed_by_default(self, app, auth_client, seed_user, tax_law):
+    def test_federal_brackets_collapsed_by_default(self, app, auth_client, tax_law):
         """Federal brackets card body starts collapsed (no 'show' class)."""
         with app.app_context():
             tax_law(bracket_set_law())
@@ -69,7 +69,7 @@ class TestTaxConfigLayout:
             assert 'class="collapse" id="federal-brackets-collapse"' in html
             assert 'class="collapse show" id="federal-brackets-collapse"' not in html
 
-    def test_federal_brackets_content_present_in_dom(self, app, auth_client, seed_user, tax_law):
+    def test_federal_brackets_content_present_in_dom(self, app, auth_client, tax_law):
         """Bracket data is in the DOM even though the section is collapsed."""
         with app.app_context():
             tax_law(bracket_set_law())
@@ -81,7 +81,7 @@ class TestTaxConfigLayout:
             assert "$11,600" in html
             assert "10.0%" in html
 
-    def test_federal_brackets_toggle_button_exists(self, app, auth_client, seed_user):
+    def test_federal_brackets_toggle_button_exists(self, app, auth_client):
         """Toggle button for Federal Brackets has proper Bootstrap collapse attributes."""
         with app.app_context():
             response = auth_client.get("/settings?section=tax")
@@ -93,7 +93,7 @@ class TestTaxConfigLayout:
             # Outer toggle starts collapsed.
             assert 'aria-expanded="false" aria-controls="federal-brackets-collapse"' in html
 
-    def test_tax_config_no_nested_forms(self, app, auth_client, seed_user, tax_law):
+    def test_tax_config_no_nested_forms(self, app, auth_client, tax_law):
         """No form tags are nested inside other form tags after the reorder."""
         with app.app_context():
             tax_law(state_and_fica_law())
@@ -124,7 +124,7 @@ class TestTaxConfigLayout:
                     depth -= 1
                     i = close_idx + 1
 
-    def test_multiple_tax_years_most_recent_expanded(self, app, auth_client, seed_user, tax_law):
+    def test_multiple_tax_years_most_recent_expanded(self, app, auth_client, tax_law):
         """With multiple tax years, the most recent is expanded, older collapsed."""
         with app.app_context():
             tax_law(bracket_set_law(2025, 2026))
@@ -138,9 +138,7 @@ class TestTaxConfigLayout:
             assert 'class="collapse" id="federal-brackets-2025"' in html
             assert 'class="collapse show" id="federal-brackets-2025"' not in html
 
-    def test_a_year_stating_withholding_figures_shows_them(
-        self, app, auth_client, seed_user, tax_law,
-    ):
+    def test_a_year_stating_withholding_figures_shows_them(self, app, auth_client, tax_law):
         """A year whose withholding documents print other figures shows them (ruling#3213).
 
         The made-up 2025 states a 13,850.00 withholding deduction for every
@@ -186,7 +184,7 @@ class TestTaxConfigLayout:
         assert card_2025.count("Child Credit:</span> $2,000.00") == 1
         assert card_2025.count("Other Dependent Credit:</span> $500.00") == 1
 
-    def test_the_state_card_shows_what_paychecks_withhold_on(self, app, auth_client, seed_user):
+    def test_the_state_card_shows_what_paychecks_withhold_on(self, app, auth_client):
         """The State Tax card shows NC-30's figures beside the return's (step#2682).
 
         On the app's own law, North Carolina's 2026 return taxes at 3.99%
@@ -216,7 +214,7 @@ class TestTaxConfigLayout:
         assert row_2026.count("Married Jointly:") == 2
         assert row_2026.count("Head Of Household:") == 1
 
-    def test_tax_config_page_renders_without_errors(self, app, auth_client, seed_user):
+    def test_tax_config_page_renders_without_errors(self, app, auth_client):
         """Tax config page renders 200 with no template errors."""
         with app.app_context():
             response = auth_client.get("/settings?section=tax")

@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import CardItemKindEnum
+from app.extensions import db
 from app.models.category import Category
 from app.services.statement_match import RuleAnswer, review_set
 from app.services.statement_match._directory import (
@@ -56,7 +57,7 @@ class TestTheMerchantsNoOtherSurfaceShows:
     """
 
     @pytest.fixture()
-    def _a_merchant_off_every_surface(self, db, seed_user):
+    def _a_merchant_off_every_surface(self, seed_user):
         """Stage a merchant with no answer and no unexplained line.
 
         Returns:
@@ -76,9 +77,7 @@ class TestTheMerchantsNoOtherSurfaceShows:
         db.session.commit()
         return "Audible"
 
-    def test_the_QUEUE_does_not_ask_about_it(
-        self, app, db, seed_user, _a_merchant_off_every_surface,
-    ):
+    def test_the_QUEUE_does_not_ask_about_it(self, app, seed_user, _a_merchant_off_every_surface):
         """Surface one of two: the inbox asks nothing.
 
         **PAIRED with a merchant the queue DOES ask about**, without which the
@@ -101,7 +100,7 @@ class TestTheMerchantsNoOtherSurfaceShows:
             assert _a_merchant_off_every_surface not in asked_about
 
     def test_the_DIRECTORY_shows_it_and_says_nothing_was_said(
-        self, app, db, seed_user, _a_merchant_off_every_surface,
+        self, app, seed_user, _a_merchant_off_every_surface,
     ):
         """The whole point of the page: it is here, and it is askable."""
         with app.app_context():
@@ -153,9 +152,7 @@ class TestWhatARowSays:
             "and this class needs a case"
         )
 
-    def test_an_unanswered_merchant_says_it_has_not_been_answered(
-        self, app, db, seed_user,
-    ):
+    def test_an_unanswered_merchant_says_it_has_not_been_answered(self, app, seed_user):
         """The absence is a PHRASE, not an empty cell."""
         with app.app_context():
             a_merchant(seed_user, "Dbcode. Io")
@@ -163,9 +160,7 @@ class TestWhatARowSays:
 
             assert _says(_directory(seed_user), "Dbcode. Io") == NOT_SAID
 
-    def test_a_TEMPLATE_answer_names_the_recurring_envelope(
-        self, app, db, seed_user,
-    ):
+    def test_a_TEMPLATE_answer_names_the_recurring_envelope(self, app, seed_user):
         """The commonest answer prints the container it names."""
         with app.app_context():
             envelope = a_transaction(
@@ -177,9 +172,7 @@ class TestWhatARowSays:
 
             assert _says(_directory(seed_user), "Walmart") == "Groceries"
 
-    def test_a_TEMPLATE_answer_the_picker_cannot_show_says_so(
-        self, app, db, seed_user,
-    ):
+    def test_a_TEMPLATE_answer_the_picker_cannot_show_says_so(self, app, seed_user):
         """A stored answer whose template has stopped being offerable.
 
         **The firing control for the mark**: without it the row would print
@@ -201,9 +194,7 @@ class TestWhatARowSays:
                 "Groceries -- no longer offered"
             )
 
-    def test_a_NEW_ENVELOPE_answer_names_the_envelope_and_its_category(
-        self, app, db, seed_user,
-    ):
+    def test_a_NEW_ENVELOPE_answer_names_the_envelope_and_its_category(self, app, seed_user):
         """Both halves of the answer, because both are what was decided.
 
         The category is what every spending report groups by -- which is why
@@ -227,9 +218,7 @@ class TestWhatARowSays:
                 "Speedway",
             ) == f'a new envelope called "Fuel", under {category.display_name}'
 
-    def test_a_NEW_ENVELOPE_answer_under_an_ARCHIVED_category_says_so(
-        self, app, db, seed_user,
-    ):
+    def test_a_NEW_ENVELOPE_answer_under_an_ARCHIVED_category_says_so(self, app, seed_user):
         """Archiving leaves a stored answer the create door will refuse.
 
         **The firing control**: without the mark the row reads as a working
@@ -262,9 +251,7 @@ class TestWhatARowSays:
                 f'a new envelope called "Fuel", under {name} -- archived'
             )
 
-    def test_an_INCOME_answer_says_what_a_DEPOSIT_from_here_is(
-        self, app, db, seed_user,
-    ):
+    def test_an_INCOME_answer_says_what_a_DEPOSIT_from_here_is(self, app, seed_user):
         """Ruling **R-HT(a)**'s answer, on the page whose subject is answers.
 
         **The case this class's own guard demanded and did not get** (mutation
@@ -295,9 +282,7 @@ class TestWhatARowSays:
                 "Dividend Earned",
             ) == f"Deposits are income under {category.display_name}"
 
-    def test_an_INCOME_answer_under_an_ARCHIVED_category_says_so(
-        self, app, db, seed_user,
-    ):
+    def test_an_INCOME_answer_under_an_ARCHIVED_category_says_so(self, app, seed_user):
         """The mark, on the arm that files money automatically.
 
         Its new-envelope twin exists because an unmarked row reads as a working
@@ -325,9 +310,7 @@ class TestWhatARowSays:
         (CardItemKindEnum.INTEREST, "This card's Interest item"),
         (CardItemKindEnum.FEE, "This card's Fees item"),
     ))
-    def test_a_CARDS_ITEM_answer_names_the_item(
-        self, app, db, seed_user, kind, phrase,
-    ):
+    def test_a_CARDS_ITEM_answer_names_the_item(self, app, seed_user, kind, phrase):
         """step#1247, ruling#6720: the item, by the name it will be made under."""
         with app.app_context():
             card = create_account_of_type(
@@ -341,9 +324,7 @@ class TestWhatARowSays:
                 _directory(seed_user, account=card), "Interest Charge",
             ) == phrase
 
-    def test_a_CARDS_ITEM_answer_off_a_card_says_it_no_longer_works(
-        self, app, db, seed_user,
-    ):
+    def test_a_CARDS_ITEM_answer_off_a_card_says_it_no_longer_works(self, app, seed_user):
         """The account stopped being a card, so an import files nothing by it.
 
         The same mark the archived arms carry: an unmarked row would read as a
@@ -359,7 +340,7 @@ class TestWhatARowSays:
                 "Interest -- this account is not a credit card any more"
             )
 
-    def test_a_NEVER_answer_says_never_a_purchase(self, app, db, seed_user):
+    def test_a_NEVER_answer_says_never_a_purchase(self, app, seed_user):
         """The answer that BARS, stated as an answer rather than as a blank."""
         with app.app_context():
             a_rule(seed_user, "Capital One Credit Card")
@@ -369,9 +350,7 @@ class TestWhatARowSays:
                 _directory(seed_user), "Capital One Credit Card",
             ) == "Never a purchase"
 
-    def test_an_ALWAYS_ASK_answer_is_not_the_same_as_saying_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_an_ALWAYS_ASK_answer_is_not_the_same_as_saying_nothing(self, app, seed_user):
         """Ruling **R-GS**'s fourth answer, and the distinction it exists for.
 
         *I have not decided* is a question still owed; *ask me every time* is a
@@ -388,9 +367,7 @@ class TestWhatARowSays:
             assert says == "Ask me every time"
             assert says != NOT_SAID
 
-    def test_the_phrase_is_read_off_the_ANSWER_and_not_off_a_column(
-        self, app, db, seed_user,
-    ):
+    def test_the_phrase_is_read_off_the_ANSWER_and_not_off_a_column(self, app, seed_user):
         """``says_of`` branches on :class:`RuleAnswer`, never on a truth test.
 
         **The firing control for the arm ORDER.**  A ``never a purchase``
@@ -431,9 +408,7 @@ class TestTheActivityBesideTheAnswer:
     Moneyline``, and a count with a day is what identifies one of those.
     """
 
-    def test_it_counts_every_line_the_merchant_names(
-        self, app, db, seed_user,
-    ):
+    def test_it_counts_every_line_the_merchant_names(self, app, seed_user):
         """EXPLAINED or not -- this is the bank's record, not a review pass.
 
         The register carries no count deliberately, because counting WAITING
@@ -459,9 +434,7 @@ class TestTheActivityBesideTheAnswer:
             assert entry.activity.line_count == 3
             assert entry.activity.last_seen == day + timedelta(days=2)
 
-    def test_a_merchant_that_has_OUTLIVED_its_lines_carries_no_count(
-        self, app, db, seed_user,
-    ):
+    def test_a_merchant_that_has_OUTLIVED_its_lines_carries_no_count(self, app, seed_user):
         """An ANSWERED merchant row survives the lines that prompted it.
 
         Deleting the import that recorded them sweeps only the merchants no
@@ -480,9 +453,7 @@ class TestTheActivityBesideTheAnswer:
 
             assert entry.activity == MerchantActivity(0, None)
 
-    def test_a_line_two_imports_named_two_ways_counts_ONCE_for_the_earliest(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_two_imports_named_two_ways_counts_ONCE_for_the_earliest(self, app, seed_user):
         """The count is of LINES by the line's merchant, not of sightings.
 
         A line's merchant is the earliest surviving sighting that names one
@@ -517,7 +488,7 @@ class TestTheActivityBesideTheAnswer:
             }
             assert the_merchant_id(seed_user, "DUKE ENERGY BILL") not in counted
 
-    def test_the_read_is_scoped_to_the_account(self, app, db, seed_user):
+    def test_the_read_is_scoped_to_the_account(self, app, seed_user):
         """A second account's lines are not counted against this one's.
 
         ``bank_statement_lines`` carries no ``user_id``: it is account-scoped

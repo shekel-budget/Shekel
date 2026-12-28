@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
 from tests._test_helpers import make_salary_profile
 
 from ._helpers import _M_C43, _constraint_exists, _fk_ondelete_code
@@ -33,10 +34,7 @@ class TestPostUpgradeDbShape:
         list(_M_C43.REF_FK_SPECS),
         ids=[spec[7] for spec in _M_C43.REF_FK_SPECS],
     )
-    @pytest.mark.usefixtures("seed_user")
-    def test_ref_fk_has_restrict_and_new_name(
-        self, app, db, spec,
-    ):
+    def test_ref_fk_has_restrict_and_new_name(self, app, spec):
         """Each of the nine ref-FKs carries RESTRICT under the new name.
 
         Three-step assertion: the new name is present, the catalog's
@@ -77,10 +75,7 @@ class TestPostUpgradeDbShape:
                     f"recreate produced a duplicate constraint."
                 )
 
-    @pytest.mark.usefixtures("seed_user")
-    def test_transfers_pay_period_id_has_cascade_and_new_name(
-        self, app, db,
-    ):
+    def test_transfers_pay_period_id_has_cascade_and_new_name(self, app):
         """transfers.pay_period_id carries CASCADE under fk_transfers_pay_period_id.
 
         The realignment from RESTRICT to CASCADE is the load-bearing
@@ -134,7 +129,7 @@ class TestPayPeriodIdConsistency:
     reader can distinguish from an accident.
     """
 
-    def test_account_anchor_history_has_no_pay_period_fk(self, app, db):
+    def test_account_anchor_history_has_no_pay_period_fk(self, app):
         """A balance assertion carries no pay-period FK at all (ruling R-EO).
 
         Asserted rather than deleted: this class is the live-catalog guard on
@@ -163,10 +158,7 @@ class TestPayPeriodIdConsistency:
         ],
         ids=["transactions", "transfers"],
     )
-    @pytest.mark.usefixtures("seed_user")
-    def test_pay_period_id_fk_cascades(
-        self, app, db, schema, name,
-    ):
+    def test_pay_period_id_fk_cascades(self, app, schema, name):
         """Both of F-136's surviving child FKs onto pay_periods.id CASCADE.
 
         The ``transactions`` FK keeps its pre-C-43 Alembic-default name (the
@@ -210,9 +202,7 @@ class TestRestrictBehavior:
     inherit the failed transaction and skip the truncation.
     """
 
-    def test_delete_filing_status_in_use_raises_integrity_error(
-        self, app, db, seed_user,
-    ):
+    def test_delete_filing_status_in_use_raises_integrity_error(self, app, seed_user):
         """Deleting a referenced filing_status fails with IntegrityError.
 
         Creates a salary_profile that references one of the seeded
@@ -240,10 +230,7 @@ class TestRestrictBehavior:
             finally:
                 db.session.rollback()
 
-    @pytest.mark.usefixtures("seed_user")
-    def test_delete_account_type_category_in_use_raises_integrity_error(
-        self, app, db,
-    ):
+    def test_delete_account_type_category_in_use_raises_integrity_error(self, app):
         """Deleting a referenced account_type_categories row fails.
 
         ``ref.account_types.category_id`` is one of the nine FKs

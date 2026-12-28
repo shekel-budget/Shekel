@@ -37,7 +37,7 @@ _TODAY = date(2026, 1, 16)
 
 
 @pytest.fixture(name="world")
-def _world(auth_client, seed_user, seed_periods, monkeypatch):
+def _world_fixture(auth_client, seed_user, seed_periods, monkeypatch):
     """Checking, Savings and the Visa with its payment, the day held at Jan 16."""
     return money_moved.make_world(
         auth_client, seed_user, seed_periods[0], monkeypatch, today=_TODAY,

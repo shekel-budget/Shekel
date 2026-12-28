@@ -5,6 +5,8 @@ test reads off the pay calendar.
 
 from contextlib import contextmanager
 
+from app.extensions import db
+
 from ._prices_and_rules import priced_alone
 from ._users_and_eras import eras_of
 
@@ -53,7 +55,6 @@ def current_pay_period(user_id, as_of=None):
     # Pylint: ``import-outside-toplevel`` -- same circular-dependency
     # avoidance as the factories in ``_accounts.py`` and ``_loans.py``.
     # pylint: disable=import-outside-toplevel
-    from app.extensions import db as _db
     from app.models.pay_period import PayPeriod as _PayPeriod
     from app.services.pay_calendar import calendar_for
     from app.utils.dates import display_today
@@ -63,7 +64,7 @@ def current_pay_period(user_id, as_of=None):
     )
     if period is None:
         return None
-    return _db.session.get(_PayPeriod, period.period_id)
+    return db.session.get(_PayPeriod, period.period_id)
 
 
 def read_pass_over_paydays(
@@ -573,7 +574,6 @@ def all_periods(user_id):
         The owner's :class:`~app.models.pay_period.PayPeriod` rows, earliest
         payday first.  Empty for an owner with no schedule.
     """
-    from app.extensions import db  # pylint: disable=import-outside-toplevel
     from app.models.pay_period import (  # pylint: disable=import-outside-toplevel
         PayPeriod,
     )

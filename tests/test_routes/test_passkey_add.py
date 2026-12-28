@@ -227,16 +227,16 @@ def _refusals(caplog):
 
 
 @pytest.fixture(name="iphone_client")
-def _iphone_client(client, seed_user):
+def _iphone_client(request, client):
     """The seed owner, signed in from an iPhone's Safari, whose every request says so.
 
     A browser's User-Agent does not change between its requests, and the
     session protection drops a session whose does, so the browser signs in
     with it.  The test client's own (``Werkzeug/...``) names no system.
     """
-    # Pylint: ``unused-argument`` -- ``seed_user`` is asked for so the owner
-    # exists before the browser signs in as them.
-    # pylint: disable=unused-argument
+    # ``seed_user`` is asked for so the owner exists before the browser signs
+    # in as them.
+    request.getfixturevalue("seed_user")
     client.environ_base["HTTP_USER_AGENT"] = SAFARI_IPHONE
     return log_in_seed_user(client)
 

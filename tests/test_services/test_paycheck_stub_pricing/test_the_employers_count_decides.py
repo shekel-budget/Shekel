@@ -32,6 +32,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.salary_paydays import paycheck_on
 from tests._test_helpers import (
@@ -47,12 +48,12 @@ _JANUARY = date(2027, 1, 1)
 
 
 @pytest.fixture(name="nine_thousand")
-def _nine_thousand(app, db, seed_user, seed_periods, tax_law):  # pylint: disable=unused-argument
+def _nine_thousand(request, seed_user, tax_law):
     """The ``$9,000.00`` owner with no lines, on the package's law: ``{"profile": ...}``.
 
-    Pylint: ``unused-argument`` -- ``app`` and ``seed_periods`` are asked for
-    their side effects, the app context and the owner's 2026 paydays.
+    ``seed_periods`` is asked for its side effect, the owner's 2026 paydays.
     """
+    request.getfixturevalue("seed_periods")
     tax_law(_law())
     profile = make_salary_profile(
         seed_user, db.session, name="Big Job", pay=Decimal("9000.00"),
@@ -96,9 +97,7 @@ def _taxes_of(owner, days):
 class TestTheThreeReproductions:
     """Comment 2268's three defects, priced right."""
 
-    def test_a_december_stub_past_the_limit_leaves_january_its_social_security(
-        self, owner, db,
-    ):
+    def test_a_december_stub_past_the_limit_leaves_january_its_social_security(self, owner):
         """1: a 2026-12-18 stub printing SS 0.00, the employer past the limit: January 189.72.
 
         The stub's year to date: SS 10,918.20 (the limit), Medicare 2,755.00
@@ -132,9 +131,7 @@ class TestTheThreeReproductions:
             Decimal("0.00"), Decimal("114.00"), Decimal("189.72"), Decimal("44.37"),
         )
 
-    def test_an_employer_short_of_the_limit_charges_the_rest_of_its_year(
-        self, nine_thousand, db,
-    ):
+    def test_an_employer_short_of_the_limit_charges_the_rest_of_its_year(self, nine_thousand):
         """2: the app past the limit, the employer not: 558.00, 558.00, 440.20, January 558.00.
 
         The 2026-11-20 stub's year to date is 9,920.00 of Social Security.
@@ -159,7 +156,7 @@ class TestTheThreeReproductions:
         ))] == later
         assert _priced(nine_thousand, _JANUARY).taxes.social_security == Decimal("558.00")
 
-    def test_a_stub_fifty_cents_over_ends_each_year_at_the_limit(self, nine_thousand, db):
+    def test_a_stub_fifty_cents_over_ends_each_year_at_the_limit(self, nine_thousand):
         """3: a 2026-01-02 stub printing 558.50 (``e = +0.50``): each year sums to 10,918.20.
 
         Its year to date is its own paycheck's.  Hand calculation, the same
@@ -193,9 +190,7 @@ class TestTheThreeReproductions:
 class TestTheCountStartsWhicheverStubPrices:
     """The latest stub recording its year to date starts the count, though another prices."""
 
-    def test_a_later_stub_of_other_lines_starts_the_count_a_same_lines_stub_prices(
-        self, owner, db,
-    ):
+    def test_a_later_stub_of_other_lines_starts_the_count_a_same_lines_stub_prices(self, owner):
         """A 2026-01-02 same-lines stub prices 11-20; a 11-06 Health-only stub starts its count.
 
         The 01-02 stub prints the rule (``e = 0.00``) and its own paycheck as
@@ -236,7 +231,7 @@ class TestTheCountStartsWhicheverStubPrices:
 class TestTheMedicareThresholdBothWaysRound:
     """The stub's Medicare rule is measured at the employer's surtax threshold, not the app's."""
 
-    def test_the_employer_past_the_line_and_the_app_not(self, owner, db):
+    def test_the_employer_past_the_line_and_the_app_not(self, owner):
         """A 2026-12-18 stub printing Medicare 71.91, surtax and all: January 44.37.
 
         The employer has paid 250,000.00 (Medicare 2,900.00 + 50,000.00 x
@@ -265,7 +260,7 @@ class TestTheMedicareThresholdBothWaysRound:
             Decimal("0.00"), Decimal("114.00"), Decimal("189.72"), Decimal("44.37"),
         )
 
-    def test_the_app_past_the_line_and_the_employer_not(self, nine_thousand, db):
+    def test_the_app_past_the_line_and_the_employer_not(self, nine_thousand):
         """Comment 2268's second stub (2026-11-20, Medicare 130.50): January 130.50.
 
         Its year to date stands for 160,000.00 of wages; the app's own count
@@ -293,9 +288,7 @@ class TestTheMedicareCountAddsWhatEachChargeStandsFor:
     difference over 1.45%, as the employer's own year to date would.
     """
 
-    def test_a_stub_fourteen_fifty_over_crosses_the_line_two_paychecks_sooner(
-        self, nine_thousand, db,
-    ):
+    def test_a_stub_fourteen_fifty_over_crosses_the_line_two_paychecks_sooner(self, nine_thousand):
         """A 2026-01-02 stub printing Medicare 145.00 (rule 130.50): 2026-10-09 takes the surtax.
 
         Its difference ``145.00 - 130.50 = 14.50`` stands for ``14.50 / 1.45%

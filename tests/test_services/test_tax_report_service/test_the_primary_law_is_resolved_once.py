@@ -18,6 +18,7 @@ to the name, so a caller that imported the function directly is counted too.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.tax_config_service import TaxLawBasis
 from app.services.tax_report_service import compute_tax_report
 from tests._test_helpers import counting_calls, make_full_year_periods, make_tax_profile
@@ -33,7 +34,7 @@ _RESOLVE = ("app.services.tax_config_service", "_configs_from_series")
 class TestThePrimarysLawIsResolvedOnce:
     """The report and the primary's paychecks share one resolution of its law."""
 
-    def test_one_profile_one_slice_one_resolution(self, db, seed_user):
+    def test_one_profile_one_slice_one_resolution(self, seed_user):
         """One NC single filer, 26 paydays in 2026, no pay stub and no checkpoint.
 
         The report asks the primary's pricer for 2026's law (one slice, made

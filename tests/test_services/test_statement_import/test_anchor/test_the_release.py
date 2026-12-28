@@ -5,6 +5,7 @@ append, and which placements rest on a changed day.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services.statement_import import release_anchors_from
 from app.services.statement_import._anchor import LineChange, resting_on
@@ -34,18 +35,16 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
     passes.
     """
 
-    def test_it_releases_an_anchor_worked_out_over_the_changed_day(
-        self, app, db, seed_user,
-    ):
+    def test_it_releases_an_anchor_worked_out_over_the_changed_day(self, seed_user):
         """A line recorded inside an anchor's window was not in its solve."""
         row = _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         cause = _seed_import(
-            db, seed_user["account"],
+            seed_user["account"],
             lines=[(date(2026, 3, 2), "-15.00")], file_name="later.csv",
         )
 
@@ -53,7 +52,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
             seed_user["account"].id,
             LineChange(days=(date(2026, 3, 2),), import_id=cause.id),
         ) == 1
-        level, release = _placement(db, row)
+        level, release = _placement(row)
         # The level is untouched -- append-only -- and the release names
         # the cause and the day.
         assert level.observed_on == date(2026, 3, 3)
@@ -63,18 +62,16 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         assert release.lines_changed_from == date(2026, 3, 2)
         assert standing_bank_levels(seed_user["account"].id) == []
 
-    def test_it_LEAVES_an_anchor_that_predates_the_change(
-        self, app, db, seed_user,
-    ):
+    def test_it_LEAVES_an_anchor_that_predates_the_change(self, seed_user):
         """A line after an anchor's day says nothing about days before it."""
         row = _seed_import(
-            db, seed_user["account"], stated="1100.00",
+            seed_user["account"], stated="1100.00",
             effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         cause = _seed_import(
-            db, seed_user["account"],
+            seed_user["account"],
             lines=[(date(2026, 3, 2), "-15.00")], file_name="later.csv",
         )
 
@@ -82,16 +79,14 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
             seed_user["account"].id,
             LineChange(days=(date(2026, 3, 2),), import_id=cause.id),
         ) == 0
-        level, release = _placement(db, row)
+        level, release = _placement(row)
         assert level.observed_on == date(2026, 3, 1)
         assert release is None
 
-    def test_the_recording_import_is_EXCLUDED_from_its_own_release(
-        self, app, db, seed_user,
-    ):
+    def test_the_recording_import_is_EXCLUDED_from_its_own_release(self, seed_user):
         """It solved against its own COMPLETE line list, so nothing undercuts it."""
         row = _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
@@ -101,23 +96,21 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
             seed_user["account"].id,
             LineChange(days=(date(2026, 3, 2),), import_id=row.id),
         ) == 0
-        level, release = _placement(db, row)
+        level, release = _placement(row)
         assert level.observed_on == date(2026, 3, 3)
         assert release is None
 
-    def test_it_is_scoped_to_ITS_OWN_account(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_it_is_scoped_to_ITS_OWN_account(self, seed_user, seed_second_user):
         """Another owner's anchors are not this owner's to release."""
         other = _seed_import(
-            db, seed_second_user["account"], stated="9000.00",
+            seed_second_user["account"], stated="9000.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "8000.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
             file_name="other.csv",
         )
         cause = _seed_import(
-            db, seed_user["account"],
+            seed_user["account"],
             lines=[(date(2026, 3, 1), "-15.00")], file_name="mine.csv",
         )
 
@@ -125,28 +118,28 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
             seed_user["account"].id,
             LineChange(days=(date(2026, 3, 1),), import_id=cause.id),
         ) == 0
-        level, release = _placement(db, other)
+        level, release = _placement(other)
         assert level.observed_on == date(2026, 3, 3)
         assert release is None
 
-    def test_a_released_level_is_released_ONCE(self, app, db, seed_user):
+    def test_a_released_level_is_released_ONCE(self, seed_user):
         """A withdrawn level rests on nothing: a second change releases nothing.
 
         ``resting_on`` reads STANDING levels, so the second door finds none,
         and ``uq_anchor_releases_anchor`` would refuse a second row anyway.
         """
         row = _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         first = _seed_import(
-            db, seed_user["account"],
+            seed_user["account"],
             lines=[(date(2026, 3, 2), "-15.00")], file_name="first.csv",
         )
         second = _seed_import(
-            db, seed_user["account"],
+            seed_user["account"],
             lines=[(date(2026, 3, 2), "-20.00")], file_name="second.csv",
         )
         assert release_anchors_from(
@@ -158,12 +151,10 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
             seed_user["account"].id,
             LineChange(days=(date(2026, 3, 2),), import_id=second.id),
         ) == 0
-        _level, release = _placement(db, row)
+        _level, release = _placement(row)
         assert release.released_by_import_id == first.id
 
-    def test_deleting_the_CAUSE_keeps_the_release_and_nulls_the_cause(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_the_CAUSE_keeps_the_release_and_nulls_the_cause(self, seed_user):
         """The one UPDATE the append-only refusal admits: the key's SET NULL.
 
         The level stays withdrawn -- nothing re-instates it -- and the release
@@ -172,13 +163,13 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         trigger and the audit row is the record that survives.
         """
         row = _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         cause = _seed_import(
-            db, seed_user["account"],
+            seed_user["account"],
             lines=[(date(2026, 3, 2), "-15.00")], file_name="later.csv",
         )
         release_anchors_from(
@@ -190,7 +181,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         db.session.delete(cause)
         db.session.commit()
 
-        _level, release = _placement(db, row)
+        _level, release = _placement(row)
         assert release is not None
         assert release.released_by_import_id is None
         assert release.lines_changed_from == date(2026, 3, 2)
@@ -214,9 +205,7 @@ class TestWhichPlacementsRestOnAChangedDay:
     takes for ``_merchants``.
     """
 
-    def test_a_placement_ON_the_changed_day_itself_rests_on_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_placement_ON_the_changed_day_itself_rests_on_it(self, seed_user):
         """The boundary is inclusive: a placement at *d* rests on *d*'s lines.
 
         A placement rests on the days that were imported when it was worked
@@ -225,7 +214,7 @@ class TestWhichPlacementsRestOnAChangedDay:
         ``Placement.rests_on`` this reads empty on the first assertion.
         """
         row = _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
@@ -238,9 +227,7 @@ class TestWhichPlacementsRestOnAChangedDay:
         ] == [row.id]
         assert resting_on(standing, LineChange(days=(date(2026, 3, 4),))) == []
 
-    def test_standing_bank_levels_holds_the_PLACED_ones_only(
-        self, app, db, seed_user,
-    ):
+    def test_standing_bank_levels_holds_the_PLACED_ones_only(self, seed_user):
         """A claim with no placement owns no level and is not fetched.
 
         And the OWNER's own levels are not bank levels: an assertion typed
@@ -249,13 +236,13 @@ class TestWhichPlacementsRestOnAChangedDay:
         bank walk nor be released by a line change.
         """
         placed = _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         _seed_import(
-            db, seed_user["account"], stated="2459.60",
+            seed_user["account"], stated="2459.60",
             lines=[(date(2026, 3, 5), "10.00")],
             period=(date(2026, 3, 5), date(2026, 3, 5)),
             file_name="unplaced.csv",
@@ -272,18 +259,16 @@ class TestWhichPlacementsRestOnAChangedDay:
             for one in standing_bank_levels(seed_user["account"].id)
         ] == [placed.id]
 
-    def test_the_exclusion_leaves_the_named_import_and_no_other(
-        self, app, db, seed_user,
-    ):
+    def test_the_exclusion_leaves_the_named_import_and_no_other(self, seed_user):
         """Two placements rest on the day; naming one leaves exactly the other."""
         first = _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         second = _seed_import(
-            db, seed_user["account"], stated="1095.00",
+            seed_user["account"], stated="1095.00",
             effective_on=date(2026, 3, 5), proved=True,
             lines=[(date(2026, 3, 5), "10.00")],
             period=(date(2026, 3, 4), date(2026, 3, 5)),

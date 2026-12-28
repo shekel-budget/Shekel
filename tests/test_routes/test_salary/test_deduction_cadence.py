@@ -39,8 +39,9 @@ from ._helpers import (
 class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
     """Render, payload, add, edit and prefill; members on _TestDeductionCadenceFormMembers."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_form_renders_the_cadence_and_span_controls_and_nothing_else_of_the_partial(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The four cadence controls, the span rows and their script; no due day or preview.
 
@@ -75,9 +76,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 assert absent not in form, absent
             assert "js/recurrence_form.js" in html
 
-    def test_the_payload_is_what_the_form_renders(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_payload_is_what_the_form_renders(self, app, auth_client, seed_user):
         """The test payload's keys ARE the rendered form's control names, both ways.
 
         A hand-picked payload can leave a rendered control untested (a
@@ -105,8 +105,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )) | {"inflation_enabled"}
             assert posted == rendered
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_add_paychecks_at_most_two_a_month_is_the_migrated_twenty_four(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Column for column the rule ``542c61e48ee8`` writes for a 24, and priced as one."""
         with app.app_context():
@@ -146,9 +147,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 assert basis.line_applies_on(authored, payday) is taken, payday
                 assert basis.line_applies_on(migrated, payday) is taken, payday
 
-    def test_add_monthly_first_paycheck_is_the_migrated_twelve(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_monthly_first_paycheck_is_the_migrated_twelve(self, app, auth_client, seed_user):
         """Starts on the 1st of the opening month (R-SAL36), not on the opening payday."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -182,8 +182,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             ):
                 assert basis.line_applies_on(authored, payday) is taken, payday
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_add_yearly_starts_on_january_first_of_the_opening_year(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The YEAR unit is offered (R-SAL37) and its zero is January 1st (R-SAL36)."""
         with app.app_context():
@@ -215,9 +216,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert basis.line_applies_on(authored, date(2026, 1, 2)) is True
             assert basis.line_applies_on(authored, date(2026, 1, 16)) is False
 
-    def test_add_does_not_repeat_authors_no_rule(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_does_not_repeat_authors_no_rule(self, app, auth_client, seed_user):
         """The empty unit is every paycheck (R-SAL3): no rule, whatever the other boxes say."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -242,9 +242,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 paycheck_line_id=added.id,
             ).count() == 0
 
-    def test_add_every_paycheck_with_no_ceiling_is_no_rule(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_every_paycheck_with_no_ceiling_is_no_rule(self, app, auth_client, seed_user):
         """'Paychecks, every 1' with an empty ceiling canonicalises to no rule (R-SAL29)."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -266,9 +265,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
             assert added.recurrence_rule is None
 
-    def test_add_every_other_paycheck_is_a_rule_of_its_own(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_every_other_paycheck_is_a_rule_of_its_own(self, app, auth_client, seed_user):
         """The canonical spelling is exact: interval 2 stores a rule."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -338,9 +336,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 seed_periods[2].start_date, None, None,
             )
 
-    def test_edit_twenty_four_to_twelve_reauthors_the_same_rule(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_edit_twenty_four_to_twelve_reauthors_the_same_rule(self, app, auth_client, seed_user):
         """The rule keeps its id; every authored column becomes the 12 shape's."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -367,9 +364,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 _authored_columns(twelve.recurrence_rule)
             )
 
-    def test_edit_twelve_to_twenty_four_reauthors_the_same_rule(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_edit_twelve_to_twenty_four_reauthors_the_same_rule(self, app, auth_client, seed_user):
         """The other direction: the derived start moves back onto the opening payday."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -394,9 +390,8 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 _authored_columns(twenty_four.recurrence_rule)
             )
 
-    def test_edit_to_does_not_repeat_deletes_the_rule(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_edit_to_does_not_repeat_deletes_the_rule(self, app, auth_client, seed_user):
         """An empty unit on an edit is a stated clear: the row goes, the line stays."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -415,8 +410,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert db.session.get(RecurrenceRule, rule_id) is None
             assert db.session.get(PaycheckLine, line.id).recurrence_rule is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_edit_to_every_paycheck_with_no_ceiling_deletes_the_rule(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Clearing the ceiling on a 24 line is the every-paycheck spelling: no rule (R-SAL29)."""
         with app.app_context():
@@ -438,8 +434,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert db.session.get(RecurrenceRule, rule_id) is None
             assert db.session.get(PaycheckLine, line.id).recurrence_rule is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_edit_with_the_ceiling_key_absent_keeps_the_stored_ceiling(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A crafted 'Paychecks, every 1' with NO ceiling key is not read as every paycheck.
 
@@ -468,8 +465,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert rule is not None, "the absent key was read as a cleared ceiling"
             assert rule.newest.max_per_month == 2
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_edit_with_no_cadence_keys_leaves_the_rule_untouched(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A submission that says nothing about the cadence is a partial update of the line."""
         with app.app_context():
@@ -495,8 +493,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert line.recurrence_rule.id == rule_id
             assert _authored_columns(line.recurrence_rule) == before
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_edit_page_emits_each_lines_cadence_for_the_prefill(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Nine data attributes per row: the migrated shapes' values, empties for no rule.
 
@@ -566,8 +565,9 @@ class TestWeeksStayOffTheSalaryPage:
         "A payroll line repeats by paychecks, months or years, not weeks."
     )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_repeats_control_offers_paychecks_months_and_years_only(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The unit select and the script's offer set both omit the week unit."""
         with app.app_context():
@@ -595,9 +595,8 @@ class TestWeeksStayOffTheSalaryPage:
                 int(unit_id) for unit_id in offered
             }
 
-    def test_add_a_weekly_line_is_refused_and_writes_nothing(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_a_weekly_line_is_refused_and_writes_nothing(self, app, auth_client, seed_user):
         """A crafted weekly POST is the schema's field error, with no line or rule written."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -620,8 +619,9 @@ class TestWeeksStayOffTheSalaryPage:
             ).count() == 0
             assert db.session.query(RecurrenceRule).count() == rules_before
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_edit_a_line_to_weekly_is_refused_and_keeps_its_rule(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Moving a stored 24-a-year line onto weeks is refused; every authored column stays."""
         with app.app_context():
@@ -647,9 +647,8 @@ class TestWeeksStayOffTheSalaryPage:
             assert line.recurrence_rule.id == rule_id
             assert _authored_columns(line.recurrence_rule) == before
 
-    def test_the_line_schema_refuses_the_week_unit_in_its_own_words(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_line_schema_refuses_the_week_unit_in_its_own_words(self, app):
         """The refusal names the units a line repeats by and what to do instead.
 
         Graded on the schema as well as the flash: the route cases above show

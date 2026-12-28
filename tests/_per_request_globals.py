@@ -3,7 +3,7 @@ Shekel Budget App -- A Test Client Whose Every Request Has a ``g`` of Its Own
 
 Ledger row ``balance:BAL-521``, plan step ``balance:X-cr``.
 
-**The defect.**  The ``db`` fixture runs every test inside ONE application
+**The defect.**  The ``own_database`` fixture runs every test inside ONE application
 context, and Flask 3.1's ``RequestContext.push`` REUSES an already-pushed
 application context of the same app rather than pushing a fresh one.
 ``flask.g`` lives on the application context, so every request a test issued

@@ -150,7 +150,7 @@ def _deduction_naming(profile, account_id: int, name: str):
     return deduction
 
 
-def _investment_account(user_id: int, scenario_id: int, employer_type_id: int):
+def _investment_account(user_id: int, employer_type_id: int):
     """Create an investment account with params carrying *employer_type_id*."""
     account = Account(
         user_id=user_id,
@@ -217,7 +217,7 @@ class TestTheBackfillPicksTheRightProfile:
             ):
                 other.is_active = False
             account, params = _investment_account(
-                user_id, scenario_id, flat_id,
+                user_id, flat_id,
             )
             _deduction_naming(archived, account.id, "Stale 401k Feed")
             # Ids BEFORE the rewind: the rewind's commit expires every loaded
@@ -274,7 +274,7 @@ class TestTheBackfillPicksTheRightProfile:
             _profile(user_id, scenario_id, "Day Job", is_active=True)
             _profile(user_id, scenario_id, "Night Job", is_active=True)
             account, params = _investment_account(
-                user_id, scenario_id, flat_id,
+                user_id, flat_id,
             )
             _deduction_naming(stranger, account.id, "Forged Feed")
             account_id, stranger_id = account.id, stranger.id
@@ -331,7 +331,7 @@ class TestTheBackfillPicksTheRightProfile:
                 "returns the funder and this test grades nothing"
             )
             account, params = _investment_account(
-                user_id, scenario_id, flat_id,
+                user_id, flat_id,
             )
             _deduction_naming(funder, account.id, "401k Feed")
             _as_the_migration_saw_it()
@@ -357,7 +357,7 @@ class TestTheBackfillPicksTheRightProfile:
             scenario_id = seed_user["scenario"].id
             _profile(user_id, scenario_id, "Only Job", is_active=True)
             _account, params = _investment_account(
-                user_id, scenario_id, none_id,
+                user_id, none_id,
             )
             _as_the_migration_saw_it()
 

@@ -137,8 +137,9 @@ def _cache_the_bound(template, bound: date, ctx) -> None:
 class TestADerivedStopLeavesTheObligationsTotal:
     """A loan payment leaves the totals on the day its loan closed."""
 
+    @pytest.mark.usefixtures("seed_periods_52")
     def test_a_retired_loans_payment_leaves_the_total_on_the_day_the_loan_closed(
-        self, app, seed_user, seed_periods_52,
+        self, app, seed_user,
     ):
         """Live the day before the true-up, gone from the true-up day on.
 
@@ -179,9 +180,8 @@ class TestADerivedStopLeavesTheObligationsTotal:
                 [tpl], BalanceContext.build(owner, _TODAY),
             ) == Decimal("0.00")
 
-    def test_a_cached_payoff_no_longer_keeps_a_finished_payment_counted(
-        self, app, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_a_cached_payoff_no_longer_keeps_a_finished_payment_counted(self, app, seed_user):
         """The column holds a FUTURE payoff a chokepoint cached before the clear.
 
         The shape the step's sentence names: the payment left the totals "on
@@ -213,9 +213,8 @@ class TestADerivedStopLeavesTheObligationsTotal:
                 "committed total"
             )
 
-    def test_an_owners_stop_on_the_standing_payment_is_honoured_by_the_total(
-        self, app, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_an_owners_stop_on_the_standing_payment_is_honoured_by_the_total(self, app, seed_user):
         """Ruling **R-R82** in the committed total: a stored stop binds, on both sides of it.
 
         Until plan step R7d-g this case pinned plan ledger row **D35**'s
@@ -266,9 +265,8 @@ class TestADerivedStopLeavesTheObligationsTotal:
                 "payment in the committed total"
             )
 
-    def test_the_emergency_fund_floor_drops_a_retired_loans_payment(
-        self, app, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_the_emergency_fund_floor_drops_a_retired_loans_payment(self, app, seed_user):
         """The ``/savings`` surface end to end, with its control beside it.
 
         ``avg_monthly_expenses`` is the higher of the last six periods' settled

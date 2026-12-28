@@ -19,6 +19,7 @@ import sys
 import pytest
 from sqlalchemy import text
 
+from app.extensions import db
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 
@@ -43,7 +44,7 @@ def _run(argv, env):
     )
 
 
-def _read_copy(script, db, report):
+def _read_copy(script, report):
     """Run *script* on this test's database, writing *report*; the finished process."""
     return _run(
         [sys.executable, str(script), "--report", str(report)],
@@ -60,7 +61,7 @@ class TestACopyThatCannotBeRead:
     """A copy the run cannot read is nothing measured, whichever way it fails."""
 
     @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)
-    def test_a_copy_missing_a_ref_row_cannot_start(self, script, db, tmp_path):
+    def test_a_copy_missing_a_ref_row_cannot_start(self, script, tmp_path):
         """The measured failure: ``ref_loader.load`` refuses, and it exits 2 saying which.
 
         ``ref.statement_sources`` 'secu_checking_csv' stands in for the row a dump older than
@@ -73,14 +74,14 @@ class TestACopyThatCannotBeRead:
         db.session.commit()
         report = tmp_path / "report.txt"
 
-        result = _read_copy(script, db, report)
+        result = _read_copy(script, report)
 
         assert result.returncode == 2, result.stdout + result.stderr
         assert "StatementSource.SECU_CHECKING_CSV" in result.stderr
         assert not report.exists()
 
     @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)
-    def test_a_crash_part_way_exits_two(self, script, db, tmp_path):
+    def test_a_crash_part_way_exits_two(self, script, tmp_path):
         """A table gone once the app is up exits 2, with its report opened.
 
         ``create_app`` reads no scenario, so the run starts and its report opens, which is
@@ -92,7 +93,7 @@ class TestACopyThatCannotBeRead:
         db.session.commit()
         report = tmp_path / "report.txt"
 
-        result = _read_copy(script, db, report)
+        result = _read_copy(script, report)
 
         assert result.returncode == 2, result.stdout + result.stderr
         assert _A_CRASH in result.stderr
@@ -100,12 +101,12 @@ class TestACopyThatCannotBeRead:
         assert report.exists()
 
     @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)
-    def test_a_report_already_there_cannot_start(self, script, db, tmp_path):
+    def test_a_report_already_there_cannot_start(self, script, tmp_path):
         """A report that exists is refused with exit 2, and left as it was."""
         report = tmp_path / "report.txt"
         report.write_text("an earlier run's\n", encoding="utf-8")
 
-        result = _read_copy(script, db, report)
+        result = _read_copy(script, report)
 
         assert result.returncode == 2, result.stdout + result.stderr
         assert "FileExistsError" in result.stderr
@@ -115,11 +116,11 @@ class TestACopyThatCannotBeRead:
 class TestACopyThatCanBeRead:
     """The negative controls: the plants above are what ended those runs."""
 
-    def test_the_probe_on_a_copy_with_no_owner_exits_zero(self, db, tmp_path):
+    def test_the_probe_on_a_copy_with_no_owner_exits_zero(self, tmp_path):
         """With nothing planted it starts, reads every owner (none) and exits 0."""
         report = tmp_path / "report.txt"
 
-        result = _read_copy(_PROBE, db, report)
+        result = _read_copy(_PROBE, report)
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert _A_CRASH not in result.stderr

@@ -323,9 +323,8 @@ class TestTheOldEnvelopeLeaves:
 class TestAScheduleEditKeepsARowHoldingACarry:
     """The maintain pass retires a row its rule stopped naming, unless it holds something."""
 
-    def test_the_rule_stops_naming_its_paycheck(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_rule_stops_naming_its_paycheck(self, app, auth_client, seed_user):
         """Stopped the day before this paycheck: the carried-into row is kept whole.
 
         The current paycheck's row holds `$60.00` and the edit's rule no longer

@@ -5,6 +5,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import balance_at, outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import create_account_of_type
@@ -43,7 +44,7 @@ def _resolved(seed_user, account=None):
     )
 
 
-def _card_owing(seed_user, db, owed):
+def _card_owing(seed_user, owed):
     """Create a Credit Card owing *owed*, its books open before every row here, flushed."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Visa",

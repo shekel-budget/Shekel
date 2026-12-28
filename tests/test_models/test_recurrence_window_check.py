@@ -164,8 +164,9 @@ def _loan_with_three_definitions(seed_user):
 class TestTheMigrationRoundTrips:
     """``bf50951a3599``'s two steps, driven over this test's own clone."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_upgrade_nulls_the_ruled_set_and_binds_and_the_downgrade_drops_only_the_check(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user,
     ):
         """Down, plant one row per R-R80 class, up, and grade what each holds.
 
@@ -232,9 +233,8 @@ class TestTheMigrationRoundTrips:
             db.session.commit()
             assert _constraint_is_bound()
 
-    def test_the_upgrade_refuses_a_pair_its_first_step_does_not_clear(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_upgrade_refuses_a_pair_its_first_step_does_not_clear(self, app, seed_user):
         """A second transfer's inverted pair fails the ALTER TABLE whole.
 
         Planted with the CHECK down, on the one class step 1 leaves alone.

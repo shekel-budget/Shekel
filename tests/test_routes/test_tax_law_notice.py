@@ -33,8 +33,8 @@ _NOTICE_ID = 'id="tax-law-notice"'
 _THROUGH_2026 = made_up_law((2025, {"NC": "0.0425"}), (2026, {"NC": "0.0399"}))
 
 
-@pytest.fixture
-def on_day(monkeypatch):
+@pytest.fixture(name="on_day")
+def _on_day(monkeypatch):
     """Return a setter making the notice's clock read the day given."""
     def set_day(day):
         monkeypatch.setattr(dates, "display_today", lambda: day)

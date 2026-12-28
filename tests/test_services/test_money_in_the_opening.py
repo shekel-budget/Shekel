@@ -120,7 +120,7 @@ class _Books:
     def send(self, to_account, pressed, amount=_TWO_HUNDRED, *, from_account=None):
         """Send *amount*, from the owner's own checking if no other; Paid is pressed that day."""
         transfer = create_settled_transfer(
-            self.seed_user, db.session, from_account or self.checking, to_account,
+            self.seed_user, from_account or self.checking, to_account,
             self.paycheck, amount=amount, settled_on=self.day(pressed),
         )
         db.session.commit()

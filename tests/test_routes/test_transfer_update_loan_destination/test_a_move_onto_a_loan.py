@@ -49,9 +49,8 @@ from ._helpers import (
 class TestARecurringTransferMovedOntoALoan:
     """REC-521's second shape: the destination move takes the create rules."""
 
-    def test_the_stored_stop_re_posted_is_refused(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_stored_stop_re_posted_is_refused(self, auth_client, seed_user):
         """What an ordinary browser posts: the stored stop, still in the open control.
 
         Refused, and the definition is exactly as it was: still into savings,
@@ -87,9 +86,8 @@ class TestARecurringTransferMovedOntoALoan:
         assert template.recurrence_rule.end_date == _STORED_STOP
         assert _generated_into(loan) == []
 
-    def test_never_moves_it_with_the_derived_start_and_no_stop(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_never_moves_it_with_the_derived_start_and_no_stop(self, auth_client, seed_user):
         """The owner sets "Never" and the move lands as the loan's payment.
 
         The re-point branch reads the PRESENT ``starts_on`` the settle wrote,
@@ -119,8 +117,9 @@ class TestARecurringTransferMovedOntoALoan:
         assert generated, "the moved definition generated nothing"
         assert generated[0].occurs_on == _FIRST_INSTALLMENT
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_absent_bound_writes_the_unbounded_rule_over_a_stored_stop(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """Ruling **R-R77**: nothing stated makes the stop the loan's.
 
@@ -155,8 +154,9 @@ class TestARecurringTransferMovedOntoALoan:
         assert rule.newest.starts_on == _FIRST_INSTALLMENT
         assert rule.end_date is None and rule.max_occurrences is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_partial_submission_is_completed_from_the_stored_cadence(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """A move that restates no cadence still derives the start.
 
@@ -227,9 +227,8 @@ class TestARecurringTransferMovedOntoALoan:
             f"the partial move rewrote the stored ceiling to {rule.newest.max_per_month}"
         )
 
-    def test_a_partial_move_of_an_unreadable_cadence_is_refused(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_partial_move_of_an_unreadable_cadence_is_refused(self, auth_client, seed_user):
         """A cadence the app cannot read cannot be completed, so the move is refused.
 
         The state ``UNREADABLE_CADENCE_MESSAGE`` names -- a ``unit_id`` the
@@ -259,9 +258,8 @@ class TestARecurringTransferMovedOntoALoan:
         assert template.newest_to_account_id == savings.id
         assert template.recurrence_rule.newest.unit_id == surplus.id
 
-    def test_onto_a_paid_loan_both_stored_bounds_stay_the_owners(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_onto_a_paid_loan_both_stored_bounds_stay_the_owners(self, auth_client, seed_user):
         """A second transfer keeps its stored start AND stop; nothing is derived.
 
         CONTROL for ruling **R-R77**'s reach (the unbounded rule is written
@@ -294,8 +292,9 @@ class TestARecurringTransferMovedOntoALoan:
         assert rule.newest.starts_on == stored_start
         assert rule.end_date == _STORED_STOP
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_onto_a_paid_loan_a_stored_start_before_origination_is_refused(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """A stored start the loan predates refuses the move, not the window.
 
@@ -333,8 +332,9 @@ class TestARecurringTransferMovedOntoALoan:
         assert template.recurrence_rule.newest.starts_on == stored_start
         assert template.recurrence_rule.end_date == _STORED_STOP_BEFORE_START
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_stored_stop_before_the_derived_start_is_replaced_where_the_loan_derives_the_stop(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """The one input where ruling **R-R77** and the window rule pull apart.
 
@@ -375,8 +375,9 @@ class TestARecurringTransferMovedOntoALoan:
         assert rule.newest.starts_on == _FIRST_INSTALLMENT
         assert rule.end_date is None and rule.max_occurrences is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_partial_move_onto_savings_leaves_the_rule_alone(
-        self, auth_client, seed_user, seed_periods, monkeypatch,  # pylint: disable=unused-argument
+        self, auth_client, seed_user, monkeypatch,
     ):
         """CONTROL for the completion's reach: only a LOAN destination completes.
 
@@ -420,8 +421,9 @@ class TestARecurringTransferMovedOntoALoan:
         assert template.recurrence_rule.newest.starts_on == stored_start
         assert template.recurrence_rule.end_date == _STORED_STOP
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_one_time_transfer_moved_onto_a_loan_still_does_not_repeat(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """A move that names no cadence authors none, whatever the destination.
 
@@ -445,9 +447,8 @@ class TestARecurringTransferMovedOntoALoan:
             assert template.newest_to_account_id == loan.id
             assert template.recurrence_rule is None
 
-    def test_a_clamped_payment_day_reaches_the_re_pointed_rule(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_clamped_payment_day_reaches_the_re_pointed_rule(self, auth_client, seed_user):
         """The rule the update door leaves carries the nominal day, not only the date.
 
         A servicer's day 31 first billing in a 30-day month: the derived pair
@@ -486,9 +487,8 @@ class TestARecurringTransferMovedOntoALoan:
         assert rule.newest.starts_on == date(2026, 6, 30)
         assert rule.newest.nominal_day == 31
 
-    def test_moved_between_non_loan_accounts_nothing_is_derived(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_moved_between_non_loan_accounts_nothing_is_derived(self, auth_client, seed_user):
         """CONTROL: a move onto another savings account keeps the owner's word."""
         savings = _savings(seed_user)
         other = _savings(seed_user, name="Other Savings")

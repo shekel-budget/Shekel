@@ -53,7 +53,8 @@ def _statement_account_id(seed_user, on_a_card):
 class TestTemplateArchive:
     """Tests for POST /templates/<id>/archive."""
 
-    def test_archive_and_soft_deletes(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_archive_and_soft_deletes(self, app, auth_client, seed_user):
         """POST /templates/<id>/archive archives template and soft-deletes projected txns."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
@@ -89,7 +90,7 @@ class TestTemplateArchive:
             ).count()
             assert remaining == 0
 
-    def test_archive_template_idor(self, app, auth_client, seed_user):
+    def test_archive_template_idor(self, app, auth_client):
         """POST /templates/<id>/archive for another user's template returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_template()
@@ -104,7 +105,7 @@ class TestTemplateArchive:
             db.session.refresh(other["template"])
             assert other["template"].is_active is True
 
-    def test_archive_nonexistent_template(self, app, auth_client, seed_user):
+    def test_archive_nonexistent_template(self, app, auth_client):
         """POST /templates/999999/archive for missing template returns 404 (security)."""
         with app.app_context():
             resp = auth_client.post(
@@ -120,7 +121,8 @@ class TestTemplateArchive:
 class TestTemplateUnarchive:
     """Tests for POST /templates/<id>/unarchive."""
 
-    def test_unarchive_restores_transactions(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_unarchive_restores_transactions(self, app, auth_client, seed_user):
         """POST /templates/<id>/unarchive restores soft-deleted txns."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
@@ -158,7 +160,7 @@ class TestTemplateUnarchive:
             ).count()
             assert active_txns == 10
 
-    def test_unarchive_template_idor(self, app, auth_client, seed_user):
+    def test_unarchive_template_idor(self, app, auth_client):
         """POST /templates/<id>/unarchive for another user's template returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_template()
@@ -176,7 +178,8 @@ class TestTemplateUnarchive:
 class TestTemplateHardDelete:
     """Tests for POST /templates/<id>/hard-delete (permanent deletion)."""
 
-    def test_hard_delete_template_no_history(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_hard_delete_template_no_history(self, app, auth_client, seed_user):
         """C-5A.5-11: Template with only Projected txns is permanently deleted."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
@@ -377,7 +380,8 @@ class TestTemplateHardDelete:
             assert surviving.is_active is False
             assert db.session.get(MerchantRule, rule_id) is not None
 
-    def test_hard_delete_template_with_history(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_hard_delete_template_with_history(self, app, auth_client, seed_user):
         """C-5A.5-12: Template with Paid txn is blocked and archived instead."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
@@ -424,9 +428,8 @@ class TestTemplateHardDelete:
             ).count()
             assert projected_remaining == 0
 
-    def test_hard_delete_template_with_history_already_archived(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_hard_delete_template_with_history_already_archived(self, app, auth_client, seed_user):
         """C-5A.5-12b: Already-archived template with Paid history stays archived without re-archiving."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
@@ -460,7 +463,8 @@ class TestTemplateHardDelete:
             db.session.refresh(template)
             assert template.is_active is False
 
-    def test_hard_delete_template_already_archived(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_hard_delete_template_already_archived(self, app, auth_client, seed_user):
         """C-5A.5-13: Pre-archived template with no history is permanently deleted."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
@@ -494,7 +498,7 @@ class TestTemplateHardDelete:
             ).count()
             assert remaining == 0
 
-    def test_hard_delete_template_idor(self, app, auth_client, seed_user):
+    def test_hard_delete_template_idor(self, app, auth_client):
         """C-5A.5-14: Hard-deleting another user's template returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_template()
@@ -697,7 +701,8 @@ class TestTemplateHardDelete:
             assert "Archived (1)" in html
             assert "Archived One" in html
 
-    def test_archive_label_in_flash(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_archive_label_in_flash(self, app, auth_client, seed_user):
         """C-5A.5-16: Archive flash message says 'archived' not 'deactivated'."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)

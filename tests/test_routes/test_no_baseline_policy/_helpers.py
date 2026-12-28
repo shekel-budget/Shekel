@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import WithholdingKindEnum
+from app.extensions import db
 from app.models.account import Account
 from app.models.credit_card_params import CreditCardParams
 from app.models.pay_stub import PayStub, PayStubWithholding
@@ -168,7 +169,7 @@ _CONVERTER_ROWS = {
 }
 
 
-def _build_baseline_less_owner(db):
+def _build_baseline_less_owner():
     """An OWNER holding every account kind, with the baseline removed.
 
     **Built ONCE per xdist worker and frozen into a snapshot database** (plan
@@ -196,14 +197,11 @@ def _build_baseline_less_owner(db):
     world, so an object in it would be bound to a session that closed with the
     build.
 
-    Args:
-        db: The Flask-SQLAlchemy extension to write the world through.
-
     Returns:
         A dict of the row ids each parametrised URL and assertion needs.
     """
-    seed_user = build_seed_user(db)
-    periods = build_periods_today(db, seed_user)
+    seed_user = build_seed_user()
+    periods = build_periods_today(seed_user)
     user = seed_user["user"]
     anchor = periods[0]
 
@@ -620,8 +618,8 @@ def _is_answered_by_its_own_row(rule):
 #:
 #: That 0.270 s splits, on matched serial probes of 30 items each the same day:
 #: **0.160 s (59%) is this package's own seven-account fixture** and 0.110 s
-#: (41%) is the per-test chain it inherits, whose floor is the autouse ``db``
-#: fixture dropping and re-cloning the per-worker database.  Two earlier
+#: (41%) is the per-test chain it inherits, whose floor is the autouse
+#: ``own_database`` fixture dropping and re-cloning the per-worker database.  Two earlier
 #: readings of the sweep blamed the clone for the whole of it; both were
 #: confounded -- one divided an xdist wall clock by an item count, charging the
 #: fixed worker bootstrap to the items, and one compared against items that

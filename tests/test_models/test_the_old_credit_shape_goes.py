@@ -180,12 +180,10 @@ class TestTheRevision:
         assert (M.revision, M.down_revision) == ("b7bf7238c785", "078c307c3932")
 
 
-@pytest.mark.usefixtures("db")
 class TestTheSchemaEachWay:
     """Head holds none of the old shape; the downgrade restores each piece; the upgrade drops it.
 
-    ``db`` is requested for the test's own database, which the catalog is read
-    from and the migration runs on.
+    The catalog is read from the test's own database, and the migration runs on it.
     """
 
     def test_head_holds_none_of_the_old_shape(self, app):

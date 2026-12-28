@@ -5,6 +5,9 @@ from datetime import date, time
 from decimal import Decimal
 from html import unescape
 
+import pytest
+
+from app.extensions import db
 from app.utils.dates import display_today
 
 from tests._test_helpers import (
@@ -37,8 +40,7 @@ class TestIncomeStatementTab:
             assert resp.status_code == 302
             assert "/login" in resp.headers["Location"]
 
-    def test_income_statement_no_htmx_renders_shell(self, app, auth_client,
-                                                    seed_user):
+    def test_income_statement_no_htmx_renders_shell(self, app, auth_client):
         """Non-HTMX request renders the shell with Statements active (D13).
 
         The Statements pill's default half is the income statement, so a
@@ -51,8 +53,8 @@ class TestIncomeStatementTab:
             assert "shekel-scroll-pills" in html
             assert _shell_autoload_target(html) == "/analytics/income-statement"
 
-    def test_income_statement_htmx_renders(self, app, auth_client, seed_user,
-                                           seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_income_statement_htmx_renders(self, app, auth_client):
         """HTMX request renders the statement with its heading and toggle."""
         with app.app_context():
             resp = auth_client.get(
@@ -67,9 +69,8 @@ class TestIncomeStatementTab:
             assert "Month" in html
             assert "Year" in html
 
-    def test_income_statement_shows_statements_toggle(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_income_statement_shows_statements_toggle(self, app, auth_client):
         """The shared Statements header renders: the confirmed basis chip,
         the Statements title, and the Balance Sheet toggle target so the two
         confirmed-ledger reports switch inside one pill.  No CSV button (the
@@ -90,8 +91,7 @@ class TestIncomeStatementTab:
             assert "format=csv" not in html
             assert "download" not in html
 
-    def test_income_statement_empty_state(self, app, auth_client, seed_user,
-                                          seed_periods):
+    def test_income_statement_empty_state(self, app, auth_client, seed_periods):
         """A window with no posted income or expense shows the empty state.
 
         The seed Checking's $1000 opening is an Equity correction, so it
@@ -109,8 +109,7 @@ class TestIncomeStatementTab:
             assert resp.status_code == 200
             assert b"No income or expenses in" in resp.data
 
-    def test_income_statement_no_current_period_falls_back(self, app, auth_client,
-                                                           seed_user):
+    def test_income_statement_no_current_period_falls_back(self, app, auth_client):
         """Outside every period, a bare pay_period window uses the most recent.
 
         The frozen today (2026-03-20) sits outside seed_user's only period
@@ -131,8 +130,7 @@ class TestIncomeStatementTab:
             assert resp.status_code == 200
             assert b"No income or expenses in Jan 05 - Jan 18, 2024" in resp.data
 
-    def test_income_statement_pay_period_content(self, app, auth_client,
-                                                 seed_user, seed_periods, db):
+    def test_income_statement_pay_period_content(self, app, auth_client, seed_user, seed_periods):
         """A settled income + expense in a period section and net out.
 
         Income 2000, expense 300 -> net income 1700.  Both settle through
@@ -166,8 +164,8 @@ class TestIncomeStatementTab:
             assert "Net income" in html
             assert "$1,700.00" in html
 
-    def test_income_statement_monthly_window(self, app, auth_client, seed_user,
-                                             seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_income_statement_monthly_window(self, app, auth_client):
         """Monthly window label contains the month name and year."""
         with app.app_context():
             resp = auth_client.get(
@@ -178,8 +176,8 @@ class TestIncomeStatementTab:
             assert b"January" in resp.data
             assert b"2026" in resp.data
 
-    def test_income_statement_annual_window(self, app, auth_client, seed_user,
-                                            seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_income_statement_annual_window(self, app, auth_client):
         """Annual window label contains the year."""
         with app.app_context():
             resp = auth_client.get(
@@ -189,9 +187,8 @@ class TestIncomeStatementTab:
             assert resp.status_code == 200
             assert b"2026" in resp.data
 
-    def test_income_statement_out_of_range_month_clamped(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_income_statement_out_of_range_month_clamped(self, app, auth_client):
         """A hand-crafted out-of-range month/year clamps instead of 500ing.
 
         ``calendar_tab`` clamps its calendar fields; the income statement
@@ -270,7 +267,7 @@ class TestTheWindowIsAnsweredByTheDerivation:
     # render one label rule.
 
     def test_the_default_window_follows_the_OWNERS_day_not_the_containers(
-        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+        self, app, auth_client, seed_periods, monkeypatch,
     ):
         """Midnight UTC on a payday is the PREVIOUS paycheck for the owner.
 
@@ -322,9 +319,8 @@ class TestTheWindowIsAnsweredByTheDerivation:
         )
         assert value == expected_id
 
-    def test_the_option_and_the_heading_are_one_label_rule(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_option_and_the_heading_are_one_label_rule(self, app, auth_client):
         """The selected ``<option>`` and the report heading render one string.
 
         They were two: an inline Jinja expression here and
@@ -387,7 +383,7 @@ class TestBalanceSheetTab:
             assert resp.status_code == 302
             assert "/login" in resp.headers["Location"]
 
-    def test_balance_sheet_no_htmx_renders_shell(self, app, auth_client, seed_user):
+    def test_balance_sheet_no_htmx_renders_shell(self, app, auth_client):
         """Non-HTMX request renders the shell with Statements active (D13).
 
         Balance Sheet is the Statements pill's second half (reached by its
@@ -401,7 +397,7 @@ class TestBalanceSheetTab:
             assert "shekel-scroll-pills" in html
             assert _shell_autoload_target(html) == "/analytics/income-statement"
 
-    def test_balance_sheet_htmx_renders(self, app, auth_client, seed_user):
+    def test_balance_sheet_htmx_renders(self, app, auth_client):
         """HTMX request renders the balance sheet heading and as-of input."""
         with app.app_context():
             resp = auth_client.get(
@@ -414,8 +410,7 @@ class TestBalanceSheetTab:
             assert 'type="date"' in html
             assert 'name="as_of"' in html
 
-    def test_balance_sheet_shows_statements_toggle(self, app, auth_client,
-                                                   seed_user):
+    def test_balance_sheet_shows_statements_toggle(self, app, auth_client):
         """The shared Statements header renders with the confirmed basis chip
         and the Income Statement toggle target; no CSV button (retired)."""
         with app.app_context():
@@ -430,9 +425,7 @@ class TestBalanceSheetTab:
             assert "format=csv" not in html
             assert "download" not in html
 
-    def test_balance_sheet_format_csv_no_longer_exports(
-        self, app, auth_client, seed_user,
-    ):
+    def test_balance_sheet_format_csv_no_longer_exports(self, app, auth_client):
         """The retired ?format=csv no longer returns a CSV body.
 
         The balance-sheet CSV export was removed at Slice 4; a stale
@@ -448,7 +441,7 @@ class TestBalanceSheetTab:
             assert "text/csv" not in resp.headers.get("Content-Type", "")
 
     def test_balance_sheet_shows_posted_content_and_ties_out(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """A settled income posts to the sheet and the tie-out stays green.
 
@@ -486,8 +479,7 @@ class TestBalanceSheetTab:
             assert "$1,000.00" in html  # the opening's equity twin
             assert "In balance" in html
 
-    def test_balance_sheet_before_opening_is_empty(self, app, auth_client,
-                                                   seed_user):
+    def test_balance_sheet_before_opening_is_empty(self, app, auth_client):
         """An as-of before any posted source shows the empty state.
 
         The seed opening is dated 2024-01-04, the day before its origination
@@ -501,8 +493,7 @@ class TestBalanceSheetTab:
             assert resp.status_code == 200
             assert b"No posted balances" in resp.data
 
-    def test_balance_sheet_future_as_of_clamped(self, app, auth_client,
-                                                seed_user):
+    def test_balance_sheet_future_as_of_clamped(self, app, auth_client):
         """A future as-of clamps to today (the date input shows today)."""
         with app.app_context():
             resp = auth_client.get(
@@ -513,8 +504,7 @@ class TestBalanceSheetTab:
             # Frozen today is 2026-03-20; the future as-of clamps to it.
             assert 'value="2026-03-20"' in resp.data.decode()
 
-    def test_balance_sheet_garbage_as_of_defaults_today(self, app, auth_client,
-                                                        seed_user):
+    def test_balance_sheet_garbage_as_of_defaults_today(self, app, auth_client):
         """A non-ISO as-of degrades to today rather than raising."""
         with app.app_context():
             resp = auth_client.get(
@@ -537,7 +527,7 @@ class TestACardsBillOnBothTabs:
     """
 
     @staticmethod
-    def _two_bills(seed_user, period, db):
+    def _two_bills(seed_user, period):
         """The Visa and its two unmarked bills, committed."""
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa",
@@ -563,7 +553,7 @@ class TestACardsBillOnBothTabs:
         return dict(rows), " ".join(html.split())
 
     def test_both_bills_count_once_their_days_have_come(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Read Mar 20: the Visa owes 40 + 25 = $65.00, and March spent $65.00.
 
@@ -571,7 +561,7 @@ class TestACardsBillOnBothTabs:
         thing in the confirmed ledger that has not posted.
         """
         with app.app_context():
-            self._two_bills(seed_user, seed_periods[5], db)
+            self._two_bills(seed_user, seed_periods[5])
 
             sheet, sheet_words = self._tab(auth_client, "/analytics/balance-sheet")
             income, income_words = self._tab(
@@ -588,7 +578,7 @@ class TestACardsBillOnBothTabs:
         assert caption in income_words
 
     def test_the_day_they_stop_at_is_the_owners(
-        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """02:00 UTC on Mar 20 is still Mar 19 in New York: the Mar 20 bill has not come.
 
@@ -600,7 +590,7 @@ class TestACardsBillOnBothTabs:
         with app.app_context():
             assert date.today() == date(2026, 3, 20)
             assert display_today() == date(2026, 3, 19)
-            self._two_bills(seed_user, seed_periods[5], db)
+            self._two_bills(seed_user, seed_periods[5])
 
             sheet, _words = self._tab(auth_client, "/analytics/balance-sheet")
             income, _words = self._tab(

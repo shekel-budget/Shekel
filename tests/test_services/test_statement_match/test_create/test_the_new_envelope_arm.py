@@ -5,6 +5,7 @@ filed in the period of the day it was made; and the name a recorded purchase tak
 from datetime import timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.statement_match import NewEnvelope
@@ -26,9 +27,7 @@ class TestTheNewEnvelopeArm:
     period.
     """
 
-    def test_it_creates_an_ENVELOPE_and_puts_the_purchase_in_it(
-        self, app, db, seed_user,
-    ):
+    def test_it_creates_an_ENVELOPE_and_puts_the_purchase_in_it(self, app, seed_user):
         """An envelope, never a bare row.
 
         A plain transaction would be a budget line that is also its own single
@@ -66,9 +65,7 @@ class TestTheNewEnvelopeArm:
             assert recorded.envelope_created is True
             assert [one.ref for one in events_of(envelope)] == [recorded.entry_id]
 
-    def test_the_new_envelope_is_CLOSED_from_its_purchases(
-        self, app, db, seed_user,
-    ):
+    def test_the_new_envelope_is_CLOSED_from_its_purchases(self, app, seed_user):
         """Left Projected it would be carry-forward BAIT.
 
         ``carry_forward_unpaid`` moves every projected row out of a source
@@ -96,9 +93,7 @@ class TestTheNewEnvelopeArm:
                 None, None,
             )
 
-    def test_it_lands_in_the_period_of_the_day_it_was_MADE(
-        self, app, db, seed_user,
-    ):
+    def test_it_lands_in_the_period_of_the_day_it_was_MADE(self, app, seed_user):
         """The budget clock places the row, not the clearing day.
 
         A swipe made on one period's last day and posted on the next period's
@@ -125,9 +120,7 @@ class TestTheNewEnvelopeArm:
             envelope = db.session.get(Transaction, recorded.transaction_id)
             assert envelope.pay_period_id == period.id
 
-    def test_the_purchase_is_named_for_the_MERCHANT(
-        self, app, db, seed_user,
-    ):
+    def test_the_purchase_is_named_for_the_MERCHANT(self, app, seed_user):
         """The merchant the bank NAMED, not its whole line.
 
         The app's own purchases are called "Walmart" and "Food Lion"; a row
@@ -159,9 +152,7 @@ class TestTheNewEnvelopeArm:
 
             assert event(recorded.entry_id).description == "Amazon"
 
-    def test_a_line_naming_no_merchant_is_named_by_its_DESCRIPTION(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_naming_no_merchant_is_named_by_its_DESCRIPTION(self, app, seed_user):
         """The LABEL is total even though the key is not.
 
         A source that names no merchant records ``NULL``, which keys no

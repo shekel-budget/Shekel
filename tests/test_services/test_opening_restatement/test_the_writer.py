@@ -8,7 +8,7 @@ import pytest
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.services.cash_ledger import (
     account_opening_fact,
@@ -52,7 +52,7 @@ def _said_by_its_owner(account):
 def _type_a_balance_on_it(account):
     """Type $900.00 for ten days after *account* opened: a balance no opening named."""
     append_balance_assertion(
-        _db.session, account, Decimal("900.00"),
+        db.session, account, Decimal("900.00"),
         settle_instant_on(account_opening_fact(account.id).opened_on + timedelta(days=10)),
     )
 
@@ -60,9 +60,8 @@ def _type_a_balance_on_it(account):
 class TestTheWriter:
     """One writer, two events, and the rules that belong to the TABLE."""
 
-    def test_a_restatement_APPENDS_and_the_superseded_row_survives(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_restatement_APPENDS_and_the_superseded_row_survives(self, app, seed_user):
         """The correction is a new row; what the books used to say is still there.
 
         The whole of why this table is append-only: an UPDATE would make a
@@ -96,9 +95,8 @@ class TestTheWriter:
             assert governing.opened_on == new_day
             assert governing.opening_equity == Decimal("742.00")
 
-    def test_a_restatement_is_USER_DECLARED_whatever_it_replaced(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_restatement_is_USER_DECLARED_whatever_it_replaced(self, app, seed_user):
         """The door cannot write ``migration_derived``, and that is the point.
 
         A ``migration_derived`` figure is the pre-X-f3c-2a inference frozen;
@@ -139,9 +137,8 @@ class TestTheWriter:
                 )
             )
 
-    def test_restating_what_already_stands_writes_NOTHING(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_restating_what_already_stands_writes_NOTHING(self, app, seed_user):
         """Ruling **R-EQ**: idempotent success, not an error and not a row.
 
         A restatement naming the day and the figure already in force is what
@@ -169,9 +166,8 @@ class TestTheWriter:
                 standing.opening_id
             )
 
-    def test_CONFIRMING_a_derived_figure_promotes_its_provenance(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_CONFIRMING_a_derived_figure_promotes_its_provenance(self, app, seed_user):
         """The guess that turns out RIGHT must still stop being a guess.
 
         Found by adversarial review 2026-08-31: the did-this-change compare
@@ -223,9 +219,8 @@ class TestTheWriter:
             assert promoted.opened_on == standing.opened_on
             assert promoted.opening_equity == standing.opening_equity
 
-    def test_the_DAY_alone_changing_is_a_restatement(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_DAY_alone_changing_is_a_restatement(self, app, seed_user):
         """The compare is over BOTH facts, so moving one is a change.
 
         Paired with :meth:`test_the_EQUITY_alone_changing_is_a_restatement` so
@@ -248,9 +243,8 @@ class TestTheWriter:
             assert outcome is OpeningRestatementOutcome.RESTATED
             assert _opening_count(account) == before + 1
 
-    def test_the_EQUITY_alone_changing_is_a_restatement(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_EQUITY_alone_changing_is_a_restatement(self, app, seed_user):
         """The other half of the pair above."""
         with app.app_context():
             account = _cash_account(seed_user, "EquityOnly")
@@ -270,9 +264,8 @@ class TestTheWriter:
                 standing.opening_equity + Decimal("0.01")
             )
 
-    def test_create_account_writes_its_opening_through_THIS_writer(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_account_writes_its_opening_through_THIS_writer(self, app, seed_user):
         """The origination reaches the same door, which is ruling R-ES's shape.
 
         Graded through the writer's own OUTPUT rather than by asserting the
@@ -300,9 +293,8 @@ class TestTheWriter:
                 for row in rows
             )
 
-    def test_governing_account_opening_answers_NONE_where_the_reader_raises(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_governing_account_opening_answers_NONE_where_the_reader_raises(self, app, seed_user):
         """"No opening yet" is honest to a writer and a broken invariant to a reader.
 
         The pair that lets ONE query serve both policies, exactly as
@@ -324,9 +316,8 @@ class TestTheWriter:
 class TestTheDaysItRefuses:
     """The two bounds a restatement has, and the one it deliberately has not."""
 
-    def test_a_FUTURE_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_FUTURE_day_is_refused(self, app, seed_user):
         """An opening equity is the CLOSE of its day, and tomorrow has no close.
 
         Refused here as well as at the assertion door so a RESTATEMENT cannot
@@ -344,9 +335,8 @@ class TestTheDaysItRefuses:
                 )
             assert _opening_count(account) == before
 
-    def test_TODAY_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_TODAY_is_accepted(self, app, seed_user):
         """The boundary's other side, so a ``<`` written for ``<=`` fails.
 
         Paired with the case above: today HAS a close, and an account with no
@@ -375,9 +365,7 @@ class TestTheDaysItRefuses:
             assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opened_on == display_today()
 
-    def test_the_day_a_movement_is_recorded_ON_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_day_a_movement_is_recorded_ON_is_refused(self, app, seed_user, seed_periods):
         """Ruling **R-HG** from the OPENING side: that money would count twice.
 
         The ``>=`` half.  Paired with the case below so neither can pass while
@@ -399,9 +387,7 @@ class TestTheDaysItRefuses:
                     ),
                 )
 
-    def test_the_day_BEFORE_the_earliest_movement_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_day_BEFORE_the_earliest_movement_is_accepted(self, app, seed_user, seed_periods):
         """The last legal day, so the bound is pinned from both sides."""
         with app.app_context():
             account = _cash_account(seed_user, "JustBefore")
@@ -421,9 +407,8 @@ class TestTheDaysItRefuses:
 
             assert outcome is OpeningRestatementOutcome.RESTATED
 
-    def test_a_day_AFTER_an_asserted_balance_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_AFTER_an_asserted_balance_is_refused(self, app, seed_user):
         """The bound the first two rules did not see, and it is a MONEY defect.
 
         Found by code review 2026-08-31 and reproduced on the developer's own
@@ -455,9 +440,8 @@ class TestTheDaysItRefuses:
                 )
             assert _opening_count(account) == before
 
-    def test_the_day_OF_the_earliest_assertion_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_day_OF_the_earliest_assertion_is_accepted(self, app, seed_user):
         """Equality is legal, and it is the ORDINARY case rather than an edge.
 
         The first balance typed after an account's opening says what it held on its
@@ -480,9 +464,7 @@ class TestTheDaysItRefuses:
             assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opened_on == first
 
-    def test_it_is_NOT_bounded_by_the_owners_pay_calendar(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_it_is_NOT_bounded_by_the_owners_pay_calendar(self, app, seed_user, seed_periods):
         """The bound the plan says this door must NOT have.
 
         ``pay_period_service.earliest_recordable_day`` is a rule about
@@ -509,9 +491,8 @@ class TestTheDaysItRefuses:
                 before_the_calendar
             )
 
-    def test_an_AMORTIZING_account_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_AMORTIZING_account_is_refused(self, app, seed_user):
         """A loan's opening is its original principal, so this row is unread.
 
         Refused rather than written, because a write here would report success

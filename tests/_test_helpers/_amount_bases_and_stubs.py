@@ -271,7 +271,7 @@ def build_pay_stub_world(owner):
             profile, "Phone Allowance", "60.00", PaycheckLineKindEnum.TAXABLE_EARNING,
         ),
     }
-    make_line_cadence_rule(db.session, lines["dental"], 12)
+    make_line_cadence_rule(lines["dental"], 12)
     db.session.commit()
     return profile, lines
 

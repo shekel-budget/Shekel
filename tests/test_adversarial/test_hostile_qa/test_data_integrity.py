@@ -45,7 +45,8 @@ _NOT_NULL_SQLSTATE = "23502"
 class TestReferentialIntegrity:
     """Probe FK cascade/restrict behavior on deletion."""
 
-    def test_delete_account_with_transfers_blocked(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_delete_account_with_transfers_blocked(self, app, auth_client, seed_user):
         """Deactivating an account with active transfer templates is blocked.
 
         The route checks for active transfer templates referencing the account
@@ -101,7 +102,8 @@ class TestReferentialIntegrity:
             cat = db.session.get(Category, rent_cat.id)
             assert cat is not None
 
-    def test_delete_pay_period_cascades_transactions(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client")
+    def test_delete_pay_period_cascades_transactions(self, app, seed_user, seed_periods):
         """DELETE period → all transactions silently destroyed (CASCADE).
 
         Bug: Transaction.pay_period_id has ondelete='CASCADE'.  Deleting a
@@ -132,7 +134,8 @@ class TestReferentialIntegrity:
             # Transaction cascaded away.
             assert db.session.get(Transaction, txn_id) is None
 
-    def test_a_definition_with_a_row_cannot_be_deleted(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client")
+    def test_a_definition_with_a_row_cannot_be_deleted(self, app, seed_user, seed_periods):
         """DELETE template under a row -> REFUSED; the row keeps its link.
 
         ``Transaction.template_id`` was ``ON DELETE SET NULL`` until the
@@ -188,7 +191,8 @@ class TestCreditWorkflowEdgeCases:
     (finding#5102), and both went at that step (ruling#5552).
     """
 
-    def test_mark_credit_on_income_transaction(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client")
+    def test_mark_credit_on_income_transaction(self, app, seed_user, seed_periods):
         """Mark credit on an income transaction -- rejected by service.
 
         The service correctly raises ValidationError for income.
@@ -204,7 +208,8 @@ class TestCreditWorkflowEdgeCases:
             with pytest.raises(ValidationError, match="Cannot mark income as credit"):
                 transaction_service.mark_as_credit(txn)
 
-    def test_mark_credit_on_last_period(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client")
+    def test_mark_credit_on_last_period(self, app, seed_user, seed_periods):
         """A row in the LAST pay period goes on the card all the same.
 
         The old press refused it ("No next pay period"), because it wrote a
@@ -243,7 +248,8 @@ class TestCarryForwardEdgeCases:
     row stays (``test_what_carries``).
     """
 
-    def test_carry_forward_source_equals_target(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client")
+    def test_carry_forward_source_equals_target(self, app, seed_user, seed_periods):
         """Carry forward with source == target period returns 0 without modification.
 
         The source==target guard returns early, preventing the previous bug
@@ -281,7 +287,8 @@ class TestCarryForwardEdgeCases:
 class TestNumericEdgeCases:
     """Probe Numeric(12,2) field boundaries."""
 
-    def test_transaction_amount_at_db_max(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client")
+    def test_transaction_amount_at_db_max(self, app, seed_user, seed_periods):
         """Decimal("9999999999.99") -- at the Numeric(12,2) max.
 
         Should store OK: 10 digits before decimal + 2 after = 12 total.  The
@@ -296,7 +303,8 @@ class TestNumericEdgeCases:
             db.session.refresh(txn)
             assert resolved_amount(txn) == Decimal("9999999999.99")
 
-    def test_transaction_amount_exceeds_db_max(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client")
+    def test_transaction_amount_exceeds_db_max(self, app, seed_user, seed_periods):
         """Decimal("99999999999.99") -- exceeds Numeric(12,2).
 
         Bug: No application-level guard.  PostgreSQL raises a

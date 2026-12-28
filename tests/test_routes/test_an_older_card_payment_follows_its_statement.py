@@ -49,11 +49,12 @@ _DUE_27 = {"payment_due_on": "2026-01-27"}
 
 
 @pytest.fixture(name="paid_into")
-def _an_older_payment_left(auth_client, seed_user, seed_periods):  # pylint: disable=unused-argument
+def _an_older_payment_left(request, auth_client, seed_user):
     """``(card, payment)`` on Feb 10, Feb 27's $200.00 left before the current dates.
 
-    Pylint: ``unused-argument`` -- *seed_periods* is asked for so the paychecks exist.
+    *seed_periods* is asked for so the paychecks exist.
     """
+    request.getfixturevalue("seed_periods")
     with _later(auth_client, _FEB_10):
         card, payment = _card_with_payment(seed_user)
         transferred(_row_of(payment, _JAN_27))

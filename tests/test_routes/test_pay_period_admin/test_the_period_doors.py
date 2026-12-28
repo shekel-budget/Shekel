@@ -11,6 +11,7 @@ import re
 from datetime import date
 
 from app.enums import BusinessDayShiftEnum, StatusEnum
+from app.extensions import db
 from app.services.pay_rhythm import FixedDays
 from app.services import pay_period_admin, pay_schedule_service
 from tests._test_helpers import shift_form_value, add_txn, all_periods
@@ -21,7 +22,7 @@ from ._helpers import _future_periods, _spanning_periods, _period_count, _starts
 class TestExtendRoute:
     """POST /pay-periods/extend."""
 
-    def test_adds_periods_and_redirects(self, app, db, auth_client, seed_user):
+    def test_adds_periods_and_redirects(self, app, auth_client, seed_user):
         """A valid extend appends periods and redirects to the section."""
         with app.app_context():
             _future_periods(db.session, seed_user, count=3)
@@ -35,7 +36,7 @@ class TestExtendRoute:
                 db.session, seed_user["user"].id,
             ) == before + 2
 
-    def test_rejects_out_of_range_count(self, app, db, auth_client, seed_user):
+    def test_rejects_out_of_range_count(self, app, auth_client, seed_user):
         """num_periods = 0 fails validation; nothing is added."""
         with app.app_context():
             _future_periods(db.session, seed_user, count=3)
@@ -52,7 +53,7 @@ class TestExtendRoute:
 class TestTruncateRoute:
     """POST /pay-periods/truncate."""
 
-    def test_removes_tail_and_redirects(self, app, db, auth_client, seed_user):
+    def test_removes_tail_and_redirects(self, app, auth_client, seed_user):
         """A valid truncate deletes everything past the named period."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=6)
@@ -64,9 +65,7 @@ class TestTruncateRoute:
             assert resp.status_code == 302
             assert max(_starts(seed_user["user"].id)) == periods[2].start_date
 
-    def test_settled_period_blocked_nothing_deleted(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_settled_period_blocked_nothing_deleted(self, app, auth_client, seed_user):
         """A settled period in the window flashes a lock error, deletes nothing."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=6)
@@ -85,9 +84,7 @@ class TestTruncateRoute:
             assert b"locked" in resp.data
             assert _period_count(db.session, seed_user["user"].id) == before
 
-    def test_discard_shows_confirm_panel(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_discard_shows_confirm_panel(self, app, auth_client, seed_user):
         """A hand-entered row triggers the 422 confirm panel, deletes nothing."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=6)
@@ -111,7 +108,7 @@ class TestTruncateRoute:
             assert _period_count(db.session, seed_user["user"].id) == before
 
     def test_the_regenerate_confirm_panel_round_trips_every_param(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """The panel's hidden inputs are re-POSTable, ``shift`` included.
 
@@ -176,7 +173,7 @@ class TestTruncateRoute:
                 seed_user["user"].id,
             ).rhythm.shift is BusinessDayShiftEnum.PRIOR
 
-    def test_confirm_discard_proceeds(self, app, db, auth_client, seed_user):
+    def test_confirm_discard_proceeds(self, app, auth_client, seed_user):
         """Re-posting what the confirm PANEL rendered completes the truncate.
 
         The id is parsed back out of the 422 body rather than passed by hand,
@@ -208,9 +205,7 @@ class TestTruncateRoute:
             assert resp.status_code == 302
             assert max(_starts(seed_user["user"].id)) == periods[1].start_date
 
-    def test_a_stale_period_id_is_refused_and_deletes_nothing(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_a_stale_period_id_is_refused_and_deletes_nothing(self, app, auth_client, seed_user):
         """The confirm panel's re-submitted id no longer names a period.
 
         Finding **P13**'s live shape at the HTTP boundary: the discard-confirm
@@ -249,7 +244,7 @@ class TestTruncateRoute:
 class TestRegenerateRoute:
     """POST /pay-periods/regenerate."""
 
-    def test_rebuilds_tail_and_redirects(self, app, db, auth_client, seed_user):
+    def test_rebuilds_tail_and_redirects(self, app, auth_client, seed_user):
         """Regenerate rebuilds the future tail from the corrected start."""
         with app.app_context():
             _spanning_periods(db.session, seed_user, count=6)
@@ -271,7 +266,7 @@ class TestRegenerateRoute:
             )) == 5
 
     def test_a_start_that_skips_a_paycheck_is_refused_whatever_the_form_posts(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """A hole is REFUSED, and no field confirms it (plan step C17-c-2a).
 

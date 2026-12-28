@@ -71,9 +71,7 @@ class TestARowRecordsItsOccurrence:
         db.session.refresh(template)
         return template
 
-    def test_generate_writes_the_date_the_cadence_names(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_generate_writes_the_date_the_cadence_names(self, app, seed_user, seed_periods):
         """Every created row carries its own occurrence, not its period's date.
 
         The set equality is the load-bearing half: it fails both if a row is
@@ -101,9 +99,7 @@ class TestARowRecordsItsOccurrence:
                 == sorted(p.occurrence for p in plan.placements)
             )
 
-    def test_the_occurrence_is_not_the_due_date(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_the_occurrence_is_not_the_due_date(self, app, seed_user, seed_periods):
         """A ``Monthly First`` row occurs on the 1st and is DATED on the payday.
 
         This is the case that refutes reading ``occurs_on`` off ``due_date``:
@@ -149,9 +145,7 @@ class TestARowRecordsItsOccurrence:
         """
         assert "occurs_on" not in DerivedRowFields._fields
 
-    def test_a_maintained_row_keeps_its_id_and_its_occurrence(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_maintained_row_keeps_its_id_and_its_occurrence(self, app, seed_user, seed_periods):
         """A row the rule still names survives a template edit intact.
 
         The behavioural half of the control above: an edit that changes every
@@ -194,9 +188,7 @@ class TestARowRecordsItsOccurrence:
                 "instead of maintaining them"
             )
 
-    def test_a_day_change_re_dates_the_rows_still_ahead(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_day_change_re_dates_the_rows_still_ahead(self, app, seed_user, seed_periods):
         """The 5th moved to the 19th on Mar 20: April and May move, on the same rows.
 
         A day change is the same bills on new dates (ruling#5682), and a row moves only
@@ -251,7 +243,7 @@ class TestARowRecordsItsOccurrence:
             }
 
     def test_a_moved_row_is_not_regenerated_in_the_period_it_left(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """**Ledger row D57 itself, as a regression control.**
 
@@ -314,9 +306,7 @@ class TestARowRecordsItsOccurrence:
                 template_id=template.id,
             ).count() == len(first)
 
-    def test_an_overridden_row_still_answers_its_occurrence(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_an_overridden_row_still_answers_its_occurrence(self, app, seed_user, seed_periods):
         """The half of the case above that a narrower fetch would drop.
 
         Stated on its own because it is a one-word change away from being
@@ -343,7 +333,7 @@ class TestARowRecordsItsOccurrence:
             ) == [], "an overridden row stopped claiming its occurrence"
 
     def test_a_maintained_row_is_derived_from_its_OWN_occurrence(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """A row selected by occurrence must be derived by occurrence.
 
@@ -412,7 +402,7 @@ class TestARowRecordsItsOccurrence:
             )
 
     def test_a_day_change_inside_one_paycheck_re_dates_the_row_there(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """The 5th moved to the 7th: April's and May's rows take it in the same paychecks.
 
@@ -467,7 +457,7 @@ class TestARowRecordsItsOccurrence:
             }
 
     def test_a_row_moved_OUT_OF_THE_WINDOW_still_answers_its_occurrence(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """**D57 on the REGENERATE path**, which the generate fix did not close.
 
@@ -543,9 +533,7 @@ class TestARowRecordsItsOccurrence:
                 f"see the row that moved out of it"
             )
 
-    def test_an_undated_row_claims_its_whole_paycheck(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_an_undated_row_claims_its_whole_paycheck(self, app, seed_user, seed_periods):
         """The rule that is worth ``$20,500``, with a control of its own.
 
         A row whose ``occurs_on`` is NULL answers no occurrence, so the only
@@ -601,7 +589,7 @@ class TestARowRecordsItsOccurrence:
             ).count() == len(created)
 
     def test_a_maintain_pass_retains_an_undated_row_and_deletes_nothing(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Finding **REC-516**: the MAINTAIN pass, not the generate pass.
 
@@ -688,9 +676,7 @@ class TestARowRecordsItsOccurrence:
                 template_id=template.id, pay_period_id=victim_period,
             ).count() == 1
 
-    def test_the_predictor_reads_the_claims_of_rows_that_exist(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_the_predictor_reads_the_claims_of_rows_that_exist(self, app, seed_user, seed_periods):
         """``rows_to_generate_in_period`` against a POPULATED table.
 
         The existing agreement case calls the predictor before generation, on a
@@ -743,9 +729,7 @@ class TestARowRecordsItsOccurrence:
                 "prediction door"
             )
 
-    def test_a_moved_row_keeps_its_occurrence(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_moved_row_keeps_its_occurrence(self, app, seed_user, seed_periods):
         """Moving a row to another paycheck changes its FUNDING, not its cadence.
 
         The whole point of the column, and the shape of ledger row **D57**:
@@ -778,7 +762,7 @@ class TestARowRecordsItsOccurrence:
             assert row.pay_period_id == neighbour.pay_period_id
 
     def test_maintain_creates_a_missing_row_with_its_occurrence(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """The maintain pass's CREATE arm states an occurrence too.
 
@@ -817,9 +801,7 @@ class TestARowRecordsItsOccurrence:
                 "the maintain create arm wrote no occurrence, or the wrong one"
             )
 
-    def test_generate_writes_the_place_the_walk_numbers(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_generate_writes_the_place_the_walk_numbers(self, app, seed_user, seed_periods):
         """A pass bounded at the 4th paycheck writes places 4 to 10, never 1 to 7.
 
         step#5216: a row states its place in its schedule's line, the place the
@@ -850,9 +832,7 @@ class TestARowRecordsItsOccurrence:
                 for place, period in enumerate(seed_periods[3:], start=4)
             ]
 
-    def test_maintain_creates_a_missing_row_at_its_place(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_maintain_creates_a_missing_row_at_its_place(self, app, seed_user, seed_periods):
         """The maintain pass's create arm writes the 6th payday's row at place 6.
 
         step#5216: the create arm states the walk's place as the generate loop

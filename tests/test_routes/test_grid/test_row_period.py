@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 
@@ -55,7 +57,7 @@ class TestGridMatchedByRowPeriod:
 
         recorded: list[tuple] = []
 
-        def _record(sender, template, context, **extra):
+        def _record(_sender, template, context, **_extra):
             recorded.append((template, context))
 
         template_rendered.connect(_record, app)
@@ -75,9 +77,8 @@ class TestGridMatchedByRowPeriod:
         )
         return grid_records[0]
 
-    def test_index_renders_with_new_context(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_index_renders_with_new_context(self, app, auth_client):
         """C2-1: GET /grid still returns 200 with the new precomputation.
 
         Pure smoke test that adding the precomputation and the new
@@ -91,9 +92,8 @@ class TestGridMatchedByRowPeriod:
             assert b"Checking Balance" in response.data
             assert b"Projected End Balance" in response.data
 
-    def test_matched_by_row_period_in_context(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_matched_by_row_period_in_context(self, app, auth_client, seed_user):
         """C2-2: ``matched_by_row_period`` is present in the render context.
 
         Setup: seed one Projected expense in the current period so the
@@ -155,9 +155,8 @@ class TestGridMatchedByRowPeriod:
                         f"Transaction ORM objects, got {type(matched_txn)!r}"
                     )
 
-    def test_matched_dict_mirrors_jinja_predicate(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_matched_dict_mirrors_jinja_predicate(self, app, auth_client, seed_user):
         """C2-3: dict contents mirror the Jinja matching predicate.
 
         Seeds four transactions exercising each predicate branch:

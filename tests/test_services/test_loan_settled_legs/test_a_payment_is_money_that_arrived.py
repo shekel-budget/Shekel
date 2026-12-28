@@ -89,13 +89,12 @@ class TestAMonthClosedAtNothing:
             ("0.00", "494.99", "-494.99", "99492.49"),
         ), id="the last record"),
     ])
-    def test_where_it_falls(self, app, seed_user, seed_periods, closed, expected):
+    def test_where_it_falls(self, seed_user, seed_periods, closed, expected):
         """Three months, $1,000.00 paid towards two of them and nothing towards the third.
 
         March's close is of a month already due.  April's and May's are of months ahead, paid
         and closed today, and the walk books each on its own month all the same.
         """
-        del app
         loan = _loan(seed_user)
         for month, (due, period) in enumerate(_MONTHS):
             transferred(
@@ -110,13 +109,12 @@ class TestAMonthClosedAtNothing:
 class TestTwoPaymentsDueOnOneDay:
     """The earlier paycheck's first, then the one recorded first, whatever the bank did."""
 
-    def test_in_two_paychecks(self, app, seed_user, seed_periods):
+    def test_in_two_paychecks(self, seed_user, seed_periods):
         """$600.00 recorded first, in the later paycheck: the earlier one's $400.00 goes first.
 
         It leaves $100.00 of the month's $500.00 owing, so $100,100.00, and the $600.00 is all
         principal.  By the order recorded, $600.00 would split $500.00 and $100.00.
         """
-        del app
         loan = _loan(seed_user)
         for period, amount in ((_PERIOD + 1, "600.00"), (_PERIOD, "400.00")):
             transferred(_planned(seed_user, loan, seed_periods[period], amount), on=_CLOSED_ON)
@@ -127,13 +125,12 @@ class TestTwoPaymentsDueOnOneDay:
             ("600.00", "0.00", "600.00", "99500.00"),
         )
 
-    def test_both_paid(self, app, seed_user, seed_periods):
+    def test_both_paid(self, seed_user, seed_periods):
         """$600.00 then $400.00, both due 03-01: the first pays the month's $500.00.
 
         The second is paid first, and the bank took it four days sooner, so neither the
         order recorded nor the bank's is the one walked.
         """
-        del app
         loan = _loan(seed_user)
         first = _planned(seed_user, loan, seed_periods[_PERIOD], "600.00")
         second = _planned(seed_user, loan, seed_periods[_PERIOD], "400.00")
@@ -146,12 +143,11 @@ class TestTwoPaymentsDueOnOneDay:
             ("400.00", "0.00", "400.00", "99500.00"),
         )
 
-    def test_the_first_closed_at_nothing(self, app, seed_user, seed_periods):
+    def test_the_first_closed_at_nothing(self, seed_user, seed_periods):
         """The close is walked first, so it leaves the $500.00 owing and the payment pays principal.
 
         The other way round the payment would split $500.00 and $500.00 and the close nothing.
         """
-        del app
         loan = _loan(seed_user)
         closed = _planned(seed_user, loan, seed_periods[_PERIOD], "600.00")
         transferred(_planned(seed_user, loan, seed_periods[_PERIOD], "1000.00"), on=_DUE)
@@ -167,13 +163,12 @@ class TestTwoPaymentsDueOnOneDay:
 class TestWhatIsAPayment:
     """Money that arrived by transfer, and nothing else the bank took through the loan."""
 
-    def test_a_bill_on_the_loan(self, app, seed_user, seed_periods):
+    def test_a_bill_on_the_loan(self, seed_user, seed_periods):
         """$1,000.00 in and a $45.00 late fee: one payment, of $1,000.00.
 
         Both moved money on the loan, so the list every account's balance is built on holds
         both.
         """
-        del app
         loan, scenario_id = _loan(seed_user), seed_user["scenario"].id
         transferred(_planned(seed_user, loan, seed_periods[_PERIOD], "1000.00"), on=_DUE)
         paid(one_off_row_of(
@@ -186,13 +181,12 @@ class TestWhatIsAPayment:
         assert _moved(loan, scenario_id) == [Decimal("1000.00"), Decimal("-45.00")]
         assert _payments(loan, scenario_id) == [(Decimal("1000.00"), _DUE)]
 
-    def test_money_sent_back_out(self, app, seed_user, seed_periods):
+    def test_money_sent_back_out(self, seed_user, seed_periods):
         """$250.00 put into savings and $100.00 taken back out: one contribution, of $250.00.
 
         Read on savings, whose contributions are this same list: the app refuses a transfer out
         of a loan.
         """
-        del app
         checking, scenario_id = seed_user["account"], seed_user["scenario"].id
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
@@ -209,9 +203,8 @@ class TestWhatIsAPayment:
         assert _payments(savings, scenario_id) == [(Decimal("250.00"), _DUE)]
 
     @pytest.mark.parametrize("amount", ["1000.00", "0.00"], ids=["paid", "closed at nothing"])
-    def test_another_scenarios(self, app, seed_user, seed_periods, amount):
+    def test_another_scenarios(self, seed_user, seed_periods, amount):
         """A payment made in one scenario is that scenario's alone, money or a close at nothing."""
-        del app
         loan, scenario_id = _loan(seed_user), seed_user["scenario"].id
         what_if = Scenario(user_id=seed_user["user"].id, name="What-If", is_baseline=False)
         db.session.add(what_if)
@@ -224,14 +217,13 @@ class TestWhatIsAPayment:
         assert [paid_in for paid_in, _ in _payments(loan, scenario_id)] == [Decimal(amount)]
         assert _payments(loan, what_if.id) == []
 
-    def test_it_is_asked_of_the_money_and_not_of_the_plan(self, app, seed_user, seed_periods):
+    def test_it_is_asked_of_the_money_and_not_of_the_plan(self, seed_user, seed_periods):
         """Money that moved under a transfer still open reaches the loan as it reaches checking.
 
         Laid by hand and never committed: no door makes it, and the database refuses it at the
         commit.  The loan asked the transfer's status until step#6231, so it answered nothing
         here while checking was $1,000.00 lower.
         """
-        del app
         loan, scenario_id = _loan(seed_user), seed_user["scenario"].id
         transfer = _planned(seed_user, loan, seed_periods[_PERIOD], "1000.00")
         transferred(transfer, on=_CLOSED_ON)

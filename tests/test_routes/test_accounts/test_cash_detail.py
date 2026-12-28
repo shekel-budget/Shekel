@@ -186,7 +186,7 @@ class TestCashDetailContext:
             ] == [("1 year", Decimal("5500.00"), Decimal("500.00"))]
 
     def test_an_owner_with_no_paydays_gets_the_page_and_no_chips(
-        self, app, auth_client, seed_user, db,
+        self, app, auth_client, seed_user,
     ):
         """No PAYDAYS: 200 with empty chips, not a 500.
 
@@ -259,9 +259,7 @@ class TestCashDetailContext:
             assert context["horizons"] == []
             assert context["interest_next_year"] is None
 
-    def test_an_owner_with_no_schedule_row_gets_the_repair_page(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_an_owner_with_no_schedule_row_gets_the_repair_page(self, app, auth_client, seed_user):
         """The other half of "no paydays", and it is the repair page now.
 
         **This case is the ANSWER that plan step ``pay_calendar:C4-d`` (ruling
@@ -312,7 +310,7 @@ class TestCashDetailContext:
         assert b'name="cadence_days"' in repair.data
 
     def test_an_interest_account_on_a_lapsed_schedule_still_renders(
-        self, app, auth_client, seed_user, db,
+        self, app, auth_client, seed_user,
     ):
         """No paycheck covers TODAY, on an account that DOES show the chip.
 
@@ -413,7 +411,7 @@ class TestCashDetailContext:
             assert chart["balance"][0] == 5000.0
 
     def test_anchor_as_of_is_event_date_not_period_start(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """anchor_as_of is the AccountAnchorHistory event date, not the period start.
 
@@ -468,9 +466,7 @@ class TestCashDetailContext:
             assert context["anchor_as_of"] == anchor.observed_on
             assert context["anchor_as_of"] != anchor_period_start
 
-    def test_interest_next_year_zero_for_zero_apy(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_interest_next_year_zero_for_zero_apy(self, app, auth_client, seed_user):
         """A zero-APY interest account's next-year figure is exactly $0.00.
 
         Zero APY accrues no interest in any period, so the next-year window
@@ -509,9 +505,7 @@ class TestCashDetailContext:
             assert context["is_interest"] is True
             assert context["interest_next_year"] == Decimal("0.00")
 
-    def test_interest_next_year_sums_only_the_next_year_window(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_interest_next_year_sums_only_the_next_year_window(self, app, auth_client, seed_user):
         """interest_next_year sums exactly the periods in [current+1, current+26].
 
         Thirty-three periods are generated so periods beyond the one-year
@@ -576,7 +570,7 @@ class TestCashDetailContext:
             assert window_total < grand_total
 
     def test_interest_window_is_the_owners_year_not_twenty_six_periods(
-        self, app, auth_client, seed_user, db,
+        self, app, auth_client, seed_user,
     ):
         """A WEEKLY owner's "next 12 mo" chip sums 52 periods, not 26.
 
@@ -725,9 +719,7 @@ class TestCashDetailWrongTypeMatrix:
     @pytest.mark.parametrize(
         "type_name", ["Mortgage", "Property", "401(k)", "Brokerage"],
     )
-    def test_non_cash_type_404(
-        self, app, auth_client, seed_user, db, type_name,
-    ):
+    def test_non_cash_type_404(self, app, auth_client, seed_user, type_name):
         """A loan / property / retirement / investment account 404s on /details."""
         with app.app_context():
             acct_type = db.session.query(AccountType).filter_by(
@@ -777,9 +769,8 @@ class TestACreditCardHasItsOwnPage:
         db.session.commit()
         return acct
 
-    def test_its_old_address_redirects_to_its_page(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_its_old_address_redirects_to_its_page(self, app, auth_client, seed_user):
         """``/details`` answers 302 to ``/card``, which renders the card's page."""
         with app.app_context():
             acct = self._card(seed_user)
@@ -797,9 +788,8 @@ class TestACreditCardHasItsOwnPage:
             assert b'id="cash-balance-hero"' not in page.data
 
     @pytest.mark.parametrize("fragment", ["band", "balance-hero"])
-    def test_the_cash_pages_fragments_refuse_it(
-        self, app, auth_client, seed_user, seed_periods_today, fragment,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_cash_pages_fragments_refuse_it(self, app, auth_client, seed_user, fragment):
         """The cash band and hero 404 a card; checking reaches them (200)."""
         with app.app_context():
             acct = self._card(seed_user)

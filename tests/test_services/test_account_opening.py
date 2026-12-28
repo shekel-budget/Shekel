@@ -30,7 +30,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AccountOpeningSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.account_opening import (
     AccountOpening,
@@ -59,7 +59,7 @@ def _governing(account):
 def _openings(account):
     """Return every opening row for *account*, oldest first."""
     return (
-        _db.session.query(AccountOpening)
+        db.session.query(AccountOpening)
         .filter_by(account_id=account.id)
         .order_by(AccountOpening.created_at, AccountOpening.id)
         .all()
@@ -69,9 +69,8 @@ def _openings(account):
 class TestCreateAccountRecordsWhatTheBooksOpenedWith:
     """Every account carries exactly one opening row from the moment it exists."""
 
-    def test_the_declared_balance_becomes_the_opening_equity(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_declared_balance_becomes_the_opening_equity(self, app, seed_user):
         """A brand-new account's opening equity IS the balance its owner typed.
 
         There are no records for the assertion to already contain, so the
@@ -99,9 +98,8 @@ class TestCreateAccountRecordsWhatTheBooksOpenedWith:
             assert fact.opening_equity == Decimal("1234.56")
             assert fact.opened_on == account.anchor_history[0].observed_on
 
-    def test_an_amortizing_account_gets_one_too(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_amortizing_account_gets_one_too(self, app, seed_user):
         """A LOAN carries an opening record, and the reason is REACHABILITY.
 
         ``balance_at.balance_at`` -- the kind-correct entry the savings page and
@@ -143,9 +141,8 @@ class TestCreateAccountRecordsWhatTheBooksOpenedWith:
 class TestAMissingOpeningRecordIsRefused:
     """A balance folded from a level nothing recorded is worse than no balance."""
 
-    def test_the_loader_raises_rather_than_answering_zero(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_loader_raises_rather_than_answering_zero(self, app, seed_user):
         """The FIRING control for the fabrication this step refuses to keep.
 
         Answering ``Decimal("0.00")`` for an account with no opening record was
@@ -167,7 +164,7 @@ class TestAMissingOpeningRecordIsRefused:
             account = account_never_asserted(
                 seed_user, db.session, name="Doomed Checking",
             )
-            _db.session.commit()
+            db.session.commit()
 
             with pytest.raises(RuntimeError, match="zero AccountOpening rows"):
                 account_opening_fact(account.id)
@@ -176,9 +173,8 @@ class TestAMissingOpeningRecordIsRefused:
 class TestTheRecordIsAppendOnly:
     """A restatement is a NEW row, so what the opening used to be survives it."""
 
-    def test_an_update_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_update_is_refused(self, app, seed_user):
         """Overwriting the level every balance rests on is not a silent act."""
         with app.app_context():
             account = create_account_via_service(
@@ -194,9 +190,8 @@ class TestTheRecordIsAppendOnly:
             db.session.rollback()
             assert _governing(account).opening_equity == Decimal("500.00")
 
-    def test_a_delete_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_delete_is_refused(self, app, seed_user):
         """Every account must keep a level for its fold to stand on."""
         with app.app_context():
             account = create_account_via_service(
@@ -211,9 +206,8 @@ class TestTheRecordIsAppendOnly:
             db.session.rollback()
             assert len(_openings(account)) == 1
 
-    def test_the_latest_recorded_row_governs_and_the_earlier_one_survives(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_latest_recorded_row_governs_and_the_earlier_one_survives(self, app, seed_user):
         """A restatement wins, and the figure it replaced is still on file.
 
         The order is the RECORDING instant, not the business day: ``created_at``
@@ -258,9 +252,8 @@ class TestABackDatedAssertionNoLongerRedefinesTheOpening:
     on -- with no surface saying so.
     """
 
-    def test_the_stored_equity_and_the_pre_opening_balance_both_hold(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_stored_equity_and_the_pre_opening_balance_both_hold(self, app, seed_user):
         """Insert an EARLIER assertion; the recorded level does not move.
 
         On an opening that names no balance, the older shape (step#7251): where it names one,

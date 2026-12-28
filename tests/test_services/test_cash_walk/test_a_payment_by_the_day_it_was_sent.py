@@ -112,13 +112,10 @@ class TestAPaymentAlreadyPaid:
         pytest.param(17, ["800.00", "800.00", "800.00"], id="the balance's day"),
         pytest.param(18, ["800.00", "600.00", "600.00"], id="the day after"),
     ])
-    def test_the_line_places_it(  # pylint: disable=too-many-arguments
+    def test_the_line_places_it(
         self, seed_user, card, paid, sent, owes,
     ):
-        """800 where it was sent by Jan 17, and 800 - 200 = 600 from Jan 18 where after.
-
-        Pylint: ``too-many-arguments`` -- the example's fixtures and its row of the table.
-        """
+        """800 where it was sent by Jan 17, and 800 - 200 = 600 from Jan 18 where after."""
         _true_up(card, "800.00", _JAN[17])
         _matched(_line(seed_user, card, sent=sent), paid)
 

@@ -12,7 +12,7 @@ the fixed-days grid.
 
 **Each exhaustive sweep is ONE test that loops rather than a parametrised
 case per pair**, deliberately: every item in this suite is one database
-clone (about 0.076 s, ``tests/conftest.py``'s ``db`` fixture is autouse), so
+clone (about 0.076 s, ``tests/conftest.py``'s ``own_database`` fixture is autouse), so
 378 pairs as 378 items would spend 30 s cloning databases these pure cases
 never touch.  A failing assertion names the pair, the anchor and the day.
 

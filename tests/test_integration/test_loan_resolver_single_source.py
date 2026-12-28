@@ -31,6 +31,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.services import (
@@ -153,7 +155,7 @@ def _settle_one_payment(seed_user, loan_account, period):
     ``test_loan_principal_settles.py``.
     """
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan_account, period,
+        seed_user, seed_user["account"], loan_account, period,
         amount=FIXED_PI, settled_on=period.start_date,
     )
     # COMMITTED before the surfaces are read (plan step balance:X-i3).  The
@@ -223,9 +225,8 @@ def _savings_debt_card_total_debt(user_id):
 # -- C15-1 / C15-6 fixed-rate cross-surface tests --------------------------
 
 
-def test_fixed_loan_card_equals_savings_before_settle(
-    app, auth_client, seed_user, seed_periods, db,
-):
+@pytest.mark.usefixtures("seed_periods")
+def test_fixed_loan_card_equals_savings_before_settle(app, auth_client, seed_user):
     """C15-1 (pre-settle): every surface displays the same $300,000 anchor.
 
     Fresh fixed-rate mortgage with one origination event and zero
@@ -259,7 +260,7 @@ def test_fixed_loan_card_equals_savings_before_settle(
 
 
 def test_fixed_loan_card_equals_savings_after_settle(  # C15-1 / C15-6
-    app, auth_client, seed_user, seed_periods, db,
+    app, auth_client, seed_user, seed_periods,
 ):
     """C15-1 (post-settle) + C15-6: after one settled PITI transfer,
     every display surface shows the same hand-computed balance.
@@ -301,8 +302,9 @@ def test_fixed_loan_card_equals_savings_after_settle(  # C15-1 / C15-6
 # -- C15-2 ARM cross-surface stability ------------------------------------
 
 
+@pytest.mark.usefixtures("seed_periods")
 def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
-    app, auth_client, seed_user, seed_periods, db,
+    app, auth_client, seed_user,
 ):
     """C15-2 / E-02 invariant: ARM in its fixed-rate window displays
     the SAME monthly P&I as the resolver's hand-computed constant.

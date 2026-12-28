@@ -98,7 +98,7 @@ def _create_profile(seed_user):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -161,7 +161,8 @@ def _make_deduction(profile, name="401k", amount="200.00",
 class TestSalaryRaiseUniqueConstraint:
     """Direct INSERT collisions surface IntegrityError on the C-23 constraint."""
 
-    def test_duplicate_non_recurring_raise_rejected(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_non_recurring_raise_rejected(self, app, seed_user):
         """Two non-recurring raises sharing (profile, type, start date) collide."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -186,9 +187,8 @@ class TestSalaryRaiseUniqueConstraint:
                 f"constraint={getattr(getattr(excinfo.value.orig, 'diag', None), 'constraint_name', None)!r}"
             )
 
-    def test_distinct_date_or_type_allowed(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_distinct_date_or_type_allowed(self, app, seed_user):
         """A different year, month, day or type creates distinct raises.
 
         The day is new since migration ``6740ce13e174`` keyed the guard on the
@@ -216,9 +216,8 @@ class TestSalaryRaiseUniqueConstraint:
             )
             assert count == 5
 
-    def test_same_shape_on_different_profile_allowed(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_same_shape_on_different_profile_allowed(self, app, seed_user):
         """The constraint scopes to a single salary profile, not user-wide."""
         with app.app_context():
             profile_a = _create_profile(seed_user)
@@ -257,9 +256,8 @@ class TestSalaryRaiseUniqueConstraint:
 class TestPaycheckLineUniqueConstraint:
     """Direct INSERT collisions surface IntegrityError on the C-23 constraint."""
 
-    def test_duplicate_name_on_same_profile_rejected(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_name_on_same_profile_rejected(self, app, seed_user):
         """Two deductions sharing (profile, name) collide."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -284,9 +282,8 @@ class TestPaycheckLineUniqueConstraint:
                 excinfo.value, PAYCHECK_LINES_UNIQUE,
             )
 
-    def test_duplicate_blocked_even_when_first_is_inactive(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_blocked_even_when_first_is_inactive(self, app, seed_user):
         """is_active toggle does not exempt rows from the unique key.
 
         The audit cited this as a deliberate tradeoff: a deactivated
@@ -319,9 +316,8 @@ class TestPaycheckLineUniqueConstraint:
                 excinfo.value, PAYCHECK_LINES_UNIQUE,
             )
 
-    def test_distinct_name_or_profile_allowed(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_distinct_name_or_profile_allowed(self, app, seed_user):
         """Different name or profile creates distinct deductions."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -341,9 +337,8 @@ class TestPaycheckLineUniqueConstraint:
 class TestAddRaiseRoute:
     """POST /salary/<id>/raises double-submit handling."""
 
-    def test_double_submit_creates_one_raise(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_double_submit_creates_one_raise(self, app, auth_client, seed_user):
         """Duplicate POST returns idempotent success and one row."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -378,9 +373,8 @@ class TestAddRaiseRoute:
             )
             assert count == 1
 
-    def test_distinct_year_creates_two_rows(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_distinct_year_creates_two_rows(self, app, auth_client, seed_user):
         """A different start year is a different raise -- both succeed."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -415,9 +409,8 @@ class TestAddRaiseRoute:
 class TestUpdateRaiseRoute:
     """POST /salary/raises/<id>/edit collision handling."""
 
-    def test_rename_to_existing_key_returns_warning(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rename_to_existing_key_returns_warning(self, app, auth_client, seed_user):
         """Editing a raise to collide with a sibling redirects with a warning."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -457,9 +450,8 @@ class TestUpdateRaiseRoute:
 class TestAddDeductionRoute:
     """POST /salary/<id>/lines double-submit handling."""
 
-    def test_double_submit_creates_one_deduction(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_double_submit_creates_one_deduction(self, app, auth_client, seed_user):
         """Duplicate POST returns idempotent success and one row."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -496,9 +488,8 @@ class TestAddDeductionRoute:
             )
             assert count == 1
 
-    def test_distinct_name_creates_two_rows(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_distinct_name_creates_two_rows(self, app, auth_client, seed_user):
         """Different name is a different deduction -- both succeed."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -535,9 +526,8 @@ class TestAddDeductionRoute:
 class TestUpdateDeductionRoute:
     """POST /salary/lines/<id>/edit collision handling."""
 
-    def test_rename_to_existing_name_returns_warning(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_rename_to_existing_name_returns_warning(self, app, auth_client, seed_user):
         """Editing a deduction's name to collide with a sibling redirects with a warning."""
         with app.app_context():
             profile = _create_profile(seed_user)

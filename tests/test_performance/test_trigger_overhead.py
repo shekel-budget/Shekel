@@ -35,7 +35,7 @@ import time
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._audit_trigger_workloads import WORKLOADS, audit_triggers_off
 
 # Number of timing iterations for more stable measurements.
@@ -122,15 +122,12 @@ class TestAuditTriggerOverheadReport:
     """Time every workload with and without the audit trigger, and print it."""
 
     @pytest.mark.parametrize("workload_class", WORKLOADS, ids=lambda cls: cls.key)
-    def test_overhead_is_reported(self, app, db, perf_user, capsys, workload_class):  # pylint: disable=unused-argument
+    def test_overhead_is_reported(self, perf_user, capsys, workload_class):
         """Time one workload through the paired harness and print the ratio.
 
         Each sample is one :meth:`~tests._audit_trigger_workloads.Workload.reset`
         (untimed) and one :meth:`~tests._audit_trigger_workloads.Workload.act`
         (timed); the commit after it is untimed too.
-
-        Pylint: ``unused-argument`` -- ``app`` and ``db`` are requested for the
-        application context and the test's own database.
         """
         workload = workload_class(perf_user)
 
@@ -139,7 +136,7 @@ class TestAuditTriggerOverheadReport:
             start = time.perf_counter()
             workload.act()
             elapsed_ms = (time.perf_counter() - start) * 1000
-            _db.session.commit()
+            db.session.commit()
             return elapsed_ms
 
         _report(capsys, workload.label, *_paired_overhead(_sample))

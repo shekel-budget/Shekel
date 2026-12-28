@@ -40,7 +40,7 @@ from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 # Every year this application's calendar admits
 # (``app.utils.dates.CALENDAR_DATE_MIN``..``CALENDAR_DATE_MAX``).  The
 # whole-calendar checks below sweep it INSIDE one test rather than through
-# ``parametrize``: ``tests/conftest.py``'s ``db`` fixture is autouse and
+# ``parametrize``: ``tests/conftest.py``'s ``own_database`` fixture is autouse and
 # drops and clones a database per ITEM, so 101 parametrised items bought
 # ~101 database clones to run 0.002 s of arithmetic.  The failure message
 # carries the offending years, which is strictly more legible than 101

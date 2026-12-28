@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum, GoalModeEnum, IncomeUnitEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.models.salary_profile import SalaryProfile
 from app.models.savings_goal import SavingsGoal
@@ -109,7 +110,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
     """
 
     @staticmethod
-    def _fund_the_account(db, seed_user, account):
+    def _fund_the_account(seed_user, account):
         """Name the owner's profile as the account's funding job.
 
         Without the link (**R-SAL5**) the loader resolves no profile, projects
@@ -137,14 +138,14 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         db.session.commit()
 
     def test_savings_projects_each_profile_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /savings builds one paycheck pricer for the owner's profile."""
         with app.app_context():
             account = _seed_projecting_account(
-                db, seed_user, seed_periods_today,
+                seed_user, seed_periods_today,
             )
-            self._fund_the_account(db, seed_user, account)
+            self._fund_the_account(seed_user, account)
 
         with counting_calls(_PROJECTION_DOOR) as counts:
             resp = auth_client.get("/savings")
@@ -157,7 +158,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         )
 
     def test_retirement_projects_each_profile_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /retirement builds one paycheck pricer for the profile.
 
@@ -167,9 +168,9 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         """
         with app.app_context():
             account = _seed_projecting_account(
-                db, seed_user, seed_periods_today,
+                seed_user, seed_periods_today,
             )
-            self._fund_the_account(db, seed_user, account)
+            self._fund_the_account(seed_user, account)
 
         with counting_calls(_PROJECTION_DOOR) as counts:
             resp = auth_client.get("/retirement")
@@ -183,7 +184,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         )
 
     @staticmethod
-    def _seed_a_salary_row(db, seed_user, seed_periods_today):
+    def _seed_a_salary_row(seed_user, seed_periods_today):
         """Give the owner's profile a definition and ONE generated paycheck row.
 
         What makes ``/grid`` price a salary row through the AMOUNT MODEL
@@ -208,7 +209,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         )
         db.session.add(template)
         db.session.flush()
-        make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
         profile.template_id = template.id
         db.session.flush()
         row = generate_row_of(template, seed_periods_today[0])
@@ -216,7 +217,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         return row
 
     def test_savings_prices_a_salary_row_and_a_feed_through_one_pricer(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /savings builds ONE pricer when it reads BOTH paycheck paths.
 
@@ -249,10 +250,10 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         """
         with app.app_context():
             account = _seed_projecting_account(
-                db, seed_user, seed_periods_today,
+                seed_user, seed_periods_today,
             )
-            self._fund_the_account(db, seed_user, account)
-            self._seed_a_salary_row(db, seed_user, seed_periods_today)
+            self._fund_the_account(seed_user, account)
+            self._seed_a_salary_row(seed_user, seed_periods_today)
 
         with counting_calls(_PROJECTION_DOOR) as counts, \
                 counting_calls(_CALENDAR_DOOR, _HELD_CALENDAR_DOOR) as calendars, \
@@ -282,7 +283,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         )
 
     def test_savings_prices_its_current_paycheck_through_the_pricer(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /savings builds the pricer even when the profile funds nothing.
 
@@ -298,7 +299,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         in this counter.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
             db.session.add(SavingsGoal(
                 user_id=seed_user["user"].id,
                 account_id=seed_user["account"].id,
@@ -327,7 +328,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         )
 
     def test_retirement_prices_its_income_target_through_the_pricer(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /retirement builds the pricer even when the profile funds nothing.
 
@@ -349,7 +350,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         there.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_calls(_PROJECTION_DOOR) as counts:
             resp = auth_client.get("/retirement")
@@ -364,7 +365,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         )
 
     @staticmethod
-    def _seed_forever_raise(db, seed_user):
+    def _seed_forever_raise(seed_user):
         """One recurring 5% January raise from next year, believed forever."""
         profile = (
             db.session.query(SalaryProfile)
@@ -379,7 +380,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         return row.id, effective
 
     def test_a_probed_raise_set_is_exactly_one_more_pricer(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A readiness refresh at a probed end year builds TWO pricers, not N.
 
@@ -394,10 +395,10 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         """
         with app.app_context():
             account = _seed_projecting_account(
-                db, seed_user, seed_periods_today,
+                seed_user, seed_periods_today,
             )
-            self._fund_the_account(db, seed_user, account)
-            raise_id, effective = self._seed_forever_raise(db, seed_user)
+            self._fund_the_account(seed_user, account)
+            raise_id, effective = self._seed_forever_raise(seed_user)
 
         with counting_calls(_PROJECTION_DOOR) as stored_counts:
             resp = auth_client.get(
@@ -430,7 +431,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         )
 
     def test_investment_projects_each_profile_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET the investment dashboard builds one pricer for the profile.
 
@@ -441,9 +442,9 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         """
         with app.app_context():
             account = _seed_projecting_account(
-                db, seed_user, seed_periods_today,
+                seed_user, seed_periods_today,
             )
-            self._fund_the_account(db, seed_user, account)
+            self._fund_the_account(seed_user, account)
             account_id = account.id
 
         with counting_calls(_PROJECTION_DOOR) as counts:

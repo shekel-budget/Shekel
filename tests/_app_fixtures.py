@@ -23,7 +23,7 @@ import pytest
 from flask import Flask
 
 from app import create_app, tax_law as app_tax_law
-from app.extensions import db as _db
+from app.extensions import db
 from app.utils.dates import DISPLAY_TIMEZONE
 from tests._fixture_profile import (
     _profile_new_timings,
@@ -71,29 +71,6 @@ def fast_bcrypt():
     _bcrypt.gensalt = _fast_gensalt
     yield
     _bcrypt.gensalt = _original_gensalt
-
-
-@pytest.fixture(autouse=True)
-def disable_hibp_check(monkeypatch):
-    """Disable the HIBP breached-password check by default.
-
-    ``hash_password`` is invoked from dozens of fixtures (every
-    ``seed_user`` variant, plus per-test registration helpers) and
-    making each one perform an outbound HTTP call would (a) break the
-    suite's hermeticity, (b) slow it by an order of magnitude, and
-    (c) silently mask test results during HIBP outages.
-
-    Tests that exercise HIBP behaviour explicitly flip this back on
-    via ``monkeypatch.setenv("HIBP_CHECK_ENABLED", "true")`` after
-    mocking ``requests.get``.  ``monkeypatch`` is function-scoped so
-    the override is local to a single test even when the autouse
-    fixture has already run.
-
-    See audit finding F-086 / commit C-11 for the production posture
-    (default-on) and ``app/services/auth_service.py:_check_pwned_password``
-    for the runtime read.
-    """
-    monkeypatch.setenv("HIBP_CHECK_ENABLED", "false")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -155,7 +132,7 @@ def _calendar_sweep():
 def each_request_has_its_own_g():
     """Give every test-client request a ``flask.g`` of its own, as production does.
 
-    The ``db`` fixture below runs each test inside ONE application context,
+    The ``own_database`` fixture below runs each test inside ONE application context,
     and a test-client request REUSES that context -- and its ``g`` -- rather
     than pushing its own.  Flask-Login caches the signed-in user on ``g``, so
     before this, once any request had cached one, every later request in the
@@ -177,8 +154,8 @@ def each_request_has_its_own_g():
         yield
 
 
-@pytest.fixture(scope="session")
-def app():
+@pytest.fixture(scope="session", name="app")
+def _app():
     """Create the Flask application configured for testing."""
     application = create_app("testing")
     yield application
@@ -199,9 +176,9 @@ def setup_database(app):
     page that references one).
 
     **Then it drops that start-up database**, with the engine released
-    first, as the ``db`` fixture's teardown releases it.  It served no
+    first, as the ``own_database`` fixture's teardown releases it.  It served no
     test, and a test's database lives exactly as long as the test
-    (ruling#3870): each test's ``db`` clones under this worker's
+    (ruling#3870): each test's ``own_database`` clones under this worker's
     name with no drop before it, so the first one must find the name
     free, and a world's build takes the name as its scratch the same
     way.  ``pytest_sessionfinish`` (``tests/conftest.py``) still drops
@@ -220,24 +197,22 @@ def setup_database(app):
     """
     with app.app_context():
         _refresh_ref_cache_and_jinja_globals(app)
-        bind_db_clock_rewriter(_db.engine)
-        _db.session.remove()
-        _db.engine.dispose()
+        bind_db_clock_rewriter(db.engine)
+        db.session.remove()
+        db.engine.dispose()
     _drop_worker_database(_WORKER_DB_NAME)
     yield
 
 
 @pytest.fixture(scope="session")
-def _seeded_snapshots(request, app, setup_database):  # pylint: disable=unused-argument
+def _seeded_snapshots(request, app):
     """Every world this run's tests declare, built ONCE on this worker, in one pass.
 
-    Requested only by :func:`_declared_world`, from inside the ``db`` fixture of
+    Requested only by :func:`_declared_world`, from inside the ``own_database`` fixture of
     the first test on this worker that declares a world, before that test's
-    clone exists, so it runs with the worker's database name free and the
-    test's environment fixtures applied, which a build needs
-    (:func:`tests._seeded_start_states.built_worlds`).  A test that named
-    it as an argument would set it up before those fixtures, and the build
-    would refuse.  A run whose tests declare no world never builds one.
+    clone exists, so it runs with the worker's database name free, which a
+    build needs (:func:`tests._seeded_start_states.built_worlds`).  A run whose
+    tests declare no world never builds one.
 
     Returns:
         ``{name: (snapshot_database_name, ids)}``, every snapshot dropped at
@@ -266,28 +241,20 @@ def _declared_world(request):
 
 
 @pytest.fixture(autouse=True)
-def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unused-argument
-    """Provide a freshly-cloned database for each test.
+def own_database(app, request):
+    """Give each test a freshly-cloned database, and hand back nothing.
 
-    **It DEPENDS on ``disable_hibp_check`` rather than merely coexisting with
-    it** (plan step balance:X-be-2).  Both are autouse and function-scoped, so
-    every test gets both either way, but pytest builds the fixture list from
-    ``dir(module)``, which is ALPHABETICAL, and ``"db" < "disable_hibp_check"``.
-    That is the whole of why this one used to run first: not scope, and
-    nothing about what it does.  Harmless while it issued nothing but DDL; it
-    can now run a seeded start state's builder, which is ordinary application
-    code, and the first attempt built its owner with the HIBP check still live
-    -- ``hash_password`` refused the suite's own seed password with a message
-    about a data breach.
+    **It yields no value, and a test never names it** (step#7323).  It runs for
+    every test by itself, and the object a test reads its database through is
+    the one ``app.extensions`` holds, so whoever reads it imports it:
+    ``from app.extensions import db``.  A fixture named ``db`` that yielded the
+    same object gave it two names, and in most files the one hid the other.
 
-    **So the dependency edge is the only thing pinning this order**, and
-    renaming either fixture would otherwise silently re-sort them.  It is the
-    one edge a builder needs: the two-factor key it also needs is in the
-    environment before the app is imported (``tests/conftest.py``,
-    ruling#3890), so no fixture order can miss it.  The edge is what makes the
-    ordering a stated requirement rather than an alphabetical accident, and
-    ``_refuse_a_build_the_environment_is_not_ready_for`` is what says so out
-    loud if the next builder needs a fixture nobody added here.
+    What a seeded start state's builder needs of the environment, the
+    two-factor key and the breached-password check turned off, is written in
+    ``tests/conftest.py`` before the app is imported, so no fixture order can
+    miss it.  ``setup_database`` is ready before this runs, since pytest sets a
+    session's fixtures up before any one test's.
 
     Clones the per-worker DB from ``shekel_test_template`` via
     ``CREATE DATABASE ... TEMPLATE ... STRATEGY WAL_LOG``
@@ -376,7 +343,7 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
     """
     if _WORKER_DB_NAME is None:
         raise RuntimeError(
-            "db fixture invoked from a process that skipped "
+            "own_database invoked from a process that skipped "
             "_bootstrap_worker_database (xdist master?).  The "
             "master should not run tests; check pytest-xdist's "
             "scheduling configuration."
@@ -408,7 +375,7 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
         # in it too -- a profile harness that silently dropped rows for
         # failing tests would bias the summary toward the passing path.
         # The ``with _profile_step(..., "call")`` captures the elapsed time
-        # of the ``yield _db`` (i.e. the test body itself); context manager
+        # of the ``yield`` (i.e. the test body itself); context manager
         # exit fires after pytest sends back to this generator, so the timer
         # covers the test exactly.
         try:
@@ -420,13 +387,13 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
                 # the explicit reseat covers the edge case where a
                 # future migration changes the seeded ID set and an
                 # unaware test would otherwise hit a Jinja Undefined.
-                # First access to _db.session here triggers a fresh
+                # First access to db.session here triggers a fresh
                 # pool connection to the cloned DB at the (unchanged)
                 # URL the engine has been bound to since app-create.
                 _refresh_ref_cache_and_jinja_globals(app)
 
             with _profile_step(timings, "call"):
-                yield _db
+                yield
         finally:
             with _profile_step(timings, "teardown"):
                 # Detach the scoped session and close the engine pool,
@@ -437,15 +404,15 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
                 # connection its test severed) must not leave the
                 # database standing for the next test's clone to refuse.
                 try:
-                    _db.session.remove()
-                    _db.engine.dispose()
+                    db.session.remove()
+                    db.engine.dispose()
                 finally:
                     _drop_worker_database(_WORKER_DB_NAME)
             _profile_write_row(nodeid, timings)
 
 
 @pytest.fixture()
-def below_the_old_credit_drop(db):
+def below_the_old_credit_drop():
     """The case's database, stepped down below step#1034's column drop.
 
     For a case of a revision below ``b7bf7238c785`` that plants or reads the
@@ -457,7 +424,7 @@ def below_the_old_credit_drop(db):
 
 
 @pytest.fixture()
-def below_the_transfer_column_drop(db):
+def below_the_transfer_column_drop():
     """The case's database, stepped down below plan step ``balance:X-bi-6-5``'s column drop.
 
     For a migration case of a lower revision, requested as
@@ -488,12 +455,12 @@ def owner_client(client):
 
 
 @pytest.fixture()
-def seeded_world(request, app, db):  # pylint: disable=unused-argument
+def seeded_world(request):
     """The world this test declared, as the plain data its builder returned.
 
-    Depends on ``db`` so it can only be read after this test's own copy of the
-    world exists; the worlds it reads were built before ``db`` cloned it, so
-    asking costs nothing.
+    ``own_database`` has run by then, as it does before anything a test asks
+    for, so this test's own copy of the world exists; the worlds it reads were
+    built before that copy was made, so asking costs nothing.
 
     Returns:
         A per-test copy of the builder's dict -- ids and scalars.  A copy, as
@@ -519,8 +486,8 @@ def seeded_world(request, app, db):  # pylint: disable=unused-argument
     return dict(ids)
 
 
-@pytest.fixture()
-def client(app, db):
+@pytest.fixture(name="client")
+def _client(app):
     """Provide a Flask test client."""
     return app.test_client()
 

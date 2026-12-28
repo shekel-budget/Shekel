@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import IncomeCreation, NewEnvelope, SkipRequest
 from app.services.statement_match._outcome import FiledMerchant
@@ -23,7 +24,7 @@ from ._helpers import _batch, _match, _creation
 class TestTheReceiptSaysWhatHappened:
     """A pass that reports only "done" is a pass nobody can check."""
 
-    def test_it_counts_each_EFFECT_separately(self, app, db, seed_user):
+    def test_it_counts_each_EFFECT_separately(self, app, seed_user):
         """Settling, re-dating and recording are three different acts.
 
         A single "3 items applied" would hide which: settling books money the
@@ -64,7 +65,7 @@ class TestTheReceiptSaysWhatHappened:
                     ),
                 ],
                 creations=[_creation(
-                    seed_user, swipe,
+                    swipe,
                     new_envelope=NewEnvelope(
                         name="Amazon",
                         category_id=seed_user["categories"]["Groceries"].id,
@@ -79,9 +80,7 @@ class TestTheReceiptSaysWhatHappened:
             assert outcome.envelopes_created == 1
             assert outcome.moved_nothing is False
 
-    def test_only_the_CREATE_arm_names_the_merchant_it_filed_for(
-        self, app, db, seed_user,
-    ):
+    def test_only_the_CREATE_arm_names_the_merchant_it_filed_for(self, app, seed_user):
         """``AppliedItem.merchant`` is the create door's fact and nobody else's.
 
         Plan step ``bank_import:X-gx``, finding **BI-495**: the receipt's
@@ -129,8 +128,8 @@ class TestTheReceiptSaysWhatHappened:
                     seed_user, lines=[matched_line], transactions=[projected],
                 )],
                 creations=[
-                    _creation(seed_user, named, transaction_id=envelope.id),
-                    _creation(seed_user, nameless, transaction_id=envelope.id),
+                    _creation(named, transaction_id=envelope.id),
+                    _creation(nameless, transaction_id=envelope.id),
                 ],
                 incomes=[IncomeCreation(line_id=deposit.id)],
                 skips=[SkipRequest(line_id=to_skip.id)],
@@ -149,9 +148,7 @@ class TestTheReceiptSaysWhatHappened:
                 (to_skip.id,): None,
             }
 
-    def test_a_pass_that_only_CONFIRMS_says_it_moved_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_pass_that_only_CONFIRMS_says_it_moved_nothing(self, app, seed_user):
         """An applied item is not the same as a changed record.
 
         A match on a row already carrying the bank's own day writes no column,
@@ -176,9 +173,7 @@ class TestTheReceiptSaysWhatHappened:
             assert outcome.applied_count == 1
             assert outcome.moved_nothing is True
 
-    def test_a_pass_that_only_REPRICES_does_NOT_say_it_moved_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_pass_that_only_REPRICES_does_NOT_say_it_moved_nothing(self, app, seed_user):
         """The receipt was not merely silent about an amount -- it was FALSE.
 
         Plan step **bank_import:X-f6d-1**, found by adversarial design review
@@ -227,7 +222,7 @@ class TestTheReceiptSaysWhatHappened:
             db.session.expire_all()
             assert settled_figure(row) == Decimal("180.04")
 
-    def test_an_EMPTY_pass_is_not_an_error(self, app, db, seed_user):
+    def test_an_EMPTY_pass_is_not_an_error(self, app, seed_user):
         """Ticking nothing and pressing Apply is an ordinary thing to do."""
         with app.app_context():
             outcome = _batch(seed_user)
@@ -259,14 +254,12 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
     def _applied(self, seed_user, line, envelope):
         """Apply one creation and return its single AppliedItem."""
         outcome = _batch(seed_user, creations=[
-            _creation(seed_user, line, transaction_id=envelope.id),
+            _creation(line, transaction_id=envelope.id),
         ])
         assert outcome.applied_count == 1, outcome.refused
         return outcome.applied[0]
 
-    def test_a_REFUND_reads_as_money_the_bank_GAVE_BACK(
-        self, app, db, seed_user,
-    ):
+    def test_a_REFUND_reads_as_money_the_bank_GAVE_BACK(self, app, seed_user):
         """The line the merchant credit arrives on."""
         with app.app_context():
             envelope = a_transaction(
@@ -290,9 +283,7 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
             assert "$-42.00" not in item.summary
             assert item.amount == Decimal("42.00")
 
-    def test_an_ORDINARY_swipe_still_reads_as_money_the_bank_TOOK(
-        self, app, db, seed_user,
-    ):
+    def test_an_ORDINARY_swipe_still_reads_as_money_the_bank_TOOK(self, app, seed_user):
         """The control, so the verb is derived and not hard-coded."""
         with app.app_context():
             envelope = a_transaction(

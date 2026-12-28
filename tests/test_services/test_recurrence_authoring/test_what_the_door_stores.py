@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+from app.extensions import db
 from app.models.recurrence_stretch import RecurrenceStretch
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
@@ -51,7 +52,7 @@ class TestThePerMonthCeilingRoundTrips:
     nominal day's own rule, one column over.
     """
 
-    def test_a_ceilinged_rule_stores_and_reads_its_ceiling(self, seed_user, db):
+    def test_a_ceilinged_rule_stores_and_reads_its_ceiling(self, seed_user):
         """Every paycheck at most 2 a month round-trips through the row."""
         user_id = seed_user["user"].id
         calendar = calendar_for(user_id)
@@ -68,9 +69,7 @@ class TestThePerMonthCeilingRoundTrips:
         assert resolve(recurrence_spec(rule), calendar).newest.max_per_month == 2
         assert_reauthoring_changes_nothing(rule)
 
-    def test_the_stated_cadence_reader_drops_a_ceiling_a_month_unit_cannot_hold(
-        self, seed_user, db,
-    ):
+    def test_the_stated_cadence_reader_drops_a_ceiling_a_month_unit_cannot_hold(self, seed_user):
         """Re-cadencing a ceilinged paycheck rule to monthly reads no ceiling.
 
         The edit form's repair path: it states the NEW cadence over the stored
@@ -104,7 +103,7 @@ class TestThePerMonthCeilingRoundTrips:
             max_per_month=1,
         ).max_per_month == 1
 
-    def test_the_database_refuses_a_zero_ceiling(self, seed_user, db):
+    def test_the_database_refuses_a_zero_ceiling(self, seed_user):
         """``ck_recurrence_stretches_positive_max_per_month`` is the floor at the table."""
         user_id = seed_user["user"].id
         rule = author_rule(
@@ -131,7 +130,7 @@ class TestTheStartingPlaceRoundTrips:
     re-dating will state, so the round trip is graded at one.
     """
 
-    def test_a_new_rule_starts_at_its_lines_first_place(self, seed_user, db):
+    def test_a_new_rule_starts_at_its_lines_first_place(self, seed_user):
         """A spec that states none writes the line's first place."""
         user_id = seed_user["user"].id
         rule = author_rule(
@@ -144,7 +143,7 @@ class TestTheStartingPlaceRoundTrips:
 
         assert rule.newest.from_place == FIRST_PLACE_IN_LINE
 
-    def test_a_later_starting_place_stores_and_reads_back(self, seed_user, db):
+    def test_a_later_starting_place_stores_and_reads_back(self, seed_user):
         """Dates starting at the line's 6th place: the row, the spec and the value say 6."""
         user_id = seed_user["user"].id
         calendar = calendar_for(user_id)
@@ -161,9 +160,7 @@ class TestTheStartingPlaceRoundTrips:
         assert resolve(recurrence_spec(rule), calendar).newest.from_place == 6
         assert_reauthoring_changes_nothing(rule)
 
-    def test_a_restated_cadence_carries_the_stored_starting_place(
-        self, seed_user, db,
-    ):
+    def test_a_restated_cadence_carries_the_stored_starting_place(self, seed_user):
         """Re-cadencing a rule read back from the row keeps where its dates start.
 
         The edit form's path (``RecurrenceSubmission.applied_to``) states a new
@@ -193,9 +190,7 @@ class TestTheStartingPlaceRoundTrips:
         assert rule.newest.interval_n == 3
         assert rule.newest.from_place == 6
 
-    def test_the_database_refuses_a_starting_place_before_the_first(
-        self, seed_user, db,
-    ):
+    def test_the_database_refuses_a_starting_place_before_the_first(self, seed_user):
         """``ck_recurrence_stretches_positive_from_place`` is the floor at the table."""
         user_id = seed_user["user"].id
         rule = author_rule(
@@ -227,22 +222,22 @@ class TestWhereTheRepeatBegan:
         return calendar_for(seed_user["user"].id)
 
     @pytest.fixture(name="monthly")
-    def _monthly(self, seed_user, db, calendar):
+    def _monthly(self, seed_user, calendar):
         """A monthly rule whose dates and repeat both start at its line's first place."""
         rule = author_rule(
             spec_for(MONTHLY, user_id=seed_user["user"].id), calendar,
             bare_expense_template(db.session, seed_user),
         )
-        assert _began(db, rule) == (1, 1)
+        assert _began(rule) == (1, 1)
         return rule
 
-    def test_a_re_dating_leaves_it(self, db, monthly, calendar):
+    def test_a_re_dating_leaves_it(self, monthly, calendar):
         """Dates from the 6th place on: the repeat still began at the first."""
         reauthor_rule(
             monthly, replace(recurrence_spec(monthly), starts_at_place=6), calendar,
         )
 
-        assert _began(db, monthly) == (6, 1)
+        assert _began(monthly) == (6, 1)
 
     @pytest.mark.parametrize("stated", [
         {"interval_n": 2},
@@ -250,22 +245,20 @@ class TestWhereTheRepeatBegan:
         {"unit": RecurrenceUnitEnum.WEEK},
         {"unit": RecurrenceUnitEnum.PERIOD, "max_per_month": 2},
     ])
-    def test_a_change_of_how_often_moves_it_to_the_new_start(
-        self, db, monthly, calendar, stated,
-    ):
+    def test_a_change_of_how_often_moves_it_to_the_new_start(self, monthly, calendar, stated):
         """To the 6th place, where the new dates start; a re-dating to the 9th leaves it."""
         reauthor_rule(
             monthly, replace(recurrence_spec(monthly), starts_at_place=6, **stated),
             calendar,
         )
-        assert _began(db, monthly) == (6, 6)
+        assert _began(monthly) == (6, 6)
 
         reauthor_rule(
             monthly, replace(recurrence_spec(monthly), starts_at_place=9), calendar,
         )
-        assert _began(db, monthly) == (9, 6)
+        assert _began(monthly) == (9, 6)
 
-    def test_a_ceiling_alone_is_a_change(self, db, monthly, calendar):
+    def test_a_ceiling_alone_is_a_change(self, monthly, calendar):
         """Every paycheck, then every paycheck at most 2 a month: another schedule."""
         each = replace(
             recurrence_spec(monthly), unit=RecurrenceUnitEnum.PERIOD, starts_at_place=3,
@@ -275,9 +268,9 @@ class TestWhereTheRepeatBegan:
             monthly, replace(each, max_per_month=2, starts_at_place=5), calendar,
         )
 
-        assert _began(db, monthly) == (5, 5)
+        assert _began(monthly) == (5, 5)
 
-    def test_twelve_months_for_a_year_is_none(self, db, monthly, calendar):
+    def test_twelve_months_for_a_year_is_none(self, monthly, calendar):
         """The two are one cadence in two spellings, so nothing began."""
         yearly = replace(
             recurrence_spec(monthly), unit=RecurrenceUnitEnum.YEAR, starts_at_place=4,
@@ -287,9 +280,9 @@ class TestWhereTheRepeatBegan:
             yearly, unit=RecurrenceUnitEnum.MONTH, interval_n=12, starts_at_place=7,
         ), calendar)
 
-        assert _began(db, monthly) == (7, 4)
+        assert _began(monthly) == (7, 4)
 
-    def test_a_start_put_before_it_takes_it_along(self, db, monthly, calendar):
+    def test_a_start_put_before_it_takes_it_along(self, monthly, calendar):
         """Dates from the 7th place, under a repeat that began at the 9th: it is the 7th.
 
         "Stop on Mar 22" does it, whose last bill is an older one.  Every place from the
@@ -301,10 +294,10 @@ class TestWhereTheRepeatBegan:
         reauthor_rule(monthly, weekly, calendar)
         reauthor_rule(monthly, replace(weekly, starts_at_place=7), calendar)
 
-        assert _began(db, monthly) == (7, 7)
+        assert _began(monthly) == (7, 7)
 
     @pytest.mark.parametrize(("its_own_prices", "began"), [(True, 5), (False, 1)])
-    def test_a_change_made_and_unmade(self, db, monthly, calendar, its_own_prices, began):
+    def test_a_change_made_and_unmade(self, monthly, calendar, its_own_prices, began):
         """Monthly, every paycheck from the 5th place, then monthly again from the same place.
 
         ``begin_the_line`` opens a price series beside each change, the 2nd and the 3rd here,
@@ -323,12 +316,12 @@ class TestWhereTheRepeatBegan:
             if its_own_prices:
                 read_prices_from(monthly, series)
 
-        assert _began(db, monthly) == (5, began)
+        assert _began(monthly) == (5, began)
 
 
     @pytest.mark.parametrize(("series", "began"), [(1, 1), (2, 5)])
     def test_the_days_a_card_gave_before_its_payment_left_it(
-        self, db, monthly, calendar, series, began,
+        self, monthly, calendar, series, began,
     ):
         """Monthly to the 4th place, and on a card's due dates from the 5th.
 
@@ -341,10 +334,10 @@ class TestWhereTheRepeatBegan:
         ), calendar)
         read_prices_from(monthly, series)
 
-        assert _began(db, monthly) == (5, began)
+        assert _began(monthly) == (5, began)
 
 
-def _began(db, rule):
+def _began(rule):
     """``(where its dates start, where its repeat began)`` as the rows hold them."""
     db.session.commit()
     db.session.expire(rule)
@@ -360,7 +353,7 @@ class TestTheEarlierTermsAreKept:
     """
 
     @pytest.fixture(name="rent")
-    def _rent(self, seed_user, db):
+    def _rent(self, seed_user):
         """Rent on the 25th from Jan 25, its 3rd re-dated to Mar 10 and its 6th to Jun 12."""
         user_id = seed_user["user"].id
         calendar = calendar_for(user_id)
@@ -372,22 +365,22 @@ class TestTheEarlierTermsAreKept:
             reauthor_rule(rule, replace(
                 recurrence_spec(rule), starts_on=day, starts_at_place=place,
             ), calendar)
-        assert _terms(db, rule) == [
+        assert _terms(rule) == [
             (1, date(2026, 1, 25)), (3, date(2026, 3, 10)), (6, date(2026, 6, 12)),
         ]
         return rule
 
-    def test_a_later_start_drops_only_what_it_reaches(self, db, rent, seed_user):
+    def test_a_later_start_drops_only_what_it_reaches(self, rent, seed_user):
         """Dates from the 5th on the 20th: the 1st and the 3rd's stay, the 6th's goes."""
         reauthor_rule(rent, replace(
             recurrence_spec(rent), starts_on=date(2026, 5, 20), starts_at_place=5,
         ), calendar_for(seed_user["user"].id))
 
-        assert _terms(db, rent) == [
+        assert _terms(rent) == [
             (1, date(2026, 1, 25)), (3, date(2026, 3, 10)), (5, date(2026, 5, 20)),
         ]
 
-    def test_the_same_start_writes_over_its_own_terms_alone(self, db, rent, seed_user):
+    def test_the_same_start_writes_over_its_own_terms_alone(self, rent, seed_user):
         """The 3rd's re-dated again, to Mar 4: its row is changed and the 1st's is not."""
         first, third, _sixth = sorted(rent.stretches, key=lambda s: s.from_place)
         kept = (first.id, third.id)
@@ -395,38 +388,38 @@ class TestTheEarlierTermsAreKept:
             recurrence_spec(rent), starts_on=date(2026, 3, 4), starts_at_place=3,
         ), calendar_for(seed_user["user"].id))
 
-        assert _terms(db, rent) == [(1, date(2026, 1, 25)), (3, date(2026, 3, 4))]
+        assert _terms(rent) == [(1, date(2026, 1, 25)), (3, date(2026, 3, 4))]
         assert tuple(sorted(s.id for s in rent.stretches)) == tuple(sorted(kept))
 
-    def test_a_start_at_the_first_place_replaces_every_set(self, db, rent, seed_user):
+    def test_a_start_at_the_first_place_replaces_every_set(self, rent, seed_user):
         """The whole line on the 8th from Jan 8: one set of terms."""
         reauthor_rule(rent, replace(
             recurrence_spec(rent), starts_on=date(2026, 1, 8), starts_at_place=1,
         ), calendar_for(seed_user["user"].id))
 
-        assert _terms(db, rent) == [(1, date(2026, 1, 8))]
+        assert _terms(rent) == [(1, date(2026, 1, 8))]
 
-    def test_new_terms_read_the_prices_the_line_reads_now(self, db, rent, seed_user):
+    def test_new_terms_read_the_prices_the_line_reads_now(self, rent, seed_user):
         """In the 2nd series, a day moved from the 7th on is still at the 2nd's prices."""
         read_prices_from(rent, 2)
         reauthor_rule(rent, replace(
             recurrence_spec(rent), starts_on=date(2026, 7, 9), starts_at_place=7,
         ), calendar_for(seed_user["user"].id))
 
-        assert _terms(db, rent)[-1] == (7, date(2026, 7, 9))
+        assert _terms(rent)[-1] == (7, date(2026, 7, 9))
         assert [
             stretch.series_number
             for stretch in sorted(rent.stretches, key=lambda s: s.from_place)
         ] == [1, 1, 2, 2]
 
-    def test_the_database_refuses_two_sets_at_one_place(self, db, rent):
+    def test_the_database_refuses_two_sets_at_one_place(self, rent):
         """``uq_recurrence_stretches_rule_id_from_place``: a place has one set of terms."""
         rent.newest.from_place = 3
         with pytest.raises(IntegrityError, match="uq_recurrence_stretches_rule_id_from_place"):
             db.session.flush()
         db.session.rollback()
 
-    def test_the_terms_go_with_their_line(self, db, rent):
+    def test_the_terms_go_with_their_line(self, rent):
         """The definition's delete takes the line, and the line every set of its terms."""
         db.session.commit()
         rule_id, template = rent.id, rent.transaction_template
@@ -436,7 +429,7 @@ class TestTheEarlierTermsAreKept:
         assert db.session.query(RecurrenceStretch).filter_by(rule_id=rule_id).count() == 0
 
 
-def _terms(db, rule):
+def _terms(rule):
     """``[(the first place, the first date)]`` of each set of *rule*'s terms, as stored."""
     db.session.commit()
     db.session.expire(rule)
@@ -464,9 +457,7 @@ class TestTheWeekdayReadingRoundTrips:
         ],
         ids=["day", "from-start", "from-end"],
     )
-    def test_every_reading_stores_and_reads_back(
-        self, seed_user, db, starts_on, reading, stored,
-    ):
+    def test_every_reading_stores_and_reads_back(self, seed_user, starts_on, reading, stored):
         """The row holds the member's value; the spec and the value read it back."""
         user_id = seed_user["user"].id
         calendar = calendar_for(user_id)
@@ -487,7 +478,7 @@ class TestTheWeekdayReadingRoundTrips:
         assert_reauthoring_changes_nothing(rule)
 
     def test_the_stated_cadence_reader_drops_a_reading_a_paycheck_unit_cannot_hold(
-        self, seed_user, db,
+        self, seed_user,
     ):
         """Re-cadencing a third-Tuesday rule onto paychecks reads no reading.
 
@@ -517,7 +508,7 @@ class TestTheWeekdayReadingRoundTrips:
         assert restated(RecurrenceUnitEnum.WEEK) is None
         assert restated(RecurrenceUnitEnum.YEAR) is WeekdayReading.FROM_START
 
-    def test_a_stored_weekday_rule_schedules_on_no_one_day(self, seed_user, db):
+    def test_a_stored_weekday_rule_schedules_on_no_one_day(self, seed_user):
         """The third Tuesday is the 15th-21st, so the row names no day; the 17th does."""
         user_id = seed_user["user"].id
         calendar = calendar_for(user_id)
@@ -552,7 +543,7 @@ class TestTheWriteDoorRefusesAnInvertedStoredPair:
     """
 
     def test_a_paycheck_rule_authored_before_the_schedule_opens_is_refused_with_the_stored_dates(
-        self, seed_user, db,
+        self, seed_user,
     ):
         """The reviewer's shape: the authored pair is ordered, the stored pair is not."""
         user_id = seed_user["user"].id
@@ -576,9 +567,7 @@ class TestTheWriteDoorRefusesAnInvertedStoredPair:
         assert refused.value.end_date == date(2025, 12, 1)
         assert template.recurrence_rule is None, "the refusal wrote a rule"
 
-    def test_a_paycheck_rule_whose_stop_reaches_the_opening_payday_is_written(
-        self, seed_user, db,
-    ):
+    def test_a_paycheck_rule_whose_stop_reaches_the_opening_payday_is_written(self, seed_user):
         """The boundary: a stop ON the payday the start lifts to names one occurrence."""
         user_id = seed_user["user"].id
         calendar = calendar_for(user_id)
@@ -595,7 +584,7 @@ class TestTheWriteDoorRefusesAnInvertedStoredPair:
         assert rule.end_date == date(2026, 1, 2)
 
     def test_a_re_author_that_would_invert_the_stored_pair_leaves_the_row_as_it_was(
-        self, seed_user, db,
+        self, seed_user,
     ):
         """The update shape: a MONTH rule switched to every paycheck with its bounds kept.
 
@@ -653,9 +642,7 @@ class TestTheClampIsResolvedAndStoredOnTheRule:
     """
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_clamped_day_resolves_its_nominal_day_and_writes_no_row(
-        self, seed_user, db,
-    ):
+    def test_a_clamped_day_resolves_its_nominal_day_and_writes_no_row(self, seed_user):
         """A day-31 rule anchored in a 30-day month: April has no 31st.
 
         The resolved anchor clamps to 2026-04-30 while ``nominal_day``
@@ -687,9 +674,7 @@ class TestTheClampIsResolvedAndStoredOnTheRule:
         assert rule.newest.nominal_day == 31
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_changing_the_day_changes_the_resolved_clamp(
-        self, seed_user, db,
-    ):
+    def test_changing_the_day_changes_the_resolved_clamp(self, seed_user):
         """Moving the rule to the 15th drops the clamp, with no row to clean up.
 
         Presence was the discriminator when the row existed, and a surviving
@@ -766,7 +751,7 @@ class TestTheIntervalColumnSaysWhatTheCadenceSays:
         ids=lambda value: getattr(value, "label", None),
     )
     def test_the_column_holds_the_cadences_own_interval(
-        self, seed_user, db, cadence, two_axis_interval,
+        self, seed_user, cadence, two_axis_interval,
     ):
         """The stored column and the resolved cadence name one number.
 
@@ -776,7 +761,6 @@ class TestTheIntervalColumnSaysWhatTheCadenceSays:
 
         Args:
             seed_user: The owner fixture.
-            db: The session fixture.
             cadence: The cadence to author.
             two_axis_interval: The interval it means.
         """
@@ -815,10 +799,7 @@ class TestWhatTheWriteDoorNORMALISES:
     it.
     """
 
-    @pytest.mark.usefixtures("seed_periods")
-    def test_a_mid_period_date_is_seated_on_its_paychecks_payday(
-        self, seed_user, db, seed_periods,
-    ):
+    def test_a_mid_period_date_is_seated_on_its_paychecks_payday(self, seed_user, seed_periods):
         """A pay-period cadence stores a PAYDAY, never the authored date.
 
         Asserted with the occurrences either side, because a column pinned
@@ -846,9 +827,7 @@ class TestWhatTheWriteDoorNORMALISES:
         )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_whole_number_of_years_in_months_is_stored_as_years(
-        self, seed_user, db,
-    ):
+    def test_a_whole_number_of_years_in_months_is_stored_as_years(self, seed_user):
         """Ruling **R-R17** at the door: one rhythm, one spelling.
 
         Reachable from the form the moment the interval became a free box --
@@ -905,9 +884,7 @@ class TestTheIntervalRoundTripsThroughTheColumn:
         ],
         ids=lambda value: getattr(value, "label", None),
     )
-    def test_an_authored_interval_reads_back_unchanged(
-        self, seed_user, db, cadence, interval_n,
-    ):
+    def test_an_authored_interval_reads_back_unchanged(self, seed_user, cadence, interval_n):
         """Including the intervals the closed pattern set could not name.
 
         ``(2, MONTH)`` and ``(2, YEAR)`` are the two cadences this arc exists
@@ -917,7 +894,6 @@ class TestTheIntervalRoundTripsThroughTheColumn:
 
         Args:
             seed_user: The owner fixture.
-            db: The session fixture.
             cadence: The cadence whose unit and placement to author.
             interval_n: The interval to state.
         """
@@ -937,7 +913,7 @@ class TestTheIntervalRoundTripsThroughTheColumn:
         assert resolved_for(rule).newest.interval_n == interval_n
 
     def test_switching_from_paychecks_to_quarterly_restates_the_cadence(
-        self, seed_user, db, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """An edit that changes the UNIT changes the interval with it.
 

@@ -183,9 +183,7 @@ class TestMovingATransferBetweenAccounts:
                 td["account"].id, td["savings_account"].id,
             )
 
-    def test_a_move_that_would_make_the_endpoints_equal_is_refused(
-        self, app, db, transfer_data
-    ):
+    def test_a_move_that_would_make_the_endpoints_equal_is_refused(self, app, transfer_data):
         """A transfer between one account and itself moves no money.
 
         ``ck_transfers_different_accounts`` says so at the storage tier; the
@@ -203,9 +201,7 @@ class TestMovingATransferBetweenAccounts:
                 )
             db.session.rollback()
 
-    def test_a_move_making_a_loan_the_SOURCE_is_refused(
-        self, app, db, transfer_data, seed_user
-    ):
+    def test_a_move_making_a_loan_the_SOURCE_is_refused(self, app, transfer_data):
         """A transfer OUT of a loan is a disbursement, which is not modelled.
 
         The create path has refused it since the loan ledger was built
@@ -227,9 +223,7 @@ class TestMovingATransferBetweenAccounts:
                 )
             db.session.rollback()
 
-    def test_a_legacy_loan_SOURCE_row_can_still_move_its_destination(
-        self, app, db, transfer_data
-    ):
+    def test_a_legacy_loan_SOURCE_row_can_still_move_its_destination(self, app, transfer_data):
         """The source refusal is asked about a source MOVE, not about every edit.
 
         **Found by an adversarial review of plan step R10-b.**  Asked on any
@@ -287,7 +281,7 @@ class TestMovingATransferBetweenAccounts:
             assert _reread(xfer.id).from_account_id == td["account"].id
 
     def test_a_move_onto_a_loan_is_graded_against_THAT_loan_s_origination(
-        self, app, db, transfer_data
+        self, app, transfer_data,
     ):
         """Ruling R-C follows the destination, not just the dates.
 
@@ -313,7 +307,7 @@ class TestMovingATransferBetweenAccounts:
             db.session.rollback()
 
     def test_a_move_to_another_user_s_account_is_not_found(
-        self, app, db, transfer_data, seed_second_user
+        self, app, transfer_data, seed_second_user,
     ):
         """Cross-user endpoints answer 404, not 400 (the security response rule).
 
@@ -423,9 +417,7 @@ class TestMovingATransferBetweenAccounts:
             row = _reread(xfer.id)
             assert (row.from_account_id, row.to_account_id, row.amount) == before
 
-    def test_moving_a_payment_ONTO_a_loan_moves_its_relationship(
-        self, app, db, transfer_data
-    ):
+    def test_moving_a_payment_ONTO_a_loan_moves_its_relationship(self, app, transfer_data):
         """The relationship moves with the column to the loan a payment JOINS.
 
         **The firing control for assigning the RELATIONSHIP rather than the
@@ -459,9 +451,7 @@ class TestMovingATransferBetweenAccounts:
                 "the relationship must move with the column"
             )
 
-    def test_a_move_and_a_settle_in_ONE_call_settle_against_the_new_loan(
-        self, app, db, transfer_data
-    ):
+    def test_a_move_and_a_settle_in_ONE_call_settle_against_the_new_loan(self, app, transfer_data):
         """A move and a settle in ONE call land on the destination it MOVES TO.
 
         The two acts compose: the call re-points the transfer at the loan and

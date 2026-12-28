@@ -28,7 +28,7 @@ def _a_paid_transfer(seed_user, seed_periods):
     )
     db.session.commit()
     transfer = create_settled_transfer(
-        seed_user, db.session, seed_user["account"], savings,
+        seed_user, seed_user["account"], savings,
         seed_periods[0], amount=Decimal("250.00"),
     )
     db.session.commit()

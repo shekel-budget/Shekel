@@ -26,12 +26,6 @@ sighting and deleted the line's column), so every read of it here is raw SQL
 against the re-added column: the ORM attribute of that name is the line's
 read over its sightings now, which this fixture has emptied.
 """
-# pylint: disable=redefined-outer-name
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern,
-# and ``unused-argument`` is unavoidable for a fixture requested for its side
-# effect -- ``pre_migration_shape`` puts the schema back the way the migration
-# found it and the test bodies do not reference what it yields.
-# pylint: disable=unused-argument
 from __future__ import annotations
 
 import contextlib
@@ -41,6 +35,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
+from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from tests._test_helpers import load_migration_module
@@ -54,15 +49,12 @@ _REVISION = load_migration_module("b7c3d9e41a06_a_merchant_is_a_row.py")
 
 
 @pytest.fixture
-def pre_migration_shape(db):
+def pre_migration_shape():
     """Put the two tables back into the shape this revision found them in.
 
     Adds the dropped string columns, relaxes the destination's NOT NULL, and
     empties what the revision fills, so the statements under test start from
     the state they were written for.  Restores all three on teardown.
-
-    Args:
-        db: The test database session.
 
     Yields:
         ``None`` -- it is requested for its side effect.
@@ -83,7 +75,7 @@ def pre_migration_shape(db):
     db.session.rollback()
 
 
-def _to_the_pre_migration_state(db):
+def _to_the_pre_migration_state():
     """Move what the builders staged back onto the string columns.
 
     The builders write through the ORM, so they produce POST-migration rows
@@ -92,9 +84,6 @@ def _to_the_pre_migration_state(db):
     sighting) onto the column the revision reads and clears every column it
     writes, which is the state a real upgrade begins from; the sightings'
     keys are cleared too, so the merchant rows can go.
-
-    Args:
-        db: The test database session.
     """
     db.session.flush()
     db.session.execute(text(
@@ -120,7 +109,7 @@ def _to_the_pre_migration_state(db):
     db.session.expire_all()
 
 
-def _line_keys(db):
+def _line_keys():
     """Return ``(sequence_in_group, merchant_id)`` per line, from the re-added column."""
     return db.session.execute(text(
         "SELECT sequence_in_group, merchant_id "
@@ -129,7 +118,7 @@ def _line_keys(db):
 
 
 @contextlib.contextmanager
-def _under_the_revisions_own_name(db):
+def _under_the_revisions_own_name():
     """Present the rule table under the name THIS revision knew it by.
 
     ``budget.merchant_rules`` was ``budget.merchant_destinations`` until
@@ -143,9 +132,6 @@ def _under_the_revisions_own_name(db):
     reads through :class:`~app.models.merchant_rule.MerchantRule`, which is
     mapped at HEAD, and the builders that stage rows do too.  Only the frozen
     strings need the old world, so only they get it.
-
-    Args:
-        db: The test database session.
 
     Yields:
         ``None`` -- it is used for its side effect.
@@ -161,18 +147,18 @@ def _under_the_revisions_own_name(db):
         ))
 
 
-def _upgrade(db):
+def _upgrade():
     """Run the revision's three backfill statements, in its own order."""
-    with _under_the_revisions_own_name(db):
+    with _under_the_revisions_own_name():
         db.session.execute(text(_REVISION.MINT_MERCHANTS_SQL))
         db.session.execute(text(_REVISION.POINT_LINES_SQL))
         db.session.execute(text(_REVISION.POINT_DESTINATIONS_SQL))
     db.session.expire_all()
 
 
-def _downgrade(db):
+def _downgrade():
     """Run the revision's two restore statements, in its own order."""
-    with _under_the_revisions_own_name(db):
+    with _under_the_revisions_own_name():
         db.session.execute(text(_REVISION.RESTORE_DESTINATION_STRINGS_SQL))
         db.session.execute(text(_REVISION.RESTORE_LINE_STRINGS_SQL))
     db.session.expire_all()
@@ -181,9 +167,8 @@ def _downgrade(db):
 class TestTheUpgradeBackfill:
     """Every row that named a merchant comes out naming its own account's."""
 
-    def test_every_named_line_is_pointed_and_a_NAMELESS_one_is_not(
-        self, app, db, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_every_named_line_is_pointed_and_a_NAMELESS_one_is_not(self, seed_user):
         """The arm that can lose data silently, and the NULL beside it.
 
         ``merchant_id`` stays nullable through the whole revision and the
@@ -204,20 +189,19 @@ class TestTheUpgradeBackfill:
             seed_user, statement, amount="-1.99", merchant=None,
             sequence_in_group=2,
         )
-        _to_the_pre_migration_state(db)
+        _to_the_pre_migration_state()
 
-        _upgrade(db)
+        _upgrade()
 
-        rows = _line_keys(db)
+        rows = _line_keys()
         assert [key is None for _ordinal, key in rows] == [
             False, False, True,
         ]
         assert rows[0][1] == rows[1][1]
         assert db.session.query(Merchant).count() == 1
 
-    def test_two_accounts_naming_one_merchant_get_a_row_EACH(
-        self, app, db, seed_user, seed_second_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "pre_migration_shape")
+    def test_two_accounts_naming_one_merchant_get_a_row_EACH(self, seed_user, seed_second_user):
         """THE firing control for the join's ``account_id`` term.
 
         Drop it from :data:`POINT_LINES_SQL` and the join is ambiguous: one
@@ -234,9 +218,9 @@ class TestTheUpgradeBackfill:
         a_bank_line(
             seed_second_user, theirs, amount="-4.99", merchant="Food Lion",
         )
-        _to_the_pre_migration_state(db)
+        _to_the_pre_migration_state()
 
-        _upgrade(db)
+        _upgrade()
 
         assert db.session.query(Merchant).count() == 2
         assert db.session.execute(text(
@@ -245,9 +229,8 @@ class TestTheUpgradeBackfill:
             "WHERE m.account_id = l.account_id"
         )).scalar() == 2
 
-    def test_a_destination_whose_merchant_has_NO_LINE_is_pointed(
-        self, app, db, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_a_destination_whose_merchant_has_NO_LINE_is_pointed(self, seed_user):
         """THE firing control for the UNION's second arm.
 
         Measured 0 rows on the developer's own database, so nothing anywhere
@@ -271,7 +254,7 @@ class TestTheUpgradeBackfill:
             merchant_id=ghost.id,
             never_a_purchase=True,
         ))
-        _to_the_pre_migration_state(db)
+        _to_the_pre_migration_state()
         # ...and now the merchant has no line at all, which is the state a
         # deleted import leaves behind.  Read through raw SQL because the
         # re-added ``merchant`` COLUMN is not mapped.
@@ -280,7 +263,7 @@ class TestTheUpgradeBackfill:
             "WHERE merchant = 'Ghost Merchant'"
         )).scalar() == 0
 
-        _upgrade(db)
+        _upgrade()
 
         stored = db.session.query(MerchantRule).one()
         assert stored.merchant_id is not None
@@ -288,9 +271,8 @@ class TestTheUpgradeBackfill:
             "Ghost Merchant"
         )
 
-    def test_two_SPELLINGS_of_one_payee_stay_two_merchants(
-        self, app, db, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_two_SPELLINGS_of_one_payee_stay_two_merchants(self, seed_user):
         """The revision merges nothing, which is the model's stated rule.
 
         Deciding that ``Amazon`` and ``AMAZON`` are one merchant is a guess,
@@ -305,9 +287,9 @@ class TestTheUpgradeBackfill:
                 seed_user, statement, amount="-9.99", merchant=spelling,
                 sequence_in_group=index,
             )
-        _to_the_pre_migration_state(db)
+        _to_the_pre_migration_state()
 
-        _upgrade(db)
+        _upgrade()
 
         assert sorted(
             row.name for row in db.session.query(Merchant).all()
@@ -317,9 +299,8 @@ class TestTheUpgradeBackfill:
 class TestTheDowngradeRestoresTheStrings:
     """Value-lossless in the other direction, on rows the upgrade just made."""
 
-    def test_every_pointed_row_gets_its_own_string_back(
-        self, app, db, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_every_pointed_row_gets_its_own_string_back(self, seed_user):
         """The claim the revision's docstring makes, executed.
 
         A downgrade that missed a row would leave ``merchant`` NULL on a line
@@ -343,8 +324,8 @@ class TestTheDowngradeRestoresTheStrings:
             merchant_id=named.id,
             never_a_purchase=True,
         ))
-        _to_the_pre_migration_state(db)
-        _upgrade(db)
+        _to_the_pre_migration_state()
+        _upgrade()
         db.session.execute(text(
             "UPDATE budget.bank_statement_lines SET merchant = NULL"
         ))
@@ -353,7 +334,7 @@ class TestTheDowngradeRestoresTheStrings:
         ))
         db.session.expire_all()
 
-        _downgrade(db)
+        _downgrade()
 
         restored = db.session.execute(text(
             "SELECT sequence_in_group, merchant "
@@ -364,9 +345,8 @@ class TestTheDowngradeRestoresTheStrings:
             "SELECT merchant FROM budget.merchant_rules"
         )).scalar() == "Food Lion"
 
-    def test_a_merchant_NOTHING_references_writes_back_nowhere(
-        self, app, db, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_a_merchant_NOTHING_references_writes_back_nowhere(self, seed_user):
         """The one fact the round trip cannot keep, stated rather than found.
 
         A merchant row that no line and no destination names has nothing to
@@ -381,8 +361,8 @@ class TestTheDowngradeRestoresTheStrings:
         db.session.add(Merchant(
             account_id=seed_user["account"].id, name="Referenced By Nothing",
         ))
-        _to_the_pre_migration_state(db)
-        _upgrade(db)
+        _to_the_pre_migration_state()
+        _upgrade()
 
         db.session.execute(text(_REVISION.RESTORE_LINE_STRINGS_SQL))
         db.session.expire_all()
@@ -401,9 +381,8 @@ class TestTheDowngradeRestoresTheStrings:
 class TestTheAmountsAreUntouched:
     """The revision moves no money, asserted rather than asserted about."""
 
-    def test_no_figure_and_no_day_moves_across_the_backfill(
-        self, app, db, seed_user, pre_migration_shape,
-    ):
+    @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
+    def test_no_figure_and_no_day_moves_across_the_backfill(self, seed_user):
         """Every column but the merchant is identical either side.
 
         The line's columns are the four every source agrees on since plan
@@ -415,13 +394,13 @@ class TestTheAmountsAreUntouched:
             seed_user, statement, amount="-40.81", merchant="Food Lion",
             posted_on=date(2026, 3, 4), sequence_in_group=0,
         )
-        _to_the_pre_migration_state(db)
+        _to_the_pre_migration_state()
         before = db.session.execute(text(
             "SELECT id, posted_on, amount, sequence_in_group "
             "FROM budget.bank_statement_lines ORDER BY id"
         )).all()
 
-        _upgrade(db)
+        _upgrade()
 
         after = db.session.execute(text(
             "SELECT id, posted_on, amount, sequence_in_group "

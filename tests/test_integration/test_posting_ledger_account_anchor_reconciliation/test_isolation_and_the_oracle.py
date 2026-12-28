@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.scenario import Scenario
 from app.services import transfer_service
@@ -47,9 +47,7 @@ from ._helpers import (
 class TestScenarioAndOwnerIsolation:
     """Corrections and sources never bleed across scenarios or owners."""
 
-    def test_a_settle_in_a_fresh_scenario_mints_that_scenarios_opening(
-        self, app, db, seed_user,
-    ):
+    def test_a_settle_in_a_fresh_scenario_mints_that_scenarios_opening(self, app, seed_user):
         """A scenario's FIRST activity on an account opens that ledger.
 
         While the store was written, a scenario became live for an account the
@@ -104,16 +102,16 @@ class TestScenarioAndOwnerIsolation:
             db.session.commit()
 
             assert account_net(
-                _db.session, checking.id, whatif.id,
+                db.session, checking.id, whatif.id,
             ) == Decimal("930.00")
             # The baseline is untouched by the fresh scenario's activity.
             assert account_net(
-                _db.session, checking.id, seed_user["scenario"].id,
+                db.session, checking.id, seed_user["scenario"].id,
             ) == Decimal("1000.00")
             _assert_account_anchors_reconcile(whatif.id)
             _assert_account_anchors_reconcile(seed_user["scenario"].id)
 
-    def test_scenarios_reconcile_independently(self, app, db, seed_user):
+    def test_scenarios_reconcile_independently(self, app, seed_user):
         """Checking's opening + sources reconcile per scenario, never bleeding.
 
         The seeded Checking's $1000.00 opening lives in the baseline.  A $40.00
@@ -144,19 +142,17 @@ class TestScenarioAndOwnerIsolation:
             db.session.commit()
 
             assert account_net(
-                _db.session, checking.id, baseline.id,
+                db.session, checking.id, baseline.id,
             ) == Decimal("960.00")
             assert account_net(
-                _db.session, checking.id, whatif.id,
+                db.session, checking.id, whatif.id,
             ) == Decimal("930.00")
 
             _assert_account_anchors_reconcile(baseline.id)
             _assert_account_anchors_reconcile(whatif.id)
 
     @pytest.mark.server_clock
-    def test_owners_reconcile_independently(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_owners_reconcile_independently(self, app, seed_user, seed_second_user):
         """Two owners settle on their own savings; neither sweep sees the other.
 
         Owner 1 settles a $60.00 expense on a $400.00 Savings (ledger 340.00);
@@ -187,10 +183,10 @@ class TestScenarioAndOwnerIsolation:
             db.session.commit()
 
             assert account_net(
-                _db.session, savings1.id, scenario1,
+                db.session, savings1.id, scenario1,
             ) == Decimal("340.00")
             assert account_net(
-                _db.session, savings2.id, scenario2,
+                db.session, savings2.id, scenario2,
             ) == Decimal("820.00")
 
             _assert_account_anchors_reconcile(scenario1)
@@ -210,7 +206,7 @@ class TestOracleIsNotVacuous:
         pytest.param(False, "opening equity", id="a typed balance checks it"),
     ])
     def test_the_anchor_sweep_catches_a_wrong_read(
-        self, app, db, seed_user, monkeypatch, sets_it, compared,
+        self, app, seed_user, monkeypatch, sets_it, compared,
     ):
         """A read that loses an account's opening fails the sweep's comparison.
 
@@ -242,9 +238,7 @@ class TestOracleIsNotVacuous:
             with pytest.raises(AssertionError, match=compared):
                 _assert_account_anchors_reconcile(scenario_id)
 
-    def test_the_trial_balance_catches_a_wrong_read(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_trial_balance_catches_a_wrong_read(self, app, seed_user, monkeypatch):
         """A read that loses one leg of an opening pushes the trial balance off zero.
 
         A $500.00 Savings opening books Savings +500.00 and its equity counter
@@ -279,18 +273,16 @@ def _transfer_net_in_period(account_id, scenario_id, period_id) -> Decimal:
     single paycheck, so a settled period move can be checked to have moved the
     effect (R2): the old period nets to zero and the new period carries it.
     """
-    return budgeted_nets_by_period(_db.session, scenario_id).get(
+    return budgeted_nets_by_period(db.session, scenario_id).get(
         period_id, {},
-    ).get(linked_key_of(_db.session, account_id), Decimal("0.00"))
+    ).get(linked_key_of(db.session, account_id), Decimal("0.00"))
 
 
 class TestSettledTransferAttributionMutation:
     """A settled transfer's period / settle-day edit keeps the anchor sound (F1)."""
 
     @pytest.mark.server_clock
-    def test_settled_period_move_refiles_and_reconciles(
-        self, app, db, seed_user,
-    ):
+    def test_settled_period_move_refiles_and_reconciles(self, app, seed_user):
         """Moving a settled transfer's period re-files its cash (R2) and reconciles.
 
         A $150.00 Checking -> Savings transfer settled in the bootstrap period
@@ -317,12 +309,12 @@ class TestSettledTransferAttributionMutation:
             db.session.commit()
 
             transfer = create_settled_transfer(
-                seed_user, db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("150.00"),
             )
             db.session.commit()
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("350.00")
             _assert_account_anchors_reconcile(scenario_id)
 
@@ -341,14 +333,12 @@ class TestSettledTransferAttributionMutation:
                 savings.id, scenario_id, period2.id,
             ) == Decimal("150.00")
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("350.00")
             _assert_account_anchors_reconcile(scenario_id)
 
     @pytest.mark.server_clock
-    def test_settle_day_move_across_the_anchor_reconciles(
-        self, app, db, seed_user,
-    ):
+    def test_settle_day_move_across_the_anchor_reconciles(self, app, seed_user):
         """Moving a settled transfer's settle day across the anchor re-derives openings.
 
         A $150.00 Checking -> Savings transfer settled AFTER both origination
@@ -376,12 +366,12 @@ class TestSettledTransferAttributionMutation:
             db.session.commit()
 
             transfer = create_settled_transfer(
-                seed_user, db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("150.00"),
             )
             db.session.commit()
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("350.00")
             _assert_account_anchors_reconcile(scenario_id)
 
@@ -397,10 +387,10 @@ class TestSettledTransferAttributionMutation:
 
             # Pre-assertion now: absorbed on Savings, nothing on top.
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("200.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("850.00")
             latest_asserted_day, _latest = _latest_assertion(savings.id)
             assert _independent_post_assertion_source_effect(

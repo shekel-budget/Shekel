@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.statement_match import StatementMatchCreation
 from tests._test_helpers import (
     a_match_of_one_purchase,
@@ -40,7 +40,7 @@ _MODEL_SCHEMA = "parity_budget"
 
 def _check(schema="budget"):
     """The CHECK's definition on *schema*'s creations table, or ``None``."""
-    return _db.session.execute(text(
+    return db.session.execute(text(
         "SELECT pg_get_constraintdef(c.oid) "
         "  FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid "
         "  JOIN pg_namespace n ON n.oid = t.relnamespace "
@@ -52,7 +52,7 @@ def _check(schema="budget"):
 
 def _column(schema="budget"):
     """``(is_nullable, data_type, column_default)`` of the flag, or ``None``."""
-    found = _db.session.execute(text(
+    found = db.session.execute(text(
         "SELECT is_nullable, data_type, column_default "
         "  FROM information_schema.columns "
         " WHERE table_schema = :schema "
@@ -82,8 +82,8 @@ def _a_record(match, **fields):
         match_id=match.id, account_id=match.account_id,
         user_id=match.user_id, created_version_id=1, **fields,
     )
-    _db.session.add(creation)
-    _db.session.flush()
+    db.session.add(creation)
+    db.session.flush()
     return creation
 
 
@@ -91,7 +91,7 @@ def _a_row(bundle):
     """One row of an expense definition on *bundle*'s Checking."""
     return generate_row_of(
         make_expense_template(
-            _db.session, bundle, amount="25.00", name="Water",
+            db.session, bundle, amount="25.00", name="Water",
             category_key="Groceries",
         ),
         bundle["bootstrap_period"],
@@ -101,14 +101,14 @@ def _a_row(bundle):
 def _a_transfer(bundle):
     """One Projected $500.00 transfer from *bundle*'s Checking to a savings."""
     savings = create_account_of_type(
-        bundle, _db.session, "Savings", "Savings",
+        bundle, db.session, "Savings", "Savings",
         anchor_balance=Decimal("0.00"),
     )
     transfer = create_transfer(
         bundle, bundle["account"], savings, bundle["bootstrap_period"],
         amount=Decimal("500.00"),
     )
-    _db.session.flush()
+    db.session.flush()
     return transfer
 
 
@@ -122,23 +122,22 @@ class TestTheTables:
     does.
     """
 
-    def test_the_models_build_what_the_revision_built(self, app):
+    def test_the_models_build_what_the_revision_built(self):
         """NOT NULL, boolean, default false, and the CHECK, read off both builds."""
-        del app
-        _db.session.execute(text(f"CREATE SCHEMA {_MODEL_SCHEMA}"))
-        _db.metadata.create_all(
-            bind=_db.session.connection().execution_options(
+        db.session.execute(text(f"CREATE SCHEMA {_MODEL_SCHEMA}"))
+        db.metadata.create_all(
+            bind=db.session.connection().execution_options(
                 schema_translate_map={"budget": _MODEL_SCHEMA},
             ),
             tables=[
-                table for table in _db.metadata.sorted_tables
+                table for table in db.metadata.sorted_tables
                 if table.schema == "budget"
             ],
         )
 
         migrated = (_column(), _check())
         modelled = (_column(_MODEL_SCHEMA), _check(_MODEL_SCHEMA))
-        _db.session.rollback()
+        db.session.rollback()
 
         assert migrated == (
             ("NO", "boolean", "false"),
@@ -150,7 +149,7 @@ class TestTheTables:
 class TestOnlyATransfersRecordIsInherited:
     """``ck_statement_match_creations_inherited_transfer``: no other record passes on."""
 
-    def test_a_record_of_a_TRANSFER_may_say_it(self, app, db, seed_user):
+    def test_a_record_of_a_TRANSFER_may_say_it(self, seed_user):
         """The one record an undo hands on (ruling#5259) is admitted."""
         record = _a_record(
             _an_act(seed_user), transfer_id=_a_transfer(seed_user).id,
@@ -159,7 +158,7 @@ class TestOnlyATransfersRecordIsInherited:
 
         assert record.inherited is True
 
-    def test_a_record_of_a_ROW_may_not(self, app, db, seed_user):
+    def test_a_record_of_a_ROW_may_not(self, seed_user):
         """A row is never handed on, so the table refuses one that says so."""
         match = _an_act(seed_user)
 
@@ -169,9 +168,7 @@ class TestOnlyATransfersRecordIsInherited:
             )
         db.session.rollback()
 
-    def test_a_record_written_without_it_is_its_acts_own(
-        self, app, db, seed_user,
-    ):
+    def test_a_record_written_without_it_is_its_acts_own(self, seed_user):
         """The one writer states nothing, and the record reads ``False``.
 
         Read back from the database, not off the staged object, so the
@@ -191,9 +188,7 @@ class TestOnlyATransfersRecordIsInherited:
 class TestBothDirections:
     """Down takes the flag away and up puts it back, false for what it finds."""
 
-    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(
-        self, app, db, seed_user,
-    ):
+    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(self, seed_user):
         """A record of a row and one of a transfer survive both ways, each ``false``.
 
         The transfer's record was inherited before the downgrade: the

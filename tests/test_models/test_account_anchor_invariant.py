@@ -68,9 +68,6 @@ balance surviving a schedule rebuild -- is graded by
 restore of the FK is graded by
 ``tests/test_models/test_anchor_cache_downgrade.py``.
 """
-# pylint: disable=redefined-outer-name
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture
-# pattern; the test bodies receive fixtures via name binding.
 from __future__ import annotations
 
 import pathlib
@@ -81,7 +78,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.account_opening import AccountOpening
 from app.models.pay_period import PayPeriod
@@ -169,7 +166,7 @@ class TestMigrationBackfill:
 class TestCreationPathsWriteAnchor:
     """C3-5: register_user and POST /accounts always set anchor + history."""
 
-    def test_register_user_creates_anchor_and_history(self, app, db):
+    def test_register_user_creates_anchor_and_history(self, app):
         """The registration_service.register_user signup path builds the owner's REAL
         pay calendar, anchors the default Checking account with a
         Decimal("0.00") balance, and writes an origination
@@ -254,9 +251,8 @@ class TestCreationPathsWriteAnchor:
             # ``TestTheAssertionTableHasOneWriter`` below.
             assert cash_ledger.resolve_anchor(account).balance == Decimal("0.00")
 
-    def test_create_account_route_writes_anchor_and_history(
-        self, app, db, auth_client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_account_route_writes_anchor_and_history(self, app, auth_client, seed_user):
         """POST /accounts creates an account with the anchor period
         set to the current pay period and writes a matching
         AccountAnchorHistory row.
@@ -630,7 +626,7 @@ class TestAnAssertionCarriesNoProvenanceColumn:
 
         with app.app_context():
             columns = {
-                row[0] for row in _db.session.execute(text(
+                row[0] for row in db.session.execute(text(
                     "SELECT column_name FROM information_schema.columns "
                     "WHERE table_schema = 'budget' "
                     "AND table_name = 'account_anchor_history'"
@@ -655,7 +651,7 @@ class TestAnAccountOpensWithTheBalanceTypedForIt:
     nor states a day and a figure of its own.
     """
 
-    def test_an_opening_with_no_balance_to_name_is_refused(self, app, db, seed_user):
+    def test_an_opening_with_no_balance_to_name_is_refused(self, app, seed_user):
         """What a factory whose assertion was never written would leave: refused, by name."""
         with app.app_context():
             source_id = governing_opening_row(db.session, seed_user["account"]).source_id

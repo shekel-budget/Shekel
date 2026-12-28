@@ -14,6 +14,7 @@ from unittest import mock
 import pytest
 from sqlalchemy import text
 
+from app.extensions import db
 from tests.test_deploy._repository import DEPLOY_LIB
 
 from ._helpers import (
@@ -396,7 +397,7 @@ class TestTheStampReadWaitsForAStep3StillEnding:
     one it would have read past.
     """
 
-    def test_the_read_waits_then_returns_what_step_3_committed(self, db):
+    def test_the_read_waits_then_returns_what_step_3_committed(self):
         """Blocked while the UPDATE is open; the new stamp once it commits."""
         engine = db.engine
         sql = _the_script_s_stamp_read()

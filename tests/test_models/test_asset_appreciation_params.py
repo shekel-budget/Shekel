@@ -10,12 +10,13 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
 from app.models.asset_appreciation_params import AssetAppreciationParams
 from app.models.ref import AccountType
 from app.services import account_service
 
 
-def _make_property(db, seed_user, periods, name="House"):
+def _make_property(seed_user, name="House"):
     """Create a Property account (no params row) for the seeded user."""
     property_type = (
         db.session.query(AccountType).filter_by(name="Property").one()
@@ -35,10 +36,11 @@ def _make_property(db, seed_user, periods, name="House"):
 class TestAssetAppreciationParams:
     """Model invariants for the appreciation params row."""
 
-    def test_one_to_one_eager_backref(self, app, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_one_to_one_eager_backref(self, app, seed_user):
         """``account.asset_appreciation_params`` reads the linked rate."""
         with app.app_context():
-            acct = _make_property(db, seed_user, seed_periods_today)
+            acct = _make_property(seed_user)
             db.session.add(AssetAppreciationParams(
                 account_id=acct.id, annual_appreciation_rate=Decimal("0.03500"),
             ))
@@ -49,25 +51,27 @@ class TestAssetAppreciationParams:
                 Decimal("0.03500")
             )
 
-    def test_rate_at_upper_bound_and_negative_allowed(self, app, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_rate_at_upper_bound_and_negative_allowed(self, app, seed_user):
         """Rate 1 (inclusive) and a negative (depreciation) rate are accepted."""
         with app.app_context():
-            acct = _make_property(db, seed_user, seed_periods_today)
+            acct = _make_property(seed_user)
             # Upper bound 1.00000 is inclusive (<= 1); -0.10000 is depreciation.
             db.session.add(AssetAppreciationParams(
                 account_id=acct.id, annual_appreciation_rate=Decimal("1.00000"),
             ))
             db.session.commit()
-            other = _make_property(db, seed_user, seed_periods_today, name="Car")
+            other = _make_property(seed_user, name="Car")
             db.session.add(AssetAppreciationParams(
                 account_id=other.id, annual_appreciation_rate=Decimal("-0.10000"),
             ))
             db.session.commit()  # no IntegrityError
 
-    def test_rate_above_one_rejected(self, app, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_rate_above_one_rejected(self, app, seed_user):
         """A rate above 1 (100%/yr) violates the CHECK."""
         with app.app_context():
-            acct = _make_property(db, seed_user, seed_periods_today)
+            acct = _make_property(seed_user)
             db.session.add(AssetAppreciationParams(
                 account_id=acct.id, annual_appreciation_rate=Decimal("1.50000"),
             ))
@@ -75,10 +79,11 @@ class TestAssetAppreciationParams:
                 db.session.flush()
             db.session.rollback()
 
-    def test_rate_at_or_below_minus_one_rejected(self, app, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_rate_at_or_below_minus_one_rejected(self, app, seed_user):
         """A rate of -1 (the exclusive lower bound) violates the CHECK."""
         with app.app_context():
-            acct = _make_property(db, seed_user, seed_periods_today)
+            acct = _make_property(seed_user)
             db.session.add(AssetAppreciationParams(
                 account_id=acct.id, annual_appreciation_rate=Decimal("-1.00000"),
             ))
@@ -86,10 +91,11 @@ class TestAssetAppreciationParams:
                 db.session.flush()
             db.session.rollback()
 
-    def test_account_id_unique(self, app, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_account_id_unique(self, app, seed_user):
         """Only one appreciation params row may exist per account."""
         with app.app_context():
-            acct = _make_property(db, seed_user, seed_periods_today)
+            acct = _make_property(seed_user)
             db.session.add(AssetAppreciationParams(
                 account_id=acct.id, annual_appreciation_rate=Decimal("0.03000"),
             ))

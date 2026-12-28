@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services.balance_at._assertions import assertion_corrections
 from app.services.balance_at._fold import sample_cumulative
 from app.services.cash_ledger import account_opening_fact, dated_deltas, walk_cash_ledger
@@ -76,9 +77,8 @@ class TestTheOpeningEquityIsTheSeed:
     books by, ``$0.00`` wherever the two agree.
     """
 
-    def test_the_seed_is_the_stored_opening_equity_and_nothing_else(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_seed_is_the_stored_opening_equity_and_nothing_else(self, seed_user):
         """A date before every event reads the stored figure, verbatim.
 
         The account is created asserting $1,000.00, so ``create_account`` writes
@@ -105,9 +105,7 @@ class TestTheOpeningEquityIsTheSeed:
         ])
         assert set(folded.values()) == {Decimal("1000.00")}
 
-    def test_a_record_dated_before_the_books_opened_is_REFUSED(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_record_dated_before_the_books_opened_is_REFUSED(self, seed_user, seed_periods):
         """FLIPPED at plan step X-f3c-2b: the shape is now unstorable.
 
         **This test asserted the double count until 2026-08-28**, deliberately,
@@ -151,8 +149,8 @@ class TestTheOpeningEquityIsTheSeed:
         db.session.rollback()
 
     def test_the_opening_day_itself_is_refused_not_just_an_earlier_one(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The `<=` half of R-HG, on the fold's own fixture.
 
         Paired with the case above and with
@@ -188,8 +186,8 @@ class TestTheOpeningEquityIsTheSeed:
         db.session.commit()
 
     def test_the_real_money_market_shape(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The production Money Market shape, as X-f3c-2b's migration leaves it.
 
         The real account asserts $4,879.26 for 2026-05-01 over four records
@@ -251,8 +249,8 @@ class TestTheOpeningEquityIsTheSeed:
         assert folded[date(2026, 5, 1)] == Decimal("4879.26")
 
     def test_the_real_savings_shape(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The production Fidelity Savings shape, as the migration leaves it.
 
         The real account 2 declared $5,363.56 for 2026-04-06 with a single
@@ -302,8 +300,8 @@ class TestTheOpeningEquityIsTheSeed:
         assert folded[date(2026, 4, 6)] == Decimal("5363.56")
 
     def test_the_fold_is_the_seed_plus_the_steps_and_nothing_else(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The pin that the fold adds NO term of its own (plan step X-f3c-2a).
 
         The fold used to re-derive the opening's emitted correction in order to

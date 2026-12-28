@@ -19,7 +19,7 @@ import pytest
 
 from app import tax_law as tax_law_module
 from app.exceptions import UnsupportedStateError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.services.income_service import ProfilePaychecks
@@ -88,7 +88,7 @@ def _make_profile(
         raise TypeError(f"_make_profile: no W-4 field named {sorted(unknown)}")
     w4 = {**_W4_DEFAULTS, **w4}
     filing_status = (
-        _db.session.query(FilingStatus).filter_by(name=filing_status_name).one()
+        db.session.query(FilingStatus).filter_by(name=filing_status_name).one()
     )
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -103,16 +103,16 @@ def _make_profile(
         qualifying_children=w4["qualifying_children"],
         other_dependents=w4["other_dependents"],
     )
-    _db.session.add(profile)
+    db.session.add(profile)
     start_test_pay_list(profile, Decimal("4230.77"))  # $110,000.00 a year / 26
-    _db.session.flush()
+    db.session.flush()
     return profile
 
 
 def _committed_profile(seed_user, **profile_kwargs):
     """Build and commit a profile; it prices under the shipped law."""
     profile = _make_profile(seed_user, **profile_kwargs)
-    _db.session.commit()
+    db.session.commit()
     return profile
 
 
@@ -176,7 +176,7 @@ class TestWorkedAnchor:
 class TestFourBExclusion:
     """W-4 Step 4(b) additional deductions never change filing liability."""
 
-    def test_4b_does_not_change_liability(self, db, seed_user):
+    def test_4b_does_not_change_liability(self, seed_user):
         """Two profiles differing ONLY in 4(b) yield identical liability.
 
         The service never reads ``additional_deductions``, so both resolve to
@@ -537,9 +537,7 @@ class TestClampAndMissingConfigs:
         assert refused.value.profile_id == profile.id
         assert refused.value.supported == tax_law_module.LAW.supported_states
 
-    def test_an_empty_law_refuses_the_profile_before_its_federal_rules(
-        self, db, seed_user, tax_law,
-    ):
+    def test_an_empty_law_refuses_the_profile_before_its_federal_rules(self, seed_user, tax_law):
         """A law with no year lists no state, so the profile is refused before its federal rules.
 
         Until plan step salary:X-at-3 this raised InvalidFilingStatusError from

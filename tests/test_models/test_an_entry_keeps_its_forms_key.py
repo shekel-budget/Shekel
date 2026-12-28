@@ -107,9 +107,8 @@ class TestOneFormOneEntry:
         assert first.form_key == second.form_key == key
 
 
-@pytest.mark.usefixtures("db")
 class TestTheMigration:
-    """Both directions run on this test's own database (the ``db`` fixture's clone)."""
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone)."""
 
     def test_down_drops_both_and_up_restores_them(self, seed_user, seed_periods):
         """Down: no column, no index, the entry whole.  Up: both as the head build has them."""

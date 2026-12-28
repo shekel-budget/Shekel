@@ -21,8 +21,6 @@ that test's clone, which the next test's setup drops with them.  The tests
 reach the role by ``SET ROLE``, which the suite's connecting role may do as the
 image's superuser.
 """
-# Pylint: ``redefined-outer-name`` -- pytest fixture pattern
-# pylint: disable=redefined-outer-name
 from __future__ import annotations
 
 from decimal import Decimal
@@ -80,8 +78,8 @@ def _audit_function_exists(session) -> bool:
     )).scalar()
 
 
-@pytest.fixture
-def session_executor(db):  # noqa: ARG001  -- db is the conftest fixture
+@pytest.fixture(name="session_executor")
+def _session_executor():
     """Return a callable suitable as ``apply_audit_infrastructure(executor)``.
 
     The closure runs each statement on the test session.  Tests must
@@ -107,7 +105,7 @@ class TestApplyIdempotent:
     suite.
     """
 
-    def test_second_apply_does_not_raise(self, db, session_executor):
+    def test_second_apply_does_not_raise(self, session_executor):
         """Calling apply twice in a row succeeds without errors.
 
         The conftest setup already calls apply once; this test calls
@@ -117,9 +115,7 @@ class TestApplyIdempotent:
         db.session.commit()
         # No exception raised; the test passes by reaching this line.
 
-    def test_second_apply_preserves_trigger_count(
-        self, db, session_executor
-    ):
+    def test_second_apply_preserves_trigger_count(self, session_executor):
         """Trigger count after a second apply equals EXPECTED_TRIGGER_COUNT.
 
         DROP TRIGGER IF EXISTS + CREATE TRIGGER inside apply is
@@ -148,14 +144,12 @@ class TestRoundTrip:
     Mirrors ``flask db upgrade`` -> ``flask db downgrade`` ->
     ``flask db upgrade`` for the rebuild migration.  The test wraps
     its work in a try/finally that re-applies the infrastructure on
-    failure.  No later test needs that: conftest's ``db`` fixture
+    failure.  No later test needs that: conftest's ``own_database`` fixture
     gives every test its own clone of the template, so a partial run
     leaves only its own clone without triggers.
     """
 
-    def test_remove_drops_table_function_and_triggers(
-        self, db, session_executor
-    ):
+    def test_remove_drops_table_function_and_triggers(self, session_executor):
         """remove_audit_infrastructure drops every artefact.
 
         After the call: zero ``audit_*`` triggers, no
@@ -171,9 +165,7 @@ class TestRoundTrip:
             apply_audit_infrastructure(session_executor)
             db.session.commit()
 
-    def test_apply_after_remove_restores_state(
-        self, db, session_executor
-    ):
+    def test_apply_after_remove_restores_state(self, session_executor):
         """Re-apply produces an identical end state to the initial setup."""
         try:
             remove_audit_infrastructure(session_executor)
@@ -191,9 +183,7 @@ class TestRoundTrip:
             apply_audit_infrastructure(session_executor)
             db.session.commit()
 
-    def test_full_round_trip_preserves_audit_capture(
-        self, db, session_executor, seed_user
-    ):
+    def test_full_round_trip_preserves_audit_capture(self, session_executor, seed_user):
         """After remove + apply, the trigger still captures inserts.
 
         Verifies the round trip does not silently leave the function
@@ -247,9 +237,7 @@ class TestUserIdCapture:
     catches it without requiring the whole HTTP stack.
     """
 
-    def test_set_local_propagates_to_audit_row(
-        self, db, seed_user, seed_periods
-    ):
+    def test_set_local_propagates_to_audit_row(self, seed_user, seed_periods):
         """A transaction-local user id set before INSERT shows up in audit_log.user_id.
 
         Set the way the application sets it (``app.audit_infrastructure``'s
@@ -296,8 +284,8 @@ class TestUserIdCapture:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def shekel_app_role(db):
+@pytest.fixture(name="shekel_app_role")
+def _shekel_app_role():
     """Grant the cluster's ``shekel_app`` role its runtime posture in this test's clone.
 
     The role is the cluster's from its start (the module docstring), so this
@@ -357,7 +345,7 @@ class TestTheRoleIsTheClustersFromItsStart:
     what this grades.
     """
 
-    def test_a_fresh_clone_already_grants_the_audit_log_to_the_role(self, db):
+    def test_a_fresh_clone_already_grants_the_audit_log_to_the_role(self):
         """Before any fixture grants, the role holds the audit log's grants.
 
         Only the role-present branch of ``_GRANT_APP_ROLE_SQL`` writes them,
@@ -387,9 +375,7 @@ class TestLeastPrivilegeRole:
     superuser or a member of the role.
     """
 
-    def test_app_role_can_select_audit_log(
-        self, db, shekel_app_role
-    ):
+    def test_app_role_can_select_audit_log(self, shekel_app_role):
         """``shekel_app`` can read ``system.audit_log`` -- needed for forensics."""
         try:
             db.session.execute(db.text(f"SET ROLE {shekel_app_role}"))
@@ -400,9 +386,7 @@ class TestLeastPrivilegeRole:
         finally:
             db.session.execute(db.text("RESET ROLE"))
 
-    def test_app_role_can_dml_budget_tables(
-        self, db, shekel_app_role, seed_user
-    ):
+    def test_app_role_can_dml_budget_tables(self, shekel_app_role, seed_user):
         """``shekel_app`` can INSERT/UPDATE/DELETE on ``budget.*``."""
         # SQLAlchemy reuses pooled connections that may carry a
         # stale role from a prior test; RESET ROLE before SET ROLE
@@ -454,9 +438,7 @@ class TestLeastPrivilegeRole:
         finally:
             db.session.execute(db.text("RESET ROLE"))
 
-    def test_app_role_cannot_drop_table(
-        self, db, shekel_app_role
-    ):
+    def test_app_role_cannot_drop_table(self, shekel_app_role):
         """``shekel_app`` is rejected when it tries DDL such as DROP TABLE.
 
         PostgreSQL surfaces two distinct messages depending on which
@@ -490,9 +472,7 @@ class TestLeastPrivilegeRole:
             db.session.rollback()
             db.session.execute(db.text("RESET ROLE"))
 
-    def test_app_role_cannot_drop_audit_trigger(
-        self, db, shekel_app_role
-    ):
+    def test_app_role_cannot_drop_audit_trigger(self, shekel_app_role):
         """``shekel_app`` cannot DROP TRIGGER on ``budget.transactions``.
 
         This is the load-bearing guarantee the two-role policy
@@ -539,7 +519,7 @@ class TestDeployTriggerCheck:
     spelled independently of the deploy's on purpose.
     """
 
-    def test_count_meets_expected(self, db):
+    def test_count_meets_expected(self):
         """Live trigger count is at least EXPECTED_TRIGGER_COUNT.
 
         ``>=`` rather than ``==`` so adding extra triggers in a

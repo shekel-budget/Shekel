@@ -101,7 +101,8 @@ def _refusal(user, response, *, state, name="iPhone"):
 class TestTheOptions:
     """What the device is asked to make."""
 
-    def test_the_device_must_verify_the_person_and_keep_a_discoverable_key(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_device_must_verify_the_person_and_keep_a_discoverable_key(self, user):
         """User verification and a discoverable credential are required, for this site's host."""
         options, _ = passkey_service.registration_options(user, origin=ORIGIN)
         public = options["publicKey"]
@@ -112,7 +113,8 @@ class TestTheOptions:
         # milliseconds: (5 * 60 - 30) * 1000.
         assert public["timeout"] == 270_000
 
-    def test_the_user_is_named_by_their_id_and_shown_by_their_name(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_user_is_named_by_their_id_and_shown_by_their_name(self, user):
         """The handle is the id as eight big-endian bytes; the device shows the email and name."""
         options, _ = passkey_service.registration_options(user, origin=ORIGIN)
         assert options["publicKey"]["user"] == {
@@ -130,7 +132,8 @@ class TestTheOptions:
             unb64url(each["id"]) for each in options["publicKey"]["excludeCredentials"]
         ] == [first.credential_id, second.credential_id]
 
-    def test_the_options_and_the_state_are_plain_json(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_options_and_the_state_are_plain_json(self, user):
         """The route hands one to the browser and keeps the other in its session.
 
         The state names the ceremony and the add's row, and nothing of what
@@ -147,7 +150,8 @@ class TestTheOptions:
             None, None, None, None,
         )
 
-    def test_the_options_offer_these_ten_algorithms(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_options_offer_these_ten_algorithms(self, user):
         """The list, pinned, in order: the add keeps a key of each, trimmed (``TestTheKey``)."""
         options, _ = passkey_service.registration_options(user, origin=ORIGIN)
         assert [
@@ -175,7 +179,8 @@ class TestTheName:
         ("x" * 61, "A passkey's name can be at most 60 characters."),
         ("iPhone\x00", "A passkey's name cannot hold a NUL character."),
     ])
-    def test_a_name_the_table_would_refuse_is_refused(self, user, clock, name, message):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_name_the_table_would_refuse_is_refused(self, user, name, message):
         """Blank, 61 characters, a NUL: each refused with its sentence, no row written."""
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         response = SoftwareAuthenticator().create(options)
@@ -192,7 +197,8 @@ class TestTheName:
 class TestTheChallenge:
     """A challenge answers once, for five minutes, for the account it was made for."""
 
-    def test_no_state_is_refused_as_expired(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_no_state_is_refused_as_expired(self, user):
         """A second submit, or a session that ended, finds no state."""
         options, _ = passkey_service.registration_options(user, origin=ORIGIN)
         refusal = _refusal(user, SoftwareAuthenticator().create(options), state=None)
@@ -215,7 +221,8 @@ class TestTheChallenge:
         refusal = _refusal(user, SoftwareAuthenticator().create(options), state=state)
         assert refusal.refusal is PasskeyRefusal.EXPIRED
 
-    def test_an_add_begun_by_another_account_is_refused(self, user, second_user, clock):
+    @pytest.mark.usefixtures("user", "second_user", "clock")
+    def test_an_add_begun_by_another_account_is_refused(self, user, second_user):
         """Begun by one account in this browser and completed by another after a sign-in.
 
         Kept, the key would carry the first account's handle under the second
@@ -226,7 +233,8 @@ class TestTheChallenge:
         refusal = _refusal(user, SoftwareAuthenticator().create(options), state=state)
         assert refusal.refusal is PasskeyRefusal.WRONG_ACCOUNT
 
-    def test_a_challenge_another_add_issued_is_not_verified(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_challenge_another_add_issued_is_not_verified(self, user):
         """The state of one add and the answer to another: fido2's challenge check."""
         options, _ = passkey_service.registration_options(user, origin=ORIGIN)
         _, other_state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -238,7 +246,8 @@ class TestTheChallenge:
 class TestTheAddInFlight:
     """ruling#3543: one row per account, replaced by a newer add, its registration answered once."""
 
-    def test_a_newer_add_replaces_the_older_under_a_new_id(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_newer_add_replaces_the_older_under_a_new_id(self, user):
         """Two adds begun: one row, the newer's, and the older's state completes nothing."""
         options, older = passkey_service.registration_options(user, origin=ORIGIN)
         _, newer = passkey_service.registration_options(user, origin=ORIGIN)
@@ -247,7 +256,8 @@ class TestTheAddInFlight:
         refusal = _refusal(user, SoftwareAuthenticator().create(options), state=older)
         assert refusal.refusal is PasskeyRefusal.EXPIRED
 
-    def test_the_registrations_state_completes_once(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_registrations_state_completes_once(self, user):
         """The same registration completed twice: the second finds it done."""
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -345,7 +355,8 @@ class TestTheCeremony:
         ({"frame": {"crossOrigin": True, "topOrigin": "https://evil.test"}},
          "Invalid top origin in CollectedClientData."),
     ])
-    def test_a_wrong_answer_is_not_verified(self, user, clock, change, cause):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_wrong_answer_is_not_verified(self, user, change, cause):
         """Each wrong origin, relying party, flag, type or frame: refused, nothing kept."""
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         refusal = _refusal(user, SoftwareAuthenticator().create(options, **change), state=state)
@@ -357,7 +368,8 @@ class TestTheCeremony:
 class TestTheKey:
     """The key the device made must at least load as one a sign-in could verify by."""
 
-    def test_an_algorithm_the_options_never_offered_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_algorithm_the_options_never_offered_is_refused(self, user):
         """An EC key labelled RS1 (SHA-1 RSA), which fido2 knows but Shekel never offers.
 
         fido2's check, against the algorithms Shekel's server offers.
@@ -374,7 +386,8 @@ class TestTheKey:
         cbor_map([(cbor_int(1), cbor_int(2))]),           # the map {1: 2}
         cbor_text("ES256"),
     ])
-    def test_an_algorithm_that_is_not_a_number_is_refused(self, user, clock, algorithm):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_algorithm_that_is_not_a_number_is_refused(self, user, algorithm):
         """A COSE alg that is an array, a map or text: refused, never a server error."""
         authenticator = SoftwareAuthenticator()
         numbers = authenticator.public_numbers()
@@ -389,7 +402,8 @@ class TestTheKey:
         assert refusal.refusal is PasskeyRefusal.NOT_VERIFIED
         assert str(refusal.__cause__) == "Credential algorithm was not offered for registration."
 
-    def test_a_point_off_the_curve_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_point_off_the_curve_is_refused(self, user):
         """An ES256 key whose y is not the curve's at x: it would fail every sign-in."""
         authenticator = SoftwareAuthenticator()
         numbers = authenticator.public_numbers()
@@ -405,7 +419,8 @@ class TestTheKey:
         assert isinstance(refusal.__cause__, ValueError)
 
     @pytest.mark.parametrize("kty", [1, 3])
-    def test_a_key_type_that_is_not_its_algorithms_is_refused(self, user, clock, kty):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_key_type_that_is_not_its_algorithms_is_refused(self, user, kty):
         """An ES256 key labelled OKP or RSA: no key type's members can be told from it."""
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -433,7 +448,8 @@ class TestTheKey:
         passkey, _ = add(clock, user, authenticator, cose_key=padded)
         assert passkey.public_key == authenticator.cose_key()
 
-    def test_the_add_holds_the_key_trimmed(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_add_holds_the_key_trimmed(self, user):
         """Trimmed before it is held, not only before it is kept."""
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -456,7 +472,8 @@ class TestTheKey:
         assert passkey.credential_id == b"\x07" * 1023
         assert passkey.public_key == authenticator.cose_key()
 
-    def test_a_coordinate_that_is_not_bytes_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_coordinate_that_is_not_bytes_is_refused(self, user):
         """An ES256 key whose x is a number: its verify raises TypeError while building the key."""
         authenticator = SoftwareAuthenticator()
         numbers = authenticator.public_numbers()
@@ -470,7 +487,8 @@ class TestTheKey:
         assert refusal.refusal is PasskeyRefusal.UNUSABLE_KEY
         assert isinstance(refusal.__cause__, TypeError)
 
-    def test_a_key_missing_its_coordinate_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_key_missing_its_coordinate_is_refused(self, user):
         """An ES256 key with no y: its verify raises KeyError."""
         authenticator = SoftwareAuthenticator()
         numbers = authenticator.public_numbers()
@@ -506,7 +524,8 @@ class TestTheCredentialId:
         assert refusal.refusal is PasskeyRefusal.ALREADY_ADDED
         assert passkey_service.list_passkeys(user.id) == []
 
-    def test_a_credential_id_past_1023_bytes_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_credential_id_past_1023_bytes_is_refused(self, user):
         """WebAuthn's longest id is 1023 bytes; 1024 is refused before the table refuses it."""
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         response = SoftwareAuthenticator(credential_id=b"\x07" * 1024).create(options)
@@ -518,21 +537,24 @@ class TestTheCredentialId:
         passkey, _ = add(clock, user, SoftwareAuthenticator(credential_id=b"\x07" * 1023))
         assert len(passkey.credential_id) == 1023
 
-    def test_an_empty_credential_id_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_empty_credential_id_is_refused(self, user):
         """Authenticator data can name a credential of no bytes; the table cannot keep one."""
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         response = SoftwareAuthenticator(credential_id=b"").create(options)
         refusal = _refusal(user, response, state=state)
         assert refusal.refusal is PasskeyRefusal.MALFORMED
 
-    def test_an_id_other_than_the_one_the_key_names_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_id_other_than_the_one_the_key_names_is_refused(self, user):
         """The browser's rawId and the authenticator data's credential id must be one id."""
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         response = SoftwareAuthenticator().create(options, raw_id=b"\x09" * 16)
         refusal = _refusal(user, response, state=state)
         assert refusal.refusal is PasskeyRefusal.MALFORMED
 
-    def test_authenticator_data_with_no_new_credential_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_authenticator_data_with_no_new_credential_is_refused(self, user):
         """A registration's authenticator data without the AT flag carries no key."""
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -551,7 +573,8 @@ class TestTheCredentialId:
 class TestTheFlagsAndSize:
     """What the authenticator data says of itself, and how much of it there is."""
 
-    def test_backed_up_but_never_eligible_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_backed_up_but_never_eligible_is_refused(self, user):
         """BS without BE: Web Authentication Level 3's step fido2 leaves to its caller."""
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         response = SoftwareAuthenticator().create(options, flags=UP | UV | AT | BS)
@@ -562,13 +585,15 @@ class TestTheFlagsAndSize:
         passkey, _ = add(clock, user, flags=UP | UV | AT | BE | BS)
         assert passkey.id is not None
 
-    def test_an_attestation_object_past_8_kib_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_attestation_object_past_8_kib_is_refused(self, user):
         """Refused before its CBOR is decoded, whose time grows with the square of its length."""
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         response = SoftwareAuthenticator().create(options, extensions=padding(8192))
         assert _refusal(user, response, state=state).refusal is PasskeyRefusal.MALFORMED
 
-    def test_an_attestation_object_of_8_kib_is_admitted(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_attestation_object_of_8_kib_is_admitted(self, user):
         """The edge the cap admits: padded by extension outputs to exactly 8,192 bytes.
 
         A ``none`` attestation object around this key and a 16-byte id, with

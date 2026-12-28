@@ -10,6 +10,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+from app.extensions import db
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 
@@ -17,7 +18,7 @@ from tests._repo_root import REPO_ROOT
 MODULES = REPO_ROOT / "tests" / "figures" / "moves"
 
 
-def expect(db, tmp_path, module, figures):
+def expect(tmp_path, module, figures):
     """Ask *module* what the reading *figures* becomes; the finished process, and its file."""
     (tmp_path / "moves.py").write_text(module, encoding="utf-8")
     (tmp_path / "reading.json").write_text(json.dumps(figures), encoding="utf-8")

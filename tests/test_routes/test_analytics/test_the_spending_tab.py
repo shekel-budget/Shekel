@@ -3,6 +3,8 @@
 import html as html_lib
 from decimal import Decimal
 
+import pytest
+
 from tests._cards import add_card, add_savings
 from tests._events import bought, paid
 from tests._test_helpers import (
@@ -13,6 +15,7 @@ from tests._test_helpers import (
     set_default_grid_account,
 )
 from app.enums import StatusEnum
+from app.extensions import db
 from app.routes.analytics_view import _bar_pct, _history_note, _size_lens_rows
 from app.services.spending_report_service import (
     SeriesPoint,
@@ -39,8 +42,7 @@ class TestSpendingTab:
     month windows below are deterministic.
     """
 
-    def test_spending_tab_breakdown_and_hero(self, app, auth_client, seed_user,
-                                             seed_periods, db):
+    def test_spending_tab_breakdown_and_hero(self, app, auth_client, seed_user, seed_periods):
         """A January window renders the spent hero, group shares, and scope.
 
         seed_periods[0] (starts 2026-01-02) carries Rent 1200 (Home),
@@ -81,8 +83,7 @@ class TestSpendingTab:
             # Share bars carry the CSP-safe width attribute.
             assert "data-progress-pct" in html
 
-    def test_spending_tab_comparison_chips(self, app, auth_client, seed_user,
-                                           seed_periods, db):
+    def test_spending_tab_comparison_chips(self, app, auth_client, seed_user, seed_periods):
         """A February window shows the vs-January comparison chip.
 
         January (period[0]) spent 1000; February (period[3], starts
@@ -112,8 +113,7 @@ class TestSpendingTab:
             assert "January total $1,000.00" in html
             assert "trend-up" in html            # spent more -> danger dir
 
-    def test_spending_tab_surprises(self, app, auth_client, seed_user,
-                                    seed_periods, db):
+    def test_spending_tab_surprises(self, app, auth_client, seed_user, seed_periods):
         """A settled row whose actual differs from estimate is a surprise.
 
         Electric Bill est 100 actual 145 -> delta +45 (a surprise); Rent
@@ -140,8 +140,7 @@ class TestSpendingTab:
             # Net over ALL surprises = +45 (the est==actual row is excluded).
             assert "net +$45.00" in html
 
-    def test_spending_tab_chart_and_lens_rows(self, app, auth_client,
-                                              seed_user, seed_periods, db):
+    def test_spending_tab_chart_and_lens_rows(self, app, auth_client, seed_user, seed_periods):
         """The month chart serializes the series; the ledger carries both lenses.
 
         January (period[0]): Rent 1000, then it stops.  February
@@ -193,8 +192,8 @@ class TestSpendingTab:
             assert "Top Movers" not in html
             assert "spend-spark-svg" not in html
 
-    def test_spending_tab_empty_month(self, app, auth_client, seed_user,
-                                      seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_spending_tab_empty_month(self, app, auth_client):
         """A window with no spending renders the zeroed empty breakdown."""
         with app.app_context():
             resp = auth_client.get(
@@ -207,8 +206,7 @@ class TestSpendingTab:
             assert "No spending in January 2026" in html
             assert "settled" not in html.lower()
 
-    def test_spending_tab_empty_state_no_account(self, app, auth_client,
-                                                 seed_user):
+    def test_spending_tab_empty_state_no_account(self, app, auth_client):
         """No active checking account renders the empty state, not a crash."""
         from unittest.mock import patch
         with app.app_context():
@@ -226,8 +224,9 @@ class TestSpendingTab:
             assert "Set up an account" in html
             assert "settled" not in html.lower()
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_spending_tab_scope_is_the_saved_default_grid_account(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user,
     ):
         """The route passes ``current_user.settings`` to the service (CC-4-3).
 
@@ -254,7 +253,7 @@ class TestSpendingTab:
             )
 
     def test_spending_tab_scope_names_the_card_its_figures_are_of(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Rent $500.00 on Checking and a $45.00 phone bill on the card: $545.00 (**ruling#7061**).
 
@@ -284,9 +283,8 @@ class TestSpendingTab:
             )
             assert "$545.00" in resp.data.decode()
 
-    def test_spending_tab_scope_names_every_card(
-        self, app, auth_client, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_spending_tab_scope_names_every_card(self, app, auth_client, seed_user):
         """Two cards and nothing bought: both are named, whatever the month holds."""
         with app.app_context():
             for name in ("Amex", "Capital One"):
@@ -306,7 +304,7 @@ class TestSpendingTab:
             )
 
     def test_spending_tab_scope_names_savings_in_the_month_it_paid(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """A $920.00 checking bill Savings paid in January (**ruling#7096**).
 
@@ -348,7 +346,7 @@ class TestSpendingTab:
             )
 
     def test_spending_tab_scope_names_an_archived_card_in_the_month_it_was_used(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """$40.00 of a checking envelope bought on the Visa in January, the Visa archived since."""
         with app.app_context():
@@ -374,7 +372,7 @@ class TestSpendingTab:
             assert february == "Spending from Checking, by the month each bill was due."
 
     def test_an_open_envelope_counts_and_nothing_says_settled(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """An envelope still open, $40.00 bought of its $200.00 (**ruling#6876**).
 
@@ -404,8 +402,8 @@ class TestSpendingTab:
             ) in said
             assert "settled" not in html.lower()
 
-    def test_spending_tab_default_is_prior_month(self, app, auth_client,
-                                                 seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_spending_tab_default_is_prior_month(self, app, auth_client):
         """With no month param, the default window is the prior completed month.
 
         Today is frozen 2026-03-20, so the default is February 2026.
@@ -418,7 +416,7 @@ class TestSpendingTab:
             assert resp.status_code == 200
             assert "February 2026" in resp.data.decode()
 
-    def test_spending_tab_non_htmx_renders_shell(self, app, auth_client, seed_user):
+    def test_spending_tab_non_htmx_renders_shell(self, app, auth_client):
         """A non-HTMX GET renders the shell with Spending active (D13)."""
         with app.app_context():
             resp = auth_client.get("/analytics/spending")
@@ -579,7 +577,7 @@ class TestTheHeroStatesBOTHBasesWhenTheyDiffer:
     """
 
     @staticmethod
-    def _settled_envelope(db, seed_user, period, name, category_key, amounts):
+    def _settled_envelope(seed_user, period, name, category_key, amounts):
         """Settle an envelope worth exactly the purchases handed to it.
 
         A negative CATEGORY total cannot come from a negative transaction --
@@ -592,16 +590,16 @@ class TestTheHeroStatesBOTHBasesWhenTheyDiffer:
         return txn
 
     def test_a_refunded_month_states_what_MOVED_beside_the_net(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """`$600.00` out and `$500.00` back: hero `$100.00`, moved `$1,100.00`."""
         with app.app_context():
             self._settled_envelope(
-                db, seed_user, seed_periods[0], "Shop", "Groceries",
+                seed_user, seed_periods[0], "Shop", "Groceries",
                 ["600.00"],
             )
             self._settled_envelope(
-                db, seed_user, seed_periods[0], "Return", "Rent",
+                seed_user, seed_periods[0], "Return", "Rent",
                 ["-500.00"],
             )
             db.session.commit()
@@ -616,9 +614,7 @@ class TestTheHeroStatesBOTHBasesWhenTheyDiffer:
             assert "$1,100.00 moved" in said
             assert "net of refunds above" in said
 
-    def test_an_ORDINARY_month_states_ONE_figure(
-        self, app, auth_client, seed_user, seed_periods, db,
-    ):
+    def test_an_ORDINARY_month_states_ONE_figure(self, app, auth_client, seed_user, seed_periods):
         """The control: the two bases are the same figure without a refund.
 
         Printing one number twice would be noise, and this is what makes the
@@ -627,7 +623,7 @@ class TestTheHeroStatesBOTHBasesWhenTheyDiffer:
         """
         with app.app_context():
             self._settled_envelope(
-                db, seed_user, seed_periods[0], "Shop", "Groceries",
+                seed_user, seed_periods[0], "Shop", "Groceries",
                 ["600.00"],
             )
             db.session.commit()

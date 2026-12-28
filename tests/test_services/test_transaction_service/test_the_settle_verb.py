@@ -328,7 +328,7 @@ class TestASettleBooksTheFreshestFigure:
         return txn
 
     def test_a_declared_paycheck_settles_at_what_its_PROFILE_pays(
-        self, app, db, seed_user, seed_periods, tax_law,
+        self, app, seed_user, seed_periods, tax_law,
     ):
         """The row books ``$4,000.00`` and its plan column stays empty.
 
@@ -374,7 +374,7 @@ class TestASettleBooksTheFreshestFigure:
             assert txn.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
 
     def test_a_supplied_actual_still_wins_over_the_live_figure(
-        self, app, db, seed_user, seed_periods, tax_law,
+        self, app, seed_user, seed_periods, tax_law,
     ):
         """A figure a human typed beats every derivation.
 
@@ -411,9 +411,7 @@ class TestASettleBooksTheFreshestFigure:
                 [txn], derived_amount_basis(txn.account.user_id, txn.scenario_id),
             )[txn.id] == Decimal("4000.00")
 
-    def test_an_overridden_row_is_not_re_derived(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_overridden_row_is_not_re_derived(self, app, seed_user, seed_periods):
         """A paycheck a human re-priced settles at the figure they typed.
 
         **The REASON changed at plan step X-au-d** and the outcome did not.  It
@@ -459,9 +457,7 @@ class TestASettleBooksTheFreshestFigure:
     # ``figure_source_id``, and the ``resolved``-versus-``typed`` pair above
     # is its control.
 
-    def test_a_row_with_no_live_seam_is_untouched(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_with_no_live_seam_is_untouched(self, app, seed_user, seed_periods):
         """An ordinary bill is not a candidate, so X-aq writes nothing.
 
         The blast-radius control.  X-aq's seams wanted a profile-linked income
@@ -492,7 +488,7 @@ class TestASettleBooksTheFreshestFigure:
             assert settled_contribution(txn) == Decimal("500.00")
 
     def test_an_envelope_with_entries_still_settles_at_its_entries(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The envelope branch is untouched: entries beat every derivation.
 
@@ -530,7 +526,7 @@ class TestASettleBooksTheFreshestFigure:
     # true.
 
     def test_a_supplied_figure_equal_to_the_booked_one_writes_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The echo rule applies to a CALLER's figure too, not just a derived one.
 
@@ -568,7 +564,7 @@ class TestASettleBooksTheFreshestFigure:
             assert settled_contribution(txn) == Decimal("500.00")
 
     def test_the_figure_is_resolved_BEFORE_the_status_flip(
-        self, app, db, seed_user, seed_periods, tax_law,
+        self, app, seed_user, seed_periods, tax_law,
     ):
         """Order is load-bearing, and this is the control that says so.
 

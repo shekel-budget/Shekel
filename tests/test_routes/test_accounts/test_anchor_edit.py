@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.utils.dates import display_today
@@ -44,9 +46,8 @@ class TestCashDetailClickToEditHero:
     behaviour lost its coverage.
     """
 
-    def test_page_hero_is_click_to_edit_inside_band_region(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_page_hero_is_click_to_edit_inside_band_region(self, app, auth_client, seed_user):
         """The detail page wires the band region and the editor opener.
 
         The hero opens the shared editor scoped to the cash surface, and
@@ -69,9 +70,8 @@ class TestCashDetailClickToEditHero:
             )
             assert "data-current-balance=" in body
 
-    def test_cash_balance_hero_renders_display_cell(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_balance_hero_renders_display_cell(self, app, auth_client, seed_user):
         """GET (HX) returns the resolver balance and the editor opener.
 
         The seed account is anchored at $1000.00 with no transactions,
@@ -108,7 +108,7 @@ class TestCashDetailClickToEditHero:
                 "Location", "",
             )
 
-    def test_cash_balance_hero_idor(self, app, auth_client, seed_user):
+    def test_cash_balance_hero_idor(self, app, auth_client):
         """GET another user's cash hero returns 404 and leaks nothing."""
         with app.app_context():
             other = _create_other_user_account()
@@ -183,7 +183,7 @@ class TestCashDetailClickToEditHero:
                 "Location", "",
             )
 
-    def test_cash_band_idor(self, app, auth_client, seed_user):
+    def test_cash_band_idor(self, app, auth_client):
         """GET another user's band returns 404 and leaks nothing."""
         with app.app_context():
             other = _create_other_user_account()
@@ -259,9 +259,8 @@ class TestAnchorKindGate:
             ),
         )
 
-    def test_true_up_refuses_amortizing_loan(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_true_up_refuses_amortizing_loan(self, app, auth_client, seed_user):
         """PATCH true-up on a loan: 422, and NOTHING is written.
 
         Asserts all three no-write invariants: the cash anchor column is
@@ -302,8 +301,9 @@ class TestAnchorKindGate:
                 .filter_by(account_id=loan.id).count()
             ) == events_before
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_kind_refusal_is_a_fragment_the_submitting_form_can_render(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The kind refusal is DESIGNED, so the user actually sees it.
 
@@ -358,8 +358,9 @@ class TestAnchorKindGate:
             assert 'id="anchor-display"' not in body
             assert "hx-get" not in body
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_cash_account_can_become_a_loan_under_an_open_editor(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The kind refusal's user path exists -- it is not a forged request.
 
@@ -431,9 +432,8 @@ class TestAnchorKindGate:
             assert submitted.status_code == 422
             assert submitted.headers.get("Shekel-Designed-Fragment") == "1"
 
-    def test_anchor_form_refuses_amortizing_loan(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_anchor_form_refuses_amortizing_loan(self, app, auth_client, seed_user):
         """GET anchor-form for a loan: 422 -- the editor never even opens.
 
         Designed since plan step X-f1e3, for the same reason as its PATCH
@@ -450,9 +450,8 @@ class TestAnchorKindGate:
             assert b"not a cash anchor" in response.data
             assert response.headers.get("Shekel-Designed-Fragment") == "1"
 
-    def test_a_loan_balance_cell_offers_no_click_to_edit(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_loan_balance_cell_offers_no_click_to_edit(self, app, auth_client, seed_user):
         """The refused affordance is DELETED, not decorated with a refusal.
 
         **Plan step X-f1e3's root fix for finding N-199's second half.**  Both
@@ -483,9 +482,8 @@ class TestAnchorKindGate:
             assert "data-keyboard-activate" not in body
             assert 'role="button"' not in body
 
-    def test_a_cash_balance_cell_still_offers_click_to_edit(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_cash_balance_cell_still_offers_click_to_edit(self, app, auth_client, seed_user):
         """The negative control for the read-only branch, on a CASH account.
 
         Without this, deleting the affordance for EVERY account would pass the
@@ -501,9 +499,8 @@ class TestAnchorKindGate:
             assert "hx-get" in body
             assert 'role="button"' in body
 
-    def test_update_form_cannot_assert_a_loan_balance_at_all(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_update_form_cannot_assert_a_loan_balance_at_all(self, app, auth_client, seed_user):
         """A loan anchor through the edit door is unreachable, not refused.
 
         This door used to need its OWN copy of the amortizing-kind gate: it
@@ -557,9 +554,8 @@ class TestAnchorKindGate:
             # gate's flash-and-redirect refusal would have discarded.
             assert refreshed.name == "Renamed Gate Loan Two"
 
-    def test_update_form_allows_loan_edit_with_unchanged_anchor(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_update_form_allows_loan_edit_with_unchanged_anchor(self, app, auth_client, seed_user):
         """A loan rename with the form's unchanged anchor echo succeeds.
 
         The edit form used to round-trip the asserted balance on every submit,

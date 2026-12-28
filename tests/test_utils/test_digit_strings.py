@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DataError
 from werkzeug.datastructures import MultiDict
 
+from app.extensions import db
 from app.utils.db_errors import sqlstate_of
 from app.utils.digit_strings import (
     MAX_INTEGER_COLUMN,
@@ -250,7 +251,7 @@ class TestTheIntegerColumnRange:
     """
 
     @pytest.mark.parametrize("bound", [MIN_INTEGER_COLUMN, MAX_INTEGER_COLUMN])
-    def test_each_end_is_an_integer_the_server_holds(self, db, bound):
+    def test_each_end_is_an_integer_the_server_holds(self, bound):
         """The server casts both ends to ``integer`` unchanged."""
         held = db.session.execute(text(f"SELECT ({bound})::integer")).scalar()
         assert held == bound
@@ -258,7 +259,7 @@ class TestTheIntegerColumnRange:
     @pytest.mark.parametrize(
         "beyond", [MIN_INTEGER_COLUMN - 1, MAX_INTEGER_COLUMN + 1],
     )
-    def test_one_past_each_end_is_refused_by_the_server(self, db, beyond):
+    def test_one_past_each_end_is_refused_by_the_server(self, beyond):
         """One past either end is SQLSTATE 22003, so the range is exact."""
         with pytest.raises(DataError) as excinfo:
             db.session.execute(text(f"SELECT ({beyond})::integer"))

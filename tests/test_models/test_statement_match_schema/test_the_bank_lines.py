@@ -3,6 +3,7 @@
 import pytest
 import sqlalchemy.exc
 
+from app.extensions import db
 from tests._explained import payment_is_explained
 from tests._test_helpers import load_migration_module, run_migration_callable
 
@@ -40,18 +41,16 @@ class TestAMatchMayNotLoseItsBankLines:
     members and 1 transaction member.
     """
 
-    def test_deleting_a_line_a_match_names_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_a_line_a_match_names_is_refused(self, seed_user):
         """FIRING CONTROL for the ``NO ACTION`` key.
 
         The undo door releases the match first, so nothing in ordinary use
         reaches this -- which is exactly why it is asserted at the database
         tier, the only place that can see a future writer skipping that door.
         """
-        line = _a_line(db, seed_user)
-        match = _a_match(db, seed_user)
-        _a_member(db, match, bank_statement_line_id=line.id)
+        line = _a_line(seed_user)
+        match = _a_match(seed_user)
+        _a_member(match, bank_statement_line_id=line.id)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             db.session.execute(db.text(
@@ -61,18 +60,16 @@ class TestAMatchMayNotLoseItsBankLines:
 
         assert "fk_statement_match_members_line_account" in str(caught.value)
 
-    def test_deleting_the_IMPORT_of_a_matched_line_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_the_IMPORT_of_a_matched_line_is_refused(self, seed_user):
         """The cascade from the import reaches the same refusal.
 
         This is the path the repair door takes, and the one the measurement
         above walked: without the constraint the import delete succeeded and
         shredded the membership.
         """
-        line = _a_line(db, seed_user)
-        match = _a_match(db, seed_user)
-        _a_member(db, match, bank_statement_line_id=line.id)
+        line = _a_line(seed_user)
+        match = _a_match(seed_user)
+        _a_member(match, bank_statement_line_id=line.id)
         [sighting] = line.sightings
 
         with pytest.raises(sqlalchemy.exc.IntegrityError):
@@ -81,15 +78,13 @@ class TestAMatchMayNotLoseItsBankLines:
             ), {"id": sighting.import_id})
             db.session.flush()
 
-    def test_an_UNMATCHED_line_still_deletes_freely(
-        self, app, db, seed_user,
-    ):
+    def test_an_UNMATCHED_line_still_deletes_freely(self, seed_user):
         """The refusal is about the match, not about bank lines in general.
 
         A guard that refused every line delete would make the repair door
         impossible, which is the opposite of what X-f6a-4 is for.
         """
-        line = _a_line(db, seed_user)
+        line = _a_line(seed_user)
 
         db.session.execute(db.text(
             "DELETE FROM budget.bank_statement_lines WHERE id = :id"
@@ -99,11 +94,9 @@ class TestAMatchMayNotLoseItsBankLines:
         # Counted in the DATABASE, not read back through the session: the
         # identity map still holds the object a raw DELETE removed, so
         # ``session.get`` would answer from memory and pass whatever happened.
-        assert _rows(db, "budget.bank_statement_lines", line.id) == 0
+        assert _rows("budget.bank_statement_lines", line.id) == 0
 
-    def test_deleting_the_ACCOUNT_still_cascades_everything(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_the_ACCOUNT_still_cascades_everything(self, seed_user):
         """Why ``NO ACTION`` and not ``RESTRICT``, asserted rather than argued.
 
         Both refuse the delete above; ``RESTRICT`` is checked per row as the
@@ -115,8 +108,8 @@ class TestAMatchMayNotLoseItsBankLines:
         Staged below step#7250's revision.  A match has held a record since,
         and the record refuses its account's delete before this key is asked.
         """
-        other = _another_account(db, seed_user, name="Doomed Checking")
-        line = _a_line(db, seed_user, account=other)
+        other = _another_account(seed_user, name="Doomed Checking")
+        line = _a_line(seed_user, account=other)
         run_migration_callable(_THE_REST.downgrade, db.session)
         match_id = db.session.execute(db.text(
             "WITH act AS ("
@@ -134,9 +127,9 @@ class TestAMatchMayNotLoseItsBankLines:
         ), {"id": other.id})
         db.session.flush()
 
-        assert _rows(db, "budget.bank_statement_lines", line.id) == 0
-        assert _rows(db, "budget.statement_matches", match_id) == 0
-        assert _rows(db, "budget.statement_match_members", None,
+        assert _rows("budget.bank_statement_lines", line.id) == 0
+        assert _rows("budget.statement_matches", match_id) == 0
+        assert _rows("budget.statement_match_members", None,
                      "account_id", other.id) == 0
 
 
@@ -165,54 +158,48 @@ class TestTheMigrationRepairsWhatTheConstraintCannotSee:
         "e4a7c0f13b92_a_match_may_not_lose_its_bank_lines.py",
     )._REPAIR_LINELESS_ACTS
 
-    def test_it_deletes_an_act_that_holds_no_bank_line(
-        self, app, db, seed_user,
-    ):
+    def test_it_deletes_an_act_that_holds_no_bank_line(self, seed_user):
         """FIRING CONTROL: the state the constraint alone would leave standing.
 
         Developer confirmation 2026-09-22 (rule 5): "Confirm all four groups -- all four are
         rule-5 re-expressions under R-CC45."
         """
         movement = _an_entry(
-            db, seed_user, _a_transaction(db, seed_user), covers_settlement=True,
+            seed_user, _a_transaction(seed_user), covers_settlement=True,
         )
-        lineless = _a_match(db, seed_user)
-        _a_member(db, lineless, transaction_entry_id=movement.id)
+        lineless = _a_match(seed_user)
+        _a_member(lineless, transaction_entry_id=movement.id)
         db.session.flush()
 
         db.session.execute(db.text(self._REPAIR))
         db.session.flush()
 
-        assert _rows(db, "budget.statement_matches", lineless.id) == 0
-        assert _rows(db, "budget.statement_match_members", None,
+        assert _rows("budget.statement_matches", lineless.id) == 0
+        assert _rows("budget.statement_match_members", None,
                      "match_id", lineless.id) == 0
 
-    def test_it_leaves_an_act_that_HOLDS_one_alone(
-        self, app, db, seed_user,
-    ):
+    def test_it_leaves_an_act_that_HOLDS_one_alone(self, seed_user):
         """FIRING CONTROL against over-deleting: a real match must survive.
 
         Developer confirmation 2026-09-22 (rule 5): "Confirm all four groups -- all four are
         rule-5 re-expressions under R-CC45."
         """
-        line = _a_line(db, seed_user)
+        line = _a_line(seed_user)
         movement = _an_entry(
-            db, seed_user, _a_transaction(db, seed_user), covers_settlement=True,
+            seed_user, _a_transaction(seed_user), covers_settlement=True,
         )
-        held = _a_match(db, seed_user, holding=movement)
-        _a_member(db, held, bank_statement_line_id=line.id)
+        held = _a_match(seed_user, holding=movement)
+        _a_member(held, bank_statement_line_id=line.id)
         db.session.flush()
 
         db.session.execute(db.text(self._REPAIR))
         db.session.flush()
 
-        assert _rows(db, "budget.statement_matches", held.id) == 1
-        assert _rows(db, "budget.statement_match_members", None,
+        assert _rows("budget.statement_matches", held.id) == 1
+        assert _rows("budget.statement_match_members", None,
                      "match_id", held.id) == 2
 
-    def test_it_frees_the_rows_the_lineless_act_was_claiming(
-        self, app, db, seed_user,
-    ):
+    def test_it_frees_the_rows_the_lineless_act_was_claiming(self, seed_user):
         """MONEY-ADJACENT: this is what the deletion is FOR.
 
         A lineless act is invisible on the review screen and yet still claims
@@ -226,10 +213,10 @@ class TestTheMigrationRepairsWhatTheConstraintCannotSee:
         Developer confirmation 2026-09-22 (rule 5): "Confirm all four groups -- all four are
         rule-5 re-expressions under R-CC45."
         """
-        txn = _a_transaction(db, seed_user)
-        payment = _an_entry(db, seed_user, txn, covers_settlement=True)
-        lineless = _a_match(db, seed_user)
-        _a_member(db, lineless, transaction_entry_id=payment.id)
+        txn = _a_transaction(seed_user)
+        payment = _an_entry(seed_user, txn, covers_settlement=True)
+        lineless = _a_match(seed_user)
+        _a_member(lineless, transaction_entry_id=payment.id)
         db.session.flush()
         assert payment_is_explained(txn)
 

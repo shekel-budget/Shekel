@@ -39,9 +39,7 @@ class TestTransferRegeneration:
         """Delegate to the module-level helper (see `make_template_with_rule`)."""
         return make_template_with_rule(seed_user, cadence, **rule_kwargs)
 
-    def test_regenerate_maintains_its_rows_in_place(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_regenerate_maintains_its_rows_in_place(self, app, seed_user, seed_periods):
         """A changed amount reaches the rows the rule already generated.
 
         **RE-RULED at plan step R10-b.**  This case read the count of rows a
@@ -93,9 +91,7 @@ class TestTransferRegeneration:
             for xfer in live:
                 assert transfer_amount(xfer) == Decimal("200.00")
 
-    def test_regenerate_restores_a_drifted_due_date_in_place(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_regenerate_restores_a_drifted_due_date_in_place(self, app, seed_user, seed_periods):
         """A maintain pass brings a row's DUE DATE back to what the rule says.
 
         The due date is one of the six columns a definition derives, and a
@@ -138,9 +134,7 @@ class TestTransferRegeneration:
             assert restored is not None, "the drifted row was destroyed"
             assert restored.due_date == computed
 
-    def test_regenerate_produces_computed_due_dates(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_regenerate_produces_computed_due_dates(self, app, seed_user, seed_periods):
         """Maintained monthly transfers carry the computed day_of_month due date.
 
         **RE-RULED at plan step R10-b**: it read the pass's return value, which
@@ -192,9 +186,7 @@ class TestTransferRegeneration:
             for xfer in live:
                 assert transfer_amount(xfer) == Decimal("200.00")
 
-    def test_regenerate_raises_conflict_for_overridden(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_regenerate_raises_conflict_for_overridden(self, app, seed_user, seed_periods):
         """Regenerate with overridden entry raises RecurrenceConflict."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -223,9 +215,7 @@ class TestTransferRegeneration:
 
             assert overridden_id in exc_info.value.overridden
 
-    def test_regenerate_preserves_immutable(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_regenerate_preserves_immutable(self, app, seed_user, seed_periods):
         """Done transfers survive regeneration with original amount."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -341,7 +331,7 @@ class TestRegenerateDeletionRoutedThroughService:
         return retired_ids, cap
 
     def test_regen_delete_emits_one_hard_delete_event_per_deletion(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """C34-1: every transfer this engine deletes emits exactly one
         ``EVT_TRANSFER_HARD_DELETED`` record on the
@@ -391,9 +381,7 @@ class TestRegenerateDeletionRoutedThroughService:
                 transfer_template_id=template.id,
             ).count() == 0
 
-    def test_regen_delete_runs_orphan_verification(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_regen_delete_runs_orphan_verification(self, app, seed_user, seed_periods):
         """C34-2: every retired transfer's hard delete is reported, once.
 
         The service path ran an orphan-verification self-check

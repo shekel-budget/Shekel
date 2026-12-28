@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.utils.dates import add_months
 from tests._test_helpers import (
     create_loan_account,
@@ -67,7 +68,7 @@ def family(figures: "dict[str, str]", word: str) -> "dict[str, str]":
     }
 
 
-def build_world(db, seed_user, periods) -> World:
+def build_world(seed_user, periods) -> World:
     """Commit the owner :class:`World` describes over ``seed_user`` and ``seed_periods_today``."""
     checking, categories = seed_user["account"], seed_user["categories"]
     first = periods[0].start_date

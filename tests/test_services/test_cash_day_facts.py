@@ -37,6 +37,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.models.ref import AccountType
 from app.services import account_service, balance_at, cash_ledger
@@ -55,12 +56,16 @@ from tests._settle_days import display_instant
 _ZERO = Decimal("0.00")
 
 
-def _settled(
-    db, seed_user, period, name, amount, day, *, is_income=False, account=None,
-):
+def _settled(seed_user, period, name, amount, day, *, is_income=False, account=None):
     """Insert one SETTLED row whose cash moved on *day*.
 
     Args:
+        seed_user: The ``seed_user`` fixture dict.
+        period: The paycheck the row is in.
+        name: The row's name.
+        amount: What it was planned at and moved.
+        day: The civil day its cash moved.
+        is_income: Whether it is income, so Received where an expense is Paid.
         account: The account to file it against, or ``None`` for the seeded
             Checking.  A case that opens its own account states it.
     """
@@ -71,7 +76,7 @@ def _settled(
     )
 
 
-def _account_opened_on(db, seed_user, day, name="Second Checking"):
+def _account_opened_on(seed_user, day, name="Second Checking"):
     """Create a plain Checking account whose ORIGINATION asserts on *day*.
 
     The production act -- ``account_service.create_account`` writes the opening
@@ -80,7 +85,6 @@ def _account_opened_on(db, seed_user, day, name="Second Checking"):
     stored assertion (plan step X-f3c-2c).
 
     Args:
-        db: The SQLAlchemy ``db`` fixture.
         seed_user: The ``seed_user`` fixture dict.
         day: The civil day the opening balance is asserted for.
         name: The account name, unique per owner.
@@ -128,14 +132,14 @@ class TestTheThreeTiersSumToTheDaysMovement:
         make_its_typed_balance_set_it(seed_user["account"])
 
     def test_a_settled_row_lands_wholly_in_RECORDED(
-        self, app, seed_user, seed_periods, db, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Cash the app's own row moved is the only tier that saw money move."""
         # The day the rent is paid.
         freeze_today(monkeypatch, date(2026, 4, 6))
         with app.app_context():
             _settled(
-                db, seed_user, seed_periods[6], "Rent", "500.00",
+                seed_user, seed_periods[6], "Rent", "500.00",
                 date(2026, 4, 6),
             )
             db.session.commit()
@@ -148,9 +152,8 @@ class TestTheThreeTiersSumToTheDaysMovement:
             assert facts[date(2026, 4, 6)].asserted == _ZERO
             assert facts[date(2026, 4, 6)].planned == _ZERO
 
-    def test_a_balance_assertion_lands_wholly_in_ASSERTED(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_balance_assertion_lands_wholly_in_ASSERTED(self, app, seed_user):
         """A true-up is the owner correcting the app, never money moving.
 
         Reported apart from ``recorded`` because a report that added the two
@@ -171,9 +174,8 @@ class TestTheThreeTiersSumToTheDaysMovement:
             assert facts[date(2026, 4, 6)].recorded == _ZERO
             assert facts[date(2026, 4, 6)].asserted == Decimal("300.00")
 
-    def test_a_RESTATED_opening_makes_the_first_assertion_a_real_movement(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_RESTATED_opening_makes_the_first_assertion_a_real_movement(self, app, seed_user):
         """The FIRING control that the first assertion is counted at all.
 
         **Every other case in this file has a zero here, and that is the
@@ -223,9 +225,8 @@ class TestTheThreeTiersSumToTheDaysMovement:
             ).facts
             assert facts[opening.observed_on.civil].asserted == Decimal("600.00")
 
-    def test_the_OPENING_EQUITY_is_level_and_the_first_assertion_is_movement(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_OPENING_EQUITY_is_level_and_the_first_assertion_is_movement(self, app, seed_user):
         """What an account opened with moves no day; a CORRECTION to it does.
 
         The two halves of plan step **X-f3c-2a**, on one fixture:
@@ -267,7 +268,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             assert facts[opening.observed_on.civil].asserted == _ZERO
 
     def test_the_three_tiers_sum_to_the_days_change_in_balance(
-        self, app, seed_user, seed_periods, db, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The identity, over a span carrying all three kinds at once.
 
@@ -287,11 +288,11 @@ class TestTheThreeTiersSumToTheDaysMovement:
         freeze_today(monkeypatch, date(2026, 4, 10))
         with app.app_context():
             _settled(
-                db, seed_user, seed_periods[6], "Rent", "500.00",
+                seed_user, seed_periods[6], "Rent", "500.00",
                 date(2026, 4, 6),
             )
             _settled(
-                db, seed_user, seed_periods[6], "Salary", "2000.00",
+                seed_user, seed_periods[6], "Salary", "2000.00",
                 date(2026, 4, 9), is_income=True,
             )
             append_balance_assertion(
@@ -321,9 +322,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
                 ), f"unattributed movement on {day}"
                 previous = fact.balance
 
-    def test_a_still_PROJECTED_row_never_lands_on_a_PAST_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_still_PROJECTED_row_never_lands_on_a_PAST_day(self, app, seed_user, seed_periods):
         """Ruling R-G: a plan cannot have already happened.
 
         What lets a reader comparing PAST days against a bank ignore the
@@ -346,7 +345,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
 
 
     def test_a_SECOND_assertion_on_the_opening_day_is_still_a_true_up(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Only the FIRST correction is the seed; a later one that day is not.
 
@@ -366,7 +365,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             # puts the opening where a reader can ask about it, which is what
             # ``account_service.create_account`` does in production.
             account = make_its_typed_balance_set_it(
-                _account_opened_on(db, seed_user, seed_periods[0].start_date),
+                _account_opened_on(seed_user, seed_periods[0].start_date),
             )
             opening_day = seed_periods[0].start_date
             # **Recorded AFTER the origination, and stated rather than
@@ -411,7 +410,7 @@ class TestItCannotDisagreeWithTheBalanceSeriesBesideIt:
     """Two seam entries reporting one day's balance is the drift shape."""
 
     def test_both_entries_report_the_same_balance_on_every_day(
-        self, app, seed_user, seed_periods, db, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """``cash_daily_balance_series`` and this one are one running total.
 
@@ -428,7 +427,7 @@ class TestItCannotDisagreeWithTheBalanceSeriesBesideIt:
         make_its_typed_balance_set_it(seed_user["account"])
         with app.app_context():
             _settled(
-                db, seed_user, seed_periods[6], "Rent", "500.00",
+                seed_user, seed_periods[6], "Rent", "500.00",
                 date(2026, 4, 6),
             )
             append_balance_assertion(
@@ -471,7 +470,7 @@ class TestTheDayTheAccountsBooksOpen:
     """
 
     def test_it_is_the_day_the_books_open_and_NOT_the_first_cash_fact(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Books restated back past the first row: the two days part.
 
@@ -488,7 +487,7 @@ class TestTheDayTheAccountsBooksOpen:
         with app.app_context():
             opened_on = seed_periods[1].start_date
             account = _account_opened_on(
-                db, seed_user, opened_on, name="Early Records",
+                seed_user, opened_on, name="Early Records",
             )
             earlier = seed_periods[0].start_date + timedelta(days=3)
             # The books have to hold the row before it can be recorded
@@ -500,7 +499,7 @@ class TestTheDayTheAccountsBooksOpen:
                 db.session, account, also_before=earlier,
             )
             _settled(
-                db, seed_user, seed_periods[0], "Early", "20.00", earlier,
+                seed_user, seed_periods[0], "Early", "20.00", earlier,
                 account=account,
             )
             db.session.commit()
@@ -522,9 +521,8 @@ class TestTheDayTheAccountsBooksOpen:
             assert governing.opened_on < earlier
             assert series.opened_on == date(2026, 1, 1)
 
-    def test_an_INVERTED_range_still_reports_the_day_the_books_open(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_INVERTED_range_still_reports_the_day_the_books_open(self, app, seed_user):
         """The account HAS an opening whether or not a day was asked about.
 
         A range yielding no days is not a statement that the account has no

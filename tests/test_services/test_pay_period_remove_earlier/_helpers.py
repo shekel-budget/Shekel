@@ -11,7 +11,7 @@ import pytest
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum, TxnTypeEnum
 from app.exceptions import PayPeriodRemovalRefused
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.pay_era import PayEra
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
@@ -55,8 +55,8 @@ def _unchanged(user_id, paydays, eras):
     Read after a COMMIT and a fresh session, so a staged write a rollback
     would have hidden cannot pass as a refusal that wrote nothing.
     """
-    _db.session.commit()
-    _db.session.remove()
+    db.session.commit()
+    db.session.remove()
     assert _paydays(user_id) == paydays
     assert _stored_eras(user_id) == eras
 
@@ -69,7 +69,7 @@ def _added_head(user_id, count):
     """
     created = pay_period_admin.add_earlier_pay_periods(user_id, count)
     populate_in_a_fresh_pass(user_id, {period.id for period in created})
-    _db.session.commit()
+    db.session.commit()
     return sorted(created, key=lambda period: period.start_date)
 
 
@@ -90,8 +90,8 @@ def _monthly_bill_from(seed_user, starts_on, *, is_envelope=False):
         name="Rent",
         leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     state_template_price(template, Decimal("1200.00"))
     make_cadence_rule(template, MONTHLY, starts_on=starts_on)
     return template
@@ -105,8 +105,8 @@ def _monthly_transfer_from(seed_user, to_account, starts_on):
         newest_to_account_id=to_account.id,
         name="To Savings",
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     state_template_price(template, Decimal("200.00"))
     make_cadence_rule(template, MONTHLY, starts_on=starts_on)
     return template

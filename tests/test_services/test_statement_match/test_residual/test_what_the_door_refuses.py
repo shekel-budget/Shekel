@@ -27,9 +27,7 @@ from ._helpers import _submit, _minted, _a_transfer, _payroll
 class TestTheFigureTheOwnerAcceptedIsReconciled:
     """Finding **N-336**'s lesson on the one number no per-row guard sees."""
 
-    def test_a_difference_the_screen_got_WRONG_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_difference_the_screen_got_WRONG_is_refused(self, seed_user):
         """The control that makes carrying the figure worth anything.
 
         A browser that sums wrong states a correction the per-row staleness
@@ -49,9 +47,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         assert not _minted(seed_user)
         assert not salary.status.is_settled
 
-    def test_a_SUB_CENT_figure_is_not_the_doors_own_and_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_SUB_CENT_figure_is_not_the_doors_own_and_is_refused(self, seed_user):
         """The half-cent hole a quantizer opened, closed at the door.
 
         The schema used to round ``0.054`` to ``0.05`` and hand the door a
@@ -71,9 +67,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         assert "reviewed against a difference of +0.05" in str(caught.value)
         assert not _minted(seed_user)
 
-    def test_a_difference_stated_where_there_is_NONE_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_difference_stated_where_there_is_NONE_is_refused(self, seed_user):
         """A screen that said `+0.05` over rows that now add up exactly.
 
         **Its own arm, because equality does NOT catch it**: the door's
@@ -97,9 +91,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         assert not _minted(seed_user)
         assert not salary.status.is_settled
 
-    def test_a_ZERO_difference_stated_on_an_agreeing_group_is_RECORDED(
-        self, app, db, seed_user,
-    ):
+    def test_a_ZERO_difference_stated_on_an_agreeing_group_is_RECORDED(self, seed_user):
         """``0.00`` is an ordinary value of the field, not a contradiction.
 
         **This case INVERTED at plan step ``bank_import:X-gj-1b``** (developer,
@@ -125,9 +117,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         assert not _minted(seed_user)
         assert accepted.repriced_count == 0
 
-    def test_an_agreeing_group_that_states_NOTHING_is_still_recorded(
-        self, app, db, seed_user,
-    ):
+    def test_an_agreeing_group_that_states_NOTHING_is_still_recorded(self, seed_user):
         """Scripting off: the panel never re-renders, so it states no figure.
 
         The gate turns on what THIS DOOR derives, not on what the submission
@@ -148,9 +138,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         assert accepted.settled_count == 2
         assert not _minted(seed_user)
 
-    def test_ONE_row_takes_the_banks_figure_and_mints_NOTHING(
-        self, app, db, seed_user,
-    ):
+    def test_ONE_row_takes_the_banks_figure_and_mints_NOTHING(self, seed_user):
         """The two remedies are exclusive, and this is the other one.
 
         One row apportions nothing, so the difference is written to it.  A
@@ -176,9 +164,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         assert settled_figure(txn) == Decimal("178.29")
         assert not _minted(seed_user)
 
-    def test_the_SAME_group_without_a_residual_still_refuses(
-        self, app, db, seed_user,
-    ):
+    def test_the_SAME_group_without_a_residual_still_refuses(self, seed_user):
         """The firing control for the whole arm: delete the consent and the
         act is refused exactly as it was before this step."""
         line, salary, allowance = _payroll(seed_user)
@@ -207,9 +193,7 @@ class TestUntickingAProposedRowCannotRepriceTheSurvivor:
     and `-$0.04`.
     """
 
-    def test_the_survivor_is_NOT_repriced_when_a_row_is_unticked(
-        self, app, db, seed_user,
-    ):
+    def test_the_survivor_is_NOT_repriced_when_a_row_is_unticked(self, seed_user):
         """The money case.  Submitting one row of a proposed two is refused.
 
         Both halves are asserted: the refusal, and that the survivor's figure
@@ -229,9 +213,7 @@ class TestUntickingAProposedRowCannotRepriceTheSurvivor:
         assert not allowance.status.is_settled
         assert not _minted(seed_user)
 
-    def test_it_IS_recorded_once_the_owner_states_the_new_figure(
-        self, app, db, seed_user,
-    ):
+    def test_it_IS_recorded_once_the_owner_states_the_new_figure(self, seed_user):
         """Deliberately taking one row of a proposal is still allowed.
 
         The ruling removes a shape from the ALLOWLIST, not an act from the
@@ -258,9 +240,7 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
     minted a residual beside a row the bank had just priced exactly.
     """
 
-    def test_two_lines_CORRECT_the_one_row_they_name(
-        self, app, db, seed_user,
-    ):
+    def test_two_lines_CORRECT_the_one_row_they_name(self, seed_user):
         """The row takes the lines' total; nothing is minted."""
         statement = an_import(seed_user)
         first = seed_user["bootstrap_period"].start_date
@@ -283,9 +263,7 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
         assert settled_figure(txn) == Decimal("180.06")
         assert not _minted(seed_user)
 
-    def test_two_lines_with_NO_accepted_figure_are_refused(
-        self, app, db, seed_user,
-    ):
+    def test_two_lines_with_NO_accepted_figure_are_refused(self, seed_user):
         """The widening needed a consent gate and a first version had none.
 
         Nothing bounds which lines an owner may tick, so without one a mis-tick
@@ -309,9 +287,7 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
         assert "-0.06" in str(caught.value)
         assert status_seam.recorded_settlement(txn) is None
 
-    def test_ONE_line_against_ONE_row_needs_THE_FIGURE_TOO(
-        self, app, db, seed_user,
-    ):
+    def test_ONE_line_against_ONE_row_needs_THE_FIGURE_TOO(self, seed_user):
         """The shape that was exempt until 2026-08-30, and no longer is.
 
         **This case INVERTED at plan step ``bank_import:X-gj-1b``.**  The
@@ -336,9 +312,7 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
         assert "+0.03" in str(caught.value)
         assert status_seam.recorded_settlement(txn) is None
 
-    def test_ONE_line_against_ONE_row_records_when_it_STATES_the_figure(
-        self, app, db, seed_user,
-    ):
+    def test_ONE_line_against_ONE_row_records_when_it_STATES_the_figure(self, seed_user):
         """The near tier's own act, still one press once the figure travels.
 
         The half that proves the inversion above cost the tier nothing: what
@@ -358,9 +332,7 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
         assert accepted.repriced_count == 1
         assert settled_figure(txn) == Decimal("178.29")
 
-    def test_a_TRANSFER_LEG_in_a_group_refuses_the_difference(
-        self, app, db, seed_user,
-    ):
+    def test_a_TRANSFER_LEG_in_a_group_refuses_the_difference(self, seed_user):
         """A transfer's one figure, carried into the group arm.
 
         A side is one half of its transfer and moves the transfer's one
@@ -406,7 +378,7 @@ class TestThePairMustBeTheSameDirection:
     recorded `-150.00` of spending nobody claimed.
     """
 
-    def test_a_GROUP_whose_sides_oppose_is_refused(self, app, db, seed_user):
+    def test_a_GROUP_whose_sides_oppose_is_refused(self, seed_user):
         """Two income rows against a debit line."""
         statement = an_import(seed_user)
         line = a_bank_line(
@@ -429,7 +401,7 @@ class TestThePairMustBeTheSameDirection:
         assert "not the same movement" in str(caught.value)
         assert not _minted(seed_user)
 
-    def test_a_ZERO_side_opposes_NOTHING(self, app, db, seed_user):
+    def test_a_ZERO_side_opposes_NOTHING(self, seed_user):
         """A side with no money in it has no direction.
 
         A bare ``(bank < 0) != (app < 0)`` reads zero as "money in", so rows
@@ -457,7 +429,7 @@ class TestThePairMustBeTheSameDirection:
         assert accepted.residual == Decimal("-500.00")
         assert resolved_amount(_minted(seed_user)[0]) == Decimal("500.00")
 
-    def test_MIXED_signs_inside_a_group_stay_legal(self, app, db, seed_user):
+    def test_MIXED_signs_inside_a_group_stay_legal(self, seed_user):
         """A net deposit really is a gross income row less a deduction, so
         the check is over the two SUMS and never over a member."""
         statement = an_import(seed_user)
@@ -516,9 +488,7 @@ class TestAFigureThisAppCannotStoreIsRefused:
             for index in range(count)
         ]
 
-    def test_a_sum_past_the_column_is_a_REFUSAL_and_not_a_500(
-        self, app, db, seed_user,
-    ):
+    def test_a_sum_past_the_column_is_a_REFUSAL_and_not_a_500(self, seed_user):
         """Three lines at the ceiling, against one row.
 
         Staged as OUTFLOWS against an expense row, so the sign check passes
@@ -541,9 +511,7 @@ class TestAFigureThisAppCannotStoreIsRefused:
         assert "larger than this app can record" in str(caught.value)
         assert status_seam.recorded_settlement(txn) is None
 
-    def test_a_DIFFERENCE_past_the_column_is_refused_too(
-        self, app, db, seed_user,
-    ):
+    def test_a_DIFFERENCE_past_the_column_is_refused_too(self, seed_user):
         """The other write the bound protects: the row this door mints.
 
         The bank side alone fits here; it is what the group leaves over that

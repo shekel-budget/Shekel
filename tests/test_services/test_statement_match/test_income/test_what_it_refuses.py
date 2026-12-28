@@ -11,6 +11,7 @@ import pytest
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.utils.dates import display_today
 from app.services.statement_match import (
     DAY_WINDOW,
@@ -21,7 +22,7 @@ from app.services.statement_match import (
     ReviewedLine,
     review_set,
 )
-from app.services.statement_match._homes import (  # pylint: disable=protected-access
+from app.services.statement_match._homes import (
     IncomeHome,
 )
 
@@ -44,7 +45,7 @@ from ._helpers import _a_deposit, _record, _rows
 class TestWhatItRefuses:
     """Every arm, written to fail if its refusal were deleted."""
 
-    def test_an_OUTFLOW_is_refused(self, app, db, seed_user):
+    def test_an_OUTFLOW_is_refused(self, seed_user):
         """The exact mirror of the create door's own inflow refusal.
 
         Without it a `-$180.00` debit would be booked as `+$180.00` of income:
@@ -58,9 +59,7 @@ class TestWhatItRefuses:
 
         assert _rows(seed_user) == []
 
-    def test_a_CLAIMED_merchant_CREDIT_is_refused_as_income(
-        self, app, db, seed_user,
-    ):
+    def test_a_CLAIMED_merchant_CREDIT_is_refused_as_income(self, seed_user):
         """A refund is not income, and this door says so rather than filing it.
 
         Plan step ``bank_import:X-gj-2b-2``, ruling **R-II**.  The mirror of
@@ -92,9 +91,7 @@ class TestWhatItRefuses:
         # and no purchase either -- this door writes neither, it refuses.
         assert _rows(seed_user) == [envelope]
 
-    def test_a_line_ANOTHER_MATCH_already_claims_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_ANOTHER_MATCH_already_claims_is_refused(self, seed_user):
         """Recorded twice is money counted twice."""
         line = _a_deposit(seed_user)
         _record(seed_user, line)
@@ -105,9 +102,7 @@ class TestWhatItRefuses:
 
         assert len(_rows(seed_user)) == 1
 
-    def test_a_line_on_ANOTHER_ACCOUNT_is_refused(
-        self, app, db, seed_user, second_user,
-    ):
+    def test_a_line_on_ANOTHER_ACCOUNT_is_refused(self, seed_user, second_user):
         """The scope is the one statement of whose lines may be reached."""
         theirs = a_bank_line(
             second_user, an_import(second_user), amount="500.00",
@@ -118,9 +113,7 @@ class TestWhatItRefuses:
 
         assert _rows(seed_user) == []
 
-    def test_a_day_the_bank_puts_in_the_FUTURE_is_refused_before_any_write(
-        self, app, db, seed_user,
-    ):
+    def test_a_day_the_bank_puts_in_the_FUTURE_is_refused_before_any_write(self, seed_user):
         """R-EJ's refusal, asked BEFORE the row exists rather than after.
 
         ``mint_uncategorized`` writes and settles, and the settle verb is what
@@ -142,9 +135,7 @@ class TestWhatItRefuses:
 
         assert _rows(seed_user) == []
 
-    def test_a_day_NO_SAVED_PERIOD_covers_is_refused_before_any_write(
-        self, app, db, seed_user,
-    ):
+    def test_a_day_NO_SAVED_PERIOD_covers_is_refused_before_any_write(self, seed_user):
         """The refusal has to fire BEFORE the row exists, not after it.
 
         A settled row left behind by a refused act would be money the owner
@@ -164,15 +155,13 @@ class TestWhatItRefuses:
 class TestTheScreenOffersExactlyWhatTheDoorAccepts:
     """A control the door refuses is the shape this package keeps closing."""
 
-    def test_an_OUTFLOW_is_not_offered(self, app, db, seed_user):
+    def test_an_OUTFLOW_is_not_offered(self, seed_user):
         """It has a create arm instead, which is a different card."""
         _a_deposit(seed_user, amount="-180.00")
 
         assert review_set(a_scope(seed_user)).recordable_inflows == ()
 
-    def test_a_line_PAST_the_calendar_carries_no_period(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_PAST_the_calendar_carries_no_period(self, seed_user):
         """The screen says so instead of rendering a doomed control.
 
         ``pay_period_id`` is ``None`` exactly where
@@ -198,7 +187,8 @@ class TestWhichConsentReachesThisDoor:
     did NOT move is the one still asserted below.
     """
 
-    def test_a_rule_consented_batch_MAY_carry_an_income(self, app, db, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_rule_consented_batch_MAY_carry_an_income(self):
         """R-HT(a): filing a deposit is an act R-GH consents to once.
 
         It CREATES a row from a new bank line and modifies nothing the owner
@@ -214,9 +204,8 @@ class TestWhichConsentReachesThisDoor:
 
         assert batch.item_count == 1
 
-    def test_a_rule_consented_batch_carrying_a_MATCH_is_still_unconstructible(
-        self, app, db, seed_user,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_rule_consented_batch_carrying_a_MATCH_is_still_unconstructible(self):
         """The boundary R-HT(a) did NOT move, and the reason it did not.
 
         **R-HT(b)'s group rule names a ROW SET**, which modifies rows the owner
@@ -244,9 +233,7 @@ class TestWhichConsentReachesThisDoor:
                 creations=(), incomes=(),
             )
 
-    def test_a_TICKED_deposit_is_never_marked_applied_by_a_rule(
-        self, app, db, seed_user,
-    ):
+    def test_a_TICKED_deposit_is_never_marked_applied_by_a_rule(self, seed_user):
         """R-GT's fact: the door records the consent it was GIVEN.
 
         The default is the one that claims less, so a caller that says nothing
@@ -288,9 +275,7 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
     no test at all until an adversarial review 2026-08-27 said so.
     """
 
-    def test_it_NAMES_the_rows_the_period_already_holds(
-        self, app, db, seed_user,
-    ):
+    def test_it_NAMES_the_rows_the_period_already_holds(self, seed_user):
         """The count, the total and the labels, so the owner can find them."""
         salary = a_transaction(
             seed_user, name="Salary", amount="2473.38", income=True,
@@ -310,9 +295,7 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
         }
         assert held.total == Decimal("2512.92")
 
-    def test_a_period_holding_NOTHING_unexplained_says_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_period_holding_NOTHING_unexplained_says_nothing(self, seed_user):
         """The state that makes recording safe gets no sentence at all."""
         line = _a_deposit(seed_user, amount="2600.00")
 
@@ -322,7 +305,7 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
         (DAY_WINDOW, True), (DAY_WINDOW + 1, False),
     ])
     def test_a_row_counts_within_FOURTEEN_days_whatever_paycheck_it_is_in(
-        self, app, db, seed_user, days_apart, counts,
+        self, seed_user, days_apart, counts,
     ):
         """The window the pass pairs across, and not the deposit's own paycheck.
 
@@ -351,9 +334,7 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
         assert (_what_is_held(seed_user, line) is not None) is counts
 
     @pytest.mark.parametrize("arrived", ["2400.00", "0.15"])
-    def test_a_deposit_SMALLER_than_every_row_is_asked_about(
-        self, app, db, seed_user, arrived,
-    ):
+    def test_a_deposit_SMALLER_than_every_row_is_asked_about(self, seed_user, arrived):
         """Ruling#5150: the amount written down can be the thing that is wrong.
 
         `$2,473.38` written for a `$2,400.00` deposit was counted twice,
@@ -377,9 +358,7 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
             "count the same money twice"
         )
 
-    def test_a_deposit_BETWEEN_two_rows_is_told_of_both(
-        self, app, db, seed_user,
-    ):
+    def test_a_deposit_BETWEEN_two_rows_is_told_of_both(self, seed_user):
         """No narrowing by amount in either direction.
 
         **The figure matches no row and no sum of them**, deliberately: an
@@ -400,9 +379,7 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
         assert held is not None
         assert held.total == Decimal("2512.92")
 
-    def test_a_deposit_marked_RECEIVED_after_the_newest_line_warns(
-        self, app, db, seed_user,
-    ):
+    def test_a_deposit_marked_RECEIVED_after_the_newest_line_warns(self, seed_user):
         """**ruling#4889**, on the side of money arriving.
 
         The salary is marked received two days after the only recorded line,
@@ -422,18 +399,14 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
         assert [row.label for row in held.rows] == [salary.name]
         assert held.total == Decimal("2473.38")
 
-    def test_an_EXPENSE_row_is_not_income_the_books_hold(
-        self, app, db, seed_user,
-    ):
+    def test_an_EXPENSE_row_is_not_income_the_books_hold(self, seed_user):
         """A deposit is never explained by a bill the bank has not shown."""
         a_transaction(seed_user, name="Electricity", amount="180.00")
         line = _a_deposit(seed_user, amount="2600.00")
 
         assert _what_is_held(seed_user, line) is None
 
-    def test_a_REFUND_is_asked_the_SAME_question_by_the_screen(
-        self, app, db, seed_user,
-    ):
+    def test_a_REFUND_is_asked_the_SAME_question_by_the_screen(self, seed_user):
         """The other pipeline, through ``review_set`` rather than a hand map.
 
         Plan step ``bank_import:X-gj-2b``.  Ruling **R-II** routes a
@@ -471,9 +444,7 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
         assert "count the same money twice" in item.verdict.withheld
         assert "39.54" in item.verdict.withheld
 
-    def test_a_REFUND_whose_period_holds_NOTHING_is_not_withheld(
-        self, app, db, seed_user,
-    ):
+    def test_a_REFUND_whose_period_holds_NOTHING_is_not_withheld(self, seed_user):
         """The control, without which the case above grades a screen that
         withheld every refund."""
         envelope = a_transaction(
@@ -498,11 +469,10 @@ class TestARuleSaysWhichRowsADepositCouldBe:
     each case names a row against.  The deposit is `$2,400.00` throughout.
     """
 
-    def _held_beside(self, db, seed_user, *, name, amount, category):
+    def _held_beside(self, seed_user, *, name, amount, category):
         """Return what a ruled deposit is told of one arriving row near it.
 
         Args:
-            db: The database handle.
             seed_user: The seeded user bundle.
             name: What the row is called.
             amount: What it was written down as.
@@ -540,36 +510,32 @@ class TestARuleSaysWhichRowsADepositCouldBe:
         ("Paycheck", None, "dated near it"),
     ])
     def test_the_payers_name_the_rules_category_and_NO_category_each_count(
-        self, app, db, seed_user, name, category, found,
+        self, seed_user, name, category, found,
     ):
         """At `$2,473.38`, which is more than arrived."""
         held = self._held_beside(
-            db, seed_user, name=name, amount="2473.38", category=category,
+            seed_user, name=name, amount="2473.38", category=category,
         )
 
         assert held is not None
         assert held.total == Decimal("2473.38")
         assert found in held.why_it_could_double_count
 
-    def test_a_LARGER_row_filed_as_something_else_does_not_count(
-        self, app, db, seed_user,
-    ):
+    def test_a_LARGER_row_filed_as_something_else_does_not_count(self, seed_user):
         """What lets a rule file a dividend beside an unmatched paycheck."""
         assert self._held_beside(
-            db, seed_user, name="Paycheck", amount="2473.38", category="Groceries",
+            seed_user, name="Paycheck", amount="2473.38", category="Groceries",
         ) is None
 
     @pytest.mark.parametrize("amount", ["2300.00", "2399.99"])
-    def test_a_row_the_deposit_COVERS_counts_whatever_it_is_filed_as(
-        self, app, db, seed_user, amount,
-    ):
+    def test_a_row_the_deposit_COVERS_counts_whatever_it_is_filed_as(self, seed_user, amount):
         """The rule can be wrong about one deposit, and nobody is there to see.
 
         This is what held such a deposit back before the ruling, and the
         ruling asked for more warnings and not fewer.
         """
         held = self._held_beside(
-            db, seed_user, name="Reimbursement", amount=amount,
+            seed_user, name="Reimbursement", amount=amount,
             category="Groceries",
         )
 
@@ -579,16 +545,14 @@ class TestARuleSaysWhichRowsADepositCouldBe:
     @pytest.mark.parametrize("amount, counts", [
         ("2400.00", True), ("2400.01", False),
     ])
-    def test_a_deposit_covers_a_row_of_its_OWN_amount(
-        self, app, db, seed_user, amount, counts,
-    ):
+    def test_a_deposit_covers_a_row_of_its_OWN_amount(self, seed_user, amount, counts):
         """Ruling#5172 says at least as big, which is where the two meet.
 
         Asked of the value and not of the pass: an equal row near the deposit
         is suggested as its match, so the pass never asks about one.
         """
         held = self._held_beside(
-            db, seed_user, name="Reimbursement", amount="2399.99",
+            seed_user, name="Reimbursement", amount="2399.99",
             category="Groceries",
         )
         [row] = held.rows

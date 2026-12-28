@@ -25,21 +25,22 @@ class TestErrorPages:
     the switch itself.
     """
 
-    def test_404_renders_custom_page(self, app, auth_client):
+    def test_404_renders_custom_page(self, auth_client):
         """GET /nonexistent-path returns 404 with custom template."""
         response = auth_client.get("/this-page-does-not-exist")
         assert response.status_code == 404
         html = response.data.decode()
         assert "Page Not Found" in html
 
-    def test_404_contains_navigation(self, app, auth_client):
+    def test_404_contains_navigation(self, auth_client):
         """404 page contains a recovery link back to the dashboard."""
         response = auth_client.get("/this-page-does-not-exist")
         html = response.data.decode()
         assert "/dashboard" in html
         assert "Back to Dashboard" in html
 
-    def test_429_renders_custom_page(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_429_renders_custom_page(self, app):
         """Rate-limited request returns 429 with custom template.
 
         ``try``/``finally`` cleanup: the limiter is reset and disabled
@@ -87,13 +88,14 @@ class TestErrorPages:
                 # guarantees this runs even if an assertion above
                 # raised.
                 with rate_app.app_context():
-                    from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-                    _db.engine.dispose()
+                    from app.extensions import db  # pylint: disable=import-outside-toplevel
+                    db.engine.dispose()
                 if limiter._storage is not None:  # pylint: disable=protected-access
                     limiter.reset()
                 limiter.enabled = False
 
-    def test_429_includes_retry_after_header(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_429_includes_retry_after_header(self, app):
         """429 response includes a Retry-After header near 15 minutes.
 
         The header is computed by Flask-Limiter as
@@ -138,13 +140,14 @@ class TestErrorPages:
                     )
             finally:
                 with rate_app.app_context():
-                    from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-                    _db.engine.dispose()
+                    from app.extensions import db  # pylint: disable=import-outside-toplevel
+                    db.engine.dispose()
                 if limiter._storage is not None:  # pylint: disable=protected-access
                     limiter.reset()
                 limiter.enabled = False
 
-    def test_429_emits_rate_limit_exceeded_event(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_429_emits_rate_limit_exceeded_event(self):
         """429 handler emits a structured ``rate_limit_exceeded`` event.
 
         Audit Commit C-15 / finding F-146.  Without this event, a slow
@@ -194,8 +197,8 @@ class TestErrorPages:
         finally:
             target_logger.removeHandler(capture_handler)
             with rate_app.app_context():
-                from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-                _db.engine.dispose()
+                from app.extensions import db  # pylint: disable=import-outside-toplevel
+                db.engine.dispose()
             # Clear counters before disabling so a future test that
             # flips ``limiter.enabled = True`` without calling
             # ``init_app`` cannot inherit non-zero counts from this
@@ -263,8 +266,8 @@ class TestErrorPages:
 
         # Dispose the secondary app's engine to release connections.
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_400_contains_navigation(self):
         """400 page contains a recovery link back to the dashboard."""
@@ -285,8 +288,8 @@ class TestErrorPages:
             assert "Back to Dashboard" in html
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_400_does_not_leak_werkzeug_details(self):
         """400 response body does not contain Werkzeug version or debug info.
@@ -315,8 +318,8 @@ class TestErrorPages:
             assert "debugger" not in html
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_403_renders_custom_page(self):
         """403 error returns the custom error template, not Werkzeug default.
@@ -344,8 +347,8 @@ class TestErrorPages:
             assert "werkzeug" not in html.lower()
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_403_contains_navigation(self):
         """403 page contains a recovery link back to the dashboard."""
@@ -366,8 +369,8 @@ class TestErrorPages:
             assert "Back to Dashboard" in html
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_403_does_not_leak_werkzeug_details(self):
         """403 response body does not contain Werkzeug version or debug info."""
@@ -390,8 +393,8 @@ class TestErrorPages:
             assert "debugger" not in html
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_500_renders_custom_page(self):
         """500 error returns the custom error template."""
@@ -416,8 +419,8 @@ class TestErrorPages:
 
         # Dispose the secondary app's engine to release connections.
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_production_debug_false(self, monkeypatch):
         """Production has DEBUG=False."""

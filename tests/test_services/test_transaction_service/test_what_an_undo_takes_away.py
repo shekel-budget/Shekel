@@ -7,6 +7,7 @@ import pytest
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_contribution, settled_figure
 from tests._events import in_balance
@@ -53,9 +54,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             txn, ref_cache.status_id(StatusEnum.PROJECTED),
         )
 
-    def test_an_undo_takes_the_figure_the_day_and_the_link(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_undo_takes_the_figure_the_day_and_the_link(self, app, seed_user, seed_periods):
         """A typed ``$245.32`` on a statement's day: nothing of it is left."""
         with app.app_context():
             template = _make_template(seed_user)
@@ -85,9 +84,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             assert status_seam.recorded_settlement(txn) is None
             assert settled_figure(txn) is None
 
-    def test_undo_edit_the_plan_and_pay_again_books_the_plan(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_undo_edit_the_plan_and_pay_again_books_the_plan(self, app, seed_user, seed_periods):
         """Typed ``$245.32``, undone, re-planned at ``$610.00``, paid: ``$610.00``.
 
         The undo said the ``$245.32`` never happened, so nothing books it again
@@ -115,9 +112,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             # correction count does not count it (finding N-231).
             assert booked_a_human_figure is False
 
-    def test_the_panel_OFFERS_exactly_what_the_re_settle_BOOKS(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_panel_OFFERS_exactly_what_the_re_settle_BOOKS(self, app, seed_user, seed_periods):
         """Finding C1, pinned: the offer and the booking are one expression.
 
         Both are the ``$500.00`` plan after an undo.  Measured at X-au-c3, the
@@ -141,9 +136,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             db.session.flush()
             assert settled_figure(txn) == offered
 
-    def test_a_figure_the_app_worked_out_is_worked_out_again(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_figure_the_app_worked_out_is_worked_out_again(self, app, seed_user, seed_periods):
         """Paid at the plan's ``$500.00``, undone, re-planned: offered, booked at ``$610.00``."""
         with app.app_context():
             template = _make_template(seed_user)
@@ -168,9 +161,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
                 Decimal("610.00"), MovementFigureSourceEnum.RESOLVED,
             )
 
-    def test_a_reverted_PURCHASES_row_re_sums_its_entries(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_reverted_PURCHASES_row_re_sums_its_entries(self, app, seed_user, seed_periods):
         """An undo leaves an envelope its purchases, and the next close sums them.
 
         ``$40.00`` bought and closed, undone, ``$12.50`` more bought: it closes
@@ -214,7 +205,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             )
 
     def test_a_reverted_row_that_is_then_CANCELLED_counts_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Undone, then cancelled: the row holds no payment and is worth ``0``."""
         with app.app_context():
@@ -248,7 +239,7 @@ class TestAReplayedSettleIsANoOp:
     """
 
     def test_a_replayed_close_on_an_ENVELOPE_is_a_no_op_not_a_400(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The identity move this guard exists for, and the only one that needs it.
 
@@ -273,9 +264,7 @@ class TestAReplayedSettleIsANoOp:
             assert settled_figure(txn) == recorded
             assert txn.closed_on == day
 
-    def test_it_is_NARROWER_than_the_settled_band(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_is_NARROWER_than_the_settled_band(self, app, seed_user, seed_periods):
         """``Paid -> Received`` still owes the state machine an answer.
 
         A first version of this guard asked ``status_id in settled_status_ids()``

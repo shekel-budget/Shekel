@@ -507,11 +507,12 @@ class TestTheListOnChecking:
         return overdue
 
     @pytest.fixture(name="listed")
-    def _listed(self, client, seed_user, payment):  # pylint: disable=unused-argument
+    def _listed(self, request, client, seed_user):
         """Checking's list, once the $400.00 its website shows is typed for Jan 28.
 
-        Pylint: ``unused-argument`` -- *payment* is the card's half, made first.
+        *payment* is the card's half, made first.
         """
+        request.getfixturevalue("payment")
         _checking_typed(seed_user, "400.00", _JAN_28)
         return _List(client, seed_user["account"])
 

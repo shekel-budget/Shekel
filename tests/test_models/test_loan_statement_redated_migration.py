@@ -45,7 +45,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import LoanAnchorSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import loan_loaders
 from tests._test_helpers import (
     create_loan_account,
@@ -79,7 +79,7 @@ _OWNER_LATER = date(2026, 6, 26)
 
 def _sql(statement, **params):
     """Run one statement and return every row."""
-    return _db.session.execute(text(statement), params).all()
+    return db.session.execute(text(statement), params).all()
 
 
 def _source(member):
@@ -90,13 +90,13 @@ def _source(member):
 def _loan(seed_user, name, *, originated=_ORIGINATED, set_up=_SETUP_INSTANT):
     """A loan whose params were created at *set_up* (default: :data:`_SETUP_DAY`)."""
     loan = create_loan_account(
-        seed_user, _db.session,
+        seed_user, db.session,
         LoanSpec(
             name=name, principal=Decimal("30000.00"), term=72, origination_date=originated,
             payment_day=20,
         ),
     )
-    _db.session.execute(text(
+    db.session.execute(text(
         "UPDATE budget.loan_params SET created_at = :at WHERE account_id = :a"
     ), {"at": set_up, "a": loan.id})
     return loan
@@ -104,7 +104,7 @@ def _loan(seed_user, name, *, originated=_ORIGINATED, set_up=_SETUP_INSTANT):
 
 def _statement(loan, member, day, balance, instant):
     """Insert one statement with an explicit instant; returns its id."""
-    return _db.session.execute(text(
+    return db.session.execute(text(
         "INSERT INTO budget.loan_anchor_events "
         "(account_id, anchor_date, anchor_balance, source_id, created_at) "
         "VALUES (:a, :d, :b, :s, :at) RETURNING id"
@@ -118,7 +118,7 @@ def _copied_by_the_old_migration(loan, day=_RUN_DAY, balance="20000.00"):
     """The legacy origination row and the copy, sharing one instant."""
     _statement(
         loan, LoanAnchorSourceEnum.ORIGINATION, loan_params_for(
-            _db.session, loan.id,
+            db.session, loan.id,
         ).origination_date, "30000.00", _RUN_INSTANT,
     )
     return _statement(
@@ -177,7 +177,7 @@ def _world(seed_user):
         "20000.00", _RUN_INSTANT,
     )
 
-    _db.session.commit()
+    db.session.commit()
     return {
         "copied": copied.id, "copy": copy_id, "later": later_id,
         "owner_first": owner_first.id,
@@ -231,7 +231,7 @@ def _function_names_withdrawals():
     return "loan_anchor_withdrawals" in body
 
 
-def test_the_predicate_selects_the_copy_and_nothing_else(app, db, seed_user):
+def test_the_predicate_selects_the_copy_and_nothing_else(seed_user):
     """Exactly one row: ``copied``'s copy, with its setup day.
 
     Run as the migration's own SELECT over the world, so each excluding shape
@@ -246,14 +246,12 @@ def test_the_predicate_selects_the_copy_and_nothing_else(app, db, seed_user):
     ]
 
 
-def test_down_up_down_up_re_dates_the_copy_and_undoes_it_exactly(
-    db, seed_user,
-):
+def test_down_up_down_up_re_dates_the_copy_and_undoes_it_exactly(seed_user):
     """The shipped upgrade and downgrade, graded on the rows they leave.
 
     The template is built at head, so the world is first stepped DOWN (no
     withdrawal exists yet, so nothing is deleted) and then up: that upgrade is
-    the act.  Run in the ``db`` fixture's own app context, for the lock reason
+    the act.  Run in the ``own_database`` fixture's own app context, for the lock reason
     ``run_migration_callable`` names.
     """
     ids = _world(seed_user)
@@ -330,7 +328,7 @@ def test_down_up_down_up_re_dates_the_copy_and_undoes_it_exactly(
     _run(_READINGS.upgrade, db.session)
 
 
-def test_the_setup_day_is_the_owners_civil_day(app, db, seed_user):
+def test_the_setup_day_is_the_owners_civil_day(seed_user):
     """The setup day is ``created_at`` read in America/New_York, not in UTC.
 
     A loan set up at 02:00 UTC was set up the EVENING BEFORE for its owner.
@@ -343,7 +341,7 @@ def test_the_setup_day_is_the_owners_civil_day(app, db, seed_user):
         set_up=datetime(2026, 3, 10, 2, 0, tzinfo=timezone.utc),
     )
     copy_id = _copied_by_the_old_migration(evening, day=date(2026, 3, 10))
-    _db.session.commit()
+    db.session.commit()
 
     rows = _sql(_copies_sql())
 
@@ -352,7 +350,7 @@ def test_the_setup_day_is_the_owners_civil_day(app, db, seed_user):
     ]
 
 
-def test_the_downgrade_deletes_ONLY_the_statement_it_recorded(db, seed_user):
+def test_the_downgrade_deletes_ONLY_the_statement_it_recorded(seed_user):
     """R-R99's "only", graded by decoys on the SAME loan.
 
     Each decoy is a ``tracking_start``-shaped statement the downgrade's DELETE

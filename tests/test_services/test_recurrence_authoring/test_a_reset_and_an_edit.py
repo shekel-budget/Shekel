@@ -4,6 +4,9 @@ occurrence and its phase.
 
 from datetime import date
 
+import pytest
+
+from app.extensions import db
 from app.services import pay_period_admin
 from app.services.pay_calendar import calendar_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS
@@ -28,9 +31,7 @@ class TestScheduleRebuildRepoint:
     replaced it.
     """
 
-    def test_a_reset_leaves_a_bounded_rule_untouched(
-        self, seed_user, db, seed_periods,
-    ):
+    def test_a_reset_leaves_a_bounded_rule_untouched(self, seed_user, seed_periods):
         """The rule is not written at all, and its anchor still follows.
 
         Rebuilding from 2027-03-05 leaves every authored column byte-identical
@@ -90,9 +91,8 @@ class TestScheduleRebuildRepoint:
         )
         assert_reauthoring_changes_nothing(rule)
 
-    def test_a_reset_keeps_a_bound_that_falls_INSIDE_the_new_schedule(
-        self, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_reset_keeps_a_bound_that_falls_INSIDE_the_new_schedule(self, seed_user):
         """The half the re-point got wrong, and the reason it is gone.
 
         The re-point moved EVERY captured rule to the new first period,
@@ -129,7 +129,7 @@ class TestScheduleRebuildRepoint:
         assert resolved_for(rule).newest.starts_on == stated_start
 
     def test_a_reset_re_phases_an_every_n_rule_through_the_new_schedule(
-        self, seed_user, db, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The phase follows the bound onto the rebuilt schedule.
 
@@ -171,7 +171,7 @@ class TestScheduleRebuildRepoint:
         assert walked_phase(resolved_for(rule), calendar_for(user_id)) == 0
 
     def test_a_rule_with_NO_start_period_follows_the_reset_without_a_write(
-        self, seed_user, db, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Its anchor moves because it is COMPUTED, not because it is rewritten.
 
@@ -221,9 +221,7 @@ class TestScheduleRebuildRepoint:
 class TestPhasePreservedAcrossAnEdit:
     """Defect D1: an edit used to re-phase every future occurrence."""
 
-    def test_re_authoring_keeps_the_phase_the_start_period_states(
-        self, seed_user, db, seed_periods,
-    ):
+    def test_re_authoring_keeps_the_phase_the_start_period_states(self, seed_user, seed_periods):
         """An edit that does not touch the schedule leaves the phase alone.
 
         The pre-seam update path wrote ``offset_periods`` from the payload,

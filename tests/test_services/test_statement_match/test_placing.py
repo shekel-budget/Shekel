@@ -99,9 +99,7 @@ def _rows_of(template_id):
 class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
     """N-328's ruling, on the filing door an import runs."""
 
-    def test_the_first_firing_mints_a_definition_and_rewrites_the_rule(
-        self, app, db, seed_user,
-    ):
+    def test_the_first_firing_mints_a_definition_and_rewrites_the_rule(self, app, seed_user):
         """One press, two paychecks: ONE definition, one placed row per paycheck.
 
         Before this leaf the second paycheck's line minted a second link-less
@@ -142,9 +140,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert stored.template_id == definition.id
             assert stored.envelope_name is None and stored.category_id is None
 
-    def test_the_next_statement_PLACES_a_row_where_the_paycheck_holds_none(
-        self, app, db, seed_user,
-    ):
+    def test_the_next_statement_PLACES_a_row_where_the_paycheck_holds_none(self, app, seed_user):
         """The rewritten answer reaches a later paycheck with no row of its own.
 
         Statement one mints the definition; statement two's line falls in a
@@ -191,9 +187,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert [one.amount for one in events_of(placed)] == [Decimal("8.40")]
             assert placed.status.is_settled is True
 
-    def test_a_first_firing_converges_on_a_placed_envelope_of_that_name(
-        self, app, db, seed_user,
-    ):
+    def test_a_first_firing_converges_on_a_placed_envelope_of_that_name(self, app, seed_user):
         """The owner's grid one-off "Amazon" takes the line, and the rule names ITS definition."""
         with app.app_context():
             category = seed_user["categories"]["Groceries"]
@@ -219,7 +213,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert stored.envelope_name is None
 
     def test_a_converged_first_firing_and_a_later_paycheck_share_one_definition(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """Found by 7b-3's adversarial review: the registry learns a CONVERGENCE too.
 
@@ -260,7 +254,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             )
 
     def test_an_owners_pick_of_a_recurring_envelope_of_that_name_rewrites_no_rule(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """THE CONTROL on the flip's key (found by 7b-3's adversarial review).
 
@@ -294,9 +288,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert stored.template_id is None
             assert stored.envelope_name == "Groceries"
 
-    def test_an_owners_own_new_envelope_rewrites_no_rule(
-        self, app, db, seed_user,
-    ):
+    def test_an_owners_own_new_envelope_rewrites_no_rule(self, app, seed_user):
         """THE CONTROL: a one-line choice that is not the rule's answer leaves the rule alone."""
         with app.app_context():
             category = seed_user["categories"]["Groceries"]
@@ -329,7 +321,7 @@ class TestThePlaceArmAtTheCreateDoor:
     """``resolve_destination``'s third arm and its refusals."""
 
     def test_a_place_creation_places_the_definitions_row_in_the_lines_paycheck(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """Given no day, so due on the paycheck's start, and priced by the definition."""
         with app.app_context():
@@ -358,9 +350,7 @@ class TestThePlaceArmAtTheCreateDoor:
             assert placed.estimated_amount is None
             assert resolved_amount(placed) == Decimal("0.00")
 
-    def test_two_lines_in_one_paycheck_share_the_placed_row(
-        self, app, db, seed_user,
-    ):
+    def test_two_lines_in_one_paycheck_share_the_placed_row(self, app, seed_user):
         """The registry's row key: one press places one row per definition per paycheck."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
@@ -396,9 +386,7 @@ class TestThePlaceArmAtTheCreateDoor:
             assert two.transaction_id == one.transaction_id
             assert len(_rows_of(definition_id)) == 2
 
-    def test_a_paycheck_already_holding_a_row_of_it_refuses_a_second(
-        self, app, db, seed_user,
-    ):
+    def test_a_paycheck_already_holding_a_row_of_it_refuses_a_second(self, app, seed_user):
         """The crafted request behind the definition's ``held_in`` read.
 
         The screen never offers PLACE where the paycheck holds a row of the
@@ -425,7 +413,7 @@ class TestThePlaceArmAtTheCreateDoor:
         "shape", ["recurring", "foreign", "plain", "archived", "unknown"],
     )
     def test_a_definition_a_row_may_not_be_placed_for_is_refused(
-        self, app, db, seed_user, seed_second_user, shape,
+        self, app, seed_user, seed_second_user, shape,
     ):
         """Only a rule-less ENVELOPE definition of THIS account's places a row.
 
@@ -473,7 +461,7 @@ class TestThePlaceArmAtTheCreateDoor:
                     PurchaseCreation(line_id=line.id, template_id=template_id),
                 )
 
-    def test_two_arms_named_at_once_are_refused(self, app, db, seed_user):
+    def test_two_arms_named_at_once_are_refused(self, app, seed_user):
         """Exactly one of three, still."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
@@ -495,9 +483,7 @@ class TestThePlaceArmAtTheCreateDoor:
 class TestTheTemplatePlacement:
     """``_template_placement``: PLACE for a rule-less definition, UNRESOLVED if it repeats."""
 
-    def test_a_rule_less_definition_with_no_row_here_is_PLACED(
-        self, app, db, seed_user,
-    ):
+    def test_a_rule_less_definition_with_no_row_here_is_PLACED(self, app, seed_user):
         """And the placement's value, creation and sentence all name the definition."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
@@ -525,9 +511,7 @@ class TestTheTemplatePlacement:
             )
             assert "Amazon" in words and "placed in this paycheck" in words
 
-    def test_a_recurring_definition_with_no_row_here_stays_UNRESOLVED(
-        self, app, db, seed_user,
-    ):
+    def test_a_recurring_definition_with_no_row_here_stays_UNRESOLVED(self, app, seed_user):
         """THE CONTROL: the engine's rows are the engine's to place."""
         from tests._test_helpers import make_expense_template  # pylint: disable=import-outside-toplevel
 
@@ -551,9 +535,7 @@ class TestTheTemplatePlacement:
             assert "may not have been generated here" in placement.unresolved_reason
 
 
-    def test_a_paycheck_holding_a_cancelled_row_of_it_is_not_PLACED_again(
-        self, app, db, seed_user,
-    ):
+    def test_a_paycheck_holding_a_cancelled_row_of_it_is_not_PLACED_again(self, app, seed_user):
         """No row AT ALL, not no offerable row (found by 7b-3's adversarial reviews).
 
         A cancelled row takes no purchase, so it is not offered -- but it is
@@ -582,9 +564,7 @@ class TestTheTemplatePlacement:
             assert placement.kind is PlacementKind.UNRESOLVED
             assert "closed at a fixed figure" in placement.unresolved_reason
 
-    def test_a_paycheck_where_its_item_is_a_bill_is_not_PLACED_in(
-        self, app, db, seed_user,
-    ):
+    def test_a_paycheck_where_its_item_is_a_bill_is_not_PLACED_in(self, app, seed_user):
         """Unpaid until paid in the later paycheck alone (step#6530): no purchase there.
 
         The item is still offered, since it takes purchases now, so the line's own
@@ -626,7 +606,7 @@ class TestTheTemplatePlacement:
                 )
             assert len(_rows_of(existing.template_id)) == 1
 
-    def test_a_line_with_no_paycheck_places_nothing(self, app, db, seed_user):
+    def test_a_line_with_no_paycheck_places_nothing(self, app, seed_user):
         """A day before the books opened has no paycheck to place a row in."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
@@ -643,9 +623,7 @@ class TestTheTemplatePlacement:
 class TestTheScreenSaysWhichLinePlacesTheRow:
     """N-327's sentence rule, on the PLACE arm: a second line in one paycheck JOINS."""
 
-    def test_the_second_line_in_one_paycheck_joins_the_row_the_first_places(
-        self, app, db, seed_user,
-    ):
+    def test_the_second_line_in_one_paycheck_joins_the_row_the_first_places(self, app, seed_user):
         """Two lines, one paycheck, one placed row: the card says so before the press."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")

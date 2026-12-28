@@ -14,6 +14,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
 from app.models.category import Category
@@ -50,7 +51,7 @@ SEED_SECOND_USER_PASSWORD = "secondpass12"
 
 
 @pytest.fixture()
-def second_user(app, db):
+def second_user():
     """Create a second user for IDOR and cross-user isolation testing.
 
     Mirrors the shape of seed_user so the two can be used interchangeably,
@@ -135,8 +136,8 @@ def second_user(app, db):
 # --- Two-User Isolation Fixtures ------------------------------------------
 
 
-@pytest.fixture()
-def seed_second_user(app, db):
+@pytest.fixture(name="seed_second_user")
+def _seed_second_user():
     """Create an independent second user for multi-user isolation testing.
 
     Mirrors seed_user in structure, two-factor included (task#3600), but
@@ -227,7 +228,7 @@ def seed_second_user(app, db):
 
 
 @pytest.fixture()
-def seed_second_periods(app, db, seed_second_user):
+def seed_second_periods(seed_second_user):
     """Rebuild the SECOND owner's schedule as 10 pay periods from 2026-01-02.
 
     :func:`seed_periods` for the isolation fixtures' other owner, through the
@@ -243,13 +244,14 @@ def seed_second_periods(app, db, seed_second_user):
 
 
 @pytest.fixture()
-def second_auth_client(app, db, seed_second_user):
+def second_auth_client(request, app):
     """Provide an authenticated test client for the second user.
 
     Creates a NEW test client instance to avoid session conflicts
     with the primary auth_client, and signs it in through the shared
     sign-in, on a browser the second user trusts.
     """
+    request.getfixturevalue("seed_second_user")
     return sign_in_from_a_trusted_browser(
         app.test_client(), SEED_SECOND_USER_EMAIL, SEED_SECOND_USER_PASSWORD,
         OWNERS_PAGE,
@@ -257,7 +259,7 @@ def second_auth_client(app, db, seed_second_user):
 
 
 @pytest.fixture()
-def seed_companion(app, db, seed_user):
+def seed_companion(seed_user):
     """Create a companion user linked to the seed_user owner.
 
     The companion has role_id set to the companion role and
@@ -290,11 +292,12 @@ def seed_companion(app, db, seed_user):
 
 
 @pytest.fixture()
-def companion_client(app, db, seed_companion):
+def companion_client(request, app):
     """A browser signed in as the companion, on a browser she trusts.
 
     ruling#3434: a companion without two-factor is held at its setup, so
     she gets it first (:func:`tests._two_factor_sign_in.sign_in_seed_companion`);
     ``seed_companion`` alone stays without it.
     """
+    request.getfixturevalue("seed_companion")
     return sign_in_seed_companion(app)

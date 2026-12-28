@@ -38,7 +38,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import PayPeriodLocked
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import pay_period_admin, transfer_service
@@ -72,7 +72,7 @@ _FUTURE = 7
 def _groceries(seed_user, period):
     """The untouched row a recurring $300.00 Groceries envelope's rule wrote."""
     template = make_expense_template(
-        _db.session, seed_user, amount="300.00", name="Groceries",
+        db.session, seed_user, amount="300.00", name="Groceries",
         category_key="Groceries", is_envelope=True,
     )
     return generate_row_of(template, period)
@@ -169,7 +169,7 @@ class TestPC524AllSevenAreRefused:
         ("regenerate", _FUTURE),
     ])
     def test_an_untouched_template_row_is_refused_unasked(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, app, db, auth_client, seed_user, seed_periods_today, door, where,
+        self, app, auth_client, seed_user, seed_periods_today, door, where,
     ):
         """Cases 1, 2 and 5: no confirmation was ever asked; now a refusal.
 
@@ -197,7 +197,7 @@ class TestPC524AllSevenAreRefused:
         ("regenerate", _one_off_groceries),
     ])
     def test_a_discardable_row_is_refused_even_through_the_confirm_panel(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, app, db, auth_client, seed_user, seed_periods_today, door, build,
+        self, app, auth_client, seed_user, seed_periods_today, door, build,
     ):
         """Cases 3, 4 and 7: the panel that once confirmed the loss refuses too.
 
@@ -229,7 +229,7 @@ class TestPC524AllSevenAreRefused:
             )
 
     def test_a_rebuild_keeps_an_override_unasked_and_its_purchase_still_stops_one(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Case 6: no panel, since the rebuild keeps the $250.00 (ruling#6242).
 
@@ -277,12 +277,12 @@ class TestPC524AllSevenAreRefused:
 
         assert response.status_code == 302
         assert _take_flashes(client) == [_kroger_refusal(periods[where])]
-        _db.session.commit()
-        _db.session.expire_all()
+        db.session.commit()
+        db.session.expire_all()
         assert [
             p.start_date for p in all_periods(seed_user["user"].id)
         ] == before
-        row = _db.session.get(Transaction, row_id)
+        row = db.session.get(Transaction, row_id)
         assert row is not None
         assert [(moved.description, moved.amount) for moved in events_of(row)] == [
             ("Kroger", Decimal("87.43")),
@@ -292,10 +292,10 @@ class TestPC524AllSevenAreRefused:
 def _savings(seed_user):
     """A $0.00 Savings account for the transfers, through the shared helper."""
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "Savings",
+        seed_user, db.session, "Savings", "Savings",
         anchor_balance=Decimal("0.00"),
     )
-    _db.session.commit()
+    db.session.commit()
     return savings
 
 
@@ -305,7 +305,7 @@ def _truncate_after(seed_user, period):
         pay_period_admin.truncate_pay_periods(
             seed_user["user"].id, period.id, confirm_discard=True,
         )
-    _db.session.rollback()
+    db.session.rollback()
     return caught.value
 
 
@@ -313,7 +313,7 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
     """Ruling R-PC116's sentence in each of its shapes."""
 
     def test_two_purchases_in_one_row_are_each_named(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Two equal purchases are two purchases, named in the order entered."""
         with app.app_context():
@@ -334,7 +334,7 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
             )
 
     def test_each_paycheck_is_its_own_sentence_and_a_refund_reads_negative(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Two locked paychecks, one movement each: the remedy is plural.
 
@@ -359,7 +359,7 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
             )
 
     def test_a_paycheck_locked_for_another_reason_is_counted_beside_it(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A settled row in the NEXT paycheck: named, then counted.
 
@@ -387,7 +387,7 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
             )
 
     def test_a_settled_row_in_the_same_paycheck_outranks_the_purchase(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The lock's precedence decides whether a purchase is named at all.
 
@@ -423,7 +423,7 @@ class TestTheNamedReaderIsTheLocksReading:
     """``movements_held_in`` names each paycheck the lock calls holding, and what it holds."""
 
     def test_a_rows_movements_are_named_and_a_transfers_never(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """An unpaid row's purchase and a paid row's payment; no transfer, paid or DELETED.
 
@@ -446,12 +446,12 @@ class TestTheNamedReaderIsTheLocksReading:
             )
             savings = _savings(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 periods[7], amount=Decimal("60.00"),
                 settled_on=display_today(), name="Savings",
             )
             deleted = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 periods[8], amount=Decimal("70.00"),
                 settled_on=display_today(), name="Emergency",
             )

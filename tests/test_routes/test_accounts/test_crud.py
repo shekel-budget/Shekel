@@ -5,6 +5,8 @@ an account.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.pay_period import PayPeriod
@@ -22,7 +24,7 @@ from ._helpers import _create_other_user_account
 class TestAccountList:
     """Tests for GET /accounts (the retired table is now a redirect, P4)."""
 
-    def test_accounts_url_redirects_to_cockpit(self, app, auth_client, seed_user):
+    def test_accounts_url_redirects_to_cockpit(self, app, auth_client):
         """GET /accounts 302-redirects to the Net Worth Cockpit.
 
         Loop B P4 retired the standalone /accounts management table; the
@@ -36,9 +38,8 @@ class TestAccountList:
             assert response.status_code == 302
             assert response.headers["Location"].endswith("/savings")
 
-    def test_accounts_redirect_lands_on_cockpit_with_accounts(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_accounts_redirect_lands_on_cockpit_with_accounts(self, app, auth_client):
         """Following the /accounts redirect shows the user's accounts on the cockpit."""
         with app.app_context():
             response = auth_client.get("/accounts", follow_redirects=True)
@@ -46,7 +47,7 @@ class TestAccountList:
             assert response.status_code == 200
             assert b"Checking" in response.data
 
-    def test_new_account_form_renders(self, app, auth_client, seed_user):
+    def test_new_account_form_renders(self, app, auth_client):
         """GET /accounts/new renders the account creation form."""
         with app.app_context():
             response = auth_client.get("/accounts/new")
@@ -78,7 +79,7 @@ class TestEditFormDangerZone:
             # The delete form posts to the hard-delete route for THIS account.
             assert f"/accounts/{account_id}/hard-delete" in html
 
-    def test_create_form_has_no_danger_zone(self, app, auth_client, seed_user):
+    def test_create_form_has_no_danger_zone(self, app, auth_client):
         """GET /accounts/new (create mode) shows no delete affordance.
 
         The Danger Zone is gated on ``{% if account %}`` so it never appears
@@ -169,9 +170,8 @@ class TestAccountCreate:
             # went with the columns.
             assert not hasattr(row, "pay_period_id")
 
-    def test_create_account_refuses_a_future_observed_on(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_account_refuses_a_future_observed_on(self, app, auth_client, seed_user):
         """A balance cannot be observed on a day that has not happened.
 
         The route surfaces the service's own message and returns the user to
@@ -234,9 +234,8 @@ class TestAccountCreate:
                 .first()
             ) is None
 
-    def test_create_account_defaults_observed_on_to_today(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_account_defaults_observed_on_to_today(self, app, auth_client, seed_user):
         """An omitted "Balance as of" means today, applied by the factory.
 
         The schema drops the empty input, so the route passes ``None`` and the
@@ -384,7 +383,7 @@ class TestAccountCreate:
             )
             assert cash_ledger.resolve_anchor(acct2).balance == Decimal("0")
 
-    def test_create_account_validation_error(self, app, auth_client, seed_user):
+    def test_create_account_validation_error(self, app, auth_client):
         """POST /accounts with missing name shows a validation error."""
         with app.app_context():
             response = auth_client.post("/accounts", data={
@@ -395,7 +394,7 @@ class TestAccountCreate:
             assert response.status_code == 200
             assert b"Please correct the highlighted errors" in response.data
 
-    def test_create_account_duplicate_name(self, app, auth_client, seed_user):
+    def test_create_account_duplicate_name(self, app, auth_client):
         """POST /accounts with a duplicate name shows a warning flash."""
         with app.app_context():
             # "Checking" already exists from seed_user.
@@ -450,9 +449,7 @@ class TestAccountUpdate:
             assert 'name="name"' in html
             assert 'name="account_type_id"' in html
 
-    def test_create_form_keeps_the_opening_assertion(
-        self, app, auth_client, seed_user,
-    ):
+    def test_create_form_keeps_the_opening_assertion(self, app, auth_client):
         """The CREATE form keeps the balance AND the day it was true."""
         with app.app_context():
             html = auth_client.get("/accounts/new").data.decode()
@@ -503,7 +500,7 @@ class TestAccountUpdate:
             assert response.status_code == 200
             assert b"An account with that name already exists." in response.data
 
-    def test_edit_other_users_account_redirects(self, app, auth_client, seed_user):
+    def test_edit_other_users_account_redirects(self, app, auth_client):
         """GET /accounts/<id>/edit for another user's account returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_account()
@@ -515,7 +512,7 @@ class TestAccountUpdate:
 
             assert response.status_code == 404
 
-    def test_update_other_users_account_redirects(self, app, auth_client, seed_user):
+    def test_update_other_users_account_redirects(self, app, auth_client):
         """POST /accounts/<id> for another user's account returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_account()
@@ -613,9 +610,7 @@ class TestAccountArchive:
             acct = db.session.get(Account, seed_user["account"].id)
             assert acct.is_active is True
 
-    def test_archive_other_users_account_redirects(
-        self, app, auth_client, seed_user
-    ):
+    def test_archive_other_users_account_redirects(self, app, auth_client):
         """POST /accounts/<id>/archive for another user's account returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_account()
@@ -631,7 +626,7 @@ class TestAccountArchive:
             acct = db.session.get(Account, other["account"].id)
             assert acct.is_active is True
 
-    def test_create_account_double_submit(self, app, auth_client, seed_user):
+    def test_create_account_double_submit(self, app, auth_client):
         """POST /accounts twice with the same name flashes duplicate on 2nd."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(name="Savings").one()

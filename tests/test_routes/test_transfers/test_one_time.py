@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
@@ -210,10 +212,8 @@ class TestOneTimeTransfer:
             # Savings increased by 250 in period 2.
             assert savings_balances[seed_periods_today[1].id] == Decimal("250.00")
 
-    def test_one_time_transfer_idor_period(
-        self, app, auth_client, seed_user, seed_periods_today,
-        seed_second_user, seed_second_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_one_time_transfer_idor_period(self, app, auth_client, seed_user, seed_second_periods):
         """POST /transfers with another user's period is rejected.
 
         The cross-user start_period is caught by the F-24 builder's universal
@@ -294,9 +294,8 @@ class TestOneTimeTransfer:
             assert transfer_amount(xfer) == Decimal("425.00")
             assert xfer.pay_period_id == seed_periods_today[1].id
 
-    def test_non_repeating_without_a_period_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_non_repeating_without_a_period_is_refused(self, app, auth_client, seed_user):
         """A non-repeating transfer naming no pay period writes nothing.
 
         It has nowhere to land, and reporting success would state that money
@@ -804,9 +803,9 @@ class TestOneTimeTransfer:
             assert after[0].name == "Renamed"
             assert transfer_amount(after[0]) == Decimal("650.00")
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_recurring_transfer_idor_period(
-        self, app, auth_client, seed_user, seed_periods_today,
-        seed_second_user, seed_second_periods,
+        self, app, auth_client, seed_user, seed_second_periods,
     ):
         """POST /transfers rejects a foreign start_period on a RECURRING pattern.
 

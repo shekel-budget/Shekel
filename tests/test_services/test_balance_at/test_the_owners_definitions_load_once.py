@@ -118,9 +118,8 @@ class TestTheStatementsDoNotGrowWithTheDefinitions:
     """Two of each kind of definition and eight of each: the same statements."""
 
     @pytest.mark.parametrize("both_accounts", [False, True])
-    def test_two_of_each_and_eight_of_each_run_the_same_statements(
-        self, seed_user, seed_periods, both_accounts,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_two_of_each_and_eight_of_each_run_the_same_statements(self, seed_user, both_accounts):
         """Checking alone, then checking and savings on one pass.
 
         Each payday checking loses $10.00 a bill and $20.00 a transfer, and
@@ -151,9 +150,8 @@ class TestTheStatementsDoNotGrowWithTheDefinitions:
         ][:len(account_ids)]
         assert len(many) == len(few), "\n\n".join(many)
 
-    def test_a_second_account_loads_no_definition_and_asks_no_claim(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_second_account_loads_no_definition_and_asks_no_claim(self, seed_user):
         """Two reads of each kind of definition and one claim read of each table.
 
         Read checking alone, then checking and savings: the definitions are
@@ -183,9 +181,8 @@ class TestTheStatementsDoNotGrowWithTheDefinitions:
                 "definition_id" in statement for statement in statements
             ) == 2
 
-    def test_accounts_that_share_no_definition_load_their_inputs_once(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_accounts_that_share_no_definition_load_their_inputs_once(self, seed_user):
         """Two savings accounts, each with its own bill and transfer: no read grows.
 
         Neither account's definitions are the other's, so pricing the first
@@ -236,9 +233,8 @@ class TestTheStatementsDoNotGrowWithTheDefinitions:
 class TestTheWalkIsTheOwnersAndThePriceIsTheReaders:
     """Every read walks every definition; only a read that reaches one prices it."""
 
-    def test_a_definition_with_no_price_refuses_only_its_own_accounts_read(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_definition_with_no_price_refuses_only_its_own_accounts_read(self, seed_user):
         """A bill with an empty price series refuses checking's read and not savings'.
 
         The series is emptied behind the price door, which no page does.  The
@@ -267,9 +263,8 @@ class TestTheWalkIsTheOwnersAndThePriceIsTheReaders:
         with pytest.raises(AmountUnresolvable):
             _moves(seed_user["account"], ctx)
 
-    def test_a_farther_ask_walks_on_and_a_nearer_one_is_cut_at_its_day(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_farther_ask_walks_on_and_a_nearer_one_is_cut_at_its_day(self, seed_user):
         """Through 06-10, then through 06-30, then through 05-30.
 
         The paydays by each day: 05-22 and 06-05; then 06-19 as well; then
@@ -299,9 +294,8 @@ class TestTheWalkIsTheOwnersAndThePriceIsTheReaders:
 class TestTheLoadIsTheOwnersAlone:
     """The owner-wide load holds the pass's owner's definitions and no one else's."""
 
-    def test_another_owners_bill_and_transfer_are_never_loaded(
-        self, seed_user, seed_periods, seed_second_user, seed_second_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods", "seed_second_periods")
+    def test_another_owners_bill_and_transfer_are_never_loaded(self, seed_user, seed_second_user):
         """Owner 2's bill and transfer stay out of owner 1's load and figures.
 
         Before the load was the owner's, each account loaded the definitions

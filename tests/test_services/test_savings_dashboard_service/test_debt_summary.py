@@ -8,7 +8,10 @@ R-BAL301).
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.services import balance_at, savings_dashboard_service
@@ -40,9 +43,8 @@ class TestDebtSummary:
     weighted average rate, debt-free date) and debt-to-income ratio.
     """
 
-    def test_debt_summary_none_when_no_loans(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_debt_summary_none_when_no_loans(self, app, seed_user):
         """C-5.12-3: No loan accounts yields debt_summary=None."""
         with app.app_context():
             result = savings_dashboard_service.compute_dashboard_data(
@@ -50,9 +52,8 @@ class TestDebtSummary:
             )
             assert result["debt_summary"] is None
 
-    def test_narrow_producer_matches_full_dashboard(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_narrow_producer_matches_full_dashboard(self, app, seed_user):
         """#82: compute_debt_summary equals the full build's debt_summary.
 
         The equivalence contract behind the narrow producer: with a loan
@@ -102,9 +103,8 @@ class TestDebtSummary:
             ).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
             assert narrow == full
 
-    def test_narrow_producer_none_when_no_loans(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_narrow_producer_none_when_no_loans(self, app, seed_user):
         """#82: the narrow producer's no-loan early return yields None.
 
         Mirrors ``test_debt_summary_none_when_no_loans`` for the narrow
@@ -117,9 +117,8 @@ class TestDebtSummary:
                 BalanceContext.build(seed_user["user"].id),
             ) is None
 
-    def test_debt_summary_single_loan(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_debt_summary_single_loan(self, app, seed_user):
         """C-5.12-1: Single loan produces a valid debt summary.
 
         A $1,000 auto loan at 5% for 24 months.  The summary should
@@ -138,9 +137,8 @@ class TestDebtSummary:
             assert ds.total_monthly_payments > Decimal("0.00")
             assert ds.payoff_outlook.all_clear_on is not None
 
-    def test_debt_summary_multiple_loans_weighted_rate(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_debt_summary_multiple_loans_weighted_rate(self, app, seed_user):
         """C-5.12-2 / C-5.12-4: Two loans with hand-calculated weighted avg rate.
 
         Loan A: $200,000 at 6.5%
@@ -177,9 +175,7 @@ class TestDebtSummary:
             #          = 14225 / 225000 = 0.063222...
             assert ds.weighted_avg_rate == Decimal("0.06322")
 
-    def test_debt_summary_excludes_paid_off(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_debt_summary_excludes_paid_off(self, app, seed_user, seed_periods):
         """C-5.12-8: Paid-off loan excluded from debt summary.
 
         One active loan ($1,000) plus one paid-off loan.  Total debt
@@ -230,9 +226,7 @@ class TestDebtSummary:
             # Only the active $2,000 loan contributes.
             assert ds.total_debt == Decimal("2000.00")
 
-    def test_debt_summary_all_paid_off(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_debt_summary_all_paid_off(self, app, seed_user, seed_periods):
         """C-5.12-10: All loans paid off yields zero totals.
 
         Debt summary exists (not None) but all aggregates are zero
@@ -278,9 +272,8 @@ class TestDebtSummary:
             assert ds.weighted_avg_rate == Decimal("0.00000")
             assert ds.payoff_outlook.all_clear_on is None
 
-    def test_debt_summary_missing_params(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_debt_summary_missing_params(self, app, seed_user):
         """C-5.12-11: Loan with no LoanParams is skipped, no crash.
 
         A loan account without params exists but another loan with
@@ -315,9 +308,8 @@ class TestDebtSummary:
             # Only the parameterized loan contributes.
             assert ds.total_debt == Decimal("1000.00")
 
-    def test_debt_free_date_is_latest(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_debt_free_date_is_latest(self, app, seed_user):
         """C-5.12-12: Debt-free date is the latest payoff across loans.
 
         A short-term loan (24 months) and a long-term mortgage (360
@@ -357,9 +349,8 @@ class TestDebtSummary:
             # out, ~2056.  Debt-free = mortgage.
             assert ds.payoff_outlook.all_clear_on.year > 2030
 
-    def test_debt_summary_includes_escrow(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_debt_summary_includes_escrow(self, app, seed_user):
         """C-5.12-9: Escrow components are included in monthly total.
 
         A mortgage with $7,200/year escrow ($600/month).  The monthly
@@ -426,9 +417,8 @@ class TestPrincipalPaidFraction:
     ``TestDebtSummary::test_narrow_producer_none_when_no_loans`` already pins.
     """
 
-    def test_fraction_none_when_every_loan_is_unborrowed(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_fraction_none_when_every_loan_is_unborrowed(self, app, seed_user):
         """A configured-but-unclosed loan -> a summary whose fraction is None.
 
         The REACHABLE state in which the summary exists and the fraction does
@@ -465,7 +455,8 @@ class TestPrincipalPaidFraction:
             assert summary.payoff_outlook.all_clear_on is not None
             assert summary.principal_paid_fraction is None
 
-    def test_fraction_present_for_a_loan(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_fraction_present_for_a_loan(self, app, seed_user):
         """A loan -> a Decimal fraction that reconciles with the debt summary.
 
         A $1,000.00 auto loan.  The fraction sums over the SAME loan set
@@ -490,7 +481,8 @@ class TestPrincipalPaidFraction:
             )
             assert fraction == expected
 
-    def test_fraction_zero_at_origination(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_fraction_zero_at_origination(self, app, seed_user):
         """A loan originated today (no payments yet) -> fraction exactly 0.
 
         ``_create_small_loan`` originates 2026-01-01 at term 24; under the
@@ -510,9 +502,7 @@ class TestPrincipalPaidFraction:
             )
             assert summary.principal_paid_fraction == Decimal("0")
 
-    def test_fraction_one_when_all_loans_paid_off(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_fraction_one_when_all_loans_paid_off(self, app, seed_user, seed_periods):
         """All loans paid off -> the fraction is exactly 1 (full payoff).
 
         A loan trued-up to $0 is paid off.  Under the all-loans-ever basis
@@ -567,9 +557,7 @@ class TestPrincipalPaidFraction:
             # both sums.  (1000.00 - 0.00) / 1000.00 = 1.
             assert summary.principal_paid_fraction == Decimal("1")
 
-    def test_fraction_monotonic_one_paid_one_partial(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_fraction_monotonic_one_paid_one_partial(self, app, seed_user, seed_periods):
         """One paid-off + one partial loan -> all-loans-ever fraction.
 
         Loan A: $1,000.00 original, paid off (trued-up to $0) -> stays in
@@ -669,7 +657,7 @@ class TestDebtSummaryMembershipRules:
     MORTGAGE = Decimal("200000.00")
     OWING_BALANCE = Decimal("400.00")
 
-    def _three_loans(self, seed_user, db_session, periods):
+    def _three_loans(self, seed_user, db_session):
         """Build the owing / retired / unborrowed triple.  Returns all three."""
         owing = create_loan_account(
             seed_user, db_session,
@@ -700,9 +688,8 @@ class TestDebtSummaryMembershipRules:
         db_session.commit()
         return owing, retired, unborrowed
 
-    def test_one_summary_answers_three_membership_rules(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_summary_answers_three_membership_rules(self, app, seed_user):
         """Each figure counts its own loans, and no two count the same ones.
 
         The arithmetic, all three rules on one :class:`DebtSummary`:
@@ -730,7 +717,7 @@ class TestDebtSummaryMembershipRules:
 
         with app.app_context():
             owing, retired, unborrowed = self._three_loans(
-                seed_user, db.session, seed_periods,
+                seed_user, db.session,
             )
             bctx = BalanceContext.build(seed_user["user"].id)
 

@@ -37,8 +37,6 @@ this test's private database clone, stepped down below step#1034's drop first, w
 both CHECKs stand, so the refusal the upgrade makes on a violating row is FIRED once
 per table, rather than left as the one path a green suite never runs.
 """
-# Pylint: ``redefined-outer-name`` -- pytest fixture pattern
-# pylint: disable=redefined-outer-name
 
 from datetime import date
 from decimal import Decimal
@@ -214,7 +212,7 @@ class TestATransactionMayStateNoDueDate:
     """``budget.transactions.due_date`` is empty where nobody gave one."""
 
     def test_a_row_given_no_date_is_stored_and_due_on_its_payday(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The column stays empty; the row shows its paycheck's first day."""
         with app.app_context():
@@ -229,9 +227,7 @@ class TestATransactionMayStateNoDueDate:
             assert txn.stated_due_date is None
             assert txn.due_date == seed_periods[0].start_date
 
-    def test_clearing_the_date_puts_the_row_back_on_its_payday(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_clearing_the_date_puts_the_row_back_on_its_payday(self, app, seed_user, seed_periods):
         """The UPDATE direction: a day given on Mar 15, taken away."""
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
@@ -248,7 +244,7 @@ class TestATransactionMayStateNoDueDate:
             assert txn.due_date == seed_periods[0].start_date
 
     def test_an_undated_row_that_names_no_link_at_all_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A BARE row is unstorable: ``template_id`` is NOT NULL.
 
@@ -263,9 +259,7 @@ class TestATransactionMayStateNoDueDate:
             db.session.add(txn)
             _flush_refused_as_null("template_id")
 
-    def test_a_dated_row_that_names_a_definition_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_dated_row_that_names_a_definition_is_accepted(self, app, seed_user, seed_periods):
         """The shape every generated row has: linked, and dated."""
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
@@ -282,7 +276,7 @@ class TestATransferMayStateNoDueDate:
     """``budget.transfers``, case for case with the transaction class above."""
 
     def test_a_transfer_given_no_date_is_stored_and_due_on_its_payday(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The column stays empty; the transfer shows its paycheck's first day."""
         with app.app_context():
@@ -299,7 +293,7 @@ class TestATransferMayStateNoDueDate:
             assert xfer.due_date == seed_periods[0].start_date
 
     def test_clearing_the_date_puts_the_transfer_back_on_its_payday(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The UPDATE direction: a day given on Mar 15, taken away."""
         with app.app_context():
@@ -318,7 +312,7 @@ class TestATransferMayStateNoDueDate:
             assert xfer.due_date == seed_periods[0].start_date
 
     def test_an_undated_transfer_takes_its_payday_once_it_names_a_definition(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """What the empty date means turns on the definition alone."""
         with app.app_context():
@@ -336,7 +330,7 @@ class TestATransferMayStateNoDueDate:
             assert xfer.due_date == seed_periods[0].start_date
 
     def test_an_undated_transfer_that_names_no_definition_is_accepted(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The control against over-refusal: an ad-hoc transfer may carry no date."""
         with app.app_context():
@@ -348,7 +342,7 @@ class TestATransferMayStateNoDueDate:
             assert xfer.due_date is None
 
     def test_a_dated_transfer_that_names_a_definition_is_accepted(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The shape every generated transfer has: linked, and dated."""
         with app.app_context():
@@ -367,7 +361,7 @@ class TestTheMigrationRoundTrips:
     """``4d7123cd9803``'s two steps, driven over this test's own clone."""
 
     def test_the_downgrade_drops_both_and_the_upgrade_refuses_a_violating_row_on_either_table(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Down, plant one forbidden row per table in turn, up REFUSES each, then up BINDS.
 

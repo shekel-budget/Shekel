@@ -67,7 +67,7 @@ def _openings_of(account):
     ), {"a": account.id}).scalar_one()
 
 
-@pytest.mark.usefixtures("seed_user", "seed_periods_today")
+@pytest.mark.usefixtures("seed_periods_today")
 class TestTheCreateForm:
     """The new-account form asks a credit card for its cash back, and only a card."""
 

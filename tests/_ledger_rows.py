@@ -103,7 +103,7 @@ def a_transaction(
         db.session.flush()
         state_template_price(definition, Decimal(amount))
         # The definition first, then the cadence onto it (plan step R-F6).
-        make_every_period_rule(db.session, definition)
+        make_every_period_rule(definition)
         txn = generate_row_of(
             definition, period or seed_user["bootstrap_period"],
         )
@@ -155,7 +155,7 @@ def an_unpriced_bill(seed_user, account, *, period=None, name="Never Stated"):
     )
     db.session.add(template)
     db.session.flush()
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return generate_row_of(template, period or seed_user["bootstrap_period"])
 
 

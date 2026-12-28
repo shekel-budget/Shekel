@@ -11,6 +11,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, StatusEnum, TxnTypeEnum
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import _kernel as net_worth_kernel
 from app.services.scenario_resolver import get_baseline_scenario
@@ -62,9 +63,8 @@ class TestCashFlowView:
     (Level-1 Commit 8).
     """
 
-    def test_cash_balance_map_is_the_scalar_at_every_period_end(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_balance_map_is_the_scalar_at_every_period_end(self, app, seed_user):
         """Each column equals the scalar read at that column's end date.
 
         The map and the scalar were separate producers until plan step X-c2b2
@@ -85,9 +85,8 @@ class TestCashFlowView:
                     account, bctx, last_covered_day(period),
                 ), f"map and scalar disagree at period {period.id}"
 
-    def test_cash_map_omits_interest_unlike_kind_correct_map(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_map_omits_interest_unlike_kind_correct_map(self, app, seed_user):
         """For an HYSA, the cash map is the no-interest running balance.
 
         ``cash_balance_map`` must NOT accrue interest (it is the cash-flow
@@ -101,7 +100,7 @@ class TestCashFlowView:
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            hysa = _make_hysa(db, seed_user, periods[0], Decimal("5000.00"))
+            hysa = _make_hysa(seed_user, periods[0], Decimal("5000.00"))
 
             cash = balance_at.cash_balance_map(hysa, bctx)
             kind_correct = balance_at.balance_map(hysa, bctx)
@@ -111,9 +110,8 @@ class TestCashFlowView:
             # The kind-correct view accrues interest strictly above it.
             assert kind_correct[periods[-1].id] > cash[periods[-1].id]
 
-    def test_a_settled_post_anchor_row_is_counted_not_flagged(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_settled_post_anchor_row_is_counted_not_flagged(self, app, seed_user):
         """The stale-anchor banner's whole subject is now just counted.
 
         The grid used to render a warning when a settled row existed in a
@@ -144,9 +142,8 @@ class TestCashFlowView:
             assert seam[periods[3].id] == Decimal("1500.00")
             assert seam[periods[-1].id] == Decimal("1500.00")
 
-    def test_cash_balance_at_is_the_daily_series_on_that_day(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_balance_at_is_the_daily_series_on_that_day(self, app, seed_user):
         """The scalar equals the daily series' value for the same day.
 
         The third grain of the same fold.  These were two producers that
@@ -167,9 +164,8 @@ class TestCashFlowView:
                 account, bctx, as_of,
             ) == series[as_of]
 
-    def test_cash_balance_at_is_no_interest_for_hysa(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_balance_at_is_no_interest_for_hysa(self, app, seed_user):
         """cash_balance_at is the no-interest scalar even for an HYSA.
 
         Mirrors the map case: the scalar cash view never layers interest and
@@ -181,7 +177,7 @@ class TestCashFlowView:
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            hysa = _make_hysa(db, seed_user, periods[0], Decimal("5000.00"))
+            hysa = _make_hysa(seed_user, periods[0], Decimal("5000.00"))
             as_of = last_covered_day(periods[-1])
 
             cash = balance_at.cash_balance_at(hysa, bctx, as_of)
@@ -190,9 +186,8 @@ class TestCashFlowView:
             assert cash == Decimal("5000.00")
             assert balance_at.balance_at(hysa, bctx, as_of) > cash
 
-    def test_a_datetime_is_refused_where_a_civil_date_is_required(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_datetime_is_refused_where_a_civil_date_is_required(self, app, seed_user):
         """A ``datetime`` fails loud at the seam, not three layers down.
 
         ``datetime`` SUBCLASSES ``date``, so an ``isinstance`` guard accepts
@@ -224,9 +219,8 @@ class TestCashFlowView:
                 Decimal,
             )
 
-    def test_cash_entries_raise_on_none_scenario(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cash_entries_raise_on_none_scenario(self, app, seed_user):
         """Both cash entries fail loud on a None scenario (C1 contract)."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -251,9 +245,8 @@ class TestASettledRowMovesEveryCashAnswerTogether:
     which is why the rest of this suite's fixtures could not.
     """
 
-    def test_the_kind_correct_scalar_and_the_cash_scalar_are_one_call(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_kind_correct_scalar_and_the_cash_scalar_are_one_call(self, app, seed_user):
         """For PLAIN, ``balance_at`` and ``cash_balance_at`` are the same fold.
 
         A plain account's kind-correct balance IS its cash-flow balance, so the
@@ -293,9 +286,8 @@ class TestASettledRowMovesEveryCashAnswerTogether:
 
             assert kind_correct == cash == Decimal("750.00")
 
-    def test_the_grids_interest_row_is_not_the_settled_row_in_disguise(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_grids_interest_row_is_not_the_settled_row_in_disguise(self, app, seed_user):
         """An INTEREST account's accrual stays interest-sized (finding N-49).
 
         The grid derives its "Interest" row from what the modelled accrual adds
@@ -319,7 +311,7 @@ class TestASettledRowMovesEveryCashAnswerTogether:
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            hysa = _make_hysa(db, seed_user, periods[0], Decimal("50000.00"))
+            hysa = _make_hysa(seed_user, periods[0], Decimal("50000.00"))
             create_settled_cash_transaction(
                 seed_user, periods[4], Decimal("2000.00"),
                 account=hysa, name="settled after the anchor",
@@ -391,9 +383,8 @@ class TestTheInterestChipAndTheBalanceAreOneWalk:
     cannot be asserted; the invariant it was standing in for can.)
     """
 
-    def test_the_chip_explains_the_balance_change_exactly(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_chip_explains_the_balance_change_exactly(self, app, seed_user):
         """balance[p] - balance[p-1] == cash[p] - cash[p-1] + interest[p].
 
         Seeds an HYSA (5% APY) anchored at ``periods[0]`` with a $1,000
@@ -412,7 +403,7 @@ class TestTheInterestChipAndTheBalanceAreOneWalk:
             scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            hysa = _make_hysa(db, seed_user, periods[0], Decimal("8000.00"))
+            hysa = _make_hysa(seed_user, periods[0], Decimal("8000.00"))
             one_off_row_of(
                 periods[6],
                 name="Deposit",
@@ -496,7 +487,7 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
     _GROCERY = Decimal("500.00")
     _PAYMENT = Decimal("165.00")
 
-    def _world(self, db, seed_user, periods):
+    def _world(self, seed_user, periods):
         """Build the worked example; return ``(checking, card, paycheck)``."""
         user_id = seed_user["user"].id
         scenario_id = get_baseline_scenario(user_id).id
@@ -532,12 +523,10 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
         index = [pid for pid, _ in items].index(paycheck.id)
         return items[index][1].balance - items[index - 1][1].balance
 
-    def test_checking_as_the_balance_line(
-        self, app, db, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    def test_checking_as_the_balance_line(self, app, seed_user, seed_periods_today):
         """Checking's totals: the grocery and the payment, never the card's phone bill."""
         with app.app_context():
-            checking, _card, paycheck = self._world(db, seed_user, seed_periods_today)
+            checking, _card, paycheck = self._world(seed_user, seed_periods_today)
             bctx = BalanceContext.build(seed_user["user"].id)
 
             view = balance_at.grid_balance_view(checking, bctx)
@@ -550,12 +539,10 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
             assert self._delta(view, paycheck) == Decimal("-665.00")
             _assert_grid_view_reconciles(view)
 
-    def test_the_card_as_the_balance_line(
-        self, app, db, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    def test_the_card_as_the_balance_line(self, app, seed_user, seed_periods_today):
         """The card's totals: its phone bill and the payment into it, never checking's grocery."""
         with app.app_context():
-            _checking, card, paycheck = self._world(db, seed_user, seed_periods_today)
+            _checking, card, paycheck = self._world(seed_user, seed_periods_today)
             bctx = BalanceContext.build(seed_user["user"].id)
 
             view = balance_at.grid_balance_view(card, bctx)
@@ -569,8 +556,8 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
             _assert_grid_view_reconciles(view)
 
     def test_a_settled_payment_counts_once_on_either_line(
-        self, app, db, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods_today,
+    ):
         """A PAID $80 payment is checking's expense and the card's income, each once.
 
         A settled leg is its covering movement's fact on its own account
@@ -578,9 +565,9 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
         line reads its own side and no exclusion is needed.
         """
         with app.app_context():
-            checking, card, _paycheck = self._world(db, seed_user, seed_periods_today)
+            checking, card, _paycheck = self._world(seed_user, seed_periods_today)
             create_settled_transfer(
-                seed_user, db.session, checking, card, seed_periods_today[5],
+                seed_user, checking, card, seed_periods_today[5],
                 amount=Decimal("80.00"),
             )
             db.session.commit()
@@ -598,11 +585,11 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
             _assert_grid_view_reconciles(from_card)
 
     def test_a_transfer_from_outside_the_set_is_the_cards_alone(
-        self, app, db, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods_today,
+    ):
         """Savings -> card is the card's income and no figure of checking's."""
         with app.app_context():
-            checking, card, paycheck = self._world(db, seed_user, seed_periods_today)
+            checking, card, paycheck = self._world(seed_user, seed_periods_today)
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("5000.00"),
             )
@@ -631,8 +618,8 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
             _assert_grid_view_reconciles(from_card)
 
     def test_every_column_is_the_accounts_own_cash_column(
-        self, app, db, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods_today,
+    ):
         """Every column of both lines is :func:`period_view_of` over that account, verbatim.
 
         The independent path: the cash view the subtotals were composed from
@@ -641,7 +628,7 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
         column.
         """
         with app.app_context():
-            checking, card, _paycheck = self._world(db, seed_user, seed_periods_today)
+            checking, card, _paycheck = self._world(seed_user, seed_periods_today)
             bctx = BalanceContext.build(seed_user["user"].id)
             window = bctx.reported_periods()
 
@@ -752,7 +739,7 @@ class TestTheContributionRowOnARealFeed:
     _ANNUAL_SALARY = Decimal("104000.00")
     _GROSS = Decimal("4000.00")  # 104000 / 26
 
-    def _401k_with_feed(self, db, seed_user, periods, **params):
+    def _401k_with_feed(self, seed_user, periods, **params):
         """Return a 401(k) anchored at ``periods[2]`` with a $200/period feed.
 
         The anchor matters: the opening assertion is stamped at the anchor
@@ -767,13 +754,12 @@ class TestTheContributionRowOnARealFeed:
             seed_user, db.session, pay=Decimal("4000.00"),  # $104,000.00 a year / 26
         )
         db.session.flush()
-        _add_flat_deduction(db, profile, account, self._EMPLOYEE)
+        _add_flat_deduction(profile, account, self._EMPLOYEE)
         db.session.commit()
         return account
 
-    def test_the_employee_feed_lands_in_the_contribution_column(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_employee_feed_lands_in_the_contribution_column(self, app, seed_user):
         """A $200/period deduction renders $200.00 in every period after the anchor.
 
         Hand-computed: a flat pre-tax $200.00 deduction contributes $200.00 per
@@ -786,7 +772,7 @@ class TestTheContributionRowOnARealFeed:
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            account = self._401k_with_feed(db, seed_user, periods)
+            account = self._401k_with_feed(seed_user, periods)
 
             view = balance_at.grid_balance_view(account, bctx)
 
@@ -797,9 +783,8 @@ class TestTheContributionRowOnARealFeed:
             assert view.row_flags(bctx.reported_periods()).contribution is True
             _assert_grid_view_reconciles(view)
 
-    def test_an_employer_match_is_in_the_same_column(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_employer_match_is_in_the_same_column(self, app, seed_user):
         """A 100%-to-6% match doubles the column, and the arithmetic is pinned.
 
         Hand-computed on the $4,000.00 per-period gross:
@@ -828,7 +813,7 @@ class TestTheContributionRowOnARealFeed:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             account = self._401k_with_feed(
-                db, seed_user, periods,
+                seed_user, periods,
                 employer_type="match",
                 match_pct=Decimal("1.0000"),
                 match_cap_pct=Decimal("0.0600"),
@@ -839,9 +824,8 @@ class TestTheContributionRowOnARealFeed:
             assert view.columns[periods[3].id].contribution == Decimal("400.00")
             _assert_grid_view_reconciles(view)
 
-    def test_the_three_term_identity_breaks_on_this_fixture(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_three_term_identity_breaks_on_this_fixture(self, app, seed_user):
         """THE CONTROL: the fourth term is load-bearing on a real producer.
 
         ``_assert_grid_view_reconciles`` carries four terms, and X-g3a proved it
@@ -857,7 +841,7 @@ class TestTheContributionRowOnARealFeed:
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            account = self._401k_with_feed(db, seed_user, periods)
+            account = self._401k_with_feed(seed_user, periods)
 
             view = balance_at.grid_balance_view(account, bctx)
             previous = view.columns[periods[3].id]

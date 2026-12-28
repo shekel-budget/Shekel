@@ -47,6 +47,7 @@ from app.enums import (
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
 )
+from app.extensions import db
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     RecurrenceResolutionError,
@@ -97,7 +98,7 @@ _READ_BY_WEEKDAY = {
 }
 
 
-def _rule(seed_user, db, unit, **overrides):
+def _rule(seed_user, unit, **overrides):
     """Return an unflushed rule built column by column, on *unit*, with *overrides*.
 
     Its flag is its unit's unless a case overrides it: every other column here
@@ -105,7 +106,6 @@ def _rule(seed_user, db, unit, **overrides):
 
     Args:
         seed_user: The ``seed_user`` fixture dict, whose user owns the rule.
-        db: The ``db`` fixture.
         unit: A :class:`~app.enums.RecurrenceUnitEnum` member.
         **overrides: Columns to set or replace.
 
@@ -128,11 +128,10 @@ def _rule(seed_user, db, unit, **overrides):
     return rule
 
 
-def _assert_refused_by(db, constraint, label):
+def _assert_refused_by(constraint, label):
     """Flush the session and assert *constraint* is what refuses it.
 
     Args:
-        db: The ``db`` fixture.
         constraint: The name the database's message must carry.
         label: What to name in the failure, for a parametrized case.
     """
@@ -146,58 +145,58 @@ class TestTheCeilingIsHeldToTheUnit:
     """``ck_recurrence_stretches_max_per_month_unit``: no ceiling on a calendar unit."""
 
     @pytest.mark.parametrize("unit", _CALENDAR_UNITS)
-    def test_a_calendar_unit_refuses_a_ceiling(self, app, db, seed_user, unit):
+    def test_a_calendar_unit_refuses_a_ceiling(self, app, seed_user, unit):
         """A cadence that fires at most once a month has no ceiling to hold."""
         with app.app_context():
-            _rule(seed_user, db, unit, max_per_month=2)
-            _assert_refused_by(db, _CEILING_CHECK, unit)
+            _rule(seed_user, unit, max_per_month=2)
+            _assert_refused_by(_CEILING_CHECK, unit)
 
     @pytest.mark.parametrize("unit", _REPEATING_UNITS)
-    def test_a_repeating_unit_holds_one(self, app, db, seed_user, unit):
+    def test_a_repeating_unit_holds_one(self, app, seed_user, unit):
         """The positive control: production's 12 ceilinged period rules stay legal.
 
         A weekly one passes too, its flag being a paycheck's: the application refuses it
         (ruling#6631), and migration ``6b51949c2c1b`` one stored before that.
         """
         with app.app_context():
-            rule = _rule(seed_user, db, unit, max_per_month=2)
+            rule = _rule(seed_user, unit, max_per_month=2)
             db.session.flush()
             assert rule.id is not None, unit
 
     @pytest.mark.parametrize("unit", _CALENDAR_UNITS)
-    def test_lying_about_the_flag_meets_the_key(self, app, db, seed_user, unit):
+    def test_lying_about_the_flag_meets_the_key(self, app, seed_user, unit):
         """A false flag passes the CHECK, so the key must be what refuses it."""
         with app.app_context():
             _rule(
-                seed_user, db, unit, max_per_month=2, unit_has_day_of_month=False,
+                seed_user, unit, max_per_month=2, unit_has_day_of_month=False,
             )
-            _assert_refused_by(db, _KEY, unit)
+            _assert_refused_by(_KEY, unit)
 
 
 class TestTheNominalDayIsHeldToTheUnit:
     """``ck_recurrence_stretches_nominal_day_unit``: only a calendar unit has a day to clamp."""
 
     @pytest.mark.parametrize("unit", _REPEATING_UNITS)
-    def test_a_repeating_unit_refuses_one(self, app, db, seed_user, unit):
+    def test_a_repeating_unit_refuses_one(self, app, seed_user, unit):
         """The card's own example: a paycheck rule from 2026-04-30 meaning the 31st."""
         with app.app_context():
-            _rule(seed_user, db, unit, **_CLAMPED)
-            _assert_refused_by(db, _NOMINAL_DAY_CHECK, unit)
+            _rule(seed_user, unit, **_CLAMPED)
+            _assert_refused_by(_NOMINAL_DAY_CHECK, unit)
 
     @pytest.mark.parametrize("unit", _CALENDAR_UNITS)
-    def test_a_calendar_unit_holds_one(self, app, db, seed_user, unit):
+    def test_a_calendar_unit_holds_one(self, app, seed_user, unit):
         """The positive control: without it a CHECK refusing every value passes."""
         with app.app_context():
-            rule = _rule(seed_user, db, unit, **_CLAMPED)
+            rule = _rule(seed_user, unit, **_CLAMPED)
             db.session.flush()
             assert rule.id is not None, unit
 
     @pytest.mark.parametrize("unit", _REPEATING_UNITS)
-    def test_lying_about_the_flag_meets_the_key(self, app, db, seed_user, unit):
+    def test_lying_about_the_flag_meets_the_key(self, app, seed_user, unit):
         """A false flag passes the CHECK, so the key must be what refuses it."""
         with app.app_context():
-            _rule(seed_user, db, unit, unit_has_day_of_month=True, **_CLAMPED)
-            _assert_refused_by(db, _KEY, unit)
+            _rule(seed_user, unit, unit_has_day_of_month=True, **_CLAMPED)
+            _assert_refused_by(_KEY, unit)
 
 
 class TestTheWeekdayReadingIsHeldToTheUnit:
@@ -205,52 +204,48 @@ class TestTheWeekdayReadingIsHeldToTheUnit:
 
     @pytest.mark.parametrize("reading", list(_READ_BY_WEEKDAY))
     @pytest.mark.parametrize("unit", _REPEATING_UNITS)
-    def test_a_repeating_unit_refuses_one(self, app, db, seed_user, unit, reading):
+    def test_a_repeating_unit_refuses_one(self, app, seed_user, unit, reading):
         """A row the door never sees: a weekly rule read as its month's third Thursday."""
         with app.app_context():
-            _rule(seed_user, db, unit, **_READ_BY_WEEKDAY[reading])
-            _assert_refused_by(db, _WEEKDAY_READING_CHECK, (unit, reading))
+            _rule(seed_user, unit, **_READ_BY_WEEKDAY[reading])
+            _assert_refused_by(_WEEKDAY_READING_CHECK, (unit, reading))
 
     @pytest.mark.parametrize("reading", list(_READ_BY_WEEKDAY))
     @pytest.mark.parametrize("unit", _CALENDAR_UNITS)
-    def test_a_calendar_unit_holds_one(self, app, db, seed_user, unit, reading):
+    def test_a_calendar_unit_holds_one(self, app, seed_user, unit, reading):
         """The positive control: without it a CHECK refusing every value passes."""
         with app.app_context():
-            rule = _rule(seed_user, db, unit, **_READ_BY_WEEKDAY[reading])
+            rule = _rule(seed_user, unit, **_READ_BY_WEEKDAY[reading])
             db.session.flush()
             assert rule.id is not None, (unit, reading)
 
     @pytest.mark.parametrize("reading", list(_READ_BY_WEEKDAY))
     @pytest.mark.parametrize("unit", _REPEATING_UNITS)
-    def test_lying_about_the_flag_meets_the_key(
-        self, app, db, seed_user, unit, reading,
-    ):
+    def test_lying_about_the_flag_meets_the_key(self, app, seed_user, unit, reading):
         """A false flag passes the CHECK, so the key must be what refuses it."""
         with app.app_context():
             _rule(
-                seed_user, db, unit, unit_has_day_of_month=True,
+                seed_user, unit, unit_has_day_of_month=True,
                 **_READ_BY_WEEKDAY[reading],
             )
-            _assert_refused_by(db, _KEY, (unit, reading))
+            _assert_refused_by(_KEY, (unit, reading))
 
 
 class TestTheFlagIsHeldToTheUnit:
     """``fk_recurrence_stretches_unit_day_of_month``, from both of its sides."""
 
     @pytest.mark.parametrize("unit", list(_FLAG))
-    def test_a_flag_that_disagrees_with_its_unit_is_refused(
-        self, app, db, seed_user, unit,
-    ):
+    def test_a_flag_that_disagrees_with_its_unit_is_refused(self, app, seed_user, unit):
         """Each unit, with no ceiling or day beside it: the key alone refuses."""
         with app.app_context():
-            _rule(seed_user, db, unit, unit_has_day_of_month=not _FLAG[unit])
-            _assert_refused_by(db, _KEY, unit)
+            _rule(seed_user, unit, unit_has_day_of_month=not _FLAG[unit])
+            _assert_refused_by(_KEY, unit)
 
-    def test_a_null_flag_is_refused(self, app, db, seed_user):
+    def test_a_null_flag_is_refused(self, app, seed_user):
         """``MATCH SIMPLE`` checks nothing with a NULL member, so NOT NULL must."""
         with app.app_context():
             _rule(
-                seed_user, db, RecurrenceUnitEnum.MONTH,
+                seed_user, RecurrenceUnitEnum.MONTH,
                 unit_has_day_of_month=None,
             )
             with pytest.raises(IntegrityError) as exc_info:
@@ -261,32 +256,28 @@ class TestTheFlagIsHeldToTheUnit:
             )
             db.session.rollback()
 
-    def test_moving_the_unit_alone_is_refused(self, app, db, seed_user):
+    def test_moving_the_unit_alone_is_refused(self, app, seed_user):
         """A stored rule re-pointed by hand cannot leave its flag behind."""
         with app.app_context():
-            rule = _rule(seed_user, db, RecurrenceUnitEnum.MONTH)
+            rule = _rule(seed_user, RecurrenceUnitEnum.MONTH)
             db.session.flush()
             rule.newest.unit_id = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
-            _assert_refused_by(db, _KEY, "unit moved alone")
+            _assert_refused_by(_KEY, "unit moved alone")
 
-    def test_moving_the_unit_and_its_flag_together_is_admitted(
-        self, app, db, seed_user,
-    ):
+    def test_moving_the_unit_and_its_flag_together_is_admitted(self, app, seed_user):
         """The positive control, and the shape the one writer's UPDATE takes."""
         with app.app_context():
-            rule = _rule(seed_user, db, RecurrenceUnitEnum.MONTH)
+            rule = _rule(seed_user, RecurrenceUnitEnum.MONTH)
             db.session.flush()
             rule.newest.unit_id = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
             rule.newest.unit_has_day_of_month = False
             db.session.flush()
             assert rule.newest.unit_has_day_of_month is False
 
-    def test_a_span_that_flips_a_units_flag_is_refused_under_its_rules(
-        self, app, db, seed_user,
-    ):
+    def test_a_span_that_flips_a_units_flag_is_refused_under_its_rules(self, app, seed_user):
         """The unit's side: the generated flag cannot move out from under a rule."""
         with app.app_context():
-            _rule(seed_user, db, RecurrenceUnitEnum.MONTH)
+            _rule(seed_user, RecurrenceUnitEnum.MONTH)
             db.session.flush()
             with pytest.raises(IntegrityError) as exc_info:
                 db.session.execute(sqlalchemy.text(
@@ -296,10 +287,10 @@ class TestTheFlagIsHeldToTheUnit:
             assert _KEY in str(exc_info.value)
             db.session.rollback()
 
-    def test_a_span_that_keeps_the_flag_is_admitted(self, app, db, seed_user):
+    def test_a_span_that_keeps_the_flag_is_admitted(self, app, seed_user):
         """The positive control: only a flag that flips is the key's business."""
         with app.app_context():
-            _rule(seed_user, db, RecurrenceUnitEnum.YEAR)
+            _rule(seed_user, RecurrenceUnitEnum.YEAR)
             db.session.flush()
             result = db.session.execute(sqlalchemy.text(
                 "UPDATE ref.recurrence_units SET months_per_unit = 24 "
@@ -360,7 +351,7 @@ class TestTheOneWriterWritesTheFlag:
         )
 
     @staticmethod
-    def _stored_flag(db, rule_id):
+    def _stored_flag(rule_id):
         """Commit, then re-read the row: a staged value proves nothing."""
         db.session.commit()
         return db.session.execute(sqlalchemy.text(
@@ -369,7 +360,7 @@ class TestTheOneWriterWritesTheFlag:
         ), {"id": rule_id}).scalar_one()
 
     @pytest.mark.parametrize("unit", list(_FLAG))
-    def test_the_first_write_stores_the_units_flag(self, app, db, seed_user, unit):
+    def test_the_first_write_stores_the_units_flag(self, app, seed_user, unit):
         """Each unit, through the door, reaches the row with its own flag."""
         with app.app_context():
             rule = author_rule(
@@ -377,9 +368,9 @@ class TestTheOneWriterWritesTheFlag:
                 calendar_for(seed_user["user"].id),
                 bare_expense_template(db.session, seed_user),
             )
-            assert self._stored_flag(db, rule.id) is _FLAG[unit]
+            assert self._stored_flag(rule.id) is _FLAG[unit]
 
-    def test_a_change_of_unit_moves_the_flag_each_way(self, app, db, seed_user):
+    def test_a_change_of_unit_moves_the_flag_each_way(self, app, seed_user):
         """Month to paycheck and back: both flips clear the key and reach the row."""
         with app.app_context():
             calendar = calendar_for(seed_user["user"].id)
@@ -387,17 +378,17 @@ class TestTheOneWriterWritesTheFlag:
                 self._spec(seed_user, RecurrenceUnitEnum.MONTH), calendar,
                 bare_expense_template(db.session, seed_user),
             )
-            assert self._stored_flag(db, rule.id) is True
+            assert self._stored_flag(rule.id) is True
 
             reauthor_rule(
                 rule, self._spec(seed_user, RecurrenceUnitEnum.PERIOD), calendar,
             )
-            assert self._stored_flag(db, rule.id) is False
+            assert self._stored_flag(rule.id) is False
 
             reauthor_rule(
                 rule, self._spec(seed_user, RecurrenceUnitEnum.MONTH), calendar,
             )
-            assert self._stored_flag(db, rule.id) is True
+            assert self._stored_flag(rule.id) is True
 
     @pytest.mark.parametrize("unit", list(_FLAG))
     def test_a_transient_rule_carries_it_too(self, app, seed_user, unit):
@@ -409,7 +400,7 @@ class TestTheOneWriterWritesTheFlag:
             assert rule.newest.unit_has_day_of_month is _FLAG[unit]
 
 
-def _rule_table_state(db):
+def _rule_table_state():
     """Return ``(columns, {constraint: definition})`` of the rule table, by catalogue.
 
     PostgreSQL 18 records a NOT NULL as a constraint too; the column's nullability
@@ -427,11 +418,10 @@ def _rule_table_state(db):
     return columns, constraints
 
 
-def _plant(db, seed_user, unit, starts_on, **values):
+def _plant(seed_user, unit, starts_on, **values):
     """Insert a rule by raw SQL on a schema carrying no flag, and return its id.
 
     Args:
-        db: The ``db`` fixture.
         seed_user: The ``seed_user`` fixture dict, whose user owns the rule.
         unit: A :class:`~app.enums.RecurrenceUnitEnum` member.
         starts_on: The rule's first occurrence.
@@ -467,18 +457,16 @@ class TestTheMigration:
     PostgreSQL drops a CHECK with a column it names.
     """
 
-    def test_down_removes_the_four_objects_and_up_restores_them_exactly(
-        self, app, db, capsys,
-    ):
+    def test_down_removes_the_four_objects_and_up_restores_them_exactly(self, app, capsys):
         """Down touches nothing else; up puts back the same definitions, NOT NULL."""
         with app.app_context():
             rewind_weekday_reading(db.session)
-            before_columns, before_constraints = _rule_table_state(db)
+            before_columns, before_constraints = _rule_table_state()
             assert before_columns["unit_has_day_of_month"] == "NO"
 
             run_migration_callable(_MIGRATION.downgrade, db.session)
 
-            columns, constraints = _rule_table_state(db)
+            columns, constraints = _rule_table_state()
             assert "unit_has_day_of_month" not in columns
             assert set(before_constraints) - set(constraints) == {
                 name.replace("recurrence_stretches", "recurrence_rules")
@@ -487,19 +475,19 @@ class TestTheMigration:
 
             run_migration_callable(_MIGRATION.upgrade, db.session)
 
-            assert _rule_table_state(db) == (before_columns, before_constraints)
+            assert _rule_table_state() == (before_columns, before_constraints)
             db.session.rollback()
         out = capsys.readouterr().out
         assert "step#2302: cleared 0 max_per_month value(s)." in out
         assert "step#2302: cleared 0 nominal_day value(s)." in out
 
-    def test_the_backfill_gives_each_rule_its_units_flag(self, app, db, seed_user):
+    def test_the_backfill_gives_each_rule_its_units_flag(self, app, seed_user):
         """Rules on all four units, flagless before, each take their own unit's."""
         with app.app_context():
             rewind_weekday_reading(db.session)
             run_migration_callable(_MIGRATION.downgrade, db.session)
             planted = {
-                unit: _plant(db, seed_user, unit, date(2026, 1, 15))
+                unit: _plant(seed_user, unit, date(2026, 1, 15))
                 for unit in _FLAG
             }
 
@@ -515,7 +503,7 @@ class TestTheMigration:
             db.session.rollback()
 
     def test_the_census_clears_what_no_unit_can_hold_and_reports_each(
-        self, app, db, seed_user, capsys,
+        self, app, seed_user, capsys,
     ):
         """Four unholdable values cleared and printed; the two legal ones untouched."""
         april_30 = date(2026, 4, 30)
@@ -523,22 +511,22 @@ class TestTheMigration:
             rewind_weekday_reading(db.session)
             run_migration_callable(_MIGRATION.downgrade, db.session)
             month_ceiling = _plant(
-                db, seed_user, RecurrenceUnitEnum.MONTH, april_30, max_per_month=2,
+                seed_user, RecurrenceUnitEnum.MONTH, april_30, max_per_month=2,
             )
             year_ceiling = _plant(
-                db, seed_user, RecurrenceUnitEnum.YEAR, april_30, max_per_month=1,
+                seed_user, RecurrenceUnitEnum.YEAR, april_30, max_per_month=1,
             )
             period_day = _plant(
-                db, seed_user, RecurrenceUnitEnum.PERIOD, april_30, nominal_day=31,
+                seed_user, RecurrenceUnitEnum.PERIOD, april_30, nominal_day=31,
             )
             week_day = _plant(
-                db, seed_user, RecurrenceUnitEnum.WEEK, april_30, nominal_day=31,
+                seed_user, RecurrenceUnitEnum.WEEK, april_30, nominal_day=31,
             )
             legal_ceiling = _plant(
-                db, seed_user, RecurrenceUnitEnum.PERIOD, april_30, max_per_month=2,
+                seed_user, RecurrenceUnitEnum.PERIOD, april_30, max_per_month=2,
             )
             legal_day = _plant(
-                db, seed_user, RecurrenceUnitEnum.MONTH, april_30, nominal_day=31,
+                seed_user, RecurrenceUnitEnum.MONTH, april_30, nominal_day=31,
             )
             capsys.readouterr()
 
@@ -581,14 +569,12 @@ class TestTheMigration:
             f"rule {week_day} (week, nominal_day 31);"
         ) in out
 
-    def test_the_upgrade_refuses_a_row_the_backfill_left_null(
-        self, app, db, seed_user,
-    ):
+    def test_the_upgrade_refuses_a_row_the_backfill_left_null(self, app, seed_user):
         """The three-step rule's refusal, fired with the backfill made a no-op."""
         with app.app_context():
             rewind_weekday_reading(db.session)
             run_migration_callable(_MIGRATION.downgrade, db.session)
-            _plant(db, seed_user, RecurrenceUnitEnum.MONTH, date(2026, 1, 15))
+            _plant(seed_user, RecurrenceUnitEnum.MONTH, date(2026, 1, 15))
 
             with patch.object(
                 _MIGRATION, "_BACKFILL", sqlalchemy.text("SELECT 1"),

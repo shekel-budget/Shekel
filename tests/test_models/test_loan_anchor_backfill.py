@@ -29,7 +29,6 @@ historical migration).  The one-time backfill ran correctly
 in-chain -- every base->head template build still executes it --
 which is the coverage that remains.
 """
-# pylint: disable=redefined-outer-name
 from __future__ import annotations
 
 from datetime import date
@@ -39,7 +38,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum, LoanAnchorSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.models.ref import AccountType
@@ -141,10 +140,10 @@ def _drop_anchor_events_for_account(account_id):
     state) before exercising the backfill helpers on a freshly
     created loan.  Direct SQL bypasses the ORM listener.
     """
-    _db.session.execute(_db.text(
+    db.session.execute(db.text(
         "DELETE FROM budget.loan_anchor_events WHERE account_id = :a"
     ), {"a": account_id})
-    _db.session.commit()
+    db.session.commit()
 
 
 def _run_origination_backfill():
@@ -153,8 +152,8 @@ def _run_origination_backfill():
     The SQL is exposed as a module-level constant so tests can re-
     run it on engineered fixtures without duplicating the text.
     """
-    _db.session.execute(_db.text(_M_LOAN_BACKFILL._BACKFILL_ORIGINATION_SQL))
-    _db.session.commit()
+    db.session.execute(db.text(_M_LOAN_BACKFILL._BACKFILL_ORIGINATION_SQL))
+    db.session.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -165,9 +164,7 @@ def _run_origination_backfill():
 class TestOriginationBackfill:
     """C12-2: every loan account carries one ``origination`` event."""
 
-    def test_origination_row_inserted_with_immutable_fields(
-        self, app, db, seed_user,
-    ):
+    def test_origination_row_inserted_with_immutable_fields(self, app, seed_user):
         """Backfill inserts (origination_date, original_principal, origination).
 
         Arithmetic: the LoanParams row carries
@@ -177,13 +174,13 @@ class TestOriginationBackfill:
         with the ``origination`` ref ID, and creates exactly one row.
         """
         with app.app_context():
-            account, params = _create_loan_account(seed_user, _db.session)
+            account, params = _create_loan_account(seed_user, db.session)
             _drop_anchor_events_for_account(account.id)
 
             _run_origination_backfill()
 
             events = (
-                _db.session.query(LoanAnchorEvent)
+                db.session.query(LoanAnchorEvent)
                 .filter_by(account_id=account.id)
                 .all()
             )
@@ -193,7 +190,7 @@ class TestOriginationBackfill:
             assert event.anchor_balance == params.original_principal
             assert event.source_id == _origination_id()
 
-    def test_origination_backfill_is_idempotent(self, app, db, seed_user):
+    def test_origination_backfill_is_idempotent(self, app, seed_user):
         """Re-running the backfill does not duplicate origination events.
 
         The migration's ``NOT EXISTS`` guard relies on the natural
@@ -201,14 +198,14 @@ class TestOriginationBackfill:
         must leave exactly one row.
         """
         with app.app_context():
-            account, _ = _create_loan_account(seed_user, _db.session)
+            account, _ = _create_loan_account(seed_user, db.session)
             _drop_anchor_events_for_account(account.id)
 
             _run_origination_backfill()
             _run_origination_backfill()
 
             count = (
-                _db.session.query(LoanAnchorEvent)
+                db.session.query(LoanAnchorEvent)
                 .filter_by(
                     account_id=account.id,
                     source_id=_origination_id(),
@@ -217,9 +214,7 @@ class TestOriginationBackfill:
             )
             assert count == 1
 
-    def test_every_loan_has_an_origination_event_after_backfill(
-        self, app, db, seed_user,
-    ):
+    def test_every_loan_has_an_origination_event_after_backfill(self, app, seed_user):
         """After the full backfill, every loan in the DB has >= 1 origination row.
 
         Spec gate: "A test asserts every existing loan account has
@@ -229,13 +224,13 @@ class TestOriginationBackfill:
         with app.app_context():
             # Create two loans so the assertion is non-trivial.
             account1, params1 = _create_loan_account(
-                seed_user, _db.session, name="Loan A",
+                seed_user, db.session, name="Loan A",
                 original_principal=Decimal("180000.00"),
                 anchor_balance=Decimal("180000.00"),
                 origination_date=date(2024, 6, 1),
             )
             account2, params2 = _create_loan_account(
-                seed_user, _db.session, type_name="Auto Loan",
+                seed_user, db.session, type_name="Auto Loan",
                 name="Loan B",
                 original_principal=Decimal("30000.00"),
                 anchor_balance=Decimal("30000.00"),
@@ -250,7 +245,7 @@ class TestOriginationBackfill:
 
             for account, params in [(account1, params1), (account2, params2)]:
                 rows = (
-                    _db.session.query(LoanAnchorEvent)
+                    db.session.query(LoanAnchorEvent)
                     .filter_by(
                         account_id=account.id,
                         source_id=_origination_id(),

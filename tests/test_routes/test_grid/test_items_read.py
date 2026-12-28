@@ -54,12 +54,9 @@ def test_the_read_is_the_page_the_owner_is_looking_at(auth_client, query):
     assert _table(answer.get_data(as_text=True)) == _table(page)
 
 
-def test_a_bill_ticked_in_the_window_is_paid_in_the_read(
-    auth_client, seed_user, seed_periods_today,
-):
+@pytest.mark.usefixtures("seed_periods_today")
+def test_a_bill_ticked_in_the_window_is_paid_in_the_read(auth_client, seed_user):
     """Water at $61.00 says Projected before the save, and Paid in what the read answers."""
-    # Pylint: ``unused-argument`` -- the paychecks must be there before the bill is.
-    # pylint: disable=unused-argument
     water = add_txn(
         db.session, seed_user, current_pay_period(seed_user["user"].id), "Water", "61.00",
     )

@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import savings_dashboard_service
 from app.services.account_projection import AccountProjectionKind
 from app.services.balance_at import BalanceContext
@@ -276,9 +277,7 @@ class TestBuildTrendPeriods:
 class TestABalanceTypedTodayKeepsItsPast:
     """N-44 at the dashboard: typing today's balance takes no history away."""
 
-    def test_the_trend_draws_the_periods_before_it(
-        self, db, seed_user, seed_periods_today,
-    ):
+    def test_the_trend_draws_the_periods_before_it(self, seed_user, seed_periods_today):
         """Checking opened at $1,000.00 in 2024; its owner types $1,300.00 today.
 
         Today is in period 4, so periods 0 to 3 are history.  On checking a
@@ -333,9 +332,8 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
             BalanceContext.build(seed_user["user"].id),
         )["net_worth"].series
 
-    def test_a_paid_off_loan_gates_from_its_recorded_start(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_paid_off_loan_gates_from_its_recorded_start(self, app, seed_user, monkeypatch):
         """Ruling R-R112's own example: no $20,000 swing that never happened.
 
         A $20,000.00 loan from 2024-01-22, due the 22nd, first tracked on
@@ -380,8 +378,9 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
             assert series.current_index == 1
             assert series.net == [Decimal("1000.00")] * 4
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_tracked_loan_gates_from_its_tracking_start_not_its_first_row(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """Ruling R-R111: the gate reads the tracking start, not the first row's date.
 

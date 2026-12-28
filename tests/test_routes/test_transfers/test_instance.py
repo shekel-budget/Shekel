@@ -721,7 +721,7 @@ class TestTransferInstance:
                 leg = transfer_legs.leg_of(xfer, account_id)
                 assert settled_contribution(parent_of(leg)) == Decimal("0")
 
-    def test_update_other_users_transfer(self, app, auth_client, seed_user):
+    def test_update_other_users_transfer(self, app, auth_client):
         """PATCH /transfers/instance/<id> for another user's transfer returns 404.
 
         IDOR write-path (HIGH priority): must prove the transfer was not modified.

@@ -26,6 +26,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import LoanAnchorSourceEnum
+from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_anchor_withdrawal import LoanAnchorWithdrawal
 from app.services import loan_loaders
@@ -46,7 +47,7 @@ _DAY = date(2026, 2, 20)
 _LATER = date(2026, 3, 20)
 
 
-def _loan(db, seed_user):
+def _loan(seed_user):
     """A committed loan originated well before every statement below."""
     return create_loan_account(
         seed_user, db.session,
@@ -57,7 +58,7 @@ def _loan(db, seed_user):
     )
 
 
-def _statement(db, loan, balance, day=_DAY):
+def _statement(loan, balance, day=_DAY):
     """Record one committed ``user_trueup``; returns its id."""
     event = insert_trueup_event(
         loan_params_for(db.session, loan.id), Decimal(balance),
@@ -67,7 +68,7 @@ def _statement(db, loan, balance, day=_DAY):
     return event.id
 
 
-def _withdraw(db, loan, statement_id):
+def _withdraw(loan, statement_id):
     """Withdraw one statement and commit."""
     db.session.add(LoanAnchorWithdrawal(
         account_id=loan.id, anchor_event_id=statement_id,
@@ -83,9 +84,7 @@ def _stored_ids(facts):
 class TestTheWalkReadsOnlyStandingStatements:
     """``load_loan_anchor_facts`` and the producer beneath it."""
 
-    def test_a_withdrawn_statement_is_not_a_fact(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_withdrawn_statement_is_not_a_fact(self, seed_user, seed_periods_today):
         """Withdraw one of two statements: only the other remains, in order.
 
         The control is the same loan read BEFORE the withdrawal, which holds
@@ -93,16 +92,16 @@ class TestTheWalkReadsOnlyStandingStatements:
         row.
         """
         assert seed_periods_today
-        loan = _loan(db, seed_user)
-        kept = _statement(db, loan, "18000.00")
-        withdrawn = _statement(db, loan, "19500.00", day=_LATER)
+        loan = _loan(seed_user)
+        kept = _statement(loan, "18000.00")
+        withdrawn = _statement(loan, "19500.00", day=_LATER)
         params = loan_params_for(db.session, loan.id)
 
         assert _stored_ids(loan_loaders.load_loan_anchor_facts(params)) == [
             kept, withdrawn,
         ]
 
-        _withdraw(db, loan, withdrawn)
+        _withdraw(loan, withdrawn)
 
         assert _stored_ids(loan_loaders.load_loan_anchor_facts(params)) == [
             kept,
@@ -112,13 +111,11 @@ class TestTheWalkReadsOnlyStandingStatements:
             for fact in loan_loaders.load_standing_loan_assertions(loan.id)
         ] == [kept]
 
-    def test_the_facts_are_the_origination_plus_the_producer(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_facts_are_the_origination_plus_the_producer(self, seed_user, seed_periods_today):
         """One producer: the loader adds the origination and nothing else."""
         assert seed_periods_today
-        loan = _loan(db, seed_user)
-        _statement(db, loan, "18000.00")
+        loan = _loan(seed_user)
+        _statement(loan, "18000.00")
         insert_tracking_start_event(
             loan_params_for(db.session, loan.id), Decimal("21000.00"),
             date(2025, 6, 1),
@@ -137,7 +134,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
     """Ruling R-EQ's duplicate rule, read through the same producer."""
 
     def test_a_statement_identical_to_a_WITHDRAWN_one_is_recorded(
-        self, app, db, seed_user, seed_periods_today,
+        self, seed_user, seed_periods_today,
     ):
         """The correction a withdrawal makes room for.
 
@@ -147,14 +144,14 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
         longer refuses a statement the walk no longer reads.
         """
         assert seed_periods_today
-        loan = _loan(db, seed_user)
-        statement = _statement(db, loan, "18000.00")
+        loan = _loan(seed_user)
+        statement = _statement(loan, "18000.00")
 
         assert apply_loan_anchor_true_up(
             account=loan, anchor_balance=Decimal("18000.00"), anchor_date=_DAY,
         ) is AnchorTrueUpOutcome.UNCHANGED
 
-        _withdraw(db, loan, statement)
+        _withdraw(loan, statement)
 
         assert apply_loan_anchor_true_up(
             account=loan, anchor_balance=Decimal("18000.00"), anchor_date=_DAY,
@@ -171,7 +168,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
         )) == [rows[1].id]
 
     def test_withdrawing_the_latest_makes_the_earlier_one_govern(
-        self, app, db, seed_user, seed_periods_today,
+        self, seed_user, seed_periods_today,
     ):
         """The ``anchor_date <=`` horizon, over standing statements only.
 
@@ -181,10 +178,10 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
         earlier one on ITS day is still ``UNCHANGED``.
         """
         assert seed_periods_today
-        loan = _loan(db, seed_user)
-        _statement(db, loan, "18000.00")
-        later = _statement(db, loan, "17500.00", day=_LATER)
-        _withdraw(db, loan, later)
+        loan = _loan(seed_user)
+        _statement(loan, "18000.00")
+        later = _statement(loan, "17500.00", day=_LATER)
+        _withdraw(loan, later)
 
         assert apply_loan_anchor_true_up(
             account=loan, anchor_balance=Decimal("18000.00"), anchor_date=_DAY,
@@ -194,9 +191,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
             anchor_date=_LATER,
         ) is AnchorTrueUpOutcome.COMMITTED
 
-    def test_a_same_instant_tie_governs_by_the_HIGHER_id(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_same_instant_tie_governs_by_the_HIGHER_id(self, seed_user, seed_periods_today):
         """Two statements for one day written in ONE transaction.
 
         In production they share ``created_at`` (``now()`` is the
@@ -207,7 +202,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
         figure is ``UNCHANGED``; the earlier one's is a change and is recorded.
         """
         assert seed_periods_today
-        loan = _loan(db, seed_user)
+        loan = _loan(seed_user)
         instant = datetime(2026, 2, 20, 17, 0, tzinfo=timezone.utc)
         trueup = ref_cache.loan_anchor_source_id(
             LoanAnchorSourceEnum.USER_TRUEUP,
@@ -233,9 +228,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
             account=loan, anchor_balance=Decimal("18000.00"), anchor_date=_DAY,
         ) is AnchorTrueUpOutcome.COMMITTED
 
-    def test_the_comparison_stays_within_its_source(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_comparison_stays_within_its_source(self, seed_user, seed_periods_today):
         """A standing ``tracking_start`` does not answer for a ``user_trueup``.
 
         The per-source scope the door now reads off ``is_tracking_start``:
@@ -243,7 +236,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
         true-up it is a distinct fact and is recorded.
         """
         assert seed_periods_today
-        loan = _loan(db, seed_user)
+        loan = _loan(seed_user)
         insert_tracking_start_event(
             loan_params_for(db.session, loan.id), Decimal("21000.00"), _DAY,
         )

@@ -124,9 +124,7 @@ def _shown(seed_user, transfer):
 class TestTheCardComesBackAsItWasLeft:
     """Open on TRANSFER, the account picked, what it asks drawn and answered."""
 
-    def test_unanswered_it_opens_on_the_account_with_the_rows_listed(
-        self, app, db, seed_user,
-    ):
+    def test_unanswered_it_opens_on_the_account_with_the_rows_listed(self, seed_user):
         """$450.00 planned to Savings, $500.00 shown: the press asked nothing.
 
         Drawn fresh the same line picks no account and asks nothing, so what
@@ -157,9 +155,7 @@ class TestTheCardComesBackAsItWasLeft:
         assert question.loan_month is None
         assert question.month_chosen is None
 
-    def test_a_card_payment_on_the_Transfers_tab_comes_back_there(
-        self, app, db, seed_user,
-    ):
+    def test_a_card_payment_on_the_Transfers_tab_comes_back_there(self, seed_user):
         """Checking's line the bank files as paying the card, $450.00 planned to it.
 
         A different builder draws it (``parked_card``), and it is handed its
@@ -210,7 +206,7 @@ class TestALoansMonth:
             ),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan, seed_periods[1],
+            seed_user, seed_user["account"], loan, seed_periods[1],
             amount=Decimal("401.50"), settled_on=JANUARY, due_date=JANUARY,
         )
         planned = _planned(
@@ -222,7 +218,7 @@ class TestALoansMonth:
         return loan, planned, line
 
     def test_answered_for_the_row_and_not_the_month_the_box_stays_ticked(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Refused for its month: the box is ticked, and February arrives chosen.
 
@@ -251,7 +247,7 @@ class TestALoansMonth:
         (LoanMonthAnswer(installment=JANUARY), None),
     ))
     def test_the_month_its_owner_answered_is_chosen_while_offered(
-        self, app, db, seed_user, seed_periods, answered, chosen,
+        self, seed_user, seed_periods, answered, chosen,
     ):
         """Refused for the row it could be, each answer comes back as it stood."""
         loan, _, line = self._a_loan_and_a_planned_payment(
@@ -269,9 +265,7 @@ class TestALoansMonth:
 class TestWhatComesBackWithNothingPicked:
     """A press that can no longer stand as it was left."""
 
-    def test_an_account_archived_since_opens_on_TRANSFER_and_on_none(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_archived_since_opens_on_TRANSFER_and_on_none(self, seed_user):
         """The picker offers Savings no longer, so it opens on no account."""
         savings = a_savings(seed_user)
         a_savings(seed_user, name="House Fund")
@@ -292,9 +286,7 @@ class TestWhatComesBackWithNothingPicked:
             end.account_id for end in card.panel.transfer.accounts
         }
 
-    def test_a_line_whose_TRANSFER_is_shut_is_drawn_as_a_fresh_page_draws_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_whose_TRANSFER_is_shut_is_drawn_as_a_fresh_page_draws_it(self, seed_user):
         """$50.00 leaving the card is a purchase on it: no transfer may leave a card.
 
         The press is crafted, since the pane offers no TRANSFER there.  Asked
@@ -322,9 +314,7 @@ class TestWhatComesBackWithNothingPicked:
 class TestTheDoorsRefusalOfTheAccountComesBack:
     """An account the door refuses comes back refused, where its question would be."""
 
-    def test_an_account_whose_books_start_after_the_line_comes_back_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_whose_books_start_after_the_line_comes_back_refused(self, seed_user):
         """Rainy Day's books open the day after the line, and the press named it.
 
         task#5698: the pane offers Rainy Day, since nothing about the line

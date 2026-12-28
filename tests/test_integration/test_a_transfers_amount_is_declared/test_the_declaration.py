@@ -4,7 +4,7 @@ writer, and the eager load that keeps a priced leg set off an N+1.
 
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.cash_ledger import (
     amounts_by_key,
@@ -107,8 +107,8 @@ class TestTheAmountModelsOwnEagerLoad:
         checking, loan_id = xfer.from_account_id, xfer.to_account_id
         due_date, period_start = xfer.due_date, xfer.pay_period.start_date
         scenario_id = seed_user["scenario"].id
-        _db.session.commit()
-        _db.session.expire_all()
+        db.session.commit()
+        db.session.expire_all()
 
         legs = planned_transfer_legs(checking, scenario_id, options=options)
         basis = derived_amount_basis(seed_user["user"].id, scenario_id)

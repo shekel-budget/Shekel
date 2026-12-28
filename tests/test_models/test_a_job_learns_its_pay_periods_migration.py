@@ -110,9 +110,8 @@ def _gap_column():
     return None if row is None else (row.is_nullable, row.column_default)
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRoundTrip:
-    """Both directions run on this test's own database (the ``db`` fixture's clone)."""
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone)."""
 
     def test_a_job_at_six_goes_and_comes_back_at_six(self, app, seed_user):
         """A job stating 6 round-trips exactly: the downgrade loses nothing the upgrade fills.
@@ -179,7 +178,6 @@ class TestTheRoundTrip:
             }
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRange:
     """``ck_salary_profiles_period_end_days_range``: 0..365, a backstop to the form."""
 

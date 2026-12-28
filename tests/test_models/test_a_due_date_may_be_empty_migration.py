@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import StatementSourceEnum, TxnTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -61,7 +61,7 @@ _NONE = (None, None)
 
 
 @pytest.fixture(name="items")
-def _items(app, db, seed_user, seed_periods):
+def _items(app, seed_user, seed_periods):
     """Makes one-time items of the seeded owner's; the app context for the case."""
     with app.app_context():
         yield _Items(seed_user, seed_periods, create_savings_account(
@@ -112,7 +112,7 @@ class _Items:
     def card(self):
         """The owner's credit card."""
         return create_account_of_type(
-            self.seed_user, _db.session, "Credit Card", "Everyday Card",
+            self.seed_user, db.session, "Credit Card", "Everyday Card",
         )
 
     def _line(self, account, source, amount, merchant, *, offset=0):
@@ -122,7 +122,7 @@ class _Items:
             amount=amount, description=merchant, merchant=merchant,
             posted_on=self.periods[0].start_date + timedelta(days=offset),
         )
-        _db.session.commit()
+        db.session.commit()
         return line
 
     def from_a_bank_line(self, account, merchant, source, *, offset=0):
@@ -131,8 +131,8 @@ class _Items:
         recorded = add_income(
             self.seed_user, IncomeCreation(line_id=line.id), account=account,
         )
-        _db.session.commit()
-        return _db.session.get(Transaction, recorded.transaction_id)
+        db.session.commit()
+        return db.session.get(Transaction, recorded.transaction_id)
 
     def the_difference_a_card_line_made(self, card):
         """The $0.05 row a $200.05 charge makes, matched to two $100.00 bills, on a payday."""
@@ -147,8 +147,8 @@ class _Items:
             a_submission(scope, lines=[line], transactions=bills, residual="-0.05"),
             scope,
         )
-        _db.session.commit()
-        return _db.session.query(Transaction).filter(
+        db.session.commit()
+        return db.session.query(Transaction).filter(
             Transaction.account_id == card.id,
             Transaction.id.not_in([bill.id for bill in bills]),
         ).one()
@@ -156,32 +156,32 @@ class _Items:
     def act(self, row, *steps, by_a_person=True):
         """Write *steps*, each some columns of *row*, as one act; a person's or a migration's."""
         if by_a_person:
-            _db.session.execute(
+            db.session.execute(
                 text("SELECT set_config('app.current_user_id', :uid, true)"),
                 {"uid": str(self.seed_user["user"].id)},
             )
         for step in steps:
             sets = ", ".join(f"{column} = :{column}" for column in step)
-            _db.session.execute(
+            db.session.execute(
                 text(f"UPDATE budget.{row.__tablename__} SET {sets} WHERE id = :id"),
                 {**step, "id": row.id},
             )
-        _db.session.commit()
+        db.session.commit()
 
 
 def _below():
     """Step down to where every row of a definition states a due date."""
-    require_a_due_date_again(_db.session)
+    require_a_due_date_again(db.session)
 
 
 def _upgrade():
     """Run the shipped ``upgrade`` over the test's own database."""
-    run_migration_callable(M.upgrade, _db.session)
+    run_migration_callable(M.upgrade, db.session)
 
 
 def _stored(row):
     """``(due_date, occurs_on)`` as the columns hold them."""
-    return tuple(_db.session.execute(
+    return tuple(db.session.execute(
         text(
             f"SELECT due_date, occurs_on FROM budget.{row.__tablename__} WHERE id = :id"
         ), {"id": row.id},
@@ -190,7 +190,7 @@ def _stored(row):
 
 def _indexes_on_the_date_alone():
     """Return the definition of every index of ``budget.transactions`` keyed on its date."""
-    return _db.session.execute(_db.text(
+    return db.session.execute(db.text(
         "SELECT indexdef FROM pg_indexes WHERE schemaname = 'budget' "
         "AND tablename = 'transactions' AND indexdef LIKE '%(due_date)%'"
     )).scalars().all()
@@ -338,7 +338,7 @@ class TestADayTheAppChoseIsCleared:
         """The line paid the two bills and made the row beside them: only that one is its."""
         card = items.card()
         made = items.the_difference_a_card_line_made(card)
-        paid = _db.session.query(Transaction).filter(
+        paid = db.session.query(Transaction).filter(
             Transaction.account_id == card.id, Transaction.id != made.id,
         ).all()
         _below()
@@ -408,7 +408,7 @@ class TestADaySomebodyGaveIsKept:
         """
         bill = items.bill()
         bill.template.newest_account_id = bill.account_id = items.card().id
-        _db.session.commit()
+        db.session.commit()
         there = items.periods[1]
         _below()
         items.act(bill, {
@@ -446,13 +446,13 @@ class TestADaySomebodyGaveIsKept:
         payday = items.periods[0].start_date
         transfer = items.transfer(items.card())
         _below()
-        _db.session.execute(
+        db.session.execute(
             text(
                 "DELETE FROM system.audit_log WHERE table_name = 'transfer_templates' "
                 "AND operation = 'INSERT' AND row_id = :id"
             ), {"id": transfer.transfer_template_id},
         )
-        _db.session.commit()
+        db.session.commit()
 
         _upgrade()
 
@@ -464,7 +464,7 @@ class TestADaySomebodyGaveIsKept:
         make(
             items.seed_user, a_line(items.seed_user, posted_on=payday), items.savings,
         )
-        _db.session.commit()
+        db.session.commit()
         (transfer,) = transfers_of(items.seed_user)
         _below()
 
@@ -486,10 +486,10 @@ class TestADaySomebodyGaveIsKept:
         """The schedule gave the day, on a bill and on a transfer."""
         rows = [
             generate_row_of(
-                make_expense_template(_db.session, items.seed_user), items.periods[0],
+                make_expense_template(db.session, items.seed_user), items.periods[0],
             ),
             generate_transfer_of(
-                make_transfer_template(_db.session, items.seed_user, items.savings),
+                make_transfer_template(db.session, items.seed_user, items.savings),
                 items.periods[0],
             ),
         ]
@@ -503,10 +503,10 @@ class TestADaySomebodyGaveIsKept:
 
 def test_a_transfer_that_once_repeated_keeps_the_occurrence_it_answered(items):
     """The due date is cleared; putting the repeat back must still find the row's date."""
-    template = make_transfer_template(_db.session, items.seed_user, items.savings)
+    template = make_transfer_template(db.session, items.seed_user, items.savings)
     transfer = generate_transfer_of(template, items.periods[0])
     template.recurrence_rule = None
-    _db.session.commit()
+    db.session.commit()
     _below()
     payday = items.periods[0].start_date
 
@@ -527,8 +527,8 @@ def _sibling(row, **fields):
         "amount_ownership": row.amount_ownership,
         **fields,
     })
-    _db.session.add(second)
-    _db.session.commit()
+    db.session.add(second)
+    db.session.commit()
     return second
 
 
@@ -583,7 +583,7 @@ class TestTheDowngrade:
 
         with pytest.raises(IntegrityError, match="due_date|needs_due_date"):
             items.act(row, {"due_date": None})
-        _db.session.rollback()
+        db.session.rollback()
 
     def test_a_search_by_the_stored_day_has_its_index_again(self, items):
         """The upgrade drops it, since no search asks for the stored day any more."""

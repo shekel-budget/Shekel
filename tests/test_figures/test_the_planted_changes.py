@@ -15,6 +15,7 @@ import psycopg
 import pytest
 
 from app.enums import WithholdingKindEnum
+from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatchMember
@@ -78,7 +79,7 @@ class _Planted:
 
 
 @pytest.fixture(name="plant_and_read")
-def _plant_and_read(app, db, monkeypatch, tmp_path):
+def _plant_and_read(app, monkeypatch, tmp_path):
     """Read *families*, make one control's change, and read those it speaks for again.
 
     ``beside`` holds figures of families not read, worked by hand: a change is stated from them
@@ -142,25 +143,26 @@ class _Shop:
 
 
 @pytest.fixture(name="shop")
-def _shop(db, seed_user, periods, world):  # pylint: disable=unused-argument
+def _shop(request, seed_user, periods):
     """The purchase, its day and the next in one month, beside ``world``.
 
-    Pylint: ``unused-argument`` -- ``world`` is asked for so its rows are there to read.
+    ``world`` is asked for so its rows are there to read.
     """
-    return _open_the_shop(db, seed_user, periods[2], bank=("7.00", "993.00"))
+    request.getfixturevalue("world")
+    return _open_the_shop(seed_user, periods[2], bank=("7.00", "993.00"))
 
 
 @pytest.fixture(
     name="level_shop", params=[False, True], ids=["unmatched", "matched to its line"],
 )
-def _level_shop(request, db, seed_user, periods):
+def _level_shop(request, seed_user, periods):
     """The same with the bank taking the 5.00 the books say, its line matched or not."""
     return _open_the_shop(
-        db, seed_user, periods[2], bank=("5.00", "995.00"), matches=request.param,
+        seed_user, periods[2], bank=("5.00", "995.00"), matches=request.param,
     )
 
 
-def _open_the_shop(db, seed_user, period, *, bank, matches=False):
+def _open_the_shop(seed_user, period, *, bank, matches=False):
     """Make the shop's account, its purchase and the bank's file.
 
     *bank* is what the file says it took that day, and what it held four days after.
@@ -182,7 +184,7 @@ def _open_the_shop(db, seed_user, period, *, bank, matches=False):
     db.session.refresh(envelope)
     transaction_service.settle_from_entries(envelope)
     _seed_import(
-        db, account, stated=bank_holds, effective_on=opened + 6 * _DAY,
+        account, stated=bank_holds, effective_on=opened + 6 * _DAY,
         lines=[(day, f"-{bank_took}")], period=(opened - _DAY, opened + 6 * _DAY),
     )
     db.session.commit()
@@ -293,7 +295,7 @@ def test_a_planned_bill_a_dollar_more(plant_and_read, world):
 
 
 def test_a_purchase_on_an_account_the_grid_cannot_show_is_passed_over(
-    plant_and_read, read_near, shop, db,
+    plant_and_read, read_near, shop,
 ):
     """Archived, the shop's money is in no figure of ``cash``, and no other purchase has a bank
     file to be held to."""
@@ -310,7 +312,7 @@ def _read_today():
     return {f"sheet/{display_today()}/assets/total": "0.00"}
 
 
-def _an_envelope(db, seed_user, period, category, account=None):
+def _an_envelope(seed_user, period, category, account=None):
     """Plan 150.00 of an envelope in *period*, on checking where no *account* is given."""
     return generate_row_of(make_expense_template(
         db.session, seed_user, amount="150.00", name=f"{category} from {period.start_date}",
@@ -354,7 +356,7 @@ class TestABalanceTyped:
         assert Decimal(planted.after[by_the_last]) > Decimal(planted.must[by_the_last])
 
     @pytest.mark.parametrize("left", ["no rate", "archived"])
-    def test_an_account_that_cannot_show_it_is_left(self, plant_and_read, db, earner, left):
+    def test_an_account_that_cannot_show_it_is_left(self, plant_and_read, earner, left):
         """Nothing is typed where the one account that earns has a rate of 0, or is archived."""
         account = db.session.get(Account, earner.account)
         if left == "archived":
@@ -372,7 +374,7 @@ class TestACard:
     """
 
     @pytest.fixture(name="charged")
-    def _charged(self, db, seed_user, periods):
+    def _charged(self, seed_user, periods):
         """The card."""
         day = periods[3].start_date
         card = create_account_of_type(
@@ -380,7 +382,7 @@ class TestACard:
             observed_on=day,
         )
         bought(
-            _an_envelope(db, seed_user, periods[3], "Rent"), Decimal("100.00"), day,
+            _an_envelope(seed_user, periods[3], "Rent"), Decimal("100.00"), day,
             account=card,
         )
         db.session.commit()
@@ -390,7 +392,7 @@ class TestACard:
         ("Rent", ("100.00", "101.00")), ("Groceries", (None, "1.00")),
     ], ids=["spent in already", "first spent in"])
     def test_a_dollar_spent(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, plant_and_read, charged, db, seed_user, periods, category, in_all,
+        self, plant_and_read, charged, seed_user, periods, category, in_all,
     ):
         """1.00 of the sixth paycheck's envelope, beside 100.00: the card owes and lists 101.00.
 
@@ -403,11 +405,11 @@ class TestACard:
         and five the fixtures it is made of.
         """
         day = periods[3].start_date
-        _an_envelope(db, seed_user, periods[5], category, account=charged)
-        _an_envelope(db, seed_user, periods[6], category)
-        soonest = _an_envelope(db, seed_user, periods[5], category)
+        _an_envelope(seed_user, periods[5], category, account=charged)
+        _an_envelope(seed_user, periods[6], category)
+        soonest = _an_envelope(seed_user, periods[5], category)
         _seed_import(
-            db, charged, stated="-100.00", effective_on=day + 3 * _DAY, lines=[],
+            charged, stated="-100.00", effective_on=day + 3 * _DAY, lines=[],
             period=(day - _DAY, day + 3 * _DAY),
         )
         db.session.commit()
@@ -447,10 +449,10 @@ class TestACard:
         assert planted.after == planted.must
 
     def test_a_dollar_spent_on_a_card_with_terms_leaves_its_page_out(
-        self, plant_and_read, charged, db, seed_user, periods,
+        self, plant_and_read, charged, seed_user, periods,
     ):
         """Its statement and its path follow from the terms: the limit speaks for them."""
-        _an_envelope(db, seed_user, periods[5], "Rent")
+        _an_envelope(seed_user, periods[5], "Rent")
         set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(due_day=27, days=22))
         db.session.commit()
         planted = plant_and_read(
@@ -463,7 +465,7 @@ class TestACard:
         {_TERMS_FROM: "500.00"}, {None: "500.00"},
         {None: "400.00", _TERMS_FROM: "500.00"}, {None: "500.00", CALENDAR_DATE_MAX: "400.00"},
     ], ids=["terms from a day", "starting terms", "changed since", "to change later"])
-    def test_a_limit_a_dollar_more(self, plant_and_read, charged, db, seed_user, limits):
+    def test_a_limit_a_dollar_more(self, plant_and_read, charged, seed_user, limits):
         """100.00 of 500.00 is 20.00%; of 501.00 it is 19.96%, with 401.00 left.
 
         The 500.00 is the limit in force, whether its terms say the day they began or are the
@@ -482,9 +484,7 @@ class TestACard:
         }
         assert planted.after == planted.must
 
-    def test_a_limit_stated_where_the_terms_left_it_out(
-        self, plant_and_read, charged, db, seed_user,
-    ):
+    def test_a_limit_stated_where_the_terms_left_it_out(self, plant_and_read, charged, seed_user):
         """100.00 of the 1,000.00 is 10.00%, with 900.00 left."""
         set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(due_day=27, days=22))
         db.session.commit()
@@ -517,7 +517,7 @@ class TestAPaidPlan:
     """What the spending report says of a bill planned at 50.00 that cost 60.00."""
 
     @pytest.fixture(name="repair")
-    def _repair(self, db, seed_user, periods):
+    def _repair(self, seed_user, periods):
         """The bill, paid on the second payday."""
         repair = create_settled_cash_transaction(
             seed_user, periods[1], Decimal("50.00"), settled_amount=Decimal("60.00"),
@@ -545,7 +545,7 @@ class TestAPaidPlan:
 
     @pytest.mark.parametrize("fewest, moves", [("11.50", True), ("11.00", False)], ids=[
         "it stays out of its year's few", "it would enter them"])
-    def test_a_row_its_year_does_not_list(self, db, repair, fewest, moves):
+    def test_a_row_its_year_does_not_list(self, repair, fewest, moves):
         """Its year adds the dollar and lists it no more than before, or it is passed over."""
         month, year = "spending/month-2026-03/surprises", "spending/year-2026/surprises"
         figures = {
@@ -564,8 +564,9 @@ class TestAPaidPlan:
         } if moves else None)
 
 
-def test_an_earlier_pay_stub_s_gross_a_dollar_more(plant_and_read, monkeypatch, db, seed_user,
-                                                   seed_periods_today):
+def test_an_earlier_pay_stub_s_gross_a_dollar_more(
+    plant_and_read, monkeypatch, seed_user, seed_periods_today,
+):
     """Its own page says 5,770.24 for 5,769.24; the later stub's and the year's tax do not move."""
     profile, _ = build_pay_stub_world(seed_user)
     taxes = {kind: "10.00" for kind in WithholdingKindEnum}
@@ -590,7 +591,7 @@ def test_an_earlier_pay_stub_s_gross_a_dollar_more(plant_and_read, monkeypatch, 
     assert len([name for name in planted.after if name.startswith("page/")]) > 2
 
 
-def test_every_movement_is_renumbered_in_its_order(plant_and_read, records, db, seed_user):
+def test_every_movement_is_renumbered_in_its_order(plant_and_read, records, seed_user):
     """None keeps its id, and in the order of the new ones each is the one it was.
 
     The bank's 30.00 is matched to the water it paid, and names that payment still.

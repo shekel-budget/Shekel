@@ -96,7 +96,8 @@ class TestVerifyTotpCodeReplayPrevention:
         # code at a higher step is still acceptable.
         assert config.last_totp_timestep == self._FROZEN_STEP
 
-    def test_rejects_replay_of_previous_step(self, frozen_time):
+    @pytest.mark.usefixtures("frozen_time")
+    def test_rejects_replay_of_previous_step(self):
         """A drift=-1 code is REPLAY when ``last_totp_timestep`` already
         sits at the current step.
 
@@ -139,7 +140,8 @@ class TestVerifyTotpCodeReplayPrevention:
         assert result is mfa_service.TotpVerificationResult.ACCEPTED
         assert config.last_totp_timestep == self._FROZEN_STEP
 
-    def test_rejects_wrong_code_without_updating_column(self, frozen_time):
+    @pytest.mark.usefixtures("frozen_time")
+    def test_rejects_wrong_code_without_updating_column(self):
         """An invalid code returns INVALID and does not write to the column.
 
         Distinguishes the typo-or-attack wrong-code case from the
@@ -157,7 +159,8 @@ class TestVerifyTotpCodeReplayPrevention:
         assert result is mfa_service.TotpVerificationResult.INVALID
         assert config.last_totp_timestep == prior_step
 
-    def test_drift_window_minus_one_accepted_when_never_used(self, frozen_time):
+    @pytest.mark.usefixtures("frozen_time")
+    def test_drift_window_minus_one_accepted_when_never_used(self):
         """A code one step behind the current is ACCEPTED on a fresh config.
 
         With ``last_totp_timestep`` None, the only check that gates
@@ -177,7 +180,8 @@ class TestVerifyTotpCodeReplayPrevention:
         assert result is mfa_service.TotpVerificationResult.ACCEPTED
         assert config.last_totp_timestep == self._FROZEN_STEP - 1
 
-    def test_drift_window_minus_two_rejected(self, frozen_time):
+    @pytest.mark.usefixtures("frozen_time")
+    def test_drift_window_minus_two_rejected(self):
         """A code two steps behind is INVALID -- outside the +-1 drift window.
 
         Boundary check: the verifier walks ``range(-1, 2)`` so step
@@ -196,7 +200,8 @@ class TestVerifyTotpCodeReplayPrevention:
         assert result is mfa_service.TotpVerificationResult.INVALID
         assert config.last_totp_timestep is None
 
-    def test_drift_window_plus_two_rejected(self, frozen_time):
+    @pytest.mark.usefixtures("frozen_time")
+    def test_drift_window_plus_two_rejected(self):
         """A code two steps ahead is INVALID -- outside the +-1 drift window.
 
         Symmetric counterpart to the minus-two test.  Closes the
@@ -276,7 +281,8 @@ class TestVerifyTotpCodeReplayPrevention:
 
         assert result == self._FROZEN_STEP
 
-    def test_invalid_secret_raises_invalidtoken(self, frozen_time):
+    @pytest.mark.usefixtures("frozen_time")
+    def test_invalid_secret_raises_invalidtoken(self):
         """A garbled ciphertext propagates ``InvalidToken`` to the caller.
 
         The decrypt happens inside ``verify_totp_code``.  Surfacing
@@ -315,7 +321,8 @@ class TestVerifyTotpCodeReplayPrevention:
         with pytest.raises(RuntimeError, match="TOTP_ENCRYPTION_KEY"):
             mfa_service.verify_totp_code(config, code)
 
-    def test_malformed_code_returns_invalid(self, frozen_time):
+    @pytest.mark.usefixtures("frozen_time")
+    def test_malformed_code_returns_invalid(self):
         """Wrong-length / non-string / non-digit input returns INVALID.
 
         Boundary collection: 5- and 7-digit strings (off-by-one), an
@@ -335,9 +342,8 @@ class TestVerifyTotpCodeReplayPrevention:
             )
         assert config.last_totp_timestep is None
 
-    def test_non_ascii_digit_code_returns_invalid_without_raising(
-        self, frozen_time,
-    ):
+    @pytest.mark.usefixtures("frozen_time")
+    def test_non_ascii_digit_code_returns_invalid_without_raising(self):
         """Finding N-136: the one malformed shape that RAISED instead.
 
         The boundary collection above is every malformed code that already

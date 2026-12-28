@@ -15,6 +15,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match._hero import hero as statement_hero
@@ -34,7 +35,7 @@ def _compared_with(account, seed_user):
     return _agreement({**seed_user, "account": account})
 
 
-def _a_file_quiet_at_both_ends(seed_user, seed_periods, db):
+def _a_file_quiet_at_both_ends(seed_user, seed_periods):
     """Books open Mar 1 at $500.00; the file covers Mar 2-13, its lines Mar 5 and 9.
 
     Each line has its row, and the file states ``$425.00`` for its last day:
@@ -42,7 +43,7 @@ def _a_file_quiet_at_both_ends(seed_user, seed_periods, db):
     """
     account = an_account_opened_on(seed_user, date(2026, 3, 1))
     _seed_import(
-        db, account, stated="425.00", effective_on=_LAST,
+        account, stated="425.00", effective_on=_LAST,
         proved=True, lines=_LINES, period=(_FIRST, _LAST),
     )
     for day, amount in _LINES:
@@ -54,16 +55,14 @@ def _a_file_quiet_at_both_ends(seed_user, seed_periods, db):
     return account
 
 
-def test_the_banks_lines_are_summed_ONCE(
-    app, seed_user, seed_periods, db,
-):
+def test_the_banks_lines_are_summed_ONCE(app, seed_user, seed_periods):
     """What the lines moved and what the walk adds up are one read.
 
     Two reads could straddle an import committed between them, and price a day
     by lines the comparison beside it never drew.
     """
     with app.app_context():
-        account = _a_file_quiet_at_both_ends(seed_user, seed_periods, db)
+        account = _a_file_quiet_at_both_ends(seed_user, seed_periods)
 
         agreement, statements = capture_sql_statements(
             lambda: _compared_with(account, seed_user),
@@ -82,12 +81,10 @@ def test_the_banks_lines_are_summed_ONCE(
 class TestAQuietDeclaredDayIsCompared:
     """The bank said nothing moved, which is a statement about the day."""
 
-    def test_every_declared_day_is_drawn_and_compared(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_every_declared_day_is_drawn_and_compared(self, app, seed_user, seed_periods):
         """Mar 2 through Mar 13 is 12 days, and only two of them hold a line."""
         with app.app_context():
-            account = _a_file_quiet_at_both_ends(seed_user, seed_periods, db)
+            account = _a_file_quiet_at_both_ends(seed_user, seed_periods)
 
             agreement = _compared_with(account, seed_user)
 
@@ -103,9 +100,7 @@ class TestAQuietDeclaredDayIsCompared:
             assert _day(agreement, _LAST).bank_lines == _ZERO
 
     @pytest.mark.parametrize("day", [date(2026, 3, 3), date(2026, 3, 12)])
-    def test_a_row_on_a_quiet_day_at_either_end_DISAGREES(
-        self, app, seed_user, seed_periods, db, day,
-    ):
+    def test_a_row_on_a_quiet_day_at_either_end_DISAGREES(self, app, seed_user, seed_periods, day):
         """``$10.00`` recorded on a day the file says nothing moved on.
 
         Mar 3 lies before the first line and Mar 12 after the last.  *Mar 3 was
@@ -113,7 +108,7 @@ class TestAQuietDeclaredDayIsCompared:
         was the books' last record* (finding **BAL-651**).
         """
         with app.app_context():
-            account = _a_file_quiet_at_both_ends(seed_user, seed_periods, db)
+            account = _a_file_quiet_at_both_ends(seed_user, seed_periods)
             a_row_settled_on(seed_user, seed_periods[4], "10.00", day, account=account)
             db.session.commit()
 
@@ -122,17 +117,15 @@ class TestAQuietDeclaredDayIsCompared:
             assert [row.day for row in agreement.disagreeing] == [day]
             assert _day(agreement, day).residue == Decimal("-10.00")
 
-    def test_a_span_holding_quiet_ends_RECONCILES(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_span_holding_quiet_ends_RECONCILES(self, app, seed_user, seed_periods):
         """The finding's own cost: such a span could never reconcile.
 
         ``$425.00`` declared for Mar 13 is what the books produce, so the span
         is Mar 2-13 and nothing in it is unchecked.
         """
         with app.app_context():
-            account = _a_file_quiet_at_both_ends(seed_user, seed_periods, db)
-            a_balance_typed_on(seed_user, db, "425.00", _LAST, account=account)
+            account = _a_file_quiet_at_both_ends(seed_user, seed_periods)
+            a_balance_typed_on(seed_user, "425.00", _LAST, account=account)
             db.session.commit()
 
             resolved = service.outstanding_difference(
@@ -145,7 +138,7 @@ class TestAQuietDeclaredDayIsCompared:
             assert over.reconciles is True
 
     def test_a_file_holding_NO_line_is_a_record_and_is_compared(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A quiet month: its days are answered for, and a row on one disagrees.
 
@@ -155,7 +148,7 @@ class TestAQuietDeclaredDayIsCompared:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
-                db, account, stated="500.00", effective_on=_LAST,
+                account, stated="500.00", effective_on=_LAST,
                 period=(_FIRST, _LAST),
             )
             a_row_settled_on(
@@ -172,9 +165,7 @@ class TestAQuietDeclaredDayIsCompared:
             ]
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_only_the_days_between_two_files_are_left_out(
-        self, app, seed_user, db,
-    ):
+    def test_only_the_days_between_two_files_are_left_out(self, app, seed_user):
         """Mar 2-5 and Mar 9-13 are declared; Mar 6-8 lie in no file.
 
         Each file's one line sits inside its days, so the edges Mar 5 and
@@ -183,11 +174,11 @@ class TestAQuietDeclaredDayIsCompared:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
-                db, account, lines=[(date(2026, 3, 3), "-5.00")],
+                account, lines=[(date(2026, 3, 3), "-5.00")],
                 period=(_FIRST, date(2026, 3, 5)), file_name="a.ofx",
             )
             _seed_import(
-                db, account, lines=[(date(2026, 3, 11), "-6.00")],
+                account, lines=[(date(2026, 3, 11), "-6.00")],
                 period=(date(2026, 3, 9), _LAST), file_name="b.ofx",
             )
             db.session.commit()
@@ -205,15 +196,13 @@ class TestWhereTheDrawnDaysStop:
     """The two bounds hold over declared days as they did over lines."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_declared_days_after_NOW_are_not_drawn(
-        self, app, seed_user, db,
-    ):
+    def test_declared_days_after_NOW_are_not_drawn(self, app, seed_user):
         """The file runs five days past today, its one line on Mar 5."""
         with app.app_context():
             today = BalanceContext.build(seed_user["user"].id).as_of
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
-                db, account, lines=[(date(2026, 3, 5), "-5.00")],
+                account, lines=[(date(2026, 3, 5), "-5.00")],
                 period=(_FIRST, today + timedelta(days=5)),
             )
             db.session.commit()
@@ -226,9 +215,7 @@ class TestWhereTheDrawnDaysStop:
             assert span.ends_early is True
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_TWO_YEAR_draw_counts_back_from_the_declared_end(
-        self, app, seed_user, db,
-    ):
+    def test_the_TWO_YEAR_draw_counts_back_from_the_declared_end(self, app, seed_user):
         """2026-03-20 less 730 days is 2024-03-20 (no Feb 29 falls between).
 
         The one line sits on 2026-03-01; counted back from it, the draw would
@@ -236,7 +223,7 @@ class TestWhereTheDrawnDaysStop:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"],
+                seed_user["account"],
                 lines=[(date(2026, 3, 1), "-5.00")],
                 period=(date(2024, 1, 10), date(2026, 3, 20)),
             )
@@ -252,16 +239,14 @@ class TestWhereTheDrawnDaysStop:
 class TestTheLevelIsReadOnTheDeclaredEnd:
     """The day a file's own balance is for is its last, line or none."""
 
-    def test_the_hero_stands_on_the_files_last_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_hero_stands_on_the_files_last_day(self, app, seed_user, seed_periods):
         """A row on Mar 12, a quiet declared day, is priced: nothing waits.
 
         The books close Mar 13 at ``425.00 - 10.00 = 415.00`` against the
         file's ``425.00``.  *The hero stood on Mar 9's line until the fix.*
         """
         with app.app_context():
-            account = _a_file_quiet_at_both_ends(seed_user, seed_periods, db)
+            account = _a_file_quiet_at_both_ends(seed_user, seed_periods)
             a_row_settled_on(
                 seed_user, seed_periods[4], "10.00", date(2026, 3, 12),
                 account=account,
@@ -281,7 +266,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_an_offset_over_days_on_which_NOTHING_moved_is_not_called_constant(
-        self, app, seed_user, db,
+        self, app, seed_user,
     ):
         """A FIRING control: the books open Mar 9, the file's last line day.
 
@@ -293,7 +278,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 9))
             _seed_import(
-                db, account, stated="400.00", effective_on=_LAST,
+                account, stated="400.00", effective_on=_LAST,
                 proved=True, lines=_LINES, period=(_FIRST, _LAST),
             )
             db.session.commit()
@@ -306,7 +291,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
             assert agreement.constant_offset is None
 
     def test_a_quiet_end_does_not_hide_an_offset_that_IS_constant(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The other side: both lines have their rows, and the level is out.
 
@@ -316,7 +301,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
-                db, account, stated="400.00", effective_on=_LAST,
+                account, stated="400.00", effective_on=_LAST,
                 proved=True, lines=_LINES, period=(_FIRST, _LAST),
             )
             for day, amount in _LINES:

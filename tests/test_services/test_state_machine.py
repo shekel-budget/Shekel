@@ -352,7 +352,6 @@ class TestNoStateIsBothReachableAndAbsorbing:
            (``status_seam.undo_act``) rests on, and what arm 2 alone does NOT grade:
            ``cancelled: {cancelled, done}`` passes arm 2 and fails this.
         """
-        # pylint: disable-next=protected-access
         transitions = _build_transitions()[context]
         names = {ref_cache.status_id(m): m.value for m in StatusEnum}
 
@@ -535,7 +534,6 @@ class TestTransferTransitions:
         instead.
         """
         with app.app_context():
-            # pylint: disable-next=protected-access
             maps = _build_transitions()
             txn_map, xfer_map = maps["transaction"], maps["transfer"]
             offending = {
@@ -556,7 +554,6 @@ class TestTransferTransitions:
         :class:`TestTransferTransitions`'s docstring) would be gone unnoticed.
         """
         with app.app_context():
-            # pylint: disable-next=protected-access
             maps = _build_transitions()
             txn_map, xfer_map = maps["transaction"], maps["transfer"]
             extra = {

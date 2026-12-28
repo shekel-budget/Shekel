@@ -4,6 +4,8 @@ affordances.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.routes._render_helpers import fragment_amounts
 from app.services.pay_calendar import DerivedPeriod, calendar_for
@@ -47,9 +49,8 @@ class TestMobileThisPeriodPartial:
         partial = APP_PACKAGE_DIR / "templates" / "grid" / "_mobile_this_period.html"
         assert partial.is_file()
 
-    def test_default_active_tab_is_this_period(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_default_active_tab_is_this_period(self, app, auth_client):
         """C6-5: the "This Period" pill is the default-active tab.
 
         The Commit 6 default-tab flip moves the ``active`` /
@@ -84,9 +85,8 @@ class TestMobileThisPeriodPartial:
                              body.index(">", body.index(pane_id))]
             assert "show active" in pane_open
 
-    def test_this_period_renders_current_period_by_default(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_this_period_renders_current_period_by_default(self, app, auth_client, seed_user):
         """C6-2: the partial renders periods[0] (== current period when
         start_offset == 0).
 
@@ -124,9 +124,8 @@ class TestMobileThisPeriodPartial:
             assert f"mobile-tp-income-{current.id}".encode("utf-8") in response.data
             assert f"mobile-tp-expense-{current.id}".encode("utf-8") in response.data
 
-    def test_this_period_includes_income_expense_net_balance(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_this_period_includes_income_expense_net_balance(self, app, auth_client):
         """C6-3: the partial emits the four expected sections.
 
         Income card (header text "Income"), expense card (header text
@@ -151,9 +150,8 @@ class TestMobileThisPeriodPartial:
             assert "Net Cash Flow" in pane
             assert "Projected Balance" in pane
 
-    def test_this_period_arrows_link_to_offset_neighbors(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_this_period_arrows_link_to_offset_neighbors(self, app, auth_client):
         """C6-4: the prev/next arrows link to offset-1 and offset+1.
 
         At the default URL ``/grid`` (``start_offset == 0``), the
@@ -177,9 +175,8 @@ class TestMobileThisPeriodPartial:
             assert "/grid?periods=1&amp;offset=-1#this-period" in pane
             assert "/grid?periods=1&amp;offset=1#this-period" in pane
 
-    def test_this_period_arrows_use_start_offset(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_this_period_arrows_use_start_offset(self, app, auth_client):
         """C6-4 (extended): arrows always step from ``start_offset``.
 
         When the user is at ``?periods=1&offset=2``, the prev arrow
@@ -278,9 +275,8 @@ class TestMobileCardActionBar:
         partial = APP_PACKAGE_DIR / "templates" / "grid" / "_mobile_card_actions.html"
         assert partial.is_file()
 
-    def test_action_bar_includes_mark_paid_when_not_settled(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_action_bar_includes_mark_paid_when_not_settled(self, app, seed_user):
         """C7-3: Projected txns get a ``[Mark Paid]`` form in the bar.
 
         A Projected transaction is in scope for the mark-done state
@@ -313,9 +309,8 @@ class TestMobileCardActionBar:
             assert f'/transactions/{txn.id}/mark-done' in rendered
             assert "Mark Paid" in rendered
 
-    def test_action_bar_excludes_mark_paid_when_paid(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_action_bar_excludes_mark_paid_when_paid(self, app, seed_user):
         """C7-4: Paid txns do NOT get a ``[Mark Paid]`` form.
 
         The button would fire an identity re-submit at best and, on the row
@@ -355,9 +350,8 @@ class TestMobileCardActionBar:
             assert f'/transactions/{txn.id}/mark-done' not in rendered
             assert "Mark Paid" not in rendered
 
-    def test_action_bar_excludes_mark_paid_when_done(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_action_bar_excludes_mark_paid_when_done(self, app, seed_user):
         """C7-4 (sibling): Done txns also drop the ``[Mark Paid]`` form.
 
         Mirrors the Settled guard: Done is the other terminal for the
@@ -390,9 +384,8 @@ class TestMobileCardActionBar:
             assert f'/transactions/{txn.id}/mark-done' not in rendered
             assert "Mark Paid" not in rendered
 
-    def test_action_bar_excludes_mark_paid_when_received(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_action_bar_excludes_mark_paid_when_received(self, app, seed_user):
         """C7-4c: income txns marked Received also drop ``[Mark Paid]``.
 
         Locks the fix for an income-specific bug that the Playwright
@@ -436,9 +429,8 @@ class TestMobileCardActionBar:
             assert f'/transactions/{txn.id}/mark-done' not in rendered
             assert "Mark Paid" not in rendered
 
-    def test_action_bar_excludes_edit_when_can_edit_false(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_action_bar_excludes_edit_when_can_edit_false(self, app, seed_user):
         """C7-5: ``can_edit=False`` (companion) drops ``[Open Full]``
         but keeps ``[Mark Paid]``.
 
@@ -482,9 +474,8 @@ class TestMobileCardActionBar:
             assert f'/transactions/{txn.id}/quick-edit' not in rendered
             assert "txn-expand-btn" not in rendered
 
-    def test_action_bar_hx_post_target_is_cell(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_action_bar_hx_post_target_is_cell(self, app, seed_user):
         """Mark Paid form posts to mark-done targeting the card wrapper.
 
         Locks the form attributes the action bar's HTMX wiring depends
@@ -529,9 +520,8 @@ class TestMobileCardActionBar:
             assert 'hx-swap="outerHTML"' in rendered
             assert 'name="render" value="mobile_card"' in rendered
 
-    def test_card_wrapper_emits_expansion_sibling_in_grid_page(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_card_wrapper_emits_expansion_sibling_in_grid_page(self, app, auth_client, seed_user):
         """C7-integration: the full ``/grid`` page emits the expansion
         sibling next to each mobile card.
 
@@ -582,9 +572,8 @@ class TestMobileCardActionBar:
             assert 'class="mobile-card-wrapper"' in body
             assert f'id="card-expansion-tp-{txn_id}"' in body
 
-    def test_card_expansion_id_uses_prefix_when_supplied(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_card_expansion_id_uses_prefix_when_supplied(self, app, seed_user):
         """C7-integration: ``id_prefix`` namespaces the expansion wrapper id.
 
         The "This Period" and "Plan" tabs render the same window of
@@ -682,9 +671,8 @@ class TestMobileCardActionBar:
             assert f'id="card-expansion-{txn.id}"' not in tp_prefix
             assert f'id="card-expansion-{txn.id}"' not in plan_prefix
 
-    def test_mobile_grid_includes_plan_partial(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_mobile_grid_includes_plan_partial(self, app, auth_client):
         """``_mobile_grid.html`` Plan tab body is the
         ``_mobile_plan.html`` include, not inline content.
 
@@ -765,9 +753,8 @@ class TestMobileNoSwipeAffordances:
     from ``mobile_grid.js`` and the Plan partial.
     """
 
-    def test_no_swipe_action_button(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_no_swipe_action_button(self, app, auth_client, seed_user):
         """Regression lock: the swipe-action-mark-paid button is
         gone from the rendered mobile grid.
 

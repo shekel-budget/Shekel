@@ -8,6 +8,7 @@ import re
 
 import pytest
 
+from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.services.statement_import import bank_levels
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
@@ -27,9 +28,7 @@ from ._helpers import (
 class TestTheAccountPageLinksHere:
     """A feature nothing reaches is a feature nobody has."""
 
-    def test_a_NON_CASH_account_has_no_statements_page(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_NON_CASH_account_has_no_statements_page(self, auth_client, seed_user):
         """A loan, a property or a 401(k) has no bank statement to import.
 
         Ownership alone is not the gate: without the account-KIND check this
@@ -66,9 +65,7 @@ class TestTheAccountPageLinksHere:
             auth_client, loan.id, _payload(),
         ).status_code == 404
 
-    def test_a_first_import_says_its_balance_is_UNCORROBORATED(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_first_import_says_its_balance_is_UNCORROBORATED(self, auth_client, seed_user):
         """Nothing can check the first file's stated balance, and it says so.
 
         **The signal used to be the running-balance chain, and that was
@@ -116,9 +113,7 @@ class TestTheAccountPageLinksHere:
         # option no SECU export he can take today offers.
         assert "option ticked" not in message
 
-    def test_a_SOLVED_day_nothing_confirms_is_not_a_warning(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_SOLVED_day_nothing_confirms_is_not_a_warning(self, auth_client, seed_user):
         """The half of ruling **R-GN** that REMOVED a warning.
 
         The level and the placement are two facts, and only one of them earns a
@@ -173,9 +168,7 @@ class TestTheAccountPageLinksHere:
         assert "rather than worked out" not in message
         assert category == "success"
 
-    def test_a_CHAINED_file_is_PROVED_by_itself_and_ticked_green(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_CHAINED_file_is_PROVED_by_itself_and_ticked_green(self, auth_client, seed_user):
         """A per-line running balance states the opening, so nothing is assumed.
 
         The firing half of the pair above: this asserts the warning's ABSENCE
@@ -194,7 +187,7 @@ class TestTheAccountPageLinksHere:
         assert category == "success"
 
     def test_a_re_import_that_adds_NO_LINES_still_reports_its_balance(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """A line is not the only thing an import can learn.
 
@@ -217,9 +210,7 @@ class TestTheAccountPageLinksHere:
         assert "proved by the file" in message
         assert "per-line running balance" in message
 
-    def test_a_RE_UPLOAD_cannot_promote_an_UNCORROBORATED_balance(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_RE_UPLOAD_cannot_promote_an_UNCORROBORATED_balance(self, auth_client, seed_user):
         """The assumption may not check itself.
 
         **Reproduced in two clicks by adversarial review, 2026-08-23**: the
@@ -253,9 +244,7 @@ class TestTheAccountPageLinksHere:
         # the neutral one.
         assert category == "info"
 
-    def test_a_SECOND_import_is_CORROBORATED_against_a_proved_anchor(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_SECOND_import_is_CORROBORATED_against_a_proved_anchor(self, auth_client, seed_user):
         """Two statements agreeing, the first of which proved itself.
 
         The first file carries a chain, so it is ``file_chain``; the second
@@ -288,9 +277,7 @@ class TestTheAccountPageLinksHere:
         assert "agrees to the cent with another statement" in message
         assert category == "success"
 
-    def test_a_DATE_RANGE_export_records_its_claim_and_no_anchor(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_DATE_RANGE_export_records_its_claim_and_no_anchor(self, auth_client, seed_user):
         """The measured shape a refusal would have rejected.
 
         The developer exported 2026-01-02..2026-03-31 on 2026-08-23 and its
@@ -330,9 +317,7 @@ class TestTheAccountPageLinksHere:
         assert "no balance was recorded from it" in message
         assert category == "warning"
 
-    def test_a_file_after_a_GAP_says_the_record_did_not_reach_it(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_file_after_a_GAP_says_the_record_did_not_reach_it(self, auth_client, seed_user):
         """Ruling **bank_import:R-BI35**, on the receipt.
 
         A level stands (the first file's, at 03-03: 100.00 - 25.00 +
@@ -377,7 +362,7 @@ class TestTheAccountPageLinksHere:
         assert level.observed_on == date(2026, 3, 3)
 
     def test_a_SECOND_file_after_the_gap_is_not_told_its_day_before_is_missing(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The same sentence where the record DOES cover the day before.
 
@@ -417,9 +402,7 @@ class TestTheAccountPageLinksHere:
             "2026-03-11" in message
         )
 
-    def test_a_file_stating_NO_balance_says_there_was_none_to_check(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_file_stating_NO_balance_says_there_was_none_to_check(self, auth_client, seed_user):
         """The fourth receipt arm, which had no test at all."""
         payload = build.build(build.chained("100.00", _ENTRIES))
         without = b"\n".join(
@@ -435,9 +418,7 @@ class TestTheAccountPageLinksHere:
         assert "It states no balance, so there was none to check." in message
         assert category == "warning"
 
-    def test_the_receipt_names_BOTH_days_when_they_differ(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_receipt_names_BOTH_days_when_they_differ(self, auth_client, seed_user):
         """The gap is the number the owner has to judge.
 
         An ordinary export's header sits a day past its last line; the
@@ -474,7 +455,7 @@ class TestTheAccountPageLinksHere:
         ],
     )
     def test_a_LONGER_export_is_checked_against_the_balance_INSIDE_it(
-        self, auth_client, db, seed_user, stated, placed_on, says,
+        self, auth_client, seed_user, stated, placed_on, says,
     ):
         """**ruling#4859**, on the receipt: the record reached this file.
 
@@ -523,7 +504,7 @@ class TestTheAccountPageLinksHere:
         assert _placed_on(seed_user["account"].id, first.id) == date(2026, 3, 3)
 
     def test_the_receipt_says_how_many_PLACEMENTS_the_import_released(
-        self, auth_client, db, seed_user, caplog,
+        self, auth_client, seed_user, caplog,
     ):
         """Plan step ``bank_import:X-gr``, finding **BI-488**.
 
@@ -571,7 +552,7 @@ class TestTheAccountPageLinksHere:
         assert [record.anchors_released for record in imported] == [0, 1]
 
     def test_the_receipt_says_NOTHING_about_placements_when_none_went(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The clause is conditional: a first import undercuts nothing.
 
@@ -587,9 +568,7 @@ class TestTheAccountPageLinksHere:
             "had placed a stated balance" in message for _, message in toasts
         )
 
-    def test_the_imports_table_shows_what_the_bank_said(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_imports_table_shows_what_the_bank_said(self, auth_client, seed_user):
         """The RECORD, where the receipt is transient.
 
         ``_reads.ImportedBalance``'s own docstring argues this table matters
@@ -610,9 +589,7 @@ class TestTheAccountPageLinksHere:
         assert "uncorroborated" in body
         assert "as of 2026-03-03" in body
 
-    def test_NO_surface_prescribes_an_export_option_the_bank_dropped(
-        self, auth_client, db, seed_user,
-    ):
+    def test_NO_surface_prescribes_an_export_option_the_bank_dropped(self, auth_client, seed_user):
         """Plan step X-gc: the screens stop telling the owner to do the impossible.
 
         Every surface that spoke about an unconfirmed balance told the owner to
@@ -654,9 +631,7 @@ class TestTheAccountPageLinksHere:
             "confirms it" in receipt
         )
 
-    def test_the_UNCORROBORATED_badge_is_not_coloured_as_a_warning(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_UNCORROBORATED_badge_is_not_coloured_as_a_warning(self, auth_client, seed_user):
         """Plan step X-gc: the permanent state stops being dressed as an alarm.
 
         The badge is looked up by enum member in ``EVIDENCE_COPY``, so this
@@ -686,9 +661,7 @@ class TestTheAccountPageLinksHere:
         assert badge is not None, "the imports table renders no evidence badge"
         assert badge.group(1) == "text-bg-secondary"
 
-    def test_the_RELEASED_badge_names_the_import_that_released_it(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_RELEASED_badge_names_the_import_that_released_it(self, auth_client, seed_user):
         """Plan step ``balance:X-bj-1``, finding **BAL-485**.
 
         The badge rendered one sentence for a figure never placed AND for a
@@ -737,9 +710,7 @@ class TestTheAccountPageLinksHere:
         assert "since been deleted" not in title
         assert ">not placed<" not in page
 
-    def test_the_RELEASED_badge_says_when_the_cause_has_been_deleted(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_RELEASED_badge_says_when_the_cause_has_been_deleted(self, auth_client, seed_user):
         """The other event that leaves a placement withdrawn: the cause is gone.
 
         Delete the releasing import and the release keeps the day whose lines
@@ -783,9 +754,7 @@ class TestTheAccountPageLinksHere:
         )
         assert "inserted.csv" not in badge.group(1)
 
-    def test_the_RELEASED_badge_names_a_line_REMOVED_on_its_own(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_RELEASED_badge_names_a_line_REMOVED_on_its_own(self, auth_client, seed_user):
         """The third event that leaves a release with no cause (step#1241).
 
         Removing one line withdraws every balance worked out over its day,
@@ -822,9 +791,7 @@ class TestTheAccountPageLinksHere:
         )
         assert db.session.query(StatementImport).count() == 1
 
-    def test_the_NOT_PLACED_badge_names_both_causes(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_NOT_PLACED_badge_names_both_causes(self, auth_client, seed_user):
         """A figure never placed, and the badge names the two ways.
 
         Once a release is told apart, TWO states reach this branch since

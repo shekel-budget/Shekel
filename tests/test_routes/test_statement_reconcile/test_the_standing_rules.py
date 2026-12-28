@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from werkzeug.datastructures import MultiDict
 
+from app.extensions import db
 from app.models.category import Category
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
@@ -42,7 +43,7 @@ class TestARuleNamingAOneOffEnvelopePlacesItsRowFromThisPage:
     """
 
     def test_the_card_offers_the_place_option_and_apply_places_the_row(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Rendered selected, posted as rendered, placed by the door."""
         existing = a_one_off_envelope(seed_user, name="Amazon")
@@ -107,11 +108,9 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         assert response.status_code == 200
         return response.get_data(as_text=True)
 
-    def test_the_receipt_offers_the_rule_the_pass_actually_filed(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_receipt_offers_the_rule_the_pass_actually_filed(self, auth_client, seed_user):
         """The offer names the merchant, the count and where it went."""
-        envelope, line = _a_swipe_a_rule_files(seed_user, db)
+        envelope, line = _a_swipe_a_rule_files(seed_user)
 
         body = self._ok_a_swipe(auth_client, seed_user, line, envelope)
 
@@ -119,11 +118,9 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         assert "Always file Lowe&#39;s in" in body
         assert f'name="rule_merchant-{the_merchant_id(seed_user, "Lowe\'s")}"' in body
 
-    def test_pressing_it_records_the_rule(
-        self, auth_client, db, seed_user,
-    ):
+    def test_pressing_it_records_the_rule(self, auth_client, seed_user):
         """The offer's own bytes go back to the shipped rule door."""
-        envelope, line = _a_swipe_a_rule_files(seed_user, db)
+        envelope, line = _a_swipe_a_rule_files(seed_user)
         merchant_id = the_merchant_id(seed_user, "Lowe's")
         body = self._ok_a_swipe(auth_client, seed_user, line, envelope)
         db.session.query(MerchantRule).delete()
@@ -148,9 +145,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         ).one()
         assert rule.template_id == envelope.template_id
 
-    def test_the_offer_OPENS_on_not_now_and_writes_nothing_unpressed(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_offer_OPENS_on_not_now_and_writes_nothing_unpressed(self, auth_client, seed_user):
         """Nothing is pre-selected: the owner has not said it yet.
 
         The destination they picked is a fact about THIS purchase; whether it
@@ -158,7 +153,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         group arriving on the answer would make Save record something nobody
         chose.
         """
-        envelope, line = _a_swipe_a_rule_files(seed_user, db)
+        envelope, line = _a_swipe_a_rule_files(seed_user)
         merchant_id = the_merchant_id(seed_user, "Lowe's")
         body = self._ok_a_swipe(auth_client, seed_user, line, envelope)
         db.session.query(MerchantRule).delete()
@@ -182,9 +177,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         assert response.status_code == 200
         assert db.session.query(MerchantRule).count() == 0
 
-    def test_ONE_offer_however_many_lines_that_merchant_has(
-        self, auth_client, db, seed_user,
-    ):
+    def test_ONE_offer_however_many_lines_that_merchant_has(self, auth_client, seed_user):
         """The grain the ruling corrects, at the smallest size that shows it.
 
         Two Lowe's swipes filed into the same envelope are ONE answer, not
@@ -192,7 +185,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         envelope is the same rule. On the developer's own data this is why the
         contradiction rate is zero across 10 repeated merchants.
         """
-        envelope, first = _a_swipe_a_rule_files(seed_user, db)
+        envelope, first = _a_swipe_a_rule_files(seed_user)
         second = an_unexplained_outflow(
             seed_user, merchant="Lowe's", amount="-12.10",
         )
@@ -248,11 +241,9 @@ class TestTheROUTEHandsTheOfferWhatTheDoorAPPLIED:
     offer is the narrowing this class is about.
     """
 
-    def test_a_line_the_door_REFUSED_is_not_in_the_receipts_offer(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_line_the_door_REFUSED_is_not_in_the_receipts_offer(self, auth_client, seed_user):
         """One merchant lands, one is refused; only the lander is offered."""
-        envelope, lands = _a_swipe_a_rule_files(seed_user, db)
+        envelope, lands = _a_swipe_a_rule_files(seed_user)
         db.session.query(MerchantRule).delete()
         far = a_bank_line(
             seed_user, an_import(seed_user), amount="-40.00",
@@ -318,12 +309,11 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
     """
 
     @staticmethod
-    def _a_never_answered_swipe(seed_user, db):
+    def _a_never_answered_swipe(seed_user):
         """Stage one outflow whose merchant the owner answered NEVER for.
 
         Args:
             seed_user: The seeded user bundle.
-            db: The session fixture.
 
         Returns:
             The staged bank line.
@@ -336,18 +326,16 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         db.session.commit()
         return line
 
-    def test_the_card_is_on_TO_EXPLAIN_under_nothing_suggested(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_card_is_on_TO_EXPLAIN_under_nothing_suggested(self, auth_client, seed_user):
         """The tab bar counts it as work, and the section heading says so."""
-        self._a_never_answered_swipe(seed_user, db)
+        self._a_never_answered_swipe(seed_user)
 
         page = _page(auth_client, seed_user)
 
         assert "Foundation Donation" in page
         assert "Nothing suggested" in page
 
-    def test_it_is_on_NEITHER_holding_tab(self, auth_client, db, seed_user):
+    def test_it_is_on_NEITHER_holding_tab(self, auth_client, seed_user):
         """Both halves, and the TRANSFERS half is the one that renders money.
 
         Leaving the line in ``parked`` and merely dropping the tab arm would
@@ -355,7 +343,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         MAGNITUDE -- so the line would arrive under a rendered money figure the
         bank never filed as a payment.
         """
-        self._a_never_answered_swipe(seed_user, db)
+        self._a_never_answered_swipe(seed_user)
 
         transfers = _page(auth_client, seed_user, "transfers")
         skipped = _page(auth_client, seed_user, "skipped")
@@ -365,7 +353,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         assert "waiting for the account they paid" not in transfers
 
     def test_ADD_renders_the_owner_s_own_reason_and_NO_destination_chooser(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Ruling **R-GJ**'s bar, one tab over from where it used to render.
 
@@ -374,7 +362,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         `$7,412.94` to learn, and putting these lines back in the inbox is
         exactly the change that could have reintroduced it.
         """
-        line = self._a_never_answered_swipe(seed_user, db)
+        line = self._a_never_answered_swipe(seed_user)
 
         page = _page(auth_client, seed_user)
 
@@ -384,7 +372,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         )
 
     def test_it_keeps_the_CONSENT_and_the_door_that_changes_the_answer(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """**Why R-HQ is not breached by putting this line in the inbox.**
 
@@ -393,7 +381,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         one.  And unlike that line this one has an answer worth changing, so
         the panel names the merchants page.
         """
-        line = self._a_never_answered_swipe(seed_user, db)
+        line = self._a_never_answered_swipe(seed_user)
         a_transaction(seed_user, name="Groceries", is_envelope=True)
         db.session.commit()
 

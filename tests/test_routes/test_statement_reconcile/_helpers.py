@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 
 from werkzeug.datastructures import MultiDict
 
+from app.extensions import db
 from app.services.statement_match import skip_line
 from tests.test_routes._statement_forms import reconcile_form_fields, reconcile_offerable
 from tests.test_services.test_statement_match._builders import (
@@ -234,12 +235,11 @@ def _unskip_url(account_id, tab=None, show_all=False):
     )
 
 
-def _a_skipped_line(seed_user, db, merchant="Target", amount="-9.99"):
+def _a_skipped_line(seed_user, merchant="Target", amount="-9.99"):
     """Stage one outflow and record a skip of it through the door.
 
     Args:
         seed_user: The seeded user bundle.
-        db: The session fixture.
         merchant: What the bank names the merchant.
         amount: Signed, negative OUT of the account.
 
@@ -257,7 +257,7 @@ def _a_skipped_line(seed_user, db, merchant="Target", amount="-9.99"):
     return line, recorded
 
 
-def _a_swipe_a_rule_files(seed_user, db, merchant="Lowe's"):
+def _a_swipe_a_rule_files(seed_user, merchant="Lowe's"):
     """Stage one outflow whose merchant the owner has answered for.
 
     Returns:
@@ -366,12 +366,11 @@ class _TestThePaneOffersWHEREADifferenceGoesMembers:
     """The pane helpers ``TestARefusedApplyKeepsTheOwnersTicks`` reads as well."""
 
     @staticmethod
-    def _a_payroll_deposit(seed_user, db, amount="2573.43"):
+    def _a_payroll_deposit(seed_user, amount="2573.43"):
         """Stage one deposit against a salary row and a flat allowance.
 
         Args:
             seed_user: The seeded user bundle.
-            db: The session.
             amount: What the bank deposited.  The two rows always come to
                 `$2,573.38`, so the default leaves the `$0.05` gap and an
                 exactly-equal figure leaves none.

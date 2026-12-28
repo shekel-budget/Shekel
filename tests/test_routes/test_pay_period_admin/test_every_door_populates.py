@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import pay_schedule_service
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -83,9 +84,7 @@ class TestEveryDoorThatCreatesAPeriodPopulatesIt:
             )
             assert resolved_amount(rows[0]) == self._AMOUNT
 
-    def test_the_extend_route_populates_what_it_appends(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_extend_route_populates_what_it_appends(self, app, auth_client, seed_user):
         """POST /pay-periods/extend leaves no empty paycheck behind.
 
         **The one case of the six that seeds BOTH engines**, because the
@@ -128,7 +127,7 @@ class TestEveryDoorThatCreatesAPeriodPopulatesIt:
                 )
 
     def test_the_regenerate_route_populates_the_tail_it_rebuilds(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """POST /pay-periods/regenerate fills the tail it just rebuilt."""
         with app.app_context():
@@ -157,9 +156,7 @@ class TestEveryDoorThatCreatesAPeriodPopulatesIt:
             assert len(rebuilt) == 3
             self._assert_each_period_holds_the_rent(db.session, rebuilt)
 
-    def test_the_reset_route_populates_the_schedule_it_rebuilds(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_reset_route_populates_the_schedule_it_rebuilds(self, app, auth_client, seed_user):
         """POST /pay-periods/reset fills every period of the new schedule.
 
         The reset is the door whose populate moved FURTHEST at R-R38: it used
@@ -190,9 +187,7 @@ class TestEveryDoorThatCreatesAPeriodPopulatesIt:
             assert len(periods) == 4
             self._assert_each_period_holds_the_rent(db.session, periods)
 
-    def test_the_generate_route_populates_what_it_appends(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_generate_route_populates_what_it_appends(self, app, auth_client, seed_user):
         """POST /pay-periods/generate fills the periods it records.
 
         **Ledger row D58, and the fixture is the shape that made it a defect
@@ -246,9 +241,7 @@ class TestEveryDoorThatCreatesAPeriodPopulatesIt:
         db_session.commit()
         return {p.id for p in all_periods(seed_user["user"].id)}
 
-    def test_the_grid_render_populates_what_the_top_up_appends(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_grid_render_populates_what_the_top_up_appends(self, app, auth_client, seed_user):
         """GET /grid fills the paydays its rolling top-up just appended."""
         with app.app_context():
             before = self._rolling_deficit(db.session, seed_user)
@@ -263,7 +256,7 @@ class TestEveryDoorThatCreatesAPeriodPopulatesIt:
             self._assert_each_period_holds_the_rent(db.session, appended)
 
     def test_the_dashboard_render_populates_what_the_top_up_appends(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """GET /dashboard fills the paydays its rolling top-up just appended."""
         with app.app_context():

@@ -13,6 +13,8 @@ import re
 import time
 import uuid
 
+import pytest
+
 from app.extensions import db
 from app.utils.logging_config import RFC3339JsonFormatter
 from tests._test_helpers import LogCapture
@@ -21,12 +23,12 @@ from tests._test_helpers import LogCapture
 class TestRequestIdHeader:
     """Tests for the X-Request-Id response header."""
 
-    def test_response_includes_x_request_id(self, app, client):
+    def test_response_includes_x_request_id(self, client):
         """Every response includes an X-Request-Id header."""
         resp = client.get("/login")
         assert "X-Request-Id" in resp.headers
 
-    def test_x_request_id_is_uuid4(self, app, client):
+    def test_x_request_id_is_uuid4(self, client):
         """The X-Request-Id header value is a valid UUID4 string."""
         resp = client.get("/login")
         header_val = resp.headers["X-Request-Id"]
@@ -34,7 +36,7 @@ class TestRequestIdHeader:
         parsed = uuid.UUID(header_val)
         assert parsed.version == 4
 
-    def test_x_request_id_differs_per_request(self, app, client):
+    def test_x_request_id_differs_per_request(self, client):
         """Each request gets a unique X-Request-Id."""
         resp1 = client.get("/login")
         resp2 = client.get("/login")
@@ -44,7 +46,7 @@ class TestRequestIdHeader:
 class TestRequestDurationLogLevel:
     """Tests for conditional log levels based on request duration."""
 
-    def test_fast_request_logs_at_debug(self, app, client):
+    def test_fast_request_logs_at_debug(self, client):
         """Requests under the threshold are logged at DEBUG level."""
         with LogCapture("app.utils.logging_config") as log:
             client.get("/login")
@@ -54,7 +56,8 @@ class TestRequestDurationLogLevel:
         assert summaries[-1].levelno == logging.DEBUG
         assert summaries[-1].event == "request_complete"
 
-    def test_slow_request_logs_at_warning(self, app, client, monkeypatch):
+    @pytest.mark.usefixtures("client")
+    def test_slow_request_logs_at_warning(self, monkeypatch):
         """Requests exceeding SLOW_REQUEST_THRESHOLD_MS log at WARNING level.
 
         The after_request hook in logging_config reads the threshold at
@@ -83,7 +86,7 @@ class TestRequestDurationLogLevel:
 class TestRequestLogFields:
     """Tests for standard fields in request summary logs."""
 
-    def test_log_includes_remote_addr(self, app, client):
+    def test_log_includes_remote_addr(self, client):
         """Request summary log includes remote_addr field."""
         with LogCapture("app.utils.logging_config") as log:
             client.get("/login")
@@ -92,9 +95,7 @@ class TestRequestLogFields:
         # Test client always connects from localhost.
         assert summaries[-1].remote_addr == "127.0.0.1"
 
-    def test_log_includes_user_id_when_authenticated(
-        self, app, auth_client, seed_user
-    ):
+    def test_log_includes_user_id_when_authenticated(self, auth_client, seed_user):
         """Request summary log includes user_id for authenticated requests."""
         with LogCapture("app.utils.logging_config") as log:
             auth_client.get("/")
@@ -104,7 +105,7 @@ class TestRequestLogFields:
         assert hasattr(last, "user_id")
         assert last.user_id == seed_user["user"].id
 
-    def test_log_excludes_user_id_when_anonymous(self, app, client):
+    def test_log_excludes_user_id_when_anonymous(self, client):
         """Request summary log does not include user_id for anonymous requests."""
         with LogCapture("app.utils.logging_config") as log:
             client.get("/login")
@@ -112,7 +113,7 @@ class TestRequestLogFields:
         assert len(summaries) >= 1
         assert not hasattr(summaries[-1], "user_id")
 
-    def test_log_includes_category_performance(self, app, client):
+    def test_log_includes_category_performance(self, client):
         """Request summary log includes category='performance'."""
         with LogCapture("app.utils.logging_config") as log:
             client.get("/login")
@@ -320,7 +321,7 @@ class TestRFC3339JsonFormatter:
 class TestSetupLoggingDictConfig:
     """End-to-end: ``setup_logging`` wires the right formatter on the right handler."""
 
-    def test_root_handler_uses_rfc3339_formatter(self, app):
+    def test_root_handler_uses_rfc3339_formatter(self):
         """The root logger's handler is configured with our formatter.
 
         Guards against a future refactor that switches back to the
@@ -342,7 +343,7 @@ class TestSetupLoggingDictConfig:
             "did dictConfig regress to ``class:`` form?  See C-15."
         )
 
-    def test_request_id_filter_attached(self, app):
+    def test_request_id_filter_attached(self):
         """The console handler carries the request_id filter."""
         from app.utils.logging_config import RequestIdFilter
         root = logging.getLogger()
@@ -355,7 +356,7 @@ class TestSetupLoggingDictConfig:
             isinstance(f, RequestIdFilter) for f in sh.filters
         ), "RequestIdFilter is missing from the console handler."
 
-    def test_no_local_file_handler_attached(self, app):
+    def test_no_local_file_handler_attached(self):
         """No FileHandler is wired up under C-15.
 
         F-150 tagged the rotating-file-on-volume handler as tamper-

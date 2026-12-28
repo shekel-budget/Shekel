@@ -148,7 +148,7 @@ class TestTheRecordIsTheCoveringMovement:
     """
 
     def test_a_dated_settled_row_holding_no_entry_is_the_zero_record(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The state ``ck_transactions_settle_day_needs_a_record`` refused: legal now.
 
@@ -173,7 +173,7 @@ class TestTheRecordIsTheCoveringMovement:
             db.session.rollback()
 
     def test_a_SETTLED_row_holding_no_entry_records_ZERO_and_never_its_plan(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The state every settled row was in before X-au-c3, read as ``$0.00``.
 
@@ -203,7 +203,7 @@ class TestTheRecordIsTheCoveringMovement:
             assert settled_figure(txn) == Decimal("0")
 
     def test_the_whole_record_together_is_read_off_the_movement(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The legitimate write, without which the controls above prove nothing.
 
@@ -348,9 +348,7 @@ class TestPurchasesIffNoStoredFigure:
 class TestTheSeamRefusesAnUnrecordedSettle:
     """Entering the settled band with no record is a programming error."""
 
-    def test_entering_the_band_with_no_settlement_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_entering_the_band_with_no_settlement_is_refused(self, app, seed_user, seed_periods):
         """The seam demands a record, so no door can settle a row silently.
 
         A ``ValueError`` rather than a ``ValidationError``: no form can express
@@ -378,7 +376,7 @@ class TestTheSeamRefusesAnUnrecordedSettle:
             db.session.rollback()
 
     def test_a_record_offered_for_an_unsettled_status_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The other direction: a row records what moved only while it is settled.
 

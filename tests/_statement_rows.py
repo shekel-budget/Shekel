@@ -384,7 +384,7 @@ def a_rule(
     return row
 
 
-def an_account_whose_books_hide_a_line(db, seed_user, seed_periods):
+def an_account_whose_books_hide_a_line(seed_user, seed_periods):
     """Return an account whose opening equity already accounts for one line.
 
     **Built through ``create_account``, not by restating the seeded account.**
@@ -409,7 +409,6 @@ def an_account_whose_books_hide_a_line(db, seed_user, seed_periods):
     going to find it.
 
     Args:
-        db: The test ``db`` fixture.
         seed_user: The seeded user bundle.
         seed_periods: The seeded pay periods.
 

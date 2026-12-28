@@ -27,6 +27,7 @@ from datetime import date
 import pytest
 
 from app.enums import BusinessDayShiftEnum
+from app.extensions import db
 from app.models.user import User
 from app.services import pay_schedule_service
 from app.services.pay_rhythm import FixedDays, Monthly, Rhythm, SemiMonthly
@@ -242,7 +243,7 @@ class TestTheManageCardPreselectsTheStoredRhythm:
 class TestEachDoorPersistsTheKind:
     """The chosen kind and its days reach ``budget.pay_eras``."""
 
-    def test_registration_stores_a_monthly_rhythm(self, app, db, client):
+    def test_registration_stores_a_monthly_rhythm(self, app, client):
         """Sign-up on the 15th of every month, last paid today, the 15th."""
         with app.app_context():
             response = client.post("/register", data=register_form_data(
@@ -258,7 +259,7 @@ class TestEachDoorPersistsTheKind:
             ).one()
             assert _stored_cadence(user.id) == Monthly(15)
 
-    def test_registration_stores_a_semi_monthly_rhythm(self, app, db, client):
+    def test_registration_stores_a_semi_monthly_rhythm(self, app, client):
         """Sign-up on the 1st and the 15th, last paid on the 15th."""
         with app.app_context():
             response = client.post("/register", data=register_form_data(
@@ -274,9 +275,7 @@ class TestEachDoorPersistsTheKind:
             ).one()
             assert _stored_cadence(user.id) == SemiMonthly((1, 15))
 
-    def test_registration_still_defaults_to_the_fortnight_when_nobody_answers(
-        self, app, db, client,
-    ):
+    def test_registration_still_defaults_to_the_fortnight_when_nobody_answers(self, app, client):
         """An old client posting no kind and no day count means what it meant.
 
         The five wire keys default TOGETHER: absent, they read as every
@@ -320,9 +319,7 @@ class TestEachDoorPersistsTheKind:
                 date(2026, 6, 1), date(2026, 6, 15), date(2026, 7, 1),
             ]
 
-    def test_regenerate_stores_a_monthly_rhythm(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_regenerate_stores_a_monthly_rhythm(self, app, auth_client, seed_user):
         """Correcting the tail onto the 25th of every month, from 06-25."""
         user_id = seed_user["user"].id
         with app.app_context():
@@ -341,9 +338,7 @@ class TestEachDoorPersistsTheKind:
                 date(2026, 6, 25), date(2026, 7, 25), date(2026, 8, 25),
             ]
 
-    def test_reset_stores_a_semi_monthly_rhythm(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_reset_stores_a_semi_monthly_rhythm(self, app, auth_client, seed_user):
         """The first-time-setup correction: the 5th and the 20th, from 06-05."""
         user_id = seed_user["user"].id
         with app.app_context():
@@ -514,7 +509,7 @@ class TestARefusalNamesTheControl:
         assert b"Choose how often you are paid." in response.data
 
     def test_regenerate_names_the_payday_box_for_an_off_grid_day(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """The manage door flashes ``new_start_date:`` for the grid question."""
         with app.app_context():
@@ -533,9 +528,7 @@ class TestARefusalNamesTheControl:
             db.session.expire_all()
             assert _stored_cadence(seed_user["user"].id) == FixedDays(14)
 
-    def test_regenerate_and_reset_require_the_kind(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_regenerate_and_reset_require_the_kind(self, app, auth_client, seed_user):
         """A door that corrects a rhythm may not silently restate its kind.
 
         Both manage doors refuse a payload with no ``cadence_kind`` rather
@@ -579,7 +572,7 @@ class TestTheRegenerateConfirmBannerRoundTripsAMonthKind:
     """
 
     def test_the_hidden_inputs_carry_the_chosen_arm_and_re_post_cleanly(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """A monthly regenerate over a hand-entered row: 422, echo, confirm, stored."""
         with app.app_context():

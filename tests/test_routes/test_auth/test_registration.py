@@ -4,6 +4,8 @@ import logging
 import re
 from datetime import timedelta
 
+import pytest
+
 from app import create_app
 from app.extensions import db
 from app.models.account import Account
@@ -101,9 +103,7 @@ class TestRegistration:
             assert f'min="{CALENDAR_DATE_MIN.isoformat()}"'.encode() in body
             assert f'max="{CALENDAR_DATE_MAX.isoformat()}"'.encode() in body
 
-    def test_register_persists_a_stated_pay_history_opening(
-        self, app, db, client,
-    ):
+    def test_register_persists_a_stated_pay_history_opening(self, app, client):
         """The form's fourth control reaches ``budget.pay_schedule``.
 
         Plan step **balance:X-bh-2**.  End to end over HTTP rather than at the
@@ -131,9 +131,7 @@ class TestRegistration:
                 user.id,
             ).history_opens_on.isoformat() == opening
 
-    def test_register_with_the_history_box_untouched_stores_NULL(
-        self, app, db, client,
-    ):
+    def test_register_with_the_history_box_untouched_stores_NULL(self, app, client):
         """THE CONTROL, and the commonest sign-up.
 
         ``register_form_data`` posts ``history_opens_on=""`` because that is
@@ -158,9 +156,8 @@ class TestRegistration:
                 user.id,
             ).history_opens_on is None
 
-    def test_register_preserves_the_pay_schedule_inputs_on_error(
-        self, app, client, seed_user,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_register_preserves_the_pay_schedule_inputs_on_error(self, app, client):
         """A rejected submission re-renders with the stated schedule intact.
 
         The credential fields already survived a round trip; the three new
@@ -349,9 +346,8 @@ class TestRegistration:
                 ("GET", "/settings", "settings.show"),
             ]
 
-    def test_register_success_new_user_sees_empty_grid(
-        self, app, client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_register_success_new_user_sees_empty_grid(self, app, client):
         """A newly registered user sees an empty grid with no seed user data.
 
         Verifies complete data isolation: the new user's grid does not
@@ -384,9 +380,8 @@ class TestRegistration:
             # Should NOT contain seed user data.
             assert b"Rent Payment" not in grid_resp.data
 
-    def test_register_duplicate_email_shows_error(
-        self, app, client, seed_user
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_register_duplicate_email_shows_error(self, app, client):
         """POST /register with an existing email shows the conflict error.
 
         Uses the seed_user fixture (test@shekel.local) to trigger a
@@ -403,9 +398,8 @@ class TestRegistration:
             assert response.status_code == 200
             assert b"already exists" in response.data
 
-    def test_register_duplicate_email_preserves_form_input(
-        self, app, client, seed_user
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_register_duplicate_email_preserves_form_input(self, app, client):
         """POST /register with a duplicate email preserves the submitted values.
 
         After a conflict error, the form should be re-rendered with the
@@ -487,9 +481,7 @@ class TestRegistration:
             location = response.headers.get("Location", "")
             assert "register" not in location
 
-    def test_register_post_redirects_when_authenticated(
-        self, app, auth_client, seed_user
-    ):
+    def test_register_post_redirects_when_authenticated(self, app, auth_client):
         """POST /register redirects when already logged in, creating no new user.
 
         Verifies that authenticated users cannot create additional

@@ -50,9 +50,8 @@ class TestFreshLoginAtSetOnLogin:
     high-value routes without an extra reauth round-trip.
     """
 
-    def test_login_with_no_code_sets_fresh_login_at(
-        self, app, client, seed_user,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_login_with_no_code_sets_fresh_login_at(self, app, client):
         """A login with no code, on a browser the owner trusts, writes ``_fresh_login_at``."""
         with app.app_context():
             before = datetime.now(timezone.utc)
@@ -69,9 +68,8 @@ class TestFreshLoginAtSetOnLogin:
                 stamped = datetime.fromisoformat(raw)
                 assert before <= stamped <= after
 
-    def test_login_with_mfa_sets_fresh_login_at_after_verify(
-        self, app, client, seed_user, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_login_with_mfa_sets_fresh_login_at_after_verify(self, app, client, monkeypatch):
         """MFA verify completion writes ``_fresh_login_at``.
 
         Two-step login: the password POST puts the user in pending-
@@ -389,9 +387,7 @@ class TestReauthRoute:
             assert resp.status_code == 302
             assert resp.headers["Location"] == "/dashboard"
 
-    def test_post_with_mfa_requires_totp(
-        self, app, auth_client, seed_user, monkeypatch,
-    ):
+    def test_post_with_mfa_requires_totp(self, app, auth_client, monkeypatch):
         """A user with MFA enabled must supply a valid TOTP on /reauth.
 
         Belt-and-suspenders: a stolen password alone cannot complete
@@ -412,9 +408,7 @@ class TestReauthRoute:
             assert resp.status_code == 200
             assert b"Invalid authentication code" in resp.data
 
-    def test_post_with_mfa_accepts_correct_totp(
-        self, app, auth_client, seed_user, monkeypatch,
-    ):
+    def test_post_with_mfa_accepts_correct_totp(self, app, auth_client, monkeypatch):
         """A user with MFA enabled completes reauth with password + TOTP."""
         with app.app_context():
             monkeypatch.setattr(

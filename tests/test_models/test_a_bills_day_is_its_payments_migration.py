@@ -355,9 +355,9 @@ class TestOnlyASettledRowSaysWhenItWasClosed:
             status=ref_cache.status_id(status), id=made.envelope,
         )
 
-    def test_a_status_that_stops_meaning_settled_is_refused(self, made):
+    @pytest.mark.usefixtures("made")
+    def test_a_status_that_stops_meaning_settled_is_refused(self):
         """``ref.statuses`` cannot be edited out from under a closed row."""
-        del made
         self._refused(
             "UPDATE ref.statuses SET is_settled = FALSE WHERE id = :id",
             id=ref_cache.status_id(StatusEnum.DONE),

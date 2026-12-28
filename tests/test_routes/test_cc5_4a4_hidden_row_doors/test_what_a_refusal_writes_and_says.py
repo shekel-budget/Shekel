@@ -116,8 +116,7 @@ class TestTheHiddenRowsWordsFlushNothing:
         ("settle_transaction", "settle_from_entries", "settle_amounts_by_key"),
     )
     def test_the_refusal_flushes_no_staged_change(
-        self, app, db, auth_client, seed_user, seed_periods_today, verb,
-        expired,
+        self, app, auth_client, seed_user, seed_periods_today, verb, expired,
     ):
         """Each verb on the hidden Hotel, loaded or expired, beside the staged note."""
         with app.app_context():
@@ -138,7 +137,7 @@ class TestTheHiddenRowsWordsFlushNothing:
             db.session.rollback()
 
     def test_the_hidden_rows_read_of_an_expired_row_flushes_nothing(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """``HiddenRow.of`` asked directly of the expired Hotel (review 8's L1).
 
@@ -165,7 +164,7 @@ class TestARefusedRemovalIsTheListsBanner:
     """CC-376: the purchase delete's refusal is the list's banner, not a 500."""
 
     def test_a_purchase_under_a_fixed_figure_close_stays_with_a_sentence(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """A made-up Done $300.00 Groceries close holding one $12.34 purchase.
 

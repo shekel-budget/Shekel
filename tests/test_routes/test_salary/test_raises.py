@@ -9,6 +9,8 @@ The raise label filter it also graded was deleted with the filter
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.salary_raise import SalaryRaise
 from app.models.ref import RaiseType
@@ -22,7 +24,8 @@ from ._helpers import _create_profile, _create_other_user_profile
 class TestRaises:
     """Tests for raise add/delete endpoints."""
 
-    def test_add_raise(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_raise(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises adds a raise and redirects."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -41,7 +44,8 @@ class TestRaises:
             assert response.status_code == 200
             assert b"Raise added." in response.data
 
-    def test_add_raise_htmx_returns_partial(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_raise_htmx_returns_partial(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises with HX-Request returns a partial."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -61,9 +65,8 @@ class TestRaises:
             assert b"Cola" in response.data
             assert b"2000.00" in response.data
 
-    def test_add_raise_htmx_response_contains_raises_section_id(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_raise_htmx_response_contains_raises_section_id(self, app, auth_client, seed_user):
         """HTMX partial must include id='raises-section' so subsequent swaps work.
 
         Without this id on the partial's root element, the first HTMX swap
@@ -86,8 +89,9 @@ class TestRaises:
             assert response.status_code == 200
             assert b'id="raises-section"' in response.data
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_delete_raise_htmx_response_contains_raises_section_id(
-        self, app, auth_client, seed_user, seed_periods
+        self, app, auth_client, seed_user,
     ):
         """Delete-raise HTMX partial must also preserve the raises-section id."""
         with app.app_context():
@@ -111,7 +115,8 @@ class TestRaises:
             assert response.status_code == 200
             assert b'id="raises-section"' in response.data
 
-    def test_update_raise(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_raise(self, app, auth_client, seed_user):
         """POST /salary/raises/<id>/edit updates an existing raise."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -145,9 +150,8 @@ class TestRaises:
             assert salary_raise.effective_date == date(2027, 6, 1)
             assert salary_raise.percentage == Decimal("0.0450")
 
-    def test_update_raise_htmx_returns_partial(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_raise_htmx_returns_partial(self, app, auth_client, seed_user):
         """POST /salary/raises/<id>/edit with HX-Request returns the raises partial."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -176,9 +180,8 @@ class TestRaises:
             assert b'id="raises-section"' in response.data
             assert b"6000.00" in response.data
 
-    def test_update_raise_other_user_blocked(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_raise_other_user_blocked(self, app, auth_client):
         """POST /salary/raises/<id>/edit on another user's raise is rejected."""
         with app.app_context():
             # Create a raise owned by a different user.
@@ -214,7 +217,8 @@ class TestRaises:
                 "IDOR attack modified another user's raise!"
             )
 
-    def test_delete_raise(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_delete_raise(self, app, auth_client, seed_user):
         """POST /salary/raises/<id>/delete removes a raise."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -237,7 +241,8 @@ class TestRaises:
             assert response.status_code == 200
             assert b"Raise removed." in response.data
 
-    def test_add_raise_validation_error(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_raise_validation_error(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises with missing fields shows a validation error."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -261,9 +266,8 @@ class TestRaises:
                 b"year, but not both."
             ) in response.data
 
-    def test_add_raise_without_start_date_rejected(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_raise_without_start_date_rejected(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises without a start date is rejected (ruling#3090)."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -282,7 +286,7 @@ class TestRaises:
             assert response.status_code == 200
             assert b"Please correct the highlighted errors" in response.data
 
-    def test_add_raise_profile_not_found(self, app, auth_client, seed_user):
+    def test_add_raise_profile_not_found(self, app, auth_client):
         """POST /salary/<id>/raises for non-existent profile returns 404 (security)."""
         with app.app_context():
             response = auth_client.post(
@@ -293,9 +297,7 @@ class TestRaises:
 
             assert response.status_code == 404
 
-    def test_delete_other_users_raise_redirects(
-        self, app, auth_client, seed_user
-    ):
+    def test_delete_other_users_raise_redirects(self, app, auth_client):
         """POST /salary/raises/<id>/delete for another user's raise returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -363,9 +365,8 @@ class TestARaisesEndYearIsWrittenHere:
             .one_or_none()
         )
 
-    def test_a_recurring_raise_can_state_the_year_it_stops(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_recurring_raise_can_state_the_year_it_stops(self, app, auth_client, seed_user):
         """mode=year plus a year stores that year."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -380,9 +381,8 @@ class TestARaisesEndYearIsWrittenHere:
             assert response.status_code == 200
             assert self._only_raise(profile.id).terminal_year == 2031
 
-    def test_a_recurring_raise_can_state_that_it_never_stops(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_recurring_raise_can_state_that_it_never_stops(self, app, auth_client, seed_user):
         """mode=none stores ``NULL``, which is the answer "indefinitely".
 
         The control the ruling turns on: this and an unanswered form must NOT
@@ -407,9 +407,8 @@ class TestARaisesEndYearIsWrittenHere:
             assert stored is not None
             assert stored.terminal_year is None
 
-    def test_a_recurring_raise_that_says_nothing_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_recurring_raise_that_says_nothing_is_refused(self, app, auth_client, seed_user):
         """No mode, no raise.  The developer's 2026-09-05 ruling, enforced.
 
         **The assertion that matters is that NOTHING was stored.**  Accepting
@@ -432,9 +431,8 @@ class TestARaisesEndYearIsWrittenHere:
                 "which is the default ruling R-SAL11 refuses"
             )
 
-    def test_a_one_time_raise_may_not_carry_an_end_year(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_one_time_raise_may_not_carry_an_end_year(self, app, auth_client, seed_user):
         """The schema refuses it, so the CHECK never has to.
 
         ``ck_salary_raises_terminal_year_only_on_a_recurring_raise`` would
@@ -454,9 +452,8 @@ class TestARaisesEndYearIsWrittenHere:
             assert response.status_code == 200
             assert self._only_raise(profile.id) is None
 
-    def test_an_end_year_before_the_effective_year_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_end_year_before_the_effective_year_is_refused(self, app, auth_client, seed_user):
         """A raise cannot end before it starts -- refused at the form.
 
         Mirrors ``ck_salary_raises_terminal_year_not_before_effective``.  The
@@ -477,9 +474,8 @@ class TestARaisesEndYearIsWrittenHere:
             assert response.status_code == 200
             assert self._only_raise(profile.id) is None
 
-    def test_ends_after_with_no_year_is_an_unfinished_answer(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_ends_after_with_no_year_is_an_unfinished_answer(self, app, auth_client, seed_user):
         """"Ends after" and an empty box is refused -- there is no year to store."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -492,9 +488,8 @@ class TestARaisesEndYearIsWrittenHere:
 
             assert self._only_raise(profile.id) is None
 
-    def test_no_end_year_WINS_over_a_year_the_box_still_holds(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_end_year_WINS_over_a_year_the_box_still_holds(self, app, auth_client, seed_user):
         """The mode is authoritative, so this stores ``NULL`` -- it is not refused.
 
         **This case inverted on review.**  It asserted a REFUSAL, because the
@@ -524,9 +519,8 @@ class TestARaisesEndYearIsWrittenHere:
             )
             assert stored.terminal_year is None
 
-    def test_an_edit_can_clear_a_stored_end_year(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_edit_can_clear_a_stored_end_year(self, app, auth_client, seed_user):
         """ends-2031 -> no end year actually writes ``NULL``.
 
         **It posts the year the FORM still holds, not an empty box**, and
@@ -583,8 +577,9 @@ class TestARaisesEndYearIsWrittenHere:
                 "terminal_year is a silent no-op"
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_edit_can_set_an_end_year_on_a_raise_that_had_none(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The other direction, which the allowlist has to permit.
 
@@ -623,9 +618,8 @@ class TestARaisesEndYearIsWrittenHere:
             db.session.refresh(row)
             assert row.terminal_year == 2033
 
-    def test_the_form_renders_the_end_year_choice_unanswered(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_form_renders_the_end_year_choice_unanswered(self, app, auth_client, seed_user):
         """Neither radio arrives ``checked``, and the list states each answer.
 
         A form test rather than a route one, because the ruling lives in the

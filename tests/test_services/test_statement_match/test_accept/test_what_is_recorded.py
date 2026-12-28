@@ -9,6 +9,7 @@ import pytest
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import statement_match
 
@@ -27,7 +28,7 @@ from ._helpers import _submit
 class TestABalancedMatchIsRecorded:
     """The ordinary one-line-one-row case."""
 
-    def test_the_row_takes_the_banks_day(self, app, db, seed_user):
+    def test_the_row_takes_the_banks_day(self, seed_user):
         """The correction this whole arc exists to make.
 
         Measured on the developer's own statement: of 58 lines an exact-amount
@@ -49,7 +50,7 @@ class TestABalancedMatchIsRecorded:
         assert accepted.settled_count == 0
         assert accepted.posts_on == bank_day
 
-    def test_a_projected_row_is_settled(self, app, db, seed_user):
+    def test_a_projected_row_is_settled(self, seed_user):
         """The bank is evidence the money moved, so the row says so.
 
         11 rows inside the developer's own statement span had never been
@@ -67,9 +68,7 @@ class TestABalancedMatchIsRecorded:
         assert accepted.settled_count == 1
         assert accepted.corrected_count == 0
 
-    def test_a_row_already_on_the_banks_day_counts_as_neither(
-        self, app, db, seed_user,
-    ):
+    def test_a_row_already_on_the_banks_day_counts_as_neither(self, seed_user):
         """Confirming is not correcting, and the report must not claim it is."""
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -83,9 +82,7 @@ class TestABalancedMatchIsRecorded:
 
         assert (accepted.settled_count, accepted.corrected_count) == (0, 0)
 
-    def test_the_match_is_recorded_with_one_member_per_subject(
-        self, app, db, seed_user,
-    ):
+    def test_the_match_is_recorded_with_one_member_per_subject(self, seed_user):
         """The relation is what makes a re-import stop re-proposing it.
 
         **The app-side member names the row's PAYMENT, not the row** (plan
@@ -116,9 +113,7 @@ class TestABalancedMatchIsRecorded:
         assert not match.transfer_ids
         assert payment.side.bank_day.day == line.posted_on
 
-    def test_a_reviewed_act_is_recorded_as_a_TICK_and_not_as_a_rule(
-        self, app, db, seed_user,
-    ):
+    def test_a_reviewed_act_is_recorded_as_a_TICK_and_not_as_a_rule(self, seed_user):
         """Ruling **R-GT**, at the door rather than at the column.
 
         This is the reviewed-pass door: a row here exists because a person read
@@ -149,7 +144,7 @@ class TestTheGroupMustSum:
     other half.
     """
 
-    def test_a_five_cent_shortfall_is_refused(self, app, db, seed_user):
+    def test_a_five_cent_shortfall_is_refused(self, seed_user):
         """The payroll shape: the bank paid more than the app's rows say.
 
         7 payroll deposits on a production clone of the developer's own data
@@ -184,7 +179,7 @@ class TestTheGroupMustSum:
         assert not salary.status.is_settled
         assert not allowance.status.is_settled
 
-    def test_a_group_that_sums_is_accepted(self, app, db, seed_user):
+    def test_a_group_that_sums_is_accepted(self, seed_user):
         """The control: the same shape, correct to the cent."""
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -206,7 +201,7 @@ class TestTheGroupMustSum:
         assert payment_of(salary).side.bank_day.day == bank_day
         assert payment_of(allowance).side.bank_day.day == bank_day
 
-    def test_every_member_takes_the_LATEST_bank_day(self, app, db, seed_user):
+    def test_every_member_takes_the_LATEST_bank_day(self, seed_user):
         """N lines, one row: the row is not wholly moved until the last posts.
 
         Taking the earliest would let a balance asserted between the two absorb
@@ -234,7 +229,7 @@ class TestTheGroupMustSum:
 class TestTheClearingLinkIsNotWritten:
     """Ruling **R-FV**: identity is stored, absorption is derived."""
 
-    def test_no_member_gains_a_clearing_link(self, app, db, seed_user):
+    def test_no_member_gains_a_clearing_link(self, seed_user):
         """A bank line names no ``account_anchor_history`` row, so nor does this."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement)
@@ -245,7 +240,7 @@ class TestTheClearingLinkIsNotWritten:
         assert payment_of(txn).side.in_balance_id is None
 
     @pytest.mark.parametrize("typed_for", [2, -1], ids=["posted_before", "posted_after"])
-    def test_moving_a_day_leaves_an_existing_link(self, app, db, seed_user, typed_for):
+    def test_moving_a_day_leaves_an_existing_link(self, seed_user, typed_for):
         """The bank says when it posted, never that the balance typed had not got it.
 
         Posted before that balance's day or after it, the tick stands, on the bill and on its
@@ -268,7 +263,7 @@ class TestTheClearingLinkIsNotWritten:
 class TestReleasingAMatch:
     """The repair door finding **N-302** says a refusal owes."""
 
-    def test_it_deletes_the_act_and_its_members(self, app, db, seed_user):
+    def test_it_deletes_the_act_and_its_members(self, seed_user):
         """The bank lines become unexplained again.
 
         **The receipt is a value rather than a count since plan step
@@ -296,7 +291,7 @@ class TestReleasingAMatch:
         # the release removes what the act CREATED, never what it named.
         assert db.session.get(Transaction, txn.id) is not None
 
-    def test_it_does_NOT_put_the_day_back(self, app, db, seed_user):
+    def test_it_does_NOT_put_the_day_back(self, seed_user):
         """The bank is still the best record of when that money moved.
 
         Reverting the correction to tidy a relation would throw away the fact
@@ -317,7 +312,7 @@ class TestReleasingAMatch:
 
         assert payment_of(txn).side.bank_day.day == bank_day
 
-    def test_the_row_is_matchable_again(self, app, db, seed_user):
+    def test_the_row_is_matchable_again(self, seed_user):
         """What a release restores is the QUESTION."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement)
@@ -331,7 +326,7 @@ class TestReleasingAMatch:
 
         assert again.match_id != accepted.match_id
 
-    def test_another_owners_match_is_refused(self, app, db, seed_user):
+    def test_another_owners_match_is_refused(self, seed_user):
         """404-for-both, as a refusal because this door names one act."""
         with pytest.raises(ValidationError, match="no longer there"):
             statement_match.release_match(
@@ -342,7 +337,7 @@ class TestReleasingAMatch:
 class TestAPurchaseIsMatchableToo:
     """A purchase is a cash movement of its own (plan step ``balance:X-f3b``)."""
 
-    def test_a_purchase_takes_the_banks_posting_day(self, app, db, seed_user):
+    def test_a_purchase_takes_the_banks_posting_day(self, seed_user):
         """The 267 card-swipe lines on the developer's statement are these."""
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date

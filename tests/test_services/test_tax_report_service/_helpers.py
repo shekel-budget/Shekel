@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import CalcMethod
 from app.services import paycheck_calculator
@@ -31,7 +31,7 @@ def _add_pretax_deduction(
     taxes" (a Health premium), leaves the Social Security and Medicare wages
     as well.
     """
-    flat = _db.session.query(CalcMethod).filter_by(name="flat").one()
+    flat = db.session.query(CalcMethod).filter_by(name="flat").one()
     ded = PaycheckLine(
         salary_profile_id=profile.id,
         paycheck_line_kind_id=ref_cache.paycheck_line_kind_id(kind),
@@ -39,8 +39,8 @@ def _add_pretax_deduction(
         name=name,
         amount=Decimal(amount),
     )
-    _db.session.add(ded)
-    _db.session.flush()
+    db.session.add(ded)
+    db.session.flush()
 
 
 def _project_sum(profile, year, periods):

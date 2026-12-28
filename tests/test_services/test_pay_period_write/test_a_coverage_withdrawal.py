@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import (
@@ -77,7 +78,7 @@ class TestACoverageWithdrawalIsAccepted:
         )
 
     def test_an_append_past_a_late_row_is_ACCEPTED(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The false refusal R-PC1's first wording would have produced.
 
@@ -114,7 +115,7 @@ class TestACoverageWithdrawalIsAccepted:
             assert rows[-1] == (date(2026, 5, 22), date(2026, 6, 4), 10)
 
     def test_a_truncate_that_strands_a_settled_row_is_ACCEPTED(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The case the deleted rule refused, and it must now go through.
 
@@ -164,7 +165,7 @@ class TestACoverageWithdrawalIsAccepted:
             assert payment_of(survivor).happened_on == date(2026, 6, 15)
 
     def test_a_truncate_that_strands_NOTHING_is_accepted(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The control, and the point is that it reads IDENTICALLY to the above.
 
@@ -202,7 +203,7 @@ class TestACoverageWithdrawalIsAccepted:
             )
 
     def test_a_stranded_TRANSFER_keeps_its_settle_day_on_both_sides(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The transfer and its two sides' day survive a truncate that strands them.
 
@@ -270,7 +271,7 @@ class TestACoverageWithdrawalIsAccepted:
             } == {date(2026, 6, 15)}
 
     def test_a_REGENERATE_derives_ONCE_over_the_end_state(
-        self, app, db, seed_user, seed_periods, monkeypatch, caplog,
+        self, app, seed_user, seed_periods, monkeypatch, caplog,
     ):
         """Retire and record are ONE write, and this is what that buys.
 
@@ -330,7 +331,7 @@ class TestACoverageWithdrawalIsAccepted:
             ] == []
 
     def test_the_rolling_topup_APPENDS_where_it_used_to_decline(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The read-path write has nothing left to swallow.
 

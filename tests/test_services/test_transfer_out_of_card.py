@@ -72,7 +72,7 @@ class TestTheCreateDoor:
     """``create_transfer``: the card may be the destination, never the source."""
 
     def test_a_transfer_out_of_a_card_is_refused_and_writes_nothing(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """A card as ``from_account`` raises ValidationError before any write.
 
@@ -102,9 +102,7 @@ class TestTheCreateDoor:
 
             assert db.session.query(Transfer).count() == transfers_before
 
-    def test_a_transfer_into_a_card_is_its_payment_and_is_allowed(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_a_transfer_into_a_card_is_its_payment_and_is_allowed(self, app, seed_full_user_data):
         """The control: the same spec with the endpoints swapped succeeds.
 
         A transfer INTO the card is how the card is paid (design 3.5), so it
@@ -135,7 +133,7 @@ class TestTheEndpointMoveDoor:
     """``update_transfer``'s endpoint move: the same rule, asked on a SOURCE move."""
 
     def test_a_move_making_a_card_the_source_is_refused_before_any_write(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """Re-pointing a transfer's source onto a card raises, rows untouched.
 
@@ -172,9 +170,7 @@ class TestTheEndpointMoveDoor:
                 td["account"].id, td["savings_account"].id,
             )
 
-    def test_a_move_of_the_destination_onto_a_card_is_allowed(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_a_move_of_the_destination_onto_a_card_is_allowed(self, app, seed_full_user_data):
         """The control: the same edit naming the card as DESTINATION lands.
 
         Moving where a transfer arrives onto a card turns it into that card's
@@ -205,7 +201,7 @@ class TestTheEndpointMoveDoor:
             )
 
     def test_a_legacy_card_source_row_can_still_move_its_destination(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """The refusal is asked about a source MOVE, not about every edit.
 

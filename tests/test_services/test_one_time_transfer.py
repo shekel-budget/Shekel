@@ -527,7 +527,7 @@ class TestTheRemoval:
                 _period(seed_user, seed_periods_today, 5),
             )
             definition_id = xfer.transfer_template_id
-            make_every_period_rule(db.session, xfer.template)
+            make_every_period_rule(xfer.template)
             db.session.commit()
             assert xfer.is_placed is False
 

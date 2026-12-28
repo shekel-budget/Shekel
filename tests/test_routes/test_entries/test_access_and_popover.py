@@ -4,6 +4,8 @@ access, and the edit popover's entries section.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import TransactionType
 
@@ -67,9 +69,9 @@ class TestEntryTransactionMismatch:
             )
             assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("auth_client", "seed_entry_template", "seed_companion")
     def test_companion_mismatch_blocks_non_visible_entry(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template, seed_companion,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """Companion cannot modify entries from non-visible txns via URL confusion.
 
@@ -112,10 +114,8 @@ class TestEntryTransactionMismatch:
 class TestCompanionAccess:
     """Tests for companion user access to entry routes."""
 
-    def test_companion_lists_entries_on_visible_txn(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_companion,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "seed_companion")
+    def test_companion_lists_entries_on_visible_txn(self, app, seed_user, seed_periods):
         """Companion can list entries on a companion-visible transaction."""
         with app.app_context():
             data = _create_visible_tracked_txn(seed_user, seed_periods)
@@ -127,9 +127,9 @@ class TestCompanionAccess:
             assert resp.status_code == 200
             assert b"Kroger" in resp.data
 
+    @pytest.mark.usefixtures("auth_client")
     def test_companion_creates_entry_on_visible_txn(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_companion,
+        self, app, seed_user, seed_periods, seed_companion,
     ):
         """Companion can create entries; each is recorded by the companion."""
         with app.app_context():
@@ -149,10 +149,8 @@ class TestCompanionAccess:
 
             assert event_of(txn).record.recorded_by_id == seed_companion["user"].id
 
-    def test_companion_updates_entry_on_visible_txn(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_companion,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "seed_companion")
+    def test_companion_updates_entry_on_visible_txn(self, app, seed_user, seed_periods):
         """Companion can update entries on companion-visible transactions."""
         with app.app_context():
             data = _create_visible_tracked_txn(seed_user, seed_periods)
@@ -169,10 +167,8 @@ class TestCompanionAccess:
             db.session.expire_all()
             assert event(entry.ref).amount == Decimal("60.00")
 
-    def test_companion_deletes_entry_on_visible_txn(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_companion,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "seed_companion")
+    def test_companion_deletes_entry_on_visible_txn(self, app, seed_user, seed_periods):
         """Companion can delete entries on companion-visible transactions."""
         with app.app_context():
             data = _create_visible_tracked_txn(seed_user, seed_periods)
@@ -188,10 +184,8 @@ class TestCompanionAccess:
             db.session.expire_all()
             assert event(entry.ref) is None
 
-    def test_companion_rejected_for_non_visible_txn(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template, seed_companion,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_entry_template", "seed_companion")
+    def test_companion_rejected_for_non_visible_txn(self, app, seed_entry_template):
         """Companion gets 404 for transactions not flagged companion_visible."""
         with app.app_context():
             # companion_visible defaults to False.
@@ -200,10 +194,8 @@ class TestCompanionAccess:
             resp = comp.get(f"/transactions/{txn.id}/entries")
             assert resp.status_code == 404
 
-    def test_companion_rejected_for_other_owner_txn(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_companion,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "seed_companion")
+    def test_companion_rejected_for_other_owner_txn(self, app):
         """Companion gets 404 for transactions belonging to a different owner."""
         with app.app_context():
             other = _create_other_user_txn()
@@ -213,10 +205,8 @@ class TestCompanionAccess:
             )
             assert resp.status_code == 404
 
-    def test_both_users_see_all_entries(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_companion,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "seed_companion")
+    def test_both_users_see_all_entries(self, app, auth_client, seed_user, seed_periods):
         """Both owner and companion see all entries on a shared transaction."""
         with app.app_context():
             data = _create_visible_tracked_txn(seed_user, seed_periods)
@@ -250,10 +240,7 @@ class TestCompanionAccess:
 class TestPopoverIntegration:
     """Tests for entry section rendering in the full edit popover."""
 
-    def test_tracked_txn_has_entries_section(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_tracked_txn_has_entries_section(self, app, auth_client, seed_entry_template):
         """Full edit popover for tracked transaction contains entries section."""
         with app.app_context():
             txn = seed_entry_template["transaction"]

@@ -37,7 +37,7 @@ from app.enums import (
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
 )
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account
 from app.services import ledger_report_service
 from app.services.cash_ledger import account_opening_fact
@@ -81,9 +81,9 @@ def _correction_legs(account_id, booked_on):
     :func:`_true_up_day`, so a day is one correction.  A cell netting ``$0.00`` is
     left out.  Named by the enums' string values so a case states the row it means.
     """
-    owner_id = _db.session.get(Account, account_id).user_id
+    owner_id = db.session.get(Account, account_id).user_id
     nets = {}
-    for _scenario_id, line in owner_worked_out_lines(_db.session, owner_id):
+    for _scenario_id, line in owner_worked_out_lines(db.session, owner_id):
         if (
             line.budgeted_period_id is None
             and line.entry_date == booked_on
@@ -137,12 +137,12 @@ def _true_up(account, balance, days_after_opening=None):
     from app.models.account import AccountAnchorHistory
 
     opening = (
-        _db.session.query(AccountAnchorHistory)
+        db.session.query(AccountAnchorHistory)
         .filter_by(account_id=account.id)
         .order_by(AccountAnchorHistory.observed_on, AccountAnchorHistory.id)
         .first()
     )
-    _db.session.add(AccountAnchorHistory(
+    db.session.add(AccountAnchorHistory(
         account_id=account.id,
         anchor_balance=Decimal(str(balance)),
         created_at=opening.created_at + timedelta(
@@ -157,7 +157,7 @@ def _true_up(account, balance, days_after_opening=None):
             days=days_after_opening or _TRUE_UP_DAYS_AFTER_OPENING,
         ),
     ))
-    _db.session.flush()
+    db.session.flush()
 
 
 def account_asset_class_name(account):
@@ -180,8 +180,7 @@ def _fund_before_the_opening(seed_user, account, amount):
     its own day), leaving ``ledger_before`` equal to the asserted figure.
     """
     return create_settled_transfer(
-        seed_user, _db.session,
-        from_account=seed_user["account"],
+        seed_user, from_account=seed_user["account"],
         to_account=account,
         period=seed_user["bootstrap_period"],
         amount=Decimal(str(amount)),
@@ -206,17 +205,17 @@ def _retype(account, type_name):
     from app.models.ref import AccountType
 
     account.account_type_id = (
-        _db.session.query(AccountType).filter_by(name=type_name).one().id
+        db.session.query(AccountType).filter_by(name=type_name).one().id
     )
-    _db.session.flush()
-    _db.session.expire(account)
+    db.session.flush()
+    db.session.expire(account)
 
 
 
 def _opened_account(seed_user, type_name, name, opening):
     """Create an account of *type_name* opened three days ago at *opening*."""
     return create_account_of_type(
-        seed_user, _db.session, type_name, name,
+        seed_user, db.session, type_name, name,
         anchor_balance=Decimal(str(opening)),
         observed_on=display_today() - timedelta(days=3),
     )
@@ -229,7 +228,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
         "type_name,expected_kind,expected_class", _TRUE_UP_COUNTER_BY_TYPE,
     )
     def test_a_true_up_books_its_counter_leg_by_account_kind(
-        self, app, db, seed_user, type_name, expected_kind, expected_class,
+        self, app, seed_user, type_name, expected_kind, expected_class,
     ):
         """Each account kind's true-up books its counter leg where R-FO says.
 
@@ -256,9 +255,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             }
 
     @pytest.mark.parametrize("type_name", ["Checking", "Savings"])
-    def test_a_balance_typed_for_checking_books_nothing(
-        self, app, db, seed_user, type_name,
-    ):
+    def test_a_balance_typed_for_checking_books_nothing(self, app, seed_user, type_name):
         """$1,150.00 typed over a $1,000.00 opening: the books stay at $1,000.00.
 
         A check against the records moves no money (ruling#5020), so the day it
@@ -273,14 +270,14 @@ class TestTheTrueUpCounterLegNamesTheDifference:
 
             assert _correction_legs(account.id, _true_up_day()) == {}
             assert ledger_net(
-                _db.session, linked_key(account), seed_user["scenario"].id,
+                db.session, linked_key(account), seed_user["scenario"].id,
             ) == Decimal("1000.00")
 
     @pytest.mark.parametrize(
         "type_name,expected_kind,_expected_class", _TRUE_UP_COUNTER_BY_TYPE,
     )
     def test_the_opening_books_to_equity_whatever_the_account_is(
-        self, app, db, seed_user, type_name, expected_kind, _expected_class,
+        self, app, seed_user, type_name, expected_kind, _expected_class,
     ):
         """An OPENING always books to the equity row, never to the true-up's.
 
@@ -310,14 +307,12 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             # 1000.00 opened = a 150.00 true-up, booked -150.00 on its counter.
             if expected_kind is not LedgerAccountKindEnum.ANCHOR_EQUITY:
                 assert ledger_net(
-                    _db.session,
+                    db.session,
                     account_counter_key(expected_kind, account.id),
                     seed_user["scenario"].id,
                 ) == Decimal("-150.00")
 
-    def test_an_opening_the_records_explain_still_leaves_a_gain_a_gain(
-        self, app, db, seed_user,
-    ):
+    def test_an_opening_the_records_explain_still_leaves_a_gain_a_gain(self, app, seed_user):
         """An opening that books NOTHING does not make the next correction capital.
 
         **This case exists because a first fix of a sibling defect failed it.**
@@ -377,15 +372,13 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             # it at the write door; until then this is what the ledger says and
             # a test that hid it would be worse than one that states it.
             assert ledger_net(
-                _db.session, gain, seed_user["scenario"].id,
+                db.session, gain, seed_user["scenario"].id,
             ) == Decimal("850.00"), (
                 "a market gain after an opening the records explained was "
                 "booked as capital, which is the defect R-FO closes"
             )
 
-    def test_a_zero_opening_is_still_the_opening(
-        self, app, db, seed_user,
-    ):
+    def test_a_zero_opening_is_still_the_opening(self, app, seed_user):
         """The account's EARLIEST assertion opens the books, even asserting $0.
 
         The rule is a property of the assertion history, not of the delta
@@ -411,9 +404,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
                 ("unrealized_change", "Unrealized"): Decimal("-22909.02"),
             }
 
-    def test_the_linked_leg_is_untouched_by_the_dispatch(
-        self, app, db, seed_user,
-    ):
+    def test_the_linked_leg_is_untouched_by_the_dispatch(self, app, seed_user):
         """Balance neutrality: only the COUNTER side moved.
 
         Two accounts differing ONLY in type -- one card (which books to
@@ -436,9 +427,9 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             scenario_id = seed_user["scenario"].id
             plain_linked = linked_key(plain)
             modelled_linked = linked_key(modelled)
-            assert ledger_net(_db.session, plain_linked, scenario_id) == Decimal("1150.00")
-            assert ledger_net(_db.session, modelled_linked, scenario_id) == (
-                ledger_net(_db.session, plain_linked, scenario_id)
+            assert ledger_net(db.session, plain_linked, scenario_id) == Decimal("1150.00")
+            assert ledger_net(db.session, modelled_linked, scenario_id) == (
+                ledger_net(db.session, plain_linked, scenario_id)
             )
 
 
@@ -477,10 +468,10 @@ class TestARetypeRePointsTheTrueUp:
                 LedgerAccountKindEnum.INTEREST_INCOME, account.id,
             )
             linked = linked_key(account)
-            assert ledger_net(_db.session, interest, scenario_id) == (
+            assert ledger_net(db.session, interest, scenario_id) == (
                 Decimal("-150.00")
             )
-            linked_before = ledger_net(_db.session, linked, scenario_id)
+            linked_before = ledger_net(db.session, linked, scenario_id)
 
             # The account is now an INVESTMENT, so the dispatch names a
             # different counter row for its true-up.
@@ -489,17 +480,17 @@ class TestARetypeRePointsTheTrueUp:
             gain = account_counter_key(
                 LedgerAccountKindEnum.UNREALIZED_CHANGE, account.id,
             )
-            assert ledger_net(_db.session, gain, scenario_id) == (
+            assert ledger_net(db.session, gain, scenario_id) == (
                 Decimal("-150.00")
             )
-            assert ledger_net(_db.session, interest, scenario_id) == (
+            assert ledger_net(db.session, interest, scenario_id) == (
                 Decimal("0.00")
             )
             # The opening stays on equity; only the true-up's $150.00 moved.
-            assert ledger_net(_db.session, equity, scenario_id) == (
+            assert ledger_net(db.session, equity, scenario_id) == (
                 Decimal("-1000.00")
             )
-            assert ledger_net(_db.session, linked, scenario_id) == (
+            assert ledger_net(db.session, linked, scenario_id) == (
                 linked_before
             )
 
@@ -519,16 +510,16 @@ class TestARetypeRePointsTheTrueUp:
             _true_up(account, "1150.00")
             scenario_id = seed_user["scenario"].id
             assert ledger_net(
-                _db.session, linked_key(account), scenario_id,
+                db.session, linked_key(account), scenario_id,
             ) == Decimal("1000.00")
 
             _retype(account, "Roth IRA")
 
             assert ledger_net(
-                _db.session, linked_key(account), scenario_id,
+                db.session, linked_key(account), scenario_id,
             ) == Decimal("1150.00")
             assert ledger_net(
-                _db.session,
+                db.session,
                 account_counter_key(LedgerAccountKindEnum.UNREALIZED_CHANGE, account.id),
                 scenario_id,
             ) == Decimal("-150.00")
@@ -537,9 +528,7 @@ class TestARetypeRePointsTheTrueUp:
 class TestTheStatementsReportTheDifference:
     """The two ways this change could have gone silently wrong."""
 
-    def test_an_unrealized_change_is_reported_below_net_income(
-        self, app, db, seed_user,
-    ):
+    def test_an_unrealized_change_is_reported_below_net_income(self, app, seed_user):
         """The gain appears on the income statement WITHOUT entering net income.
 
         The defect R-FO closes is that investment return was invisible; the
@@ -553,7 +542,7 @@ class TestTheStatementsReportTheDifference:
                 seed_user, "Roth IRA", "Reported Roth", "1000.00",
             )
             _true_up(account, "1150.00")
-            _db.session.commit()
+            db.session.commit()
 
             # The window follows the CORRECTION's civil day, not today's: the
             # suite's clock sweep runs at month and year boundaries, where an
@@ -579,9 +568,7 @@ class TestTheStatementsReportTheDifference:
                 report.net_income + Decimal("150.00")
             )
 
-    def test_an_interest_true_up_is_ordinary_income(
-        self, app, db, seed_user,
-    ):
+    def test_an_interest_true_up_is_ordinary_income(self, app, seed_user):
         """An INTEREST account's true-up lands in Income, not below the line.
 
         The other half of the dispatch: interest a savings account paid IS
@@ -593,7 +580,7 @@ class TestTheStatementsReportTheDifference:
                 seed_user, "Money Market", "Reported MM", "1000.00",
             )
             _true_up(account, "1015.01")
-            _db.session.commit()
+            db.session.commit()
 
             # The window follows the CORRECTION's civil day, not today's: the
             # suite's clock sweep runs at month and year boundaries, where an
@@ -613,9 +600,7 @@ class TestTheStatementsReportTheDifference:
             assert report.unrealized.lines == []
             assert report.comprehensive_income == report.net_income
 
-    def test_the_balance_sheet_still_ties_out_with_a_gain_posted(
-        self, app, db, seed_user,
-    ):
+    def test_the_balance_sheet_still_ties_out_with_a_gain_posted(self, app, seed_user):
         """Assets == Liabilities + Equity, with the gain folded into equity.
 
         The trial balance is what a new reporting class can break: every class
@@ -629,7 +614,7 @@ class TestTheStatementsReportTheDifference:
                 seed_user, "Roth IRA", "Tie-out Roth", "1000.00",
             )
             _true_up(account, "1150.00")
-            _db.session.commit()
+            db.session.commit()
 
             report = ledger_report_service.compute_balance_sheet(
                 route_pass(seed_user["user"].id), display_today(),
@@ -646,9 +631,7 @@ class TestTheStatementsReportTheDifference:
             )
             assert report.tie_out.ledger_net == 0
 
-    def test_an_owner_with_no_position_gets_no_unrealized_line(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_no_position_gets_no_unrealized_line(self, app, seed_user):
         """A plain-checking owner's statements are untouched by this step.
 
         The regression guard for everyone the ruling does not concern: with no
@@ -662,7 +645,7 @@ class TestTheStatementsReportTheDifference:
                 seed_user, "Checking", "Plain Only", "1000.00",
             )
             _true_up(account, "1150.00")
-            _db.session.commit()
+            db.session.commit()
 
             observed = _true_up_day()
             income = ledger_report_service.compute_income_statement(
@@ -691,7 +674,7 @@ class TestTheDispatchIsNotVacuous:
     """Negative controls: each guard is SHOWN to fire."""
 
     def test_booking_every_kind_to_equity_fails_the_dispatch_case(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """The pre-R-FO behaviour, planted, is caught.
 

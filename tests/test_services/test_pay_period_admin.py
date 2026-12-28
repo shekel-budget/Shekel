@@ -34,6 +34,7 @@ import pytest
 
 from app.enums import RecurrenceUnitEnum, StatusEnum
 from app.exceptions import PayPeriodLocked, ValidationError
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
 from app.services import (
@@ -155,7 +156,7 @@ def _derived(period):
 class TestClassifyPeriodLock:
     """The classifier returns the correct reason, or None for a mutable period."""
 
-    def test_future_empty_period_is_mutable(self, app, db, seed_user):
+    def test_future_empty_period_is_mutable(self, app, seed_user):
         """A future period with no settled txn / anchor / rule -> None."""
         with app.app_context():
             periods = _make_future_periods(db.session, seed_user)
@@ -169,7 +170,7 @@ class TestClassifyPeriodLock:
                 bootstrap, date(2026, 6, 13),
             ) == PeriodLockReason.HISTORICAL
 
-    def test_settled_transaction_locks(self, app, db, seed_user):
+    def test_settled_transaction_locks(self, app, seed_user):
         """A future period holding a Paid (settled) txn -> SETTLED_TXN."""
         with app.app_context():
             periods = _make_future_periods(db.session, seed_user)
@@ -179,7 +180,7 @@ class TestClassifyPeriodLock:
             )
             assert _lock(periods[1], display_today()) == PeriodLockReason.SETTLED_TXN
 
-    def test_projected_only_period_not_locked(self, app, db, seed_user):
+    def test_projected_only_period_not_locked(self, app, seed_user):
         """A future period holding only a Projected txn -> None (mutable)."""
         with app.app_context():
             periods = _make_future_periods(db.session, seed_user)
@@ -189,7 +190,7 @@ class TestClassifyPeriodLock:
             )
             assert _lock(periods[1], display_today()) is None
 
-    def test_soft_deleted_settled_not_locked(self, app, db, seed_user):
+    def test_soft_deleted_settled_not_locked(self, app, seed_user):
         """A soft-deleted settled row does not lock -- the user removed it."""
         with app.app_context():
             periods = _make_future_periods(db.session, seed_user)
@@ -210,9 +211,7 @@ class TestClassifyPeriodLock:
             deleted.is_deleted = True
             assert _lock(periods[1], display_today()) is None
 
-    def test_a_hidden_row_still_holding_its_payment_locks(
-        self, app, db, seed_user,
-    ):
+    def test_a_hidden_row_still_holding_its_payment_locks(self, app, seed_user):
         """The other side: a hidden item that still HOLDS money cannot be stored.
 
         No door leaves one since ruling **R-CC75**; the transfer's soft
@@ -240,7 +239,7 @@ class TestClassifyPeriodLock:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 periods[1], amount=Decimal("1200.00"),
             )
             db.session.commit()
@@ -263,7 +262,7 @@ class TestClassifyPeriodLock:
                 seed_user["account"].id, savings.id,
             ]
 
-    def test_cancelled_transaction_not_settled_lock(self, app, db, seed_user):
+    def test_cancelled_transaction_not_settled_lock(self, app, seed_user):
         """A Cancelled txn is not settled, so it does not SETTLED_TXN-lock.
 
         This is the basis for the discard-gate split: Credit / Cancelled
@@ -291,9 +290,7 @@ class TestClassifyPeriodLock:
             bootstrap = seed_user["bootstrap_period"]
             assert _lock(bootstrap, _BOOTSTRAP_AS_OF) is None
 
-    def test_a_recurrence_rules_start_no_longer_locks_a_period(
-        self, app, db, seed_user,
-    ):
+    def test_a_recurrence_rules_start_no_longer_locks_a_period(self, app, seed_user):
         """``RECURRENCE_ANCHOR`` was DELETED at plan step R7b-4.
 
         It refused to delete a period some rule's ``start_period_id`` pointed
@@ -328,7 +325,7 @@ class TestClassifyPeriodLock:
             assert rule.newest.starts_on == periods[3].start_date
             assert _lock(periods[3], display_today()) is None
 
-    def test_historical_precedes_settled(self, app, db, seed_user):
+    def test_historical_precedes_settled(self, app, seed_user):
         """A historical period with a settled txn still reports HISTORICAL."""
         with app.app_context():
             bootstrap = seed_user["bootstrap_period"]
@@ -340,7 +337,7 @@ class TestClassifyPeriodLock:
                 bootstrap, date(2026, 6, 13),
             ) == PeriodLockReason.HISTORICAL
 
-    def test_settled_precedes_account_anchor(self, app, db, seed_user):
+    def test_settled_precedes_account_anchor(self, app, seed_user):
         """A non-historical anchor period with a settled txn reports SETTLED_TXN."""
         with app.app_context():
             bootstrap = seed_user["bootstrap_period"]
@@ -365,9 +362,7 @@ class TestClassifyScheduleLocks:
     ``.get``-ing it, and that every reason is reachable.*
     """
 
-    def test_it_keys_every_saved_period_and_nothing_else(
-        self, app, db, seed_user,
-    ):
+    def test_it_keys_every_saved_period_and_nothing_else(self, app, seed_user):
         """The key set is the owner's saved schedule, exactly.
 
         ``gate_unlocked_tail`` reads ``locks[period.period_id]`` for every
@@ -387,9 +382,7 @@ class TestClassifyScheduleLocks:
                 .filter_by(user_id=user_id).all()
             }
 
-    def test_one_schedule_reaches_three_different_reasons(
-        self, app, db, seed_user,
-    ):
+    def test_one_schedule_reaches_three_different_reasons(self, app, seed_user):
         """HISTORICAL, SETTLED_TXN and mutable all appear in one answer.
 
         A single fixed ``as_of`` exercises every branch, so a classifier that
@@ -434,7 +427,7 @@ class TestTheDoorsDecideOnTheOwnersDay:
     """
 
     def test_a_paycheck_that_has_not_ended_on_the_owners_clock_is_deletable(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """The clocks are SPLIT, and the split is asserted rather than assumed.
 
@@ -462,7 +455,7 @@ class TestTheDoorsDecideOnTheOwnersDay:
             assert deleted == 3
 
     def test_the_same_paycheck_one_day_later_is_history_and_refused(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """The other side of the boundary, so the case above is not vacuous.
 
@@ -500,9 +493,7 @@ class TestTheGateRefusesAMapItCannotIndex:
     a guard.
     """
 
-    def test_a_lock_map_missing_a_doomed_period_raises_rather_than_deleting(
-        self, app, db, seed_user,
-    ):
+    def test_a_lock_map_missing_a_doomed_period_raises_rather_than_deleting(self, app, seed_user):
         """A caller that classified a different set fails loud.
 
         Unreachable through the two doors -- both classify the same window they
@@ -529,21 +520,17 @@ class TestTheGateRefusesAMapItCannotIndex:
             }
 
             with pytest.raises(KeyError) as excinfo:
-                # pylint: disable=protected-access
                 pay_period_gates.gate_unlocked_tail(
                     saved, kept, partial,
                 )
             assert str(missing) in str(excinfo.value)
 
-    def test_the_same_call_with_the_complete_map_answers(
-        self, app, db, seed_user,
-    ):
+    def test_the_same_call_with_the_complete_map_answers(self, app, seed_user):
         """The control's other side, so the raise above is not the only outcome."""
         with app.app_context():
             periods = _make_future_periods(db.session, seed_user)
             calendar = calendar_for(seed_user["user"].id)
             kept = calendar.period_by_id(periods[0].id)
-            # pylint: disable=protected-access
             doomed = pay_period_gates.gate_unlocked_tail(
                 calendar.saved(), kept,
                 pay_period_locks.classify_schedule_locks(
@@ -597,9 +584,7 @@ class TestAnOwnerWithNoPaydaysReachesEveryDoor:
                 )
             assert "Generate" in str(excinfo.value)
 
-    def test_regenerate_appends_rather_than_rebuilding(
-        self, app, db, bare_user_with_cadence,
-    ):
+    def test_regenerate_appends_rather_than_rebuilding(self, app, bare_user_with_cadence):
         """With no tail to retire, regenerate degrades to a plain append."""
         with app.app_context():
             user_id = bare_user_with_cadence["user"].id
@@ -612,9 +597,7 @@ class TestAnOwnerWithNoPaydaysReachesEveryDoor:
                 date(2026, 9, 4), date(2026, 9, 18), date(2026, 10, 2),
             ]
 
-    def test_reset_builds_a_schedule_from_nothing(
-        self, app, db, bare_user_with_cadence,
-    ):
+    def test_reset_builds_a_schedule_from_nothing(self, app, bare_user_with_cadence):
         """Reset retires an empty set and records the batch."""
         with app.app_context():
             user_id = bare_user_with_cadence["user"].id
@@ -681,7 +664,7 @@ class TestAnOwnerWithNoPaydaysReachesEveryDoor:
             with pytest.raises(PayCalendarError, match="no pay calendar"):
                 pay_period_admin.extend_pay_periods(bare_user["user"].id, 2)
 
-    def test_reset_repairs_a_row_less_owner(self, app, db, bare_user):
+    def test_reset_repairs_a_row_less_owner(self, app, bare_user):
         """The one door that must work WITHOUT a calendar, because it makes one.
 
         Plan step ``pay_calendar:C4-d`` gave the application one answer for "no
@@ -724,9 +707,7 @@ class TestTruncateResolvesItsFactsOnce:
     is the argument that makes ``gate_unlocked_tail``'s indexing safe.
     """
 
-    def test_it_classifies_the_whole_schedule_exactly_once(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_it_classifies_the_whole_schedule_exactly_once(self, app, seed_user, monkeypatch):
         """One call, keyed over every saved period rather than the doomed tail."""
         calls = []
         real = pay_period_admin.classify_schedule_locks
@@ -771,12 +752,12 @@ class TestInvariantChecker:
     period, and a transaction pointing at a deleted period.
     """
 
-    def test_passes_on_healthy_schedule(self, app, db, bare_periods):
+    def test_passes_on_healthy_schedule(self, app, bare_periods):
         """A contiguous, in-order schedule satisfies every invariant."""
         with app.app_context():
             assert_pay_period_invariants(db.session, bare_periods[0].user_id)
 
-    def test_passes_on_full_user_data(self, app, db, seed_full_user_data):
+    def test_passes_on_full_user_data(self, app, seed_full_user_data):
         """A user with accounts, periods, and transactions passes.
 
         Exercises the anchor-integrity and orphan invariants on real

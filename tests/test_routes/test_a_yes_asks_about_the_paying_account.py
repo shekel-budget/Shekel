@@ -96,11 +96,8 @@ def _today(request):
 
 
 @pytest.fixture(name="client")
-def _client(today, request):  # pylint: disable=unused-argument
-    """The signed-in client.
-
-    Pylint: ``unused-argument`` -- *today* orders the clock before the sign-in.
-    """
+def _client(request):
+    """The signed-in client."""
     return request.getfixturevalue("auth_client")
 
 
@@ -456,7 +453,7 @@ class TestInAPaidPaymentsPopup:
 
 @_READS
 @pytest.mark.parametrize("today", [_JAN_15], indirect=True)
-@pytest.mark.usefixtures("today", "checking")
+@pytest.mark.usefixtures("checking")
 def test_a_line_dated_later_leaves_the_answer(  # pylint: disable=too-many-arguments
     client, seed_user, card, sent, *, already_out, unexplained,
 ):
@@ -481,11 +478,12 @@ class TestWhatEndsANo:
     """Evidence that the bank had taken the money before that balance."""
 
     @pytest.fixture(name="not_yet", autouse=True)
-    def _answered_not_yet(self, client, seed_user, card, sent, checking):  # pylint: disable=unused-argument
+    def _answered_not_yet(self, request, client, seed_user, card, sent):
         """$200.00 sent on Jan 13 and not yet out of that day's $2,000.00.
 
-        Pylint: ``unused-argument`` -- *checking* types the balance answered about.
+        *checking* types the balance answered about.
         """
+        request.getfixturevalue("checking")
         _paid(client, seed_user, card, sent, False)
 
     @pytest.mark.parametrize(("today", "bank_day", "unexplained", "asks"), [
@@ -566,7 +564,6 @@ class TestWhatEndsANo:
         )
         assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
-    @pytest.mark.usefixtures("card")
     def test_undone_and_paid_again(self, seed_user, sent):
         """Undoing the payment takes the answer with it: nothing says it had not been taken.
 

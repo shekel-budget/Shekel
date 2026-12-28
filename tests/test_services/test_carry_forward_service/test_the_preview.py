@@ -51,7 +51,6 @@ def _read_only_session_snapshot():
 class TestPreviewCarryForwardEmptyAndShortCircuits:
     """Boundary cases: empty period, same-period, missing periods."""
 
-    @pytest.mark.usefixtures("db")
     def test_empty_source_returns_empty_plans(
         self, app, seed_user, seed_periods,
     ):
@@ -78,9 +77,7 @@ class TestPreviewCarryForwardEmptyAndShortCircuits:
             assert preview.source_period.period_id == seed_periods[0].id
             assert preview.target_period.period_id == seed_periods[1].id
 
-    def test_same_period_returns_empty_plans(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_same_period_returns_empty_plans(self, app, seed_user, seed_periods):
         """source == target short-circuits identically to carry_forward_unpaid.
 
         The mutating service returns 0 in this case; the preview
@@ -103,7 +100,6 @@ class TestPreviewCarryForwardEmptyAndShortCircuits:
             assert preview.plans == []
             assert preview.any_blocked is False
 
-    @pytest.mark.usefixtures("db")
     def test_missing_source_period_raises_not_found(
         self, app, seed_user, seed_periods,
     ):
@@ -115,7 +111,7 @@ class TestPreviewCarryForwardEmptyAndShortCircuits:
                     balance_ctx=BalanceContext.build(seed_user["user"].id),
                 )
 
-    @pytest.mark.usefixtures("db", "seed_second_user")
+    @pytest.mark.usefixtures("seed_second_user")
     def test_unowned_source_period_raises_not_found(
         self, app, seed_user, seed_periods, seed_second_periods,
     ):
@@ -138,9 +134,7 @@ class TestPreviewCarryForwardEmptyAndShortCircuits:
 class TestPreviewCarryForwardEnvelopePlans:
     """Each envelope-row outcome in carry_forward_unpaid has a matching plan."""
 
-    def test_partial_spend_plan_actionable_with_target_amounts(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_partial_spend_plan_actionable_with_target_amounts(self, app, seed_user, seed_periods):
         """Mirror of TestCarryForwardEnvelopePartialSpend, no mutations.
 
         Worked example: $100 envelope, $65 entries, target rule-
@@ -187,9 +181,7 @@ class TestPreviewCarryForwardEnvelopePlans:
             assert preview.discrete_count == 0
             assert preview.transfer_count == 0
 
-    def test_zero_entries_plan_rolls_full_estimate(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_zero_entries_plan_rolls_full_estimate(self, app, seed_user, seed_periods):
         """Empty entries: plan.entries_sum == 0, leftover == estimated."""
         with app.app_context():
             template = _create_envelope_template(
@@ -212,7 +204,7 @@ class TestPreviewCarryForwardEnvelopePlans:
             assert plan.blocked is False
 
     def test_overspend_plan_names_a_target_it_rolls_nothing_into(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Overspend: leftover == 0, and the target stands at $100 either side.
 
@@ -246,7 +238,7 @@ class TestPreviewCarryForwardEnvelopePlans:
             assert plan.blocked is False
 
     def test_missing_target_with_active_rule_predicts_generation(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """No target row + active rule: plan.target_will_be_generated == True.
 
@@ -303,7 +295,7 @@ class TestPreviewCarryForwardDiscretePlans:
     """A discrete plan names the figure its row's amount resolves to."""
 
     def test_each_discrete_plan_names_its_own_rows_resolved_figure(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two discrete rows, two figures, each on its own plan.
 
@@ -347,9 +339,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
     the canonical, or two rows answering one occurrence.
     """
 
-    def test_settled_target_is_actionable_creates_separate_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_settled_target_is_actionable_creates_separate_row(self, app, seed_user, seed_periods):
         """Target Paid -> actionable plan predicting a separate new row.
 
         Mirrors TestCarryForwardEnvelopeSettledTarget but read-only.
@@ -381,9 +371,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             assert plan.leftover == Decimal("60.00")
             assert plan.target_estimated_after == Decimal("60.00")
 
-    def test_template_inactive_is_actionable_creates_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_template_inactive_is_actionable_creates_row(self, app, seed_user, seed_periods):
         """No target + a rule that fires elsewhere: actionable, a fresh row.
 
         The Father's Day shape: the source is the engine's row under the
@@ -409,9 +397,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             assert plan.leftover == Decimal("70.00")
             assert plan.target_estimated_after == Decimal("70.00")
 
-    def test_two_mutable_targets_marked_blocked_ambiguous(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_mutable_targets_marked_blocked_ambiguous(self, app, seed_user, seed_periods):
         """An override beside the canonical -> blocked, BLOCK_AMBIGUOUS_TARGETS.
 
         Two mutable rows a CADENCE names are no longer ambiguous (the case
@@ -441,9 +427,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             )
             assert "open row" in plan.block_reason.lower()
 
-    def test_two_targets_answering_different_occurrences_top_up_the_earliest(
-        self, app, db, seed_user,
-    ):
+    def test_two_targets_answering_different_occurrences_top_up_the_earliest(self, app, seed_user):
         """A cadence that names one paycheck twice is NOT ambiguous.
 
         **The developer's ruling of 2026-08-28**, and the case plan step R17
@@ -522,9 +506,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             _assert_rolled_into(first, "170.00", source)
             _assert_rolled_into(second, "100.00")
 
-    def test_two_targets_on_one_date_at_two_places_top_up_the_earlier_place(
-        self, app, db, seed_user,
-    ):
+    def test_two_targets_on_one_date_at_two_places_top_up_the_earlier_place(self, app, seed_user):
         """Two places of one schedule can share a date, and are still two obligations.
 
         Step#5216: a row keeps its day when its place's new date has passed, and the
@@ -569,9 +551,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             _assert_rolled_into(first, "170.00", source)
             _assert_rolled_into(second, "100.00")
 
-    def test_an_override_sibling_in_the_target_still_blocks(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_override_sibling_in_the_target_still_blocks(self, app, seed_user, seed_periods):
         """A row the OWNER owns is never chosen by an occurrence tie-break.
 
         An adversarial review of plan step R17 found this: a row moved into the
@@ -626,7 +606,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             )
 
     def test_two_targets_answering_the_SAME_occurrence_still_block(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The corrupt state the guard was actually written for still refuses.
 
@@ -678,7 +658,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             )
 
     def test_only_soft_deleted_target_is_actionable_creates_row(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Only soft-deleted rows in target -> actionable, predicts a fresh row.
 
@@ -707,9 +687,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             # Leftover: 100 estimated - 30 entries = 70.
             assert plan.target_estimated_after == Decimal("70.00")
 
-    def test_blocked_plans_excluded_from_actionable_count(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_blocked_plans_excluded_from_actionable_count(self, app, seed_user, seed_periods):
         """Blocked envelope plans do not count toward envelope_count.
 
         envelope_count names ACTIONABLE plans for the modal's summary

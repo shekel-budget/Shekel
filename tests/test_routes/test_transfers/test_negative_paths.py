@@ -2,6 +2,8 @@
 owner proof of every write door.
 """
 
+import pytest
+
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
@@ -24,7 +26,7 @@ from ._helpers import (
 class TestTransferNegativePaths:
     """Negative-path tests: nonexistent IDs, IDOR, idempotent ops, validation."""
 
-    def test_update_nonexistent_transfer_instance(self, app, auth_client, seed_user):
+    def test_update_nonexistent_transfer_instance(self, app, auth_client):
         """PATCH /transfers/instance/999999 for a nonexistent transfer returns 404."""
         with app.app_context():
             resp = auth_client.patch(
@@ -89,9 +91,7 @@ class TestTransferNegativePaths:
             db.session.refresh(xfer)
             assert xfer.status.name == "Cancelled"
 
-    def test_quick_edit_other_users_transfer_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_quick_edit_other_users_transfer_idor(self, app, auth_client, second_user):
         """GET /transfers/quick-edit/<id> for another user's transfer returns 404."""
         with app.app_context():
             other_xfer = _create_second_user_transfer(second_user)
@@ -103,9 +103,7 @@ class TestTransferNegativePaths:
             assert b"Other Transfer" not in resp.data
             assert b"100.00" not in resp.data
 
-    def test_full_edit_other_users_transfer_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_full_edit_other_users_transfer_idor(self, app, auth_client, second_user):
         """GET /transfers/<id>/full-edit for another user's transfer returns 404."""
         with app.app_context():
             other_xfer = _create_second_user_transfer(second_user)
@@ -114,9 +112,7 @@ class TestTransferNegativePaths:
 
             assert resp.status_code == 404
 
-    def test_mark_done_other_users_transfer_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_mark_done_other_users_transfer_idor(self, app, auth_client, second_user):
         """POST /transfers/instance/<id>/mark-done for another user's transfer returns 404."""
         with app.app_context():
             other_xfer = _create_second_user_transfer(second_user)
@@ -133,9 +129,7 @@ class TestTransferNegativePaths:
             refreshed = db.session.get(Transfer, other_xfer.id)
             assert refreshed.status_id == original_status_id
 
-    def test_cancel_other_users_transfer_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_cancel_other_users_transfer_idor(self, app, auth_client, second_user):
         """POST /transfers/instance/<id>/cancel for another user's transfer returns 404."""
         with app.app_context():
             other_xfer = _create_second_user_transfer(second_user)
@@ -263,9 +257,8 @@ class TestTransferDoorsResolveOwnershipStructurally:
             .first()
         )
 
-    def test_ad_hoc_create_hydrates_no_pay_period_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_ad_hoc_create_hydrates_no_pay_period_row(self, app, auth_client, seed_user):
         """POST /transfers/ad-hoc refuses a foreign period, loading none."""
         with app.app_context():
             other = _create_other_user_with_template()
@@ -321,9 +314,8 @@ class TestTransferDoorsResolveOwnershipStructurally:
                 f"the submitted id against the owner's derived calendar"
             )
 
-    def test_template_create_hydrates_no_pay_period_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_template_create_hydrates_no_pay_period_row(self, app, auth_client, seed_user):
         """POST /transfers refuses a foreign start period, loading none.
 
         The refusal itself -- and that it fires for a RECURRING cadence, where

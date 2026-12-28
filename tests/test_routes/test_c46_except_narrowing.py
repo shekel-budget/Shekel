@@ -91,9 +91,8 @@ class TestSalaryNarrowCatch:
     are no longer swept under the same generic flash).
     """
 
-    def test_create_profile_data_error_handled(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_profile_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` on ``create_profile`` commit triggers narrow catch."""
         with app.app_context():
             filing_status = db.session.query(FilingStatus).filter_by(
@@ -130,9 +129,8 @@ class TestSalaryNarrowCatch:
             ).all()
             assert persisted == []
 
-    def test_update_profile_data_error_handled(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_profile_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` on ``update_profile`` commit triggers narrow catch."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -164,9 +162,8 @@ class TestSalaryNarrowCatch:
             refreshed = db.session.get(SalaryProfile, profile.id)
             assert refreshed.name == original_name
 
-    def test_add_raise_data_error_handled(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_raise_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` (non-Integrity) on ``add_raise`` commit triggers narrow catch.
 
         The ``except IntegrityError`` branch above the narrowed
@@ -203,9 +200,8 @@ class TestSalaryNarrowCatch:
             ).all()
             assert persisted == []
 
-    def test_delete_raise_data_error_handled(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_delete_raise_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` on ``delete_raise`` commit triggers narrow catch."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -239,9 +235,8 @@ class TestSalaryNarrowCatch:
             still_there = db.session.get(SalaryRaise, raise_id)
             assert still_there is not None
 
-    def test_update_raise_data_error_handled(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_raise_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` (non-Integrity) on ``update_raise`` commit triggers narrow catch."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -285,9 +280,8 @@ class TestSalaryNarrowCatch:
             assert refreshed.raise_type_id == raise_type.id
             assert refreshed.percentage == original_pct
 
-    def test_add_deduction_data_error_handled(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_add_deduction_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` (non-Integrity) on ``add_line`` commit triggers narrow catch."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -322,9 +316,8 @@ class TestSalaryNarrowCatch:
             ).all()
             assert persisted == []
 
-    def test_delete_deduction_data_error_handled(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_delete_deduction_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` on ``delete_line`` commit triggers narrow catch."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -362,9 +355,8 @@ class TestSalaryNarrowCatch:
             still_there = db.session.get(PaycheckLine, ded_id)
             assert still_there is not None
 
-    def test_update_deduction_data_error_handled(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_deduction_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` (non-Integrity) on ``update_line`` commit triggers narrow catch."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -432,8 +424,9 @@ class TestRegenerateHelperNarrowCatch:
     ``test_the_rails_lost_race`` the rail's race.
     """
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_helper_logs_sqlalchemy_error_with_profile_id(
-        self, app, auth_client, seed_user, seed_periods, caplog,
+        self, app, auth_client, seed_user, caplog,
     ):
         """Helper logs the profile-id when regenerate raises SQLAlchemyError.
 
@@ -505,9 +498,8 @@ class TestNonSqlAlchemyErrorPropagates:
     logs as anything other than a routine user error.
     """
 
-    def test_create_profile_runtime_error_propagates(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_profile_runtime_error_propagates(self, app, auth_client):
         """``RuntimeError`` from commit is no longer swallowed."""
         with app.app_context():
             filing_status = db.session.query(FilingStatus).filter_by(

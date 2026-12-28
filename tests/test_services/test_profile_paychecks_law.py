@@ -19,6 +19,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import WithholdingKindEnum
+from app.extensions import db
 from app.services import paycheck_calculator
 from app.services.income_service import ProfilePaychecks
 from app.services.pay_calendar import calendar_for
@@ -44,7 +45,7 @@ _LAW_TO_2026 = TaxLaw(years=(
 _RESOLVE = ("app.services.tax_config_service", "_configs_from_series")
 
 
-def _pricer_and_paydays(db, seed_user):
+def _pricer_and_paydays(seed_user):
     """Return an NC filer's pricer, $5,000.00 a paycheck, and its saved 2026 paydays.
 
     ``seed_periods`` saves ten paydays from 2026-01-02, the first of which
@@ -60,9 +61,9 @@ def _pricer_and_paydays(db, seed_user):
 class TestThePricersLaw:
     """``law`` answers one set per year, and ``over`` prices on it."""
 
-    def test_a_year_is_resolved_once_and_answers_the_same_set(self, db, seed_user):
+    def test_a_year_is_resolved_once_and_answers_the_same_set(self, seed_user):
         """Two asks for 2026: one resolution, and the second ask is the first's object."""
-        paychecks, _ = _pricer_and_paydays(db, seed_user)
+        paychecks, _ = _pricer_and_paydays(seed_user)
 
         with counting_calls(_RESOLVE) as counts:
             first = paychecks.law(2026)
@@ -72,7 +73,7 @@ class TestThePricersLaw:
         assert counts["_configs_from_series"] == 1
         assert first["basis"] == TaxLawBasis(2026, 2026, 2026, 2026)
 
-    def test_a_paycheck_is_priced_on_the_years_set(self, db, seed_user, monkeypatch):
+    def test_a_paycheck_is_priced_on_the_years_set(self, seed_user, monkeypatch):
         """``over`` hands the engine a value whose law answers ``law(2026)``'s own set.
 
         The engine is wrapped only to see the value it is handed; every
@@ -82,7 +83,7 @@ class TestThePricersLaw:
         :meth:`ProfilePaychecks.law`; it took a ``{year: set}`` mapping
         until then.
         """
-        paychecks, paydays = _pricer_and_paydays(db, seed_user)
+        paychecks, paydays = _pricer_and_paydays(seed_user)
         law = paychecks.law(2026)
         handed = []
         real = paycheck_calculator.project_salary
@@ -102,7 +103,7 @@ class TestThePricersLaw:
         assert handed[0].law(2026) is law
         assert counts["_configs_from_series"] == 0
 
-    def test_every_ask_prices_on_the_one_value_it_holds(self, db, seed_user, monkeypatch):
+    def test_every_ask_prices_on_the_one_value_it_holds(self, seed_user, monkeypatch):
         """Three asks a payday at a time hand the engine ONE value: its contract, its law.
 
         ruling#5356: the pricer builds one ``Payroll`` and holds it for its
@@ -111,7 +112,7 @@ class TestThePricersLaw:
         (:attr:`ProfilePaychecks.basis`).  A pricer building one per ask
         would hand three distinct values.
         """
-        paychecks, paydays = _pricer_and_paydays(db, seed_user)
+        paychecks, paydays = _pricer_and_paydays(seed_user)
         handed = []
         real = paycheck_calculator.project_salary
 
@@ -130,7 +131,7 @@ class TestThePricersLaw:
         assert handed[0].basis is paychecks.basis
         assert handed[0].law(2026) is paychecks.law(2026)
 
-    def test_the_profile_it_prices_is_the_one_it_was_built_for(self, db, seed_user):
+    def test_the_profile_it_prices_is_the_one_it_was_built_for(self, seed_user):
         """``profile`` is the profile handed in, so its W-4 inputs and its law are one object's."""
         profile = make_salary_profile(seed_user, db.session)
         db.session.commit()
@@ -149,16 +150,14 @@ def _first_2027_payday(paychecks_calendar):
 class TestAPaycheckCarriesItsRules:
     """Each paycheck's tax lines name which year's tax rules priced them (plan step X-at-6)."""
 
-    def test_a_year_the_law_carries_is_priced_on_its_own_rules(
-        self, db, seed_user, tax_law,
-    ):
+    def test_a_year_the_law_carries_is_priced_on_its_own_rules(self, seed_user, tax_law):
         """A 2026 paycheck under a law carrying 2026: every part on 2026's rules.
 
         The lines carry the pricer's own basis for the year, the one object
         ``law(2026)`` resolved, so nothing resolved the year twice.
         """
         tax_law(_LAW_TO_2026)
-        paychecks, paydays = _pricer_and_paydays(db, seed_user)
+        paychecks, paydays = _pricer_and_paydays(seed_user)
 
         rules = paychecks.at(paydays[0]).taxes.rules
 
@@ -166,12 +165,10 @@ class TestAPaycheckCarriesItsRules:
         assert rules is paychecks.law(2026)["basis"]
         assert not rules.substituted
 
-    def test_a_year_past_the_newest_names_the_rules_that_priced_it(
-        self, db, seed_user, tax_law,
-    ):
+    def test_a_year_past_the_newest_names_the_rules_that_priced_it(self, seed_user, tax_law):
         """A 2027 paycheck under a law ending 2026: 2027 on 2026's rules, every part."""
         tax_law(_LAW_TO_2026)
-        paychecks, _ = _pricer_and_paydays(db, seed_user)
+        paychecks, _ = _pricer_and_paydays(seed_user)
         payday = _first_2027_payday(calendar_for(seed_user["user"].id))
 
         rules = paychecks.at(payday).taxes.rules
@@ -182,7 +179,7 @@ class TestAPaycheckCarriesItsRules:
         assert rules.rules_year == 2026
 
     def test_a_stub_priced_paycheck_names_its_own_years_rules_not_the_stubs(
-        self, db, seed_user, tax_law,
+        self, seed_user, tax_law,
     ):
         """A 2027 paycheck priced from a 2026 stub names 2027's basis, never 2026's own.
 

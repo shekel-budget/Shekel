@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 from app.models.salary_profile import SalaryProfile
 from app.models.transfer_template import TransferTemplate
@@ -24,7 +25,7 @@ from tests._test_helpers import (
 )
 
 
-def _build_full_user_data(db, seed_user, periods):
+def _build_full_user_data(seed_user, periods):
     """Build the rich-dataset payload shared by seed_full_user_data variants.
 
     Extracted so both ``seed_full_user_data`` (calendar-anchored) and
@@ -32,7 +33,6 @@ def _build_full_user_data(db, seed_user, periods):
     body and only differ in which ``periods`` fixture they consume.
 
     Args:
-        db:        SQLAlchemy db extension (the test ``db`` fixture).
         seed_user: dict from the ``seed_user`` fixture.
         periods:   List of PayPeriod objects from a periods fixture.
 
@@ -108,7 +108,7 @@ def _build_full_user_data(db, seed_user, periods):
     # takes the ENGINE's (:func:`generate_transfer_of`, plan step
     # balance:X-ch) rather than hand-building one.  No transfer is generated
     # here: unlike the transaction template above, no fixture reads one.
-    make_every_period_rule(db.session, transfer_tpl)
+    make_every_period_rule(transfer_tpl)
 
     # d) Salary profile.
     salary_profile = SalaryProfile(
@@ -143,7 +143,7 @@ def _build_full_user_data(db, seed_user, periods):
 
 
 @pytest.fixture()
-def seed_full_user_data(app, db, seed_user, seed_periods):
+def seed_full_user_data(seed_user, seed_periods):
     """Create a rich dataset for User A (the primary test user).
 
     Includes transaction template, transaction, savings goal, savings
@@ -159,11 +159,11 @@ def seed_full_user_data(app, db, seed_user, seed_periods):
         savings_goal, recurrence_rule, savings_account,
         transfer_template, salary_profile.
     """
-    return _build_full_user_data(db, seed_user, seed_periods)
+    return _build_full_user_data(seed_user, seed_periods)
 
 
 @pytest.fixture()
-def seed_full_user_data_today(app, db, seed_user, seed_periods_today):
+def seed_full_user_data_today(seed_user, seed_periods_today):
     """Today-relative variant of seed_full_user_data.
 
     Identical payload to ``seed_full_user_data`` except the periods
@@ -176,11 +176,11 @@ def seed_full_user_data_today(app, db, seed_user, seed_periods_today):
         savings_goal, recurrence_rule, savings_account,
         transfer_template, salary_profile.
     """
-    return _build_full_user_data(db, seed_user, seed_periods_today)
+    return _build_full_user_data(seed_user, seed_periods_today)
 
 
 @pytest.fixture()
-def seed_full_second_user_data(app, db, seed_second_user, seed_second_periods):
+def seed_full_second_user_data(seed_second_user, seed_second_periods):
     """Create a rich dataset for User B (the second test user).
 
     Mirrors seed_full_user_data but with distinguishable names and
@@ -251,7 +251,7 @@ def seed_full_second_user_data(app, db, seed_second_user, seed_second_periods):
     # Its price, stated as every app-side create door states it, and its
     # cadence (see the calendar-anchored twin above).
     state_template_price(transfer_tpl, Decimal("150.00"))
-    make_every_period_rule(db.session, transfer_tpl)
+    make_every_period_rule(transfer_tpl)
 
     # d) Salary profile.
     salary_profile = SalaryProfile(
@@ -289,7 +289,7 @@ def seed_full_second_user_data(app, db, seed_second_user, seed_second_periods):
 
 
 @pytest.fixture()
-def seed_entry_template(app, db, seed_user, seed_periods):
+def seed_entry_template(seed_user, seed_periods):
     """Create a template with is_envelope=True and a transaction.
 
     The template is an expense-type template tied to the seed_user's checking

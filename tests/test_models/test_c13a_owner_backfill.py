@@ -30,7 +30,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from tests._card_items import (
     down_past_the_card_items,
     up_past_the_card_items,
@@ -146,9 +146,7 @@ def _a_row(seed_user, period, *, name="Backfill subject"):
 class TestTheRevisionRoundTrips:
     """``downgrade`` then ``upgrade``, over a database that HOLDS rows."""
 
-    def test_downgrade_removes_exactly_what_upgrade_added(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_downgrade_removes_exactly_what_upgrade_added(self, seed_user, seed_periods):
         """The column, the three keys and the superkey go; the ROWS stay.
 
         The rows staying is the half worth asserting: this revision's
@@ -174,9 +172,7 @@ class TestTheRevisionRoundTrips:
             text("SELECT count(*) FROM budget.transactions"),
         ).scalar() == before
 
-    def test_upgrade_backfills_every_row_from_its_pay_period(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_upgrade_backfills_every_row_from_its_pay_period(self, seed_user, seed_periods):
         """``_BACKFILL_OWNER_SQL`` writes the paycheck's owner onto every row.
 
         **The template cannot grade this and this case is why it is here**: the
@@ -206,7 +202,7 @@ class TestTheRevisionRoundTrips:
         )).scalar() == 0
 
     def test_a_second_owners_row_takes_the_second_owner(
-        self, db, seed_user, seed_second_user, seed_periods,
+        self, seed_user, seed_second_user, seed_periods,
     ):
         """The backfill is per ROW, not one owner for the table.
 
@@ -242,7 +238,7 @@ class TestTheUpgradeABORTSOnADisagreement:
     """The arm the revision's docstring argues for at length."""
 
     def test_a_cross_owner_row_refuses_the_upgrade_by_name(
-        self, db, seed_user, seed_second_user, seed_periods,
+        self, seed_user, seed_second_user, seed_periods,
     ):
         """A database holding a cross-owner row does not get a quiet winner.
 
@@ -297,7 +293,7 @@ class TestTheUpgradeABORTSOnADisagreement:
         db.session.rollback()
 
     def test_the_same_upgrade_SUCCEEDS_once_the_row_agrees(
-        self, db, seed_user, seed_second_user, seed_periods,
+        self, seed_user, seed_second_user, seed_periods,
     ):
         """THE CONTROL for the abort above.
 

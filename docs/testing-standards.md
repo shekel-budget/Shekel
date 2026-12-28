@@ -12,9 +12,9 @@ must-knows; a fact lives in one tier and the other tiers point at it.
 ## Test Infrastructure
 
 - Tests use a real PostgreSQL database (`TEST_DATABASE_URL`, or the default in `app/config.py`).
-- `conftest.py` builds the app once per worker, and the `db` fixture (`tests/_app_fixtures.py`)
-  clones each test's database from the template and drops it when the test ends, so nothing is
-  truncated.
+- `conftest.py` builds the app once per worker, and the `own_database` fixture
+  (`tests/_app_fixtures.py`) clones each test's database from the template and drops it when the
+  test ends, so nothing is truncated.
 - Test categories: `test_routes/`, `test_services/`, `test_models/`, `test_integration/`,
   `test_adversarial/`, `test_scripts/`.
 - **Use existing fixtures** from `conftest.py` (`seed_user`, `seed_second_user`, `auth_client`,

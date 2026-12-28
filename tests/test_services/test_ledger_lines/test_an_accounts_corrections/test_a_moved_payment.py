@@ -29,7 +29,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services import cash_anchor_service, transaction_service
 from app.services.anchor_service import AnchorTrueUpOutcome
@@ -59,7 +59,7 @@ def _frozen_today(monkeypatch):
 def _opening_day(account) -> date:
     """Return the day *account*'s one balance assertion, its opening, observes."""
     return (
-        _db.session.query(AccountAnchorHistory.observed_on)
+        db.session.query(AccountAnchorHistory.observed_on)
         .filter_by(account_id=account.id)
         .one()
         .observed_on
@@ -75,17 +75,17 @@ def _settled_bill_paid_from(seed_user, period, tender, day, *, account=None):
     (ruling#3227).
     """
     template = make_expense_template(
-        _db.session, seed_user, amount="120.00", name="Hotel",
+        db.session, seed_user, amount="120.00", name="Hotel",
         category_key="Rent", account=account,
     )
     row = generate_row_of(template, period)
-    _db.session.commit()
+    db.session.commit()
     transaction_service.settle_transaction(
         row,
         settle_day=an_entered_day(day),
         tender_account_id=tender.id,
     )
-    _db.session.commit()
+    db.session.commit()
     return row
 
 
@@ -95,14 +95,14 @@ def _move_paid_from(row, account) -> None:
         row, row.status_id,
         stated=transaction_service.StatedRecord(tender_account_id=account.id),
     )
-    _db.session.commit()
+    db.session.commit()
 
 
 class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
     """The account a settled payment leaves reads its asserted balance."""
 
     def test_a_payment_taken_off_a_card_leaves_the_card_on_its_opening(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $120.00 payment taken off a card and paid from Checking: the card reads -$500.00.
 
@@ -128,49 +128,49 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
         with app.app_context():
             checking = seed_user["account"]
             card = create_account_of_type(
-                seed_user, _db.session, "Credit Card", "Rewards Card",
+                seed_user, db.session, "Credit Card", "Rewards Card",
                 anchor_balance=Decimal("-500.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             # On the card's opening day, so the opening ABSORBS the payment.
             row = generate_row_of(make_expense_template(
-                _db.session, seed_user, amount="120.00", name="Hotel",
+                db.session, seed_user, amount="120.00", name="Hotel",
                 category_key="Rent",
             ), seed_periods[0])
-            _db.session.commit()
+            db.session.commit()
             transaction_service.mark_as_credit(
                 row, card_account_id=card.id, day=_opening_day(card),
             )
-            _db.session.commit()
+            db.session.commit()
             tick_the_purchases(card)
             assert payment_of(row).side.account_id == card.id
             scenario_id = row.scenario_id
             assert account_net(
-                _db.session, card.id, scenario_id,
+                db.session, card.id, scenario_id,
             ) == Decimal("-500.00"), "CONTROL: the opening absorbs the payment"
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00"), "CONTROL: Checking holds no payment yet"
 
             transaction_service.undo_payment(row)
-            _db.session.commit()
+            db.session.commit()
             transaction_service.settle_transaction(
                 row,
                 settle_day=an_entered_day(_opening_day(card)),
                 tender_account_id=checking.id,
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert payment_of(row).side.account_id == checking.id
             assert account_net(
-                _db.session, card.id, scenario_id,
+                db.session, card.id, scenario_id,
             ) == Decimal("-500.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("880.00")
 
     def test_a_paid_from_moved_off_checking_leaves_checking_on_its_true_up(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $120.00 payment from Checking moved to Savings: Checking still reads $1,000.00.
 
@@ -191,32 +191,32 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
         with app.app_context():
             checking = make_its_typed_balance_set_it(seed_user["account"])
             savings = create_account_of_type(
-                seed_user, _db.session, "HYSA", "Rainy Day",
+                seed_user, db.session, "HYSA", "Rainy Day",
                 anchor_balance=Decimal("300.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             day = _opening_day(savings)
             row = _settled_bill_paid_from(
                 seed_user, seed_periods[0], checking, day, account=savings,
             )
             scenario_id = row.scenario_id
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("880.00"), "CONTROL: the payment rides on the 2024 opening"
             assert cash_anchor_service.apply_anchor_true_up(
                 account=checking, new_balance=Decimal("1000.00"),
                 observed_on=day,
             ).outcome is AnchorTrueUpOutcome.COMMITTED
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00"), "CONTROL: the true-up absorbs the payment"
 
             _move_paid_from(row, savings)
 
             assert payment_of(row).side.account_id == savings.id
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("300.00")

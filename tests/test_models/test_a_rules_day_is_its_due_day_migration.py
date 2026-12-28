@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import text
 
+from app.extensions import db
 from tests._test_helpers import (
     bare_expense_template,
     load_migration_module,
@@ -125,14 +126,12 @@ def _due_day_objects(session):
 class TestTheDDL:
     """The revision's own DDL, run: restore, refuse, drop."""
 
-    def test_head_carries_neither_the_column_nor_its_check(self, app, db):
+    def test_head_carries_neither_the_column_nor_its_check(self, app):
         """The upgrade is what the test database was built through."""
         with app.app_context():
             assert _due_day_objects(db.session) == (False, False)
 
-    def test_down_restores_both_and_up_refuses_a_stated_day_then_drops(
-        self, app, db, seed_user,
-    ):
+    def test_down_restores_both_and_up_refuses_a_stated_day_then_drops(self, app, seed_user):
         """Down re-adds column and CHECK empty; up refuses a stated day, then drops both."""
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)

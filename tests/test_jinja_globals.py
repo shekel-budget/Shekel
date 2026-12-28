@@ -8,7 +8,6 @@ template that references one no longer raises ``UndefinedError``
 at request time.
 """
 
-# pylint: disable=import-outside-toplevel
 
 import re
 

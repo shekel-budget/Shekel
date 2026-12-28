@@ -38,7 +38,7 @@ class TestGridInterestAccrual:
     """
 
     def test_interest_account_shows_accrual_row_and_accrued_balance(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """An HYSA grid account renders the Interest row + interest-accrued balance.
 
@@ -80,16 +80,15 @@ class TestGridInterestAccrual:
         row = row[:row.index("</tr>")]
         assert f"+${interest:,.2f}" in row
 
-    def test_plain_account_has_no_accrual_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_plain_account_has_no_accrual_row(self, auth_client):
         """The default checking (PLAIN) grid shows no Interest accrual row."""
         resp = auth_client.get("/grid")
         assert resp.status_code == 200
         assert b"modelled-accrual-row" not in resp.data
 
     def test_interest_account_balance_row_refresh_shows_accrual_row(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The table's read after a change renders the Interest row for an HYSA.
 
@@ -106,7 +105,7 @@ class TestGridInterestAccrual:
         assert "Projected End Balance" in html
 
     def test_mobile_summary_refresh_shows_interest_for_hysa(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The mobile This-Period summary refresh shows the Interest bar (HYSA).
 
@@ -126,9 +125,8 @@ class TestGridInterestAccrual:
         assert resp.status_code == 200
         assert b"modelled-accrual-row" in resp.data
 
-    def test_mobile_summary_refresh_no_interest_for_plain(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_mobile_summary_refresh_no_interest_for_plain(self, auth_client, seed_user):
         """The mobile This-Period summary refresh shows no Interest bar (PLAIN)."""
         current = current_pay_period(seed_user["user"].id)
         resp = auth_client.get(
@@ -138,7 +136,7 @@ class TestGridInterestAccrual:
         assert b"modelled-accrual-row" not in resp.data
 
     def test_refresh_uses_the_same_income_basis_as_the_full_render(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The table's read and the full render fold ONE income basis.
 
@@ -232,8 +230,9 @@ class TestGridKindGate:
         db.session.commit()
         return loan
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_account_id_override_with_loan_falls_back_to_checking(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """GET /grid?account_id=<loan> renders the checking fallback."""
         with app.app_context():
@@ -245,8 +244,9 @@ class TestGridKindGate:
             assert b"Checking Balance" in response.data
             assert b"Gate Mortgage Balance" not in response.data
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_default_grid_setting_with_loan_falls_back_to_checking(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A saved loan default (pre-gate data) no longer re-points the grid."""
         with app.app_context():
@@ -411,7 +411,7 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         )
 
     def test_the_rendered_page_carries_the_derived_hrefs(
-        self, app, auth_client, seed_user, seed_schedule_at_cadence,
+        self, app, auth_client, seed_schedule_at_cadence,
     ):
         """End to end: a WEEKLY owner's ``1Y`` button links to ``periods=52``.
 
@@ -485,9 +485,7 @@ class TestTheGridRefusesBeforeItReadsACadence:
     fixture carries a bootstrap pay period.
     """
 
-    def test_an_owner_with_no_SCHEDULE_ROW_gets_the_repair_page(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_an_owner_with_no_SCHEDULE_ROW_gets_the_repair_page(self, app, auth_client, seed_user):
         """Zero pay periods, zero schedule rows: 200 and the repair page.
 
         **This case changed its ANSWER at plan step ``pay_calendar:C4-d``**
@@ -559,7 +557,7 @@ class TestThePlanWindowIsDerivedFromTheOwnersCadence:
 
         recorded: list[tuple] = []
 
-        def _record(sender, template, context, **extra):
+        def _record(_sender, template, context, **_extra):
             recorded.append((template, context))
 
         template_rendered.connect(_record, app)
@@ -578,7 +576,7 @@ class TestThePlanWindowIsDerivedFromTheOwnersCadence:
         return grid[0]["plan_periods"]
 
     def test_biweekly_is_the_thirteen_periods_the_constant_held(
-        self, app, auth_client, seed_user, seed_schedule_at_cadence,
+        self, app, auth_client, seed_schedule_at_cadence,
     ):
         """13 columns -- what ``PLAN_WINDOW_PERIODS`` produced, unchanged."""
         with app.app_context():
@@ -587,7 +585,7 @@ class TestThePlanWindowIsDerivedFromTheOwnersCadence:
             assert len(self._plan_periods(app, auth_client)) == 13
 
     def test_a_weekly_owner_sees_the_same_HALF_YEAR_in_more_columns(
-        self, app, auth_client, seed_user, seed_schedule_at_cadence,
+        self, app, auth_client, seed_schedule_at_cadence,
     ):
         """26 columns weekly, where the fixed 13 covered three months.
 
@@ -600,7 +598,7 @@ class TestThePlanWindowIsDerivedFromTheOwnersCadence:
             assert len(self._plan_periods(app, auth_client)) == 26
 
     def test_an_owner_whose_paycheck_outlasts_the_span_sees_that_paycheck(
-        self, app, auth_client, seed_user, seed_schedule_at_cadence,
+        self, app, auth_client, seed_schedule_at_cadence,
     ):
         """A 300-day cadence reaches no further paycheck, so Plan shows one.
 

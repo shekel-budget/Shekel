@@ -17,6 +17,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import NotFoundError
+from app.extensions import db
 from app.services.statement_import import (
     bank_record,
     import_history,
@@ -72,9 +73,7 @@ def _imports(seed_user, how_many, account=None):
 class TestWhichImportsAPageHolds:
     """The pages cut the act order, newest first, twenty to a page."""
 
-    def test_one_import_past_a_page_is_a_second_page_holding_the_oldest(
-        self, app, db, seed_user,
-    ):
+    def test_one_import_past_a_page_is_a_second_page_holding_the_oldest(self, seed_user):
         """21 imports: page 1 holds the 20 newest, page 2 the oldest alone.
 
         The oldest is the import an order by id would put FIRST
@@ -94,7 +93,7 @@ class TestWhichImportsAPageHolds:
         assert first.page_count == second.page_count == 2
         assert last_import_page(seed_user["account"].id) == 2
 
-    def test_a_full_page_and_no_more_is_one_page(self, app, db, seed_user):
+    def test_a_full_page_and_no_more_is_one_page(self, seed_user):
         """20 imports fill page 1 exactly, and there is no page 2.
 
         The boundary of the ceiling: a floor-plus-one count would give 2.
@@ -109,9 +108,7 @@ class TestWhichImportsAPageHolds:
         with pytest.raises(NotFoundError):
             _page(seed_user, 2)
 
-    def test_an_account_with_no_import_has_its_one_empty_page(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_with_no_import_has_its_one_empty_page(self, seed_user):
         """Page 1 exists and is empty; the last page is 1, never 0."""
         only = _page(seed_user, 1)
 
@@ -121,16 +118,14 @@ class TestWhichImportsAPageHolds:
         with pytest.raises(NotFoundError):
             _page(seed_user, 2)
 
-    def test_page_zero_is_no_page(self, app, db, seed_user):
+    def test_page_zero_is_no_page(self, seed_user):
         """Pages count from 1; a page 0 would be a negative offset."""
         _imports(seed_user, 1)
 
         with pytest.raises(NotFoundError):
             _page(seed_user, 0)
 
-    def test_another_accounts_imports_are_not_counted(
-        self, app, db, seed_user,
-    ):
+    def test_another_accounts_imports_are_not_counted(self, seed_user):
         """20 imports here and 5 there: this account has one page of 20.
 
         The count is a query of its own beside the rows', so it is scoped on
@@ -152,9 +147,7 @@ class TestWhichImportsAPageHolds:
 class TestThePreviewsFoldOnlyThePage:
     """What a delete would release is worked out for the page's imports alone."""
 
-    def test_page_two_folds_only_its_own_import_s_act(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_page_two_folds_only_its_own_import_s_act(self, seed_user, monkeypatch):
         """21 imports, each with one matched line: page 2 folds ONE act.
 
         Every import holds one line that a purchase was made from, so every

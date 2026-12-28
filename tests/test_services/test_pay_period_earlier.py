@@ -38,7 +38,7 @@ import pytest
 
 from app.enums import BusinessDayShiftEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app import ref_cache
 from app.models.pay_era import PayEra
 from app.models.pay_period import PayPeriod
@@ -293,7 +293,7 @@ def _record(user_id, first_payday, num_periods, rhythm):
         user_id=user_id, first_payday=first_payday,
         num_periods=num_periods, rhythm=rhythm,
     )
-    _db.session.commit()
+    db.session.commit()
     return periods
 
 
@@ -314,9 +314,7 @@ def _paydays(user_id):
 class TestTheDoorRecordsBelowAndMovesThePhase:
     """``pay_period_write.prepend_paydays`` / ``pay_period_admin.add_earlier_pay_periods``."""
 
-    def test_it_records_the_paydays_below_the_first_and_moves_the_phase(
-        self, app, db, bare_user,
-    ):
+    def test_it_records_the_paydays_below_the_first_and_moves_the_phase(self, app, bare_user):
         """Two earlier paychecks on a fortnight: two rows, one era moved down."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -337,7 +335,7 @@ class TestTheDoorRecordsBelowAndMovesThePhase:
             assert schedule_for(user_id).eras[0].rhythm == rhythm_of(14)
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_the_plan_past_the_record_does_not_move(self, app, db, bare_user):
+    def test_the_plan_past_the_record_does_not_move(self, app, bare_user):
         """Nothing above the record changes: the next planned paydays are the same."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -385,7 +383,7 @@ class TestTheDoorRecordsBelowAndMovesThePhase:
             )))
 
             pay_period_admin.add_earlier_pay_periods(user_id, 1)
-            _db.session.commit()
+            db.session.commit()
 
             assert _paydays(user_id)[0] == earliest
             assert _stored_eras(user_id) == [stored]
@@ -396,7 +394,7 @@ class TestTheDoorRecordsBelowAndMovesThePhase:
             )
             calendar_for(user_id)
 
-    def test_only_the_earliest_era_moves(self, app, db, bare_user):
+    def test_only_the_earliest_era_moves(self, app, bare_user):
         """A later era -- a rhythm changed going forward -- is left as it was."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -422,7 +420,7 @@ class TestTheDoorRecordsBelowAndMovesThePhase:
             assert [era.rhythm for era in eras] == [rhythm_of(14), rhythm_of(7)]
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_a_second_add_continues_below_the_first(self, app, db, bare_user):
+    def test_a_second_add_continues_below_the_first(self, app, bare_user):
         """The door is repeatable: each run reads the record it left."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -443,7 +441,7 @@ class TestTheDoorRecordsBelowAndMovesThePhase:
         [(PRIOR, date(2030, 11, 27)), (NEXT, date(2030, 11, 29))],
     )
     def test_the_phase_moves_to_the_nominal_day_of_a_displaced_payday(
-        self, app, db, bare_user, shift, recorded,
+        self, app, bare_user, shift, recorded,
     ):
         """Across Thanksgiving the phase is 11-28, never the cash day recorded.
 
@@ -496,21 +494,21 @@ class TestTheDoorRecordsBelowAndMovesThePhase:
             user_id = bare_user["user"].id
             pay_schedule_service.ensure_schedule_row(user_id)
             prior_id = ref_cache.business_day_shift_id(PRIOR)
-            _db.session.add(PayEra(
+            db.session.add(PayEra(
                 user_id=user_id, effective_from=date(2026, 11, 12),
                 shift_id=prior_id, cadence_days=14,
             ))
-            _db.session.add_all([
+            db.session.add_all([
                 PayPeriod(user_id=user_id, start_date=day)
                 for day in (date(2026, 11, 25), date(2026, 12, 10))
             ])
-            _db.session.commit()
+            db.session.commit()
             plan_before = list(zip(range(30), planned_paydays_after(
                 schedule_for(user_id).eras, date(2026, 12, 10),
             )))
 
             pay_period_admin.add_earlier_pay_periods(user_id, count)
-            _db.session.commit()
+            db.session.commit()
 
             assert _paydays(user_id) == [
                 *added, date(2026, 11, 25), date(2026, 12, 10),
@@ -573,9 +571,7 @@ class TestThePhaseMovesOnItsOwnGrid:
 
             _unchanged(user_id, paydays, eras)
 
-    def test_a_move_up_that_leaves_the_era_a_paycheck_is_saved(
-        self, app, db, bare_user,
-    ):
+    def test_a_move_up_that_leaves_the_era_a_paycheck_is_saved(self, app, bare_user):
         """One step up, still on the grid, no later era: the row moves."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -619,7 +615,7 @@ class TestThePhaseMovesOnItsOwnGrid:
 
             _unchanged(user_id, paydays, eras)
 
-    def test_a_move_to_the_same_day_is_admitted(self, app, db, bare_user):
+    def test_a_move_to_the_same_day_is_admitted(self, app, bare_user):
         """Equality is admitted: the era's own phase is a day of its grid.
 
         The earlier door reaches it for the one era the C17-a migration
@@ -647,8 +643,8 @@ def _unchanged(user_id, paydays, eras):
     Read after a COMMIT and a fresh session, so a staged write a rollback
     would have hidden cannot pass as a refusal that wrote nothing.
     """
-    _db.session.commit()
-    _db.session.remove()
+    db.session.commit()
+    db.session.remove()
     assert _paydays(user_id) == paydays
     assert _stored_eras(user_id) == eras
 
@@ -694,7 +690,7 @@ class TestTheDoorRefusesBeforeItWrites:
             with pytest.raises(PayCalendarError):
                 pay_period_admin.add_earlier_pay_periods(bare_user["user"].id, 1)
 
-    def test_a_payday_below_the_apps_calendar_is_refused(self, app, db, bare_user):
+    def test_a_payday_below_the_apps_calendar_is_refused(self, app, bare_user):
         """27 yearly paychecks below 2026-01-02 reach 1999; 26 stay in 2000."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -714,9 +710,7 @@ class TestTheDoorRefusesBeforeItWrites:
             db.session.commit()
             assert _paydays(user_id)[0] == date(2000, 1, 9)
 
-    def test_below_both_the_history_and_the_calendar_the_history_is_named(
-        self, app, db, bare_user,
-    ):
+    def test_below_both_the_history_and_the_calendar_the_history_is_named(self, app, bare_user):
         """The history is asked FIRST, so its ruled message is the one read.
 
         A history stated ON the calendar's floor (2000-01-01) and 27 yearly
@@ -740,7 +734,7 @@ class TestTheDoorRefusesBeforeItWrites:
             )
             _unchanged(user_id, paydays, eras)
 
-    def test_a_payday_below_a_stated_history_is_refused(self, app, db, bare_user):
+    def test_a_payday_below_a_stated_history_is_refused(self, app, bare_user):
         """R-PC104: nothing is added, in the ruling's words."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -758,7 +752,7 @@ class TestTheDoorRefusesBeforeItWrites:
             )
             _unchanged(user_id, paydays, eras)
 
-    def test_a_payday_on_the_stated_history_is_admitted(self, app, db, bare_user):
+    def test_a_payday_on_the_stated_history_is_admitted(self, app, bare_user):
         """Equality is not below: the same edge the setter admits."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -771,7 +765,7 @@ class TestTheDoorRefusesBeforeItWrites:
 
             assert _paydays(user_id)[0] == date(2025, 12, 5)
 
-    def test_the_setter_and_the_door_share_one_predicate(self, app, db, bare_user):
+    def test_the_setter_and_the_door_share_one_predicate(self, app, bare_user):
         """After the door, the setter measures against the NEW first payday.
 
         R-PC104's "the same rule": the history setter refuses a day after
@@ -836,7 +830,7 @@ class TestARegenerateKeepingOnlyEarlierPaychecks:
         ],
     )
     def test_the_rebuild_succeeds_and_the_calendar_derives(
-        self, app, db, bare_user, new_start, rhythm,
+        self, app, bare_user, new_start, rhythm,
     ):
         """The rebuild records its rhythm, and every reader can still derive."""
         with app.app_context():
@@ -884,23 +878,23 @@ class TestTheDoorJudgesNoRhythm:
             user_id = bare_user["user"].id
             pay_schedule_service.ensure_schedule_row(user_id)
             prior_id = ref_cache.business_day_shift_id(PRIOR)
-            _db.session.add(PayEra(
+            db.session.add(PayEra(
                 user_id=user_id, effective_from=date(2026, 1, 5),
                 shift_id=prior_id, cadence_days=3,
             ))
-            _db.session.add_all([
+            db.session.add_all([
                 PayPeriod(user_id=user_id, start_date=day)
                 for day in (date(2026, 1, 5), date(2026, 1, 8))
             ])
-            _db.session.commit()
+            db.session.commit()
             with pytest.raises(ValidationError, match="at least"):
                 pay_schedule_service.reject_shift_on_short_cadence(
                     Rhythm(FixedDays(3), PRIOR),
                 )
 
             pay_period_admin.add_earlier_pay_periods(user_id, 1)
-            _db.session.commit()
-            _db.session.remove()
+            db.session.commit()
+            db.session.remove()
 
             assert _paydays(user_id)[0] == date(2026, 1, 2)
             rows = PayEra.query.filter_by(user_id=user_id).all()

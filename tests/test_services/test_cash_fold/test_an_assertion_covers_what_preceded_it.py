@@ -5,6 +5,7 @@ cash D3).
 
 from datetime import date
 from decimal import Decimal
+from app.extensions import db
 from tests._settle_days import display_instant
 
 from tests._test_helpers import (
@@ -30,8 +31,8 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
     """
 
     def test_a_transfer_settled_after_the_assertion_reduces_the_balance(
-        self, db, monkeypatch, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, monkeypatch, seed_user, seed_periods,
+    ):
         """The reported bug, reproduced: $5,644.27 - $2,000.00 = $3,644.27.
 
         The real Money Market shape: opening $1,000.00 (2026-01-01), the user
@@ -75,7 +76,7 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
             display_instant(2026, 3, 1, 12, 20, 20),
         )
         create_settled_transfer(
-            seed_user, db.session, money_market, seed_user["account"],
+            seed_user, money_market, seed_user["account"],
             seed_periods[6], amount=Decimal("2000.00"),
             settled_on=date(2026, 4, 1),
         )
@@ -91,9 +92,7 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
         assert folded[date(2026, 4, 1)] == Decimal("3644.27")
         assert folded[date(2026, 4, 5)] == Decimal("3644.27")
 
-    def test_a_settle_before_the_assertion_stays_absorbed(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_settle_before_the_assertion_stays_absorbed(self, seed_user, seed_periods):
         """The over-correction guard: money already inside the assertion.
 
         A $50.00 expense settled at 12:00:00 and an assertion of $2,932.41 at
@@ -123,9 +122,7 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
         assert folded[date(2026, 2, 28)] == Decimal("1000.00")
         assert folded[date(2026, 3, 1)] == Decimal("2932.41")
 
-    def test_both_same_day_settles_go_with_the_assertion(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_both_same_day_settles_go_with_the_assertion(self, seed_user, seed_periods):
         """The discriminating control: one civil day, ONE answer (ruling R-DH (a)).
 
         The production shape, at the FOLD.  A -$40.00 settle at 09:00, an
@@ -167,8 +164,8 @@ class TestEveryAssertionIsReplayed:
     """Finding B-18 / cash D3: a past date reads the balance in force THEN."""
 
     def test_a_past_date_reads_its_own_assertion_not_todays(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """Five events, five different answers across the history.
 
         Stream: opening $1,000.00 (2026-01-01); -$200.00 (2026-02-01); assert

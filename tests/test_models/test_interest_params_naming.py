@@ -27,11 +27,13 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
+from app.extensions import db
+
 
 class TestInterestParamsNaming:
     """Every artifact on budget.interest_params carries the new name."""
 
-    def test_pk_constraint_named_interest_params_pkey(self, app, db):
+    def test_pk_constraint_named_interest_params_pkey(self, app):
         """The PK constraint is named ``interest_params_pkey``.
 
         Asserts the new name is present and the legacy
@@ -55,9 +57,7 @@ class TestInterestParamsNaming:
             assert new == 1, "interest_params_pkey is missing"
             assert old is None, "legacy hysa_params_pkey still present"
 
-    def test_fk_constraint_named_fk_interest_params_account(
-        self, app, db
-    ):
+    def test_fk_constraint_named_fk_interest_params_account(self, app):
         """The account_id FK is named ``fk_interest_params_account``.
 
         Migration ``c42b1d9a4e8f`` advanced this constraint through
@@ -94,7 +94,7 @@ class TestInterestParamsNaming:
             )
             assert old is None, "legacy hysa_params_account_id_fkey still present"
 
-    def test_sequence_named_interest_params_id_seq(self, app, db):
+    def test_sequence_named_interest_params_id_seq(self, app):
         """The backing sequence is named ``interest_params_id_seq``."""
         with app.app_context():
             new = db.session.execute(text(
@@ -112,7 +112,7 @@ class TestInterestParamsNaming:
             assert new == 1, "interest_params_id_seq is missing"
             assert old is None, "legacy hysa_params_id_seq still present"
 
-    def test_no_legacy_idx_hysa_params_account(self, app, db):
+    def test_no_legacy_idx_hysa_params_account(self, app):
         """The legacy idx_hysa_params_account index is absent.
 
         The unique index ``interest_params_account_id_key`` (created
@@ -139,7 +139,7 @@ class TestInterestParamsNaming:
                 "covering account_id) is missing"
             )
 
-    def test_exactly_one_audit_trigger_on_interest_params(self, app, db):
+    def test_exactly_one_audit_trigger_on_interest_params(self, app):
         """Exactly one audit trigger fires on budget.interest_params writes.
 
         The legacy ``audit_hysa_params`` trigger created by

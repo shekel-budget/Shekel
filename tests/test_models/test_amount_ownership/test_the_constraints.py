@@ -12,6 +12,7 @@ import sqlalchemy.exc
 
 from app import ref_cache
 from app.enums import AmountSourceEnum
+from app.extensions import db
 from app.models.ref import AmountSource
 from app.models.amount_ownership import AmountOwnership
 
@@ -26,9 +27,7 @@ from ._helpers import (
 class TestTransactionAmountOwnership:
     """``ck_transactions_amount_ownership`` refuses both unpaired states."""
 
-    def test_a_declared_source_may_not_keep_a_figure(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_declared_source_may_not_keep_a_figure(self, app, seed_user, seed_periods):
         """Declaring a source while keeping the figure is refused.
 
         The forgetful-writer shape, and the one with money in it: a write that
@@ -52,9 +51,7 @@ class TestTransactionAmountOwnership:
                 )
             db.session.rollback()
 
-    def test_an_empty_figure_needs_a_declared_source(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_an_empty_figure_needs_a_declared_source(self, app, seed_user, seed_periods):
         """Emptying the figure with no source declared is refused.
 
         The mirror shape: a row with neither a figure nor a statement of who
@@ -71,7 +68,7 @@ class TestTransactionAmountOwnership:
             db.session.rollback()
 
     def test_declaring_a_source_and_emptying_the_figure_is_accepted(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """The legitimate cutover act -- both columns moved together -- is allowed.
 
@@ -92,9 +89,7 @@ class TestTransactionAmountOwnership:
             assert txn.estimated_amount is None
             assert txn.amount_source_id == template_source
 
-    def test_a_row_that_owns_its_amount_is_accepted(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_row_that_owns_its_amount_is_accepted(self, app, seed_user, seed_periods):
         """A row that owns its amount -- a figure and no source -- is accepted."""
         with app.app_context():
             txn = _make_transaction(seed_user, seed_periods)
@@ -108,9 +103,7 @@ class TestTransactionAmountOwnership:
 class TestTransferAmountOwnership:
     """``ck_transfers_amount_ownership`` is the same rule on the second column."""
 
-    def test_a_declared_source_may_not_keep_a_figure(
-        self, app, db, seed_full_user_data
-    ):
+    def test_a_declared_source_may_not_keep_a_figure(self, app, seed_full_user_data):
         """A transfer declaring a source while holding a figure is refused.
 
         The same shape as the transaction case above, on the second table.
@@ -133,9 +126,7 @@ class TestTransferAmountOwnership:
                 )
             db.session.rollback()
 
-    def test_an_empty_figure_needs_a_declared_source(
-        self, app, db, seed_full_user_data
-    ):
+    def test_an_empty_figure_needs_a_declared_source(self, app, seed_full_user_data):
         """A transfer with no figure and no source is refused."""
         with app.app_context():
             with pytest.raises(
@@ -148,7 +139,7 @@ class TestTransferAmountOwnership:
             db.session.rollback()
 
     def test_declaring_a_source_and_emptying_the_figure_is_accepted(
-        self, app, db, seed_full_user_data
+        self, app, seed_full_user_data,
     ):
         """A derived transfer -- source declared, no figure -- is allowed.
 
@@ -183,9 +174,7 @@ class TestAdHocTransferOwnsItsAmount:
     double-submit from doubling a projected debit and credit (F-050 / C-22).
     """
 
-    def test_an_adhoc_transfer_may_not_declare_a_source(
-        self, app, db, seed_full_user_data
-    ):
+    def test_an_adhoc_transfer_may_not_declare_a_source(self, app, seed_full_user_data):
         """A transfer with no template and a declared source is refused."""
         with app.app_context():
             xfer = _make_transfer(
@@ -204,7 +193,7 @@ class TestAdHocTransferOwnsItsAmount:
             db.session.rollback()
 
     def test_the_dedupe_index_still_sees_two_identical_adhoc_transfers(
-        self, app, db, seed_full_user_data
+        self, app, seed_full_user_data,
     ):
         """The guard the constraint protects, shown still guarding.
 
@@ -246,9 +235,7 @@ class TestOnePricingLink:
     step#1034 (ruling#5552).
     """
 
-    def test_exactly_one_link_is_accepted(
-        self, app, db, seed_full_user_data
-    ):
+    def test_exactly_one_link_is_accepted(self, app, seed_full_user_data):
         """A template-linked row -- the commonest shape on production -- is allowed."""
         with app.app_context():
             data = seed_full_user_data
@@ -265,9 +252,7 @@ class TestOnePricingLink:
 class TestAmountSourceReferentialIntegrity:
     """The FK is RESTRICT, so a referenced source row cannot vanish."""
 
-    def test_deleting_a_named_source_is_refused(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_deleting_a_named_source_is_refused(self, app, seed_user, seed_periods):
         """Deleting a ``ref.amount_sources`` row a derived row names is refused.
 
         With SET NULL or NO ACTION this DELETE would convert every derived row

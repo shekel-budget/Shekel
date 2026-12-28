@@ -12,6 +12,7 @@ from app.enums import TxnTypeEnum
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.exceptions import AmountUnresolvable
+from app.extensions import db
 from app.services.cash_flow_set import (
     CashFlowSet,
     Paychecks,
@@ -102,9 +103,7 @@ class TestALegsRecordIsItsCoveringMovement:
     (``side_records_by_key``), its assertions unchanged.
     """
 
-    def test_a_settled_transfers_legs_carry_their_movements(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_settled_transfers_legs_carry_their_movements(self, app, seed_user, seed_periods):
         """Each side's record is the covering movement on ITS account, with no day of its own.
 
         Nobody gave either side one, so each reads the day Paid was pressed (step#7250), which
@@ -118,7 +117,7 @@ class TestALegsRecordIsItsCoveringMovement:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 2, 3),
             )
@@ -147,9 +146,7 @@ class TestALegsRecordIsItsCoveringMovement:
             # No transfer named, no statement issued.
             assert capture_sql_statements(lambda: preload_side_records([]))[1] == []
 
-    def test_leg_of_builds_one_leg_that_reads_its_record(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_leg_of_builds_one_leg_that_reads_its_record(self, app, seed_user, seed_periods):
         """One leg built from its ACCOUNT reads the movement on that account.
 
         Named ``test_grid_transfer_leg_loads_one_leg_with_its_record`` until
@@ -162,7 +159,7 @@ class TestALegsRecordIsItsCoveringMovement:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             db.session.commit()
@@ -181,8 +178,8 @@ class TestTheGridLoaderDrawsTheSetsSide:
     """``grid_transfer_legs`` under ``leg_accounts_shown`` (ruling R-CC23)."""
 
     def test_a_transfer_with_one_endpoint_in_the_set_shows_from_that_side(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """A checking to savings transfer shows as money out on checking's grid alone."""
         with app.app_context():
             checking = seed_user["account"]
@@ -205,8 +202,8 @@ class TestTheGridLoaderDrawsTheSetsSide:
             ]
 
     def test_a_transfer_between_two_members_shows_once_from_the_balance_line(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Both endpoints in the set: the balance line's leg alone (the far leg is not drawn)."""
         with app.app_context():
             checking = seed_user["account"]
@@ -234,8 +231,8 @@ class TestTheGridLoaderDrawsTheSetsSide:
             ) == []
 
     def test_both_endpoints_in_the_set_and_the_balance_line_on_neither_draws_the_from_side(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The rule's fourth arm: a checking -> B payment seen from A draws checking's leg.
 
         Members ``(checking, A, B)`` with the balance line on A: both
@@ -281,9 +278,7 @@ class TestTheGridLoaderDrawsTheSetsSide:
 class TestTheLegMapProducers:
     """The two leg-keyed maps beside their row twins, over the states a leg can be in."""
 
-    def test_a_projected_leg_is_priced_and_records_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_projected_leg_is_priced_and_records_nothing(self, app, seed_user, seed_periods):
         """A planned ``$250.00`` side is priced at ``$250.00``, and has no recorded figure."""
         with app.app_context():
             checking = seed_user["account"]
@@ -302,8 +297,8 @@ class TestTheLegMapProducers:
             assert settled_amounts_by_key([leg]) == {key: None}
 
     def test_both_legs_of_a_settled_transfer_record_its_figure_beside_the_plan(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The recorded figure is the transfer's, not the plan's, on both sides.
 
         ``settled_amounts_by_key`` values each leg by its parent through
@@ -317,7 +312,7 @@ class TestTheLegMapProducers:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 2, 3),
             )
@@ -339,9 +334,7 @@ class TestTheLegMapProducers:
                 (settled.id, savings.id): _AMOUNT,
             }
 
-    def test_a_settled_leg_with_no_movement_is_the_zero_record(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_settled_leg_with_no_movement_is_the_zero_record(self, app, seed_user, seed_periods):
         """Ruling R-BAL82's state on a leg: settled, no covering movement, ``$0``, on both sides.
 
         The transfer is closed at ``$0.00`` through its door
@@ -381,8 +374,8 @@ class TestALegIsValuedAsItsParent:
     """
 
     def test_a_planned_leg_is_worth_its_parents_plan_and_records_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """A planned side counts at its ``$250.00``, and asking what it recorded is refused."""
         with app.app_context():
             checking = seed_user["account"]
@@ -402,8 +395,8 @@ class TestALegIsValuedAsItsParent:
                 settled_contribution(parent_of(leg))
 
     def test_a_settled_from_side_leg_is_worth_the_transfers_figure_and_not_its_plan(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The from-side leg contributes the transfer's settled $240.00, not the plan's $250.00.
 
         Formerly ``test_a_settled_leg_is_worth_its_record_and_not_its_plan``:
@@ -415,7 +408,7 @@ class TestALegIsValuedAsItsParent:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 2, 3),
             )
@@ -431,9 +424,7 @@ class TestALegIsValuedAsItsParent:
             }
             assert amounts_by_key([leg], basis) == {leg.cell_key: _AMOUNT}
 
-    def test_a_settled_leg_with_no_movement_is_the_zero_record(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_settled_leg_with_no_movement_is_the_zero_record(self, app, seed_user, seed_periods):
         """A ``$0.00`` close's legs are worth ``$0``, figure and contribution, on both sides.
 
         Built and read as :class:`TestTheLegMapProducers`' case of the same
@@ -453,8 +444,8 @@ class TestALegIsValuedAsItsParent:
             }
 
     def test_an_excluded_leg_is_worth_zero_whatever_it_remembers(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """A Cancelled parent's leg contributes 0 and is not refused."""
         with app.app_context():
             checking = seed_user["account"]
@@ -476,9 +467,7 @@ class TestALegIsValuedAsItsParent:
 class TestALegsSettleDay:
     """``settled_on`` reads the leg's MOVEMENT."""
 
-    def test_a_settled_leg_reads_its_movements_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_settled_leg_reads_its_movements_day(self, app, seed_user, seed_periods):
         """The leg's day is the one its money is read as moving on.
 
         Parity with the shadow row was a real check rather than one producer
@@ -492,7 +481,7 @@ class TestALegsSettleDay:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
                 due_date=date(2026, 2, 6),
             )
@@ -504,8 +493,8 @@ class TestALegsSettleDay:
             assert leg.tracks_purchases is False
 
     def test_a_planned_leg_answers_none_and_one_with_no_due_date_its_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """A planned side has no payment; one paid on 2026-02-17 says that day."""
         with app.app_context():
             checking = seed_user["account"]
@@ -515,7 +504,7 @@ class TestALegsSettleDay:
                 amount=_AMOUNT, due_date=date(2026, 2, 6),
             )
             undated = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[3],
+                seed_user, checking, savings, seed_periods[3],
                 amount=_AMOUNT, settled_on=date(2026, 2, 17),
             )
             db.session.commit()
@@ -536,8 +525,8 @@ class TestTheSetsTransferHalf:
     """
 
     def test_the_clause_selects_a_transfer_touching_any_member_and_no_other(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Checking's own transfer is selected, and one between two savings accounts is not."""
         with app.app_context():
             checking = seed_user["account"]
@@ -562,8 +551,8 @@ class TestTheSetsTransferHalf:
             assert elsewhere.id not in {row.id for row in selected}
 
     def test_set_transfer_legs_draws_the_sets_side_keyed_beside_the_rows(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """A $300.00 Rent row and a $250.00 checking -> savings transfer, both on checking.
 
         The transfer draws one expense leg, on checking.  The rows then the
@@ -603,8 +592,8 @@ class TestTheSetsTransferHalf:
             ]
 
     def test_both_endpoints_members_draws_the_balance_lines_leg_from_either_line(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """R-CC23 from BOTH balance lines: the from-side's expense leg on
         checking's line, the to-side's income leg on the card's (the two
         cases ``TestPaycheckRowsClause`` graded as rows until leaf X-bi-6-1b)."""
@@ -627,8 +616,8 @@ class TestTheSetsTransferHalf:
             )] == [(card.id, True)]
 
     def test_one_endpoint_in_the_set_shows_from_that_endpoint_even_off_the_balance_line(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """R-CC23's second arm under a set of TWO, through the resolver.
 
         A savings -> card transfer is drawn on the CARD, a member that is not
@@ -666,8 +655,8 @@ class TestTheSetsTransferHalf:
             ] == [(card.id, True), (checking.id, False)]
 
     def test_the_loader_windows_by_paycheck_and_takes_the_screens_band(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Three transfers out of checking: two in the window, one outside it.
 
         The window's planned and cancelled transfers are drawn in transfer id

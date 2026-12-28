@@ -3,7 +3,7 @@ Shekel Budget App -- Pay Period Service Tests
 
 Integration tests for the pay-period READERS.  All of them issue DB queries,
 so these run against a real PostgreSQL database using the shared
-app/db/bare_user fixtures from conftest.
+``bare_user`` fixtures from conftest.
 
 **The writer's tests moved out at plan step C3-b**, with the writer, to
 ``test_pay_period_write/``.  What is left here answers "which periods does
@@ -54,6 +54,8 @@ from ``/grid?offset=-99`` on every schedule.
 
 from datetime import date
 
+import pytest
+
 from app.services.pay_calendar import calendar_for
 
 
@@ -82,7 +84,8 @@ class TestTheCurrentPeriodComesFromTheDerivation:
     signature made optional.
     """
 
-    def test_returns_period_containing_date(self, app, db, bare_user, bare_periods):
+    @pytest.mark.usefixtures("bare_periods")
+    def test_returns_period_containing_date(self, app, bare_user):
         """A date within the first period (Jan 2-15) should return it."""
         with app.app_context():
             period = calendar_for(bare_user["user"].id).period_containing(
@@ -93,7 +96,8 @@ class TestTheCurrentPeriodComesFromTheDerivation:
             assert period.start_date == date(2026, 1, 2)
             assert period.end_date == date(2026, 1, 15)
 
-    def test_no_period_contains_date_returns_none(self, app, db, bare_user, bare_periods):
+    @pytest.mark.usefixtures("bare_periods")
+    def test_no_period_contains_date_returns_none(self, app, bare_user):
         """A date before all periods returns None."""
         with app.app_context():
             period = calendar_for(bare_user["user"].id).period_containing(
@@ -101,7 +105,8 @@ class TestTheCurrentPeriodComesFromTheDerivation:
             )
             assert period is None
 
-    def test_custom_as_of_date(self, app, db, bare_user, bare_periods):
+    @pytest.mark.usefixtures("bare_periods")
+    def test_custom_as_of_date(self, app, bare_user):
         """Targeting the 3rd period (index 2) returns the correct period."""
         with app.app_context():
             # Period 2: starts Jan 2 + 28 days = Jan 30, ends Feb 12.
@@ -127,9 +132,8 @@ class TestNegativeAndBoundaryPaths:
     lookups.
     """
 
-    def test_the_current_period_includes_its_own_start_date(
-        self, app, db, bare_user, bare_periods,
-    ):
+    @pytest.mark.usefixtures("bare_periods")
+    def test_the_current_period_includes_its_own_start_date(self, app, bare_user):
         """A day equal to a period's start_date resolves to that period.
 
         Off-by-one on date boundaries is a classic bug. The first day of a
@@ -144,9 +148,8 @@ class TestNegativeAndBoundaryPaths:
             assert period.period_index == 0
             assert period.start_date == date(2026, 1, 2)
 
-    def test_the_current_period_includes_its_own_end_date(
-        self, app, db, bare_user, bare_periods,
-    ):
+    @pytest.mark.usefixtures("bare_periods")
+    def test_the_current_period_includes_its_own_end_date(self, app, bare_user):
         """A day equal to a period's end_date resolves to that period.
 
         The last day of a period must be included in that period. If the
@@ -162,9 +165,8 @@ class TestNegativeAndBoundaryPaths:
             assert period.period_index == 0
             assert period.end_date == date(2026, 1, 15)
 
-    def test_no_period_covers_a_day_past_the_last_one(
-        self, app, db, bare_user, bare_periods,
-    ):
+    @pytest.mark.usefixtures("bare_periods")
+    def test_no_period_covers_a_day_past_the_last_one(self, app, bare_user):
         """A day after every generated period resolves to ``None``.
 
         With 10 periods starting 2026-01-02 at 14-day cadence, the last period

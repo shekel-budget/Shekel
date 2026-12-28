@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum
+from app.extensions import db
 from app.models.pay_stub import PayStubOneOff
 from app.services import paycheck_calculator
 from tests._test_helpers import add_test_pay_stub
@@ -27,7 +28,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
     """
 
     @staticmethod
-    def _health_is_all_payroll_taxes(owner, db):
+    def _health_is_all_payroll_taxes(owner):
         """Re-pick the owner's Health line as the all-payroll-taxes kind, committed."""
         owner["health"].paycheck_line_kind_id = ref_cache.paycheck_line_kind_id(
             PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
@@ -41,13 +42,13 @@ class TestAnAllPayrollTaxesLineThroughAStub:
             lines=((owner["health"], "200.00", health_kind), (owner["phone"], "60.00")),
         )
 
-    def test_with_no_stub_the_formulas_charge_fica_on_the_wages_alone(self, owner, db):
+    def test_with_no_stub_the_formulas_charge_fica_on_the_wages_alone(self, owner):
         """No stub: SS 177.32 and Medicare 41.47, the formulas on the wages less the line.
 
         The module's 189.72 and 44.37, less 7.65% of the 200.00 line.  Net
         ``3,060.00 - 200.00 - (0.00 + 143.00 + 177.32 + 41.47) = 2,498.21``.
         """
-        self._health_is_all_payroll_taxes(owner, db)
+        self._health_is_all_payroll_taxes(owner)
         breakdown = _priced(owner, date(2026, 2, 13))
         assert breakdown.taxes.stub_payday is None
         assert _four(breakdown) == (
@@ -55,7 +56,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         )
         assert breakdown.earnings.net_pay == Decimal("2498.21")
 
-    def test_a_premium_rise_since_the_stub_lowers_social_security_and_medicare(self, owner, db):
+    def test_a_premium_rise_since_the_stub_lowers_social_security_and_medicare(self, owner):
         """Health rose from 200.00 on the stub to 220.00: FICA falls by 7.65% of the 20.00.
 
         Paycheck: FICA wages and taxable ``3,060.00 - 220.00 = 2,840.00``, so
@@ -71,7 +72,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         does not move, so SS and Medicare stayed on the stub's figures.  Net
         ``3,060.00 - 220.00 - (240.00 + 142.00 + 176.08 + 41.18) = 2,240.74``.
         """
-        self._health_is_all_payroll_taxes(owner, db)
+        self._health_is_all_payroll_taxes(owner)
         self._stub(owner, _taxes("240.00", "143.00", "177.32", "41.47"))
         owner["health"].amount = Decimal("220.00")
         db.session.commit()
@@ -82,7 +83,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         )
         assert breakdown.earnings.net_pay == Decimal("2240.74")
 
-    def test_a_stub_still_recording_health_income_tax_only_prices_fica_short(self, owner, db):
+    def test_a_stub_still_recording_health_income_tax_only_prices_fica_short(self, owner):
         """The ruling's stated cost: a stub not yet re-picked prices FICA short.
 
         It is short by 7.65% of the line.  The stub records Health under
@@ -99,7 +100,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         differs.  State and federal read both pre-tax kinds alike: 143.00 and
         240.00.
         """
-        self._health_is_all_payroll_taxes(owner, db)
+        self._health_is_all_payroll_taxes(owner)
         self._stub(
             owner, _taxes("240.00", "143.00", "177.32", "41.47"),
             health_kind=PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
@@ -111,7 +112,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
             Decimal("240.00"), Decimal("143.00"), Decimal("164.92"), Decimal("38.57"),
         )
 
-    def test_a_stub_without_the_line_is_a_stub_of_other_lines(self, owner, db):
+    def test_a_stub_without_the_line_is_a_stub_of_other_lines(self, owner):
         """The all-payroll-taxes kind is taxed: a stub lacking the line loses to one with it.
 
         The 01-16 stub records both lines; the later 01-30 stub records Phone
@@ -125,7 +126,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         later 01-30 would price it: federal ``250.00``, and the stub the Taxes
         tab names the wrong one.
         """
-        self._health_is_all_payroll_taxes(owner, db)
+        self._health_is_all_payroll_taxes(owner)
         self._stub(owner, _taxes("240.00", "143.00", "177.32", "41.47"))
         add_test_pay_stub(
             owner["profile"], date(2026, 1, 30), "3000.00",
@@ -139,7 +140,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
             Decimal("240.00"), Decimal("143.00"), Decimal("177.32"), Decimal("41.47"),
         )
 
-    def test_a_one_off_of_the_kind_changes_the_stubs_taxes(self, owner, db):
+    def test_a_one_off_of_the_kind_changes_the_stubs_taxes(self, owner):
         """R-SAL123: a one-off of the all-payroll-taxes kind makes a stub one of other lines.
 
         The 01-30 stub records both lines and a made-up ``$40.00`` "Retro
@@ -151,7 +152,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         lines, prices 02-13: federal ``240.00``.  Read as changing no tax, the
         01-30 stub would price it: federal ``250.00``.
         """
-        self._health_is_all_payroll_taxes(owner, db)
+        self._health_is_all_payroll_taxes(owner)
         self._stub(owner, _taxes("240.00", "143.00", "177.32", "41.47"))
         later = add_test_pay_stub(
             owner["profile"], date(2026, 1, 30), "3000.00",

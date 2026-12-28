@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from app.extensions import db
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -24,7 +25,7 @@ from ._helpers import (
 class TestTheScheduleShapeTheseTestsRestOn:
     """The fixture facts every class in this package depends on, asserted not assumed."""
 
-    def test_january_holds_three_paychecks(self, app, seed_user, seed_periods):
+    def test_january_holds_three_paychecks(self, app, seed_periods):
         """Index 2 (2026-01-30) is January's THIRD payday.
 
         The D25 class needs a third paycheck to exist; a fixture change that
@@ -43,7 +44,7 @@ class TestTheScheduleShapeTheseTestsRestOn:
             )
 
     def test_appending_one_period_lands_in_an_already_covered_month(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The appended period opens in MAY, which index 9 already covers.
 
@@ -62,7 +63,7 @@ class TestAnExtendDoesNotDuplicateAMonthlyFirstRow:
     """D22: the window's own first payday is not the owner's."""
 
     def test_appending_a_period_to_a_covered_month_adds_no_second_row(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A month already holding the rule's row gains nothing on an extend.
 
@@ -105,7 +106,7 @@ class TestAnExtendDoesNotDuplicateAMonthlyFirstRow:
             assert len(after) == len(before)
 
     def test_a_month_the_extend_first_reaches_is_still_generated(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The narrowing removes duplicates, not the rows that are owed.
 
@@ -144,9 +145,7 @@ class TestAnExtendDoesNotDuplicateAMonthlyFirstRow:
 class TestTheWindowStillNarrowsWhatIsWritten:
     """The schedule widened; the write window must not have."""
 
-    def test_a_windowed_pass_writes_only_into_its_window(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_windowed_pass_writes_only_into_its_window(self, app, seed_user, seed_periods):
         """An every-paycheck rule, generated into ONE period, writes one row.
 
         Resolving against the owner's whole schedule names all ten periods.
@@ -179,7 +178,7 @@ class TestTheStartPeriodBoundSurvivesTheWindow:
     """D2: the chosen "First paycheck" is part of the rule, not of the pass."""
 
     def test_a_windowed_pass_with_its_own_boundary_still_honours_the_bound(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The batch-boundary shape: an explicit ``effective_from`` + a window.
 
@@ -219,9 +218,7 @@ class TestTheStartPeriodBoundSurvivesTheWindow:
             assert created == []
             assert _rows(template, scenario_id) == {}
 
-    def test_the_extend_path_itself_honours_the_bound(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_extend_path_itself_honours_the_bound(self, app, seed_user, seed_periods):
         """The same shape through the real repopulation entry point.
 
         ``populate_periods_from_active_templates`` is what an extend runs, so
@@ -253,7 +250,7 @@ class TestTheStartPeriodBoundSurvivesTheWindow:
             assert scenario_id == seed_user["scenario"].id
 
     def test_the_same_rule_still_generates_from_its_stated_start_on(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The bound is honoured, not merely restrictive.
 
@@ -290,7 +287,7 @@ class TestThePredictionIsTheGenerationCall:
     """
 
     def test_the_predictor_agrees_with_generation_in_every_period(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """For a ``Monthly First`` rule the two answers must coincide.
 

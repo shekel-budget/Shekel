@@ -14,7 +14,7 @@ from app.enums import (
     LedgerAccountClassEnum,
     TxnTypeEnum,
 )
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
 from app.models.scenario import Scenario
@@ -63,7 +63,7 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
     movement) books nothing and is correctly NOT required to have a line.
     """
     settled = (
-        _db.session.query(Transaction)
+        db.session.query(Transaction)
         .join(PayPeriod, Transaction.pay_period_id == PayPeriod.id)
         .filter(
             PayPeriod.user_id == user_id,
@@ -75,7 +75,7 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
     unmatched = Counter(
         (scenario_id, line.key, line.budgeted_period_id, line.entry_date, line.amount)
         for scenario_id in {txn.scenario_id for txn in settled}
-        for line in budgeted_lines(_db.session, scenario_id)
+        for line in budgeted_lines(db.session, scenario_id)
     )
     for txn in settled:
         if _signed_cash_effect(txn) == 0:
@@ -85,7 +85,7 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
         # payment's, not the row's.
         booked = Counter(
             (
-                txn.scenario_id, linked_key_of(_db.session, account_id),
+                txn.scenario_id, linked_key_of(db.session, account_id),
                 txn.pay_period_id, day, cash,
             )
             for account_id, day, cash in counted_moves(txn)
@@ -107,9 +107,7 @@ class TestPerLinkedAccountReconciliation:
     """A linked account's ledger sums its transfer AND transaction legs."""
 
     @pytest.mark.server_clock
-    def test_combined_transfer_and_cash_legs_reconcile_three_ways(
-        self, app, db, seed_user,
-    ):
+    def test_combined_transfer_and_cash_legs_reconcile_three_ways(self, app, seed_user):
         """Checking reconciles over $350 of transfers plus $1,950 of cash.
 
         Arithmetic (baseline scenario), all on Checking:
@@ -141,11 +139,11 @@ class TestPerLinkedAccountReconciliation:
             db.session.commit()
 
             create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("100.00"),
             )
             create_settled_transfer(
-                seed_user, db.session, checking, mortgage, period,
+                seed_user, checking, mortgage, period,
                 amount=Decimal("250.00"),
             )
             create_settled_cash_transaction(
@@ -166,7 +164,7 @@ class TestPerLinkedAccountReconciliation:
             for account_id, (want_ledger, want_effect) in expected.items():
                 # (a) hand-computed literal == the worked-out read.
                 assert account_net(
-                    _db.session, account_id, scenario_id,
+                    db.session, account_id, scenario_id,
                 ) == want_ledger
                 # (b) independent source query == the hand-computed effect.
                 assert _independent_combined_source_effect(
@@ -201,9 +199,7 @@ class TestPerLinkedAccountReconciliation:
 class TestPerCounterAccountReconciliation:
     """Category and Uncategorized counter keys reconcile by linkage."""
 
-    def test_category_and_fallback_counter_accounts_reconcile(
-        self, app, db, seed_user,
-    ):
+    def test_category_and_fallback_counter_accounts_reconcile(self, app, seed_user):
         """A categorized expense, a NULL-category expense, and income reconcile.
 
         Arithmetic (all on Checking):
@@ -247,20 +243,18 @@ class TestPerCounterAccountReconciliation:
 
             # Hand-computed counter totals (the negation of each cash leg).
             assert ledger_net(
-                _db.session, groceries_counter, scenario_id,
+                db.session, groceries_counter, scenario_id,
             ) == Decimal("50.00")
             assert ledger_net(
-                _db.session, fallback_counter, scenario_id,
+                db.session, fallback_counter, scenario_id,
             ) == Decimal("30.00")
             assert ledger_net(
-                _db.session, salary_counter, scenario_id,
+                db.session, salary_counter, scenario_id,
             ) == Decimal("-2000.00")
 
             _assert_full_reconciliation(scenario_id)
 
-    def test_a_deleted_categorys_row_reconciles_on_uncategorized(
-        self, app, db, seed_user,
-    ):
+    def test_a_deleted_categorys_row_reconciles_on_uncategorized(self, app, seed_user):
         """A deleted category's row books on the Uncategorized key and reconciles.
 
         A $50 expense in a fresh "Leisure: Hobbies" category books its counter
@@ -317,14 +311,14 @@ class TestPerCounterAccountReconciliation:
             # The definition's RESTRICT key would refuse the delete, so its
             # own category is cleared first (the docstring says why).
             db.session.execute(
-                _db.text(
+                db.text(
                     "UPDATE budget.transaction_templates SET category_id = NULL "
                     "WHERE id = :d"
                 ),
                 {"d": definition_id},
             )
             db.session.execute(
-                _db.text("DELETE FROM budget.categories WHERE id = :c"),
+                db.text("DELETE FROM budget.categories WHERE id = :c"),
                 {"c": hobbies_id},
             )
             db.session.commit()
@@ -350,9 +344,7 @@ class TestPerCounterAccountReconciliation:
 class TestTrialBalance:
     """The whole worked-out ledger sums to zero."""
 
-    def test_the_trial_balance_is_zero(
-        self, app, db, seed_user,
-    ):
+    def test_the_trial_balance_is_zero(self, app, seed_user):
         """A transfer plus a cash expense and income book balanced lines.
 
         Arithmetic: one $100 transfer (Checking -> Savings) books two balanced
@@ -368,7 +360,7 @@ class TestTrialBalance:
             )
             db.session.commit()
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings, period,
+                seed_user, seed_user["account"], savings, period,
                 amount=Decimal("100.00"),
             )
             create_settled_cash_transaction(
@@ -392,9 +384,7 @@ class TestTrialBalance:
 class TestEverySettledTransactionPosts:
     """Every settled, nonzero-effect cash transaction books at least one line."""
 
-    def test_no_settled_transaction_is_silently_unposted(
-        self, app, db, seed_user,
-    ):
+    def test_no_settled_transaction_is_silently_unposted(self, app, seed_user):
         """Two posted expenses post entries; a zero-effect envelope posts none.
 
         Two settled expenses ($50 Groceries, $40 Rent) each book a line; an
@@ -453,9 +443,7 @@ class TestEverySettledTransactionPosts:
 class TestMultiScenarioIsolation:
     """Postings in one scenario never reconcile against another scenario."""
 
-    def test_cash_postings_are_isolated_per_scenario(
-        self, app, db, seed_user,
-    ):
+    def test_cash_postings_are_isolated_per_scenario(self, app, seed_user):
         """A $100 baseline and a $70 what-if expense never bleed together.
 
         Arithmetic: a $100 Groceries expense in the baseline scenario and a $70
@@ -491,10 +479,10 @@ class TestMultiScenarioIsolation:
             # Checking: opening - 100 in baseline, opening - 70 in the
             # what-if -- never the cross-scenario 830.
             assert account_net(
-                _db.session, checking.id, baseline.id,
+                db.session, checking.id, baseline.id,
             ) == Decimal("900.00")
             assert account_net(
-                _db.session, checking.id, whatif.id,
+                db.session, checking.id, whatif.id,
             ) == Decimal("930.00")
 
             # The shared Groceries-Expense counter splits per scenario: +100 / +70.
@@ -502,10 +490,10 @@ class TestMultiScenarioIsolation:
                 seed_user["categories"]["Groceries"].id, LedgerAccountClassEnum.EXPENSE,
             )
             assert ledger_net(
-                _db.session, groceries_counter, baseline.id,
+                db.session, groceries_counter, baseline.id,
             ) == Decimal("100.00")
             assert ledger_net(
-                _db.session, groceries_counter, whatif.id,
+                db.session, groceries_counter, whatif.id,
             ) == Decimal("70.00")
 
             _assert_full_reconciliation(baseline.id)
@@ -515,9 +503,7 @@ class TestMultiScenarioIsolation:
 class TestOwnerIsolation:
     """Owners never cross-contaminate."""
 
-    def test_two_owners_reconcile_independently(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_two_owners_reconcile_independently(self, app, seed_user, seed_second_user):
         """Two independent owners settle cash; neither sees the other's.
 
         Arithmetic: owner 1 settles a $100 Groceries expense on their Checking
@@ -546,10 +532,10 @@ class TestOwnerIsolation:
             checking2 = seed_second_user["account"].id
             # No leakage: each owner's Checking ledger holds only their own.
             assert account_net(
-                _db.session, checking1, scenario1,
+                db.session, checking1, scenario1,
             ) == Decimal("900.00")
             assert account_net(
-                _db.session, checking2, scenario2,
+                db.session, checking2, scenario2,
             ) == Decimal("1800.00")
 
             _assert_full_reconciliation(scenario1)

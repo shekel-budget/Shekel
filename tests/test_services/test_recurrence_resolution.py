@@ -200,7 +200,6 @@ def spec_for(
     )
 
 
-@pytest.mark.usefixtures("app")
 class TestTheFirstOccurrenceIsAuthored:
     """A calendar cadence's first occurrence is what the caller stated.
 
@@ -303,7 +302,6 @@ class TestTheFirstOccurrenceIsAuthored:
         )
 
 
-@pytest.mark.usefixtures("app")
 class TestThePayPeriodNormalisation:
     """The ONE derivation ``resolve`` still makes about the date.
 
@@ -435,7 +433,6 @@ class TestThePayPeriodNormalisation:
         assert placements[0].occurrence == resolved.newest.starts_on
 
 
-@pytest.mark.usefixtures("app")
 class TestThePhaseIsReadOffTheFirstOccurrence:
     """The phase of an every-N-paychecks rule IS its first occurrence.
 
@@ -545,7 +542,6 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
         assert walked_phase(resolved, calendar) == offset % interval_n
 
 
-@pytest.mark.usefixtures("app")
 class TestTheNominalDayPair:
     """``(starts_on, nominal_day)`` is one fact in two fields, kept in step.
 
@@ -679,7 +675,6 @@ class TestTheNominalDayPair:
             )
 
 
-@pytest.mark.usefixtures("app")
 class TestTheMonthCeilingPair:
     """``(unit, max_per_month)`` is refused beside every unit but the paycheck.
 
@@ -755,7 +750,6 @@ class TestTheMonthCeilingPair:
             )
 
 
-@pytest.mark.usefixtures("app")
 class TestTheDayOfMonthAccessor:
     """The ONE reader of the pair, so the join is written once."""
 
@@ -803,7 +797,6 @@ class TestTheDayOfMonthAccessor:
         ).newest.day_of_month is None
 
 
-@pytest.mark.usefixtures("app")
 class TestTotality:
     """The resolver answers for every reachable shape, or raises.
 
@@ -888,7 +881,6 @@ class TestTotality:
             ).newest.starts_on == expected, cadence
 
 
-@pytest.mark.usefixtures("app")
 class TestRefusals:
     """The broken invariants the resolver refuses rather than papering over.
 

@@ -10,6 +10,7 @@ from app.models.account import Account, AccountAnchorHistory
 from app.models.user import User
 from app.services import pay_calendar, pay_schedule_service, registration_service
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services.pay_rhythm import FixedDays, Monthly, Rhythm
 from app.utils.dates import display_today
 from tests._test_helpers import all_periods, freeze_today, last_covered_day, registration_spec
@@ -36,9 +37,7 @@ class TestRegistrationBuildsARealPayCalendar:
     """
 
     @pytest.mark.parametrize("days_back", list(range(14)))
-    def test_every_payday_in_the_window_is_now_enterable(
-        self, app, db, days_back,
-    ):
+    def test_every_payday_in_the_window_is_now_enterable(self, app, days_back):
         """All 14 paydays of a biweekly cycle register cleanly, with no hole.
 
         This is N-123's measurement inverted.  ``days_back`` walks the whole
@@ -70,9 +69,7 @@ class TestRegistrationBuildsARealPayCalendar:
             for earlier, later in zip(periods, periods[1:]):
                 assert later.start_date == last_covered_day(earlier) + timedelta(days=1)
 
-    def test_the_schedule_row_is_written_with_the_stated_cadence(
-        self, app, db,
-    ):
+    def test_the_schedule_row_is_written_with_the_stated_cadence(self, app):
         """The owner's cadence is persisted, not inferred later.
 
         Pay-calendar finding **P8**: registration wrote a payday with no
@@ -98,9 +95,7 @@ class TestRegistrationBuildsARealPayCalendar:
                 last_covered_day(p) == p.start_date + timedelta(days=6) for p in periods
             )
 
-    def test_the_opening_assertion_is_dated_signup_day_and_files_cleanly(
-        self, app, db,
-    ):
+    def test_the_opening_assertion_is_dated_signup_day_and_files_cleanly(self, app):
         """The opening balance is asserted for TODAY and has a paycheck to file under.
 
         The assertion carries SIGN-UP day, not the schedule's opening payday:
@@ -151,7 +146,7 @@ class TestRegistrationBuildsARealPayCalendar:
                 == first_period.id
             )
 
-    def test_a_future_payday_is_refused_and_creates_no_user(self, app, db):
+    def test_a_future_payday_is_refused_and_creates_no_user(self, app):
         """Tomorrow is not a day the owner was last paid on.
 
         The refusal has to happen before the ``User`` row is added: a
@@ -167,7 +162,7 @@ class TestRegistrationBuildsARealPayCalendar:
                 ))
             assert db.session.query(User).count() == before
 
-    def test_a_payday_older_than_one_cadence_is_refused(self, app, db):
+    def test_a_payday_older_than_one_cadence_is_refused(self, app):
         """A payday 14 days back contradicts a 14-day cadence.
 
         At cadence 14 the accepted window is ``[today - 13, today]``, so
@@ -185,7 +180,7 @@ class TestRegistrationBuildsARealPayCalendar:
                 ))
             assert db.session.query(User).count() == before
 
-    def test_the_window_scales_with_the_cadence(self, app, db):
+    def test_the_window_scales_with_the_cadence(self, app):
         """A weekly owner's window is 7 days wide, not 14.
 
         The bound is ``today - cadence + 1``, so the same date that is
@@ -214,9 +209,7 @@ class TestRegistrationBuildsARealPayCalendar:
             )
 
     @pytest.mark.parametrize("cadence", [0, 366])
-    def test_an_unstorable_cadence_is_refused_and_creates_no_user(
-        self, app, db, cadence,
-    ):
+    def test_an_unstorable_cadence_is_refused_and_creates_no_user(self, app, cadence):
         """The schedule column's bound is enforced before anything is written.
 
         Registration asks ``pay_schedule_service.reject_out_of_range_cadence``
@@ -234,9 +227,7 @@ class TestRegistrationBuildsARealPayCalendar:
             assert db.session.query(User).count() == before
 
     @pytest.mark.parametrize("num_periods", [0, 261])
-    def test_an_unwritable_batch_size_is_refused_before_the_user_exists(
-        self, app, db, num_periods,
-    ):
+    def test_an_unwritable_batch_size_is_refused_before_the_user_exists(self, app, num_periods):
         """The WRITER's bound is asked up front too, not just the column's.
 
         A ``num_periods`` of 0 created nothing and surfaced downstream as
@@ -263,9 +254,7 @@ class TestRegistrationBuildsARealPayCalendar:
             db.session.rollback()
             assert db.session.query(User).count() == before
 
-    def test_a_ONE_DAY_cadence_registers_and_records_its_paydays(
-        self, app, db,
-    ):
+    def test_a_ONE_DAY_cadence_registers_and_records_its_paydays(self, app):
         """Finding **P9**, closed at the door that could not express it.
 
         Registration refused ``cadence_days=1`` with "at least 2" because a
@@ -301,7 +290,7 @@ class TestRegistrationBuildsARealPayCalendar:
             ] == [today, today + timedelta(days=1), today + timedelta(days=2)]
 
     def test_the_window_follows_the_DERIVATION_under_a_displacing_convention(
-        self, app, db, monkeypatch,
+        self, app, monkeypatch,
     ):
         """Plan step **pay_calendar:C14-e-3**: the bound is the real paycheck's end.
 
@@ -354,7 +343,7 @@ class TestRegistrationBuildsARealPayCalendar:
             assert last_covered_day(periods[0]) == date(2026, 1, 19)
 
     def test_a_scheduled_payday_of_tomorrow_paid_today_under_prior_is_accepted(
-        self, app, db, monkeypatch,
+        self, app, monkeypatch,
     ):
         """The form asks for the SCHEDULED day, and that day may be tomorrow.
 
@@ -387,9 +376,7 @@ class TestRegistrationBuildsARealPayCalendar:
             facts = pay_schedule_service.resolve_schedule(user.id)
             assert facts.eras[0].effective_from == date(2026, 1, 3)
 
-    def test_the_refusal_message_names_the_paycheck_not_the_owners_arithmetic(
-        self, app, db,
-    ):
+    def test_the_refusal_message_names_the_paycheck_not_the_owners_arithmetic(self, app):
         """A stale payday is explained by the paycheck, not blamed on the user.
 
         The message read "one of the two does not match the other" until an
@@ -425,7 +412,7 @@ class TestRegistrationBuildsARealPayCalendar:
             assert (today - timedelta(days=13)).isoformat() not in message
 
     def test_a_month_rhythm_stated_from_a_day_it_does_not_pay_is_refused_first(
-        self, app, db, monkeypatch,
+        self, app, monkeypatch,
     ):
         """The phase refusal runs BEFORE the grid is asked of the stated day.
 
@@ -449,9 +436,7 @@ class TestRegistrationBuildsARealPayCalendar:
                 email="offgrid@example.com",
             ).first() is None
 
-    def test_a_monthly_owner_is_named_the_one_payday_that_works(
-        self, app, db, monkeypatch,
-    ):
+    def test_a_monthly_owner_is_named_the_one_payday_that_works(self, app, monkeypatch):
         """R-PC83 on a month kind: the named day is the unique legal answer.
 
         Paid monthly on the 15th, sign-up 2026-03-20 stating 2026-01-15:
@@ -492,7 +477,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
     paychecks back as far as the app's calendar reaches".
     """
 
-    def test_a_stated_opening_is_persisted_on_the_schedule_row(self, app, db):
+    def test_a_stated_opening_is_persisted_on_the_schedule_row(self, app):
         """The answer reaches ``budget.pay_schedule``, which is the only reader.
 
         Written AFTER ``record_paydays``, because that call is what creates the
@@ -513,7 +498,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 user.id,
             ).history_opens_on == signup_day - timedelta(days=200)
 
-    def test_saying_nothing_stores_NULL_and_that_is_an_ANSWER(self, app, db):
+    def test_saying_nothing_stores_NULL_and_that_is_an_ANSWER(self, app):
         """The commonest sign-up, and the value every existing owner holds.
 
         NULL is not "unknown": the rhythm runs back to
@@ -535,7 +520,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 user.id,
             ).history_opens_on is None
 
-    def test_an_opening_ON_the_stated_payday_is_accepted(self, app, db):
+    def test_an_opening_ON_the_stated_payday_is_accepted(self, app):
         """The owner whose first paycheck is the one they just entered.
 
         ``pay_calendar:R-PC14`` calls this an ordinary state, and it is the
@@ -556,7 +541,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 user.id,
             ).history_opens_on == signup_day
 
-    def test_an_opening_after_the_stated_payday_creates_NO_user(self, app, db):
+    def test_an_opening_after_the_stated_payday_creates_NO_user(self, app):
         """Refused in the up-front block, before the ``User`` row is added.
 
         That placement is ``register_user``'s standing property and it is what
@@ -580,9 +565,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 email="history-late@example.com",
             ).first() is None
 
-    def test_an_opening_outside_the_apps_calendar_creates_NO_user(
-        self, app, db,
-    ):
+    def test_an_opening_outside_the_apps_calendar_creates_NO_user(self, app):
         """The storage bound, refused as a message rather than a 500.
 
         ``ck_pay_schedule_history_opens_range`` would raise an
@@ -601,7 +584,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 email="history-absurd@example.com",
             ).first() is None
 
-    def test_the_stated_opening_reaches_the_owners_CALENDAR(self, app, db):
+    def test_the_stated_opening_reaches_the_owners_CALENDAR(self, app):
         """End to end: the column the form writes is the bound the rhythm reads.
 
         The point of the whole step is that this number changes what the

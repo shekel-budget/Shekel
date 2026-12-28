@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
+from app.extensions import db
+
 # More ids than any one case draws from one table, so two sequences this far
 # apart never meet inside a case.  It is this file's own bound on what
 # "disjoint" means, not a copy of the builder's width.
@@ -41,9 +43,7 @@ _THE_RULINGS_KINDS = frozenset({
 class TestEveryTableStartsInARangeOfItsOwn:
     """Each non-ref sequence's next id lies a million ids from every other."""
 
-    def test_no_two_non_ref_sequences_hand_out_ids_within_a_million_of_each_other(
-        self, app, db,
-    ):
+    def test_no_two_non_ref_sequences_hand_out_ids_within_a_million_of_each_other(self, app):
         """The next ids, sorted, are all above a million and a million apart.
 
         ``ref`` is left out because its rows carry literal ids that production

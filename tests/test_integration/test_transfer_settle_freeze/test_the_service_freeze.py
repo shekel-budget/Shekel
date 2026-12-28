@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_service
 from tests._events import event_of
@@ -19,9 +20,7 @@ from ._helpers import _LIVE_PITI, _derived_loan_transfer, _plain_transfer, _side
 class TestTheSettleFreezeIsTheSERVICEs:
     """The amount rule lives at the one chokepoint, so no door can miss it."""
 
-    def test_a_plain_settle_freezes_the_live_payment_date_cash(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_plain_settle_freezes_the_live_payment_date_cash(self, app, seed_user, seed_periods):
         """One-click Paid books `$1,499.10`, not the stale `$1.00`.
 
         The rule's whole point: what leaves checking for an auto-derived loan
@@ -65,9 +64,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
             # nothing left to violate it.
             assert db.session.get(Transfer, xfer.id).amount is None
 
-    def test_a_typed_figure_BEATS_the_freeze(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_typed_figure_BEATS_the_freeze(self, app, seed_user, seed_periods):
         """A human read `$1,512.44` off the statement; the derivation yields.
 
         The precedence half of the rule.  A figure somebody typed is a FACT
@@ -93,9 +90,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == Decimal("1512.44")
 
-    def test_an_ECHOED_prefill_is_not_written(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_ECHOED_prefill_is_not_written(self, app, seed_user, seed_periods):
         """Submitting exactly what the row would book is not recorded as typed.
 
         The reconcile panel PREFILLS its amount box, so every correctable row
@@ -153,7 +148,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
     # test_a_REVERT_is_what_clears_a_settled_transfers_figure``.
 
     def test_is_override_in_the_SAME_call_suppresses_the_freeze(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Retyping the amount and marking Paid keeps the typed figure.
 
@@ -202,9 +197,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == Decimal("1325.00")
 
-    def test_a_re_settle_does_not_rewrite_the_frozen_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_re_settle_does_not_rewrite_the_frozen_figure(self, app, seed_user, seed_periods):
         """The freeze is ONE-SHOT, and a stale tab must not move money.
 
         ``done -> done`` is a legal identity transition, so a replayed POST
@@ -239,9 +232,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == _LIVE_PITI
 
-    def test_settle_amount_publishes_what_a_tick_WILL_book(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_settle_amount_publishes_what_a_tick_WILL_book(self, app, seed_user, seed_periods):
         """The panel's figure and the booked figure come from one expression.
 
         The settle composition's answer for the leg's transfer

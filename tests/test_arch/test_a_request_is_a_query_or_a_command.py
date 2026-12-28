@@ -77,8 +77,8 @@ def _record_len(calendar, sink):
     return calendar
 
 
-@pytest.fixture()
-def observed_modes(app):
+@pytest.fixture(name="observed_modes")
+def _observed_modes():
     """Record the isolation mode of every transaction opened while active.
 
     Registered AFTER :mod:`app.db_transaction`'s own ``after_begin`` listener,
@@ -92,7 +92,7 @@ def observed_modes(app):
     """
     seen = []
 
-    def _record(session, transaction, connection):  # noqa: ARG001
+    def _record(_session, _transaction, connection):
         seen.append(
             connection.exec_driver_sql(
                 "select current_setting('transaction_isolation'), "
@@ -107,8 +107,8 @@ def observed_modes(app):
         event.remove(Session, "after_begin", _record)
 
 
-@pytest.fixture()
-def observed_statements(app):
+@pytest.fixture(name="observed_statements")
+def _observed_statements():
     """Record every statement the engine executes while active.
 
     On the ``Engine`` class rather than on this app's engine, for the reason
@@ -126,7 +126,7 @@ def observed_statements(app):
     """
     seen = []
 
-    def _record(conn, cursor, statement, params, context, executemany):  # noqa: ARG001
+    def _record(_conn, _cursor, statement, _params, _context, _executemany):
         seen.append(" ".join(statement.split()))
 
     event.listen(Engine, "before_cursor_execute", _record)
@@ -139,9 +139,7 @@ def observed_statements(app):
 class TestTheModeIsBoundByTheDispatch:
     """A dispatched request's method decides its transaction, and nothing else."""
 
-    def test_a_query_runs_read_only_at_repeatable_read(
-        self, auth_client, seed_user, observed_modes,
-    ):
+    def test_a_query_runs_read_only_at_repeatable_read(self, auth_client, observed_modes):
         """A GET's transactions are one snapshot each, and cannot write."""
         assert auth_client.get("/settings").status_code == 200
 
@@ -151,9 +149,7 @@ class TestTheModeIsBoundByTheDispatch:
             isolation == "repeatable read" for isolation, _ in during
         ), observed_modes
 
-    def test_a_command_stays_read_committed(
-        self, auth_client, seed_user, observed_modes,
-    ):
+    def test_a_command_stays_read_committed(self, auth_client, observed_modes):
         """A POST keeps the default, and this is the money-critical half.
 
         ``user_write_lock``'s lock-then-read is only correct at ``READ
@@ -170,9 +166,7 @@ class TestTheModeIsBoundByTheDispatch:
             pair == ("read committed", "off") for pair in observed_modes
         ), observed_modes
 
-    def test_a_caller_with_no_dispatched_request_is_untouched(
-        self, app, db, seed_user, observed_modes,
-    ):
+    def test_a_caller_with_no_dispatched_request_is_untouched(self, seed_user, observed_modes):
         """A CLI script, the deploy and Alembic keep what they had.
 
         ``pytest-flask`` pushes a synthetic ``test_request_context`` around
@@ -248,7 +242,7 @@ class TestAQueryIsOneSnapshot:
 
         monkeypatch.setattr(seam, "calendar_for", _recording_calendar_for)
 
-        def _interleave(conn, cursor, statement, parameters, context, executemany):  # noqa: ARG001
+        def _interleave(_conn, _cursor, statement, _parameters, _context, _executemany):
             if not armed[0] or table_read(statement) != "budget.pay_periods":
                 return
             armed[0] = False
@@ -263,7 +257,7 @@ class TestAQueryIsOneSnapshot:
             event.remove(db.engine, "before_cursor_execute", _interleave)
 
     def test_a_render_cannot_see_a_payday_committed_under_it(
-        self, auth_client, seed_user, seed_periods, calendars_the_render_saw,
+        self, auth_client, seed_periods, calendars_the_render_saw,
     ):
         """N-353's exact shape, made unconstructible.
 
@@ -289,8 +283,7 @@ class TestAQueryIsOneSnapshot:
         )
 
     def test_the_snapshot_control_fires(
-        self, auth_client, seed_user, seed_periods, calendars_the_render_saw,
-        monkeypatch,
+        self, auth_client, seed_periods, calendars_the_render_saw, monkeypatch,
     ):
         """The SAME render, with the guarantee removed, DOES see the append.
 
@@ -325,9 +318,7 @@ class TestAQueryIsOneSnapshot:
 class TestAQueryMayNotWrite:
     """``READ ONLY`` is what makes the rule the database's rather than a habit."""
 
-    def test_a_write_inside_a_render_is_refused_by_postgresql(
-        self, app, auth_client, seed_user,
-    ):
+    def test_a_write_inside_a_render_is_refused_by_postgresql(self, auth_client):
         """Not a checker, not a review note: an error from the server.
 
         Driven through a real dispatched GET so the refusal is the one a
@@ -338,7 +329,7 @@ class TestAQueryMayNotWrite:
         """
         attempted = []
 
-        def _write_during_the_render(session, transaction, connection):  # noqa: ARG001
+        def _write_during_the_render(_session, _transaction, connection):
             if not db_transaction._is_query_request():  # pylint: disable=protected-access
                 return
             # Inside a SAVEPOINT: PostgreSQL aborts a transaction on ANY error,
@@ -371,7 +362,7 @@ class TestWriteTransaction:
     """The one door a render has when it must write, and its two refusals."""
 
     def test_the_rolling_top_up_still_lands_and_the_render_sees_it(
-        self, app, auth_client, seed_user, seed_periods, db, monkeypatch,
+        self, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """``/grid``'s top-up commits, and the pass snapshots AFTER it.
 
@@ -415,7 +406,7 @@ class TestWriteTransaction:
         )
 
     def test_a_grid_render_is_query_command_query(
-        self, app, auth_client, seed_user, seed_periods, db, observed_modes,
+        self, auth_client, seed_user, seed_periods, observed_modes,
     ):
         """The mode SEQUENCE of the one route that declares a write.
 
@@ -468,7 +459,7 @@ class TestWriteTransaction:
         )
 
     def test_a_write_it_commits_still_names_the_ACTOR_in_the_audit_log(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The regression this block introduced, and the reason it is here.
 
@@ -532,9 +523,8 @@ class TestWriteTransaction:
                 with db_transaction.write_transaction():
                     pass
 
-    def test_a_body_that_raises_leaves_nothing_behind(
-        self, app, auth_client, seed_user, db,
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_a_body_that_raises_leaves_nothing_behind(self, app, seed_user):
         """The block rolls back on the way out, and hands the mode back.
 
         Both halves matter: a render whose declared write fails must commit
@@ -564,9 +554,7 @@ class TestWriteTransaction:
 class TestARequestArrivingOnAWrittenTransaction:
     """The precondition, and why it is a precondition rather than a fence."""
 
-    def test_it_refuses_rather_than_discarding_the_writes(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_it_refuses_rather_than_discarding_the_writes(self, auth_client, seed_user):
         """A query cannot be given a snapshot over someone's uncommitted work.
 
         Unreachable in production -- a request's session is its own -- so what
@@ -591,7 +579,7 @@ class TestARequestArrivingOnAWrittenTransaction:
         ).one_or_none() is not None
 
     def test_an_unwritten_inherited_transaction_is_simply_ended(
-        self, app, auth_client, seed_user, db, observed_modes,
+        self, auth_client, seed_user, observed_modes,
     ):
         """Reading before a request costs nothing; only WRITING is refused.
 
@@ -631,9 +619,7 @@ class TestTheDecisionPrecedesTheRequestSFirstStatement:
     before ``preprocess_request``.
     """
 
-    def test_every_transaction_of_a_query_is_one_snapshot(
-        self, auth_client, seed_user, db, observed_modes,
-    ):
+    def test_every_transaction_of_a_query_is_one_snapshot(self, auth_client, observed_modes):
         """Not "some transaction was read-only" -- EVERY one of them was.
 
         This is the assertion that separates deciding early from deciding in a
@@ -699,9 +685,7 @@ class TestTheDecisionPrecedesTheRequestSFirstStatement:
             f"first statement -- see app/db_transaction.py"
         )
 
-    def test_a_query_binds_no_audit_actor(
-        self, auth_client, seed_user, db, observed_statements,
-    ):
+    def test_a_query_binds_no_audit_actor(self, auth_client, observed_statements):
         """A transaction that cannot write is not told who is acting.
 
         ``READ ONLY`` refuses every write to an audited table, so no trigger
@@ -734,9 +718,7 @@ class TestTheDecisionPrecedesTheRequestSFirstStatement:
 class TestACommandNamesItsActor:
     """The half a query does not need, and the audit trail that depends on it."""
 
-    def test_a_command_binds_the_actor(
-        self, auth_client, seed_user, observed_statements,
-    ):
+    def test_a_command_binds_the_actor(self, auth_client, observed_statements):
         """The control that makes the query-side assertion mean something.
 
         Without it, deleting the bind everywhere would leave both tests green
@@ -754,7 +736,7 @@ class TestACommandNamesItsActor:
         )
 
     def test_binding_the_actor_opens_no_transaction_of_its_own(
-        self, app, db, seed_user, observed_statements,
+        self, app, seed_user, observed_statements,
     ):
         """It tells the transaction already open, and starts none to tell.
 
@@ -807,9 +789,7 @@ class TestACommandNamesItsActor:
                 "request would be told who is acting"
             )
 
-    def test_an_audited_write_a_command_makes_carries_the_user(
-        self, auth_client, seed_user, db,
-    ):
+    def test_an_audited_write_a_command_makes_carries_the_user(self, auth_client, seed_user):
         """The behavioural half: the ROW names the owner, not the statement.
 
         ``auth.user_settings`` is audited, and ``POST /settings`` updates it,
@@ -831,9 +811,7 @@ class TestACommandNamesItsActor:
             f"the audit trail losing the acting user on an ordinary mutation"
         )
 
-    def test_the_actor_does_not_outlive_the_request(
-        self, auth_client, seed_user, db,
-    ):
+    def test_the_actor_does_not_outlive_the_request(self, auth_client, seed_user):
         """A write the TEST BODY makes after a request is not that user's.
 
         ``flask.g`` dies with the request in production, and the ``SET LOCAL``

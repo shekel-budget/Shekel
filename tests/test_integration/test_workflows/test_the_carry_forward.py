@@ -5,6 +5,7 @@ source, a source that is the target).
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.transaction import Transaction
 from app.services import carry_forward_service
@@ -16,7 +17,7 @@ from tests._test_helpers import one_off_row_of, resolved_amount
 class TestCarryForwardWorkflow:
     """Carry forward → projected items moved to target period."""
 
-    def test_carry_forward_moves_projected_items(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_moves_projected_items(self, app, seed_user, seed_periods):
         """carry_forward_unpaid moves projected transactions from source to target.
 
         Verifies that moved transactions retain their estimated_amount,
@@ -86,7 +87,7 @@ class TestCarryForwardWorkflow:
 class TestCarryForwardEdgeCases:
     """Edge-case scenarios for carry-forward operations."""
 
-    def test_carry_forward_preserves_amounts_exact(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_preserves_amounts_exact(self, app, seed_user, seed_periods):
         """Three transactions with distinct amounts retain exact values after move.
 
         Ensures carry-forward does not round, truncate, or modify
@@ -145,9 +146,7 @@ class TestCarryForwardEdgeCases:
             ).count()
             assert source_count == 0
 
-    def test_carry_forward_target_has_existing_transactions(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_carry_forward_target_has_existing_transactions(self, app, seed_user, seed_periods):
         """Carry forward into a period that already has transactions.
 
         Existing 'done' transactions in the target period must be unmodified.
@@ -220,9 +219,7 @@ class TestCarryForwardEdgeCases:
                 Decimal("850.00"), Decimal("125.50"), Decimal("43.99"),
             ])
 
-    def test_carry_forward_skips_non_projected_transactions(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_carry_forward_skips_non_projected_transactions(self, app, seed_user, seed_periods):
         """Only 'projected' transactions move; done/cancelled stay.
 
         Creates mixed-status transactions in the source period and verifies
@@ -283,7 +280,7 @@ class TestCarryForwardEdgeCases:
             assert len(source_txns) == 2
             assert {t.name for t in source_txns} == {"Paid", "Dropped"}
 
-    def test_carry_forward_empty_source_period(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_empty_source_period(self, app, seed_user, seed_periods):
         """Carry forward from a period with no projected transactions is a no-op.
 
         Source has 1 done and 1 cancelled -- nothing to move. Target is unchanged.
@@ -332,9 +329,7 @@ class TestCarryForwardEdgeCases:
             ).filter(Transaction.is_deleted.is_(False)).count()
             assert source_count == 2
 
-    def test_carry_forward_source_equals_target_period(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_carry_forward_source_equals_target_period(self, app, seed_user, seed_periods):
         """Carry forward with source == target returns 0 (early guard in source).
 
         The carry_forward_service checks `if source_period_id == target_period_id`

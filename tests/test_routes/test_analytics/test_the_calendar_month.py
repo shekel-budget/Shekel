@@ -1,5 +1,8 @@
 """The Calendar tab's month detail view and its flow strip."""
 
+import pytest
+
+from app.extensions import db
 from tests._test_helpers import one_off_row_of
 
 from ._helpers import _extract_flow_strip_payload
@@ -11,7 +14,8 @@ from ._helpers import _extract_flow_strip_payload
 class TestCalendarMonthView:
     """Tests for the calendar month detail view."""
 
-    def test_calendar_month_renders(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_month_renders(self, app, auth_client):
         """Month view renders with current month name."""
         with app.app_context():
             resp = auth_client.get(
@@ -21,7 +25,8 @@ class TestCalendarMonthView:
             assert resp.status_code == 200
             assert b"calendar-grid" in resp.data
 
-    def test_calendar_month_navigation(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_month_navigation(self, app, auth_client):
         """Month view for specific month/year contains the correct heading."""
         with app.app_context():
             resp = auth_client.get(
@@ -32,7 +37,8 @@ class TestCalendarMonthView:
             assert b"March" in resp.data
             assert b"2026" in resp.data
 
-    def test_calendar_month_has_day_cells(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_month_has_day_cells(self, app, auth_client):
         """Month view contains calendar-day elements."""
         with app.app_context():
             resp = auth_client.get(
@@ -42,7 +48,8 @@ class TestCalendarMonthView:
             assert resp.status_code == 200
             assert b"calendar-day" in resp.data
 
-    def test_calendar_paycheck_highlighting(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_paycheck_highlighting(self, app, auth_client):
         """Paycheck days have the calendar-paycheck CSS class."""
         with app.app_context():
             # Request a month with known paycheck days (Jan 2026 has
@@ -54,7 +61,8 @@ class TestCalendarMonthView:
             assert resp.status_code == 200
             assert b"calendar-paycheck" in resp.data
 
-    def test_calendar_month_empty(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_month_empty(self, app, auth_client):
         """Month with no transactions renders without crash."""
         with app.app_context():
             resp = auth_client.get(
@@ -64,7 +72,8 @@ class TestCalendarMonthView:
             assert resp.status_code == 200
             assert b"calendar-grid" in resp.data
 
-    def test_calendar_month_prev_next(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_month_prev_next(self, app, auth_client):
         """Month view has prev/next navigation buttons."""
         with app.app_context():
             resp = auth_client.get(
@@ -75,7 +84,8 @@ class TestCalendarMonthView:
             assert "month=5" in html  # prev button
             assert "month=7" in html  # next button
 
-    def test_calendar_month_december_next_wraps(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_month_december_next_wraps(self, app, auth_client):
         """December next button wraps to January of next year."""
         with app.app_context():
             resp = auth_client.get(
@@ -86,7 +96,8 @@ class TestCalendarMonthView:
             assert "year=2027" in html
             assert "month=1" in html
 
-    def test_calendar_month_january_prev_wraps(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_month_january_prev_wraps(self, app, auth_client):
         """January prev button wraps to December of prior year."""
         with app.app_context():
             resp = auth_client.get(
@@ -97,7 +108,8 @@ class TestCalendarMonthView:
             assert "year=2025" in html
             assert "month=12" in html
 
-    def test_calendar_month_year_overview_button(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_month_year_overview_button(self, app, auth_client):
         """Month view has a button to switch to year overview."""
         with app.app_context():
             resp = auth_client.get(
@@ -107,7 +119,9 @@ class TestCalendarMonthView:
             html = resp.data.decode()
             assert "view=year" in html
 
-    def test_calendar_month_summary_strip_displayed(self, app, auth_client, seed_user, seed_periods, db):
+    def test_calendar_month_summary_strip_displayed(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Month view shows the cockpit band per the S5 recomposition (P-AN3).
 
         Redesign pin (analytics_audit.md Gate A locked the summary figures
@@ -157,7 +171,8 @@ class TestCalendarMonthView:
             assert "$3,000.00" in html
             assert "$0.00" in html
 
-    def test_calendar_default_view_is_month(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_default_view_is_month(self, app, auth_client):
         """No view param defaults to month view."""
         with app.app_context():
             resp = auth_client.get(
@@ -167,7 +182,8 @@ class TestCalendarMonthView:
             assert resp.status_code == 200
             assert b"calendar-grid" in resp.data
 
-    def test_calendar_invalid_month_handled(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_invalid_month_handled(self, app, auth_client):
         """Invalid month=13 clamped to valid range, no crash."""
         with app.app_context():
             resp = auth_client.get(
@@ -176,7 +192,8 @@ class TestCalendarMonthView:
             )
             assert resp.status_code == 200
 
-    def test_calendar_today_highlighted(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_today_highlighted(self, app, auth_client):
         """Current month view contains today indicator class."""
         with app.app_context():
             from datetime import datetime, timezone
@@ -192,7 +209,8 @@ class TestCalendarMonthView:
             assert resp.status_code == 200
             assert b"calendar-day--today" in resp.data
 
-    def test_calendar_notation_legend(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_notation_legend(self, app, auth_client):
         """Month view names its notation glyphs on screen (P-AN8).
 
         The PAY / asterisk / tilde / check glyphs previously relied on a
@@ -223,7 +241,8 @@ class TestCalendarFlowStrip:
     modeled-tilde and below-threshold danger treatments.
     """
 
-    def test_flow_strip_payload_shape(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_flow_strip_payload_shape(self, app, auth_client):
         """January 2026 with no transactions serializes a flat $1,000 series.
 
         Hand-computed: the seeded account anchors at $1,000.00 with no
@@ -264,7 +283,7 @@ class TestCalendarFlowStrip:
             assert len(payload["labels"]) == 31
             assert payload["labels"][0] == "Jan 1"
 
-    def test_flow_strip_low_trough_warning_cells(self, app, auth_client, seed_user, seed_periods, db):
+    def test_flow_strip_low_trough_warning_cells(self, app, auth_client, seed_user, seed_periods):
         """A low-but-positive trough renders the WARNING chip and cells.
 
         Hand-computed: anchor $1,000.00; one $600.00 expense SETTLED on Jan 5
@@ -319,7 +338,9 @@ class TestCalendarFlowStrip:
             # Wholly past month: measured treatment only, no modeled tilde.
             assert "~$" not in html
 
-    def test_flow_strip_negative_trough_danger_cells(self, app, auth_client, seed_user, seed_periods, db):
+    def test_flow_strip_negative_trough_danger_cells(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """A negative trough renders the DANGER chip and cells.
 
         Hand-computed: anchor $1,000.00; one $1,600.00 expense SETTLED on
@@ -363,7 +384,8 @@ class TestCalendarFlowStrip:
             assert "pulse-chip--warning" not in html
             assert "calendar-day-balance--low" not in html
 
-    def test_future_month_modeled_treatment(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_future_month_modeled_treatment(self, app, auth_client):
         """A wholly future month renders all-modeled heroes and no measured chips.
 
         Uses the display-timezone today (the route's split basis) to pick a
@@ -398,7 +420,7 @@ class TestCalendarFlowStrip:
             assert "So far" not in html
             assert "Remaining" in html
 
-    def test_day_cell_flow_lines_cap_and_overflow(self, app, auth_client, seed_user, seed_periods, db):
+    def test_day_cell_flow_lines_cap_and_overflow(self, app, auth_client, seed_user, seed_periods):
         """A five-flow day shows three named lines plus the +N more residual.
 
         Hand-computed: on Jan 5, one $3,000.00 income and four expenses
@@ -447,7 +469,8 @@ class TestCalendarFlowStrip:
             assert "+2 more" in html
             assert "-$150" in html
 
-    def test_paycheck_day_pay_tag(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_paycheck_day_pay_tag(self, app, auth_client):
         """Payday cells carry the PAY tag marker alongside the period tint."""
         with app.app_context():
             resp = auth_client.get(

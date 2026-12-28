@@ -7,6 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from app.extensions import db
 from app.services import pay_period_write
 from app.services.pay_calendar import MAX_CADENCE_DAYS, derive_periods, schedule_for
 from tests._test_helpers import all_periods, rhythm_of
@@ -70,9 +71,7 @@ class TestTheWritersOwnScheduleDerives:
     A cutover that quietly changed which paydays the writer records fails here.
     """
 
-    def test_the_production_schedule_derives_its_known_shape(
-        self, app, db, bare_user,
-    ):
+    def test_the_production_schedule_derives_its_known_shape(self, app, bare_user):
         """Production's own 63-payday shape, rebuilt through the writer.
 
         Measured on ``shekel-prod-db`` 2026-09-01: 63 paydays from 2026-03-26
@@ -108,7 +107,7 @@ class TestTheWritersOwnScheduleDerives:
         ids=[f"cadence_{row[0]}" for row in _CADENCE_ANCHORS],
     )
     def test_every_storable_cadence_derives_hand_computed_ends(
-        self, app, db, bare_user, cadence_days, first_end, last_end,
+        self, app, bare_user, cadence_days, first_end, last_end,
     ):
         """The writer's paydays derive to known dates on BOTH branches.
 
@@ -143,9 +142,7 @@ class TestTheWritersOwnScheduleDerives:
             assert derived[-1].end_date == last_end
             assert derived[-1].end_is_projected is True
 
-    def test_a_second_contiguous_batch_continues_the_rhythm(
-        self, app, db, bare_user,
-    ):
+    def test_a_second_contiguous_batch_continues_the_rhythm(self, app, bare_user):
         """The extend path's shape -- a batch opening one cadence after the last.
 
         ``pay_period_admin.extend_pay_periods`` asks a PRODUCER where the next

@@ -79,11 +79,12 @@ def _savings(seed_user):
 
 
 @pytest.fixture(name="bill")
-def _bill(seed_user, seed_periods_today, savings):  # pylint: disable=unused-argument
+def _bill(request, seed_user, seed_periods_today):
     """A ``$50.00`` one-time bill on checking this paycheck.
 
-    Pylint: ``unused-argument`` -- *savings* is there so the popup draws "Paid from".
+    *savings* is there so the popup draws "Paid from".
     """
+    request.getfixturevalue("savings")
     row = add_txn(db.session, seed_user, seed_periods_today[_NOW], "Water", "50.00")
     db.session.commit()
     return row
@@ -106,12 +107,13 @@ def _visa(seed_user):
 
 
 @pytest.fixture(name="bought")
-def _bought(seed_user, seed_periods_today, savings, visa):  # pylint: disable=unused-argument
+def _bought(request, seed_user, seed_periods_today):
     """A ``$50.00`` one-time bill on checking, dated three days ago.
 
-    Pylint: ``unused-argument`` -- *savings* and *visa* are there so the popup draws
-    "Paid from" and Credit.
+    *savings* and *visa* are there so the popup draws "Paid from" and Credit.
     """
+    request.getfixturevalue("savings")
+    request.getfixturevalue("visa")
     row = add_txn(
         db.session, seed_user, seed_periods_today[_NOW], "Water", "50.00",
         due_date=display_today() - timedelta(days=3),
@@ -486,11 +488,12 @@ class TestAPurchaseAddedInTheOpenPopup:
     """The popup is not redrawn, so it still posts the "Paid from" it was drawn with."""
 
     @pytest.fixture(name="groceries")
-    def _groceries(self, seed_user, seed_periods_today, savings):  # pylint: disable=unused-argument
+    def _groceries(self, request, seed_user, seed_periods_today):
         """A ``$100.00`` tracked item with nothing bought yet.
 
-        Pylint: ``unused-argument`` -- *savings* is there so the popup draws "Paid from".
+        *savings* is there so the popup draws "Paid from".
         """
+        request.getfixturevalue("savings")
         row = create_envelope_txn(
             seed_user, db.session, seed_periods_today[_NOW], "Groceries", Decimal("100.00"),
         )

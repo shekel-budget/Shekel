@@ -78,9 +78,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
             )
             return rule
 
-    def test_an_authored_three_months_stores_three(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_an_authored_three_months_stores_three(self, app, seed_user):
         """3 months in, 3 in the column, 3 months back out."""
         rule = self._edit(
             app, seed_user,
@@ -102,9 +101,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
         )
         assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
 
-    def test_an_authored_six_months_stores_six(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_an_authored_six_months_stores_six(self, app, seed_user):
         """The same round trip against the six-month cadence."""
         rule = self._edit(
             app, seed_user,
@@ -120,9 +118,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
         assert resolved.newest.interval_n == 6, "6x the spend if this regresses"
         assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
 
-    def test_an_interval_the_closed_set_could_never_name_round_trips(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_an_interval_the_closed_set_could_never_name_round_trips(self, app, seed_user):
         """"Every 2 months" survives the edit door, which it could not before.
 
         The cadence this arc exists for.  It resolved and walked correctly from
@@ -145,9 +142,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
         assert resolved.newest.interval_n == 2
         assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
 
-    def test_a_first_paycheck_placement_at_three_months_round_trips(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_a_first_paycheck_placement_at_three_months_round_trips(self, app, seed_user):
         """Plan ledger row **D32** at the edit door.
 
         ``(3, MONTH, first paycheck)`` had no closed-set twin, so the door
@@ -172,9 +168,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
             PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER
         )
 
-    def test_a_cadence_the_resolver_cannot_anchor_is_refused(
-        self, app, auth_client, seed_user,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_a_cadence_the_resolver_cannot_anchor_is_refused(self, app, seed_user):
         """An unauthorable cadence raises at the door rather than being coerced.
 
         **The unauthorable cadence has MOVED with each step that closed a
@@ -211,9 +206,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
                 "the row was re-pointed before the refusal"
             )
 
-    def test_a_paycheck_cadence_keeps_its_interval_in_the_column(
-        self, app, auth_client, seed_user,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_a_paycheck_cadence_keeps_its_interval_in_the_column(self, app, seed_user):
         """The one cadence whose interval IS the column, and it is unaffected.
 
         The neighbouring case a too-broad rule would break: ``Every N
@@ -247,9 +241,8 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
     pair is KEPT, and the final value was contradictory too.
     """
 
-    def test_a_month_end_rule_switched_to_paychecks_drops_its_day(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_a_month_end_rule_switched_to_paychecks_drops_its_day(self, app, seed_user):
         """"The last day of every month" has no reading in paycheck space.
 
         April has no 31st, so a day-31 rule first occurring there stores
@@ -291,9 +284,8 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
                 RecurrenceUnitEnum.PERIOD,
             )
 
-    def test_reading_a_month_end_rule_under_its_OWN_cadence_keeps_the_day(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_reading_a_month_end_rule_under_its_OWN_cadence_keeps_the_day(self, app, seed_user):
         """The control: dropping is conditional on the cadence, not general.
 
         Without this arm a reader that dropped every nominal day would pass the
@@ -319,9 +311,8 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
 
             assert recurrence_spec(rule).nominal_day == 31
 
-    def test_a_MONTHLY_FIRST_cadence_KEEPS_it(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_a_MONTHLY_FIRST_cadence_KEEPS_it(self, app, seed_user):
         """The cadence the two day questions disagree about.
 
         ``fires_on_day_of_month`` is ``False`` for ``Monthly First`` because it

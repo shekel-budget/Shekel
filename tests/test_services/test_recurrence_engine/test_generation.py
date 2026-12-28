@@ -78,7 +78,7 @@ class TestRecurrenceGeneration:
         db.session.refresh(template)
         return template
 
-    def test_every_period_generates_for_all(self, app, db, seed_user, seed_periods):
+    def test_every_period_generates_for_all(self, app, seed_user, seed_periods):
         """every_period creates a transaction in every pay period."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -104,7 +104,7 @@ class TestRecurrenceGeneration:
                 f"extra={period_ids - expected_ids}"
             )
 
-    def test_every_n_periods_with_offset(self, app, db, seed_user, seed_periods):
+    def test_every_n_periods_with_offset(self, app, seed_user, seed_periods):
         """every_n_periods starting in period 1 generates every other period.
 
         The phase is the ordinal of the paycheck the opening bound falls in
@@ -134,9 +134,7 @@ class TestRecurrenceGeneration:
                 )
                 assert (derived_span(period).period_index - 1) % 2 == 0
 
-    def test_a_rule_less_template_generates_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_rule_less_template_generates_nothing(self, app, seed_user, seed_periods):
         """A template that does not repeat auto-generates nothing.
 
         Rule-less is the ONE way a definition says "does not recur" since
@@ -167,7 +165,7 @@ class TestRecurrenceGeneration:
 
             assert len(created) == 0
 
-    def test_skips_existing_entries(self, app, db, seed_user, seed_periods):
+    def test_skips_existing_entries(self, app, seed_user, seed_periods):
         """Does not create duplicates for periods that already have entries."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -191,7 +189,7 @@ class TestRecurrenceGeneration:
             )
             assert len(second_run) == 0
 
-    def test_respects_is_override_flag(self, app, db, seed_user, seed_periods):
+    def test_respects_is_override_flag(self, app, seed_user, seed_periods):
         """Overridden entries are not replaced during generation."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -227,7 +225,7 @@ class TestRecurrenceGeneration:
             db.session.refresh(created[0])
             assert created[0].estimated_amount == Decimal("999.99")
 
-    def test_never_touches_done_transactions(self, app, db, seed_user, seed_periods):
+    def test_never_touches_done_transactions(self, app, seed_user, seed_periods):
         """Done/received/credit transactions are immutable to the engine."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -303,7 +301,7 @@ class TestGenerateForTemplate:
         return template
 
     def test_a_bill_repeating_inside_one_paycheck_generates_each_occurrence(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """A monthly bill at a 90-day cadence writes ALL THREE rows.
 
@@ -404,9 +402,7 @@ class TestGenerateForTemplate:
                 template_id=template.id, pay_period_id=paycheck.id,
             ).count() == 3
 
-    def test_a_repeat_is_not_written_twice_by_a_second_pass(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_repeat_is_not_written_twice_by_a_second_pass(self, app, seed_user, seed_periods):
         """The second pass over a repeated paycheck adds NOTHING.
 
         The companion to the test above, and the one that would catch an
@@ -449,7 +445,7 @@ class TestGenerateForTemplate:
             ).count() == len(first)
 
     def test_a_populated_long_cadence_schedule_stays_extendable(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """An already-populated repeat paycheck adds nothing on a later pass.
 
@@ -510,9 +506,7 @@ class TestGenerateForTemplate:
 
             assert created == []
 
-    def test_effective_from_skips_earlier_periods(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_effective_from_skips_earlier_periods(self, app, seed_user, seed_periods):
         """effective_from = 4th period's start → only generates from period 4."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -536,7 +530,7 @@ class TestGenerateForTemplate:
                 assert period.start_date >= effective_from
 
     def test_the_plan_carries_each_occurrences_place_in_its_line(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Narrowed to the 4th paycheck on, the plan's first occurrence is still the 4th.
 
@@ -567,7 +561,7 @@ class TestGenerateForTemplate:
                 for place, period in enumerate(seed_periods[3:], start=4)
             ]
 
-    def test_skips_deleted_entries(self, app, db, seed_user, seed_periods):
+    def test_skips_deleted_entries(self, app, seed_user, seed_periods):
         """Soft-deleted entries are not duplicated on re-generation."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -595,9 +589,7 @@ class TestGenerateForTemplate:
             )
             assert len(second_run) == 0
 
-    def test_monthly_pattern_generates_correct_count(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_monthly_pattern_generates_correct_count(self, app, seed_user, seed_periods):
         """Monthly pattern across 10 periods produces one per unique month."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -696,9 +688,7 @@ class TestThePlacedPeriodsBound:
             p.period for p in placements if p.period is not None
         ]
 
-    def test_the_generation_seam_applies_the_same_bound(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_generation_seam_applies_the_same_bound(self, app, seed_user, seed_periods):
         """``effective_from`` bounds the period's END in the seam too.
 
         The seam keeps its own copy of the comparison -- it walks the pairs to
@@ -786,7 +776,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
     happened.
     """
 
-    def _generated_row(self, db, seed_user, seed_periods, template):
+    def _generated_row(self, seed_user, seed_periods, template):
         """Generate from *template* and return the first row it wrote."""
         make_cadence_rule(template, EVERY_PERIOD)
         db.session.refresh(template)
@@ -801,7 +791,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
         return created[0]
 
     def test_a_salary_linked_definition_gives_its_rows_a_DECLARATION(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A definition an ACTIVE profile names prices its rows by computing.
 
@@ -841,7 +831,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
             start_test_pay_list(salary, Decimal("4000.00"))  # $104,000.00 a year / 26
             db.session.flush()
 
-            row = self._generated_row(db, seed_user, seed_periods, template)
+            row = self._generated_row(seed_user, seed_periods, template)
 
             assert row.estimated_amount is None
             assert row.amount_source_id == ref_cache.amount_source_id(
@@ -849,7 +839,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
             )
 
     def test_a_definition_that_STATES_its_price_ALSO_gives_a_DECLARATION(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The partner case, and the one plan step X-au-e inverted.
 
@@ -873,7 +863,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
             db.session.flush()
             state_template_price(template, Decimal("500.00"))
 
-            row = self._generated_row(db, seed_user, seed_periods, template)
+            row = self._generated_row(seed_user, seed_periods, template)
 
             assert row.estimated_amount is None
             assert row.amount_source_id == ref_cache.amount_source_id(

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services.pay_calendar import calendar_for
 from tests._ledger_reads import (
@@ -53,11 +53,11 @@ def _make_account(
             is append-only (plan step X-f3c-2c).
     """
     account = create_account_of_type(
-        seed_user, _db.session, type_name, name,
+        seed_user, db.session, type_name, name,
         anchor_balance=Decimal(balance),
         observed_on=observed_on,
     )
-    _db.session.commit()
+    db.session.commit()
     return account
 
 
@@ -71,10 +71,10 @@ def _make_account_as_created(
     what :func:`_make_account`'s restatement buys.
     """
     account = create_account_via_service(
-        seed_user, _db.session, type_name, name,
+        seed_user, db.session, type_name, name,
         anchor_balance=Decimal(balance),
     )
-    _db.session.commit()
+    db.session.commit()
     return account
 
 
@@ -110,7 +110,7 @@ def _origin_day(account):
     the day the rule reads makes the fixture say what it means.
     """
     row = (
-        _db.session.query(AccountAnchorHistory)
+        db.session.query(AccountAnchorHistory)
         .filter_by(account_id=account.id)
         .order_by(AccountAnchorHistory.observed_on, AccountAnchorHistory.id)
         .first()
@@ -140,8 +140,8 @@ def _add_assertion(account, balance, created_at):
         # the PAST must not inherit: it would claim to have been typed today.
         recorded_on=observed_day_of(created_at),
     )
-    _db.session.add(row)
-    _db.session.flush()
+    db.session.add(row)
+    db.session.flush()
     return row
 
 
@@ -178,7 +178,7 @@ def _trueup_net_in_period(account, scenario_id, period_id):
     """
     return net_filed_in(
         trueup_lines(
-            _db.session, linked_key_of(_db.session, account.id), scenario_id,
+            db.session, linked_key_of(db.session, account.id), scenario_id,
         ),
         account.user_id, period_id,
     )
@@ -190,7 +190,7 @@ def _linked_net(reader, account, scenario_id):
     *reader* is ``tests._ledger_reads.opening_lines`` or ``trueup_lines``.
     """
     return lines_net(reader(
-        _db.session, linked_key_of(_db.session, account.id), scenario_id,
+        db.session, linked_key_of(db.session, account.id), scenario_id,
     ))
 
 

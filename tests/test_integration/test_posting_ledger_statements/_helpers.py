@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from app.enums import LedgerAccountClassEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.services import ledger_report_service
 from app.services.balance_at import BalanceContext
@@ -124,7 +124,7 @@ def _class_debit_nets(
         ``{chart class: summed debit net}`` over the nonempty classes.
     """
     nets: dict[LedgerAccountClassEnum, Decimal] = {}
-    for line in scenario_lines(_db.session, scenario_id):
+    for line in scenario_lines(db.session, scenario_id):
         if through is None or line.entry_date <= through:
             ledger_class = line.key.ledger_class
             nets[ledger_class] = nets.get(ledger_class, Decimal("0")) + line.amount
@@ -220,7 +220,7 @@ def _windowed_equity_corrections(
     """
     return -sum(
         (
-            line.amount for line in scenario_lines(_db.session, scenario_id)
+            line.amount for line in scenario_lines(db.session, scenario_id)
             if line.key.ledger_class is LedgerAccountClassEnum.EQUITY
             and first_day <= line.entry_date <= last_day
         ),
@@ -230,7 +230,7 @@ def _windowed_equity_corrections(
 
 def _assert_ledger_self_consistent() -> None:
     """Assert the read's trial balance is zero."""
-    assert trial_balance(_db.session) == Decimal("0")
+    assert trial_balance(db.session) == Decimal("0")
 
 
 # ---------------------------------------------------------------------------
@@ -259,7 +259,7 @@ def _true_up_at(account, balance, created_at) -> None:
     ``current_anchor_balance`` cache this once wrote (deleted at plan step
     X-f1c3c); only its id is read now.
     """
-    account = _db.session.get(Account, account.id)
+    account = db.session.get(Account, account.id)
     row = AccountAnchorHistory(
         account_id=account.id,
         anchor_balance=Decimal(str(balance)),
@@ -272,8 +272,8 @@ def _true_up_at(account, balance, created_at) -> None:
         # the PAST must not inherit: it would claim to have been typed today.
         recorded_on=observed_day_of(created_at),
     )
-    _db.session.add(row)
-    _db.session.flush()
+    db.session.add(row)
+    db.session.flush()
 
 
 def _find_line(lines, label):

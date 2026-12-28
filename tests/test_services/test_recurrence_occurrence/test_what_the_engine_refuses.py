@@ -27,7 +27,6 @@ from tests.test_services.test_recurrence_resolution import build_calendar
 from ._helpers import resolved_value, _empty_calendar
 
 
-@pytest.mark.usefixtures("app")
 class TestRefusals:
     """What the engine refuses rather than answering wrongly."""
 

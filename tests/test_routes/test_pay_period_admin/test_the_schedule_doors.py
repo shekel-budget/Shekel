@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.account import Account
 from app.services import cash_ledger, pay_history_write, pay_schedule_service
 from app.services.pay_calendar import calendar_for
@@ -36,9 +37,7 @@ def _future_count(user_id):
 class TestScheduleRoute:
     """POST /pay-periods/schedule (continuous-rolling-window config)."""
 
-    def test_saves_rolling_config_and_redirects(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_saves_rolling_config_and_redirects(self, app, auth_client, seed_user):
         """A valid post enables rolling and stores the target on the row."""
         with app.app_context():
             # A schedule row must exist first (generation captures cadence).
@@ -57,9 +56,7 @@ class TestScheduleRoute:
             assert schedule.rolling_enabled is True
             assert schedule.rolling_target_periods == 30
 
-    def test_rejects_out_of_range_target(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_rejects_out_of_range_target(self, app, auth_client, seed_user):
         """target_periods = 0 fails validation; the row stays unchanged."""
         with app.app_context():
             pay_schedule_service.ensure_schedule_row(seed_user["user"].id)
@@ -134,9 +131,7 @@ class TestHistoryRoute:
     form left to revisit.
     """
 
-    def test_it_saves_the_day_and_redirects(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_it_saves_the_day_and_redirects(self, app, auth_client, seed_user):
         """The ordinary save, and the CONTROL for the refusals below.
 
         **Re-read on a FRESH session, which is the whole difference between
@@ -171,9 +166,7 @@ class TestHistoryRoute:
                 seed_user["user"].id,
             ).history_opens_on == date(2023, 6, 3)
 
-    def test_an_empty_box_clears_a_stored_day(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_an_empty_box_clears_a_stored_day(self, app, auth_client, seed_user):
         """A cleared control is a real answer, not a missing one.
 
         An HTML form submits every control it renders, so the untouched field
@@ -202,7 +195,7 @@ class TestHistoryRoute:
             ).history_opens_on is None
 
     def test_a_day_outside_the_apps_calendar_flashes_and_stores_nothing(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """The schema bound as a rendered message, never an IntegrityError 500.
 
@@ -225,7 +218,7 @@ class TestHistoryRoute:
             ).history_opens_on is None
 
     def test_a_day_after_the_first_payday_flashes_the_services_message(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """Paychecks cannot have begun after the first one the app holds.
 
@@ -316,7 +309,7 @@ class TestHistoryRoute:
 class TestResetRoute:
     """POST /pay-periods/reset (bounded full-schedule reset)."""
 
-    def test_reset_rebuilds_and_reanchors(self, app, db, auth_client, seed_user):
+    def test_reset_rebuilds_and_reanchors(self, app, auth_client, seed_user):
         """A confirmed reset wipes everything and rebuilds from index 0.
 
         It proved the DEFERRED-FK commit path end to end through HTTP; rulings
@@ -348,7 +341,7 @@ class TestResetRoute:
             account = db.session.get(Account, account_id)
             assert cash_ledger.resolve_anchor(account).balance == Decimal("1000.00")
 
-    def test_unconfirmed_reset_refused(self, app, db, auth_client, seed_user):
+    def test_unconfirmed_reset_refused(self, app, auth_client, seed_user):
         """Without the confirm box, reset changes nothing."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -369,7 +362,7 @@ class TestResetRoute:
             assert b"Confirm the reset" in resp.data
             assert _starts(user_id) == before
 
-    def test_settled_blocks_reset(self, app, db, auth_client, seed_user):
+    def test_settled_blocks_reset(self, app, auth_client, seed_user):
         """A settled transaction makes the service refuse; nothing changes."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -396,9 +389,7 @@ class TestResetRoute:
             assert b"settled transaction" in resp.data
             assert _starts(user_id) == before
 
-    def test_schema_rejection_changes_nothing(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_schema_rejection_changes_nothing(self, app, auth_client, seed_user):
         """A missing required field fails validation; nothing changes."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -454,7 +445,7 @@ class TestRollingTriggerHooks:
         )
         db_session.commit()
 
-    def test_grid_load_tops_up_window(self, app, db, auth_client, seed_user):
+    def test_grid_load_tops_up_window(self, app, auth_client, seed_user):
         """GET /grid with rolling on + a deficit fills the window to target."""
         with app.app_context():
             self._setup_rolling_with_deficit(db.session, seed_user, target=5)
@@ -462,9 +453,7 @@ class TestRollingTriggerHooks:
             assert resp.status_code == 200
             assert _future_count(seed_user["user"].id) == 5
 
-    def test_dashboard_load_tops_up_window(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_dashboard_load_tops_up_window(self, app, auth_client, seed_user):
         """GET /dashboard with rolling on + a deficit fills the window."""
         with app.app_context():
             self._setup_rolling_with_deficit(db.session, seed_user, target=5)
@@ -472,9 +461,7 @@ class TestRollingTriggerHooks:
             assert resp.status_code == 200
             assert _future_count(seed_user["user"].id) == 5
 
-    def test_grid_load_disabled_creates_nothing(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_grid_load_disabled_creates_nothing(self, app, auth_client, seed_user):
         """GET /grid with rolling disabled leaves the schedule unchanged."""
         with app.app_context():
             record_paydays_across_a_hole(

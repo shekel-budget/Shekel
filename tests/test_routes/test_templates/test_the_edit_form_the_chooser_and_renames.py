@@ -5,6 +5,8 @@ raises, and a rename, which every row follows and the grid's row keys collapse.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
@@ -43,7 +45,8 @@ class TestTemplateUpdate:
             assert resp.status_code == 200
             assert b"Rent" in resp.data
 
-    def test_update_template_success(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_update_template_success(self, app, auth_client, seed_user):
         """POST /templates/<id> updates template fields."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
@@ -118,7 +121,7 @@ class TestTemplateUpdate:
             # control is a ``<select>`` whose options post their own tokens.
             assert b"Invalid repeat day." in resp.data
 
-    def test_update_template_idor(self, app, auth_client, seed_user):
+    def test_update_template_idor(self, app, auth_client):
         """POST /templates/<id> for another user's template returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_template()
@@ -134,7 +137,7 @@ class TestTemplateUpdate:
             db.session.refresh(other["template"])
             assert other["template"].name == "Other Rent"
 
-    def test_edit_template_idor(self, app, auth_client, seed_user):
+    def test_edit_template_idor(self, app, auth_client):
         """GET /templates/<id>/edit for another user's template returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_template()
@@ -145,9 +148,8 @@ class TestTemplateUpdate:
             )
             assert resp.status_code == 404
 
-    def test_amount_change_with_override_shows_chooser(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_amount_change_with_override_shows_chooser(self, app, auth_client, seed_user):
         """An amount change colliding with a hand-edited instance shows the
         conflict chooser and does NOT commit the edit (the pending change is
         rolled back until Apply)."""
@@ -196,9 +198,8 @@ class TestTemplateUpdate:
     # ``TestTheCardNamesTheDERIVEDPaycheck`` keeps the positive half for the
     # full-edit card, located rather than searched for.
 
-    def test_chooser_apply_use_realigns_override(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chooser_apply_use_realigns_override(self, app, auth_client, seed_user):
         """Apply with 'use' clears the override and moves it to the new
         amount; the template edit commits.  Every-Period amount is the
         template default, so the realigned instance reads $1,400.00."""
@@ -224,8 +225,9 @@ class TestTemplateUpdate:
                 TransactionTemplate, tid,
             )) == Decimal("1400.00")
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_chooser_PAGE_offers_no_figure_for_a_transaction(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """"Use" reads as *Follow the template*, never as *Use $1,400.00*.
 
@@ -267,9 +269,8 @@ class TestTemplateUpdate:
             # DEFINITION's price genuinely did change to it.
             assert b"1,400.00" in body
 
-    def test_chooser_apply_keep_preserves_override(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chooser_apply_keep_preserves_override(self, app, auth_client, seed_user):
         """Apply with 'keep' leaves the override untouched at its hand-edited
         $1,500.00; the template amount edit still commits."""
         with app.app_context():
@@ -294,9 +295,8 @@ class TestTemplateUpdate:
                 TransactionTemplate, tid,
             )) == Decimal("1400.00")
 
-    def test_name_only_edit_with_override_skips_chooser(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_name_only_edit_with_override_skips_chooser(self, app, auth_client, seed_user):
         """A rename that leaves the amount unchanged never shows the chooser,
         even with an override present: it commits, keeping the override's
         amount and propagating the new name to it."""
@@ -321,9 +321,8 @@ class TestTemplateUpdate:
             assert reloaded.is_override is True
             assert reloaded.name == "Apartment Rent"
 
-    def test_is_salary_linked_template_detects_active_link(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_is_salary_linked_template_detects_active_link(self, app, seed_user):
         """True iff an active salary profile references the template.
 
         A salary-linked template's instances are paycheck-calculated, so its
@@ -350,8 +349,9 @@ class TestTemplateUpdate:
             db.session.refresh(template)
             assert is_salary_linked_template(template) is True
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_row_hidden_through_an_edit_comes_back_with_the_current_name(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Archived, renamed and repriced, then un-archived: its row reads both.
 
@@ -396,8 +396,9 @@ class TestTemplateUpdate:
             assert resolved_amount(reloaded) == Decimal("1400.00")
             assert reloaded.name == "Apartment Rent"
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_amount_edit_commits_when_the_only_conflict_is_a_retained_row(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A RETAINED row must not swallow the edit that produced it.
 
@@ -495,9 +496,8 @@ class TestTemplateUpdate:
                 "the edit was rolled back by a conflict that asked nothing"
             )
 
-    def test_rename_template_propagates_to_all_instances(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_rename_template_propagates_to_all_instances(self, app, auth_client, seed_user):
         """Renaming a template must sync every non-deleted instance's name.
 
         Before the fix, update_template() only touched template.name and
@@ -548,8 +548,9 @@ class TestTemplateUpdate:
                 f"Expected every instance renamed; found {names}"
             )
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_rename_template_overridden_instance_follows_template(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """An is_override=True row must still pick up a template rename.
 
@@ -593,9 +594,8 @@ class TestTemplateUpdate:
             assert reloaded.name == "Apartment Rent"
             assert reloaded.is_override is True
 
-    def test_rename_template_does_not_duplicate_grid_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_rename_template_does_not_duplicate_grid_row(self, app, auth_client, seed_user):
         """End-to-end: the old label must not appear in the grid response
         after a rename, and the new label must render as a row header.
         """
@@ -644,9 +644,8 @@ class TestGridRowKeyBuilder:
     moved.
     """
 
-    def test_row_key_collapses_template_instances_with_drifted_names(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_row_key_collapses_template_instances_with_drifted_names(self, app, seed_user):
         """Stale txn.name values must not split a template into two rows."""
         from app.services.grid_view_service import build_row_keys
         from app.models.category import Category

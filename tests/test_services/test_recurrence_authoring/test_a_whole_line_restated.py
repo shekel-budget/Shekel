@@ -11,6 +11,7 @@ from datetime import date
 
 import pytest
 
+from app.extensions import db
 from app.models.recurrence_stretch import RecurrenceStretch
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
@@ -40,7 +41,7 @@ def _calendar(seed_user):
 
 
 @pytest.fixture(name="rent")
-def _rent(seed_user, db, calendar):
+def _rent(seed_user, calendar):
     """Rent on the 25th from Jan 25, its 3rd re-dated to Mar 10 and its 6th to Jun 12.
 
     The 6th on read the second series of prices.
@@ -58,7 +59,7 @@ def _rent(seed_user, db, calendar):
     return rule
 
 
-def _stored(db, rule):
+def _stored(rule):
     """``[(first place, last place stored, first date, prices)]`` of its sets, read back."""
     db.session.commit()
     db.session.expire_all()
@@ -81,7 +82,7 @@ def _moved(line, *starts):
     ))
 
 
-def test_each_set_is_written_where_it_stood(db, rent, calendar):
+def test_each_set_is_written_where_it_stood(rent, calendar):
     """Every date two days later: the same three rows, with the prices they read."""
     rows = {terms.id for terms in rent.stretches}
 
@@ -90,14 +91,14 @@ def test_each_set_is_written_where_it_stood(db, rent, calendar):
         (date(2026, 1, 27), 1), (date(2026, 3, 12), 3), (date(2026, 6, 14), 6),
     ), calendar)
 
-    assert _stored(db, rent) == [
+    assert _stored(rent) == [
         (1, None, date(2026, 1, 27), 1), (3, None, date(2026, 3, 12), 1),
         (6, None, date(2026, 6, 14), 2),
     ]
     assert {terms.id for terms in rent.stretches} == rows
 
 
-def test_sets_that_start_later_keep_their_rows(db, rent, calendar):
+def test_sets_that_start_later_keep_their_rows(rent, calendar):
     """The 1st is gone, and the 3rd: each set starts one place later, at its own prices.
 
     The first set still goes through the 2nd and the second through the 5th, so nothing says
@@ -111,26 +112,26 @@ def test_sets_that_start_later_keep_their_rows(db, rent, calendar):
         (date(2026, 2, 25), 2), (date(2026, 4, 10), 4), (date(2026, 6, 12), 6),
     ), calendar)
 
-    assert _stored(db, rent) == [
+    assert _stored(rent) == [
         (2, 2, date(2026, 2, 25), 1), (4, None, date(2026, 4, 10), 1),
         (6, None, date(2026, 6, 12), 2),
     ]
     assert {terms.id for terms in rent.stretches} == rows
 
 
-def test_a_set_the_line_no_longer_has_is_deleted(db, rent, calendar):
+def test_a_set_the_line_no_longer_has_is_deleted(rent, calendar):
     """The first two bills are gone: the line starts at the 3rd, and two rows are left."""
     line = authored_line(rent)
 
     restate_line(rent, replace(line, earlier=line.earlier[1:]), calendar)
 
-    assert _stored(db, rent) == [
+    assert _stored(rent) == [
         (3, None, date(2026, 3, 10), 1), (6, None, date(2026, 6, 12), 2),
     ]
     assert db.session.query(RecurrenceStretch).filter_by(rule_id=rent.id).count() == 2
 
 
-def test_a_set_said_as_two_is_two_at_the_same_prices(db, rent, calendar):
+def test_a_set_said_as_two_is_two_at_the_same_prices(rent, calendar):
     """The 3rd to the 5th, on the 10th: the 4th and 5th said as the 8th of each month.
 
     The set that stood keeps its row and its place, and the new one governs from the 4th.
@@ -149,14 +150,14 @@ def test_a_set_said_as_two_is_two_at_the_same_prices(db, rent, calendar):
         ),
     )), calendar)
 
-    assert _stored(db, rent) == [
+    assert _stored(rent) == [
         (1, None, date(2026, 1, 25), 1), (3, None, date(2026, 3, 10), 1),
         (4, None, date(2026, 4, 8), 1), (6, None, date(2026, 6, 12), 2),
     ]
     assert rows.items() <= {terms.from_place: terms.id for terms in rent.stretches}.items()
 
 
-def test_the_end_is_written_with_the_first_place_it_may_stop(db, rent, calendar):
+def test_the_end_is_written_with_the_first_place_it_may_stop(rent, calendar):
     """Ends Aug 14, stopping places from the 9th; then no end, and no place with it."""
     line = authored_line(rent)
     ends = replace(line.newest, end_bound=EndsOnDate(on=date(2026, 8, 14)), end_from_place=9)
@@ -172,10 +173,10 @@ def test_the_end_is_written_with_the_first_place_it_may_stop(db, rent, calendar)
     assert (rent.end_date, rent.max_occurrences, rent.end_from_place) == (None, None, None)
 
 
-def test_a_line_restated_as_it_stands_moves_nothing(db, rent, calendar):
+def test_a_line_restated_as_it_stands_moves_nothing(rent, calendar):
     """The line read is the line written."""
-    before = _stored(db, rent)
+    before = _stored(rent)
 
     restate_line(rent, authored_line(rent), calendar)
 
-    assert _stored(db, rent) == before
+    assert _stored(rent) == before

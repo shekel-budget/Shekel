@@ -250,7 +250,7 @@ def _create_transfer_template(db_session, user_id, from_id, to_id,
     db_session.flush()
     state_template_price(tpl, Decimal("250.00"))
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db_session, tpl)
+    make_every_period_rule(tpl)
     return tpl
 
 

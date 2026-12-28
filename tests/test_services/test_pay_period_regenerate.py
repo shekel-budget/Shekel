@@ -37,6 +37,7 @@ from app.exceptions import (
     ValidationError,
 )
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.routes._period_population import (
@@ -151,7 +152,7 @@ def _regenerate_and_populate(user_id, **kwargs):
 class TestRegenerateHappyPath:
     """Regenerate keeps the locked/current prefix and rebuilds the tail."""
 
-    def test_period_starting_today_is_kept(self, app, db, seed_user):
+    def test_period_starting_today_is_kept(self, app, seed_user):
         """A period starting exactly on today (payday) is the in-progress
         period and must NOT be rebuilt.
 
@@ -188,9 +189,7 @@ class TestRegenerateHappyPath:
             assert derived_span(kept).period_index == today_index
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_rebuilds_tail_keeps_current_and_historical(
-        self, app, db, seed_user,
-    ):
+    def test_rebuilds_tail_keeps_current_and_historical(self, app, seed_user):
         """Indices 0..4 (bootstrap, past, current) stay; 5.. are rebuilt."""
         with app.app_context():
             periods = _spanning_periods(db.session, seed_user, count=8)
@@ -218,7 +217,7 @@ class TestRegenerateHappyPath:
             assert all(r.passed for r in check_balance_anomalies(db.session))
             assert all(r.passed for r in check_referential_integrity(db.session))
 
-    def test_the_door_leaves_the_rebuilt_tail_EMPTY(self, app, db, seed_user):
+    def test_the_door_leaves_the_rebuilt_tail_EMPTY(self, app, seed_user):
         """The door rebuilds the tail and generates nothing into it.
 
         The door's half of ruling **R-R38**.  The case below runs both halves
@@ -244,7 +243,7 @@ class TestRegenerateHappyPath:
                     "R-R38 it records the tail and the caller populates it"
                 )
 
-    def test_rebuilt_periods_get_recurring_rows(self, app, db, seed_user):
+    def test_rebuilt_periods_get_recurring_rows(self, app, seed_user):
         """Regenerate + populate fills the rebuilt tail from the templates."""
         with app.app_context():
             periods = _spanning_periods(db.session, seed_user, count=6)
@@ -263,7 +262,7 @@ class TestRegenerateHappyPath:
                 ).count() == 1
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_persists_new_cadence(self, app, db, seed_user):
+    def test_persists_new_cadence(self, app, seed_user):
         """Regenerate stores the new cadence and builds at it."""
         with app.app_context():
             periods = _spanning_periods(db.session, seed_user, count=6)
@@ -281,7 +280,7 @@ class TestRegenerateHappyPath:
                 last_covered_day(new_periods[0]) - new_periods[0].start_date
             ).days + 1 == 7
 
-    def test_balances_correct_after_regenerate(self, app, db, seed_user):
+    def test_balances_correct_after_regenerate(self, app, seed_user):
         """Disciplines 1-3: retained balance unchanged, rebuilt window correct.
 
         Anchor $1000 at the bootstrap (index 0, no expense); a $1200
@@ -346,9 +345,7 @@ class TestRegenerateWhenTheWholeScheduleIsRebuildable:
     side of today reaches each arm.
     """
 
-    def test_an_all_future_schedule_is_rebuilt_from_nothing(
-        self, app, db, bare_user,
-    ):
+    def test_an_all_future_schedule_is_rebuilt_from_nothing(self, app, bare_user):
         """Every period is unlocked and future, so regenerate replaces them all.
 
         ``pay_period_gates.regenerate_keep_through_period`` answers ``None``
@@ -384,9 +381,7 @@ class TestRegenerateWhenTheWholeScheduleIsRebuildable:
             assert_pay_period_invariants(db.session, user_id)
             assert all(r.passed for r in check_referential_integrity(db.session))
 
-    def test_an_all_past_schedule_degrades_to_an_append(
-        self, app, db, bare_user,
-    ):
+    def test_an_all_past_schedule_degrades_to_an_append(self, app, bare_user):
         """No period is rebuildable, so the truncate is a no-op and it appends.
 
         The other arm: the loop finds no not-yet-started unlocked period and
@@ -434,7 +429,7 @@ class TestRegenerateWhenTheWholeScheduleIsRebuildable:
 class TestRegenerateRefusals:
     """Regenerate inherits truncate's lock + discard gates (Discipline 4)."""
 
-    def test_settled_period_in_tail_refuses(self, app, db, seed_user):
+    def test_settled_period_in_tail_refuses(self, app, seed_user):
         """A settled period inside the rebuildable tail blocks the rebuild."""
         with app.app_context():
             periods = _spanning_periods(db.session, seed_user, count=8)
@@ -455,7 +450,7 @@ class TestRegenerateRefusals:
             db.session.rollback()
             assert _count_periods(db.session, user_id) == before
 
-    def test_adhoc_row_requires_confirm_then_proceeds(self, app, db, seed_user):
+    def test_adhoc_row_requires_confirm_then_proceeds(self, app, seed_user):
         """A hand-entered row in the tail needs confirmation."""
         with app.app_context():
             periods = _spanning_periods(db.session, seed_user, count=8)
@@ -481,9 +476,7 @@ class TestRegenerateRefusals:
             assert [derived_span(p).period_index for p in new_periods] == [5, 6, 7]
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_overlapping_new_start_rejected_and_rolls_back(
-        self, app, db, seed_user,
-    ):
+    def test_overlapping_new_start_rejected_and_rolls_back(self, app, seed_user):
         """A new_start below the forward-only floor is rejected, atomically.
 
         This said the truncate ran before the writer validated the start and
@@ -527,7 +520,7 @@ class TestACorrectionLocksNothing:
     """ruling#2782: a paycheck holding only a correction is rebuilt, and it re-files."""
 
     def test_the_openings_re_file_onto_the_rebuilt_paycheck_covering_their_day(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """An account's and a loan's openings dated 07-11 in the 07-10 paycheck.
 
@@ -595,9 +588,7 @@ class TestRegenerateResolvesItsFactsOnce:
     same answer twice.
     """
 
-    def test_it_classifies_the_lock_state_exactly_once(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_it_classifies_the_lock_state_exactly_once(self, app, seed_user, monkeypatch):
         """One ``classify_schedule_locks`` call per regenerate, over the whole schedule.
 
         The count is 1 rather than "at most 2", and the KEY SET is asserted too:
@@ -641,9 +632,7 @@ class TestRegenerateResolvesItsFactsOnce:
             assert set(classified) == expected_ids
             assert as_of == FROZEN_TODAY
 
-    def test_the_day_it_decides_on_is_the_owners_civil_day(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_day_it_decides_on_is_the_owners_civil_day(self, app, seed_user, monkeypatch):
         """``display_today``, not ``date.today`` -- ruled 2026-08-19.
 
         The two are pinned APART here: the process clock stays on this module's
@@ -707,9 +696,7 @@ class TestABatchMayNotSkipAPaycheckOfThePlan:
     it 07-10: the window a rebuild may open in is ``[06-26, 07-10)``.
     """
 
-    def test_a_batch_that_skips_a_paycheck_is_refused_and_writes_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_batch_that_skips_a_paycheck_is_refused_and_writes_nothing(self, app, seed_user):
         """Opening ON the second planned payday is refused; the paydays are untouched."""
         with app.app_context():
             _spanning_periods(db.session, seed_user, count=8)
@@ -728,9 +715,7 @@ class TestABatchMayNotSkipAPaycheckOfThePlan:
             # Nothing written: the paydays are exactly as they were.
             assert _paydays(db.session, user_id) == before
 
-    def test_the_day_before_the_second_planned_payday_is_the_last_allowed(
-        self, app, db, seed_user,
-    ):
+    def test_the_day_before_the_second_planned_payday_is_the_last_allowed(self, app, seed_user):
         """07-09 is accepted where 07-10 is refused: the ceiling is exclusive.
 
         The two directions of one bound.  07-09 is OFF the kept rhythm's
@@ -754,9 +739,7 @@ class TestABatchMayNotSkipAPaycheckOfThePlan:
             facts = pay_schedule_service.resolve_schedule(user_id)
             assert facts.eras[-1].effective_from == date(2026, 7, 9)
 
-    def test_there_is_no_confirmation_that_lets_a_skipped_paycheck_through(
-        self, app, db, seed_user,
-    ):
+    def test_there_is_no_confirmation_that_lets_a_skipped_paycheck_through(self, app, seed_user):
         """The door has no gap answer to take: a hole is refused, not asked about."""
         with app.app_context():
             _spanning_periods(db.session, seed_user, count=8)
@@ -779,9 +762,7 @@ class TestABatchMayNotSkipAPaycheckOfThePlan:
                 )
             db.session.rollback()
 
-    def test_a_re_phase_of_a_few_days_is_NEVER_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_re_phase_of_a_few_days_is_NEVER_refused(self, app, seed_user):
         """The window is exactly one paycheck wide, and its floor day is accepted.
 
         The floor is the first projected payday past the last kept one and
@@ -805,9 +786,7 @@ class TestABatchMayNotSkipAPaycheckOfThePlan:
             db.session.commit()
             assert date(2026, 6, 26) in _paydays(db.session, user_id)
 
-    def test_a_cadence_change_may_move_the_next_payday_but_not_skip_one(
-        self, app, db, seed_user,
-    ):
+    def test_a_cadence_change_may_move_the_next_payday_but_not_skip_one(self, app, seed_user):
         """Weekly from 07-03 is legal; weekly from 07-10 skips the 06-26 paycheck.
 
         The ceiling reads the OLD era's plan -- the stored eras, not the

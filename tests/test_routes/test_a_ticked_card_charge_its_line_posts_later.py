@@ -42,9 +42,8 @@ def _a_purchase(seed_user, seed_periods, card):
     _bought(seed_user, seed_periods, card, _JAN_18)
 
 
-def _a_credit_row(seed_user, seed_periods, card):
-    """A $55.00 row of checking's that Credit put on *card*."""
-    del card
+def _a_credit_row(seed_user, seed_periods, _card_it_goes_on):
+    """A $55.00 row of checking's that Credit put on the card."""
     _put_on_the_card(seed_user, seed_periods, _JAN_18)
 
 

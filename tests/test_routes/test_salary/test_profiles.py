@@ -7,6 +7,8 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.salary_profile import SalaryProfile
@@ -42,7 +44,8 @@ from app.utils.dates import display_today
 class TestProfileList:
     """Tests for GET /salary (the cockpit) and GET /salary/new."""
 
-    def test_cockpit_renders(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_cockpit_renders(self, app, auth_client, seed_user):
         """GET /salary renders the salary cockpit for the primary profile."""
         with app.app_context():
             _create_profile(seed_user)
@@ -57,7 +60,7 @@ class TestProfileList:
             # alone would pass with the card gone.
             assert b'id="anatomy-composition"' in response.data
 
-    def test_new_profile_form(self, app, auth_client, seed_user):
+    def test_new_profile_form(self, app, auth_client):
         """GET /salary/new renders the salary profile creation form."""
         with app.app_context():
             response = auth_client.get("/salary/new")
@@ -259,7 +262,8 @@ class TestTodaysRhythmsCount:
 class TestProfileCreate:
     """Tests for POST /salary."""
 
-    def test_create_profile(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_profile(self, app, auth_client, seed_user):
         """POST /salary creates a profile with linked template and recurrence."""
         with app.app_context():
             filing_status = db.session.query(FilingStatus).filter_by(name="single").one()
@@ -290,8 +294,9 @@ class TestProfileCreate:
             assert profile.template is not None
             assert profile.template.is_active is True
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_create_profile_yearly_pay_follows_the_cadence(
-        self, app, auth_client, seed_user, seed_periods, tax_law,
+        self, app, auth_client, seed_user, tax_law,
     ):
         """A weekly owner's created pay is 52 paychecks a year, not 26.
 
@@ -318,7 +323,7 @@ class TestProfileCreate:
             # cadence, not just relabelled.  A 7-day cadence beside 14-day
             # paydays is a state no door in the application can produce, and
             # asserting a figure for one pins nothing about a real owner.
-            _respace_paydays(db, seed_user["user"].id, cadence_days=7)
+            _respace_paydays(seed_user["user"].id, cadence_days=7)
 
             auth_client.post("/salary", data={
                 "name": "Weekly Check",
@@ -348,9 +353,8 @@ class TestProfileCreate:
                 (52, Decimal("52000.00")),
             ]
 
-    def test_the_salary_form_states_the_derived_paycheck_count(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_salary_form_states_the_derived_paycheck_count(self, app, auth_client, seed_user):
         """The form SHOWS the count and offers no control to change it.
 
         Input: ``GET /salary/new`` for an owner at a 7-day cadence and again
@@ -370,7 +374,7 @@ class TestProfileCreate:
         """
         with app.app_context():
             for cadence_days, shown in ((7, ">52<"), (14, ">26<")):
-                _respace_paydays(db, seed_user["user"].id, cadence_days)
+                _respace_paydays(seed_user["user"].id, cadence_days)
 
                 response = auth_client.get("/salary/new")
 
@@ -386,7 +390,7 @@ class TestProfileCreate:
                     f"{body[marker:marker + 400]!r}"
                 )
 
-    def test_create_profile_validation_error(self, app, auth_client, seed_user):
+    def test_create_profile_validation_error(self, app, auth_client):
         """POST /salary with missing fields shows a validation error."""
         with app.app_context():
             response = auth_client.post("/salary", data={
@@ -442,9 +446,8 @@ class TestProfileCreate:
             assert b"active account" in response.data
             assert b"/accounts/new" in response.data
 
-    def test_create_profile_refuses_a_loan_only_user(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_profile_refuses_a_loan_only_user(self, app, auth_client, seed_user):
         """With only a loan active, /salary refuses and posts nothing to it.
 
         A salary profile deposits recurring income; depositing it onto a loan
@@ -490,9 +493,8 @@ class TestProfileCreate:
                 .filter_by(account_id=loan.id).count() == 0
             )
 
-    def test_create_profile_picks_a_non_loan_over_a_loan(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_profile_picks_a_non_loan_over_a_loan(self, app, auth_client, seed_user):
         """The picker skips a loan EVEN WHEN the loan would win query order.
 
         A real negative control: every seeded account is deactivated, then the
@@ -557,9 +559,8 @@ class TestProfileCreate:
                 .filter_by(account_id=loan.id).count() == 0
             )
 
-    def test_create_profile_refuses_a_card_only_user(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_profile_refuses_a_card_only_user(self, app, auth_client, seed_user):
         """With only a credit card active, /salary refuses and posts nothing to it.
 
         The loan twin above, for plan step credit_card:CC-10 (design 3.8): a
@@ -602,9 +603,8 @@ class TestProfileCreate:
                 .filter_by(account_id=card.id).count() == 0
             )
 
-    def test_create_profile_picks_a_non_card_over_a_card(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_profile_picks_a_non_card_over_a_card(self, app, auth_client, seed_user):
         """The picker skips a card EVEN WHEN the card would win query order.
 
         The loan twin's exact shape: every seeded account deactivated, the
@@ -656,7 +656,8 @@ class TestProfileCreate:
                 .filter_by(account_id=card.id).count() == 0
             )
 
-    def test_create_profile_double_submit(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_profile_double_submit(self, app, auth_client):
         """POST /salary twice results in an error on the second attempt."""
         with app.app_context():
             filing_status = db.session.query(FilingStatus).filter_by(name="single").one()
@@ -703,7 +704,8 @@ class TestProfileCreate:
 class TestProfileUpdate:
     """Tests for GET/POST /salary/<id>/edit and POST /salary/<id>/delete."""
 
-    def test_edit_profile_form(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_edit_profile_form(self, app, auth_client, seed_user):
         """GET /salary/<id>/edit renders the edit form."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -713,7 +715,8 @@ class TestProfileUpdate:
             assert response.status_code == 200
             assert b"Day Job" in response.data
 
-    def test_update_profile(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_profile(self, app, auth_client, seed_user):
         """POST /salary/<id> updates the profile and redirects."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -733,7 +736,8 @@ class TestProfileUpdate:
             db.session.refresh(profile)
             assert profile.name == "Updated Job"
 
-    def test_delete_profile(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_delete_profile(self, app, auth_client, seed_user):
         """POST /salary/<id>/delete deactivates the profile and its template."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -753,9 +757,7 @@ class TestProfileUpdate:
             template = db.session.get(TransactionTemplate, template_id)
             assert template.is_active is False
 
-    def test_edit_other_users_profile_redirects(
-        self, app, auth_client, seed_user
-    ):
+    def test_edit_other_users_profile_redirects(self, app, auth_client):
         """GET /salary/<id>/edit for another user's profile returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -767,9 +769,7 @@ class TestProfileUpdate:
 
             assert response.status_code == 404
 
-    def test_update_other_users_profile_redirects(
-        self, app, auth_client, seed_user
-    ):
+    def test_update_other_users_profile_redirects(self, app, auth_client):
         """POST /salary/<id> for another user's profile returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -782,9 +782,7 @@ class TestProfileUpdate:
 
             assert response.status_code == 404
 
-    def test_delete_other_users_profile_redirects(
-        self, app, auth_client, seed_user
-    ):
+    def test_delete_other_users_profile_redirects(self, app, auth_client):
         """POST /salary/<id>/delete for another user's profile returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -800,7 +798,8 @@ class TestProfileUpdate:
 class TestReactivate:
     """POST /salary/<id>/reactivate: the inverse of delete_profile."""
 
-    def test_reactivate_full_cycle(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_reactivate_full_cycle(self, app, auth_client, seed_user):
         """Deactivate then reactivate restores the profile, template, and txns."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -835,7 +834,8 @@ class TestReactivate:
             )
             assert txn_count > 0
 
-    def test_reactivate_already_active(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_reactivate_already_active(self, app, auth_client, seed_user):
         """Reactivating an already-active profile is a no-op info flash."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -846,7 +846,7 @@ class TestReactivate:
             assert resp.status_code == 200
             assert b"already active" in resp.data
 
-    def test_reactivate_other_user_404(self, app, auth_client, seed_user):
+    def test_reactivate_other_user_404(self, app, auth_client):
         """Reactivating another user's profile 404s and leaves it unchanged."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -862,9 +862,8 @@ class TestReactivate:
                 SalaryProfile, other["profile"].id
             ).is_active is False
 
-    def test_reactivate_version_conflict(
-        self, app, auth_client, seed_user, seed_periods, monkeypatch
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_reactivate_version_conflict(self, app, auth_client, seed_user, monkeypatch):
         """A StaleDataError during reactivation flashes, redirects, rolls back."""
         with app.app_context():
             profile = _create_profile(seed_user)

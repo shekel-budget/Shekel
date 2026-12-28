@@ -34,7 +34,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
@@ -62,12 +62,12 @@ def _accounts(seed_user):
     """
     opened = seed_user["bootstrap_period"].start_date
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "Side Savings", observed_on=opened,
+        seed_user, db.session, "Savings", "Side Savings", observed_on=opened,
     )
     van = create_account_of_type(
-        seed_user, _db.session, "Savings", "Side Van Fund", observed_on=opened,
+        seed_user, db.session, "Savings", "Side Van Fund", observed_on=opened,
     )
-    _db.session.commit()
+    db.session.commit()
     return seed_user["account"], savings, van
 
 
@@ -77,7 +77,7 @@ def _transfer(seed_user, from_account, to_account):
         seed_user, from_account, to_account,
         seed_user["bootstrap_period"], amount=Decimal("500.00"),
     )
-    _db.session.commit()
+    db.session.commit()
     return xfer
 
 
@@ -109,7 +109,7 @@ def _record(xfer, *, income=False, account_id=None, covers=True, row_id=None):
         covers_settlement=covers,
         **settle_day_columns(day),
     )
-    _db.session.add(entry)
+    db.session.add(entry)
     return entry
 
 
@@ -132,23 +132,22 @@ def _paid_pair(xfer):
 def _refused_by(constraint):
     """Expect the next flush to raise an IntegrityError on *constraint*."""
     with pytest.raises(sa_exc.IntegrityError) as excinfo:
-        _db.session.flush()
-    _db.session.rollback()
+        db.session.flush()
+    db.session.rollback()
     assert constraint_name_from(excinfo.value) == constraint
 
 
 class TestTheSideKeys:
     """The account IS the side's endpoint (ruling R-BAL88's worked example)."""
 
-    def test_each_side_holds_its_record_on_its_endpoint(self, app, seed_user):
+    def test_each_side_holds_its_record_on_its_endpoint(self, seed_user):
         """CONTROL: one record per side, each on its own endpoint, stores."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
 
-        stored = _db.session.execute(text(
+        stored = db.session.execute(text(
             "SELECT expense_transfer_id, income_transfer_id, account_id "
             "FROM budget.transaction_entries "
             "WHERE coalesce(expense_transfer_id, income_transfer_id) = :t "
@@ -158,32 +157,29 @@ class TestTheSideKeys:
             (xfer.id, None, checking.id), (None, xfer.id, savings.id),
         ], key=lambda row: row[2])
 
-    def test_a_from_side_record_on_another_account_is_unstorable(self, app, seed_user):
+    def test_a_from_side_record_on_another_account_is_unstorable(self, seed_user):
         """$500.00 Checking -> Savings; its from-side record written on Van Fund."""
-        del app
         checking, savings, van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _record(xfer, account_id=van.id)
         _refused_by("fk_transaction_entries_expense_side")
 
-    def test_a_from_side_record_on_the_to_account_is_unstorable(self, app, seed_user):
+    def test_a_from_side_record_on_the_to_account_is_unstorable(self, seed_user):
         """The side is the link column, never inferred from the account."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _record(xfer, account_id=savings.id)
         _refused_by("fk_transaction_entries_expense_side")
 
-    def test_a_to_side_record_on_the_from_account_is_unstorable(self, app, seed_user):
+    def test_a_to_side_record_on_the_from_account_is_unstorable(self, seed_user):
         """The to-side twin of the case above."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _record(xfer, income=True, account_id=checking.id)
         _refused_by("fk_transaction_entries_income_side")
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
-    def test_a_side_holds_one_record(self, app, seed_user, income):
+    def test_a_side_holds_one_record(self, seed_user, income):
         """A second record on a side is refused by that side's unique index.
 
         Each side ALONE takes the second record, because each side's link has
@@ -191,11 +187,10 @@ class TestTheSideKeys:
         staged a second from-side record alone until plan step
         ``balance:X-bi-6-4d-2``'s 4d-4b review.
         """
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         _record(xfer, income=income)
         _refused_by(
             "uq_transaction_entries_one_income_side_record" if income
@@ -206,22 +201,20 @@ class TestTheSideKeys:
 class TestOneParent:
     """A movement is filed under exactly one parent, and a side link is a record."""
 
-    def test_a_record_naming_a_row_and_a_side_is_unstorable(self, app, seed_user):
+    def test_a_record_naming_a_row_and_a_side_is_unstorable(self, seed_user):
         """Both parents at once."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         row = create_envelope_txn(
-            seed_user, _db.session, seed_user["bootstrap_period"],
+            seed_user, db.session, seed_user["bootstrap_period"],
             "Side Groceries", Decimal("80.00"),
         )
-        _db.session.commit()
+        db.session.commit()
         _record(xfer, row_id=row.id)
         _refused_by("ck_transaction_entries_one_parent")
 
-    def test_a_record_naming_both_sides_is_unstorable(self, app, seed_user):
+    def test_a_record_naming_both_sides_is_unstorable(self, seed_user):
         """Two side links: which side it is would be ambiguous."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         entry = _record(xfer)
@@ -230,18 +223,16 @@ class TestOneParent:
         # CHECK is evaluated as the row is written, a foreign key after it.
         _refused_by("ck_transaction_entries_one_parent")
 
-    def test_a_record_naming_no_parent_is_unstorable(self, app, seed_user):
+    def test_a_record_naming_no_parent_is_unstorable(self, seed_user):
         """``transaction_id`` NULL is a fact only because a side link is set."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         entry = _record(xfer)
         entry.expense_transfer_id = None
         _refused_by("ck_transaction_entries_one_parent")
 
-    def test_a_side_link_that_is_not_a_record_is_unstorable(self, app, seed_user):
+    def test_a_side_link_that_is_not_a_record_is_unstorable(self, seed_user):
         """A transfer side holds its payment and nothing else."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _record(xfer, covers=False)
@@ -253,71 +244,64 @@ class TestTheTransferOwnerKeys:
 
     @pytest.mark.parametrize("side", ["from_account_id", "to_account_id"])
     def test_a_transfer_naming_another_users_account_is_unstorable(
-        self, app, seed_user, second_user, side,
+        self, seed_user, second_user, side,
     ):
         """The R-BAL107 example: a transfer re-pointed at another user's account."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         with pytest.raises(sa_exc.IntegrityError) as excinfo:
-            _db.session.execute(
+            db.session.execute(
                 text(f"UPDATE budget.transfers SET {side} = :a WHERE id = :t"),
                 {"a": second_user["account"].id, "t": xfer.id},
             )
-        _db.session.rollback()
+        db.session.rollback()
         assert constraint_name_from(excinfo.value) == (
             "fk_transfers_owner_from_account" if side == "from_account_id"
             else "fk_transfers_owner_to_account"
         )
 
-    def test_a_transfer_between_its_owners_accounts_moves(self, app, seed_user):
+    def test_a_transfer_between_its_owners_accounts_moves(self, seed_user):
         """CONTROL: re-pointing onto another of the owner's own accounts lands."""
-        del app
         checking, savings, van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
-        _db.session.execute(
+        db.session.execute(
             text("UPDATE budget.transfers SET to_account_id = :a WHERE id = :t"),
             {"a": van.id, "t": xfer.id},
         )
-        _db.session.commit()
-        assert _db.session.get(Transfer, xfer.id).to_account_id == van.id
+        db.session.commit()
+        assert db.session.get(Transfer, xfer.id).to_account_id == van.id
 
 
 class TestTheSideKeysCarryAndKeep:
     """ON UPDATE CASCADE carries a record (R-BAL168); NO ACTION keeps it (R-CC54)."""
 
-    def test_an_endpoint_move_carries_the_sides_record_in_the_database(
-        self, app, seed_user,
-    ):
+    def test_an_endpoint_move_carries_the_sides_record_in_the_database(self, seed_user):
         """The database half of R-BAL168: the record follows its endpoint.
 
         One raw statement moves the from-account; no application code runs, so
         the record's new account is the key's cascade alone.  The to-side
         record stays where it is.
         """
-        del app
         checking, savings, van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         expense, income = _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         expense_id, income_id = expense.id, income.id
 
-        _db.session.execute(
+        db.session.execute(
             text("UPDATE budget.transfers SET from_account_id = :a WHERE id = :t"),
             {"a": van.id, "t": xfer.id},
         )
-        _db.session.commit()
+        db.session.commit()
 
-        accounts = dict(_db.session.execute(text(
+        accounts = dict(db.session.execute(text(
             "SELECT id, account_id FROM budget.transaction_entries "
             "WHERE id IN (:e, :i)"
         ), {"e": expense_id, "i": income_id}).all())
         assert accounts == {expense_id: van.id, income_id: savings.id}
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
-    def test_deleting_a_transfer_holding_a_record_is_refused(
-        self, app, seed_user, income,
-    ):
+    def test_deleting_a_transfer_holding_a_record_is_refused(self, seed_user, income):
         """A transfer holding a payment is history; only the removal act takes it off.
 
         Each side ALONE holds the record, because each side's link has a key
@@ -329,41 +313,37 @@ class TestTheSideKeysCarryAndKeep:
         committed: one record alone is a state the band refuses
         at COMMIT, and the side key refuses the DELETE at its own statement.
         """
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _record(xfer, income=income)
-        _db.session.flush()
+        db.session.flush()
         with pytest.raises(sa_exc.IntegrityError) as excinfo:
-            _db.session.execute(
+            db.session.execute(
                 text("DELETE FROM budget.transfers WHERE id = :t"),
                 {"t": xfer.id},
             )
-        _db.session.rollback()
+        db.session.rollback()
         assert constraint_name_from(excinfo.value) == (
             "fk_transaction_entries_income_side" if income
             else "fk_transaction_entries_expense_side"
         )
 
 
-    def test_deleting_an_empty_transfer_lands(self, app, seed_user):
+    def test_deleting_an_empty_transfer_lands(self, seed_user):
         """CONTROL: the same statement over a transfer holding nothing commits."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         xfer_id = xfer.id
-        _db.session.execute(
+        db.session.execute(
             text("DELETE FROM budget.transfers WHERE id = :t"), {"t": xfer_id},
         )
-        _db.session.commit()
-        assert _db.session.execute(text(
+        db.session.commit()
+        assert db.session.execute(text(
             "SELECT count(*) FROM budget.transfers WHERE id = :t"
         ), {"t": xfer_id}).scalar_one() == 0
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
-    def test_a_cascade_beside_an_unchanged_link_is_no_arrival(
-        self, app, seed_user, income,
-    ):
+    def test_a_cascade_beside_an_unchanged_link_is_no_arrival(self, seed_user, income):
         """The arrival arm's early return, graded where it decides the outcome.
 
         A transfer hidden earlier in the same save, one endpoint then moved:
@@ -378,28 +358,27 @@ class TestTheSideKeysCarryAndKeep:
         nothing to refuse; without the early return the endpoint UPDATE
         itself is refused.
         """
-        del app
         checking, savings, van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         from_record, to_record = _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         record_id = (to_record if income else from_record).id
         _hide_transfer(xfer.id)
         endpoint = "to_account_id" if income else "from_account_id"
-        _db.session.execute(
+        db.session.execute(
             text(f"UPDATE budget.transfers SET {endpoint} = :a WHERE id = :t"),
             {"a": van.id, "t": xfer.id},
         )
-        assert _db.session.execute(text(
+        assert db.session.execute(text(
             "SELECT account_id FROM budget.transaction_entries WHERE id = :e"
         ), {"e": record_id}).scalar_one() == van.id
         _take_the_pair_off(xfer.id)
-        _db.session.commit()
+        db.session.commit()
 
 
 def _hide_transfer(xfer_id):
     """Stage ``UPDATE ... SET is_deleted`` on transfer *xfer_id*; the caller commits."""
-    _db.session.execute(
+    db.session.execute(
         text("UPDATE budget.transfers SET is_deleted = TRUE WHERE id = :t"),
         {"t": xfer_id},
     )
@@ -412,12 +391,12 @@ def _take_the_pair_off(xfer_id):
     the transfer's figure and Paid status released with them (a transfer
     holding no record states no figure above zero, and a paid one states one).
     """
-    _db.session.execute(
+    db.session.execute(
         text("DELETE FROM budget.transaction_entries "
              "WHERE expense_transfer_id = :t OR income_transfer_id = :t"),
         {"t": xfer_id},
     )
-    _db.session.execute(
+    db.session.execute(
         text("UPDATE budget.transfers SET settled_figure = NULL, "
              "settled_figure_source_id = NULL, status_id = :projected "
              "WHERE id = :t"),
@@ -452,7 +431,7 @@ def _sharing_the_side(seed_user, accounts, income):
 def _re_point(income, off_id, onto_id):
     """Stage one side's record moved by its link from transfer *off_id* onto *onto_id*."""
     link = _side_link(income)
-    _db.session.execute(
+    db.session.execute(
         text(f"UPDATE budget.transaction_entries SET {link} = :onto WHERE {link} = :off"),
         {"onto": onto_id, "off": off_id},
     )
@@ -462,9 +441,7 @@ class TestTheDeletedRowTransferArm:
     """No payment under a deleted transfer, either way round (R-CC89, R-CC92)."""
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
-    def test_a_record_arriving_under_a_deleted_transfer_is_refused(
-        self, app, seed_user, income,
-    ):
+    def test_a_record_arriving_under_a_deleted_transfer_is_refused(self, seed_user, income):
         """The arrival arm reads the TRANSFER's ``is_deleted``, on each side's link.
 
         Each side's record arrives ALONE, because the arm reads whichever of
@@ -474,20 +451,17 @@ class TestTheDeletedRowTransferArm:
         reading the from-side link only failed no test in the suite
         (measured there).
         """
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _hide_transfer(xfer.id)
-        _db.session.commit()
+        db.session.commit()
         _record(xfer, income=income)
         with refused_by_database_rule(_ARRIVAL_REFUSED):
-            _db.session.flush()
-        _db.session.rollback()
+            db.session.flush()
+        db.session.rollback()
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
-    def test_a_record_re_pointed_onto_a_deleted_transfer_is_refused(
-        self, app, seed_user, income,
-    ):
+    def test_a_record_re_pointed_onto_a_deleted_transfer_is_refused(self, seed_user, income):
         """An UPDATE of the link is an arrival too, on each side's link.
 
         The record first lands under a live transfer, then its link is moved
@@ -501,20 +475,19 @@ class TestTheDeletedRowTransferArm:
         :meth:`test_a_record_re_pointed_onto_a_live_transfer_passes_the_arrival_arm`
         is the control, per side.
         """
-        del app
         accounts = _accounts(seed_user)
         live = _transfer(seed_user, accounts[0], accounts[1])
         _paid_pair(live)
         hidden = _sharing_the_side(seed_user, accounts, income)
         _hide_transfer(hidden.id)
-        _db.session.commit()
+        db.session.commit()
         with refused_by_database_rule(_ARRIVAL_REFUSED):
             _re_point(income, live.id, hidden.id)
-        _db.session.rollback()
+        db.session.rollback()
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
     def test_a_record_re_pointed_onto_a_live_transfer_passes_the_arrival_arm(
-        self, app, seed_user, income,
+        self, seed_user, income,
     ):
         """CONTROL: the same UPDATE onto a live transfer sharing the record's account.
 
@@ -529,22 +502,19 @@ class TestTheDeletedRowTransferArm:
         which the band refuses at COMMIT, and that rule is not the one
         this control grades.
         """
-        del app
         accounts = _accounts(seed_user)
         first = _transfer(seed_user, accounts[0], accounts[1])
         _paid_pair(first)
         second = _sharing_the_side(seed_user, accounts, income)
         _re_point(income, first.id, second.id)
-        assert _db.session.execute(text(
+        assert db.session.execute(text(
             "SELECT count(*) FROM budget.transaction_entries "
             f"WHERE {_side_link(income)} = :s"
         ), {"s": second.id}).scalar_one() == 1
-        _db.session.rollback()
+        db.session.rollback()
 
     @pytest.mark.parametrize("income", [False, True], ids=["from-side", "to-side"])
-    def test_hiding_a_transfer_that_holds_a_record_is_refused_at_commit(
-        self, app, seed_user, income,
-    ):
+    def test_hiding_a_transfer_that_holds_a_record_is_refused_at_commit(self, seed_user, income):
         """The hiding arm is deferred: the flush passes and COMMIT refuses.
 
         Each side ALONE holds the record, because the arm asks two link
@@ -564,40 +534,35 @@ class TestTheDeletedRowTransferArm:
         hiding arm that misread a link would leave the band's refusal
         to fire instead, so the refusal TEXT is what this case grades.
         """
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         _hide_transfer(xfer.id)
-        _db.session.execute(
+        db.session.execute(
             text("DELETE FROM budget.transaction_entries "
                  f"WHERE {_side_link(not income)} = :t"),
             {"t": xfer.id},
         )
         with refused_by_database_rule(_HIDING_REFUSED):
-            _db.session.commit()
-        _db.session.rollback()
+            db.session.commit()
+        db.session.rollback()
 
-    def test_taking_the_record_off_and_hiding_in_one_save_commits(
-        self, app, seed_user,
-    ):
+    def test_taking_the_record_off_and_hiding_in_one_save_commits(self, seed_user):
         """CONTROL: the delete door's own shape -- money off, transfer hidden, one save."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _paid_pair(xfer)
-        _db.session.commit()
+        db.session.commit()
         _hide_transfer(xfer.id)
         _take_the_pair_off(xfer.id)
-        _db.session.commit()
-        assert _db.session.get(Transfer, xfer.id).is_deleted
+        db.session.commit()
+        assert db.session.get(Transfer, xfer.id).is_deleted
 
-    def test_an_empty_transfer_hides(self, app, seed_user):
+    def test_an_empty_transfer_hides(self, seed_user):
         """CONTROL: a transfer holding nothing hides as it always did."""
-        del app
         checking, savings, _van = _accounts(seed_user)
         xfer = _transfer(seed_user, checking, savings)
         _hide_transfer(xfer.id)
-        _db.session.commit()
-        assert _db.session.get(Transfer, xfer.id).is_deleted
+        db.session.commit()
+        assert db.session.get(Transfer, xfer.id).is_deleted

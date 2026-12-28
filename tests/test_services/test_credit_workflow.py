@@ -39,7 +39,7 @@ class TestCreditWorkflow:
     ``tests/test_services/test_undo_payment_takes_the_row_off_the_card.py``.
     """
 
-    def test_cannot_credit_income(self, app, db, seed_user, seed_periods):
+    def test_cannot_credit_income(self, app, seed_user, seed_periods):
         """Marking income as credit raises ValidationError."""
         with app.app_context():
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
@@ -79,7 +79,7 @@ class TestCreditWorkflow:
 class TestCarryForward:
     """Tests for the carry-forward-unpaid service."""
 
-    def test_carry_forward_moves_projected_items(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_moves_projected_items(self, app, seed_user, seed_periods):
         """Carry forward moves projected items to the target period."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -121,7 +121,7 @@ class TestCarryForward:
             )
             assert len(moved) == 2
 
-    def test_carry_forward_skips_done_items(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_skips_done_items(self, app, seed_user, seed_periods):
         """Carry forward does NOT move done/received items."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -168,9 +168,7 @@ class TestCarryForward:
             assert len(remaining) == 1
             assert remaining[0].name == "Already Paid"
 
-    def test_carry_forward_flags_template_items_as_override(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_carry_forward_flags_template_items_as_override(self, app, seed_user, seed_periods):
         """Template-linked items are flagged is_override when carried forward."""
         with app.app_context():
             # The definition's own row, written by the engine (plan step
@@ -192,7 +190,7 @@ class TestCarryForward:
             assert txn.is_override is True
             assert txn.pay_period_id == seed_periods[1].id
 
-    def test_carry_forward_skips_cancelled_items(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_skips_cancelled_items(self, app, seed_user, seed_periods):
         """Cancelled items stay in the source period and are not carried forward."""
         with app.app_context():
             cancelled = db.session.query(Status).filter_by(name="Cancelled").one()
@@ -240,7 +238,7 @@ class TestCarryForward:
             assert len(remaining) == 1
             assert remaining[0].name == "Cancelled Expense"
 
-    def test_carry_forward_skips_received_items(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_skips_received_items(self, app, seed_user, seed_periods):
         """Received income items stay in the source period and are not carried forward."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -287,7 +285,7 @@ class TestCarryForward:
             assert len(remaining) == 1
             assert remaining[0].name == "Received Paycheck"
 
-    def test_carry_forward_skips_soft_deleted_items(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_skips_soft_deleted_items(self, app, seed_user, seed_periods):
         """Soft-deleted projected items are excluded from carry forward."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -317,7 +315,7 @@ class TestCarryForward:
             # Item stays in source period, untouched.
             assert txn.pay_period_id == seed_periods[0].id
 
-    def test_carry_forward_source_not_found(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_source_not_found(self, app, seed_user, seed_periods):
         """NotFoundError is raised when the source period does not exist."""
         with app.app_context():
             with pytest.raises(NotFoundError):
@@ -326,7 +324,7 @@ class TestCarryForward:
                     balance_ctx=BalanceContext.build(seed_user["user"].id),
                 )
 
-    def test_carry_forward_target_not_found(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_target_not_found(self, app, seed_user, seed_periods):
         """NotFoundError is raised when the target period does not exist."""
         with app.app_context():
             with pytest.raises(NotFoundError):
@@ -335,7 +333,7 @@ class TestCarryForward:
                     balance_ctx=BalanceContext.build(seed_user["user"].id),
                 )
 
-    def test_carry_forward_empty_source_returns_zero(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_empty_source_returns_zero(self, app, seed_user, seed_periods):
         """Carry forward returns 0 when the source period has no transactions."""
         with app.app_context():
             count = carry_forward_service.carry_forward_unpaid(
@@ -346,7 +344,7 @@ class TestCarryForward:
             assert count == 0
 
     def test_carry_forward_another_owners_calendar_raises_not_found(
-        self, app, db, seed_user, seed_second_user, seed_periods
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """A REAL second owner's calendar cannot reach these periods.
 
@@ -387,9 +385,7 @@ class TestCarryForward:
                     balance_ctx=other,
                 )
 
-    def test_carry_forward_wrong_user_target_raises_not_found(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_carry_forward_wrong_user_target_raises_not_found(self, app, seed_user, seed_periods):
         """Defense-in-depth: source passes but target belongs to another user."""
         with app.app_context():
             from app.models.user import User, UserSettings
@@ -427,9 +423,7 @@ class TestCarryForward:
                     balance_ctx=BalanceContext.build(seed_user["user"].id),
                 )
 
-    def test_carry_forward_nonexistent_source_raises_not_found(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_carry_forward_nonexistent_source_raises_not_found(self, app, seed_user, seed_periods):
         """Nonexistent source period raises NotFoundError."""
         with app.app_context():
             with pytest.raises(NotFoundError):
@@ -438,9 +432,7 @@ class TestCarryForward:
                     balance_ctx=BalanceContext.build(seed_user["user"].id),
                 )
 
-    def test_carry_forward_nonexistent_target_raises_not_found(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_carry_forward_nonexistent_target_raises_not_found(self, app, seed_user, seed_periods):
         """Nonexistent target period raises NotFoundError."""
         with app.app_context():
             with pytest.raises(NotFoundError):
@@ -481,7 +473,7 @@ class TestNegativePaths:
         db.session.flush()
         return txn
 
-    def test_carry_forward_same_period_behavior(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_same_period_behavior(self, app, seed_user, seed_periods):
         """carry_forward with source == target returns 0 without modifying transactions.
 
         The guard ``if source_period_id == target_period_id: return 0``
@@ -530,7 +522,7 @@ class TestNegativePaths:
             db.session.refresh(txn_adhoc)
             assert txn_adhoc.pay_period_id == seed_periods[0].id
 
-    def test_mark_credit_on_done_transaction(self, app, db, seed_user, seed_periods):
+    def test_mark_credit_on_done_transaction(self, app, seed_user, seed_periods):
         """Marking a 'done' transaction as credit raises ValidationError.
 
         Only projected transactions can be marked as credit. A done
@@ -553,7 +545,7 @@ class TestNegativePaths:
             # No money moved.
             assert not events_of(txn)
 
-    def test_mark_credit_on_cancelled_transaction(self, app, db, seed_user, seed_periods):
+    def test_mark_credit_on_cancelled_transaction(self, app, seed_user, seed_periods):
         """Marking a 'cancelled' transaction as credit raises ValidationError.
 
         Cancelled transactions must also be rejected by the status guard,

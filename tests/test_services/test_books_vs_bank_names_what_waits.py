@@ -94,7 +94,7 @@ def _example(how, seed_user, seed_periods):
         movement = _put_on_the_card(seed_user, seed_periods, _JAN_18)
     _true_up(card, "250.00", _JAN_20)
     _seed_import(
-        db, card, stated="-250.00", effective_on=_JAN_21, proved=True,
+        card, stated="-250.00", effective_on=_JAN_21, proved=True,
         lines=[(_JAN_17, "-250.00")], period=(_JAN_15, _JAN_21),
         file_name="jan.ofx",
     )
@@ -265,7 +265,7 @@ class TestOnceItPosts:
         """
         card, movement, _bill = _example(how, seed_user, seed_periods)
         _seed_import(
-            db, card, lines=[(_JAN_23, "-55.00")], period=(_JAN_22, _JAN_28),
+            card, lines=[(_JAN_23, "-55.00")], period=(_JAN_22, _JAN_28),
             file_name="jan2.ofx",
         )
         db.session.commit()

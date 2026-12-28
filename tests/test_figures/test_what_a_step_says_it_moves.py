@@ -12,6 +12,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services import (
     carry_forward_service,
@@ -67,10 +68,10 @@ def expected(figures, records):
 """
 
 
-def test_the_whole_reading_is_written_as_the_module_says_it_becomes(db, world, tmp_path):
+def test_the_whole_reading_is_written_as_the_module_says_it_becomes(world, tmp_path):
     """40.00 spent becomes 45.00, by the row the records name; the other figure stays."""
     spent = f"plan/row-{world.groceries}/spent"
-    done, written = expect(db, tmp_path, _MOVES, {spent: "40.00", "balance/1/x": "610.00"})
+    done, written = expect(tmp_path, _MOVES, {spent: "40.00", "balance/1/x": "610.00"})
     assert done.returncode == 0, done.stderr
     assert written.read_text(encoding="utf-8") == (
         '{\n"balance/1/x": "610.00",\n' f'"{spent}": "45.00"\n' "}")
@@ -83,9 +84,9 @@ def test_the_whole_reading_is_written_as_the_module_says_it_becomes(db, world, t
     ("from decimal import Decimal\n\n\ndef expected(figures, records):\n"
      "    return {'a': Decimal('5.00')}\n", "Decimal is not JSON serializable"),
 ], ids=["it writes to the records", "it holds no such function", "an amount not written as text"])
-def test_a_module_that_cannot_answer_ends_the_run_and_writes_nothing(db, tmp_path, module, why):
+def test_a_module_that_cannot_answer_ends_the_run_and_writes_nothing(tmp_path, module, why):
     """Exit 2, the reason on stderr."""
-    done, written = expect(db, tmp_path, module, {"a": "1.00"})
+    done, written = expect(tmp_path, module, {"a": "1.00"})
     assert done.returncode == NOTHING_MEASURED, done.stderr
     assert why in done.stderr
     assert not written.exists()
@@ -99,7 +100,7 @@ def _offer(name, amount, kind, is_income):
     }
 
 
-def test_a_card_names_its_charges(db, seed_user, world, tmp_path):
+def test_a_card_names_its_charges(seed_user, world, tmp_path):
     """The same four offers on checking and on a card, by step#4572's module.
 
     An 800.00 bill and a 60.00 envelope go out, a 250.00 transfer and a 15.00 row come in.
@@ -136,7 +137,7 @@ def test_a_card_names_its_charges(db, seed_user, world, tmp_path):
     module = MODULES / "a_card_names_its_charges.py"
 
     done, written = expect(
-        db, tmp_path, module.read_text(encoding="utf-8"), {**kept, **by_direction},
+        tmp_path, module.read_text(encoding="utf-8"), {**kept, **by_direction},
     )
 
     assert done.returncode == 0, done.stderr
@@ -156,7 +157,7 @@ def test_a_card_names_its_charges(db, seed_user, world, tmp_path):
     }
 
 
-def test_a_phone_reads_its_grid_once(db, tmp_path):
+def test_a_phone_reads_its_grid_once(tmp_path):
     """The page that is gone goes in every window, by step#4866's module, and nothing else moves.
 
     The grid's own page stays as it is, and so does one whose name only begins as the other's.
@@ -168,7 +169,7 @@ def test_a_phone_reads_its_grid_once(db, tmp_path):
     gone = "page/grid/this-period-summary"
     module = MODULES / "a_phone_reads_its_grid_once.py"
 
-    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), {
+    done, written = expect(tmp_path, module.read_text(encoding="utf-8"), {
         **kept, gone: "no amount", f"{gone}/paycheck-2026-01-02": "40.00, 610.00",
         f"{gone}/paycheck-2026-01-16": "0.00, 610.00",
     })
@@ -177,7 +178,7 @@ def test_a_phone_reads_its_grid_once(db, tmp_path):
     assert json.loads(written.read_text(encoding="utf-8")) == kept
 
 
-def test_the_table_reads_its_figures_once(db, tmp_path):
+def test_the_table_reads_its_figures_once(tmp_path):
     """The two pages that are gone go in every window, by step#7148's module, and nothing else.
 
     The grid's own page stays as it is, and so does one whose name only begins as theirs.
@@ -188,7 +189,7 @@ def test_the_table_reads_its_figures_once(db, tmp_path):
     }
     module = MODULES / "the_table_reads_its_figures_once.py"
 
-    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), {
+    done, written = expect(tmp_path, module.read_text(encoding="utf-8"), {
         **kept, "page/grid/balance-row": "610.00", "page/grid/balance-row/on-1": "610.00, 570.00",
         "page/grid/subtotal-rows": "0.00, 40.00, -40.00",
         "page/grid/subtotal-rows/on-1": "0.00, 40.00, -40.00",
@@ -198,7 +199,7 @@ def test_the_table_reads_its_figures_once(db, tmp_path):
     assert json.loads(written.read_text(encoding="utf-8")) == kept
 
 
-def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
+def test_a_card_says_its_interest(seed_user, world, tmp_path):
     """One page is new for each account, by step#1247's module, and nothing else moves.
 
     The card with terms was charged nothing, so its page says no amount.  A card with no terms
@@ -216,7 +217,7 @@ def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
     }
     module = MODULES / "a_card_says_its_interest.py"
 
-    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
+    done, written = expect(tmp_path, module.read_text(encoding="utf-8"), kept)
 
     assert done.returncode == 0, done.stderr
     assert json.loads(written.read_text(encoding="utf-8")) == {
@@ -227,7 +228,7 @@ def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
     }
 
 
-def test_a_card_says_what_its_balances_leave_unexplained(db, tmp_path):
+def test_a_card_says_what_its_balances_leave_unexplained(tmp_path):
     """Each card read says nothing is, once, by step#7183's module, and nothing else moves."""
     kept = {
         "balance/12/2026-01-05": "610.00", "page/accounts/14/card": "819.29, 0.00",
@@ -235,7 +236,7 @@ def test_a_card_says_what_its_balances_leave_unexplained(db, tmp_path):
     }
     module = MODULES / "a_card_says_what_its_balances_leave_unexplained.py"
 
-    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
+    done, written = expect(tmp_path, module.read_text(encoding="utf-8"), kept)
 
     assert done.returncode == 0, done.stderr
     assert json.loads(written.read_text(encoding="utf-8")) == {
@@ -247,7 +248,7 @@ def test_a_card_says_what_its_balances_leave_unexplained(db, tmp_path):
 _OPENS = MODULES / "a_paid_page_opens_on_its_payment.py"
 
 
-def _opens(db, tmp_path, pages, kept):
+def _opens(tmp_path, pages, kept):
     """Ask step#6229's module what *pages*, each what one said, become; *kept* must stay.
 
     It reads the records of the version before that step, which kept a card's
@@ -255,7 +256,7 @@ def _opens(db, tmp_path, pages, kept):
     """
     with below_the_card_items(db.session):
         done, written = expect(
-            db, tmp_path, _OPENS.read_text(encoding="utf-8"), {**kept, **pages},
+            tmp_path, _OPENS.read_text(encoding="utf-8"), {**kept, **pages},
         )
     assert done.returncode == 0, done.stderr
     said = json.loads(written.read_text(encoding="utf-8"))
@@ -263,14 +264,10 @@ def _opens(db, tmp_path, pages, kept):
     return said
 
 
-def _matched_line(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    db, seed_user, account, day, amount, words, **parents,
+def _matched_line(
+    seed_user, account, day, amount, words, **parents,
 ):
-    """Commit a line of *amount* the bank words as *words*, matched to the parent named.
-
-    Pylint: ``too-many-arguments`` (6/5), ``too-many-positional-arguments`` (6/5) -- the
-    session, the owner, and the four facts of a bank line.
-    """
+    """Commit a line of *amount* the bank words as *words*, matched to the parent named."""
     line = a_bank_line(
         seed_user, an_import(seed_user, account), amount=amount, posted_on=day, description=words,
     )
@@ -289,7 +286,7 @@ def _matched_line(  # pylint: disable=too-many-arguments,too-many-positional-arg
      "120.00, 115.00, 120.00, 120.00, 120.00, 115.00, 120.00, -120.00"),
 ], ids=["from checking", "put on a card"])
 def test_a_paid_bills_page_opens_on_its_payment(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    db, seed_user, seed_periods_today, tmp_path, on_a_card, before, after,
+    seed_user, seed_periods_today, tmp_path, on_a_card, before, after,
 ):
     """Electric, planned 115.00 and paid 120.00, matched to the bank's -120.00.
 
@@ -317,11 +314,11 @@ def test_a_paid_bills_page_opens_on_its_payment(  # pylint: disable=too-many-arg
         paid(row, on=period.start_date, amount=Decimal("120.00"))
     db.session.commit()
     _matched_line(
-        db, seed_user, account, period.start_date, "-120.00", "POWER CO", transactions=[row],
+        seed_user, account, period.start_date, "-120.00", "POWER CO", transactions=[row],
     )
     page = f"page/transactions/row-{row.id}/full-edit"
 
-    said = _opens(db, tmp_path, {page: before}, {
+    said = _opens(tmp_path, {page: before}, {
         f"plan/row-{row.id}/budgeted": "115.00", "balance/1/x": "610.00",
         "page/grid": "115.00, 120.00",
     })
@@ -329,9 +326,7 @@ def test_a_paid_bills_page_opens_on_its_payment(  # pylint: disable=too-many-arg
     assert said == {page: after}
 
 
-def test_a_paid_bills_page_names_a_line_other_items_keep(
-    db, seed_user, seed_periods_today, tmp_path,
-):
+def test_a_paid_bills_page_names_a_line_other_items_keep(seed_user, seed_periods_today, tmp_path):
     """Hotel, planned 115.00 and paid 120.00, and Parking, 30.00, are one bank line of -150.00.
 
     Each page asks about its own payment and plan, then the 150.00 that stays matched to the
@@ -348,14 +343,14 @@ def test_a_paid_bills_page_names_a_line_other_items_keep(
     paid(parking, on=period.start_date, amount=Decimal("30.00"))
     db.session.commit()
     _matched_line(
-        db, seed_user, seed_user["account"], period.start_date, "-150.00", "HOTEL",
+        seed_user, seed_user["account"], period.start_date, "-150.00", "HOTEL",
         transactions=[hotel, parking],
     )
     of_hotel, of_parking = (
         f"page/transactions/row-{row.id}/full-edit" for row in (hotel, parking)
     )
 
-    said = _opens(db, tmp_path, {
+    said = _opens(tmp_path, {
         of_hotel: "115.00, 115.00, 120.00, 120.00", of_parking: "30.00, 30.00, 30.00, 30.00",
     }, {
         f"plan/row-{hotel.id}/budgeted": "115.00", f"plan/row-{parking.id}/budgeted": "30.00",
@@ -369,7 +364,7 @@ def test_a_paid_bills_page_names_a_line_other_items_keep(
 
 @pytest.mark.parametrize("later_is_paid", [False, True])
 def test_a_paid_envelopes_page_says_what_it_holds_back(
-    db, seed_user, seed_periods_today, tmp_path, later_is_paid,
+    seed_user, seed_periods_today, tmp_path, later_is_paid,
 ):
     """Food of 100.00 spends 60.00 and carries 40.00 into the next, which spends 50.00.
 
@@ -411,10 +406,10 @@ def test_a_paid_envelopes_page_says_what_it_holds_back(
     else:
         kept[page] = "140.00, 100.00, 40.00"
 
-    assert _opens(db, tmp_path, pages, kept) == after
+    assert _opens(tmp_path, pages, kept) == after
 
 
-def test_a_paid_transfers_page_opens_on_its_payment(db, seed_user, seed_periods_today, tmp_path):
+def test_a_paid_transfers_page_opens_on_its_payment(seed_user, seed_periods_today, tmp_path):
     """500.00 to savings, matched on checking to a line the bank words with a number in it.
 
     Undo asks about the 500.00 and its line; the box holds 500.00, and beside it is the balance
@@ -434,13 +429,13 @@ def test_a_paid_transfers_page_opens_on_its_payment(db, seed_user, seed_periods_
     ))
     db.session.commit()
     _matched_line(
-        db, seed_user, seed_user["account"], period.start_date, "-500.00", "ACH 20.36",
+        seed_user, seed_user["account"], period.start_date, "-500.00", "ACH 20.36",
         transfers=[xfer],
     )
     page = f"page/transfers/transfer-{xfer.id}/full-edit"
 
     said = _opens(
-        db, tmp_path,
+        tmp_path,
         {page: "500.00, 500.00, 500.00, 0.00, 20.36, -500.00, 800.00"},
         {f"plan/transfer-{xfer.id}-on-{xfer.from_account_id}/budgeted": "500.00"},
     )
@@ -448,9 +443,7 @@ def test_a_paid_transfers_page_opens_on_its_payment(db, seed_user, seed_periods_
     assert said == {page: "500.00, 500.00, 500.00, 800.00, 500.00, 0.00, 500.00"}
 
 
-def test_a_paid_card_payments_page_asks_about_the_balance(
-    db, seed_user, seed_periods_today, tmp_path,
-):
+def test_a_paid_card_payments_page_asks_about_the_balance(seed_user, seed_periods_today, tmp_path):
     """300.00 is typed for the card: step#6528's module puts it on the pages that now ask.
 
     120.00 paid by that day, planned at 100.00: the 300.00 goes after what Undo asks (the 120.00
@@ -508,7 +501,7 @@ def test_a_paid_card_payments_page_asks_about_the_balance(
     module = MODULES / "a_paid_card_payment_asks_about_the_balance.py"
 
     done, written = expect(
-        db, tmp_path, module.read_text(encoding="utf-8"),
+        tmp_path, module.read_text(encoding="utf-8"),
         {**kept, **{page: before for page, (before, _) in moves.items()}},
     )
 
@@ -519,7 +512,7 @@ def test_a_paid_card_payments_page_asks_about_the_balance(
 
 
 def test_a_paid_card_payments_page_asks_about_the_paying_account(
-    db, seed_user, seed_periods_today, tmp_path,
+    seed_user, seed_periods_today, tmp_path,
 ):
     """2,000.00 is typed for checking the day 300.00 is for the card: step#6528's module says both.
 
@@ -553,7 +546,7 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
         db.session.commit()
         if line:
             _matched_line(
-                db, seed_user, checking, sent, "-120.00", f"VISA PMT {xfer.id}", transfers=[xfer],
+                seed_user, checking, sent, "-120.00", f"VISA PMT {xfer.id}", transfers=[xfer],
             )
         return f"page/transfers/transfer-{xfer.id}/full-edit"
 
@@ -587,7 +580,7 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
     db.session.commit()
 
     done, written = expect(
-        db, tmp_path,
+        tmp_path,
         (MODULES / "a_paid_card_payment_asks_about_the_balance.py").read_text(encoding="utf-8"),
         {page: said for page, (said, _) in moves.items()},
     )
@@ -639,7 +632,7 @@ _GOES_BACK = MODULES / "carry_forward_lets_money_go_back.py"
 
 
 @pytest.fixture(name="envelopes")
-def _envelopes(db, seed_user, seed_periods_today):
+def _envelopes(seed_user, seed_periods_today):
     """Four envelopes in the next paycheck, made in this order, and what this one holds of each.
 
     Food, 100.00, and Gas, 80.00, have nothing spent and an open envelope in this paycheck too.
@@ -678,10 +671,10 @@ def _planned(row, budgeted, **purchases):
     }
 
 
-def _windows(db, tmp_path, kept, pages):
+def _windows(tmp_path, kept, pages):
     """Ask step#6530's module what the windows *pages* become; the *kept* figures must stay."""
     done, written = expect(
-        db, tmp_path, _GOES_BACK.read_text(encoding="utf-8"), {**kept, **pages},
+        tmp_path, _GOES_BACK.read_text(encoding="utf-8"), {**kept, **pages},
     )
     assert done.returncode == 0, done.stderr
     said = json.loads(written.read_text(encoding="utf-8"))
@@ -690,7 +683,7 @@ def _windows(db, tmp_path, kept, pages):
 
 
 def test_an_envelope_that_goes_back_closes_first_and_carries_nothing(
-    db, seed_periods_today, tmp_path, envelopes,
+    seed_periods_today, tmp_path, envelopes,
 ):
     """The next paycheck's window, before and after, with a 250.00 bill below the envelopes.
 
@@ -706,7 +699,7 @@ def test_an_envelope_that_goes_back_closes_first_and_carries_nothing(
         for at in (4, 5)
     )
 
-    said = _windows(db, tmp_path, {
+    said = _windows(tmp_path, {
         **_planned(rows["Food"], "100.00"), **_planned(rows["Gas"], "80.00"),
         **_planned(rows["Groceries"], "600.00", spent="52.10", left="547.90"),
         **_planned(rows["Clothes"], "50.00"),
@@ -723,18 +716,14 @@ def test_an_envelope_that_goes_back_closes_first_and_carries_nothing(
 
 
 @pytest.mark.parametrize("spent, left", [("80.00", "0.00"), ("85.00", "-5.00")])
-def test_one_with_nothing_left_says_what_was_spent_alone(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    db, seed_periods_today, tmp_path, envelopes, spent, left,
+def test_one_with_nothing_left_says_what_was_spent_alone(
+    seed_periods_today, tmp_path, envelopes, spent, left,
 ):
-    """Gas of 80.00, spent to the cent or 5.00 over, said its plan too, and now does not.
-
-    Pylint: ``too-many-arguments`` (6/5), ``too-many-positional-arguments`` (6/5) -- four
-    fixtures and the two facts of a case.
-    """
+    """Gas of 80.00, spent to the cent or 5.00 over, said its plan too, and now does not."""
     rows, here = envelopes
     later = f"page/pay-periods/{seed_periods_today[5].start_date}/carry-forward-preview"
 
-    said = _windows(db, tmp_path, {
+    said = _windows(tmp_path, {
         **_planned(rows["Food"], "100.00"),
         **_planned(rows["Gas"], "80.00", spent=spent, left=left),
         **_planned(rows["Groceries"], "600.00"), **_planned(rows["Clothes"], "50.00"),
@@ -749,13 +738,13 @@ def test_one_with_nothing_left_says_what_was_spent_alone(  # pylint: disable=too
 
 
 def test_a_window_that_says_otherwise_is_left_for_the_run_to_name(
-    db, seed_periods_today, tmp_path, envelopes,
+    seed_periods_today, tmp_path, envelopes,
 ):
     """It says 81.00 of Gas where the plan says 80.00, so no new reading of it is made up."""
     rows, here = envelopes
     later = f"page/pay-periods/{seed_periods_today[5].start_date}/carry-forward-preview"
 
-    _windows(db, tmp_path, {
+    _windows(tmp_path, {
         **_planned(rows["Food"], "100.00"), **_planned(rows["Gas"], "80.00"),
         **_planned(rows["Groceries"], "600.00"), **_planned(rows["Clothes"], "50.00"),
         **_planned(here["Food"], "100.00"), **_planned(here["Gas"], "80.00"),
@@ -765,7 +754,7 @@ def test_a_window_that_says_otherwise_is_left_for_the_run_to_name(
     }, {})
 
 
-def test_books_vs_bank_names_money_a_balance_already_had(db, tmp_path):
+def test_books_vs_bank_names_money_a_balance_already_had(tmp_path):
     """step#6768's module: 0.00 and 0.00 on a day the books hold, blank on one before them.
 
     Checking's books open Jan 5.  Its bank took 40.00 on Jan 4 and 25.00 on Jan 6, recorded on
@@ -780,7 +769,7 @@ def test_books_vs_bank_names_money_a_balance_already_had(db, tmp_path):
         "card/2/recorded": "7.00",
     }
 
-    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
+    done, written = expect(tmp_path, module.read_text(encoding="utf-8"), kept)
 
     assert done.returncode == 0, done.stderr
     assert json.loads(written.read_text(encoding="utf-8")) == {

@@ -97,7 +97,7 @@ def _spent_then_carried(seed_user, seed_periods, *purchases):
 class TestOneEmptyRowFollowsTheSpentEnvelope:
     """ruling#4902: however many paydays pass, one empty row."""
 
-    def test_four_paydays_leave_two_rows(self, app, db, seed_user, seed_periods):
+    def test_four_paydays_leave_two_rows(self, app, seed_user, seed_periods):
         """`$100.00` spent whole, carried four times: the paid row and one empty one.
 
         It was five: each press closed the last empty row at `$0.00` and made
@@ -124,7 +124,7 @@ class TestOneEmptyRowFollowsTheSpentEnvelope:
             _assert_rolled_into(empty, "0.00", spent, own="0.00")
 
     def test_a_purchase_removed_later_reaches_the_row_where_it_is(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The `$40.00` removed two paydays on: the moved row is worth `100 - 60 = $40.00`."""
         with app.app_context():
@@ -141,7 +141,7 @@ class TestOneEmptyRowFollowsTheSpentEnvelope:
             assert empty.pay_period_id == seed_periods[2].id
             _assert_rolled_into(empty, "40.00", spent, own="0.00")
 
-    def test_one_paid_and_undone_moves(self, app, db, seed_user, seed_periods):
+    def test_one_paid_and_undone_moves(self, app, seed_user, seed_periods):
         """Paid at a typed `$20.00` and undone: it holds nothing again, so it moves.
 
         The undo takes the `$20.00` off the books (step#6229); the row kept it
@@ -163,9 +163,7 @@ class TestOneEmptyRowFollowsTheSpentEnvelope:
             assert paid.pay_period_id == seed_periods[2].id
             assert paid.status_id == projected_id
 
-    def test_the_confirmation_says_the_row_moves(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_confirmation_says_the_row_moves(self, app, seed_user, seed_periods):
         """One plan of the moving kind, and no envelope counted as settling."""
         with app.app_context():
             _, empty = _spent_then_carried(seed_user, seed_periods)
@@ -185,9 +183,7 @@ class TestOneEmptyRowFollowsTheSpentEnvelope:
 class TestARowHoldingAnythingStillCloses:
     """The three conditions, each on a row that meets the other two."""
 
-    def test_one_worth_money_closes_and_rolls_it(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_one_worth_money_closes_and_rolls_it(self, app, seed_user, seed_periods):
         """`$60.00` of `$100.00` spent: the `$40.00` row closes and a new one holds it."""
         with app.app_context():
             spent, holding = _spent_then_carried(
@@ -204,9 +200,7 @@ class TestARowHoldingAnythingStillCloses:
                 holding.rolled_into, "40.00", holding, own="0.00",
             )
 
-    def test_one_holding_a_purchase_closes_at_it(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_one_holding_a_purchase_closes_at_it(self, app, seed_user, seed_periods):
         """A `$5.00` purchase on the empty row is that paycheck's: it closes at `$5.00`."""
         with app.app_context():
             _, bought = _spent_then_carried(seed_user, seed_periods)
@@ -222,9 +216,7 @@ class TestARowHoldingAnythingStillCloses:
                 bought.rolled_into, "0.00", bought, own="0.00",
             )
 
-    def test_one_its_definition_prices_at_nothing_closes(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_one_its_definition_prices_at_nothing_closes(self, app, seed_user, seed_periods):
         """Worth `$0.00` by its definition's price, which can change: it states none of its own."""
         with app.app_context():
             template = _create_envelope_template(seed_user, amount="0.00")
@@ -244,9 +236,7 @@ class TestARowHoldingAnythingStillCloses:
 class TestItMovesOnlyWhereARowWouldBeCreated:
     """Where the next paycheck has a row to carry into, the empty one closes into it."""
 
-    def test_into_a_paycheck_holding_an_open_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_into_a_paycheck_holding_an_open_row(self, app, seed_user, seed_periods):
         """The definition's own `$100.00` row takes the link, and the chain still arrives.
 
         The `$40.00` purchase removed afterwards passes through the closed
@@ -273,9 +263,7 @@ class TestItMovesOnlyWhereARowWouldBeCreated:
             db.session.commit()
             _assert_rolled_into(following, "140.00", empty)
 
-    def test_into_a_paycheck_the_definition_fills(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_into_a_paycheck_the_definition_fills(self, app, seed_user, seed_periods):
         """The engine writes the paycheck's own `$100.00` row, and the empty one closes into it."""
         with app.app_context():
             spent, empty = _spent_then_carried(seed_user, seed_periods)
@@ -320,9 +308,7 @@ class TestAnotherEnvelopeOfTheSameDefinition:
     """One definition's envelopes land in one row, and the moved row is that row."""
 
     @pytest.mark.parametrize("empty_first", [True, False])
-    def test_the_other_rolls_into_the_moved_row(
-        self, app, db, seed_user, seed_periods, empty_first,
-    ):
+    def test_the_other_rolls_into_the_moved_row(self, app, seed_user, seed_periods, empty_first):
         """`$30.00` of `$100.00` spent beside an empty row: the moved row is worth `$70.00`.
 
         Whichever is listed first, no row is created, and the confirmation
@@ -355,9 +341,7 @@ class TestAnotherEnvelopeOfTheSameDefinition:
             assert settled_figure(spending) == Decimal("30.00")
             _assert_rolled_into(empty, "70.00", spending, own="0.00")
 
-    def test_of_two_empty_rows_one_moves(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_of_two_empty_rows_one_moves(self, app, seed_user, seed_periods):
         """The first moves and the second closes into it, so one is left open."""
         with app.app_context():
             first, second = _two_in_one_paycheck(seed_user, seed_periods)
@@ -385,7 +369,7 @@ class TestAnotherEnvelopeOfTheSameDefinition:
 class TestAMoveRacedByAnotherTab:
     """A row another tab wrote since this request read it is not moved over."""
 
-    def test_the_batch_is_refused(self, app, db, seed_user, seed_periods):
+    def test_the_batch_is_refused(self, app, seed_user, seed_periods):
         """The row's version has moved on: the flush refuses, and it stays where it was.
 
         The version is bumped in SQL behind the loaded row, as another tab's
@@ -410,9 +394,7 @@ class TestAMoveRacedByAnotherTab:
 class TestTheMovedRowsDates:
     """What the move writes: the date the created row would have had, and no occurrence lost."""
 
-    def test_the_day_its_definition_names_there(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_day_its_definition_names_there(self, app, seed_user, seed_periods):
         """A monthly envelope whose own row there is paid: the empty row is due that same day.
 
         The 15th, not the payday, as ruling R-R97 dates a row created beside it.
@@ -442,7 +424,7 @@ class TestTheMovedRowsDates:
             assert empty.occurs_on is None
 
     def test_a_row_the_definition_generated_still_answers_its_occurrence(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The owner's `$0.00` on the definition's own row: moved, and not written again.
 
@@ -485,7 +467,7 @@ class TestAnEnvelopeWithNoCadence:
         return spent, spent.rolled_into
 
     def test_it_is_due_on_the_payday_of_each_paycheck_it_reaches(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Nobody gave it a day, so it states none, and follows its paycheck."""
         with app.app_context():
@@ -502,9 +484,7 @@ class TestAnEnvelopeWithNoCadence:
             assert len(_rows_of(spent.template)) == 2
             _assert_rolled_into(empty, "0.00", spent, own="0.00")
 
-    def test_a_day_the_owner_stated_stays(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_day_the_owner_stated_stays(self, app, seed_user, seed_periods):
         """Dated by its owner on the next payday itself: it moves, where a new row could not.
 
         A row created there would answer the day this one already does, which
@@ -524,9 +504,7 @@ class TestAnEnvelopeWithNoCadence:
             assert empty.pay_period_id == seed_periods[2].id
             assert (empty.due_date, empty.occurs_on) == (payday, payday)
 
-    def test_a_payday_another_row_answers_refuses_it(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payday_another_row_answers_refuses_it(self, app, seed_user, seed_periods):
         """The spent envelope is dated on the payday the empty one would take: refused.
 
         Both halves name the day, and nothing is written.
@@ -549,9 +527,7 @@ class TestAnEnvelopeWithNoCadence:
             db.session.rollback()
             assert empty.pay_period_id == seed_periods[1].id
 
-    def test_its_own_day_elsewhere_is_no_collision(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_its_own_day_elsewhere_is_no_collision(self, app, seed_user, seed_periods):
         """The same payday answered by the spent envelope, but this row keeps its own day.
 
         Dated by its owner a day after the paycheck it is leaving opened, it
@@ -571,9 +547,7 @@ class TestAnEnvelopeWithNoCadence:
             assert empty.pay_period_id == seed_periods[2].id
             assert (empty.due_date, empty.occurs_on) == (stated, stated)
 
-    def test_a_paycheck_whose_row_has_closed_refuses_it(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_paycheck_whose_row_has_closed_refuses_it(self, app, seed_user, seed_periods):
         """One row per paycheck: the next one's is paid, so the empty one has no place there."""
         with app.app_context():
             template = _create_envelope_template(seed_user, name="Kindle")

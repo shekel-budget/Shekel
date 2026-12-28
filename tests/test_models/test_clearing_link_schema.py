@@ -54,7 +54,7 @@ import sqlalchemy.exc
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.ref import TransactionType
 from app.models.amount_ownership import AmountOwnership
@@ -88,7 +88,7 @@ def _opening_of(account_id: int) -> AccountAnchorHistory:
         Its earliest :class:`~app.models.account.AccountAnchorHistory` row.
     """
     return (
-        _db.session.query(AccountAnchorHistory)
+        db.session.query(AccountAnchorHistory)
         .filter_by(account_id=account_id)
         .order_by(AccountAnchorHistory.observed_on, AccountAnchorHistory.id)
         .first()
@@ -143,10 +143,10 @@ def _make_transaction(data, **overrides) -> Transaction:
     otherwise.  The link is never the subject.
     """
     expense_type = (
-        _db.session.query(TransactionType).filter_by(name="Expense").one()
+        db.session.query(TransactionType).filter_by(name="Expense").one()
     )
     definition = bare_expense_template(
-        _db.session, data, name="Clearing control definition",
+        db.session, data, name="Clearing control definition",
     )
     fields = {
         "user_id": data["periods"][0].user_id,
@@ -223,9 +223,7 @@ def _date(entry, day):
 class TestAPurchasesClearingLinkIsScopedByAccount:
     """``fk_transaction_entries_reconciled_by`` admits only its account's statements."""
 
-    def test_another_accounts_statement_is_refused(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_another_accounts_statement_is_refused(self, app, seed_full_user_data):
         """A purchase against a checking envelope may not name savings'.
 
         The defect the composite key exists for: a single-column FK to
@@ -254,9 +252,7 @@ class TestAPurchasesClearingLinkIsScopedByAccount:
                 db.session.flush()
             db.session.rollback()
 
-    def test_its_parents_accounts_statement_is_accepted(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_its_parents_accounts_statement_is_accepted(self, app, seed_full_user_data):
         """The legitimate link is allowed, so the panel's tick can land."""
         with app.app_context():
             parent = _make_transaction(seed_full_user_data)
@@ -279,7 +275,7 @@ class TestAPurchasesClearingLinkIsScopedByAccount:
             db.session.rollback()
 
 
-    def test_no_link_at_all_is_accepted(self, app, db, seed_full_user_data):
+    def test_no_link_at_all_is_accepted(self, app, seed_full_user_data):
         """An unlinked purchase is unaffected by the composite key: ``MATCH SIMPLE``."""
         with app.app_context():
             parent = _make_transaction(seed_full_user_data)
@@ -315,9 +311,7 @@ class TestAMovementsAccountIsItsOwnAndItsOwnerIsItsRows:
     card statement clearing a card purchase needs.
     """
 
-    def test_another_account_of_the_same_owner_is_writable(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_another_account_of_the_same_owner_is_writable(self, app, seed_full_user_data):
         """The design's card swipe: a purchase on savings under a checking row.
 
         The legitimate write the dropped key refused, which must now be
@@ -344,7 +338,7 @@ class TestAMovementsAccountIsItsOwnAndItsOwnerIsItsRows:
             db.session.rollback()
 
     def test_another_owners_account_is_refused_by_name(
-        self, app, db, seed_full_user_data, seed_second_user,
+        self, app, seed_full_user_data, seed_second_user,
     ):
         """A movement may not sit on an account its row's owner does not hold.
 
@@ -374,7 +368,7 @@ class TestAMovementsAccountIsItsOwnAndItsOwnerIsItsRows:
             db.session.rollback()
 
     def test_an_owner_that_is_not_the_rows_is_refused_by_name(
-        self, app, db, seed_full_user_data, seed_second_user,
+        self, app, seed_full_user_data, seed_second_user,
     ):
         """``owner_id`` may not name anyone but the parent row's owner.
 
@@ -404,7 +398,7 @@ class TestAMovementsAccountIsItsOwnAndItsOwnerIsItsRows:
             db.session.rollback()
 
     def test_a_parents_account_move_leaves_its_purchases_where_their_money_moved(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """No cascade: a parent's account UPDATE does not move its movements.
 
@@ -446,7 +440,7 @@ class TestAMovementsAccountIsItsOwnAndItsOwnerIsItsRows:
             db.session.rollback()
 
     def test_the_service_door_writes_the_parents_account(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """``entry_service.create_entry`` fills the column rather than the schema.
 
@@ -490,7 +484,7 @@ class TestALinkCannotOutliveItsSettleDay:
     """
 
     def test_a_purchase_may_not_name_a_statement_with_no_settle_day(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """A link on an undated purchase is refused at the database."""
         with app.app_context():
@@ -512,7 +506,7 @@ class TestALinkCannotOutliveItsSettleDay:
             db.session.rollback()
 
     def test_clearing_a_purchases_posting_day_releases_its_link(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """``entry_service.update_entry`` releases the link with the day.
 
@@ -547,7 +541,7 @@ class TestALinkCannotOutliveItsSettleDay:
             db.session.rollback()
 
     def test_a_purchases_posting_day_past_the_balance_also_releases_it(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The day after the balance's own, on the owner's word, releases it.
 
@@ -582,7 +576,7 @@ class TestALinkCannotOutliveItsSettleDay:
             db.session.rollback()
 
     def test_an_update_that_leaves_the_day_alone_keeps_the_link(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The control: editing the AMOUNT is not a retraction.
 
@@ -618,9 +612,7 @@ class TestALinkCannotOutliveItsSettleDay:
 class TestAnAssertionAlineNamesCannotBeDeleted:
     """``ON DELETE RESTRICT`` refuses rather than un-clearing the line."""
 
-    def test_deleting_a_named_assertion_is_refused(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_deleting_a_named_assertion_is_refused(self, app, seed_full_user_data):
         """Removing a statement a line still names is refused at the database.
 
         ``SET NULL`` is the wrong answer for a recorded observation: it would
@@ -671,9 +663,7 @@ class TestAnAssertionAlineNamesCannotBeDeleted:
 class TestTheEntryAccountBackfill:
     """The migration's only non-DDL step, driven through its own SQL."""
 
-    def test_it_gives_every_purchase_its_parents_account(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_it_gives_every_purchase_its_parents_account(self, app, seed_full_user_data):
         """The backfill resolves the parent's account for every row.
 
         Driven through ``_MIGRATION.BACKFILL_ENTRY_ACCOUNT_SQL`` -- the literal

@@ -9,7 +9,10 @@ the bank's own account identifier and line wording.
 
 import logging
 
+import pytest
+
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.routes.accounts import statement_reconcile
 from app.services.statement_match import NEW_ENVELOPE, Verb
@@ -29,9 +32,7 @@ def _refusals(caplog):
 class TestARefusedImportIsLogged:
     """The door that answers with a redirect and a flash."""
 
-    def test_the_refusal_is_one_warning_naming_its_class(
-        self, auth_client, db, seed_user, caplog,
-    ):
+    def test_the_refusal_is_one_warning_naming_its_class(self, auth_client, seed_user, caplog):
         """A wrong-account file: the class is logged, the account number is not."""
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload())
@@ -55,9 +56,7 @@ class TestARefusedImportIsLogged:
         )
         assert db.session.query(StatementImport).count() == 1
 
-    def test_an_import_that_succeeds_logs_no_refusal(
-        self, auth_client, db, seed_user, caplog,
-    ):
+    def test_an_import_that_succeeds_logs_no_refusal(self, auth_client, seed_user, caplog):
         """The event means a refusal, so a recorded file never emits it."""
         with caplog.at_level(logging.INFO):
             _upload(auth_client, seed_user["account"].id, _payload())
@@ -69,8 +68,9 @@ class TestARefusedImportIsLogged:
 class TestARefusedReconcilePressIsLogged:
     """The door that answers with the re-rendered screen."""
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
     def test_a_refusal_raised_OUTSIDE_an_item_still_answers_with_the_screen(
-        self, auth_client, db, seed_user, seed_periods, monkeypatch, caplog,
+        self, auth_client, seed_user, monkeypatch, caplog,
     ):
         """The whole pass refused: the sentence is on the screen, its class in the log.
 

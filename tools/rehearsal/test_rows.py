@@ -9,6 +9,8 @@ inputs.
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from decimal import Decimal
@@ -18,6 +20,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 import pytest
 
+from tools.ci import arcs
 from tools.rehearsal import bench, rows
 from tools.rehearsal.rows import Held, Moved
 
@@ -146,13 +149,23 @@ class _Failing:
 
 @pytest.mark.parametrize("error", [OSError(2, "No such file or directory"),
                                    psycopg.OperationalError("the cluster went away")])
-def test_a_run_that_fails_itself_exits_2_never_the_1_that_says_rows_differ(monkeypatch,
+def test_a_run_that_fails_itself_exits_2_never_the_3_that_says_rows_differ(monkeypatch,
                                                                          capsys, error):
     """A file the run cannot write or a database error ends it measuring nothing (exit 2),
-    named, where Python's own exit status for it would be 1, the verdict that rows differ."""
+    named."""
     monkeypatch.setattr(bench, "Bench", _Failing(error))
     assert rows.main(["--dump", "d", "--base", "b", "--cut", "c", "--report", "r"]) == 2
     assert capsys.readouterr().err == f"[rehearsal] {error}\n"
+
+
+def test_a_crash_exits_1_never_the_3_that_says_rows_differ(tmp_path):
+    """An import that fails is Python's own 1 with its traceback, which is no verdict of this
+    tool's: until step#7298 that was the status for rows that differ."""
+    (tmp_path / "psycopg.py").write_text("raise ImportError('planted')\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-m", "tools.rehearsal.rows", "--help"],
+                          cwd=arcs.REPO, env={"PYTHONPATH": str(tmp_path)}, check=False,
+                          capture_output=True, text=True)
+    assert done.returncode == 1 and "ImportError: planted" in done.stderr
 
 
 _PLANTED_SCHEMA = """
@@ -432,31 +445,31 @@ def test_two_sides_that_store_the_same_rows_exit_0_saying_what_was_not_compared(
 
 
 @pytest.mark.cluster
-def test_a_row_cut_s_deploy_stores_differently_exits_1_naming_it(dump, tmp_path, capsys,
+def test_a_row_cut_s_deploy_stores_differently_exits_3_naming_it(dump, tmp_path, capsys,
                                                                  monkeypatch):
     """A cent cut's copy holds that base's does not is the one row differing: named in the
-    report, summed on stdout, exit 1."""
+    report, summed on stdout, exit 3."""
     planted: list[tuple[str, str, str]] = []
     monkeypatch.setattr(rows, "deploy", _planting(
         "rehearsal_cut", lambda url: planted.append(rows.plant_cent(url))))
     status, out, _, report = _rehearsal(dump, tmp_path, capsys)
     table, key, column = planted[0]
-    assert status == 1
+    assert status == 3
     assert report.startswith(f"{table} {key}: {column} ") and report.count("\n") == 1
     assert f"{table}: 1 rows differ (0 only on base, 0 only on cut, 1 changed)\n" \
         f"  {column}: 1 rows, total change +0.01\n" in out
 
 
 @pytest.mark.cluster
-def test_a_stamp_of_the_dump_cut_s_deploy_moves_earlier_exits_1_naming_it(dump, tmp_path,
+def test_a_stamp_of_the_dump_cut_s_deploy_moves_earlier_exits_3_naming_it(dump, tmp_path,
                                                                           capsys, monkeypatch):
     """R-BAL331's own case: cut's deploy moves a stamp the dump holds a second earlier (a tie
     it breaks would flip); stamps are compared, so it is the one row differing, named in the
-    report, summed on stdout, exit 1."""
+    report, summed on stdout, exit 3."""
     monkeypatch.setattr(rows, "deploy", _planting("rehearsal_cut", _executing(
         "UPDATE stamped SET created_at = created_at - interval '1 second'")))
     status, out, _, report = _rehearsal(dump, tmp_path, capsys)
-    assert status == 1
+    assert status == 3
     assert report.startswith("public.stamped [1]: created_at ") and report.count("\n") == 1
     assert ("public.stamped: 1 rows differ (0 only on base, 0 only on cut, 1 changed)\n"
             "  created_at: 1 rows\n") in out
@@ -510,11 +523,11 @@ def test_base_s_deploy_refusing_the_dump_measures_nothing(dump, tmp_path, capsys
 @pytest.mark.cluster
 def test_cut_s_deploy_refusing_what_base_s_took_is_a_difference(dump, tmp_path, capsys,
                                                                 monkeypatch):
-    """Cut's deploy refusing the copy base's deployed is a difference: exit 1, the refusal
+    """Cut's deploy refusing the copy base's deployed is a difference: exit 3, the refusal
     quoted, after the gates ran."""
     monkeypatch.setattr(rows, "deploy", _refusing("rehearsal_cut"))
     status, out, _, report = _rehearsal(dump, tmp_path, capsys)
-    assert (status, report) == (1, "")
+    assert (status, report) == (3, "")
     assert _CONTROLS_LINE in out
     assert "cut's deploy refused the copy base's deployed: exit 1:\nplanted\n" in out
 
@@ -527,11 +540,11 @@ def test_a_copy_stamped_where_base_s_tree_has_no_script_is_a_restore(dump, tmp_p
                                                                      monkeypatch):
     """Cut's copy stamped at a revision base's tree carries no script for: shekel-deploy.sh
     would refuse the rollback, so the run says rolling back is a restore and runs neither the
-    step nor the boot; the stamp is a row that differs, so exit 1."""
+    step nor the boot; the stamp is a row that differs, so exit 3."""
     monkeypatch.setattr(rows, "deploy", _planting("rehearsal_cut", _executing(
         "UPDATE public.alembic_version SET version_num = 'feedface0000'")))
     status, out, _, report = _rehearsal(dump, tmp_path, capsys)
-    assert status == 1 and "public.alembic_version" in report
+    assert status == 3 and "public.alembic_version" in report
     assert ("rollback: base's image does not know the migration version cut's copy is stamped "
             "at (feedface0000), so shekel-deploy.sh would refuse the rollback and name the dump "
             "to restore: rolling back past this release is a restore\n") in out
@@ -542,11 +555,11 @@ def test_a_copy_stamped_where_base_s_tree_has_no_script_is_a_restore(dump, tmp_p
 def test_base_s_step_refusing_cut_s_copy_fails_the_rollback_and_nothing_boots(
         dump, tmp_path, capsys, monkeypatch):
     """Base's deploy step, run again on cut's deployed copy, refusing it: production's
-    deploy fails at its step 3, so the rollback fails, quoted, exit 1, though no row differs."""
+    deploy fails at its step 3, so the rollback fails, quoted, exit 3, though no row differs."""
     monkeypatch.setattr(rows, "deploy", _refusing("rehearsal_rollback"))
     monkeypatch.setattr(rows, "boot", lambda *_given: pytest.fail("the boot ran"))
     status, out, _, report = _rehearsal(dump, tmp_path, capsys)
-    assert (status, report) == (1, "")
+    assert (status, report) == (3, "")
     assert f"{_AGAIN} refused: exit 1:\nplanted\n" in out
     assert "\nrollback: " not in out
 
@@ -555,13 +568,13 @@ def test_base_s_step_refusing_cut_s_copy_fails_the_rollback_and_nothing_boots(
 def test_base_s_step_moving_a_row_of_cut_s_copy_fails_the_rollback(dump, tmp_path, capsys,
                                                                    monkeypatch):
     """A cent base's step, run again on cut's deployed copy, moves: the rollback fails, the
-    row summed, exit 1, though base and cut store the same rows; base still boots."""
+    row summed, exit 3, though base and cut store the same rows; base still boots."""
     planted: list[tuple[str, str, str]] = []
     monkeypatch.setattr(rows, "deploy", _planting(
         "rehearsal_rollback", lambda url: planted.append(rows.plant_cent(url))))
     status, out, _, report = _rehearsal(dump, tmp_path, capsys)
     table, _, column = planted[0]
-    assert (status, report) == (1, "")
+    assert (status, report) == (3, "")
     assert (f"{_AGAIN} moved 1 rows:\n{table}: 1 rows differ (0 only on cut, 0 only on rolled "
             f"back, 1 changed)\n  {column}: 1 rows, total change +0.01\n") in out
     assert "cannot boot" not in out and "\nrollback: " not in out
@@ -571,11 +584,11 @@ def test_base_s_step_moving_a_row_of_cut_s_copy_fails_the_rollback(dump, tmp_pat
 def test_base_that_cannot_boot_on_cut_s_copy_fails_the_rollback(dump, tmp_path, capsys,
                                                                  monkeypatch):
     """Cut's deployed copy without the table base's boot queries (empty, so no row differs):
-    base's step runs again and moves nothing, but base cannot boot, quoted, exit 1."""
+    base's step runs again and moves nothing, but base cannot boot, quoted, exit 3."""
     monkeypatch.setattr(rows, "deploy", _planting("rehearsal_rollback", _executing(
         "DROP TABLE salary.pay_stubs CASCADE")))
     status, out, _, report = _rehearsal(dump, tmp_path, capsys)
-    assert (status, report) == (1, "")
+    assert (status, report) == (3, "")
     assert "ROLLBACK FAILS: base cannot boot on cut's deployed copy: exit 1:\n" in out
     assert 'relation "salary.pay_stubs" does not exist' in out
     assert _AGAIN not in out and "\nrollback: " not in out

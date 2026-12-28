@@ -263,11 +263,11 @@ def test_a_run_whose_families_are_not_all_shown_able_to_move_measures_nothing(
     (_HELD, {"plan/7": "5.01"}, {"later": ["plan/7: 5.00 -> 5.01"]}),
 ], ids=["changed", "gone from head's reader", "of a family only head reads",
         "on the later day alone"])
-def test_a_figure_head_reads_otherwise_exits_1_a_line_each(planted, capsys, held, later, says):
+def test_a_figure_head_reads_otherwise_exits_3_a_line_each(planted, capsys, held, later, says):
     """One figure of head's own reader that is not base's, on either day, in the file of that
     day's differences; the count is printed and the figure is not."""
     _tree(planted.head, held, later)
-    assert figures.rehearse(planted.made, planted.out) == 1
+    assert figures.rehearse(planted.made, planted.out) == 3
     assert {path.name: path.read_text(encoding="utf-8").splitlines()
             for path in planted.out.glob("*.txt")} == {
         f"differences_{day}.txt": lines for day, lines in says.items()}
@@ -280,9 +280,9 @@ def test_a_figure_head_reads_otherwise_exits_1_a_line_each(planted, capsys, held
 
 @pytest.mark.parametrize("held, status, says", [
     ({**_HELD, "plan/7": "6.00"}, 0, []),
-    (_HELD, 1, ["plan/7: 6.00 -> 5.00"]),
-    ({**_HELD, "plan/7": "6.01"}, 1, ["plan/7: 6.00 -> 6.01"]),
-    ({**_HELD, "plan/7": "6.00", "page/grid": "1.00"}, 1,
+    (_HELD, 3, ["plan/7: 6.00 -> 5.00"]),
+    ({**_HELD, "plan/7": "6.01"}, 3, ["plan/7: 6.00 -> 6.01"]),
+    ({**_HELD, "plan/7": "6.00", "page/grid": "1.00"}, 3,
      ["page/grid: [from 2 of 2] 2.00 -> nothing"]),
 ], ids=["it moved so", "it did not move", "it moved otherwise", "another moved beside it"])
 def test_head_must_read_what_the_module_it_brings_says(planted, capsys, held, status, says):
@@ -386,21 +386,21 @@ def test_the_command_brings_the_bench_up_and_exits_as_the_comparison_does(plante
     monkeypatch.setattr(bench, "Bench", _Bench)
     monkeypatch.chdir(tmp_path)
     _tree(planted.head, {**_HELD, "plan/7": "5.01"})
-    assert figures.main(["--dump", "d", "--base", "b", "--out", "new/out"]) == 1
+    assert figures.main(["--dump", "d", "--base", "b", "--out", "new/out"]) == 3
     assert asked == [(Path("d"), {"base": "b", "head": "HEAD"})]
     assert (tmp_path / "new" / "out" / "differences_pinned.txt").read_text(
         encoding="utf-8") == "plan/7: 5.00 -> 5.01\n"
-    assert capsys.readouterr().out.splitlines()[-1].startswith("exit 1: ")
+    assert capsys.readouterr().out.splitlines()[-1].startswith("exit 3: ")
     assert figures.main(["--dump", "d", "--base", "b", "--out", "new/out"]) == 2
 
 
-def test_an_import_that_fails_exits_2_never_the_1_that_says_figures_differ(tmp_path):
-    """Python ends a crash with 1 (finding#2826): the status is armed before what can fail."""
+def test_an_import_that_fails_exits_1_never_the_3_that_says_figures_differ(tmp_path):
+    """Python ends a crash with 1 (finding#2826), which is no verdict of this tool's."""
     (tmp_path / "psycopg.py").write_text("raise ImportError('planted')\n", encoding="utf-8")
     done = subprocess.run([sys.executable, "-m", "tools.rehearsal.figures", "--help"],
                           cwd=arcs.REPO, env={"PYTHONPATH": str(tmp_path)}, check=False,
                           capture_output=True, text=True)
-    assert done.returncode == 2 and "ImportError: planted" in done.stderr
+    assert done.returncode == 1 and "ImportError: planted" in done.stderr
 
 
 @pytest.mark.cluster

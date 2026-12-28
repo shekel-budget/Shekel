@@ -130,8 +130,8 @@ class TestACopyThatCanBeRead:
 class TestTheProbeIsArmedBeforeItsImports:
     """The probe exits 2 even when an import of its own is what fails.
 
-    The runner that compares two versions, ``tools/rehearsal/figures.py``, has this case beside
-    it (``tools/rehearsal/test_figures.py``).
+    The runner that compares two versions, ``tools/rehearsal/figures.py``, needs no arming: it
+    says 3 where figures differ, so Python's own 1 is no verdict of it (step#7298).
     """
 
     @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)

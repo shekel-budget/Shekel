@@ -298,11 +298,11 @@ removes. Read `rows.txt`:
 
 - **Exit 2** measured nothing, and `rows.txt` names why (the docstring's exit status lists every
   cause, a teardown that left something among them): STOP and report it.
-- **Exit 0 or 1** is a measured result only when `rows.txt` holds the `controls:` line and the
-  bench's `teardown:` timing, which prints only once a run returns. An exit without both is a
-  crash, whatever its number (a Python traceback exits 1): STOP and report it.
-- `cut's deploy refused the copy base's deployed:` (exit 1): production's deploy of the cut would
-  refuse too. A line opening `ROLLBACK FAILS` (exit 1): production's rollback from the cut would
+- **Exit 0 or 3** is a measured result, 3 where something differs, when `rows.txt` holds the
+  `controls:` line and the bench's `teardown:` timing, which prints only once a run returns. **Any
+  other exit is a crash** (Python's own is 1), and so is one without both lines: STOP and report it.
+- `cut's deploy refused the copy base's deployed:` (exit 3): production's deploy of the cut would
+  refuse too. A line opening `ROLLBACK FAILS` (exit 3): production's rollback from the cut would
   fail. Either is a STOP: tell Josh.
 - The rollback's other line: `rollback: base's image knows ...` holds; `... rolling back past this
   release is a restore` goes in the approval question, since undoing the release is then a
@@ -367,8 +367,9 @@ run's text file, which holds counts and paths and no figure:
 
 - **Exit 2** measured nothing, whatever else the file prints; its line opening `[rehearsal]` says
   why: STOP and report it.
-- **Exit 0 or 1** is a measured result only when the file ends with the line opening `exit 0:` or
-  `exit 1:`. Any other exit, or no such line, is a crash: STOP and report it.
+- **Exit 0 or 3** is a measured result, 3 where a figure differs, when the file ends with the line
+  opening `exit 0:` or `exit 3:`. Any other exit (Python's own for a crash is 1), or no such line,
+  is a crash: STOP and report it.
 - `head says what moves in <file>`: the cut's figures were held, to the cent, to what that step
   says it moves. The approval question says what that is, from the file's docstring. `head says
   nothing moves` holds every figure to production's.

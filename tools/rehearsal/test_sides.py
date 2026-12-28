@@ -209,27 +209,12 @@ def test_the_pinned_instant_is_noon_of_the_dump_s_day_in_base_s_zone(tmp_path):
     assert sides.pinned_instant(made).isoformat() == "2026-10-19T12:00:00-04:00"
 
 
-#: A planted ``app`` package: what ``side/boot.py`` imports, recording what it was given and
-#: read, and when, into ``seen.json`` once the query is answered.
+#: A planted tree's ``run.py`` and the ``app`` it starts, which ``side/boot.py`` boots: it records
+#: what it was given and read, and when, into ``seen.json`` once the query is answered.
 _PLANTED_APP = {
-    "__init__.py": """import contextlib, datetime, sys
+    "run.py": "from app import create_app\n\napp = create_app()\n",
+    "app/__init__.py": """import contextlib, datetime, json, sys
 seen = {"imported": datetime.datetime.now().isoformat()}
-
-
-class _App:
-    @contextlib.contextmanager
-    def app_context(self):
-        seen["context"] = True
-        yield
-        seen["context"] = False
-
-
-def create_app(**given):
-    seen.update(given=given, now=datetime.datetime.now().isoformat(), path=sys.path[0])
-    return _App()
-""",
-    "extensions.py": """import json
-from app import seen
 
 
 class _Answer:
@@ -241,37 +226,46 @@ class _Answer:
 
 class _Session:
     def execute(self, statement):
-        seen.update(query=statement, in_context=seen.get("context", False))
+        seen.update(query=str(statement), in_context=seen.get("context", False))
         return _Answer()
 
 
 class _Db:
     session = _Session()
 
-    def text(self, query):
-        return "text: " + query
+
+class _App:
+    extensions = {"sqlalchemy": _Db()}
+
+    @contextlib.contextmanager
+    def app_context(self):
+        seen["context"] = True
+        yield
+        seen["context"] = False
 
 
-db = _Db()
+def create_app(**given):
+    seen.update(given=given, now=datetime.datetime.now().isoformat(), path=sys.path[0])
+    return _App()
 """,
 }
 
 
 def test_the_boot_imports_the_side_s_app_and_boots_it_as_gunicorn_does_under_the_pin(tmp_path):
-    """``side/boot.py`` imports the tree's own ``app`` (``sys.path[0]`` the tree, never the
-    kit's ``side/``) with the clock already pinned, calls ``create_app()`` with nothing (the
-    reference cache loaded eagerly, as ``run.py`` has it), and answers its one query inside
-    the app's context."""
+    """``side/boot.py`` runs the tree's own ``run.py`` (``sys.path[0]`` the tree, never the
+    kit's ``side/``) with the clock already pinned, so ``create_app()`` is given what that file
+    gives it (nothing, the reference cache loaded eagerly), and answers its one query on that
+    app's session inside its context."""
     tree = _side(tmp_path / "tree", _DOCKERFILE)
     (tree / "app").mkdir()
     for name, source in _PLANTED_APP.items():
-        (tree / "app" / name).write_text(source, encoding="utf-8")
+        (tree / name).write_text(source, encoding="utf-8")
     assert sides.boot(_state(tree, Path(sys.executable)), "postgresql:///copy", "k" * 64,
                       _MOMENT) is None
     assert json.loads((tree / "seen.json").read_text(encoding="utf-8")) == {
         "imported": "2026-10-20T12:00:00", "given": {}, "now": "2026-10-20T12:00:00",
         "path": str(tree), "context": True,
-        "query": "text: SELECT count(*) FROM salary.pay_stubs", "in_context": True}
+        "query": "SELECT count(*) FROM salary.pay_stubs", "in_context": True}
 
 
 _PLANTED_SCRIPT = """import datetime, json, os, sys

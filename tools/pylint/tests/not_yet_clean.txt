@@ -104,8 +104,6 @@ tools/quill/_command.py
 tools/quill/_draft.py
 tools/quill/_fake.py
 tools/quill/_tracker.py
-tools/rehearsal/figures.py
-tools/rehearsal/side/boot.py
 tools/update/judge.py
 tools/update/test_gitea_publish.py
 tools/update/test_publish.py

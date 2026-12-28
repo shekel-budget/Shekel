@@ -86,7 +86,7 @@
   {{ payment_question(opened, ask) }}
   {% endfor %}
   {% for ask in opened.openings_asked if ask.row.transfer_id == row.transfer_id %}
-  {% set names = opened.line.line_id ~ '-' ~ row.transfer_id %}
+  {% set names = opened.line.line_id ~ '-' ~ row.transfer_id ~ '-' ~ ask.question.balance_id %}
   {{ opening_of_a_line(ask.question, 'opening_answer-' ~ names, 'opening-answer-' ~ names, ask.chosen) }}
   {% endfor %}
 </div>

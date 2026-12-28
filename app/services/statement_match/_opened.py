@@ -305,7 +305,7 @@ class OpenedMatch:
 
     @property
     def openings_asked(self) -> "tuple[OpeningAsk, ...]":
-        """Return what is asked of the balances the other accounts were opened with.
+        """Return what is asked of the balances the transfers' accounts were opened with.
 
         Drawn under the rows, whatever is done with a difference (step#7251).
         """

@@ -619,7 +619,9 @@ def _graded(
     if opening is None and refusal is not None:
         raise ValidationError(f"{refusal}  Nothing was changed.")
     opening_answers = transfer_service.hear_what_was_left(
-        opening, creation.opening_answer, ends=NOTHING_CHANGED,
+        () if opening is None else (opening,),
+        () if creation.opening_answer is None else (creation.opening_answer,),
+        ends=NOTHING_CHANGED,
     )
     # A line past the last SAVED paycheck reaches a door, so this can refuse.
     period = scope.period_holding(line.posted_on, TRANSFER_SUBJECT)

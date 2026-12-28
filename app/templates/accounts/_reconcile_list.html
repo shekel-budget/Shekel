@@ -91,7 +91,7 @@
    **Another amount typed over a card's payoff asks whether the balance typed for
    the card already includes it** (ruling#5127), on its own line under the row.
 
-   **A transfer ticked asks whether what its other account was opened with already had it**
+   **A transfer ticked asks whether what each account was opened with already had it**
    (step#7251), where that account was opened on its day or after and nobody has said.
 #}
 {%- set control = 'reconcile-' ~ panel_id ~ '-' ~ group.settle.control_id %}
@@ -138,9 +138,11 @@
   {% if group.settle.balance_question %}
   {{ balance_question_fields(group.settle.balance_question, group.settle.answer_field, control ~ "-amount", control, sent_field=group.settle.sent_amount_field) }}
   {% endif %}
-  {% if group.settle.opening_question %}
+  {% if group.settle.opening_questions %}
   <div aria-live="polite">
-    {{ opening_of_a_line(group.settle.opening_question, group.settle.opening_answer_field, control ~ "-opening", holds_the_save=true, tick_id=control, space="mt-2 mb-2") }}
+    {% for question in group.settle.opening_questions %}
+    {{ opening_of_a_line(question, group.settle.opening_answer_field(question), control ~ "-opening-" ~ question.balance_id, holds_the_save=true, tick_id=control, space="mt-2 mb-2") }}
+    {% endfor %}
   </div>
   {% endif %}
 </li>

@@ -489,7 +489,7 @@ class MatchContent:
             :attr:`rows`, by transfer id
             (:attr:`~._submission.MatchSubmission.answers`).  Empty from the
             building doors, whose rows were just made and hold no unpaid payment.
-        openings: What the owner said of the balance each transfer's OTHER account was
+        openings: What the owner said of the balances each transfer's accounts were
             opened with, by transfer id
             (:attr:`~._submission.MatchSubmission.openings`).  Empty from the building
             doors too: the Transfer button asks before it makes one.
@@ -501,7 +501,7 @@ class MatchContent:
     residual: "Decimal | None" = None
     attributed: "tuple[RowKind, int] | None" = None
     answers: "dict[int, BalanceAnswer]" = field(default_factory=dict)
-    openings: "dict[int, BalanceAnswer]" = field(default_factory=dict)
+    openings: "dict[int, tuple[BalanceAnswer, ...]]" = field(default_factory=dict)
 
 
 def record_match(
@@ -687,7 +687,7 @@ def record_match(
         scope, rows, landing, days,
         TransferActs(
             moves=paying_days(scope, made, days),
-            heard=heard_answers(scope, content, days, landing),
+            heard=heard_answers(scope, content, days, landing, made),
         ),
     )
     # **AFTER the member rows have moved, and that ordering is deliberate.**

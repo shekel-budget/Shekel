@@ -137,7 +137,7 @@ from app.services.transfer_service._opening_question import (
     OpeningUnanswered,
     hear_what_was_left,
     opening_asked_of_a_line,
-    opening_left_to_ask,
+    openings_left_to_ask,
     opening_questions,
 )
 from app.services.transfer_service._paying_balance import (
@@ -225,7 +225,7 @@ __all__ = [
     "may_be_sent_from",
     "meets_an_undated_sibling",
     "opening_asked_of_a_line",
-    "opening_left_to_ask",
+    "openings_left_to_ask",
     "opening_questions",
     "paying_question",
     "payments_asked",

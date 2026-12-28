@@ -14,8 +14,12 @@ next day, it was saved with nothing asked and savings read $1,200.00.
 **The answer is kept against the balance the opening names**
 (:attr:`~app.services.typed_balances.CashOpeningFact.balance_id`), by the two links every
 typed balance has: a Yes is the balance the side's record was found in, a No the balance it
-came after (``money_writer``).  So a bank line posted later ends neither.  A day somebody
-gives the account's own side after its opening does answer it: that money was not in it.
+came after (``money_writer``).  So a bank line posted later ends neither.
+
+**Only a day he types for the account itself answers for him** (step#7251's Decision).  A day
+its bank gives says when the bank was done with the money, and a line can post, or a list of
+what the bank has taken can first show it, days after the figure he opened the account with
+already had it.
 
 **Asked before it is Paid as well** (**ruling#7409**), and only Paid waits for the answer.  A
 Yes says the money moved, so it marks the transfer Paid (:func:`mark_as_moved`); a No is kept on
@@ -29,9 +33,8 @@ next paycheck, says on its own page that it counts on top, for him to change
 **Each account answers for itself.**  Of $200.00 between two accounts opened the same day,
 savings may have had it while checking had not let it go.
 
-**A bank's day for one account leaves the other's to ask about** (:func:`opening_left_to_ask`):
-a matched line, a tick on an account's list and a day typed for it each say when that account's
-own money moved, which is its answer.  So such a door has one question at most.
+**So a matched line and a tick on an account's list ask of both accounts**
+(:func:`openings_left_to_ask`), the one whose bank it is as well.
 
 **Typing the opening again asks again** (:mod:`._opening_retyped`): the new figure is a new
 fact, and what he said of the old one is no answer about it.
@@ -52,7 +55,7 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import PageOutOfDate, ValidationError
 from app.models.account import Account
 from app.models.transfer import Transfer
@@ -167,11 +170,14 @@ class OpeningUnanswered(AskedBeforePaid):
                 paid already, whose day it gives.
         """
         self.questions = tuple(questions)
-        asked = ", and whether it was ".join(
-            question.asked_as for question in self.questions
-        )
         lead = "Not marked Paid yet." if marks_paid else "Nothing was saved."
-        super().__init__(f"{lead} Say whether this money was {asked}.")
+        super().__init__(f"{lead} {_say_whether(self.questions)}")
+
+
+def _say_whether(questions: "Iterable[OpeningQuestion]") -> str:
+    """Return the sentence asking for the answer to each of *questions*."""
+    asked = ", and whether it was ".join(question.asked_as for question in questions)
+    return f"Say whether this money was {asked}."
 
 
 @dataclass(frozen=True)
@@ -191,9 +197,12 @@ class _SideAsked:
     kept: int | None
 
     @property
-    def dated_itself(self) -> bool:
-        """Return whether somebody has given this side a day, which is then the answer."""
-        return self.side is not None and self.side.bank_day.basis is not None
+    def dated_by_him(self) -> bool:
+        """Return whether he typed this side's day, which is then the answer."""
+        return (
+            self.side is not None
+            and self.side.bank_day.basis is SettledDayBasisEnum.ENTERED
+        )
 
     def question(self, planned_for: date) -> OpeningQuestion | None:
         """Return what could be asked of its account's opening, or ``None`` for nothing.
@@ -214,19 +223,25 @@ class _SideAsked:
                 self.account.account_type, opening.opening_equity,
             ),
             balance_id=opening.balance_id,
-            # Money he found in a balance typed since, or not in one, was not in the first.
-            already_counted=(
-                None if self.found_in is None and self.came_after is None
-                else self.found_in == opening.balance_id
-            ),
+            already_counted=self._was_in(opening.balance_id),
             is_asked=(
                 asked_of_the_opening(planned_for, opening.opened_on)
                 or opening.balance_id in (self.found_in, self.came_after)
             ),
         )
 
+    def _was_in(self, opened_with: int) -> bool | None:
+        """Return what he has said of the balance *opened_with*, or ``None`` for nothing.
+
+        That a balance typed since had the money says nothing of this one, which may have had
+        it first.  That such a one had not got it does: this one had not either.
+        """
+        if self.found_in == opened_with:
+            return True
+        return None if self.came_after is None else False
+
     def left_open(self, planned_for: date) -> OpeningQuestion | None:
-        """Return :meth:`question` unless a day somebody gave this side is the answer.
+        """Return :meth:`question` unless a day he typed for this side is the answer.
 
         A Yes stands over its bank's later line, so it is said and may be changed still.
 
@@ -234,7 +249,7 @@ class _SideAsked:
             planned_for: As :meth:`question`.
         """
         question = self.question(planned_for)
-        if question is None or (self.dated_itself and not question.already_counted):
+        if question is None or (self.dated_by_him and not question.already_counted):
             return None
         return question
 
@@ -311,8 +326,7 @@ def asked_of_a_paid_one(
         transfer: A transfer with a record on *account*.
         account: The account, its opening naming the balance just typed.
         was_in: Whether he had said a balance the account no longer reads had the money.  It is
-            asked about then whatever its bank says: a line can post days after the figure the
-            bank showed already had the money.
+            asked about then whatever day it has.
 
     Returns:
         The question, answered by nobody, or ``None``.
@@ -328,7 +342,7 @@ def asked_of_a_paid_one(
     if question is None or side.came_after is not None:
         return None
     if not was_in:
-        if side.dated_itself:
+        if side.dated_by_him:
             return None
         if not question.is_asked:
             reject_one_planned_later(transfer, account, side.side.bank_day.civil)
@@ -336,56 +350,58 @@ def asked_of_a_paid_one(
     return replace(question, already_counted=None)
 
 
-def opening_left_to_ask(transfer: Transfer, shown_on: int) -> OpeningQuestion | None:
-    """Return what a day a bank gives for one account leaves to ask of the other's opening.
+def openings_left_to_ask(
+    transfer: Transfer, *, dated: date | None = None,
+) -> tuple[OpeningQuestion, ...]:
+    """Return what a day a bank gives for either account leaves to ask of the openings.
 
     Args:
         transfer: The transfer, as stored.
-        shown_on: The account whose statement shows the money.  Its own day is its answer.
+        dated: The day the act leaves it planned for, or ``None`` where it moves no date.
 
     Returns:
-        The one question, answered by nobody yet, or ``None``.  Never one about a card a payment
-        goes into.
+        None, one or two, the account the money leaves first, answered by nobody yet.  Never
+        one about a card a payment goes into.
     """
-    return next((
-        question for side in _sides_asked(transfer) if side.account.id != shown_on
-        if (question := side.left_open(dated_from(transfer))) is not None and question.waits
-    ), None)
+    planned_for = dated_from(transfer) if dated is None else dated
+    return tuple(
+        question for question in _left_open(transfer, planned_for) if question.waits
+    )
 
 
 def hear_what_was_left(
-    question: OpeningQuestion | None, said: BalanceAnswer | None, *, ends: str,
+    questions: "tuple[OpeningQuestion, ...]", said: "Iterable[BalanceAnswer]", *, ends: str,
 ) -> tuple[BalanceAnswer, ...]:
-    """Return the answer a bank's line needs, as the settle takes it, or refuse the line.
+    """Return the answers a bank's line needs, as the settle takes them, or refuse the line.
 
     A press may record several lines, and each that lacks nothing is, so the refusal speaks for
     its own line and asks for no reload: the line comes back open on the question.
 
     Args:
-        question: What :func:`opening_left_to_ask` or :func:`opening_asked_of_a_line` left, or
-            ``None`` for nothing.
-        said: What the page posted, or ``None``.
+        questions: What :func:`openings_left_to_ask` or :func:`opening_asked_of_a_line` left.
+        said: What the page posted, each answer naming its balance.
         ends: The sentence the refusal ends with.
 
     Returns:
-        The answer alone, or nothing where nothing is asked.
+        One answer a question, none where nothing is asked.
 
     Raises:
-        ValidationError: Nobody answered, or the answer is about a balance the account no
-            longer starts from.
+        ValidationError: One of them is not answered, or an answer is about a balance the
+            account no longer starts from.
     """
-    if question is None:
-        return ()
-    if said is None:
+    answers = {answer.balance_id: answer for answer in said}
+    unanswered = [
+        question for question in questions if question.balance_id not in answers
+    ]
+    if not unanswered:
+        return tuple(answers[question.balance_id] for question in questions)
+    if len(answers) > len(questions) - len(unanswered):
+        names = " or ".join(question.account.name for question in unanswered)
         raise ValidationError(
-            f"Say whether this money was {question.asked_as}. {ends}"
-        )
-    if said.balance_id != question.balance_id:
-        raise ValidationError(
-            f"This page was out of date: what {question.account.name} was opened with has "
+            f"This page was out of date: what {names} was opened with has "
             f"changed since it was drawn. {ends}"
         )
-    return (said,)
+    raise ValidationError(f"{_say_whether(unanswered)} {ends}")
 
 
 def opening_asked_of_a_line(
@@ -472,7 +488,7 @@ def heard_of_openings(
 
     Asked before the save's first write, so a refusal leaves the transfer untouched.  The
     popup of a paid transfer posts the answer it was drawn with on every save, which says
-    nothing new, and a day given for the account in the same save is heard over it.
+    nothing new, and a day typed for the account in the same save is heard over it.
 
     Args:
         transfer: The transfer, before any write.
@@ -487,7 +503,7 @@ def heard_of_openings(
     Raises:
         OpeningUnanswered: The save marks it Paid, or gives a paid one a day for one of its
             accounts, with a question nobody has answered.
-        AnswerRefused: A Yes beside a day he gives the same account.
+        AnswerRefused: A Yes beside a day he types for the same account.
         PageOutOfDate: An answer about a balance the account no longer starts from.
     """
     said = {
@@ -503,7 +519,7 @@ def heard_of_openings(
     for question in _left_open(transfer, dated):
         answer = said.pop(question.balance_id, None)
         given = stated.income if question.arriving else stated.expense
-        if given is not None:
+        if given is not None and given.basis is SettledDayBasisEnum.ENTERED:
             _refuse_a_yes_beside_a_day(question, answer, given)
         elif answer is not None and answer.already_in is not question.already_counted:
             heard.append(answer)
@@ -519,7 +535,7 @@ def heard_of_openings(
 def _refuse_a_yes_beside_a_day(
     question: OpeningQuestion, answer: BalanceAnswer | None, given: SettleDay,
 ) -> None:
-    """Refuse a new Yes about an opening beside a day the same save gives that account.
+    """Refuse a new Yes about an opening beside a day he types for that account.
 
     The day is after the opening, or it would be refused itself, so one of the two is wrong.
 

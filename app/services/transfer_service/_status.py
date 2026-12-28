@@ -237,8 +237,8 @@ def _reject_a_day_inside_an_opening(
     ):
         if given is not None:
             continue
-        # A balance typed since is an answer too: money in it, or not in it, was not in the
-        # one before.
+        # What a balance typed since says counts it once too: from the day he says it was not
+        # in, or in the balance it was found in.
         if came_after is not None or (
             record is not None and record.reconciled_by_id is not None
         ):

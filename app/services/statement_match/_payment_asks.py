@@ -11,12 +11,14 @@ them of a match's rows, for the three that need to know:
 * the page, whose one-click OK posts no answer, and so is not offered on a suggested match
   that needs one (:func:`proposals_that_ask`).
 
-**And of the balance the OTHER account was opened with** (step#7251,
+**And of the balance either account was opened with** (step#7251,
 :mod:`app.services.transfer_service._opening_question`).  The line says when this account's
-bank moved the money, and dates the other side by it.  $200.00 into savings, opened on Oct 20
-with $1,000.00 that already had it, matched to checking's line of Oct 21, read $1,200.00 with
-nothing asked.  So it is asked of any transfer, paid or not, and whatever is done with a
-difference.
+bank was done with the money, and dates the other side by it.  $200.00 into savings, opened on
+Oct 20 with $1,000.00 that already had it, matched to checking's line of Oct 21 or to savings'
+own, read $1,200.00 with nothing asked.  So it is asked of any transfer, paid or not, and
+whatever is done with a difference.  **It goes by the day the match leaves the transfer planned
+for**, since matching the paying account's line can move one the Transfer button made
+(:func:`~._paying_day.days_moved_to`).
 
 **All three ask the card's of the difference too.**  A payment at the amount the card works
 out is not asked about while the card's records explain its balances, until the match writes
@@ -52,8 +54,11 @@ from app.services.transfer_service import (
     SideDay,
     hear_what_was_left,
     line_asks,
-    opening_left_to_ask,
+    openings_left_to_ask,
 )
+
+from ._made_transfers import MadeTransfers
+from ._paying_day import days_moved_to
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Iterable, Mapping
@@ -91,8 +96,8 @@ class Heard:
     Attributes:
         of_cards: Of each unpaid payment into a card, whether the balance typed for the card
             had it.
-        of_openings: Of each transfer, whether the balance its other account was opened with
-            had it, as the settle takes it.
+        of_openings: Of each transfer, whether the balances its accounts were opened with
+            had it, as the settle takes them.
     """
 
     of_cards: "dict[int, HeardAnswer]"
@@ -101,17 +106,17 @@ class Heard:
 
 @dataclass(frozen=True)
 class OpeningAsk:
-    """One ticked transfer's question about what its other account was opened with.
+    """One ticked transfer's question about what one of its accounts was opened with.
 
     Attributes:
         row: The transfer, as the pane's list shows it.
         question: The question.
-        said: What the request's form already says, or ``None``.
+        said: What the request's form already says of the transfer's accounts.
     """
 
     row: "CandidateRow"
     question: OpeningQuestion
-    said: BalanceAnswer | None
+    said: "tuple[BalanceAnswer, ...]"
 
     @property
     def chosen(self) -> bool | None:
@@ -119,9 +124,10 @@ class OpeningAsk:
 
         ``None`` too for one about a balance the account no longer starts from.
         """
-        if self.said is None or self.said.balance_id != self.question.balance_id:
-            return None
-        return self.said.already_in
+        return next((
+            answer.already_in for answer in self.said
+            if answer.balance_id == self.question.balance_id
+        ), None)
 
 
 @dataclass(frozen=True)
@@ -130,7 +136,7 @@ class DrawnAsks:
 
     Attributes:
         payments: Of the payments into a card.
-        openings: Of what the other accounts were opened with.
+        openings: Of what the transfers' accounts were opened with.
     """
 
     payments: "tuple[PaymentAsk, ...]" = ()
@@ -223,24 +229,30 @@ class _Asking:
 
     Attributes:
         transfers: What :func:`_transfers` read for them.
+        made: Which of them the Transfer button made.
         ctx: The pass, or ``None`` with no unpaid payment into a card among them.
     """
 
     transfers: "Mapping[int, Transfer]"
+    made: MadeTransfers
     ctx: BalanceContext | None
 
 
-def _asking(scope: "ReviewScope", rows: "Iterable[CandidateRow]") -> _Asking:
+def _asking(
+    scope: "ReviewScope", rows: "Iterable[CandidateRow]", made: MadeTransfers | None = None,
+) -> _Asking:
     """Return what is needed to ask about *rows*, read as the records stand now.
 
     Args:
         scope: The pass, whose owner they are read for.
         rows: The rows.
+        made: Which of them the Transfer button made, where the caller has read it.
     """
     rows = tuple(rows)
     transfers = _transfers(scope, rows)
     return _Asking(
         transfers,
+        MadeTransfers.among(scope, rows) if made is None else made,
         BalanceContext.build(scope.owner_id)
         if transfers and any(_could_be_the_cards(row) for row in rows) else None,
     )
@@ -253,12 +265,12 @@ class _LeftToSay:
     Attributes:
         row: The row, one side of a transfer.
         asks: Of the balance typed for the card it pays, or ``None``.
-        opening: Of what its other account was opened with, or ``None``.
+        openings: Of what its accounts were opened with, none, one or two.
     """
 
     row: "CandidateRow"
     asks: LineAsks | None
-    opening: OpeningQuestion | None
+    openings: "tuple[OpeningQuestion, ...]"
 
 
 def _left_to_say(
@@ -277,17 +289,18 @@ def _left_to_say(
         One for each such row, in the rows' order.
     """
     line = SideDay(scope.account_id, days.settle_day)
+    moved_to = days_moved_to(scope, asking.made, days)
     found = []
     for row in rows:
         transfer = asking.transfers.get(row.transfer_id)
         if transfer is None:
             continue
-        opening = opening_left_to_ask(transfer, scope.account_id)
+        openings = openings_left_to_ask(transfer, dated=moved_to.get(transfer.id))
         asks = (
             line_asks(transfer, asking.ctx, line) if _could_be_the_cards(row) else None
         )
-        if asks is not None or opening is not None:
-            found.append(_LeftToSay(row, asks, opening))
+        if asks is not None or openings:
+            found.append(_LeftToSay(row, asks, openings))
     return found
 
 
@@ -302,7 +315,7 @@ def _waits(
 
 def heard_answers(
     scope: "ReviewScope", content: "MatchContent", days: "MatchDays",
-    landing: "DifferenceLanding",
+    landing: "DifferenceLanding", made: MadeTransfers,
 ) -> Heard:
     """Return what the owner said of each transfer this match asks about.
 
@@ -313,6 +326,7 @@ def heard_answers(
         content: The match: its rows, already priced, and what the form says of them.
         days: The days the match's lines state, which settle them.
         landing: Where the match's difference goes.
+        made: Which of its transfers the Transfer button made.
 
     Returns:
         The answers, none for a match that asks nothing.
@@ -323,7 +337,7 @@ def heard_answers(
     """
     heard = Heard({}, {})
     for left in _left_to_say(
-        scope, _asking(scope, content.rows), content.rows, days,
+        scope, _asking(scope, content.rows, made), content.rows, days,
     ):
         transfer_id = left.row.transfer_id
         if left.asks is not None and _waits(left.row, left.asks, landing):
@@ -333,7 +347,7 @@ def heard_answers(
                 raise refusal
             heard.of_cards[transfer_id] = HeardAnswer(asks=left.asks, said=said)
         heard.of_openings[transfer_id] = hear_what_was_left(
-            left.opening, content.openings.get(transfer_id), ends=NOTHING_CHANGED,
+            left.openings, content.openings.get(transfer_id, ()), ends=NOTHING_CHANGED,
         )
     return heard
 
@@ -355,17 +369,17 @@ def drawn_asks(
     Returns:
         One :class:`PaymentAsk` for each payment asked about whatever is done with a
         difference, and for each that one of *options* would write the bank's amount onto;
-        and one :class:`OpeningAsk` for each transfer whose other account's opening is asked
-        about.
+        and one :class:`OpeningAsk` for each opening asked about of each transfer.
     """
     payments, openings = [], []
     for left in _left_to_say(scope, _asking(scope, rows), rows, days):
         transfer_id = left.row.transfer_id
-        if left.opening is not None:
-            openings.append(OpeningAsk(
-                row=left.row, question=left.opening,
-                said=said.openings.get(transfer_id),
-            ))
+        openings.extend(
+            OpeningAsk(
+                row=left.row, question=question,
+                said=said.openings.get(transfer_id, ()),
+            ) for question in left.openings
+        )
         if left.asks is None:
             continue
         option = None
@@ -404,7 +418,7 @@ def proposals_that_ask(
         # A suggested match states a difference only where it names one row, which then
         # takes the bank's amount.
         if any(
-            left.opening is not None
+            left.openings
             or left.asks.is_asked(writes_another_amount=proposal.reprices)
             for left in _left_to_say(
                 scope, asking, proposal.rows, proposal.days,

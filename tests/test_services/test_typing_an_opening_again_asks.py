@@ -36,6 +36,7 @@ from app.services.transfer_service import (
 from app.utils.balance_predicates import is_projected
 from tests._events import event, event_of, shown, side_on
 from tests._ledger_rows import a_purchase, a_transaction
+from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
     an_entered_day,
     an_observed_day,
@@ -325,25 +326,45 @@ class TestWhatItDoesNotAskAbout:
         assert again.again(savings, "800.00") == ()
 
     def test_a_no_whose_day_came_since(self, again):
-        """Not in the $1,000.00, and savings' bank had it on day 2: 900 + 200 from then."""
+        """Not in the $1,000.00, and he types that it moved on day 2: 900 + 200 from then."""
         savings = again.open()
         again.paid(savings, False)
-        again.save(3, side_days=(SideDay(savings.id, an_observed_day(again.day(2))),))
+        again.save(3, side_days=(SideDay(savings.id, an_entered_day(again.day(2))),))
 
         assert again.again(savings, "900.00") == ()
 
         assert again.reads(savings, 0, 2) == [Decimal("900.00"), Decimal("1100.00")]
 
 
+@pytest.mark.parametrize("before", [False, None])
+@pytest.mark.parametrize("said, reads", [(True, "900.00"), (False, "1100.00")])
+def test_its_own_banks_day_is_no_answer(again, before, said, reads):
+    """Savings' bank had it on day 2, by when the $900.00 of day 0 could have had it too.
+
+    900 + 200 = $1,100.00 from day 2 where it had not.
+    """
+    savings = again.open()
+    again.paid(savings, False)
+    again.save(3, side_days=(SideDay(savings.id, an_observed_day(again.day(2))),))
+    if before is None:
+        as_paid_before_it_asked(again.transfer, savings)
+        db.session.commit()
+
+    [asked] = again.again(savings, "900.00", said=said)
+
+    assert asked.said_before is before
+    assert again.reads(savings, 0, 2) == [Decimal("900.00"), Decimal(reads)]
+
+
 def test_a_no_about_money_that_left_goes_with_its_balance(again):
-    """Not out of the $1,000.00, and savings' bank let it go on day 2: 900 - 200 from then.
+    """Not out of the $1,000.00, and he types that it left on day 2: 900 - 200 from then.
 
     A page drawn before the save is out of date, so the transfer's version rises.
     """
     savings, holiday = again.open(), again.open("Checking")
     again.plan(holiday, from_account=savings)
     again.pay(0, (savings, False), (holiday, False))
-    again.save(3, side_days=(SideDay(savings.id, an_observed_day(again.day(2))),))
+    again.save(3, side_days=(SideDay(savings.id, an_entered_day(again.day(2))),))
     drawn = again.transfer.version_id
 
     assert again.again(savings, "900.00") == ()

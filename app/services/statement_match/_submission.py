@@ -875,8 +875,8 @@ class MatchSubmission:
             (ruling#6760, :mod:`._payment_asks`).  Each names the balance it is
             about, so one given on an older page is refused.  **With** :attr:`openings`,
             **the one thing here that is written**: only he knows it.
-        openings: What he said of the balance each transfer's other account was opened
-            with, by transfer id: whether it already had the money (step#7251).
+        openings: What he said of the balances each transfer's accounts were opened with,
+            by transfer id: whether each already had the money (step#7251).
     """
 
     lines: "frozenset[ReviewedLine]"
@@ -885,7 +885,7 @@ class MatchSubmission:
     answers: "dict[int, BalanceAnswer]" = field(
         default_factory=dict, hash=False,
     )
-    openings: "dict[int, BalanceAnswer]" = field(
+    openings: "dict[int, tuple[BalanceAnswer, ...]]" = field(
         default_factory=dict, hash=False,
     )
 

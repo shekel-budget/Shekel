@@ -183,27 +183,30 @@ def _balance_answers(form, key: str) -> "list[dict]":
     return answers
 
 
-#: What a card's MATCH tab says of the balance a ticked transfer's other account was opened
-#: with, keyed as ``_ANSWER_PREFIX`` is, and what its TRANSFER tab says of the account
-#: picked, keyed by its bank line (step#7251).
+#: What a card's MATCH tab says of the balance one of a ticked transfer's accounts was opened
+#: with, keyed as ``_ANSWER_PREFIX`` is and by that balance, and what its TRANSFER tab says of
+#: the account picked, keyed by its bank line (step#7251).
 _OPENING_ANSWER_PREFIX = "opening_answer-"
 _TRANSFER_OPENING_ANSWER_PREFIX = "transfer_opening_answer-"
 
 
 def _opening_answers(form, key: str) -> "list[dict]":
-    """Return what one card's MATCH tab says of each other account's opening balance.
+    """Return what one card's MATCH tab says of each account's opening balance.
 
     Args:
         form: The request's ``MultiDict``.
         key: The bank line's id, as submitted.
 
     Returns:
-        One item per transfer answered, as
+        One item per question answered, a transfer having up to two, as
         :class:`~app.schemas.validation.transfers.MatchedOpeningAnswerSchema` loads it.
     """
     prefix = f"{_OPENING_ANSWER_PREFIX}{key}-"
     return [
-        {"transfer_id": name.removeprefix(prefix), "opening_answer": form[name]}
+        {
+            "transfer_id": name.removeprefix(prefix).partition("-")[0],
+            "opening_answer": form[name],
+        }
         for name in form if name.startswith(prefix)
     ]
 

@@ -74,18 +74,20 @@ class _Bank:
         )
         db.session.commit()
 
-    def line(self, on, amount="-200.00"):
-        """The $200.00 on checking's statement."""
+    def line(self, on, amount="-200.00", *, account=None):
+        """The $200.00 on *account*'s statement, checking's if no other."""
         line = a_bank_line(
-            self.seed_user, an_import(self.seed_user), amount=amount, posted_on=on,
+            self.seed_user, an_import(self.seed_user, account), amount=amount, posted_on=on,
             description="ONLINE TRANSFER",
         )
         db.session.commit()
         return line
 
-    def posted(self, had_it):
-        """What Yes or No about what savings was opened with posts."""
-        return BalanceAnswer(account_opening_fact(self.savings.id).balance_id, had_it).posted
+    def posted(self, had_it, account=None):
+        """What Yes or No posts about what *account* was opened with, savings if no other."""
+        return BalanceAnswer(
+            account_opening_fact((account or self.savings).id).balance_id, had_it,
+        ).posted
 
     def retyped(self, figure):
         """Type what savings was opened with again."""
@@ -102,17 +104,20 @@ class _Bank:
             self.savings, BalanceContext.build(self.seed_user["user"].id), _JAN_19,
         )
 
-    def matching(self, line, amount="-200.00"):
-        """Checking's Reconcile page, *line*'s MATCH tab open and the transfer ticked in it."""
-        return _Reconcile(self.client, self.checking).picks(line, amount)
+    def matching(self, line, amount="-200.00", *, account=None):
+        """*account*'s Reconcile page, checking's if no other, the transfer ticked for *line*."""
+        return _Reconcile(self.client, account or self.checking).picks(line, amount)
 
-    def asked_on(self, line):
-        """The name the MATCH tab's answer posts under."""
-        return f"opening_answer-{line.id}-{self.transfer.id}"
+    def asked_on(self, line, account=None):
+        """The name the MATCH tab's answer about *account* posts under, savings' if no other."""
+        opened_with = account_opening_fact((account or self.savings).id).balance_id
+        return f"opening_answer-{line.id}-{self.transfer.id}-{opened_with}"
 
-    def says(self, line, had_it):
+    def says(self, line, had_it, account=None):
         """Yes or No, as :meth:`_Reconcile.applies` takes it."""
-        return {self.asked_on(line).replace("-", "__"): self.posted(had_it)}
+        return {
+            self.asked_on(line, account).replace("-", "__"): self.posted(had_it, account),
+        }
 
     def pressing(self, line):
         """The page, what naming savings on *line*'s TRANSFER tab draws, and what both post."""
@@ -169,6 +174,28 @@ class TestALineMatchedToTheTransfer:
 
         assert _OUT_OF in asked
         assert "Yes, it was already out" in asked and "No, not yet" in asked
+        assert bank.reads == Decimal(reads)
+
+    @_ANSWERS
+    def test_savings_own_line_asks_of_both_accounts(self, bank, had_it, reads):
+        """From one opened that day too: each question keeps its own answer through a redraw."""
+        holiday = create_account_via_service(
+            bank.seed_user, db.session, "Checking", "Holiday", Decimal("500.00"), _JAN_16,
+        )
+        bank.plan(holiday, bank.savings)
+        line = bank.line(_JAN_17, "200.00", account=bank.savings)
+        page = bank.matching(line, "200.00", account=bank.savings)
+        said = {**bank.says(line, had_it), **bank.says(line, not had_it, holiday)}
+        page.redraws(line, **said)
+        kept = dict(reconcile_form_fields(page.page))
+
+        assert _INTO in page.pane(line)
+        assert "Was it already out of the $500.00 you opened Holiday with on Jan 16?" in (
+            page.pane(line)
+        )
+        assert kept[bank.asked_on(line)] == bank.posted(had_it)
+        assert kept[bank.asked_on(line, holiday)] == bank.posted(not had_it, holiday)
+        assert "1 applied" in page.applies(line, **said)
         assert bank.reads == Decimal(reads)
 
     def test_neither_is_chosen_for_him(self, planned):

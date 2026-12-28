@@ -140,7 +140,7 @@ def _tick_a_transfer(statement, transfer, opened, *, already_counted):
             transfer_ids={transfer.id}, transfer_corrections={},
         ),
         opening_answers={
-            transfer.id: transfer_service.BalanceAnswer(opened_with, already_counted),
+            transfer.id: (transfer_service.BalanceAnswer(opened_with, already_counted),),
         },
     )
     db.session.commit()

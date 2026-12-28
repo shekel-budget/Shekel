@@ -61,7 +61,7 @@ from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.routes.accounts._check_message import ticked_message
-from app.routes.accounts._form_answers import answers_under
+from app.routes.accounts._form_answers import answers_of_openings, answers_under
 from app.schemas.validation.transactions import MarkDoneSchema
 from app.services import (
     cash_ledger,
@@ -759,9 +759,9 @@ def record_reconciliation(account_id):
         recorded = reconcile_service.record_reconciliation(
             statement, ticks,
             balance_answers=submitted_balance_answers(request.form),
-            # Whether what each transfer's other account was opened with had it (step#7251).
-            opening_answers=answers_under(
-                request.form, reconcile_service.OPENING_ANSWER_PREFIX, BalanceAnswer.read,
+            # Whether what each transfer's accounts were opened with had it (step#7251).
+            opening_answers=answers_of_openings(
+                request.form, reconcile_service.OPENING_ANSWER_PREFIX,
             ),
         )
         db.session.commit()

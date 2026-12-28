@@ -1,8 +1,9 @@
 """
-Shekel Budget App -- "Has your bank taken these yet?" asks what the other account was opened with
+Shekel Budget App -- "Has your bank taken these yet?" asks what an account was opened with
 
 step#7251, task#7397.  A transfer ticked on checking's list is Paid by checking's balance, which
-cannot say whether the balance savings was opened with already had the money.
+cannot say whether the balance savings was opened with already had the money.  Nor can a later
+balance of savings' own.
 
 **The example**, made up.  Savings is opened with $1,000.00 on Jan 16 and $200.00 is planned to go
 to it from checking that day.  Checking's balance is typed on Jan 19.  Already in it: savings reads
@@ -48,6 +49,7 @@ class _List:
     def __init__(self, client, seed_user, paychecks, planned=_JAN_16):
         """Savings is opened with $1,000.00 on Jan 16, and checking's balance typed Jan 19."""
         self.client, self.checking = client, seed_user["account"]
+        self.shows = self.checking
         self.savings = create_account_via_service(
             seed_user, db.session, "Savings", "Savings", Decimal("1000.00"), _JAN_16,
         )
@@ -63,31 +65,40 @@ class _List:
     @property
     def field(self):
         """The name its answer posts under."""
-        return f"transfer_opening_answer-{self.transfer.id}"
+        opened_with = account_opening_fact(self.savings.id).balance_id
+        return f"transfer_opening_answer-{self.transfer.id}-{opened_with}"
 
     def posted(self, had_it):
         """What Yes or No posts."""
         return BalanceAnswer(account_opening_fact(self.savings.id).balance_id, had_it).posted
 
-    def tick(self, had_it=None):
-        """Tick the transfer, answer it or not, and press the list's button."""
+    def tick(self, had_it=None, others=()):
+        """Tick the transfer, answer it or not, and press the list's button.
+
+        *others* are more answers, each the name of its field and what it posts.
+        """
         fields = reconcile_form_fields(self.page) + [("transfer_ids", str(self.transfer.id))]
         if had_it is not None:
             fields.append((self.field, self.posted(had_it)))
+        fields.extend(others)
         offered = reconcile_offerable(self.page)
         assert all((name, value) in offered or (name, None) in offered for name, value in fields)
         payload = {}
         for name, value in fields:
             payload.setdefault(name, []).append(value)
-        return _post(self.client, self.checking.id, payload)
+        return _post(self.client, self.shows.id, payload)
+
+    def holds(self, account):
+        """What *account* holds today."""
+        db.session.expire_all()
+        return balance_at(
+            account, BalanceContext.build(account.user_id), _JAN_19,
+        )
 
     @property
     def reads(self):
         """What savings holds today."""
-        db.session.expire_all()
-        return balance_at(
-            self.savings, BalanceContext.build(self.savings.user_id), _JAN_19,
-        )
+        return self.holds(self.savings)
 
 
 @pytest.fixture(name="ticks")
@@ -163,3 +174,32 @@ def test_one_planned_after_it_opened_is_asked_nothing(auth_client, seed_user, se
     assert "you opened Savings with" not in _words(ticks.page)
     assert response.status_code == 200, response.data[:400]
     assert ticks.reads == Decimal("1200.00")
+
+
+@pytest.mark.parametrize("was_out, holds", [
+    (True, ("500.00", "1200.00")), (False, ("300.00", "1000.00")),
+])
+def test_savings_own_list_asks_of_both_accounts(ticks, seed_user, was_out, holds):
+    """From an account opened that day too, with $500.00: each question takes its own answer.
+
+    500 - 200 = $300.00 where the $500.00 still held it.  Savings is answered the other way.
+    """
+    holiday = create_account_via_service(
+        seed_user, db.session, "Checking", "Holiday", Decimal("500.00"), _JAN_16,
+    )
+    ticks.transfer.from_account = holiday
+    db.session.commit()
+    _true_up(ticks.savings, "900.00", _JAN_19)
+    ticks.shows, ticks.page = ticks.savings, _panel(ticks.client, ticks.savings.id)
+    opened_with = account_opening_fact(holiday.id).balance_id
+    assert "Was it already out of the $500.00 you opened Holiday with on Jan 16?" in _words(
+        ticks.page,
+    )
+
+    response = ticks.tick(not was_out, [(
+        f"transfer_opening_answer-{ticks.transfer.id}-{opened_with}",
+        BalanceAnswer(opened_with, was_out).posted,
+    )])
+
+    assert response.status_code == 200, response.data[:400]
+    assert (str(ticks.holds(holiday)), str(ticks.reads)) == holds

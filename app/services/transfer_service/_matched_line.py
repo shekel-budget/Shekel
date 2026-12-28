@@ -182,7 +182,7 @@ def settle_as_said(
         said: His answer, which :meth:`LineAsks.refusal` has nothing against.
         line: The account whose statement shows the money, and the line's day.
         submitted: The bank's amount where the match writes it, else ``None``.
-        opening_answers: What he said of the balance the other account was opened with.
+        opening_answers: What he said of the balances its accounts were opened with.
 
     Raises:
         ValidationError: As :func:`~._update.settle_transfer`.

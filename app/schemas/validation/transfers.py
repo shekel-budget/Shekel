@@ -249,7 +249,7 @@ class MatchedPaymentAnswerSchema(BaseSchema):
 
 
 class MatchedOpeningAnswerSchema(BaseSchema):
-    """Validates what a MATCH says of what a transfer's other account was opened with (step#7251).
+    """Validates what a MATCH says of what one of a transfer's accounts was opened with.
 
     Loads the pair ``(transfer id, BalanceAnswer)``.
     """

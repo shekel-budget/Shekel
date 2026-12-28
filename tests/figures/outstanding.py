@@ -24,8 +24,8 @@ from tests.figures.names import facts_in, fields_of, figures_text, plan_name
 from tests.figures.owners import Owner, accounts_of
 
 #: What a tick is named by, and what its caption asks about a typed balance, the card's or the
-#: one its other account was opened with, whose amount the page family reads.
-_NOT_FIGURES = ("key", "balance_question", "opening_question")
+#: ones its accounts were opened with, whose amount the page family reads.
+_NOT_FIGURES = ("key", "balance_question", "opening_questions")
 
 
 def read(owner: Owner) -> "Iterator[tuple[tuple[int | str | date, ...], Decimal | str]]":

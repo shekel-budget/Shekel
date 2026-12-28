@@ -52,6 +52,7 @@ from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.exceptions import ValidationError
 from app.routes._commit_helpers import DbErrorContext, handle_db_error
+from app.routes.accounts._form_answers import by_transfer
 from app.schemas.validation import form_payload
 from app.utils.log_events import (
     BUSINESS,
@@ -482,7 +483,7 @@ def submitted_match(submitted) -> MatchSubmission:
         # says and what the door refuses where a difference would be written.
         consent=submitted["consent"],
         answers=dict(submitted["answers"]),
-        openings=dict(submitted["openings"]),
+        openings=by_transfer(submitted["openings"]),
     )
 
 

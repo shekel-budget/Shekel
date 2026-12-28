@@ -291,8 +291,8 @@ BALANCE_ANSWER_PREFIX = "transfer_balance_answer-"
 #: says was sent, followed by the transfer's id (step#7183).
 SENT_AMOUNT_PREFIX = "transfer_sent_amount-"
 
-#: The form field that answers :attr:`OutstandingTransaction.opening_question`, followed by
-#: the transfer's id (step#7251).
+#: The form field that answers one of :attr:`OutstandingTransaction.opening_questions`,
+#: followed by the transfer's id and the balance's (step#7251).
 OPENING_ANSWER_PREFIX = "transfer_opening_answer-"
 
 
@@ -301,7 +301,7 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     """A settle tick offered -- an envelope's close, a bill, or a transfer's leg.
 
     Pylint: ``too-many-instance-attributes`` (9/7) -- the eighth is
-    :attr:`balance_question` (**ruling#5127**), the ninth :attr:`opening_question`
+    :attr:`balance_question` (**ruling#5127**), the ninth :attr:`opening_questions`
     (step#7251), and these ARE one tick: what
     it names, when it lands, what it books and what the statement shows,
     whether a figure may be typed and what typing one asks, which tally it
@@ -376,10 +376,9 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             (**ruling#5127**, ``transfer_service.balance_question``), and as the row is
             ticked where the payment must be asked about.  ``None`` for
             every offer but a payoff's on the account that pays it.
-        opening_question: Whether the balance a transfer's OTHER account was opened with
+        opening_questions: Whether the balance each of a transfer's accounts was opened with
             already had this money (step#7251,
-            ``transfer_service.opening_left_to_ask``), asked as the row is ticked, or
-            ``None``.
+            ``transfer_service.openings_left_to_ask``), asked as the row is ticked.
     """
 
     key: "int | tuple[int, int]"
@@ -390,7 +389,7 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     is_income: bool
     kind: OfferKind
     balance_question: BalanceQuestion | None = None
-    opening_question: OpeningQuestion | None = None
+    opening_questions: tuple[OpeningQuestion, ...] = ()
 
     @property
     def tick_form(self) -> TickForm:
@@ -443,14 +442,18 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
         """
         return f"{SENT_AMOUNT_PREFIX}{self.tick_id}"
 
-    @property
-    def opening_answer_field(self) -> str:
-        """Return the form field name of this offer's :attr:`opening_question`.
+    def opening_answer_field(self, question: OpeningQuestion) -> str:
+        """Return the form field name of one of this offer's :attr:`opening_questions`.
+
+        Each has its own, or a browser would take one answer for both.
+
+        Args:
+            question: The question.
 
         Returns:
-            :data:`OPENING_ANSWER_PREFIX` followed by :attr:`tick_id`.
+            :data:`OPENING_ANSWER_PREFIX` followed by :attr:`tick_id` and the balance's id.
         """
-        return f"{OPENING_ANSWER_PREFIX}{self.tick_id}"
+        return f"{OPENING_ANSWER_PREFIX}{self.tick_id}-{question.balance_id}"
 
     @property
     def control_id(self) -> str:

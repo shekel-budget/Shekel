@@ -469,7 +469,7 @@ class StatementMatchSchema(BaseSchema):
         fields.Nested(MatchedPaymentAnswerSchema),
         required=False, load_default=list,
     )
-    #: What was said of the balance each transfer's other account was opened with
+    #: What was said of the balance each of a transfer's accounts was opened with
     #: (step#7251).
     openings = fields.List(
         fields.Nested(MatchedOpeningAnswerSchema),

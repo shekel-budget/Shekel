@@ -476,7 +476,7 @@ def record_reconciliation(
     ticks: Ticks,
     *,
     balance_answers: dict[int, BalanceAnswer] | None = None,
-    opening_answers: dict[int, BalanceAnswer] | None = None,
+    opening_answers: dict[int, tuple[BalanceAnswer, ...]] | None = None,
 ) -> int:
     """Record everything a statement settled, in the ONE order that works.
 
@@ -556,8 +556,8 @@ def record_reconciliation(
             answered, and an unanswered question refuses the save.  On the card's
             own, of each payment it shows already marked paid (**ruling#5128**).
             ``None`` is a door that asks nobody.
-        opening_answers: ``{transfer id: answer}``, whether the balance each ticked
-            transfer's other account was opened with had the money (step#7251).
+        opening_answers: ``{transfer id: answers}``, whether the balance each of a ticked
+            transfer's accounts was opened with had the money (step#7251).
 
     Returns:
         How many of the submitted ticks actually LANDED, across all three arms

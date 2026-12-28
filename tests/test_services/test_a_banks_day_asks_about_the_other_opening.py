@@ -1,8 +1,9 @@
-"""A bank's day for one account asks what the other account was opened with (step#7251).
+"""A bank's day asks what each of a transfer's accounts was opened with (step#7251).
 
 **The example**, made up.  Savings is opened with $1,000.00, and $200.00 goes to it from checking,
 whose bank shows it leaving the next day.  Already in the $1,000.00: savings reads $1,000.00.  Not
-in it: 1,000 + 200 = $1,200.00.  Checking's bank cannot say which.
+in it: 1,000 + 200 = $1,200.00.  Checking's bank cannot say which, nor can savings' own, whose line
+can post, and whose list can first show it, days after the $1,000.00 had it.
 
 **The failing control** is the tree before the piece.  A line of the next day matched to the
 transfer, made one by the Transfer button, or ticked on checking's list was saved with nothing
@@ -19,6 +20,7 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.transfer import Transfer
 from app.services import cash_ledger, reconcile_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_anchor_service import apply_anchor_true_up
@@ -46,7 +48,7 @@ from app.services.transfer_service import (
     SideDay,
 )
 from app.utils.balance_predicates import is_projected
-from tests._events import event_of, matches, side_on
+from tests._events import BankDay, HowKnown, event_of, matches, side_on
 from tests._match_submission import a_submission
 from tests._settle_days import as_paid_before_it_asked
 from tests._statement_rows import a_bank_line, an_import
@@ -57,6 +59,11 @@ _THOUSAND, _WITH_IT = Decimal("1000.00"), Decimal("1200.00")
 
 #: What each answer leaves savings at: it had the money, or it came on top.
 _ANSWERS = pytest.mark.parametrize("had_it, reads", [(True, _THOUSAND), (False, _WITH_IT)])
+
+
+def _each(said):
+    """What a page posts of a transfer: one answer, or one for each account it asked about."""
+    return said if isinstance(said, tuple) else (said,)
 
 
 class _AtTheBank(_Asked):
@@ -98,7 +105,7 @@ class _AtTheBank(_Asked):
         """What the page posts for *line* ticked against the transfer, with what he said."""
         return replace(
             a_submission(self.scope(account), lines=(line,), transfers=(self.transfer,)),
-            openings={} if said is None else {self.transfer.id: said},
+            openings={} if said is None else {self.transfer.id: _each(said)},
             answers={} if of_the_card is None else {self.transfer.id: of_the_card},
         )
 
@@ -133,27 +140,43 @@ class _AtTheBank(_Asked):
         db.session.commit()
         return made
 
-    def tick(self, after, *, said=None):
-        """Type checking's balance for a day and tick the transfer on the list it opens."""
+    def types(self, after, account):
+        """Type *account*'s balance for a day, which opens its list."""
         apply_anchor_true_up(
-            account=self.checking, new_balance=Decimal("500.00"), observed_on=self.day(after),
+            account=account, new_balance=Decimal("500.00"), observed_on=self.day(after),
         )
+        db.session.commit()
+
+    def tick(self, *, account=None, said=None):
+        """Tick the transfer on *account*'s list as it stands, checking's if no other."""
         reconcile_service.record_reconciliation(
-            self.statement(),
+            self.statement(account),
             reconcile_service.Ticks(
                 entry_ids=set(), transaction_ids=set(), corrections={},
                 transfer_ids={self.transfer.id}, transfer_corrections={},
             ),
-            opening_answers={} if said is None else {self.transfer.id: said},
+            opening_answers={} if said is None else {self.transfer.id: _each(said)},
         )
         db.session.commit()
 
-    def statement(self):
-        """Checking's last typed balance, as its list is drawn from."""
+    def statement(self, account=None):
+        """*account*'s last typed balance, as its list is drawn from, checking's if no other."""
+        account = account or self.checking
         return reconcile_service.Statement(
-            calendar_for(self.seed_user["user"].id), self.checking.id,
-            cash_ledger.governing_anchor(self.checking.id), self.seed_user["scenario"].id,
+            calendar_for(self.seed_user["user"].id), account.id,
+            cash_ledger.governing_anchor(account.id), self.seed_user["scenario"].id,
         )
+
+    def asked_on_the_list(self, account=None):
+        """The accounts *account*'s list asks about beside the transfer, ``None`` for no row."""
+        offered = reconcile_service.outstanding_set(
+            self.statement(account), BalanceContext.build(self.transfer.user_id),
+        )
+        return next((
+            [question.account.name for question in group.settle.opening_questions]
+            for group in offered.groups
+            if group.settle is not None and group.settle.key[0] == self.transfer.id
+        ), None)
 
     @property
     def is_unpaid(self):
@@ -228,14 +251,52 @@ class TestALineMatchedToTheTransfer:
             bank.match(line)
             assert bank.reads(savings, 0, 1) == [_THOUSAND, _WITH_IT]
 
-    def test_savings_own_line_is_its_answer(self, bank):
-        """Its bank had it the day after it opened, so the $1,000.00 did not."""
+    @_ANSWERS
+    @pytest.mark.parametrize("posted", [1, 9])
+    def test_savings_own_line_asks_too(self, bank, posted, had_it, reads):
+        """However late it posts.  Not in the $1,000.00, it counts from the bank's own day."""
         savings = bank.open()
         bank.plan(savings)
+        line = bank.line(posted, account=savings, amount="200.00")
 
-        bank.match(bank.line(1, account=savings, amount="200.00"), account=savings)
+        with pytest.raises(ValidationError, match="already in the .1,000.00 you opened The Sav"):
+            bank.match(line, account=savings)
+        db.session.rollback()
+        assert bank.is_unpaid
+        bank.match(line, account=savings, said=bank.said(savings, had_it))
 
-        assert bank.reads(savings, 0, 1) == [_THOUSAND, _WITH_IT]
+        assert bank.reads(savings, posted - 1, posted, 20) == [_THOUSAND, reads, reads]
+        assert side_on(event_of(bank.transfer), savings).bank_day.day == bank.day(posted)
+
+    def test_planned_later_its_own_line_leaves_him_free_to_say_yes(self, bank):
+        """Nobody is asked (ruling#7410); its page says it counts on top, for him to change."""
+        savings = bank.open()
+        bank.plan(savings, 1)
+        bank.match(bank.line(2, account=savings, amount="200.00"), account=savings)
+        assert bank.asks(3) == {}
+        assert bank.on_its_page(3, is_asked=False) == {"The Savings": None}
+        assert bank.reads(savings, 1, 2) == [_THOUSAND, _WITH_IT]
+
+        bank.save(3, (savings, True))
+
+        assert bank.reads(savings, 1, 2) == [_THOUSAND, _THOUSAND]
+
+    @pytest.mark.parametrize("left, holds", [(True, _THOUSAND), (False, Decimal("800.00"))])
+    @_ANSWERS
+    def test_two_accounts_opened_that_day(self, bank, left, holds, had_it, reads):
+        """Each is asked about by the one line, and each answers for itself: 1,000 - 200."""
+        savings, holiday = bank.open(), bank.open("Checking")
+        bank.plan(savings, from_account=holiday)
+        line = bank.line(2, account=holiday)
+        about = bank.said(holiday, left), bank.said(savings, had_it)
+
+        for one in about:
+            with pytest.raises(ValidationError, match="Say whether this money was already"):
+                bank.match(line, account=holiday, said=one)
+            db.session.rollback()
+        bank.match(line, account=holiday, said=about)
+
+        assert (bank.reads(holiday, 9), bank.reads(savings, 9)) == ([holds], [reads])
 
     def test_the_account_it_leaves_is_asked_about_by_the_others_line(self, bank):
         """Savings opened with $1,000.00 after $200.00 had left it, or before.
@@ -422,6 +483,32 @@ class TestATransferAlreadyPaid:
         assert bank.transfer.notes == "moved for the car"
 
 
+class TestOneTheButtonMadeFromSavingsLine:
+    """Savings' line of day 1 made a transfer dated day 1, which nobody is asked about."""
+
+    @_ANSWERS
+    def test_the_earlier_line_of_checking_moves_it_and_asks(self, bank, had_it, reads):
+        """Dated day 0 by it (ruling#5260), as where checking's line was pressed first."""
+        savings = bank.open()
+        line = bank.line(1, account=savings, amount="200.00")
+        scope = bank.scope(savings)
+        made = make_transfer_from_line(
+            TransferCreation(line.id, bank.checking.id), scope, review_set(scope),
+        )
+        db.session.commit()
+        bank.transfer = db.session.get(Transfer, made.transfer_id)
+        left = bank.line(0)
+        assert [ask.chosen for ask in bank.pane(left).openings_asked] == [None]
+
+        with pytest.raises(ValidationError, match="already in the .1,000.00 you opened The Sav"):
+            bank.match(left)
+        db.session.rollback()
+        bank.match(left, said=bank.said(savings, had_it))
+
+        assert bank.transfer.due_date == bank.day(0)
+        assert bank.reads(savings, 9) == [reads]
+
+
 class TestTheTransferButton:
     """Checking's line made the transfer the books lack."""
 
@@ -497,17 +584,19 @@ class TestATickOnTheListOfChecking:
         savings = bank.open()
         bank.plan(savings)
 
-        bank.tick(2, said=bank.said(savings, had_it))
+        bank.types(2, bank.checking)
+
+        bank.tick(said=bank.said(savings, had_it))
 
         assert bank.reads(savings, 9) == [reads]
 
     def test_unanswered_the_save_is_refused(self, bank):
         """Naming the payment, since every tick waits with it; the list draws the question."""
-        savings = bank.open()
-        bank.plan(savings)
+        bank.plan(bank.open())
+        bank.types(2, bank.checking)
 
         with pytest.raises(ValidationError) as refused:
-            bank.tick(2)
+            bank.tick()
         db.session.rollback()
 
         assert str(refused.value).endswith(
@@ -517,17 +606,110 @@ class TestATickOnTheListOfChecking:
 
     def test_the_list_draws_it(self, bank):
         """On the transfer's own row."""
+        bank.plan(bank.open())
+        bank.types(2, bank.checking)
+
+        assert bank.asked_on_the_list() == ["The Savings"]
+
+
+class TestATickOnTheAccountsOwnList:
+    """The transfer ticked in a balance typed for savings itself, three days after it opened.
+
+    Before, nothing was asked: $1,200.00 whichever it was, or $800.00 for money that left.
+    """
+
+    @_ANSWERS
+    def test_what_he_says_is_what_savings_reads(self, bank, had_it, reads):
+        """The list says the bank had it by day 3, and only he knows whether by day 0 as well."""
         savings = bank.open()
         bank.plan(savings)
-        apply_anchor_true_up(
-            account=bank.checking, new_balance=Decimal("500.00"), observed_on=bank.day(2),
-        )
+        bank.types(3, savings)
+        assert bank.asked_on_the_list(savings) == ["The Savings"]
 
-        offered = reconcile_service.outstanding_set(
-            bank.statement(), BalanceContext.build(bank.transfer.user_id),
-        )
+        with pytest.raises(ValidationError, match="already in the .1,000.00 you opened The Sav"):
+            bank.tick(account=savings)
+        db.session.rollback()
+        assert bank.is_unpaid
+        bank.tick(account=savings, said=bank.said(savings, had_it))
 
-        assert [
-            group.settle.opening_question.account.name for group in offered.groups
-            if group.settle is not None and group.settle.key[0] == bank.transfer.id
-        ] == ["The Savings"]
+        assert bank.reads(savings, 0, 3, 20) == [_THOUSAND, reads, reads]
+
+    @pytest.mark.parametrize("was_out, reads", [(True, _THOUSAND), (False, Decimal("800.00"))])
+    def test_money_that_left_it(self, bank, was_out, reads):
+        """1,000 - 200 = $800.00 where the $1,000.00 still held it."""
+        savings = bank.open()
+        bank.plan(bank.checking, from_account=savings)
+        bank.types(3, savings)
+
+        bank.tick(account=savings, said=bank.said(savings, was_out))
+
+        assert bank.reads(savings, 0, 3) == [_THOUSAND, reads]
+
+    @pytest.mark.parametrize("had_it", [True, False])
+    def test_which_balance_it_names(self, bank, had_it):
+        """In the $1,000.00, or after it and in the balance the list is of, on that list's day."""
+        savings = bank.open()
+        opened_with = account_opening_fact(savings.id).balance_id
+        bank.plan(savings)
+        bank.types(3, savings)
+
+        bank.tick(account=savings, said=bank.said(savings, had_it))
+
+        side = side_on(event_of(bank.transfer), savings)
+        if had_it:
+            assert (side.in_balance_id, side.after_balance_id) == (opened_with, None)
+            assert side.bank_day.known is HowKnown.WORKED_OUT
+        else:
+            assert (side.in_balance_id, side.after_balance_id) == (
+                cash_ledger.governing_anchor(savings.id).anchor_id, opened_with,
+            )
+            assert side.bank_day == BankDay(bank.day(3), HowKnown.BALANCE)
+
+    def test_one_ticked_before_it_asked_is_asked_on_its_own_page(self, bank):
+        """That day 3's balance had it says nothing of the $1,000.00."""
+        savings = bank.open()
+        bank.plan(savings)
+        bank.types(3, savings)
+        bank.tick(account=savings, said=bank.said(savings, False))
+        as_paid_before_it_asked(bank.transfer, savings)
+        db.session.commit()
+
+        assert bank.asks(4) == {"The Savings": None}
+
+    @_ANSWERS
+    def test_on_the_list_of_what_it_was_opened_with(self, bank, had_it, reads):
+        """No balance typed since.  The tick was offered and then refused, whatever he did."""
+        savings = bank.open()
+        bank.plan(savings)
+        assert bank.asked_on_the_list(savings) == ["The Savings"]
+
+        with bank.held(2):
+            bank.tick(account=savings, said=bank.said(savings, had_it))
+
+        assert bank.reads(savings, 0, 2) == [_THOUSAND, reads]
+
+    @pytest.mark.parametrize("leaves", [True, False])
+    def test_one_he_said_was_not_in_it_is_not_on_that_list(self, bank, leaves):
+        """He said No before it was Paid, so the list of the $1,000.00 does not offer it."""
+        savings = bank.open()
+        bank.plan(*((bank.checking,) if leaves else (savings,)), **(
+            {"from_account": savings} if leaves else {}
+        ))
+        bank.save(0, (savings, False))
+
+        assert bank.asked_on_the_list(savings) is None
+
+    def test_two_accounts_opened_that_day(self, bank):
+        """Its own opening and the other's, the account the money leaves first."""
+        savings, holiday = bank.open(), bank.open("Checking")
+        bank.plan(savings, from_account=holiday)
+        bank.types(3, savings)
+        assert bank.asked_on_the_list(savings) == ["The Checking", "The Savings"]
+
+        with bank.held(4):
+            bank.tick(
+                account=savings, said=(bank.said(holiday, False), bank.said(savings, True)),
+            )
+
+        assert bank.reads(holiday, 9) == [Decimal("800.00")]
+        assert bank.reads(savings, 9) == [_THOUSAND]

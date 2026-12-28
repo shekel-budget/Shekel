@@ -41,6 +41,7 @@ from app.services.reconcile_service import Ticks
 from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
 from tests._cards import tick_the_purchases
+from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, event_of, side_on, transferred
 from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
@@ -273,7 +274,7 @@ class TestWhatItWouldAsk:
             assert would.asked == _refusal(card, "250.00", ticked=ticked).asked
             assert would.asked.lower_by == owed - Decimal("250.00")
         else:
-            assert would.asked.in_turn == ()
+            assert would.asked.in_turn == EMPTY_TUPLE
 
 
 class TestTheRecordsItIsComparedWith:

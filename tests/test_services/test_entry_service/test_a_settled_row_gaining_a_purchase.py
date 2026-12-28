@@ -12,6 +12,7 @@ from app.extensions import db
 from app.services import cash_ledger, money_moved, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import event, events_of, paid, payment_of, planted, purchases_of
 from tests._paid_on import paid_on
 from tests._test_helpers import (
@@ -81,7 +82,7 @@ class TestASettledRowMayStillGAINAPurchase:
             )
             _make_entry(txn, amount="50.00")
             self._close(txn)
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             recorded_before = settled_figure(txn)
 
             entry_service.create_entry(
@@ -348,7 +349,7 @@ class TestASettledRowMayStillGAINAPurchase:
             # Nothing dated on the row, so the settled stream holds nothing of
             # it; both purchases are in flight at their own figures.
             facts = money_moved.moved_on(txn.account_id, txn.scenario_id)
-            assert [fact for fact in facts if fact.plan is txn] == []
+            assert not [fact for fact in facts if fact.plan is txn]
             in_flight = {
                 item.amount
                 for item in money_moved.on_its_way(

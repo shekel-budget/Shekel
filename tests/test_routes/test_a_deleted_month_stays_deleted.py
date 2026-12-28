@@ -29,6 +29,7 @@ from app.services.balance_at import BalanceContext
 from app.services.deleted_month_return import bring_back
 from app.services.obligations_aggregator import template_monthly_or_none
 from app.services.row_valuation import settled_figure
+from tests._empty import EMPTY_LIST
 from tests._events import all_events, bought
 from tests._test_helpers import (
     month_brought_back,
@@ -267,7 +268,7 @@ class TestAScheduleTakenOffAndGivenBack:
             _saved(auth_client, gym, recurrence_unit="")
 
         assert gym.recurrence_rule is None
-        assert gym.deleted_occurrences == []
+        assert gym.deleted_occurrences == EMPTY_LIST
 
 
 class TestWhatComesBack:

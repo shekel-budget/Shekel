@@ -30,6 +30,7 @@ import sqlalchemy
 from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     generate_row_of,
     load_migration_module,
@@ -157,7 +158,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             # The parent records its purchases and nothing of its own, as a
             # real envelope with posted purchases does: no covering movement.
             db.session.flush()
-            assert envelope.covering_movements == []
+            assert envelope.covering_movements == EMPTY_LIST
             _MIGRATION.classify_figure_sources(db.session.connection())
             assert self._source_names()[entry.id] == "observed"
             db.session.rollback()

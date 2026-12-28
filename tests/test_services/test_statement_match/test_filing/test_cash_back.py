@@ -32,6 +32,7 @@ from app.services.statement_match import (
 )
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, WhoSaid, all_events, event, matches
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
@@ -157,7 +158,7 @@ class TestTheImportRecordsCashBackWithNoPress:
         assert _balance(seed_user, card, day + timedelta(days=2)) == (
             Decimal("-775.00")
         )
-        assert review_set(a_scope(seed_user, card)).unmatched == ()
+        assert review_set(a_scope(seed_user, card)).unmatched == EMPTY_TUPLE
 
     def test_a_re_import_files_nothing(self, seed_user, card):
         """The second file sights the same line: no fresh line, no second entry."""
@@ -253,7 +254,7 @@ class TestTheGuardsHoldCashBackBack:
 
         story = _story(filing)
         assert story["filed"] == 0
-        assert story["refused"] == []
+        assert story["refused"] == EMPTY_LIST
         (reason,) = story["withheld"]
         assert reason.startswith(
             f"{_THE_CARD_SAYS}your records already hold $5.00 arriving",
@@ -292,7 +293,7 @@ class TestTheGuardsHoldCashBackBack:
         assert held_back.said_once == (
             review_set(a_scope(seed_user, card))
             .recordable_inflows[0].already_held.said_once
-        ) != ()
+        ) != EMPTY_TUPLE
         assert all_events() == before
         assert held_cash_back_item(card.id) is None
         assert _balance(seed_user, card, day + timedelta(days=2)) == _OWED
@@ -320,7 +321,7 @@ class TestTheGuardsHoldCashBackBack:
 
         story = _story(filing)
         assert story["filed"] == 0
-        assert story["refused"] == []
+        assert story["refused"] == EMPTY_LIST
         (reason,) = story["withheld"]
         assert reason.startswith(
             f"{_THE_CARD_SAYS}this pass did not finish looking",
@@ -341,7 +342,7 @@ class TestTheGuardsHoldCashBackBack:
 
         story = _story(filing)
         assert story["filed"] == 0
-        assert story["refused"] == []
+        assert story["refused"] == EMPTY_LIST
         (reason,) = story["withheld"]
         assert "has not happened yet" in reason
         assert not reason.startswith(_THE_CARD_SAYS)

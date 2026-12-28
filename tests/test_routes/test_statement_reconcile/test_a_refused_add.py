@@ -14,6 +14,7 @@ import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
+from tests._empty import EMPTY_LIST
 from tests._events import all_events
 from tests.test_routes._statement_forms import (
     reconcile_form_fields,
@@ -276,7 +277,7 @@ class TestAPageDrawnBeforeThis:
         answer = _pressed(auth_client, seed_user, old, page)
 
         assert "did not say which day it showed you" in answer
-        assert _amounts() == []
+        assert _amounts() == EMPTY_LIST
 
         _pressed(
             auth_client, seed_user,

@@ -37,6 +37,7 @@ from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import bought, event, match_on, matched, unmatched
 from tests._explained import lines_explained_on
 from tests._test_helpers import an_entered_day, create_account_of_type, derived_span, typed
@@ -209,7 +210,7 @@ class TestTheTickMovesThePurchase:
             ] == [(kroger.ref, Decimal("-12.34"), _day(seed_user))]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
             assert _held(seed_user, checking, visa) == (
                 Decimal("712.34"), Decimal("-12.34"),
             )
@@ -380,7 +381,7 @@ class TestTheTickMovesThePurchase:
             ] == [(kroger.ref, Decimal("-12.34"))]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
 
 class TestThePostingDayGoesWithTheOldAccount:
     """``_details.settle_day_after_move``: a day the save did not move is the old account's.
@@ -683,4 +684,4 @@ class TestTheMoveIsOneWrite:
                 for target in node.targets
                 if isinstance(target, ast.Attribute) and target.attr == "account_id"
             ]
-            assert assigned == [], door
+            assert not assigned, door

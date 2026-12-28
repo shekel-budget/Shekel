@@ -17,6 +17,7 @@ from app.models.statement_import import BankStatementLine, StatementImport
 from app.services import entry_service, statement_match
 from app.utils.log_events import EVT_STATEMENT_LINE_REMOVED
 
+from tests._empty import EMPTY_LIST
 from tests._events import all_events
 from ._helpers import (
     _a_loan_account,
@@ -95,7 +96,7 @@ class TestTheDaysPage:
             "No bank line is recorded as posted on 2026-03-05 for this "
             "account." in body
         )
-        assert _remove_forms(body) == []
+        assert _remove_forms(body) == EMPTY_LIST
 
     def test_a_day_that_is_not_a_day_answers_404(self, auth_client, seed_user):
         """Nothing composes this URL by hand, so a bad day is a 404."""
@@ -343,7 +344,7 @@ class TestTheRemoveDoor:
 
         body = _page(auth_client, account_id, inside).get_data(as_text=True)
 
-        assert _remove_forms(body) == []
+        assert _remove_forms(body) == EMPTY_LIST
         assert "Removing this line is refused:" in body
         assert "you have edited that row since" in body
         assert "DESTROYS" not in body

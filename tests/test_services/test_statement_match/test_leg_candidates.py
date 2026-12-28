@@ -58,6 +58,7 @@ from app.services.statement_match import (
 from app.services.statement_match._acts import acts_of, named_rows, shares_named
 from app.services.statement_match._claims import unexplained
 from app.services.statement_match._valuation import repriced
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import event_of, events_of, payment_of, side_on
 from tests._test_helpers import (
     an_entered_day,
@@ -188,7 +189,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
         # test_a_broken_shadow_pair_is_offered_at_its_price_and_counted_nowhere
         # (ruling R-BAL313): measured 2026-10-18 without these reads, a leg
         # offered AND listed among the unpriceable failed no test.
-        assert offered.unpriceable == ()
+        assert offered.unpriceable == EMPTY_TUPLE
         assert statement_match.review_set(
             a_scope(seed_user),
         ).bounds.unpriceable_count == 0
@@ -254,7 +255,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
 
         rows = _offered(seed_user, seed_user["account"].id).rows
 
-        assert _of_transfer(rows, transfer) == []
+        assert _of_transfer(rows, transfer) == EMPTY_LIST
 
     def test_a_renamed_account_relabels_the_leg(self, seed_user):
         """DECLARED: the label is composed from the endpoints' CURRENT names.
@@ -357,7 +358,7 @@ class TestAPaidSideIsItsLegsRecord:
         # test_a_damaged_reverted_transfer_is_offered_once
         # (ruling R-BAL313): measured 2026-10-18 without these reads, a leg
         # offered AND listed among the unpriceable failed no test.
-        assert offered.unpriceable == ()
+        assert offered.unpriceable == EMPTY_TUPLE
         assert statement_match.review_set(
             a_scope(seed_user),
         ).bounds.unpriceable_count == 0
@@ -497,7 +498,7 @@ class TestAcceptingALeg:
             seed_user["user"].id, checking.id, limit=None,
         ).shown
         assert not group.created_every_row
-        assert group.removes.rows == ()
+        assert group.removes.rows == EMPTY_TUPLE
 
     def test_the_leg_is_claimed_through_its_payment_and_the_other_side_is_not(self, seed_user):
         """Checking's act claims Checking's side alone; Savings' side stays on offer."""
@@ -516,7 +517,7 @@ class TestAcceptingALeg:
         still = unexplained(_offered(seed_user, checking_id).rows)
         on_savings = unexplained(_offered(seed_user, savings.id).rows)
 
-        assert _of_transfer(still, transfer) == []
+        assert _of_transfer(still, transfer) == EMPTY_LIST
         (payment,) = _side_records(transfer, savings.id)
         assert [(r.kind, r.row_id) for r in _of_transfer(on_savings, transfer)] == [
             (RowKind.SETTLEMENT, payment.id),
@@ -559,7 +560,7 @@ class TestASettledTransferHoldingNoRecordOffersNothing:
         for account_id in (transfer.from_account_id, transfer.to_account_id):
             rows = _offered(seed_user, account_id).rows
 
-            assert _of_transfer(rows, transfer) == [], (
+            assert _of_transfer(rows, transfer) == EMPTY_LIST, (
                 f"the closed transfer is offered on account {account_id}"
             )
 

@@ -47,6 +47,7 @@ from app.services.pay_rhythm import Era, FixedDays, Rhythm
 from app.services.pay_banner import ForecastRaise, PayBanner, RecordedChange
 from app.services.payroll_basis import PayrollBasis, RhythmChangeWithoutPay
 from app.services.salary_raises import RaiseTerms
+from tests._empty import EMPTY_LIST
 
 _NONE = BusinessDayShiftEnum.NONE
 
@@ -410,12 +411,12 @@ class TestYearlyPayCarries:
             _EVERY_JULY,
         )
         assert _pay(basis, date(2027, 1, 7)) == Decimal("1050.00")
-        assert basis.rhythm_changes_without_pay() == []
+        assert basis.rhythm_changes_without_pay() == EMPTY_LIST
 
     def test_one_rhythm_names_nothing(self):
         """A single era carries nothing."""
         basis = _basis(_biweekly(), [(date(2026, 1, 1), "2000.00")], _EVERY_JULY)
-        assert basis.rhythm_changes_without_pay() == []
+        assert basis.rhythm_changes_without_pay() == EMPTY_LIST
 
     def test_the_first_rhythm_carried_back_is_named(self):
         """The first entry is $1,000.00 weekly from 2027-01-07: 2026's paychecks are carried back,

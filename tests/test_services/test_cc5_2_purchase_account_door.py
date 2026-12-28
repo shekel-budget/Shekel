@@ -26,6 +26,7 @@ from app.extensions import db
 from app.services import entry_service, money_moved
 from app.services.money_moved import spent_on
 from app.services.cash_ledger import account_opening_fact
+from tests._empty import EMPTY_LIST
 from tests._events import event, events_of
 from tests._test_helpers import (
     an_entered_day,
@@ -120,7 +121,7 @@ class TestWhichAccountAPurchaseNames:
             assert [(m.side.id, m.amount) for m in on_the_card] == [
                 (entry.ref, Decimal("-60.00")),
             ]
-            assert on_checking == []
+            assert on_checking == EMPTY_LIST
 
     def test_naming_the_card_files_what_the_tick_does(self, app, seed_user, seed_periods):
         """A phone's "Paid with" posts the card itself, where the popup ticks CC.
@@ -144,7 +145,7 @@ class TestWhichAccountAPurchaseNames:
                 (one.side.id, one.amount)
                 for one in money_moved.on_its_way(card.id, scenario_id)
             ] == [(named.ref, Decimal("-60.00")), (ticked.ref, Decimal("-60.00"))]
-            assert money_moved.on_its_way(seed_user["account"].id, scenario_id) == []
+            assert money_moved.on_its_way(seed_user["account"].id, scenario_id) == EMPTY_LIST
 
     def test_a_companion_files_the_owners_swipe_on_the_owners_card(
         self, app, seed_user, seed_periods, seed_companion,
@@ -270,7 +271,7 @@ class TestWhatTheDoorRefuses:
                 ] == [(entry.ref, Decimal("-60.00"))]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_row_living_outside_the_set_keeps_its_purchases_on_its_own_account(
         self, app, seed_user, seed_periods,

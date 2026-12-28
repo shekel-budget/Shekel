@@ -15,6 +15,7 @@ import pytest
 from app.exceptions import ValidationError
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
+from tests._empty import EMPTY_LIST
 from tests._passkeys import (
     AT,
     BE,
@@ -186,7 +187,7 @@ class TestTheName:
         response = SoftwareAuthenticator().create(options)
         with pytest.raises(ValidationError, match=message):
             _completed(user, response, state=state, name=name)
-        assert passkey_service.list_passkeys(user.id) == []
+        assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
     def test_sixty_characters_are_kept(self, user, clock):
         """The edge the length check admits."""
@@ -524,7 +525,7 @@ class TestTheCredentialId:
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         refusal = _refusal(user, authenticator.create(options), state=state)
         assert refusal.refusal is PasskeyRefusal.ALREADY_ADDED
-        assert passkey_service.list_passkeys(user.id) == []
+        assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
     @pytest.mark.usefixtures("user", "clock")
     def test_a_credential_id_past_1023_bytes_is_refused(self, user):

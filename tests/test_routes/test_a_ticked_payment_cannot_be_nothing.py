@@ -26,6 +26,7 @@ from app.services.balance_at import (
 )
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._empty import EMPTY_TUPLE
 from tests._events import (
     all_events,
     events_of,
@@ -219,7 +220,7 @@ def test_a_later_day_he_gives_ends_the_tick_and_the_refusal(
     assert _saved_at(auth_client, row_id, "40.00", settled_on=today).status_code == 200
     assert payment_of(_fresh(row_id)).side.in_balance_id is None
     assert _saved_at(auth_client, row_id, "0.00").status_code == 200
-    assert events_of(_fresh(row_id)) == ()
+    assert events_of(_fresh(row_id)) == EMPTY_TUPLE
 
 
 class TestWhereTheUndoIsNotOpen:

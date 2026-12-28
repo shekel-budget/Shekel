@@ -41,6 +41,7 @@ from app.services.statement_import import (
 # how a case hands the real door a file no shipped reader could produce.
 from app.services.statement_import import _adapters
 
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import create_account_of_type, create_custom_debt
 from tests.test_services.test_statement_import import _csv_builder as build
 from tests.test_services.test_statement_import import _ofx_builder as ofx
@@ -126,7 +127,7 @@ class TestTheAccountsKind:
             f"imported.  Import it on the statements page of the bank account "
             f"it is for."
         )
-        assert _audited_writes_since(before) == {}
+        assert _audited_writes_since(before) == EMPTY_DICT
 
     def test_a_bank_file_on_another_deposit_account_is_recorded(self, seed_user):
         """The control: the rule is about debts, not about Checking.
@@ -153,7 +154,7 @@ class TestTheAccountsKind:
             f"was imported.  Import it on the statements page of the card it "
             f"is for."
         )
-        assert _audited_writes_since(before) == {}
+        assert _audited_writes_since(before) == EMPTY_DICT
 
     def test_a_cards_file_on_a_debt_that_is_not_a_card_is_refused(self, seed_user):
         """A custom debt owes money and is still no card: the rule reads the card flag."""
@@ -248,7 +249,7 @@ class TestACardsFileThroughTheDoor:
         ):
             _record_card_file(seed_user, card, ofx.build([], account="1111"))
 
-        assert _audited_writes_since(before) == {}
+        assert _audited_writes_since(before) == EMPTY_DICT
 
 
 class TestTheDeclaredDays:
@@ -277,7 +278,7 @@ class TestTheDeclaredDays:
             f"-12.50.  Nothing was imported.  Download it from your bank "
             f"again."
         )
-        assert _audited_writes_since(before) == {}
+        assert _audited_writes_since(before) == EMPTY_DICT
 
     @pytest.mark.parametrize("external_id", [None, "TRN-1"])
     def test_a_held_line_outside_the_window_is_refused_by_the_same_sentence(
@@ -301,7 +302,7 @@ class TestTheDeclaredDays:
         with pytest.raises(StatementParseError, match="outside those days"):
             _record(seed_user, b"", file_name="second.dat")
 
-        assert _audited_writes_since(before) == {}
+        assert _audited_writes_since(before) == EMPTY_DICT
 
     def test_both_edges_are_inside_the_window(self, seed_user, monkeypatch):
         """The control: a line on the first day and one on the last are recorded."""
@@ -342,7 +343,7 @@ class TestTheDeclaredDays:
         ):
             _record(seed_user, b"")
 
-        assert _audited_writes_since(before) == {}
+        assert _audited_writes_since(before) == EMPTY_DICT
 
     @pytest.mark.parametrize("day", [date.min, date(1899, 12, 31), date.max])
     def test_a_day_in_no_year_a_statement_is_from_is_refused(self, seed_user, day):
@@ -358,4 +359,4 @@ class TestTheDeclaredDays:
                 build.row(day, "-12.50", "CORNER BOOKSHOP"),
             ]))
 
-        assert _audited_writes_since(before) == {}
+        assert _audited_writes_since(before) == EMPTY_DICT

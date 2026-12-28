@@ -19,6 +19,7 @@ from app.services.entry_service import EntryDetails
 from app.services.transaction_service._row_rules import settles_from_entries
 from app.services.transaction_service import settle_from_entries
 from app.utils.dates import display_today
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import in_balance
 from tests._ledger_reads import (
     ledger_net,
@@ -170,7 +171,7 @@ class TestTheMovementIsTheBalance:
             db.session.expire(txn)
             assert paid_on(txn, txn.account_id) == Decimal("0")
             without = _per_day(moved_on(account_id, scenario_id))
-            assert without == {}
+            assert without == EMPTY_DICT
 
     def test_the_ledgers_cash_net_moves_by_the_figure(
         self, app, seed_user, seed_periods,
@@ -219,7 +220,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             _revert(txn)
             db.session.flush()
 
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
             assert db.session.get(TransactionEntry, movement_id) is None
             assert ledger_net(db.session, cash, txn.scenario_id) == before
 
@@ -255,7 +256,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             _revert(txn)
             db.session.flush()
 
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
 
     def test_an_undone_bill_is_worth_its_estimate(
         self, app, seed_user, seed_periods,
@@ -268,7 +269,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             _revert(txn)
             db.session.flush()
             db.session.expire(txn)
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
             assert _entry_aware_amount(txn, planted_basis(txn)) == Decimal("148.32")
 
     def test_a_settle_after_an_undo_books_the_plan_on_a_new_movement(
@@ -408,11 +409,11 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             _settle(envelope)
             db.session.flush()
             first_id = _only_movement(envelope).id
-            assert envelope.purchases == []
+            assert envelope.purchases == EMPTY_LIST
 
             _revert(envelope)
             db.session.flush()
-            assert envelope.entries == []
+            assert envelope.entries == EMPTY_LIST
 
             _settle(envelope)
             db.session.flush()
@@ -436,7 +437,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
 
             _revert(envelope)
             db.session.flush()
-            assert envelope.entries == []
+            assert envelope.entries == EMPTY_LIST
             assert settles_from_entries(envelope) is False
 
             entry_service.create_entry(
@@ -456,7 +457,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
                 None, None,
             )
             assert sum(e.amount for e in envelope.entries) == Decimal("60.00")
-            assert envelope.covering_movements == []
+            assert envelope.covering_movements == EMPTY_LIST
 
     def test_an_envelope_closed_from_its_purchases_reopens_with_them(
         self, app, seed_user, seed_periods,
@@ -480,7 +481,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             _settle(envelope)
             db.session.flush()
             bought = sorted(entry.id for entry in envelope.entries)
-            assert envelope.covering_movements == []
+            assert envelope.covering_movements == EMPTY_LIST
 
             _revert(envelope)
             db.session.flush()
@@ -489,7 +490,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             _settle(envelope)
             db.session.flush()
             assert row_valuation.settled_figure(envelope) == Decimal("60.00")
-            assert envelope.covering_movements == []
+            assert envelope.covering_movements == EMPTY_LIST
 
     def test_an_envelope_with_purchases_holds_no_covering_movement(
         self, app, seed_user, seed_periods,
@@ -508,7 +509,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             settle_from_entries(envelope)
             db.session.flush()
             assert len(envelope.entries) == 1
-            assert envelope.covering_movements == []
+            assert envelope.covering_movements == EMPTY_LIST
 
 
 class TestTheBareSeamTakesThePaymentAway:
@@ -533,7 +534,7 @@ class TestTheBareSeamTakesThePaymentAway:
             )
             db.session.flush()
 
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
             assert db.session.get(TransactionEntry, movement_id) is None
 
 
@@ -587,7 +588,7 @@ class TestAMoveOutsideTheBandReadsNoRecord:
                 sql for sql, _ in statements
                 if "FROM budget.transaction_entries" in sql
             ]) == 1
-            assert row.entries == []
+            assert row.entries == EMPTY_LIST
 
     def test_a_restore_reads_none_of_the_rows_entries(
         self, app, seed_user, seed_periods,
@@ -608,7 +609,7 @@ class TestAMoveOutsideTheBandReadsNoRecord:
             assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert "entries" in inspect(row).unloaded
             db.session.flush()
-            assert row.entries == []
+            assert row.entries == EMPTY_LIST
 
 
 class TestARecordThatMovesMarksItsRow:
@@ -695,7 +696,7 @@ class TestARecordThatMovesMarksItsRow:
             assert db.session.is_modified(txn)
             db.session.flush()
             assert txn.version_id == version + 1
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
 
 
 class TestAZeroSettlementWritesNoMovement:
@@ -717,7 +718,7 @@ class TestAZeroSettlementWritesNoMovement:
             db.session.flush()
             assert txn.status.is_settled
             assert row_valuation.settled_figure(txn) == Decimal("0.00")
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
 
     def test_a_typed_zero_over_a_covered_bill_withdraws_the_movement(
         self, app, seed_user, seed_periods,
@@ -736,5 +737,5 @@ class TestAZeroSettlementWritesNoMovement:
                 ),
             )
             db.session.flush()
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             assert db.session.get(TransactionEntry, movement_id) is None

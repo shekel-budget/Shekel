@@ -57,6 +57,7 @@ from app.services.card_terms import (
     remove_terms,
     set_terms,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type
 
 #: The terms through February: ruling#2333's worked example, whose statement
@@ -262,7 +263,7 @@ class TestTheReadAndTheWrite:
         """No terms saved: an empty series, which the gate reads as dormant."""
         with app.app_context():
             account = _card(seed_user)
-            assert load_card_term_versions(account.id) == []
+            assert load_card_term_versions(account.id) == EMPTY_LIST
 
 
 def _version_on(account, effective_date):
@@ -430,7 +431,7 @@ class TestTheRemove:
 
             assert _remove(account, _version_on(other, date(2026, 1, 1))) is False
 
-            assert load_card_term_versions(account.id) == []
+            assert load_card_term_versions(account.id) == EMPTY_LIST
             assert len(load_card_term_versions(other.id)) == 1
 
 

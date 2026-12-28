@@ -11,6 +11,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
@@ -68,7 +69,7 @@ class TestPreviewCarryForwardEmptyAndShortCircuits:
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
                 balance_ctx=BalanceContext.build(seed_user["user"].id),
             )
-            assert preview.plans == []
+            assert preview.plans == EMPTY_LIST
             assert preview.any_blocked is False
             assert preview.envelope_count == 0
             assert preview.discrete_count == 0
@@ -97,7 +98,7 @@ class TestPreviewCarryForwardEmptyAndShortCircuits:
                 seed_periods[0].id, seed_periods[0].id, seed_user["scenario"].id,
                 balance_ctx=BalanceContext.build(seed_user["user"].id),
             )
-            assert preview.plans == []
+            assert preview.plans == EMPTY_LIST
             assert preview.any_blocked is False
 
     def test_missing_source_period_raises_not_found(

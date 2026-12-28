@@ -24,6 +24,7 @@ from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.models.statement_import import BankStatementLine
 from app.services.statement_import._merchants import resolve_merchants
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -507,7 +508,7 @@ class TestResolvingWordsToRows:
             lambda: resolve_merchants(account_id, set()),
         )
 
-        assert statements == []
+        assert statements == EMPTY_LIST
 
     def test_a_whole_pass_costs_one_insert_and_one_select(self, seed_user):
         """Set-shaped, because the alternative is an N+1 this arc has paid for.

@@ -30,6 +30,7 @@ from app.services.statement_import import (
     release_anchors_from,
 )
 from app.services.statement_import._anchor import LineChange
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 
 from ._placement_builder import _seed_import
 
@@ -198,8 +199,8 @@ class TestAnAccountWithNoAnchorHasNoBankBalance:
             seed_user["account"].id, [date(2026, 3, 1)],
         )
 
-        assert folded.runs == []
-        assert folded.balances == {}
+        assert folded.runs == EMPTY_LIST
+        assert folded.balances == EMPTY_DICT
         assert bank_balance_on(
             seed_user["account"].id, date(2026, 3, 1),
         ) is None
@@ -224,7 +225,7 @@ class TestAnAccountWithNoAnchorHasNoBankBalance:
         assert folded.runs == [
             RecordedRun(date(2026, 3, 1), date(2026, 3, 1), None, ()),
         ]
-        assert folded.balances == {}
+        assert folded.balances == EMPTY_DICT
 
 
 class TestTheWalkAnchorsOnStandingBankLevelsOnly:
@@ -258,7 +259,7 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
 
         # The run is there; the owner's level anchors it on nothing.
         assert [run.anchor for run in folded.runs] == [None]
-        assert folded.balances == {}
+        assert folded.balances == EMPTY_DICT
 
     def test_a_released_level_is_not_an_anchor(self, seed_user):
         """Withdrawn by a later import's line, the level prices no day.
@@ -290,7 +291,7 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
         )
 
         assert [run.anchor for run in folded.runs] == [None]
-        assert folded.balances == {}
+        assert folded.balances == EMPTY_DICT
 
 
 class TestTheStrongestAnchorIsWalkedFrom:
@@ -709,7 +710,7 @@ class TestTheWalkAnchorsPerRun:
         march, april = folded.runs
         assert march.anchor is not None
         assert april.anchor is None
-        assert april.checkpoints == ()
+        assert april.checkpoints == EMPTY_TUPLE
         assert folded.balances == {date(2026, 3, 20): Decimal("500.00")}
 
     def test_a_level_on_the_day_before_a_runs_first_line_belongs_to_the_run(self, seed_user):

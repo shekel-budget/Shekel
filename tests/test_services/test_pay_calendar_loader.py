@@ -56,6 +56,7 @@ from app.services.pay_calendar import (
     calendar_at_schedule,
     calendar_for,
 )
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     record_paydays_across_a_hole,
     all_periods,
@@ -243,7 +244,7 @@ class TestItLoadsTheOwnersWholeSchedule:
 
             calendar = calendar_for(user_id)
 
-            assert calendar.periods == ()
+            assert calendar.periods == EMPTY_TUPLE
             assert calendar.eras[-1].rhythm.cadence.days == CADENCE + 7
             assert calendar.cadence.cadence.days == CADENCE + 7
             assert calendar.horizon() is None

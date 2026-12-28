@@ -32,6 +32,7 @@ from app.schemas.validation import (
     DebtStrategyCalculateSchema,
     MarkDoneSchema,
 )
+from tests._empty import EMPTY_DICT
 
 
 # ── MarkDoneSchema ───────────────────────────────────────────────────
@@ -51,7 +52,7 @@ class TestMarkDoneSchema:
         unconditionally on every mark-done request.
         """
         result = MarkDoneSchema().load({})
-        assert result == {}
+        assert result == EMPTY_DICT
 
     def test_empty_string_maps_to_explicit_none(self):
         """An empty ``actual_amount`` string loads as an explicit None.

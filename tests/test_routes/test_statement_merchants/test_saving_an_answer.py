@@ -2,6 +2,7 @@
 
 from app.extensions import db
 from app.models.account import Account
+from tests._empty import EMPTY_DICT
 from tests._statement_rows import a_merchant, a_rule, the_merchant_id
 from tests.test_routes._statement_forms import rule_form_controls
 
@@ -51,7 +52,7 @@ class TestTheAnswerDoor:
             _save_action(page), data=payload,
         ).get_data(as_text=True)
 
-        assert rule_form_controls(body) == {}
+        assert rule_form_controls(body) == EMPTY_DICT
         assert "Never a purchase" in body
 
     def test_the_counts_move_with_the_answer(self, auth_client, seed_user):
@@ -94,7 +95,7 @@ class TestTheAnswerDoor:
 
         assert response.status_code == 400
         assert "needs both a name and a category" in body
-        assert rule_form_controls(body) != {}
+        assert rule_form_controls(body) != EMPTY_DICT
         assert _rule_of(merchant.id) is None
 
     def test_an_answer_is_restated_and_never_withdrawn(self, auth_client, seed_user):

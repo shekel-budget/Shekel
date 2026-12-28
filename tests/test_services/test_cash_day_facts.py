@@ -44,6 +44,7 @@ from app.services import account_service, balance_at, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._assertions import assertion_corrections
 from app.services.scenario_resolver import get_baseline_scenario
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -533,5 +534,5 @@ class TestTheDayTheAccountsBooksOpen:
         with app.app_context():
             series = _series(seed_user, date(2026, 4, 10), date(2026, 4, 1))
 
-            assert series.facts == {}
+            assert series.facts == EMPTY_DICT
             assert series.opened_on == date(2024, 1, 4)

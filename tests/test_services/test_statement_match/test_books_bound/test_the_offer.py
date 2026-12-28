@@ -9,6 +9,7 @@ from app.extensions import db
 from app.services.cash_ledger import books_hold
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, reconcile_page, review_set, Tab
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import create_account_via_service
 
 from tests.test_services.test_statement_match._builders import (
@@ -65,8 +66,8 @@ class TestTheReviewPassStopsOfferingIt:
 
         review = review_set(a_scope(seed_user))
 
-        assert [item.line.line_id for item in review.creatable] == []
-        assert [line.line_id for line in review.unmatched] == []
+        assert not [item.line.line_id for item in review.creatable]
+        assert not [line.line_id for line in review.unmatched]
 
     def test_an_inflow_on_the_books_day_is_not_recordable(self, seed_user):
         """FIRING CONTROL: the `$2,573.42` payroll deposit's shape.
@@ -81,7 +82,7 @@ class TestTheReviewPassStopsOfferingIt:
 
         review = review_set(a_scope(seed_user))
 
-        assert [item.line.line_id for item in review.recordable_inflows] == []
+        assert not [item.line.line_id for item in review.recordable_inflows]
 
     def test_no_proposal_is_made_for_it(self, seed_user):
         """FIRING CONTROL, and the worst of the three exposures.
@@ -107,7 +108,7 @@ class TestTheReviewPassStopsOfferingIt:
 
         review = review_set(a_scope(seed_user))
 
-        assert review.proposals == ()
+        assert review.proposals == EMPTY_TUPLE
         assert line.id not in {other.line_id for other in review.unmatched}
 
     def test_the_same_line_past_earlier_books_is_proposed_against_that_row(self, seed_user):

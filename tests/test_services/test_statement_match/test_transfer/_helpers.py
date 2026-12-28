@@ -18,6 +18,7 @@ from app.services.statement_match import (
     make_transfer_from_line,
     review_set,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import event_of, matches, side_on
 from tests._test_helpers import create_account_of_type, restate_account_opening
 
@@ -173,7 +174,7 @@ def the_stored_match():
 def nothing_written(seed_user):
     """Whether no transfer, no definition and no match act of the owner's exists."""
     return (
-        transfers_of(seed_user) == [] and definitions_of(seed_user) == []
+        transfers_of(seed_user) == EMPTY_LIST and definitions_of(seed_user) == EMPTY_LIST
         and not matches()
     )
 

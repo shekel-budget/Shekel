@@ -10,6 +10,7 @@ import pytest
 
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, PayCalendarError
 
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import eras_of
 
 from ._helpers import BIWEEKLY, SHAPES, calendar, calendar_over
@@ -31,7 +32,7 @@ class TestThePeriodsAreDerivedAndCannotBeSuppliedOrChanged:
             "user_id": 1, "paydays": (), "eras": eras_of(BIWEEKLY, 14),
             "history_opens_on": None,
         }
-        assert PayCalendar(**stated).periods == ()
+        assert PayCalendar(**stated).periods == EMPTY_TUPLE
         pytest.raises(TypeError, PayCalendar, **stated, periods=()).match("'periods'")
 
     def test_the_value_is_frozen(self):
@@ -192,7 +193,7 @@ class TestTheDerivedPeriodContract:
         ]
         assert PayCalendar.from_paydays(
             [], eras_of([], 14), 1, history_opens_on=None,
-        ).periods == ()
+        ).periods == EMPTY_TUPLE
 
     def test_a_projected_span_is_a_derived_period_like_any_other(self):
         """One shape for saved and projected, discriminated only by ``period_id``."""

@@ -49,6 +49,7 @@ from app.services.statement_import._plan import (
     _refuse_moved_ids,
     _refuse_repeated_ids,
 )
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -134,7 +135,7 @@ class TestThePairingWithinASource:
         )
 
         assert pairing.held == [(0, 0)]
-        assert pairing.fresh == []
+        assert pairing.fresh == EMPTY_LIST
         assert pairing.restated is None
 
     def test_wording_pairs_within_this_source_by_its_latest_sighting(self, seed_user):
@@ -192,7 +193,7 @@ class TestThePairingWithinASource:
         )
 
         assert pairing.held == [(0, 0), (1, 1)]
-        assert pairing.fresh == []
+        assert pairing.fresh == EMPTY_LIST
         assert pairing.restated is None
         assert first.sequence_in_group < second.sequence_in_group
 
@@ -303,7 +304,7 @@ class TestASourceNamesOneLinePerId:
         an_id(line, other.source_id, "FIT-1")
         ours = [_incoming("OURS", external_id="FIT-1", day=date(2026, 3, 9))]
 
-        assert _held_ids(seed_user["account"].id, secu, ours) == {}
+        assert _held_ids(seed_user["account"].id, secu, ours) == EMPTY_DICT
 
     def test_a_file_stating_one_id_twice_is_refused(self, seed_user):
         """The shape the retired unique index caught, at the door now.
@@ -331,7 +332,7 @@ class TestASourceNamesOneLinePerId:
             lambda: _held_ids(account_id, secu, [_incoming("COFFEE")]),
         )
 
-        assert held == {}
+        assert held == EMPTY_DICT
         assert not asked
 
 

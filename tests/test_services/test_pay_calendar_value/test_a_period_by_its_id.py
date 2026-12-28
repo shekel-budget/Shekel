@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services.pay_calendar import FiledRow
+from tests._empty import EMPTY_DICT
 
 from ._helpers import (
     OFF_CADENCE,
@@ -186,7 +187,7 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
         this returns none -- rather than a scope that is missing and reads as
         unbounded.
         """
-        assert calendar(paydays=[]).saved_by_id() == {}
+        assert calendar(paydays=[]).saved_by_id() == EMPTY_DICT
 
     def test_the_mapping_is_read_only_and_the_same_one_every_call(self):
         """MEMOIZED, and immutable so the sharing cannot be turned against it.

@@ -27,6 +27,7 @@ from app.audit_infrastructure import AUDITED_TABLES
 from app.extensions import db
 from app.models.sign_in import SignIn
 from app.utils.bearer_tokens import new_token, token_hash
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     constraint_name_from,
     load_migration_module,
@@ -120,7 +121,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
             "AND is_nullable = 'YES'"
         )).scalars().all()
 
-        assert nullable == []
+        assert nullable == EMPTY_LIST
 
     def test_the_user_id_is_indexed(self):
         """The purge at each sign-in asks for one user's rows."""

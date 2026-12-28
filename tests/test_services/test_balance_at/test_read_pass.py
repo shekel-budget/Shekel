@@ -14,6 +14,7 @@ from app.services import balance_at
 from app.services.recurrence import build_transient_rule, reauthor_rule, recurrence_spec
 from app.services.balance_at import BalanceContext
 from app.utils.by_day import ByDay
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import all_periods, make_expense_template
 
 
@@ -109,10 +110,10 @@ class TestTheReadPassOwnsTheReportingDomain:
             ctx = balance_at.BalanceContext.build(user_id)
 
             assert len(ctx.reported_periods()) == 0
-            assert balance_at.cash_balance_map(seed_user["account"], ctx) == {}
+            assert balance_at.cash_balance_map(seed_user["account"], ctx) == EMPTY_DICT
             assert balance_at.grid_balance_view(
                 seed_user["account"], ctx,
-            ).columns == {}
+            ).columns == EMPTY_DICT
 
 
 class TestTheReadPassResolvesARuleByWhatItSays:

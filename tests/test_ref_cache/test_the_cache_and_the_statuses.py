@@ -181,7 +181,7 @@ class TestCreateAppRefCacheGate:
             ref_loader, "load", lambda session: calls.append(session) or [],
         )
         create_app("testing", init_ref_cache=False)
-        assert calls == []
+        assert not calls
 
     def test_init_ref_cache_default_runs_ref_cache_init(self, monkeypatch):
         """``create_app()`` (the runtime default) eagerly calls ``ref_loader.load``.

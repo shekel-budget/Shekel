@@ -43,6 +43,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._outcome import FiledMerchant
 from app.services.statement_match._offerable import offerable_templates
+from tests._empty import EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import (
     answered,
     a_bank_line,
@@ -202,13 +203,13 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
         scope = a_scope(seed_user)
 
         applied = _filed(scope, *_into(envelope, first, second))
-        assert applied == ()
+        assert applied == EMPTY_TUPLE
         offers = rules_worth_offering(
             _creations(envelope, first, second), applied, scope,
             _accepts(seed_user),
         )
 
-        assert offers == ()
+        assert offers == EMPTY_TUPLE
 
 
 class TestOneMerchantIsAskedAboutOnce:
@@ -339,7 +340,7 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
         )
 
         offer = offers[0]
-        assert offer.offerable == (), (
+        assert offer.offerable == EMPTY_TUPLE, (
             "an answer the rule door would refuse was rendered as pressable"
         )
         assert len(offer.unofferable) == 1
@@ -367,7 +368,7 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
         )
 
         offer = offers[0]
-        assert offer.offerable == ()
+        assert offer.offerable == EMPTY_TUPLE
         assert "archived" in offer.unofferable[0].blocked
 
     def test_an_accepted_answer_carries_no_block(self, seed_user):
@@ -524,5 +525,5 @@ class TestTheOfferNamesTheMerchantTheDoorFiledFor:
 
             assert [item.line_ids for item in applied] == [(line.id,)]
             assert applied[0].merchant is None
-            assert offers == ()
+            assert offers == EMPTY_TUPLE
             db.session.rollback()

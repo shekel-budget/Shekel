@@ -34,6 +34,7 @@ from app.services.statement_match._pairing import (
     days_outside,
     signed_days_outside,
 )
+from tests._empty import EMPTY_TUPLE
 
 from ._builders import the_bank_day
 
@@ -232,7 +233,7 @@ class TestARowTheOfferSetCannotProduce:
         """Unconstructible through the constructor, which declines the row."""
         days = row_days(_bill(period=None), _line(date(2026, 7, 14)))
 
-        assert days.facts == ()
+        assert days.facts == EMPTY_TUPLE
         assert days.gap == UNDATED
 
 

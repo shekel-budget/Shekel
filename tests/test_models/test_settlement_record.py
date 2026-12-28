@@ -74,6 +74,7 @@ from app.services.status_seam import (
     apply_status_change,
     recorded_settlement,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import (
     bare_expense_template,
@@ -167,7 +168,7 @@ class TestTheRecordIsTheCoveringMovement:
             db.session.flush()
 
             assert txn.id is not None
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
             assert settled_figure(txn) == Decimal("0")
             assert recorded_settlement(txn) == Settlement(None, None)
             db.session.rollback()

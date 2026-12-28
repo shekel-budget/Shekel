@@ -34,6 +34,7 @@ from app.services.statement_match import (
     file_new_swipes,
     review_set,
 )
+from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, matches, share_for
 from tests._test_helpers import state_template_price, typed
 
@@ -105,7 +106,7 @@ def _on_the_books():
 
 def _refused(outcome):
     """Return the one refusal of a pass that did nothing else."""
-    assert outcome.applied == (), outcome.applied
+    assert outcome.applied == EMPTY_TUPLE, outcome.applied
     [refusal] = outcome.refused
     return refusal
 
@@ -476,7 +477,7 @@ class TestOnePress:
 
         outcome = _press(seed_user, sent, pairs=(match,))
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         assert [item.line_ids for item in outcome.applied] == [
             (exact.id,), (sent.line_id,),
         ]
@@ -502,7 +503,7 @@ class TestOnePress:
             earlier,
         )
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
 
     def test_a_row_whose_match_was_refused_still_is(self, seed_user, groceries, logged, statement):
         """The match named the row as it used to be, so it did not land."""
@@ -516,7 +517,7 @@ class TestOnePress:
 
         outcome = _press(seed_user, sent, pairs=(stale,))
 
-        assert outcome.applied == ()
+        assert outcome.applied == EMPTY_TUPLE
         assert [item.line_ids for item in outcome.refused] == [
             (exact.id,), (sent.line_id,),
         ]
@@ -678,7 +679,7 @@ class TestAnEnvelopeThisPressSettled:
             a_scope(seed_user), _into(shop, charges[0]), elsewhere,
         ))
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         assert outcome.recorded_count == 2
 
     def test_an_import_files_the_first_and_leaves_the_second(

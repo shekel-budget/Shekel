@@ -17,6 +17,7 @@ from app.routes._recurrence_conflict_chooser import (
     apply_conflict_decisions,
     parse_conflict_decisions,
 )
+from tests._empty import EMPTY_DICT
 
 
 class TestParseConflictDecisions:
@@ -45,7 +46,7 @@ class TestParseConflictDecisions:
     def test_marker_without_decisions_is_empty_map(self):
         """The marker with no decision fields parses to an empty map (an Apply
         that resolves nothing), distinct from None (render the chooser)."""
-        assert parse_conflict_decisions(MultiDict({"conflict_apply": "1"})) == {}
+        assert parse_conflict_decisions(MultiDict({"conflict_apply": "1"})) == EMPTY_DICT
 
 
 #: The read pass the dispatch hands through to the resolver, which the spy
@@ -145,4 +146,4 @@ class TestApplyConflictDecisions:
         assert update["ids"] == [10, 20]
         assert update["kwargs"] == {"ahead": _AHEAD}
         # "Keep" never carries a figure for either kind.
-        assert next(c for c in calls if c["action"] == "keep")["kwargs"] == {}
+        assert next(c for c in calls if c["action"] == "keep")["kwargs"] == EMPTY_DICT

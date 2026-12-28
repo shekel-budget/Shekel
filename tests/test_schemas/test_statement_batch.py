@@ -86,6 +86,7 @@ from app.schemas.validation.statement_reconcile import (
     reconcile_match_payload,
     reconcile_payload,
 )
+from tests._empty import EMPTY_LIST
 
 
 def _item(kind):
@@ -856,7 +857,7 @@ class TestTheRuleSectionOnTheWire:
         """
         payload = rule_payload(_form([("rule-9", NEVER)]))
 
-        assert payload["rules"] == []
+        assert payload["rules"] == EMPTY_LIST
 
     def test_a_merchant_key_that_str_isdigit_accepts_does_not_raise(self):
         """The same trap the tick keys carry, on this section's keys.

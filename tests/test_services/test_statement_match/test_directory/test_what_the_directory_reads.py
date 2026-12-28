@@ -194,10 +194,10 @@ class TestTheAmountsItDoesNotState:
                         (field.name, getattr(value, field.name)),
                     )
 
-            assert [
+            assert not [
                 name for name, value in carried
                 if isinstance(value, Decimal)
-            ] == []
+            ]
             # And the figure is not smuggled in as text, which is the other
             # way a money value reaches a row that states it holds none.
             assert "1234.56" not in entry.says

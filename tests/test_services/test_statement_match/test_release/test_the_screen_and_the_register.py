@@ -14,6 +14,7 @@ from app.models.transaction import Transaction
 from app.services import entry_service, statement_match, status_seam, transaction_service
 from app.services.statement_match import RowKind, accept_match
 
+from tests._empty import EMPTY_TUPLE
 from tests._events import event, payment_of
 from tests._test_helpers import (
     capture_sql_statements,
@@ -126,7 +127,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         # exclusive by construction rather than by each reader remembering to
         # branch, which is the defect the import page shipped with until
         # adversarial security review 2026-08-24.
-        assert group.removes.rows == ()
+        assert group.removes.rows == EMPTY_TUPLE
         assert group.removes.cash_amount == Decimal("0.00")
         assert group.removes.moves_money is False
         with pytest.raises(ValidationError) as caught:
@@ -242,7 +243,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
 
         group = accepted_acts(seed_user)[0]
 
-        assert group.removes.rows == ()
+        assert group.removes.rows == EMPTY_TUPLE
         assert group.removes.moves_money is False
 
 

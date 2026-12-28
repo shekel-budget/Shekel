@@ -10,6 +10,7 @@ from app.services.balance_at import _asset_contributions, _cash_fold
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.cash_ledger import ReconciledThrough
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
@@ -473,7 +474,7 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
             )
             for limit in (Decimal("0"), None)
         }
-        assert credited[Decimal("0")] == []
+        assert credited[Decimal("0")] == EMPTY_LIST
         assert [amount for _day, amount in credited[None]] == (
             [Decimal("500.00")] * 4
         )

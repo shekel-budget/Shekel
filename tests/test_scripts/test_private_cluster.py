@@ -27,6 +27,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import private_cluster
+from tests._empty import EMPTY_LIST
 from tests.test_scripts._stub_docker import MADE, WORKS, Behaviour, Stub
 
 # Fixed and plainly not secrets: a token is any 32 lowercase hex digits.
@@ -282,7 +283,7 @@ def test_a_malformed_token_is_refused_before_anything_is_asked_or_removed(
     assert private_cluster.main(["start", _NAME, token, _IMAGE]) == 2
     assert private_cluster.main(["stop", token]) == 2
     assert capsys.readouterr().err.count(f"{token!r} is not a cluster token") == 2
-    assert stub.calls() == []
+    assert stub.calls() == EMPTY_LIST
     assert (runtime / "kept").exists()
 
 
@@ -792,7 +793,7 @@ def test_a_socket_directory_that_is_not_utf8_is_refused_before_docker_is_asked(
     assert said == ("ClusterError", ascii(
         f"socket directory {shown} is not UTF-8, so docker would mount another directory in "
         "its place.  Set XDG_RUNTIME_DIR to a path that is."))
-    assert stub.calls() == [], ascii(stub.calls())
+    assert stub.calls() == EMPTY_LIST, ascii(stub.calls())
 
 
 @pytest.mark.parametrize("filler", [
@@ -809,7 +810,7 @@ def test_a_socket_directory_of_94_bytes_is_refused_before_docker_is_asked(
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(_padded(runtime, 94, filler)))
     with pytest.raises(private_cluster.ClusterError, match="cannot exceed 107 bytes"):
         private_cluster.start(_NAME, _TOKEN, _IMAGE)
-    assert stub.calls() == []
+    assert stub.calls() == EMPTY_LIST
 
 
 def test_the_budget_counts_what_would_fit_in_characters_as_too_long(runtime):
@@ -828,7 +829,7 @@ def test_a_readiness_cap_that_is_not_a_finite_number_of_seconds_is_refused(
     monkeypatch.setenv("READINESS_TIMEOUT_SECONDS", given)
     assert private_cluster.main(["start", _NAME, _TOKEN, _IMAGE]) == 2
     assert f"READINESS_TIMEOUT_SECONDS={given!r}" in capsys.readouterr().err
-    assert stub.calls() == []
+    assert stub.calls() == EMPTY_LIST
     assert not (runtime / _DIRECTORY).exists()
 
 

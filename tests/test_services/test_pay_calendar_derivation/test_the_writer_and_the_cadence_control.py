@@ -10,6 +10,7 @@ import pytest
 from app.extensions import db
 from app.services import pay_period_write
 from app.services.pay_calendar import MAX_CADENCE_DAYS, derive_periods, schedule_for
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import all_periods, rhythm_of
 from tests.oracles.pay_calendar_derivation import cadence_control, shape
 
@@ -246,7 +247,7 @@ class TestTheCadenceControl:
         control = cadence_control([], 14)
         assert control.applicable is False
         assert control.fired is False
-        assert control.moved == ()
+        assert control.moved == EMPTY_TUPLE
 
     def test_it_fires_on_a_single_payday_schedule(self):
         """One period, whose only end is the projected one.

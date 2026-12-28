@@ -20,6 +20,7 @@ from app.services.recurrence import (
     rule_occurrences,
 )
 from app.services.recurring_definition import resolved_definition
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_loan_account, insert_trueup_event, loan_params_for, LoanSpec
 
 from ._helpers import (
@@ -360,5 +361,5 @@ class TestTheOtherTwoDerivedShapes:
             assert resolved.closing.derived == EMPTY, (
                 "precondition: the loan closed before its first firing"
             )
-            assert _plan(template, _ctx(seed_user)) == []
-            assert _generate(template, _ctx(seed_user)) == []
+            assert _plan(template, _ctx(seed_user)) == EMPTY_LIST
+            assert _generate(template, _ctx(seed_user)) == EMPTY_LIST

@@ -36,6 +36,7 @@ from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.statement_match import RowKind, file_new_swipes, review_set
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
+from tests._empty import EMPTY_LIST
 from tests._events import Plan, WhoSaid, all_events, bought, event, share_for
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._seed_owner_fixtures import build_periods_today
@@ -165,7 +166,7 @@ def _refused(client, card, response, sentence):
     assert response.status_code == 302
     assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
     assert _flashes(client) == [sentence]
-    assert _redemptions(card) == []
+    assert _redemptions(card) == EMPTY_LIST
 
 
 class TestARedemptionIsRecorded:
@@ -455,7 +456,7 @@ class TestTheGate:
         )
 
         assert resp.status_code == 404
-        assert _redemptions(card) == []
+        assert _redemptions(card) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_card_with_no_terms_is_404(self, auth_client, seed_user):

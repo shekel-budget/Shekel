@@ -9,6 +9,7 @@ from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_DICT
 from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import (
     NO_TAX_LAW,
@@ -204,7 +205,7 @@ class TestSalaryNetFor:
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
             # Empty transaction list.
-            assert _net_map(user_id, scenario_id, []) == {}
+            assert _net_map(user_id, scenario_id, []) == EMPTY_DICT
 
             # An income row whose template has no SalaryProfile -> omitted.
             income_type = (
@@ -228,7 +229,7 @@ class TestSalaryNetFor:
                 template=unlinked,
             )
             db.session.commit()
-            assert _net_map(user_id, scenario_id, [txn]) == {}
+            assert _net_map(user_id, scenario_id, [txn]) == EMPTY_DICT
 
 
 class TestLiveIncomeThroughBalanceResolver:

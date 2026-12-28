@@ -25,6 +25,7 @@ from app.services.savings_dashboard_service._data import _load_account_params
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import (
     add_txn,
     all_periods,
@@ -712,7 +713,7 @@ class TestBalanceMapEdgeCases:
                 lambda: balance_at.build_maps([], bctx),
             )
 
-            assert maps == {}
+            assert maps == EMPTY_DICT
             assert not asked
 
     @pytest.mark.usefixtures("seed_periods_today")

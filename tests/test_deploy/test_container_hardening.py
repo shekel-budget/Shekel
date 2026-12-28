@@ -27,6 +27,7 @@ from __future__ import annotations
 import pytest
 import yaml
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 from tests.test_deploy._compose import load_compose, rendered
 
@@ -168,7 +169,7 @@ class TestBaseComposeHardeningFields:
         """
         service = parsed["services"][service_name]
         cap_add = service.get("cap_add") or []
-        assert cap_add == [], (
+        assert cap_add == EMPTY_LIST, (
             f"service {service_name!r} re-introduced cap_add "
             f"(audit F-056 regression): {cap_add}.  Update the "
             f"compose comment trail and this test in the same "

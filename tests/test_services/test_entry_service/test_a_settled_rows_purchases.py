@@ -13,6 +13,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import WhoSaid, event, paid, planted, purchases_of, share_for
 from tests._test_helpers import (
     typed,
@@ -189,7 +190,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert corrected.amount == Decimal("500.00")
             assert share_for(corrected, txn).said_by is WhoSaid.OWNER
             assert settled_figure(txn) == Decimal("500.00")
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
 
     @pytest.mark.parametrize("change", [
         {"figure": typed(Decimal("60.00"))},

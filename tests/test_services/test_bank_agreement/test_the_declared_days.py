@@ -20,6 +20,7 @@ from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match._hero import hero as statement_hero
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
@@ -95,7 +96,7 @@ class TestAQuietDeclaredDayIsCompared:
                 agreement.span.recorded_from, agreement.span.recorded_through,
             ) == (_FIRST, _LAST)
             assert len(agreement.compared) == 12
-            assert agreement.disagreeing == []
+            assert agreement.disagreeing == EMPTY_LIST
             assert _day(agreement, _FIRST).bank_lines == _ZERO
             assert _day(agreement, _LAST).bank_lines == _ZERO
 

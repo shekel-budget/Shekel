@@ -22,6 +22,7 @@ from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type
 
 from ._helpers import (
@@ -62,7 +63,7 @@ class TestArchivingACardArchivesItsPayment:
             ]
             assert _reload(Account, card.id).is_active is False
             assert db.session.get(TransferTemplate, payment.id).is_active is False
-            assert _live_rows(payment.id) == []
+            assert _live_rows(payment.id) == EMPTY_LIST
 
     def test_a_row_paid_and_undone_goes_with_the_rest(
         self, app, auth_client, seed_user,
@@ -90,7 +91,7 @@ class TestArchivingACardArchivesItsPayment:
                 "Account 'Visa' archived, and its payment 'Pay off Visa' with "
                 f"it: {len(rows)} projected payment(s) removed."
             ]
-            assert _live_rows(payment.id) == []
+            assert _live_rows(payment.id) == EMPTY_LIST
 
     def test_another_recurring_transfer_into_the_card_still_refuses(
         self, app, auth_client, seed_user,
@@ -286,7 +287,7 @@ class TestTheEditDoor:
                 newest_to_account_id=card.id,
             ).one()
             assert payment.is_active is False
-            assert _live_rows(payment.id) == []
+            assert _live_rows(payment.id) == EMPTY_LIST
 
             auth_client.post(f"/accounts/{card.id}/unarchive")
 

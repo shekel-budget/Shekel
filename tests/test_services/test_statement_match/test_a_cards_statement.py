@@ -33,6 +33,7 @@ from app.services.statement_match import (
     state_rules,
 )
 from app.services.statement_match._rules import RuleView
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import Plan, all_events, event, purchases_of
 from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests.test_services.test_statement_match._builders import (
@@ -232,7 +233,7 @@ class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
         elsewhere = _groceries(seed_user, account=savings)
         line = _charge(seed_user, card)
 
-        assert a_scope(seed_user, card).destinations == ()
+        assert a_scope(seed_user, card).destinations == EMPTY_TUPLE
         with pytest.raises(ValidationError, match="not one this purchase can"):
             _file(seed_user, card, line, transaction_id=elsewhere.id)
         assert not all_events()
@@ -363,7 +364,7 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
             seed_user["user"].id, card.id,
         )
         db.session.commit()
-        assert recorded.refused == ()
+        assert recorded.refused == EMPTY_TUPLE
 
         statement = an_import(seed_user, card)
         _charge(seed_user, card, statement=statement)
@@ -388,7 +389,7 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
             seed_user["user"].id, card.id,
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert len(recorded.refused) == 1
         assert "no recurring envelope for Corner Market" in recorded.refused[0]
         assert db.session.query(MerchantRule).count() == 0
@@ -437,5 +438,5 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
 
         view = RuleView.build(the_accounts(seed_user, card))
 
-        assert view.template_names == {}
+        assert view.template_names == EMPTY_DICT
         assert view.label_for(envelope.template_id) == "Groceries"

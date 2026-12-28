@@ -10,6 +10,7 @@ from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type, make_its_typed_balance_set_it
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
@@ -59,8 +60,8 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
             assert row.app_balance is None
             assert row.compared is False
             assert row.bank_lines == Decimal("-77.00")
-            assert agreement.compared == []
-            assert agreement.disagreeing == []
+            assert agreement.compared == EMPTY_LIST
+            assert agreement.disagreeing == EMPTY_LIST
             assert agreement.app_ahead == _ZERO
 
 
@@ -92,9 +93,9 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
 
             agreement = _agreement(seed_user)
 
-            assert agreement.days != []
-            assert agreement.compared == []
-            assert agreement.disagreeing == []
+            assert agreement.days != EMPTY_LIST
+            assert agreement.compared == EMPTY_LIST
+            assert agreement.disagreeing == EMPTY_LIST
             assert agreement.app_ahead == _ZERO
             assert agreement.bank_ahead == _ZERO
             assert agreement.asserted_total == _ZERO
@@ -154,7 +155,7 @@ class TestTheComparisonStartsTheDayAfterTheBooksOpen:
             assert [day.day for day in agreement.compared] == [
                 date(2026, 2, 3), date(2026, 2, 4),
             ]
-            assert agreement.disagreeing == []
+            assert agreement.disagreeing == EMPTY_LIST
             assert agreement.app_ahead == _ZERO
             assert agreement.bank_ahead == _ZERO
 
@@ -269,8 +270,8 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
                 assert _day(agreement, day).gap is None
             # The MOVEMENT half is unchanged: every drawn day is on or before
             # the opening, so nothing is compared and nothing disagrees.
-            assert agreement.compared == []
-            assert agreement.disagreeing == []
+            assert agreement.compared == EMPTY_LIST
+            assert agreement.disagreeing == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_typo_in_the_opening_shows_on_its_first_day(self, app, seed_user):
@@ -294,7 +295,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
             # 510.00 - 500.00.
             assert agreement.headline.gap == Decimal("10.00")
             assert agreement.standing_gap == Decimal("10.00")
-            assert agreement.compared == []
+            assert agreement.compared == EMPTY_LIST
 
     def test_the_opening_day_counts_toward_a_constant_offset(self, app, seed_user, seed_periods):
         """The typo, then a later statement: +$10.00 on Feb 2 AND Feb 3.
@@ -334,7 +335,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
             assert [day.day for day in agreement.compared] == [
                 date(2026, 2, 3),
             ]
-            assert agreement.disagreeing == []
+            assert agreement.disagreeing == EMPTY_LIST
 
     def test_a_books_day_the_bank_cannot_price_withholds_the_constant(
         self, app, seed_user, seed_periods,

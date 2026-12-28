@@ -9,6 +9,7 @@ from app.services import statement_match
 from app.services.statement_match import Tab
 from app.services.statement_match._verbs import Verb
 
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
@@ -44,7 +45,7 @@ class TestALineWithNoAvailableActNeverEntersTheInbox:
 
         assert counts[Tab.TO_EXPLAIN] == 0
         assert counts[Tab.TRANSFERS] == 1
-        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == []
+        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
 
     def test_the_transfer_card_offers_no_button(self, seed_user):
         """Ruling **R-HW**: a verb with no door renders no submitting control.
@@ -267,7 +268,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         self._an_impossible_line(seed_user)
         db.session.commit()
 
-        assert statement_match.review_set(a_scope(seed_user)).proposals == ()
+        assert statement_match.review_set(a_scope(seed_user)).proposals == EMPTY_TUPLE
         card = _cards(_page(seed_user, Tab.TO_EXPLAIN))[0]
 
         add = card.panel.offer_for(Verb.ADD)
@@ -306,7 +307,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
 
         page = _page(seed_user, Tab.TO_EXPLAIN)
 
-        assert page.unexamined == ()
+        assert page.unexamined == EMPTY_TUPLE
 
 
 class TestAStandingNeverAnswerIsNotADisposition:

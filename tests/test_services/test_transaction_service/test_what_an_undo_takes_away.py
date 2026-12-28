@@ -11,6 +11,7 @@ from app.extensions import db
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_contribution, settled_figure
 from app.services.amount_ownership import state_own_amount
+from tests._empty import EMPTY_LIST
 from tests._events import in_balance
 from tests._test_helpers import (
     amount_basis_for,
@@ -80,7 +81,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             db.session.flush()
 
             assert txn.closed_on is None
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
             assert status_seam.recorded_settlement(txn) is None
             assert settled_figure(txn) is None
 
@@ -178,7 +179,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
                 None, None,
             )
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             assert settled_figure(txn) == Decimal("40.00")
 
             self._revert(txn)
@@ -186,7 +187,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             # The row has no payment of its own to take: its purchases are the
             # record, and they stand (rulings **R-BAL82**, **R-BAL375**).
             assert status_seam.recorded_settlement(txn) is None
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             assert settled_figure(txn) is None
 
             _make_entry(txn.id, "12.50", "Store B")

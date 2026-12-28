@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_LIST
 from tests._events import bought, event_of, matched, paid, payment_of
 from tests._test_helpers import (
     add_txn,
@@ -173,8 +174,8 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                 date(2026, 3, 9),
             )
 
-            assert detail.lines == []
-            assert detail.rows == []
+            assert detail.lines == EMPTY_LIST
+            assert detail.rows == EMPTY_LIST
 
 
 class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:

@@ -53,6 +53,7 @@ from app.services.statement_import._reads import (
     orphan_merchants_by_import,
 )
 
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import matched
 from tests._test_helpers import create_account_of_type, create_custom_debt
 from tests.test_services.test_statement_match._builders import (
@@ -301,7 +302,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         orphans = orphan_merchants_by_import(account.id)
 
         assert orphans == {first.id: [coffee.id], second.id: [coffee_shop.id]}
-        assert lines_by_import(account.id) == {}
+        assert lines_by_import(account.id) == EMPTY_DICT
 
     def test_an_answered_merchant_is_attributed_to_no_import(self, seed_user):
         """A stated rule keeps its merchant, so the delete would not forget it."""
@@ -442,7 +443,7 @@ class TestTheSpanIsArithmeticallyTrue:
         span = _span(seed_user["account"].id)
 
         assert span.line_count == 0
-        assert span.runs == []
+        assert span.runs == EMPTY_LIST
         assert span.net_amount == Decimal("0")
 
 
@@ -523,7 +524,7 @@ class TestTheLineListIsOrderedAndBounded:
         ).first()
         matched(line, a_transaction(seed_user, name="Coffee", amount="25.00"))
 
-        assert matches_by_import(account.id) == {}
+        assert matches_by_import(account.id) == EMPTY_DICT
         assert {
             row.import_id: row.matches_affected
             for row in _history(seed_user["user"].id, account.id)
@@ -562,7 +563,7 @@ class TestTheOfferedSourcesAreTheUSABLEOnes:
         """No reader answers for the sign its bank would state a balance in."""
         debt = create_custom_debt(seed_user, db.session)
 
-        assert available_sources(debt) == []
+        assert available_sources(debt) == EMPTY_LIST
 
     def test_the_label_comes_from_the_ref_table(self, seed_user):
         """IDs for logic, strings for display -- and the string lives in ref.

@@ -26,6 +26,7 @@ from app.services.statement_match import (
     review_set,
 )
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
+from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, share_for
 from tests._cards import add_card
 from tests._test_helpers import create_account_of_type
@@ -499,7 +500,7 @@ class TestThePressCarriesWhatTheCardShowed:
         payload, silent = reconcile_payload(
             MultiDict(reconcile_form_fields(page) + extra),
         )
-        assert silent == ()
+        assert silent == EMPTY_TUPLE
         return submitted_batch(StatementBatchSchema().load(payload))
 
     @pytest.mark.parametrize("ticked", (True, False))

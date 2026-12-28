@@ -47,6 +47,7 @@ from app.models.statement_import import (
     StatementLineSighting,
 )
 from app.models.statement_line_skip import StatementLineSkip
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import load_migration_module
 
 _MIGRATION = load_migration_module(
@@ -354,4 +355,4 @@ class TestTheColumnsAreWhatTheRulingSaid:
             ),
         ).scalars().all()
 
-        assert nullable == []
+        assert nullable == EMPTY_LIST

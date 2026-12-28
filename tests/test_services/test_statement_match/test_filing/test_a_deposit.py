@@ -10,6 +10,7 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.statement_match import import_filed_acts
 
+from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -222,7 +223,7 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
 
             story = _story(filing)
             assert story["filed"] == 0
-            assert story["refused"] == []
+            assert story["refused"] == EMPTY_LIST
             assert len(story["withheld"]) == 1
             assert "count the same money twice" in story["withheld"][0]
             # **The FIGURE as money.**  This sentence is composed in a SERVICE,
@@ -335,7 +336,7 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
 
             story = _story(filing)
             assert story["filed"] == 0
-            assert story["refused"] == [], (
+            assert story["refused"] == EMPTY_LIST, (
                 "a day the pass can see is not a door refusal"
             )
             assert len(story["withheld"]) == 1

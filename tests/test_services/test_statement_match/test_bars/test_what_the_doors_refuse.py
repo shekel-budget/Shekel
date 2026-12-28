@@ -24,6 +24,7 @@ from app.services.statement_match import (
     state_rules,
 )
 
+from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, matches
 from tests.test_services.test_statement_match._builders import (
     answered,
@@ -219,7 +220,7 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
             seed_user, RuleAnswer.TEMPLATE, template_id=envelope.template_id,
         )
 
-        assert outcome.stated == ()
+        assert outcome.stated == EMPTY_TUPLE
         assert len(outcome.refused) == 1
         assert "payment to an account you hold" in outcome.refused[0]
         assert db.session.query(MerchantRule).count() == 0
@@ -242,7 +243,7 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
             category_id=seed_user["categories"]["Groceries"].id,
         )
 
-        assert outcome.stated == ()
+        assert outcome.stated == EMPTY_TUPLE
         assert len(outcome.refused) == 1
         assert db.session.query(MerchantRule).count() == 0
 
@@ -274,7 +275,7 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
         db.session.flush()
 
         stated = self._state(seed_user, RuleAnswer.NEVER)
-        assert stated.refused == ()
+        assert stated.refused == EMPTY_TUPLE
         assert db.session.query(MerchantRule).one().never_a_purchase is True
 
         asked = self._state(seed_user, RuleAnswer.ALWAYS_ASK)
@@ -307,7 +308,7 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
             account_id=seed_user["account"].id,
         )
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         assert db.session.query(MerchantRule).count() == 1
 
     def test_a_stored_answer_that_became_illegal_is_refused_not_ignored(self, seed_user):

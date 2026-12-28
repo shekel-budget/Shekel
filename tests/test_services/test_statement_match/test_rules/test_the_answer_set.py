@@ -21,6 +21,7 @@ from app.services.statement_match import (
 from app.services.statement_match._rules import is_inflow
 from app.services.statement_match._stating import _columns_of
 
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_merchant,
@@ -279,7 +280,7 @@ class TestTheSixAnswersRoundTrip:
                 card.id,
             )
             db.session.flush()
-            assert recorded.refused == ()
+            assert recorded.refused == EMPTY_TUPLE
             assert len(recorded.stated) == 1
             said.append(recorded.stated[0])
 

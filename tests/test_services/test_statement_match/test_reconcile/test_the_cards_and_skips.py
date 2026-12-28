@@ -12,6 +12,7 @@ from app.services.statement_match._sentence import for_skip
 from app.services.statement_match._accepted_view import REGISTER_LIMIT
 from app.services.statement_match._verbs import Verb
 
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_rule,
@@ -166,7 +167,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
             if tab is not Tab.SKIPPED:
                 assert not holders[tab], tab
         assert _counts(_page(seed_user, Tab.TO_EXPLAIN))[Tab.SKIPPED] == 1
-        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == []
+        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
 
     def test_a_line_a_standing_never_answer_bars_is_not_on_this_tab(self, seed_user):
         """Ruling **R-JH**, asked of the tab it names.
@@ -210,7 +211,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
 
         page = _page(seed_user, Tab.SKIPPED)
 
-        assert page.sections == ()
+        assert page.sections == EMPTY_TUPLE
         assert _counts(page)[Tab.SKIPPED] == 0
 
     def test_the_caption_equals_rendered_plus_withheld_at_every_size(self, seed_user):
@@ -344,7 +345,7 @@ class TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY:
         assert counts[Tab.EXPLAINED] == 1
         assert counts[Tab.SKIPPED] == 1
         assert counts[Tab.TO_EXPLAIN] == 0
-        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == []
+        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
 
 
 class TestTheSettledBoundIsLIFTABLE:

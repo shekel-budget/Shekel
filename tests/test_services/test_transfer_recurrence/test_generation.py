@@ -365,11 +365,11 @@ class TestTransferGenerationSharesTheOccurrencePairs:
             assert len(both) == 2
             assert len({row.occurs_on for row in both}) == 2
             # And nothing is logged -- the gap report went with plan step C2-b2.
-            assert [
+            assert not [
                 record for record in caplog.records
                 if getattr(record, "event", None)
                 == "recurrence_occurrence_unplaced"
-            ] == []
+            ]
 
 
 class TestAWeeklyTransfer:

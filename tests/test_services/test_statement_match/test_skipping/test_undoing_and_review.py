@@ -12,6 +12,7 @@ from app.models.statement_import import BankStatementLine
 from app.services import account_service
 from app.services.statement_match import Tab, reconcile_page, review_set, skip_line, unskip_line
 from app.services.statement_match._undisposed import undisposed_lines
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._ledger_reads import account_net
 from tests._test_helpers import open_books_before_the_first_assertion
 from tests.test_services.test_statement_import._placement_builder import _seed_import
@@ -149,7 +150,7 @@ class TestTheReviewPassStopsAsking:
 
         _skip(seed_user, line)
 
-        assert undisposed_lines(account_id) == []
+        assert undisposed_lines(account_id) == EMPTY_LIST
 
     def test_the_pass_renders_no_card_for_it_at_all(self, seed_user):
         """Ruling **R-HP**: a line with an answer is not inbox work.
@@ -180,7 +181,7 @@ class TestTheReviewPassStopsAsking:
 
         after = review_set(a_scope(seed_user))
         assert after.card_subject(line.id) is None
-        assert after.creatable == ()
+        assert after.creatable == EMPTY_TUPLE
 
     def test_undoing_the_skip_puts_the_line_back(self, seed_user):
         """The question returns, which is what makes the act reversible."""

@@ -16,6 +16,7 @@ from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.services import recurring_view
 from app.services.obligations_aggregator import committed_monthly
+from tests._empty import EMPTY_TUPLE
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, ANNUAL
 
 from ._helpers import _ctx, _create_expense, _create_income, _create_savings, _create_transfer
@@ -126,7 +127,7 @@ class TestSubtotals:
         view = recurring_view.build_view(
             [], [], [], _ctx(seed_user),
         )
-        assert view.expenses.rows == ()
+        assert view.expenses.rows == EMPTY_TUPLE
         assert view.expenses.subtotal.monthly == Decimal("0.00")
         assert view.expenses.subtotal.per_paycheck == Decimal("0.00")
 

@@ -18,6 +18,7 @@ from app.services.cash_ledger import (
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.cash_ledger._input_graph import PRICING
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     write_past_the_amount_seam,
     add_txn,
@@ -304,7 +305,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         )
 
         assert first_statements, "the first ask must resolve the projection"
-        assert second_statements == [], (
+        assert second_statements == EMPTY_LIST, (
             "the second row set must answer from the derivation the first "
             f"resolved; got {[text for text, _params in second_statements]}"
         )
@@ -362,7 +363,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         )
 
         assert first_statements, "the first ask must resolve the loan"
-        assert second_statements == [], (
+        assert second_statements == EMPTY_LIST, (
             "the second leg must answer from the loan already resolved; got "
             f"{[text for text, _params in second_statements]}"
         )

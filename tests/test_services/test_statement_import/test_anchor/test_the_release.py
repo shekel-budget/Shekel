@@ -10,6 +10,7 @@ from app.models.account import AccountAnchorHistory
 from app.services.statement_import import release_anchors_from
 from app.services.statement_import._anchor import LineChange, resting_on
 from app.services.statement_import._balance import standing_bank_levels
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_import._placement_builder import (
     _placement,
     _seed_import,
@@ -60,7 +61,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         assert release.anchor_id == level.id
         assert release.released_by_import_id == cause.id
         assert release.lines_changed_from == date(2026, 3, 2)
-        assert standing_bank_levels(seed_user["account"].id) == []
+        assert standing_bank_levels(seed_user["account"].id) == EMPTY_LIST
 
     def test_it_leaves_an_anchor_that_predates_the_change(self, seed_user):
         """A line after an anchor's day says nothing about days before it."""
@@ -185,7 +186,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         assert release is not None
         assert release.released_by_import_id is None
         assert release.lines_changed_from == date(2026, 3, 2)
-        assert standing_bank_levels(seed_user["account"].id) == []
+        assert standing_bank_levels(seed_user["account"].id) == EMPTY_LIST
 
 
 class TestWhichPlacementsRestOnAChangedDay:
@@ -225,7 +226,7 @@ class TestWhichPlacementsRestOnAChangedDay:
             one.level.statement_import_id
             for one in resting_on(standing, LineChange(days=(date(2026, 3, 3),)))
         ] == [row.id]
-        assert resting_on(standing, LineChange(days=(date(2026, 3, 4),))) == []
+        assert resting_on(standing, LineChange(days=(date(2026, 3, 4),))) == EMPTY_LIST
 
     def test_standing_bank_levels_holds_the_placed_ones_only(self, seed_user):
         """A claim with no placement owns no level and is not fetched.

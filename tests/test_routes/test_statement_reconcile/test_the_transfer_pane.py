@@ -23,6 +23,7 @@ from app.services.statement_match._verbs import (
 )
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
+from tests._empty import EMPTY_LIST
 from tests._events import matches
 from tests._test_helpers import (
     create_loan_account,
@@ -301,7 +302,7 @@ class TestThePressFromThePagesOwnBytes:
         response = _post(auth_client, seed_user, _pressed(page, line, ""), page)
 
         assert response.status_code == 200
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
         assert not matches()
 
     def test_unanswered_it_is_refused_and_ticked_separate_it_is_made(self, auth_client, seed_user):
@@ -507,7 +508,7 @@ class TestAnAccountWhoseBooksStartAfterTheLine:
         assert _said(sentence) in _first_box_of(
             answer, f"transfer-question-{line.id}",
         )
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
 
 def _separate_boxes(pane, line):
     """Return the ``(name, value)`` of *line*'s separate box in *pane*, ticked."""

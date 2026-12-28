@@ -18,6 +18,7 @@ from app.services.pay_calendar import (
     paydays_in_month_through,
     projection_paydays_in_month_through,
 )
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._test_helpers import (
     add_txn,
     era_of,
@@ -111,7 +112,7 @@ class TestThirdPaycheckDetection:
             assert 1 in self._three_paycheck_months(calendar, 2026)
             assert projection_paydays_in_month_through(
                 calendar, date(2025, 1, 31),
-            ) == ()
+            ) == EMPTY_TUPLE
 
     def test_the_year_overview_flags_exactly_those_months(self, app, seed_user):
         """THE FIRING CONTROL: the rendered flag is the producer's answer.
@@ -376,7 +377,7 @@ class TestYearOverview:
             assert apr.total_income == Decimal("0")
             assert apr.total_expenses == Decimal("0")
             assert apr.net == Decimal("0")
-            assert apr.day_entries == {}
+            assert apr.day_entries == EMPTY_DICT
 
     def test_year_overview_no_double_counting(self, app, seed_user, seed_periods):
         """Sum of all month totals equals total across all unique transactions."""

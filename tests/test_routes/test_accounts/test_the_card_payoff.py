@@ -23,6 +23,7 @@ from app.models.user import UserSettings
 from app.services import card_payoff
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type, priced_alone
 
 
@@ -323,4 +324,4 @@ class TestARetypeIntoACardMakesItsPayment:
             assert db.session.get(Account, checking_id).account_type_id == (
                 checking_type_id
             )
-            assert _payments_into(checking_id) == []
+            assert _payments_into(checking_id) == EMPTY_LIST

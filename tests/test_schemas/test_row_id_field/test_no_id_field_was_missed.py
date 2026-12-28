@@ -22,6 +22,7 @@ from app.services.statement_match import (
     RuleAnswer,
 )
 from app.services.transfer_service import BalanceAnswer
+from tests._empty import EMPTY_DICT
 from tests._repo_root import REPO_ROOT
 
 from ._helpers import (
@@ -206,7 +207,7 @@ class TestNoIdFieldWasMissed:
             for file, attr, cls in self._class_body_field_calls()
             if cls not in known
         })
-        assert unknown == [], (
+        assert not unknown, (
             "these schema attributes are built by a call this gate cannot "
             "classify, so they are outside the row-id sweep.  Register the "
             "callee: _LAX_INTEGER_FACTORIES if it builds a lax Integer, "
@@ -308,7 +309,7 @@ class TestNoIdFieldWasMissed:
         """
         schema = _helpers.ShownLinesSchema()
         assert schema.load({"shown_lines": ""}) == {"shown_lines": None}
-        assert schema.load({}) == {}
+        assert schema.load({}) == EMPTY_DICT
 
     def test_the_reviewed_row_field_is_strict_about_the_ids_it_carries(self):
         """``ReviewedRowField`` names a ROW and a REVISION, both graded.
@@ -535,7 +536,7 @@ class TestNoIdFieldWasMissed:
         """
         declared = {cls for _, _, cls in self._class_body_field_calls()}
         stale = sorted(_NON_INTEGER_FIELD_SPELLINGS - declared)
-        assert stale == [], (
+        assert not stale, (
             "these field types are listed as declared non-integer spellings "
             "but nothing in the package declares one, so each is a standing "
             "permission for an unreviewed future field (fields.Raw, for one, "
@@ -716,7 +717,7 @@ class TestNoIdFieldWasMissed:
             if cls in _LAX_DECLARATIONS
             and attr not in _NON_ROW_ID_INTEGERS
         ]
-        assert lax == [], (
+        assert not lax, (
             "these fields are declared as the lax fields.Integer, which reads "
             "'١٢', ' 12 ', '+12', '1_0', '007', '-5' and '0' as ids. If the "
             "field names a ROW, declare it as RowId; if it is genuinely a "
@@ -735,7 +736,7 @@ class TestNoIdFieldWasMissed:
             if cls in _LAX_DECLARATIONS
         }
         stale = sorted(_NON_ROW_ID_INTEGERS - declared)
-        assert stale == [], (
+        assert not stale, (
             "these names are allowlisted as non-id integers but no longer "
             f"name a plain Integer field; remove them: {stale}"
         )

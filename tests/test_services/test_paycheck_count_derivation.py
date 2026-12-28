@@ -40,6 +40,7 @@ from app.services.pay_calendar import PayCadence, PayCalendar, PayCalendarError
 from app.services.pay_rhythm import FixedDays
 from app.services.payroll_basis import PayrollBasis
 from app.services.tax_report_service import compute_tax_report
+from tests._empty import EMPTY_LIST
 from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import (
     era_of,
@@ -628,7 +629,7 @@ class TestTheSecondCountIsGone:
                 "SELECT conname FROM pg_constraint "
                 "WHERE conname = 'ck_salary_profiles_positive_periods'"
             )).fetchall()
-            assert found == []
+            assert found == EMPTY_LIST
 
     def test_a_basis_cannot_be_built_without_a_cadence(self):
         """:class:`PayrollBasis` REFUSES to exist without a rhythm.

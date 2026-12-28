@@ -55,6 +55,7 @@ from app.services.statement_match._item_lines import (
 )
 from app.services.statement_match._rules import RuleView
 from tests._card_items import charged_under
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import HowKnown, matches, purchases_of
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_card_interest_for_a_cycle import _bought, _charge
@@ -189,7 +190,7 @@ class TestWhereALineOfACardCanGo:
     @pytest.mark.usefixtures("card")
     def test_no_other_account_offers_one(self, seed_user):
         """Checking owns no item, though its owner has a card."""
-        assert item_choices_on(seed_user["account"].id) == {}
+        assert item_choices_on(seed_user["account"].id) == EMPTY_DICT
 
     @pytest.mark.usefixtures("card")
     def test_what_a_control_submits_reads_back(self):
@@ -250,7 +251,7 @@ class TestAChargeRecorded:
         )
 
         assert (recorded.card_item, recorded.envelope_label) == (_INTEREST, "Interest")
-        assert purchases_of(groceries) == ()
+        assert purchases_of(groceries) == EMPTY_TUPLE
         # Groceries' row and the item's: no third.
         assert db.session.query(Transaction).count() == 2
 
@@ -271,7 +272,7 @@ class TestAChargeRecorded:
             PurchaseCreation(line_id=second.id, card_item=_INTEREST),
         )
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         (row,) = db.session.query(Transaction).all()
         assert [
             (entry.amount, entry.side.bank_day.day) for entry in purchases_of(row)
@@ -421,7 +422,7 @@ class TestTheReceiptOfAPress:
             )),
         )
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         assert (
             outcome.recorded_count, outcome.envelopes_created, outcome.charged_count,
         ) == (1, 1, 1)
@@ -518,7 +519,7 @@ class TestAMerchantsRule:
 
         filing = _file(seed_user, card, statement)
 
-        assert filing.outcome.applied == ()
+        assert filing.outcome.applied == EMPTY_TUPLE
         (withheld,) = filing.withheld
         assert "your records already hold $19.94" in withheld.reason
 
@@ -532,7 +533,7 @@ class TestAMerchantsRule:
 
         filing = _file(seed_user, checking, statement)
 
-        assert filing.outcome.applied == ()
+        assert filing.outcome.applied == EMPTY_TUPLE
         (one,) = review_set(a_scope(seed_user, checking)).creatable
         assert one.placement.kind is PlacementKind.UNRESOLVED
         assert one.placement.unresolved_reason == (
@@ -635,7 +636,7 @@ class TestOneTheOwnerRecordedByHand:
             PurchaseCreation(line_id=line.id, card_item=_FEE),
         )
 
-        assert held is None or held.inside_destination == ()
+        assert held is None or held.inside_destination == EMPTY_TUPLE
 
 
 class TestWhatTheEntryDoes:

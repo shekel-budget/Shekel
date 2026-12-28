@@ -48,6 +48,7 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, Plan, event_of, events_of
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
@@ -302,7 +303,7 @@ class TestTheOfferableLegLoader:
             assert transfer_legs.offerable_transfer_legs(
                 seed_user["account"].id, seed_user["user"].id,
                 seed_user["scenario"].id, {seed_periods[0].id},
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_dated_record_under_a_projected_transfer_is_refused_at_commit(
         self, app, seed_user, seed_periods,

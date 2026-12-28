@@ -28,6 +28,7 @@ from app.services.statement_match import (
     reconcile_page,
     refused_transfers,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -308,7 +309,7 @@ class TestWhatComesBackWithNothingPicked:
         assert not card.came_back
         assert card.panel.transfer is None
         assert not card.panel.offer_for(Verb.TRANSFER).is_open
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
 
 
 class TestTheDoorsRefusalOfTheAccountComesBack:
@@ -336,4 +337,4 @@ class TestTheDoorsRefusalOfTheAccountComesBack:
         assert transfer.chosen.account_id == savings.id
         assert transfer.question is None
         assert transfer.refusal == other_books_refusal(day, opened)
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST

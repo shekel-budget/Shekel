@@ -18,6 +18,7 @@ from app.utils.log_events import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     clear_the_schedule,
     create_account_of_type,
@@ -205,7 +206,7 @@ class TestTransferMaintain:
             )
             db.session.flush()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert {
                 xfer.id for xfer in db.session.query(Transfer).filter_by(
                     transfer_template_id=template.id,
@@ -239,7 +240,7 @@ class TestTransferMaintain:
 
             assert conflict is not None
             assert conflict.retained == [noted.id]
-            assert conflict.overridden == []
+            assert conflict.overridden == EMPTY_LIST
             survivor = db.session.get(Transfer, noted.id)
             assert survivor is not None
             assert survivor.notes == "ask the credit union about this one"
@@ -543,8 +544,8 @@ class TestTransferMaintain:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
-            assert cap.find_all(EVT_TRANSFER_UPDATED) == []
-            assert cap.find_all(EVT_TRANSFER_HARD_DELETED) == []
+            assert cap.find_all(EVT_TRANSFER_UPDATED) == EMPTY_LIST
+            assert cap.find_all(EVT_TRANSFER_HARD_DELETED) == EMPTY_LIST
             db.session.expire_all()
             for xfer_id, version in versions.items():
                 assert db.session.get(Transfer, xfer_id).version_id == version
@@ -592,7 +593,7 @@ class TestTransferMaintain:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
-            assert second.find_all(EVT_TRANSFER_UPDATED) == [], (
+            assert second.find_all(EVT_TRANSFER_UPDATED) == EMPTY_LIST, (
                 "the pass did not converge: it rewrites the same rows forever"
             )
             db.session.expire_all()
@@ -642,7 +643,7 @@ class TestTransferMaintain:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
-            assert cap.find_all(EVT_TRANSFER_UPDATED) == []
+            assert cap.find_all(EVT_TRANSFER_UPDATED) == EMPTY_LIST
             for xfer in db.session.query(Transfer).filter_by(
                 transfer_template_id=template.id,
             ):

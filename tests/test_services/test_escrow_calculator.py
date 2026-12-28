@@ -17,6 +17,7 @@ from app.services.escrow_calculator import (
     project_monthly_escrow,
     resolve_active_lines,
 )
+from tests._empty import EMPTY_LIST
 
 
 def _comp(name, annual, inflation=None, end_date=None, comp_id=1):
@@ -734,7 +735,7 @@ class TestPlanEscrowLineMerge:
 
         assert plan.error is None
         assert plan.versions_to_move == [v1, tomb]
-        assert plan.versions_to_drop == []
+        assert plan.versions_to_drop == EMPTY_LIST
 
     def test_rejects_time_overlap(self):
         """Two concurrent (overlapping) real lines are rejected, not silently merged.
@@ -751,8 +752,8 @@ class TestPlanEscrowLineMerge:
 
         assert plan.error is not None
         assert "overlap" in plan.error.lower()
-        assert plan.versions_to_move == []
-        assert plan.versions_to_drop == []
+        assert plan.versions_to_move == EMPTY_LIST
+        assert plan.versions_to_drop == EMPTY_LIST
 
     def test_rejects_same_date_duplicate(self):
         """Two lines with a real version on the same date are a duplicate, not a split.

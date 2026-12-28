@@ -144,4 +144,4 @@ class TestTheProjectedValuation:
 
         row = _unsaved_row(txn_id=1)
         assert _entry_aware_amount(row, _basis(row)) == Decimal("77.00")
-        assert calls == []
+        assert not calls

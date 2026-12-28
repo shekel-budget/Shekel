@@ -20,6 +20,7 @@ from app.services.statement_match._already_held import (
     HeldRows,
 )
 
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_rule,
@@ -138,7 +139,7 @@ class TestAPassThatCouldNotFinishLookingWITHHOLDS:
                 Decimal("-10.89"),
             ]
             assert "makes that match impossible to accept" in filing.withheld[0].reason
-            assert _purchases_in(envelope) == []
+            assert _purchases_in(envelope) == EMPTY_LIST
 
 
 class TestEveryBoundThePassPublishesWITHHOLDS:

@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.services import transfer_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
@@ -136,7 +137,7 @@ class TestTheUpgrade:
             assert len(before) == 4
             _upgrade()
 
-            assert _twin_rows(ids) == []
+            assert _twin_rows(ids) == EMPTY_LIST
             kept = db.session.execute(text(
                 "SELECT row_id, transfer_id, side_held_record, "
                 "transfer_version_id, "
@@ -367,7 +368,7 @@ class TestTheUpgrade:
                 seed_periods[0],
             )
             db.session.commit()
-            assert _twin_rows([xfer.id]) == []
+            assert _twin_rows([xfer.id]) == EMPTY_LIST
 
             _MIGRATION.refuse_twins_that_cannot_go(db.session.connection())
             _upgrade()
@@ -708,9 +709,9 @@ class TestTheUpgrade:
             # The advice followed: the twin alone repaired.
             _set("transactions", twin["id"], {"category_id": rent})
             _upgrade()
-            assert _cross_user_references() == []
+            assert _cross_user_references() == EMPTY_LIST
             _downgrade()
-            assert _cross_user_references() == []
+            assert _cross_user_references() == EMPTY_LIST
             _upgrade()
 
     @pytest.mark.parametrize(
@@ -801,7 +802,7 @@ class TestTheUpgrade:
             _downgrade()
             _upgrade()
 
-            assert _twin_rows([xfer.id]) == []
+            assert _twin_rows([xfer.id]) == EMPTY_LIST
 
     def test_an_ordinary_row_under_another_users_category_is_not_refused(
         self, app, seed_user, seed_second_user, seed_periods,
@@ -832,7 +833,7 @@ class TestTheUpgrade:
 
             _upgrade()
 
-            assert _twin_rows([xfer.id]) == []
+            assert _twin_rows([xfer.id]) == EMPTY_LIST
             assert db.session.execute(text(
                 "SELECT category_id FROM budget.transactions WHERE id = :t"
             ), {"t": ordinary_id}).scalar_one() == (

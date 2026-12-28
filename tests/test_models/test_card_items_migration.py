@@ -31,6 +31,7 @@ from tests._card_items import (
     run_below_the_card_items,
     up_past_the_card_items,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
     load_migration_module,
@@ -172,7 +173,7 @@ class TestBothDirections:
                 text(_ROWS.format(table="card_items"))
             ).all() == rows
             assert _rule("cash_back") == ([], [])
-            assert _named("card_cash_back_items")["columns"] == []
+            assert _named("card_cash_back_items")["columns"] == EMPTY_LIST
 
     def test_every_row_there_is_becomes_a_cash_back_item(self, app, seed_user):
         """The table held nothing else, so the kind of each is exact."""

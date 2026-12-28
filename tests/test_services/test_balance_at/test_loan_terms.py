@@ -17,6 +17,7 @@ from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
 from app.services.balance_at._secured_debt import _back_projection_by_month
 from app.services.installment_calendar import final_installment_date
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._the_only import the_only
 from tests._test_helpers import (
     create_account_of_type,
@@ -310,7 +311,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             assert resolved.recorded_start == date(2026, 1, 22)
             assert _back_projection_by_month(
                 ctx.loan_walk(loan).stream, resolved.recorded_start,
-            ) == {}
+            ) == EMPTY_DICT
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_start_on_a_due_day_is_not_estimated(self, app, seed_user):
@@ -396,7 +397,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             ctx = BalanceContext.build(seed_user["user"].id)
             # The state this pins (non-vacuity): no payment is recorded, and
             # the latest statement is past the term's last installment.
-            assert ctx.loan_walk(loan).settled_splits == []
+            assert ctx.loan_walk(loan).settled_splits == EMPTY_LIST
             latest = trued_up_on or tracked_from
             assert latest > final_installment_date(
                 date(2025, 10, 15), 15, 3,
@@ -607,7 +608,7 @@ class TestNoPaymentMovesTheRecordedStart:
             assert recorded_start == date(2025, 12, 22)
             assert _back_projection_by_month(
                 bctx.loan_walk(loan).stream, recorded_start,
-            ) == {}
+            ) == EMPTY_DICT
             assert [
                 liability_sign.owed(balance_at.balance_at(loan, bctx, day))
                 for day in (

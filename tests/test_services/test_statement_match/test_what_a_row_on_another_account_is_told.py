@@ -27,6 +27,7 @@ from app.extensions import db
 from app.services.statement_match import file_new_swipes, review_set
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_card, add_savings
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import an_entered_day
 
 from ._builders import (
@@ -94,7 +95,7 @@ class TestWhatToDoAboutIt:
         held = held_as(seed_user, card, a_line(seed_user, card))
 
         assert held.which == "leaving that you have matched to no bank line"
-        assert held.listed_rows == ()
+        assert held.listed_rows == EMPTY_TUPLE
         assert held.what_to_do == (
             "Groceries: Food Lion ($50.00) is on Checking.  If this line is "
             f"that money, do not add it too.  {_CHANGE_IT}"
@@ -354,7 +355,7 @@ class TestARuleThatWaits:
         filing, item = self._filed(seed_user, card, groceries)
 
         [withheld] = filing.withheld
-        assert withheld.said_once == ()
+        assert withheld.said_once == EMPTY_TUPLE
         assert withheld.reason == (
             "your records already hold $12.00 leaving that no bank line "
             "explains, named for Food Lion or inside Groceries, so recording "

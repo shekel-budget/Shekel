@@ -18,6 +18,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
 from app.services.statement_match import review_set
 from app.services.ledger_lines import linked_key, owner_bucket_key
+from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, Plan, made_by, matches, payment_of
 from tests._ledger_reads import budgeted_nets_by_key, ledger_net
 from tests.test_services.test_statement_match._builders import (
@@ -268,7 +269,7 @@ class TestTheLineStopsBeingUnexplained:
 
         _record(seed_user, line)
 
-        assert review_set(a_scope(seed_user)).recordable_inflows == ()
+        assert review_set(a_scope(seed_user)).recordable_inflows == EMPTY_TUPLE
 
     def test_the_row_is_recorded_as_this_acts_creation(self, seed_user):
         """R-GG: an undo takes back what the act MADE, not what it names."""

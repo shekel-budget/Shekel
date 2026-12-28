@@ -24,6 +24,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import RowKind
 from app.services.transaction_service import settle_transaction
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import match_on, matches
 from tests._explained import lines_explained_on
 from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
@@ -83,7 +84,7 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             # ...and the payment is the SAVINGS screen's candidate now.
             (on_savings,) = _offered_for(seed_user, savings, txn)
             assert on_savings.kind is RowKind.SETTLEMENT
-            assert _offered_for(seed_user, checking, txn) == []
+            assert _offered_for(seed_user, checking, txn) == EMPTY_LIST
 
     def test_a_payment_that_shares_its_line_moves_to_no_other_account(
         self, app, seed_user,
@@ -119,7 +120,7 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             assert not match.transfer_ids
 
             pending = status_seam.pending_payment_withdrawal(hotel)
-            assert pending.matches == 0 and pending.lines == ()
+            assert pending.matches == 0 and pending.lines == EMPTY_TUPLE
 
             with pytest.raises(ValidationError, match="with 1 other item[.]"):
                 _correct_tender(hotel, savings.id)

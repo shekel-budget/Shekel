@@ -14,6 +14,7 @@ from app.services import transfer_service
 from app.services.transfer_legs import planned_transfer_legs
 from app.exceptions import NotFoundError
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import transfer_amount
 
 from ._helpers import _create_basic_transfer, _reread
@@ -176,7 +177,7 @@ class TestHideTransfer:
             for account_id in endpoints:
                 assert planned_transfer_legs(
                     account_id, td["scenario"].id, options=(),
-                ) == []
+                ) == EMPTY_LIST
 
     def test_one_hidden_already_is_not_found(self, app, transfer_data):
         """A hidden transfer is absent to this door, as to an edit, and stays hidden."""

@@ -37,6 +37,7 @@ from app.services.statement_match._card_sections import (
 from app.services.statement_match._pairing import (
     DAY_WINDOW,
 )
+from tests._empty import EMPTY_TUPLE
 
 from ._builders import (
     a_bank_line,
@@ -120,8 +121,8 @@ class TestTheRowCountsForTheStoreItNames:
 
         assert held is not None
         assert [row.row_id for row in held.rows] == [logged.ref]
-        assert held.named_for_merchant == ()
-        assert held.inside_destination == ()
+        assert held.named_for_merchant == EMPTY_TUPLE
+        assert held.inside_destination == EMPTY_TUPLE
         assert held.total == Decimal("-50.00")
         assert held.suggested_for(held.rows[0]).line_id == shell.id
 
@@ -232,7 +233,7 @@ class TestOnlyTheNameTakesARowBack:
         )
 
         assert item.already_held is None
-        assert review.held_rows.rows == ()
+        assert review.held_rows.rows == EMPTY_TUPLE
 
 
 class TestTheMatchPaneOffersIt:
@@ -292,7 +293,7 @@ class TestTheMatchPaneOffersIt:
         bill = a_transaction(seed_user, name=MERCHANT, amount="50.00")
         shell, food_lion = _two_charges(seed_user)
         review, _ = _the_line(seed_user, food_lion, taken_by=shell, row_id=bill.id)
-        assert review.held_rows.unexplained == ()
+        assert review.held_rows.unexplained == EMPTY_TUPLE
 
         [card] = [
             card for section in to_explain_sections(review)

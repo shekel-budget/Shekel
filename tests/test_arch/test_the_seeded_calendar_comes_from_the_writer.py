@@ -38,6 +38,7 @@ from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.pay_schedule import PaySchedule
 from app.services import pay_schedule_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     derived_span,
     governing_opening_row,
@@ -129,7 +130,7 @@ class TestEverySeededOwnerHasARecordedCadence:
         schedule row the opening payday had failed to write.
         """
         request.getfixturevalue(periods_fixture)
-        assert _owners_holding_paydays_without_a_schedule() == []
+        assert _owners_holding_paydays_without_a_schedule() == EMPTY_LIST
 
     def test_the_second_owners_have_one_too(self, second_user, seed_second_user):
         """Both isolation owners carry a row, built by the same helper."""

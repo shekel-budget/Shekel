@@ -26,6 +26,7 @@ from app.services.pay_calendar import (
     projection_paydays_in_month_through,
 )
 from app.tax_law import TaxLaw
+from tests._empty import EMPTY_LIST
 from tests._made_up_federal import made_up_credits, made_up_federal
 from tests._tax_configs import payroll_on
 from tests._test_helpers import (
@@ -445,7 +446,7 @@ class TestAWindowMustBelongToTheOwner:
                     rule_of, whole, scenario_id,
                 )
                 db.session.flush()
-                assert created == [], (
+                assert created == EMPTY_LIST, (
                     "resolved against the owner's whole calendar, a rule for "
                     "the month's first paycheck must not fire in its second"
                 )
@@ -496,7 +497,7 @@ class TestAWindowMustBelongToTheOwner:
             # written into the target until step#1084.
             assert recurrence_engine.generate_for_template(
                 monthly_first, narrowed, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_window_is_a_frozen_set(self, app, seed_user):

@@ -15,6 +15,7 @@ import pytest
 
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
+from tests._empty import EMPTY_LIST
 from tests._passkeys import ADDED_AT, ORIGIN, Clock, SoftwareAuthenticator, add
 
 
@@ -58,7 +59,7 @@ def test_the_keeping_refuses_a_registrations_state(user):
         user, json.dumps(authenticator.get(sign_in_options)),
         origin=ORIGIN, state=registration_state,
     ))
-    assert passkey_service.list_passkeys(user.id) == []
+    assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
 
 @pytest.mark.usefixtures("user", "clock")
@@ -70,7 +71,7 @@ def test_the_keeping_refuses_a_sign_ins_state(user):
     _expired(lambda: passkey_service.add_passkey(
         user, json.dumps(authenticator.get(options)), origin=ORIGIN, state=state,
     ))
-    assert passkey_service.list_passkeys(user.id) == []
+    assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
 
 @pytest.mark.usefixtures("user", "clock")

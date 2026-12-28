@@ -19,6 +19,7 @@ from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import entry_service, reconcile_service
 from app.services.money_moved import purchases_of
+from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, bought, event, transferred
 from tests._test_helpers import create_account_of_type, create_transfer, one_off_row_of
 
@@ -78,7 +79,7 @@ def test_a_second_tick_of_the_same_purchase_records_nothing(
     )
 
     second = _reconciled(seed_user, account_id=spent_on.id, observed_on=_LATER)
-    assert _offered_purchase_ids(second) == []
+    assert _offered_purchase_ids(second) == EMPTY_LIST
     assert reconcile_service.record_settled_days(second, {purchase.ref}) == 0
     db.session.commit()
     assert event(purchase.ref).side == recorded

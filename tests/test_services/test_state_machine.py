@@ -40,6 +40,7 @@ from app.services.state_machine import (
     edit_is_locked,
     verify_transition,
 )
+from tests._empty import EMPTY_LIST
 
 
 # ── Helpers ─────────────────────────────────────────────────────────
@@ -431,7 +432,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
                 done: {done, projected},
                 credit: {credit},
             }
-            assert self._trapdoors(retired) == []
+            assert self._trapdoors(retired) == EMPTY_LIST
             assert self._cannot_reach_projected(retired, projected) == [
                 credit,
             ], (

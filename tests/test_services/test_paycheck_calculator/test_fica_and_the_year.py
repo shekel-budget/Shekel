@@ -10,6 +10,7 @@ import pytest
 from app.services.tax_calculator import FicaYearToDate, calculate_fica
 from app.services.paycheck_calculator import project_salary, PaycheckBreakdown
 from app.utils.money import ZERO
+from tests._empty import EMPTY_LIST
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
@@ -163,7 +164,7 @@ class TestProjectSalary:
             payroll_on(payroll_basis(base_profile, []), {2026: simple_tax_configs}),
             [],
         )
-        assert result == []
+        assert result == EMPTY_LIST
 
     def test_configs_by_year_applies_each_periods_own_year(
         self, base_profile, simple_bracket_set, standard_fica,

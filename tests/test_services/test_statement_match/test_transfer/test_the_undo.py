@@ -23,6 +23,7 @@ from app.services.statement_match._removals import ReleasedMatch
 from app.services.template_amount_service import amount_versions
 from app.routes.accounts._statement_release import _release_report
 
+from tests._empty import EMPTY_LIST
 from tests._events import Plan, all_made, matches
 from tests._form_controls import enabled_form_controls
 from tests._test_helpers import bare_rule
@@ -145,8 +146,8 @@ class TestWithNoOtherLineItGoes:
 
         released = _undo(seed_user, seed_user["account"], made.match_id)
 
-        assert transfers_of(seed_user) == []
-        assert definitions_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
+        assert definitions_of(seed_user) == EMPTY_LIST
         assert db.session.query(TemplateAmountVersion).filter(
             TemplateAmountVersion.transfer_template_id.isnot(None),
         ).count() == 0
@@ -231,8 +232,8 @@ class TestItGoesWithTheLastLine:
 
         released = _undo(seed_user, savings, accepted.match_id)
 
-        assert transfers_of(seed_user) == []
-        assert definitions_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
+        assert definitions_of(seed_user) == EMPTY_LIST
         assert (released.removed_rows, released.removed_cash) == (
             1, Decimal("500.00"),
         )
@@ -249,8 +250,8 @@ class TestItGoesWithTheLastLine:
 
         last = _undo(seed_user, seed_user["account"], made.match_id)
 
-        assert transfers_of(seed_user) == []
-        assert definitions_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
+        assert definitions_of(seed_user) == EMPTY_LIST
         assert (last.removed_rows, last.removed_cash) == (1, Decimal("-500.00"))
 
 
@@ -571,8 +572,8 @@ class TestDeletingTheImportsInEitherOrder:
         )
         db.session.commit()
 
-        assert transfers_of(seed_user) == []
-        assert definitions_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
+        assert definitions_of(seed_user) == EMPTY_LIST
         assert (last.rows_removed, last.cash_removed) == (1, Decimal("500.00"))
 
     def test_the_savings_import_then_the_checking_one(self, seed_user):
@@ -593,8 +594,8 @@ class TestDeletingTheImportsInEitherOrder:
         )
         db.session.commit()
 
-        assert transfers_of(seed_user) == []
-        assert definitions_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
+        assert definitions_of(seed_user) == EMPTY_LIST
         assert (last.rows_removed, last.cash_removed) == (
             1, Decimal("-500.00"),
         )

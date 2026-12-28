@@ -72,6 +72,7 @@ from app.services import recurrence_engine
 from app.services.recurring_definition import read_definition
 from app.utils.by_day import ByDay
 from app.utils.leftover import EnvelopePaychecks, EnvelopeTurn
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import (
     make_cadence_rule,
     state_template_price,
@@ -283,7 +284,7 @@ class TestWhatTheBooksDrop:
 
         assert placements_below_the_books(
             _monthly(date(2026, 3, 22)), calendar,
-        ) == ()
+        ) == EMPTY_TUPLE
 
     def test_an_envelope_is_dropped_by_its_paychecks_last_day(self):
         """R-PC89 through the same predicate: the straddled paycheck is kept.
@@ -821,7 +822,7 @@ class TestTheBooksNeverEndTheRule:
             reading, resolved=once, placements=walk.kept,
             below_the_books=walk.below_the_books,
         )
-        assert _dates(spent.placements) == []
+        assert _dates(spent.placements) == EMPTY_LIST
         assert once.closing.has_closed(
             on=after_the_second, reading=spent.bound_reading,
         )

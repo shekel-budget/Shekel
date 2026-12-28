@@ -12,6 +12,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import balance_at, cash_anchor_service, cash_ledger
 from app.services.balance_at._assertions import assertion_corrections
+from tests._empty import EMPTY_LIST
 from tests._seed_owner_fixtures import SEED_USER_BOOTSTRAP_START
 from tests._test_helpers import (
     account_never_asserted,
@@ -645,7 +646,7 @@ class TestCashAnchorHistory:
                 account, balance_at.BalanceContext.build(user_id),
             )
 
-            assert history.rows == []
+            assert history.rows == EMPTY_LIST
             assert history.opening.equity == Decimal("0.00")
 
     @pytest.mark.usefixtures("seed_periods_today")

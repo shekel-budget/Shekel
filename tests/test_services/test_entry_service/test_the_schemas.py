@@ -12,6 +12,7 @@ from app.services import entry_service
 from app.schemas.validation import EntryCreateSchema, EntryUpdateSchema
 from app.exceptions import ValidationError
 from app.extensions import db
+from tests._empty import EMPTY_DICT
 from tests._events import event
 from tests._test_helpers import typed
 
@@ -356,7 +357,7 @@ class TestEntryUpdateSchema:
         with app.app_context():
             schema = EntryUpdateSchema()
             data = schema.load({})
-            assert data == {}
+            assert data == EMPTY_DICT
 
     def test_update_rejects_zero_amount(self, app):
         """Amount of 0 is rejected in update schema too.

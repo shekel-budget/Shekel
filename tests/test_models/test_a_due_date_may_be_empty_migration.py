@@ -28,6 +28,7 @@ from app.services.one_time_transfer import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import IncomeCreation, accept_match
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     constraint_name_from,
     create_account_of_type,
@@ -596,7 +597,7 @@ class TestTheDowngrade:
 
         assert len(there) == 1
         assert there[0].endswith("(due_date) WHERE (due_date IS NOT NULL)")
-        assert _indexes_on_the_date_alone() == []
+        assert _indexes_on_the_date_alone() == EMPTY_LIST
 
     def test_a_transfer_naming_no_definition_stays_as_it_was(self, items):
         """Its empty date is its loan's monthly day, which no paycheck answers."""

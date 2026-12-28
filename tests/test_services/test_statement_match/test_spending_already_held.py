@@ -55,6 +55,7 @@ from app.services.statement_match._pairing import (
     DAY_WINDOW,
 )
 
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import undo_payment
 
 from ._builders import (
@@ -151,7 +152,7 @@ class TestAHandLoggedRowNamedForTheMerchantIsFound:
         held = _the_fact_for(seed_user, line)
 
         assert [row.row_id for row in held.named_for_merchant] == [logged.ref]
-        assert held.inside_destination == ()
+        assert held.inside_destination == EMPTY_TUPLE
         assert held.total == Decimal("-50.00")
         assert held.why_it_could_double_count == (
             "your records already hold $50.00 leaving that no bank line "
@@ -211,7 +212,7 @@ class TestARowInsideTheRulesEnvelopeIsFound:
         held = _the_fact_for(seed_user, line)
 
         assert held is not None
-        assert held.named_for_merchant == ()
+        assert held.named_for_merchant == EMPTY_TUPLE
         assert [row.row_id for row in held.inside_destination] == [logged.ref]
         assert "inside Groceries" in held.why_it_could_double_count
 

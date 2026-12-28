@@ -12,6 +12,7 @@ from app.services.cash_ledger import (
 )
 from app.services.transfer_legs import planned_transfer_legs
 from app.services.cash_ledger._input_graph import PRICING, _load_options
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     capture_sql_statements,
     transfer_amount,
@@ -154,7 +155,7 @@ class TestTheAmountModelsOwnEagerLoad:
                 lambda: amounts_by_key(legs, basis),
             )
 
-            assert statements == [], (
+            assert statements == EMPTY_LIST, (
                 "pricing a loaded row set must issue no query; got "
                 f"{[text for text, _params in statements]}"
             )
@@ -193,7 +194,7 @@ class TestTheAmountModelsOwnEagerLoad:
             assert statements, (
                 "an unloaded row set must reach the database for its parents"
             )
-            assert statements_again == [], (
+            assert statements_again == EMPTY_LIST, (
                 "a set the door has loaded must price with no further query; "
                 f"got {[text for text, _params in statements_again]}"
             )

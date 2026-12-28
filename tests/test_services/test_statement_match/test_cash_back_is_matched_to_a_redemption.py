@@ -46,6 +46,7 @@ from app.services.statement_match._verbs import (
     TRANSFER_SHUT_CASH_BACK,
     Verb,
 )
+from tests._empty import EMPTY_TUPLE
 from tests._events import event, matches
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
@@ -319,7 +320,7 @@ class TestTheMoney:
             a_submission(scope, lines=(line,), transactions=(row,)), scope,
         )
 
-        assert totals.options == ()
+        assert totals.options == EMPTY_TUPLE
         assert '"Rewards" is not' in totals.refusal
 
     def test_transfer_is_shut_and_its_door_refuses(self, seed_user, card):
@@ -497,7 +498,7 @@ class TestWhatTheOwnerIsTold:
 
         held = held_as(seed_user, card, line)
 
-        assert held.listed_rows == ()
+        assert held.listed_rows == EMPTY_TUPLE
         assert held.what_to_do == (
             "Rewards ($25.00) is on Checking.  If this line is that money, "
             f"delete that row, and then record this line here.  {_WHY}"
@@ -538,7 +539,7 @@ class TestWhatTheOwnerIsTold:
             "If this line is those, match it against them instead of "
             "recording it here."
         )
-        assert held.said_once == ()
+        assert held.said_once == EMPTY_TUPLE
 
     def test_the_add_refusal_says_the_same_and_how_to_say_it_is_separate(
         self, seed_user, card,

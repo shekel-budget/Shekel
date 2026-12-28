@@ -11,6 +11,7 @@ from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.statement_match._hero import hero as statement_hero
 from tests._dated_books import a_row_settled_on
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     append_balance_assertion,
     make_its_typed_balance_set_it,
@@ -156,7 +157,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
             agreement = _agreement(seed_user)
 
             assert _day(agreement, date(2026, 3, 3)).agrees is True
-            assert agreement.disagreeing == []
+            assert agreement.disagreeing == EMPTY_LIST
 
 
 class TestTheSpanStopsAtTheReadersNow:
@@ -211,9 +212,9 @@ class TestTheSpanStopsAtTheReadersNow:
             agreement = _agreement(seed_user)
 
             assert agreement is not None
-            assert agreement.days == []
+            assert agreement.days == EMPTY_LIST
             assert agreement.span.recorded_through == beyond + timedelta(days=1)
-            assert agreement.compared == []
+            assert agreement.compared == EMPTY_LIST
             assert agreement.constant_offset is None
 
     @pytest.mark.usefixtures("seed_periods")

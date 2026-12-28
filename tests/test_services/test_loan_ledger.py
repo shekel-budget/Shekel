@@ -33,6 +33,7 @@ from app.models.loan_features import RateHistory
 from app.services import loan_ledger, loan_loaders
 from app.services.balance_at._fold import fold_loan_balances
 from app.services.rate_period_engine import period_for_date
+from tests._empty import EMPTY_DICT
 from tests._ledger_reads import (
     assert_fold_matches_postings_every_day,
     posted_loan_balance_at,
@@ -167,7 +168,7 @@ class TestFoldIsTotal:
         """An empty date list is an empty map, not a raise or a default date."""
         with app.app_context():
             loan = _make_loan(seed_user)
-            assert _fold(loan, seed_user, []) == {}
+            assert _fold(loan, seed_user, []) == EMPTY_DICT
 
     @pytest.mark.usefixtures("seed_periods")
     def test_duplicate_and_unsorted_dates_are_answered_independently(self, app, seed_user):
@@ -329,7 +330,7 @@ class TestTheFoldTakesNoCalendarAndThePackageHoldsNone:
                     offenders.append(f"{module.name}: imports app.extensions")
                 elif isinstance(node, ast.Attribute) and node.attr == "query":
                     offenders.append(f"{module.name}: reaches a .query")
-        assert offenders == [], (
+        assert not offenders, (
             f"loan_ledger owns no session as of plan step C2-d; found {offenders}"
         )
 

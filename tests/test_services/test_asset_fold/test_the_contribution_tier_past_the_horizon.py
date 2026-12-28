@@ -329,7 +329,7 @@ class TestTheBaseCountsTheEstimatedTransfers:
         assert _contributed_through(
             account, _ctx(seed_user, as_of), _HORIZON, params, feed,
         ) == Decimal("1715.22")
-        assert walks == []
+        assert not walks
         assert _contributed_through(
             account, _ctx(seed_user, as_of), date(2026, 6, 30), params, feed,
         ) == Decimal("2286.96")

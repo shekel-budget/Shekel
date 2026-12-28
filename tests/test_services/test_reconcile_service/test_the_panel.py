@@ -12,6 +12,7 @@ from app.models.transaction import Transaction
 from app.services import account_service, cash_ledger, reconcile_service
 from app.utils.log_events import EVT_TRANSACTIONS_RECONCILED
 from app.services.row_valuation import settled_figure
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import bought
 from tests._paid_on import paid_on
 from tests._test_helpers import outstanding_set_of
@@ -173,7 +174,7 @@ class TestTheCashFigureBesideTheBookedOne:
 
             db.session.expire_all()
             settled = db.session.get(Transaction, txn.id)
-            assert settled.covering_movements == []
+            assert settled.covering_movements == EMPTY_LIST
             assert paid_on(settled, settled.account_id) == Decimal("0.00")
             assert sum(
                 (
@@ -434,7 +435,7 @@ class TestTheSectionsAndTheOrder:
                 for group in self._resolved(seed_user).groups
             }
             assert len(by_id[envelope.id].purchases) == 1
-            assert by_id[bill.id].purchases == ()
+            assert by_id[bill.id].purchases == EMPTY_TUPLE
 
     def test_every_kind_has_a_rank_and_a_label(self):
         """The section vocabulary is TOTAL over its own members.

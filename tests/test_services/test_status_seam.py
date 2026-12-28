@@ -30,6 +30,7 @@ from app.models.transaction import Transaction
 from app.services import pay_period_service, status_seam
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     an_entered_day,
     one_off_row_of,
@@ -216,7 +217,7 @@ class TestApplyStatusChangeSettleDay:
                         settlement=settlement_if_settling(txn, done_id),
                     )
             assert "must be a date" in str(exc.value)
-            assert calls == [], (
+            assert not calls, (
                 "the seam was ENTERED with an instant; the value type's "
                 "constructor is supposed to refuse it at the caller"
             )
@@ -787,7 +788,7 @@ class TestAnUndatedCloseOfNothingTakesADay:
             # Its status laid by hand (``_make_txn``), so it says no day and holds no payment.
             txn = _make_txn(seed_user, seed_periods[0], status=StatusEnum.DONE)
             assert _settled_day(txn) is None
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
 
             status_seam.apply_status_change(
                 txn, txn.status_id, settle_day=an_entered_day(display_today()),
@@ -795,7 +796,7 @@ class TestAnUndatedCloseOfNothingTakesADay:
             db.session.flush()
 
             assert _settled_day(txn) == display_today()
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
                 None, None,
             )

@@ -25,6 +25,7 @@ from app.models.transaction import Transaction
 from app.services import cash_ledger, money_moved, transaction_service
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import Plan, events_of, purchases_of
 from tests._test_helpers import generate_row_of, make_expense_template, planted_basis
 
@@ -287,7 +288,7 @@ class TestAPartCardEnvelope:
             ] == [(purchase.ref, Decimal("-120.00"), display_today())]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_closing_a_whole_card_envelope_changes_neither_balance(
         self, app, auth_client, seed_user, seed_periods,

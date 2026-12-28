@@ -165,7 +165,7 @@ class TestTheCallersRenderParseableAttributes:
         ]
         assert len(controls) > 3, "the page rendered no controls to grade"
         offenders = [t for t in controls if ESCAPED_ATTRIBUTE in t]
-        assert offenders == [], offenders
+        assert not offenders, offenders
 
     def test_a_422_re_render_keeps_its_aria_parseable(self, bare_auth_client):
         """The refusal path, where ``aria-invalid`` is actually emitted."""

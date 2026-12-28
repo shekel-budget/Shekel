@@ -60,6 +60,7 @@ from sqlalchemy import text
 
 from app.audit_infrastructure import AUDITED_TABLES
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
@@ -265,7 +266,7 @@ class TestNotAudited:
                     "WHERE tgrelid = ('ref.' || :t)::regclass "
                     "  AND NOT tgisinternal"
                 ), {"t": table}).scalars().all()
-                assert triggers == [], (
+                assert triggers == EMPTY_LIST, (
                     f"ref.{table} carries triggers {triggers}; the migration "
                     f"attaches none."
                 )

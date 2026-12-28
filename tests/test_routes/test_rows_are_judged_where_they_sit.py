@@ -57,6 +57,7 @@ from app.services.recurring_definition import resolved_rule_of
 from app.utils.books_boundary import BooksDay
 from app.utils.by_day import ByDay
 from app.utils.dates import display_today
+from tests._empty import EMPTY_DICT
 from tests.test_routes.test_a_revert_below_the_books import _projected
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
     _open_books_directly,
@@ -610,7 +611,7 @@ class TestAFloorlessDefinitionIsNotWalked:
             assert dropped_by_the_books(
                 rows[0].template, replace(resolved, books_opened=ByDay(None)),
                 calendar_for(seed_user["user"].id),
-            ) == {}
+            ) == EMPTY_DICT
 
 
 class TestTheLoadersPrefilter:

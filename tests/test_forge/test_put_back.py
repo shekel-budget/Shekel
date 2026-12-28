@@ -18,6 +18,7 @@ import time
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests.test_forge._installed import BROKEN, Forge, held
 
 _LATER = "the dump of what came later."
@@ -322,7 +323,7 @@ def test_after_a_rollback_of_the_root_it_changes_nothing(forge):
 
     assert done.returncode == 1
     assert f"put-back: {forge.state} cannot be written" in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST
     assert forge.containers() == containers
     assert forge.volume.read_text(encoding="utf-8") == _LATER
     assert held(old / "data") == forge.since
@@ -335,7 +336,7 @@ def test_it_waits_for_its_turn(forge):
         fcntl.flock(lock, fcntl.LOCK_EX)
         with pytest.raises(subprocess.TimeoutExpired):
             forge.run("put-back.sh", forge.copy, timeout=1)
-        assert forge.asked() == []
+        assert forge.asked() == EMPTY_LIST
     assert forge.run("put-back.sh", forge.copy).returncode == 0
     _is_back(forge)
 
@@ -346,4 +347,4 @@ def test_it_needs_a_copy(forge, count):
     done = forge.run("put-back.sh", *[forge.copy] * count)
     assert done.returncode == 2
     assert "usage: homelab-forge-put-back COPY [SET]" in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST

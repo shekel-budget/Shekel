@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests.test_forge._installed import BROKEN, Forge, held
 
 #: systemd, starting the unit, which waits for the forge's lock: noted, and refused while another
@@ -71,7 +72,7 @@ def _is_upgraded(forge: Forge) -> pathlib.Path:
     assert forge.volume.read_text(encoding="utf-8") == "the dump"
     assert held(forge.state / "data") == forge.data
     assert held(forge.current()) == held(forge.set)
-    assert _left(forge) == []
+    assert _left(forge) == EMPTY_LIST
     copy = max(forge.copies.iterdir())
     assert held(copy / "data") == forge.data
     return copy
@@ -86,7 +87,7 @@ def _as_it_was(forge: Forge) -> None:
     assert {one["state"] for one in standing.values()} == {"healthy"}
     assert forge.volume.read_text(encoding="utf-8") == "the dump"
     assert held(forge.state / "data") == forge.data
-    assert _left(forge) == []
+    assert _left(forge) == EMPTY_LIST
     assert not forge.started.exists()
 
 
@@ -369,4 +370,4 @@ def test_it_takes_no_argument(forge):
     done = forge.run("upgrade.sh", "--now")
     assert done.returncode == 2
     assert "usage: homelab-forge-upgrade" in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST

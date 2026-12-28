@@ -87,7 +87,7 @@ class TestAWriteTouchesNoRowItDidNotName:
                 text for text, _params in statements
                 if text.lstrip().upper().startswith("UPDATE BUDGET.PAY_PERIODS")
             ]
-            assert updates == []
+            assert not updates
 
     def test_retiring_a_payday_issues_no_update(self, app, bare_user):
         """A truncate deletes rows, and touches no survivor.
@@ -127,7 +127,7 @@ class TestAWriteTouchesNoRowItDidNotName:
                 text for text, _params in statements
                 if text.lstrip().upper().startswith("UPDATE BUDGET.PAY_PERIODS")
             ]
-            assert updates == []
+            assert not updates
 
     def test_an_existing_period_keeps_its_id_and_its_transactions(
         self, app, seed_user, seed_periods,

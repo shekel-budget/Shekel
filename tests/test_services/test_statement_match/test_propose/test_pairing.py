@@ -8,6 +8,7 @@ from decimal import Decimal
 from app.services.statement_match import DAY_WINDOW
 from app.services.statement_match._subjects import CandidateRow, RowKind
 from app.services.statement_match._propose import _day_buckets
+from tests._empty import EMPTY_LIST
 
 from ._helpers import _offers, _DAY, _PERIOD, _period, _line, _row, _bill
 
@@ -86,7 +87,7 @@ class TestTheWindowAccessorItself:
         )
 
         assert nowhere.expected_window is None
-        assert _offers([_line(1, "-25.00", _DAY)], [nowhere]) == []
+        assert _offers([_line(1, "-25.00", _DAY)], [nowhere]) == EMPTY_LIST
         assert _day_buckets([_row(2, "-5.00", _DAY), nowhere])[0][_DAY] == [
             _row(2, "-5.00", _DAY),
         ]
@@ -111,12 +112,12 @@ class TestOneLineToOneRow:
         """The predicate is EXACT: a near miss is not a match."""
         assert _offers(
             [_line(1, "-180.00")], [_row(10, "-180.05")],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_outside_the_window_is_not_proposed(self):
         """One day past the bound, and the bound is what it says it is."""
         far = _DAY + timedelta(days=DAY_WINDOW + 1)
-        assert _offers([_line(1, "-180.00")], [_row(10, "-180.00", far)]) == []
+        assert _offers([_line(1, "-180.00")], [_row(10, "-180.00", far)]) == EMPTY_LIST
 
     def test_at_the_window_edge_is_proposed(self):
         """The control for the arm above: the bound is inclusive."""
@@ -140,7 +141,7 @@ class TestOneLineToOneRow:
         row = _row(10, "-180.00", settled_on=date(2026, 5, 1),
                    period=(date(2026, 5, 1), date(2026, 5, 14)))
 
-        assert _offers([_line(1, "-180.00", date(2026, 5, 17))], [row]) == []
+        assert _offers([_line(1, "-180.00", date(2026, 5, 17))], [row]) == EMPTY_LIST
 
     def test_a_row_with_no_recorded_day_is_reachable_at_all(self):
         """The bank is the only evidence about a row nobody has settled.
@@ -361,7 +362,7 @@ class TestTheFloorIsAppliedPerPAIRAndNotPerAmountGroup:
         second = _line(2, "-25.00", date(2026, 3, 4))
         purchase = self._undated_purchase(date(2026, 7, 27))
 
-        assert _offers([first, second], [purchase]) == []
+        assert _offers([first, second], [purchase]) == EMPTY_LIST
 
 
 class TestAProposalSaysWhichOfThreeThingsItWouldDO:

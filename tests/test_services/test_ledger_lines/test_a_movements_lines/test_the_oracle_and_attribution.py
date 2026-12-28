@@ -14,6 +14,7 @@ from app.services import transfer_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._empty import EMPTY_DICT
 from tests._events import paid, payment_of, reopened
 from tests._ledger_reads import account_net, budgeted_nets_by_period
 from tests._records_oracle import posted_purchase_effect
@@ -194,7 +195,7 @@ class TestPeriodAttribution:
             assert not txn.status.is_settled and payment_of(txn) is None
 
             # Neither paycheck holds a line.
-            assert budgeted_nets_by_period(db.session, seed_user["scenario"].id) == {}
+            assert budgeted_nets_by_period(db.session, seed_user["scenario"].id) == EMPTY_DICT
 
             # A later re-settle books into the NEW period alone, on the seam's
             # stamp.
@@ -240,4 +241,4 @@ class TestPeriodAttribution:
 
             # P holds $0.00 on both real keys and transit, and F holds nothing:
             # the read holds no $0.00 line, so neither paycheck is here.
-            assert budgeted_nets_by_period(db.session, seed_user["scenario"].id) == {}
+            assert budgeted_nets_by_period(db.session, seed_user["scenario"].id) == EMPTY_DICT

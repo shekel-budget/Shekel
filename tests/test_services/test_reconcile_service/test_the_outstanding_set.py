@@ -11,6 +11,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import account_service, reconcile_service
 from app.services.pay_calendar import PayCalendar, calendar_for
+from tests._empty import EMPTY_LIST
 from tests._events import bought, event, paid, shown
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
@@ -140,7 +141,7 @@ class TestTheOutstandingSet:
             )
             db.session.commit()
 
-            assert self._listed(seed_user) == []
+            assert self._listed(seed_user) == EMPTY_LIST
             assert self._reconcile(seed_user, [entry.ref]) == 0
 
             assert event(entry.ref).side.bank_day.day == _BEFORE_THE_STATEMENT
@@ -162,7 +163,7 @@ class TestTheOutstandingSet:
             entry = _outstanding_debit(txn, purchased_on=_AFTER_THE_STATEMENT)
             db.session.commit()
 
-            assert self._listed(seed_user) == []
+            assert self._listed(seed_user) == EMPTY_LIST
             assert self._reconcile(seed_user, [entry.ref]) == 0
 
             assert event(entry.ref).side.bank_day is None
@@ -267,7 +268,7 @@ class TestTheOutstandingSet:
             entry_b = _outstanding_debit(txn_b)
             db.session.commit()
 
-            assert self._listed(seed_user) == []
+            assert self._listed(seed_user) == EMPTY_LIST
             assert self._reconcile(seed_user, [entry_b.ref]) == 0
 
             assert event(entry_b.ref).side.bank_day is None
@@ -304,7 +305,7 @@ class TestTheOutstandingSet:
 
             # Checking: not offered, not stamped -- the money never moved
             # through it.
-            assert self._listed(seed_user) == []
+            assert self._listed(seed_user) == EMPTY_LIST
             assert self._reconcile(seed_user, [swipe.ref]) == 0
             assert event(swipe.ref).side.bank_day is None
 
@@ -359,7 +360,7 @@ class TestTheOutstandingSet:
             )
             db.session.commit()
 
-            assert self._listed(seed_user) == []
+            assert self._listed(seed_user) == EMPTY_LIST
             assert self._reconcile(seed_user, [other_entry.ref]) == 0
 
             assert event(other_entry.ref).side.bank_day is None
@@ -512,7 +513,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
 
             offered = outstanding_set_of(_reconciled(seed_user))
 
-            assert self._listed(seed_user) == []
+            assert self._listed(seed_user) == EMPTY_LIST
             assert offered.purchase_count == 0
             assert offered.purchase_total == Decimal("0.00")
 

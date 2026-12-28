@@ -43,6 +43,7 @@ from app.extensions import db
 from app.models.pay_schedule import PaySchedule
 from app.models.salary_profile import SalaryProfile
 from app.services import pay_era_write
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     restore_pay_period_derived_columns,
     start_test_pay_list,
@@ -358,7 +359,7 @@ class TestTheRoundTripIsAFixedPoint:
             assert db.session.execute(text(
                 "SELECT 1 FROM pg_constraint "
                 "WHERE conname = 'ck_salary_profiles_positive_periods'"
-            )).fetchall() == []
+            )).fetchall() == EMPTY_LIST
 
 
 class TestTheUpgradeReportsWhatItCorrects:
@@ -438,4 +439,4 @@ class TestTheUpgradeReportsWhatItCorrects:
                 r.getMessage() for r in caplog.records
                 if r.levelno >= logging.WARNING and "R-F16" in r.getMessage()
             ]
-            assert warned == []
+            assert not warned

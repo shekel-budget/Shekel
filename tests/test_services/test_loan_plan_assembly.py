@@ -35,6 +35,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.amount_ownership import AmountOwnership
 from app.services.loan_ledger import ClosingCash, LoanCalendar
+from tests._empty import EMPTY_LIST
 from tests.oracles.loan_forward_fold import fold_forward
 from tests._test_helpers import (
     add_escrow_line,
@@ -821,9 +822,9 @@ def test_the_cache_stores_on_membership_not_truthiness():
         builds.append(1)
         return []
 
-    assert _memoize_once(ctx, cache, account, _build_empty) == []
+    assert _memoize_once(ctx, cache, account, _build_empty) == EMPTY_LIST
     # The SECOND read must be served from the cache even though the value is falsy.
-    assert _memoize_once(ctx, cache, account, _build_empty) == []
+    assert _memoize_once(ctx, cache, account, _build_empty) == EMPTY_LIST
     assert builds == [1], "an empty result must cache, not re-derive"
 
 
@@ -871,8 +872,8 @@ def test_the_primitive_refuses_an_account_the_pass_does_not_own():
     with pytest.raises(ForeignAccountError) as excinfo:
         _memoize_once(ctx, cache, foreign, lambda: builds.append(1) or [])
 
-    assert builds == [], "the derivation must not run for a foreign account"
-    assert cache == {}, "a refused account must leave no state on the pass"
+    assert not builds, "the derivation must not run for a foreign account"
+    assert not cache, "a refused account must leave no state on the pass"
     # The message names both owners and the account, because the failure it
     # reports is a caller pairing two values wrongly and neither id alone
     # identifies which pairing.

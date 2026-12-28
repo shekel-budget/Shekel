@@ -23,6 +23,7 @@ from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.services.definition_accounts import accounts_of
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import leftover_answer_for, rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST, WEEKLY
 from tests.test_routes._coming_dates_list import listed_by
@@ -371,7 +372,7 @@ class TestWhatThePageSaysAfter:
         assert [day for day, _payday in before][:2] == [_MAR_15, _MAR_28]
 
         _saved(auth_client, paying, recurrence_end_mode="on_date", end_date="2026-03-05")
-        assert _to_pay(paying) == []
+        assert _to_pay(paying) == EMPTY_LIST
         _saved(auth_client, paying, recurrence_end_mode="never")
 
         assert _to_pay(paying) == before

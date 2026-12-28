@@ -8,6 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.services.pay_calendar import DerivedPeriod, derive_periods
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import era_of, eras_of
 from tests.oracles.pay_calendar_derivation import IRREGULAR_SHAPES, shape
 
@@ -118,7 +119,7 @@ class TestIrregularShapeSweep:
         Measured on production 2026-08-08: user 2 is a companion with zero
         paydays, so no step may assume every user row has a schedule.
         """
-        assert derive_periods([], (era_of(_OPENING, 14),)) == ()
+        assert derive_periods([], (era_of(_OPENING, 14),)) == EMPTY_TUPLE
 
 
 # ---------------------------------------------------------------------------

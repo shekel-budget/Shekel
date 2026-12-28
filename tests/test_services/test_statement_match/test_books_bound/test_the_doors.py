@@ -21,6 +21,7 @@ from app.services.statement_match import (
     review_set,
 )
 
+from tests._empty import EMPTY_TUPLE
 from tests._events import events_of, payment_of
 from tests.test_services.test_statement_match._builders import (
     add_purchase,
@@ -279,14 +280,14 @@ class TestTheThreeDoorsRefuseIt:
         db.session.flush()
 
         # THE MECHANISM: the line is not in the pass, so no rule can reach it.
-        assert [
+        assert not [
             inflow.line.line_id for inflow in review.recordable_inflows
-        ] == []
+        ]
         # ...and therefore nothing is filed and nothing is withheld: a line the
         # pass does not hold is not this pass declining to act on it.
         assert filing.filed_count == 0
-        assert filing.withheld == ()
-        assert tuple(filing.outcome.refused) == ()
+        assert filing.withheld == EMPTY_TUPLE
+        assert tuple(filing.outcome.refused) == EMPTY_TUPLE
 
     def test_the_income_door_refuses_and_writes_no_row(self, seed_user):
         """The `$2,573.42` payroll deposit's door, graded on PLACEMENT.

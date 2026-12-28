@@ -34,6 +34,7 @@ import sqlalchemy
 from app.extensions import db
 from app.models.known_device import KnownDevice
 from tests._csrf_tokens import without_csrf_tokens
+from tests._empty import EMPTY_LIST
 from tests._trusted_devices import (
     CHROME_WINDOWS, FIREFOX_LINUX, SAFARI_IPHONE, is_trusted, move_trust_to, trust,
 )
@@ -220,7 +221,7 @@ class TestTheList:
             _SECURITY_PAGE,
         ).get_data(as_text=True)
 
-        assert _rows(page) == []
+        assert _rows(page) == EMPTY_LIST
         assert (
             "No trusted devices. When you type a two-factor code at sign-in, "
             "tick \"Trust this device for 30 days\""
@@ -277,7 +278,7 @@ class TestForgetting:
         assert len(_device_ids_of(user_id)) == 1
         after = browser.get(_SECURITY_PAGE).get_data(as_text=True)
         assert "Device forgotten." in after
-        assert _rows(after) == []
+        assert _rows(after) == EMPTY_LIST
         browser.post("/logout")
         assert _asked_the_code(_password(browser))
 

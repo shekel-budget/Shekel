@@ -22,6 +22,7 @@ from app.services.statement_match._rules import RuleView
 from app.services.statement_match._section import merchant_summary
 from app.utils.dates import display_today
 
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -506,4 +507,4 @@ class TestTheActivityBesideTheAnswer:
             elsewhere = merchant_activity(seed_user["account"].id + 9_999)
 
             assert counted[the_merchant_id(seed_user, "Target")].line_count == 1
-            assert elsewhere == {}
+            assert elsewhere == EMPTY_DICT

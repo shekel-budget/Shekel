@@ -15,6 +15,7 @@ from app.services.dashboard_service import _bills
 from app.services import transfer_service
 from app.services.transfer_legs import cell_key
 from app.models.amount_ownership import AmountOwnership
+from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
     add_txn,
@@ -539,10 +540,10 @@ class TestTheBillsAreLegsReadOffTheParent:
             unpaid = _bills._query_unpaid_expense_rows(  # pylint: disable=protected-access
                 section.cash_flow, seed_user["scenario"].id, [period.id],
             )
-            assert unpaid == []
+            assert unpaid == EMPTY_LIST
             result = dashboard_service.compute_pulse_section(section)
             assert result["still_due"]["current_period"] == Decimal("0.00")
-            assert result["due_soon"] == []
+            assert result["due_soon"] == EMPTY_LIST
 
     def test_a_transfer_into_the_set_is_no_bill(self, app, seed_user, seed_periods):
         """The set shows a savings -> checking transfer from checking's side,
@@ -565,7 +566,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             unpaid = _bills._query_unpaid_expense_rows(  # pylint: disable=protected-access
                 section.cash_flow, seed_user["scenario"].id, [period.id],
             )
-            assert unpaid == []
+            assert unpaid == EMPTY_LIST
             result = dashboard_service.compute_pulse_section(section)
             assert result["still_due"]["current_period"] == Decimal("0.00")
-            assert result["due_soon"] == []
+            assert result["due_soon"] == EMPTY_LIST

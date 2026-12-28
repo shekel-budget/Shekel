@@ -46,6 +46,7 @@ from app.services.recurrence._month_coordinate import (
 )
 from app.services.recurrence._row_day import cadence_scheduled_day
 from app.utils.dates import month_ordinal
+from tests._empty import EMPTY_TUPLE
 from tests.test_services.test_recurrence_occurrence._helpers import resolved_value
 from tests.test_services.test_recurrence_resolution import build_calendar
 
@@ -173,7 +174,7 @@ class TestWhichReadingsADateAllows:
     )
     def test_a_unit_with_no_month_coordinate_offers_nothing(self, unit):
         """A weekly or paycheck cadence reads no weekday of a month."""
-        assert offerable_weekday_readings(unit, _THIRD_TUESDAY) == ()
+        assert offerable_weekday_readings(unit, _THIRD_TUESDAY) == EMPTY_TUPLE
 
     @pytest.mark.parametrize("unit", [_MONTH, _YEAR])
     def test_every_date_of_three_years_against_the_calendar_itself(self, unit):

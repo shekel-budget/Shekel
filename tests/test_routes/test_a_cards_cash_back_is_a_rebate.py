@@ -37,6 +37,7 @@ from app.services.spending_report_service import (
 )
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
+from tests._empty import EMPTY_LIST
 from tests._events import events_of
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_cash_back_redeem import _redeem, _redemptions, _row_of
@@ -164,7 +165,7 @@ class TestTheIncomeStatement:
 
         report = _statement(seed_user, paycheck)
 
-        assert report.income.lines == []
+        assert report.income.lines == EMPTY_LIST
         assert report.income.total == Decimal("0.00")
         assert [
             (line.label, line.amount) for line in report.expense.lines

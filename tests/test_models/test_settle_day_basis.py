@@ -66,6 +66,7 @@ from app.services.settle_day import SettleDay, recorded_settle_day, submitted_se
 from app.services.status_seam import (
     Settlement, apply_status_change, day_on_record, recorded_settlement,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import (
     an_asserted_day,
@@ -706,6 +707,6 @@ class TestTheFigureBasisAndTheDayBasisAreDifferentColumns:
             db.session.flush()
 
             assert day_on_record(txn) is None
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
             assert recorded_settlement(txn) is None
             db.session.rollback()

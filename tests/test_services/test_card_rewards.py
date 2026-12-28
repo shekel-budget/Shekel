@@ -49,6 +49,7 @@ from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from tests._card_items import charged_under, held_cash_back_item
+from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, bought, event, shown as shown_by_the_bank
 from tests._test_helpers import (
     add_txn,
@@ -352,7 +353,7 @@ class TestInterestAndFeesEarnNothing:
         rewards = _read(seed_user, card, _day(2, 10))
 
         assert rewards.balance == Decimal("3.00")
-        assert rewards.automatic == ()
+        assert rewards.automatic == EMPTY_TUPLE
 
 
 class TestAutomaticRedemptions:
@@ -397,7 +398,7 @@ class TestAutomaticRedemptions:
         rewards = _read(seed_user, card, _day(2, 5))
 
         assert rewards.threshold is None
-        assert rewards.automatic == ()
+        assert rewards.automatic == EMPTY_TUPLE
         assert rewards.next_automatic is None
 
     def test_a_threshold_set_later_redeems_from_its_day(self, seed_user, seed_periods):
@@ -463,7 +464,7 @@ class TestAutomaticRedemptions:
 
         rewards = _read(seed_user, card, _day(2, 10))
 
-        assert rewards.automatic == ()
+        assert rewards.automatic == EMPTY_TUPLE
         assert rewards.balance_on(_day(2, 5)) == Decimal("28.00")
         assert rewards.balance == Decimal("3.00")
 
@@ -718,7 +719,7 @@ class TestARedemptionTheCashBackDoesNotCover:
         _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
         _redemption(seed_user, card, "18.00", _day(2, 15), shown=False)
         rewards = _read(seed_user, card, _day(2, 11))
-        assert rewards.automatic == ()
+        assert rewards.automatic == EMPTY_TUPLE
         assert rewards.balance_on(_day(2, 15)) == Decimal("10.00")
 
         _redemption(seed_user, card, redeemed, _day(2, on), shown=False)

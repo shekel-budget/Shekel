@@ -10,6 +10,7 @@ from app.extensions import db
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._test_helpers import derived_span, populate_in_a_fresh_pass
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
 
@@ -215,8 +216,8 @@ class TestTheStartPeriodBoundSurvivesTheWindow:
             )
             db.session.flush()
 
-            assert created == []
-            assert _rows(template, scenario_id) == {}
+            assert created == EMPTY_LIST
+            assert _rows(template, scenario_id) == EMPTY_DICT
 
     def test_the_extend_path_itself_honours_the_bound(self, app, seed_user, seed_periods):
         """The same shape through the real repopulation entry point.
@@ -246,7 +247,7 @@ class TestTheStartPeriodBoundSurvivesTheWindow:
             populate_in_a_fresh_pass(seed_user["user"].id, {p.id for p in seed_periods[2:4]})
             db.session.flush()
 
-            assert _rows(template, scenario_id) == {}
+            assert _rows(template, scenario_id) == EMPTY_DICT
             assert scenario_id == seed_user["scenario"].id
 
     def test_the_same_rule_still_generates_from_its_stated_start_on(

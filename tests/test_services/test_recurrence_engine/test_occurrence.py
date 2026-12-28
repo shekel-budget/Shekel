@@ -19,6 +19,7 @@ from app.exceptions import RecurrenceConflict
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence_engine._amounts import DerivedRowFields
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import events_of
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST
 from tests._test_helpers import (
@@ -294,7 +295,7 @@ class TestARowRecordsItsOccurrence:
             )
             db.session.flush()
 
-            assert second == [], (
+            assert second == EMPTY_LIST, (
                 f"the pass re-filled period {vacated}, which the moved row "
                 f"left -- that is D57"
             )
@@ -331,7 +332,7 @@ class TestARowRecordsItsOccurrence:
 
             assert recurrence_engine.generate_for_template(
                 template, schedule, seed_user["scenario"].id,
-            ) == [], "an overridden row stopped claiming its occurrence"
+            ) == EMPTY_LIST, "an overridden row stopped claiming its occurrence"
 
     def test_a_maintained_row_is_derived_from_its_own_occurrence(
         self, app, seed_user, seed_periods,
@@ -581,7 +582,7 @@ class TestARowRecordsItsOccurrence:
             )
             db.session.flush()
 
-            assert again == [], (
+            assert again == EMPTY_LIST, (
                 "an undated row stopped holding its paycheck -- a live one, a "
                 "soft-deleted one, or both"
             )
@@ -710,7 +711,7 @@ class TestARowRecordsItsOccurrence:
             for row in created:
                 assert recurrence_engine.rows_to_generate_in_period(
                     template, row.pay_period_id, scenario_id, schedule=schedule,
-                ) == (), "the predictor offered a period already answered"
+                ) == EMPTY_TUPLE, "the predictor offered a period already answered"
 
             # Move one row out of its period.  The period it LEFT is still
             # answered -- by the row that moved -- so the predictor must still
@@ -724,7 +725,7 @@ class TestARowRecordsItsOccurrence:
 
             assert recurrence_engine.rows_to_generate_in_period(
                 template, vacated, scenario_id, schedule=schedule,
-            ) == (), (
+            ) == EMPTY_TUPLE, (
                 "the predictor offered the period a moved row left, whose "
                 "occurrence that row still answers -- D57 through the "
                 "prediction door"

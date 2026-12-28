@@ -30,6 +30,7 @@ from app.services.transfer_legs import (
     planned_transfer_legs,
 )
 from app.services.transfer_service import hide_transfer
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._test_helpers import (
     basis_for,
     capture_sql_statements,
@@ -322,7 +323,7 @@ def _recorded(basis, account):
         recorded_transfers_in(account.id, basis),
         LeversInForce(levers=ProjectionLevers(), now=_AS_OF),
     )
-    assert settled_early == {}
+    assert settled_early == EMPTY_DICT
     return totals
 
 
@@ -372,9 +373,9 @@ class TestTheContributionFeedsReadTheParent:
             db.session.commit()
             basis = basis_for(account, seed_user["scenario"])
 
-            assert recorded_transfers_in(account.id, basis) == ()
+            assert recorded_transfers_in(account.id, basis) == EMPTY_TUPLE
             assert _linked(basis, account, period) == frozenset({account.id})
-            assert _recorded(basis, account) == {}
+            assert _recorded(basis, account) == EMPTY_DICT
 
     @pytest.mark.parametrize("moved", [Decimal("240.00"), Decimal("260.00")])
     def test_a_settled_contribution_is_its_record_confirmed(

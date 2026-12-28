@@ -60,6 +60,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import transfer_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -664,7 +665,7 @@ class TestTheUpgradeRefusesADriftedTwin:
         ) as refused:
             run_migration_callable(_MIGRATION.upgrade, db.session)
         assert _has_side_links()
-        assert _rule_triggers() == []
+        assert _rule_triggers() == EMPTY_LIST
         db.session.rollback()
 
         assert f"({first.id}, {twin['id']}, ['{fact}'])" in str(refused.value)

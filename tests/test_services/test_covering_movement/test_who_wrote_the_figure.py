@@ -26,6 +26,7 @@ from app.services.settle_day import recorded_settle_day
 from app.services.statement_match import PurchaseCreation
 from app.services.transfer_legs import parent_of
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import (
     event,
     event_of,
@@ -546,7 +547,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
             db.session.flush()
             _settle(envelope)
             db.session.flush()
-            assert envelope.covering_movements == []
+            assert envelope.covering_movements == EMPTY_LIST
             # Put there past the doors: a save that would make a bill of a paycheck
             # holding purchases is refused (step#6530).
             envelope.template.leftover_answer_id = leftover_answer_for()
@@ -573,7 +574,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
             assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
                 None, None,
             )
-            assert envelope.covering_movements == []
+            assert envelope.covering_movements == EMPTY_LIST
             kept = db.session.get(TransactionEntry, purchase.side.id)
             assert kept.amount == Decimal("57.96")
             assert kept.description == "Walmart"
@@ -660,7 +661,7 @@ class TestTheRecordTakesTheSourceOffTheMovement:
                 stated=transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
             )
             db.session.flush()
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             assert row_valuation.settled_figure(txn) == Decimal("0")
             retained = status_seam.recorded_settlement(txn)
             assert retained.amount is None
@@ -684,7 +685,7 @@ class TestTheRecordTakesTheSourceOffTheMovement:
             txn = _bill(seed_user, seed_periods[0], "0.00")
             _settle(txn)
             db.session.flush()
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             assert row_valuation.settled_figure(txn) == Decimal("0")
             retained = status_seam.recorded_settlement(txn)
             assert retained == status_seam.Settlement(None, None)

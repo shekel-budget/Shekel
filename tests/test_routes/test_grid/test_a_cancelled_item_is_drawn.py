@@ -24,6 +24,7 @@ from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.services import companion_service, transaction_service, transfer_service
+from tests._empty import EMPTY_LIST
 from tests._the_only import the_only
 from tests._test_helpers import (
     create_savings_account,
@@ -290,4 +291,4 @@ class TestThePhone:
                 row, ref_cache.status_id(StatusEnum.CANCELLED),
             )
             db.session.commit()
-            assert _names() == []
+            assert _names() == EMPTY_LIST

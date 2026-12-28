@@ -48,6 +48,7 @@ from app.services.pay_calendar import PayCalendarError, calendar_for
 from app.services.pay_period_locks import PeriodLockReason
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.utils.dates import display_today
+from tests._empty import EMPTY_DICT
 from tests._events import event_of
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
@@ -627,7 +628,7 @@ class TestAnOwnerWithNoPaydaysReachesEveryDoor:
                 ),
             )
 
-            assert locks == {}
+            assert locks == EMPTY_DICT
             assert not statements
 
     def test_a_row_less_owner_is_refused_before_any_empty_branch(

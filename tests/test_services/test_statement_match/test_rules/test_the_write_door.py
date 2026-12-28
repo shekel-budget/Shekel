@@ -22,6 +22,7 @@ from app.services.statement_match._rules import rules_for
 from app.services.statement_match._stating import _refuse_unknown_merchants
 from app.utils.dates import display_today
 
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import all_events
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -145,7 +146,7 @@ class TestStatingAndRestatingARule:
         db.session.flush()
 
         assert len(recorded.stated) == 3
-        assert recorded.refused == ()
+        assert recorded.refused == EMPTY_TUPLE
         held = rules_for(
             seed_user["user"].id, seed_user["account"].id,
         )
@@ -175,7 +176,7 @@ class TestStatingAndRestatingARule:
                             template_id=envelope.template_id),
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert recorded.unchanged_count == 1
 
     def test_a_different_answer_replaces_the_row_rather_than_adding_one(self, seed_user):
@@ -275,7 +276,7 @@ class TestStatingAndRestatingARule:
             a_statement(seed_user, "Amazon", RuleAnswer.ALWAYS_ASK),
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert recorded.unchanged_count == 1
 
     def test_never_and_always_ask_are_different_answers_to_the_door(self, seed_user):
@@ -347,7 +348,7 @@ class TestWhatTheWriteDoorRefuses:
                             template_id=other.template_id),
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert len(recorded.refused) == 1
         assert "no recurring envelope for Amazon to go into" in recorded.refused[0]
         assert db.session.query(MerchantRule).count() == 0
@@ -368,7 +369,7 @@ class TestWhatTheWriteDoorRefuses:
                             template_id=plain.template_id),
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert len(recorded.refused) == 1
         assert db.session.query(MerchantRule).count() == 0
 
@@ -387,7 +388,7 @@ class TestWhatTheWriteDoorRefuses:
                             template_id=income.template_id),
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert len(recorded.refused) == 1
 
     def test_an_inactive_template_is_refused(self, seed_user):
@@ -406,7 +407,7 @@ class TestWhatTheWriteDoorRefuses:
                             template_id=envelope.template_id),
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert len(recorded.refused) == 1
 
     def test_another_owners_category_is_refused(self, seed_user, seed_second_user):
@@ -424,7 +425,7 @@ class TestWhatTheWriteDoorRefuses:
                             envelope_name="Lowe's", category_id=foreign.id),
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert len(recorded.refused) == 1
         assert "not one of yours" in recorded.refused[0]
         assert db.session.query(MerchantRule).count() == 0
@@ -441,7 +442,7 @@ class TestWhatTheWriteDoorRefuses:
                             envelope_name="Lowe's", category_id=category.id),
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert len(recorded.refused) == 1
 
     def test_a_refused_statement_costs_only_itself(self, seed_user):
@@ -558,7 +559,7 @@ class TestWhatARuleMayNAME:
         a_transaction(seed_second_user, name="Groceries", is_envelope=True)
         db.session.flush()
 
-        assert offerable_templates((seed_user["account"].id,)) == {}
+        assert offerable_templates((seed_user["account"].id,)) == EMPTY_DICT
 
 
 class TestRestatingOneCOLUMNIsStillAChange:
@@ -666,7 +667,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
             seed_user["user"].id, seed_user["account"].id,
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert recorded.unchanged_count == 1
 
 
@@ -700,7 +701,7 @@ class TestOneSubmISSIONNamingOneMerchantTwice:
         )
         db.session.flush()
 
-        assert recorded.refused == ()
+        assert recorded.refused == EMPTY_TUPLE
         rows = db.session.query(MerchantRule).all()
         assert len(rows) == 1
         # The LAST statement wins, which is what restating means.

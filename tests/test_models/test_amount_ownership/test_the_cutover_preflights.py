@@ -14,6 +14,7 @@ from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.amount_ownership import AmountOwnership
 from app.models.loan_payment_settings import LoanPaymentSettings
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     load_migration_module,
     make_every_period_rule,
@@ -125,7 +126,7 @@ class TestTheTemplateCutoverRefusesRatherThanStrandingARow:
 
             assert _TEMPLATE_CUTOVER.rows_the_declare_would_strand(
                 db.session.connection(),
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_row_whose_figure_disagrees_with_the_series_is_named(
         self, app, seed_user, seed_periods,
@@ -223,7 +224,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
 
             assert _TRANSFER_CUTOVER.rows_the_declare_would_strand(
                 db.session.connection(),
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_transfer_whose_figure_disagrees_is_named(self, app, seed_full_user_data):
         """The cutover deletes a COPY; a row where the two differ holds a FACT.
@@ -291,7 +292,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
 
             assert _TRANSFER_CUTOVER.rows_the_declare_would_strand(
                 db.session.connection(),
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_derive_payment_is_asked_for_a_loan_and_not_for_agreement(
         self, app, seed_full_user_data,
@@ -346,4 +347,4 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
 
             assert _TRANSFER_CUTOVER.rows_the_declare_would_strand(
                 db.session.connection(),
-            ) == []
+            ) == EMPTY_LIST

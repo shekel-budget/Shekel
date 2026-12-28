@@ -16,6 +16,7 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services import transfer_legs, transfer_service
 from app.utils.dates import display_today
+from tests._empty import EMPTY_DICT
 from tests._events import (
     BankDay,
     HowKnown,
@@ -384,7 +385,7 @@ class TestTransferSettleDayEditDoor:
                 "the revert left a settle day on a side, breaking the "
                 "settled-iff-dated invariant"
             )
-            assert self._net_by_day(xfer.id) == {}, (
+            assert self._net_by_day(xfer.id) == EMPTY_DICT, (
                 "the revert left the settled effect POSTED -- the balance keeps "
                 f"money the user just said never moved: {self._net_by_day(xfer.id)}"
             )
@@ -679,7 +680,7 @@ class TestTransferSettleDayEditDoor:
             xfer = db.session.get(Transfer, xfer.id)
             assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert not events_of(xfer)
-            assert self._net_by_day(xfer.id) == {}, (
+            assert self._net_by_day(xfer.id) == EMPTY_DICT, (
                 "the revert through the leg door left the effect posted"
             )
 

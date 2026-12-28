@@ -13,6 +13,7 @@ from app.services import statement_match
 from app.services.statement_match import RowKind
 from app.services.statement_match._landing import corrected_figure
 
+from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, event, payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -233,7 +234,7 @@ class TestTheReceiptNamesIt:
             scope,
         )
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         # Nothing about the two members moved: they already recorded the
         # bank's day, on the bank's own basis.
         assert (
@@ -292,7 +293,7 @@ class TestTheReceiptNamesIt:
             scope,
         )
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         assert outcome.residual_count == 2
         # +0.05 and -0.02 net to +0.03, which is what reached the buckets.
         assert outcome.residual_total == Decimal("0.03")

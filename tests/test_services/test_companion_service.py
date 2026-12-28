@@ -30,6 +30,7 @@ from app.services import companion_service
 from app.services.auth_service import hash_password
 from app.services.pay_calendar import PayCalendarError, calendar_for
 from app.services.planned_and_spent import planned_and_spent
+from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
     capture_sql_statements,
@@ -148,7 +149,7 @@ class TestVisibilityFiltering:
             companion.id, period_id=seed_periods_today[0].id,
         )
         txns, period = view.transactions, view.period
-        assert txns == []
+        assert txns == EMPTY_LIST
         assert period is not None
 
     def test_mix_tracked_and_untracked_visible(
@@ -191,7 +192,7 @@ class TestVisibilityFiltering:
         txns = companion_service.get_visible_transactions(
             companion.id, period_id=seed_periods_today[0].id,
         ).transactions
-        assert txns == []
+        assert txns == EMPTY_LIST
 
     def test_soft_deleted_transactions_excluded(
         self, seed_user, seed_periods_today, seed_companion,

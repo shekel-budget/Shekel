@@ -11,6 +11,7 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 
+from tests._empty import EMPTY_DICT
 from tests._events import events_of, paid, payment_of, reopened
 from tests._ledger_reads import (
     account_net,
@@ -451,7 +452,7 @@ class TestSettleDayLifecycle:
             # moved.  A neutral review found this side asserting the weak form
             # while its transfer sibling asserted the strong one, and the
             # sibling's docstring claiming the asymmetry had already been fixed.
-            assert self._net_by_day(txn.id) == {}, (
+            assert self._net_by_day(txn.id) == EMPTY_DICT, (
                 "reverting to Projected left a posted effect somewhere"
             )
 

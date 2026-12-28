@@ -31,6 +31,7 @@ from app.services.statement_match import (
     ReviewedRow,
     RowKind,
 )
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 
 
 def _form(pairs):
@@ -61,7 +62,7 @@ class TestNothingIsAnActWithoutItsOwnOK:
             "matches": [], "creations": [], "incomes": [], "skips": [],
             "transfers": [],
         }
-        assert silent == ()
+        assert silent == EMPTY_TUPLE
 
     def test_an_ok_d_add_card_becomes_a_creation(self):
         """The same body with the box ticked."""
@@ -77,7 +78,7 @@ class TestNothingIsAnActWithoutItsOwnOK:
             "line_id": "7", "destination": "42",
             "envelope_name": "Lowe's", "category_id": "3",
         }]
-        assert silent == ()
+        assert silent == EMPTY_TUPLE
 
     def test_an_ok_d_match_card_becomes_a_match_with_its_rows(self):
         """One card, its line AS THE SCREEN SHOWED IT, and the rows ticked.
@@ -127,7 +128,7 @@ class TestNothingIsAnActWithoutItsOwnOK:
         ]))
 
         assert payload["incomes"] == [{"line_id": "7"}]
-        assert payload["creations"] == []
+        assert payload["creations"] == EMPTY_LIST
 
 
 class TestAnAddCardCarriesWhatItShowed:
@@ -384,10 +385,10 @@ class TestTheSKIPVerbReachesTheSchema:
         ]))
 
         assert payload["skips"] == [{"line_id": "7"}]
-        assert payload["matches"] == []
-        assert payload["creations"] == []
-        assert payload["incomes"] == []
-        assert silent == ()
+        assert payload["matches"] == EMPTY_LIST
+        assert payload["creations"] == EMPTY_LIST
+        assert payload["incomes"] == EMPTY_LIST
+        assert silent == EMPTY_TUPLE
 
     def test_an_unticked_card_on_skip_submits_nothing(self):
         """Ruling **R-HS**: OK is the consent, and the verb radio is not.
@@ -398,8 +399,8 @@ class TestTheSKIPVerbReachesTheSchema:
         """
         payload, silent = reconcile_payload(_form([("verb-7", "skip")]))
 
-        assert payload["skips"] == []
-        assert silent == ()
+        assert payload["skips"] == EMPTY_LIST
+        assert silent == EMPTY_TUPLE
 
     def test_a_skip_is_not_reported_as_a_press_with_no_act(self):
         """FIRING CONTROL against the arm this verb used to fall through to.
@@ -413,7 +414,7 @@ class TestTheSKIPVerbReachesTheSchema:
             ("verb-7", "skip"),
         ]))
 
-        assert silent == (), (
+        assert silent == EMPTY_TUPLE, (
             "a card OK'd on SKIP was reported as naming no act, which is the "
             "sentence that is false of an owner who chose the verb"
         )
@@ -516,8 +517,8 @@ class TestTheTRANSFERVerbReachesTheSchema:
         assert payload["transfers"] == [
             {"line_id": "7", "other_account_id": "42"},
         ]
-        assert payload["creations"] == [] and payload["skips"] == []
-        assert silent == ()
+        assert payload["creations"] == EMPTY_LIST and payload["skips"] == EMPTY_LIST
+        assert silent == EMPTY_TUPLE
 
     def test_an_unticked_card_on_transfer_submits_nothing(self):
         """Ruling **R-HS**: OK is the consent, and the picker is not."""
@@ -525,8 +526,8 @@ class TestTheTRANSFERVerbReachesTheSchema:
             ("verb-7", "transfer"), ("other_account-7", "42"),
         ]))
 
-        assert payload["transfers"] == []
-        assert silent == ()
+        assert payload["transfers"] == EMPTY_LIST
+        assert silent == EMPTY_TUPLE
 
     @pytest.mark.parametrize("token,installment", (
         ("2026-02-22", date(2026, 2, 22)), ("principal", None),

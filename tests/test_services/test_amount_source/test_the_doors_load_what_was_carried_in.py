@@ -27,6 +27,7 @@ from app.services.cash_ledger import (
     own_amounts_by_key,
 )
 from app.services.cash_ledger._input_graph import DEFINITION, _load_options
+from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
     capture_sql_statements,
@@ -125,7 +126,7 @@ class TestTheWholeChainIsLoaded:
         with _lazy_loads() as fetched:
             [figure] = price([target], basis).values()
 
-        assert fetched == []
+        assert fetched == EMPTY_LIST
         expected = {"own": "80.00", "own_or_none": "80.00", "plan": "-330.00"}
         assert figure == Decimal(expected.get(door, "330.00"))
 
@@ -172,7 +173,7 @@ class TestTheCarriesDoorLoadsWhatTheAmountDoes:
         load(rows)
         with _lazy_loads() as fetched:
             assert carries_by_key(rows, basis).keys() == both.keys()
-        assert fetched == []
+        assert fetched == EMPTY_LIST
         assert [
             [carry.amount for carry in both[row_id]] for row_id in ids
         ] == [[Decimal("60.00")], [Decimal("75.00")]]
@@ -214,7 +215,7 @@ class TestASourcesDefinitionIsItsOwnInput:
         with _lazy_loads() as fetched:
             priced = amounts_by_key([row], basis)
 
-        assert fetched == []
+        assert fetched == EMPTY_LIST
         assert priced == {target_id: Decimal("140.00")}
 
 
@@ -275,13 +276,13 @@ class TestNothingIsLoadedThatNoPriceReads:
         db.session.commit()
         basis = _basis_for(seed_user)
         rows = _loaded_but_for_the_purchases(db.session, [target_id])
-        assert rows[0].carried_from == []
+        assert rows[0].carried_from == EMPTY_LIST
 
         priced, statements = capture_sql_statements(
             lambda: amounts_by_key(rows, basis),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert priced == {target_id: Decimal("100.00")}
 
     def test_a_bare_re_priced_rows_own_amount_reads_nothing(self, seed_user, seed_periods):
@@ -308,5 +309,5 @@ class TestNothingIsLoadedThatNoPriceReads:
             lambda: own_amounts_by_key([row], basis),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert priced == {target_id: Decimal("80.00")}

@@ -17,6 +17,7 @@ from app.models.statement_import import BankStatementLine, StatementImport
 from app.routes.accounts import statement_reconcile
 from app.services.statement_match import NEW_ENVELOPE, Verb
 from app.utils.log_events import EVT_STATEMENT_DOOR_REFUSED
+from tests._empty import EMPTY_LIST
 
 from ._helpers import _payload, _upload
 
@@ -62,7 +63,7 @@ class TestARefusedImportIsLogged:
             _upload(auth_client, seed_user["account"].id, _payload())
 
         assert db.session.query(StatementImport).count() == 1
-        assert _refusals(caplog) == []
+        assert _refusals(caplog) == EMPTY_LIST
 
 
 class TestARefusedReconcilePressIsLogged:

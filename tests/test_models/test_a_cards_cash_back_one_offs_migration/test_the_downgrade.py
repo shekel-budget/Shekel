@@ -18,6 +18,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
 from tests._card_items import held_cash_back_item
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import is_an_envelope, resolved_amount
 from tests.test_services.test_statement_match._builders import (
     a_sighting,
@@ -118,7 +119,7 @@ class TestTheDowngrade:
             assert db.session.query(CardItem).count() == 0
             assert db.session.get(TransactionTemplate, item_id) is None
             assert db.session.get(Transaction, row_id) is None
-            assert _versions(item_id) == []
+            assert _versions(item_id) == EMPTY_LIST
 
     def test_no_balance_moves_and_the_rest_is_untouched(self, app, seed_user, card, books):
         """-720.00 on the card throughout; the deposit and checking as they were."""

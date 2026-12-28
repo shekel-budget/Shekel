@@ -75,7 +75,7 @@ class TestTheConverterIsInstalled:
             for name, converter in rule._converters.items()  # pylint: disable=protected-access
             if type(converter).__name__ == "IntegerConverter"
         ]
-        assert stock == [], f"rules still on the stock lax converter: {stock}"
+        assert not stock, f"rules still on the stock lax converter: {stock}"
 
 
 class TestTheOversizedPathSegment:

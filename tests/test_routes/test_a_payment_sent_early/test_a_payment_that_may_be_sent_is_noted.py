@@ -20,6 +20,7 @@ from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.transfer_service import MayBeSent, may_be_sent_from
 from tests._cards import tick_the_purchases
+from tests._empty import EMPTY_LIST
 from tests._form_controls import press
 from tests._grid_reads import by_id, grid_page, read_address, read_again, whole
 from tests._test_helpers import create_hysa_account
@@ -89,13 +90,13 @@ def _paid_from(seed_user, card, account):
 @pytest.mark.usefixtures("typed")
 def test_it_waits_with_the_question(client, card, payment):
     """Nothing before the ticks.  Once they show the $600.00, the note, to the card's page."""
-    assert _lines(client) == []
+    assert _lines(client) == EMPTY_LIST
 
     tick_the_purchases(card)
     assert _lines(client) == [(_NOTE, f"/accounts/{card.id}/card")]
     assert _box(client.get(_lines(client)[0][1]).get_data(as_text=True)) is not None
     assert payment.from_account_id != card.id
-    assert _lines(client, card) == [], "the card's own grid"
+    assert _lines(client, card) == EMPTY_LIST, "the card's own grid"
 
 
 @pytest.mark.usefixtures("ticked")
@@ -106,7 +107,7 @@ def test_an_answer_takes_it_away(client, card, payment, already_in):
     said = _says_yes(box, payment) if already_in else _choice(box, payment, "out")
 
     assert _saved(client, box, **said).status_code == 204
-    assert _lines(client) == []
+    assert _lines(client) == EMPTY_LIST
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -190,7 +191,7 @@ class TestWhichAccount:
 
         assert 'id="anchor-cell"' not in grid_page(client, f"?account_id={savings.id}")
         assert _lines(client, savings) == [(_NOTE, f"/accounts/{card.id}/card")]
-        assert _lines(client) == []
+        assert _lines(client) == EMPTY_LIST
 
     def test_one_card_paid_from_two(self, seed_user, seed_periods, card):
         """Each account's own payments: $550.00 from savings and $50.00 from checking.
@@ -239,7 +240,7 @@ class TestWhichAccount:
         assert (
             "The balance went down $600.00 by Jan 28 with no payment recorded."
         ) in _says(_page(client, card))
-        assert _lines(client) == []
+        assert _lines(client) == EMPTY_LIST
 
     def test_one_planned_too_far_on(self, client, seed_user, seed_periods, card):
         """$50.00 planned for Feb 27 is not asked about at Jan 28's balance, so no line."""
@@ -248,7 +249,7 @@ class TestWhichAccount:
         _true_up(card, "0.00", _JAN_28)
 
         assert _box(_page(client, card)) is None
-        assert _lines(client) == []
+        assert _lines(client) == EMPTY_LIST
 
     @pytest.mark.usefixtures("ticked")
     def test_another_owner(self, client, second_auth_client, payment):

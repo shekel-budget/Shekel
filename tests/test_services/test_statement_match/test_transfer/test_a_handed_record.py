@@ -24,6 +24,7 @@ from app.services.statement_match._removals import (
 )
 from app.services.statement_match._sentence import for_accepted
 from app.services.statement_match._verbs import Verb
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import all_made
 
 from .._builders import a_bank_line, a_scope, a_submission, an_import
@@ -169,7 +170,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
 
         planned = planned_removals(act, shares_named((act,))[act.id])
 
-        assert planned.made.rows == ()
+        assert planned.made.rows == EMPTY_TUPLE
         assert [
             (row.kind, row.row_id, row.cash_amount, row.inherited)
             for row in planned.inherited.rows
@@ -189,7 +190,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
 
         planned = planned_removals(act, shares_named((act,))[act.id])
 
-        assert planned.inherited.rows == ()
+        assert planned.inherited.rows == EMPTY_TUPLE
         # Checking stops recording the -$500.00 that left.
         assert [
             (row.cash_amount, row.inherited) for row in planned.made.rows
@@ -201,7 +202,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
 
         released = _undo(seed_user, savings, accepted.match_id)
 
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
         assert (released.removed_rows, released.removed_cash) == (
             1, Decimal("500.00"),
         )

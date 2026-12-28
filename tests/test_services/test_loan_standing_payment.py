@@ -53,6 +53,7 @@ from app.services.recurring_transfer_query import (
 )
 from app.services.template_amount_service import owns_its_amount
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     LoanSpec,
     bind_rule_to_loan,
@@ -282,7 +283,7 @@ class TestEveryDefinitionIntoAnAccount:
 
         assert active_recurring_transfer_templates(
             account.id, seed_user["user"].id,
-        ) == []
+        ) == EMPTY_LIST
         assert active_recurring_transfer_template(
             account.id, seed_user["user"].id,
         ) is None

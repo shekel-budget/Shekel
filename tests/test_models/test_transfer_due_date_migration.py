@@ -85,7 +85,7 @@ class TestItImportsNoApplicationCode:
                     f"import {alias.name}" for alias in node.names
                     if alias.name == "app" or alias.name.startswith("app.")
                 )
-        assert offenders == [], (
+        assert not offenders, (
             "48e2c7ee593d must state its own mapping: an import of app code "
             f"makes a shipped migration change meaning ({offenders})"
         )

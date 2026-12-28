@@ -46,6 +46,7 @@ from app.services.recurrence import (
     RecurrenceSpec,
     author_rule,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     bare_rule,
     bare_expense_template,
@@ -586,7 +587,7 @@ class TestTheStorageTierIsWhatHoldsTheArc:
                        'transaction_templates', 'transfer_templates')
             """)).scalars().all()
 
-            assert survivors == [], (
+            assert survivors == EMPTY_LIST, (
                 f"{survivors} still carry recurrence_rule_id, so a rule can "
                 f"be named from both directions at once"
             )

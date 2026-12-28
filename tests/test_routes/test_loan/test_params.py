@@ -15,6 +15,7 @@ from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
 from app.services import account_service
 
+from tests._empty import EMPTY_LIST
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import create_settled_transfer
 
@@ -482,7 +483,7 @@ class TestRecordTrackingStartRoute:
             },
         )
         assert configured.status_code == 302
-        assert self._tracking_start_events(db.session, acct) == []
+        assert self._tracking_start_events(db.session, acct) == EMPTY_LIST
 
         resp = auth_client.post(
             f"/accounts/{acct.id}/loan/tracking-start",
@@ -496,7 +497,7 @@ class TestRecordTrackingStartRoute:
         )
         assert b"No tracking start can come before that payment" not in resp.data
         db.session.expire_all()
-        assert self._tracking_start_events(db.session, acct) == []
+        assert self._tracking_start_events(db.session, acct) == EMPTY_LIST
 
         followed = auth_client.post(
             f"/accounts/{acct.id}/loan/tracking-start",

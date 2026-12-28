@@ -16,6 +16,7 @@ from app.services.statement_match import accept_match, candidates_for
 from app.services.statement_match import RowKind, _valuation
 from app.services.transaction_service import settle_transaction
 
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import payment_of
 from tests._cards import add_savings
 from tests._paid_on import paid_on
@@ -91,7 +92,7 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
 
             _correct_tender(txn, savings.id)
 
-            assert self._offered_for(seed_user, checking.id, txn) == []
+            assert self._offered_for(seed_user, checking.id, txn) == EMPTY_LIST
             (on_savings,) = self._offered_for(seed_user, savings.id, txn)
             paid = payment_of(txn)
             assert on_savings.kind is RowKind.SETTLEMENT
@@ -146,7 +147,7 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             assert (on_savings.kind, on_savings.row_id, on_savings.cash_amount) == (
                 RowKind.SETTLEMENT, movement.id, -_HOTEL,
             )
-            assert self._offered_for(seed_user, checking.id, txn) == []
+            assert self._offered_for(seed_user, checking.id, txn) == EMPTY_LIST
             assert _valuation.repriced(on_savings, calendar, basis, savings.id) == on_savings
             assert _valuation.repriced(on_savings, calendar, basis, checking.id) is None
 
@@ -185,6 +186,6 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
 
             _correct_tender(txn, savings.id, frees=[line])
 
-            assert accepted_acts(seed_user, checking) == ()
+            assert accepted_acts(seed_user, checking) == EMPTY_TUPLE
             assert paid_on(txn, savings.id) == -_HOTEL
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is None

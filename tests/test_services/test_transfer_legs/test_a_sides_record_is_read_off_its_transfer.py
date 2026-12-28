@@ -26,6 +26,7 @@ from app.services.transfer_legs import (
     transfer_side_leg,
 )
 from app.services.transfer_legs._leg import side_movements_key
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import (
     capture_sql_statements,
     create_settled_transfer,
@@ -51,7 +52,7 @@ class TestASideReadsItsRecordOffItsTransfer:
             db.session.commit()
 
             assert leg_of(planned, checking.id).record is None
-            assert leg_of(planned, savings.id).covering_movements == ()
+            assert leg_of(planned, savings.id).covering_movements == EMPTY_TUPLE
 
 
 class TestThePreloadReadsEverySideInOneStatement:
@@ -94,7 +95,7 @@ class TestThePreloadReadsEverySideInOneStatement:
             records, statements = capture_sql_statements(
                 lambda: [leg.record for leg in legs],
             )
-            assert statements == []
+            assert statements == EMPTY_LIST
             assert records == [
                 transfer_side_record(db.session, leg.transfer.id, leg.account_id)
                 for leg in legs
@@ -131,7 +132,7 @@ class TestThePreloadReadsEverySideInOneStatement:
                     lambda: preload_side_records([settled]),
                 )
 
-                assert statements == []
+                assert statements == EMPTY_LIST
                 assert len(settled.expense_movements) == 2
                 with pytest.raises(ValueError, match=(
                     rf"Transfer {settled.id}'s from-side holds 2 payment records"
@@ -168,7 +169,7 @@ class TestALegBuiltFromItsMovementHoldsIt:
             )
 
             assert len(legs) == 2
-            assert statements == []
+            assert statements == EMPTY_LIST
             assert records == [
                 transfer_side_record(db.session, leg.transfer.id, checking.id)
                 for leg in legs

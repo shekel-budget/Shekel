@@ -27,6 +27,7 @@ from app.services.cash_ledger._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE
 from app.services.cash_ledger._definition_cash import _DEFINITION_RULE_ANSWERS
 from app.services.obligations_aggregator import _TODAYS_PRICE_BY_RULE
 from app.models.transfer_template import TransferTemplate
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import (
     add_txn,
@@ -685,7 +686,7 @@ class TestTheAmountModelReadsNoClock:
     def test_no_module_of_the_amount_model_reads_a_clock(self):
         """``app/services/cash_ledger`` makes no clock call."""
         found = _clock_calls_in(self._cash_ledger_dir())
-        assert found == [], (
+        assert found == EMPTY_LIST, (
             "the amount model read the clock; a row's amount is a question "
             "about the ROW, and its own dates are what price it (ruling "
             f"R-IJ): {found}"

@@ -41,6 +41,7 @@ from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from app.services.outstanding_difference import StretchKind
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     account_never_asserted,
     create_account_of_type,
@@ -286,7 +287,7 @@ class TestTheRulingsWorkedExample:
                 if stretch.kind is _DISAGREES:
                     assert len(stretch.days) == stretch.verdict.day_count
                 else:
-                    assert stretch.days == ()
+                    assert stretch.days == EMPTY_TUPLE
 
     def test_after_the_reconcile_s_acts_the_books_span_reconciles(
         self, app, seed_user, seed_periods,
@@ -407,7 +408,7 @@ class TestDaysNoStatementCovers:
             assert gap.verdict.imported == 0
             assert gap.verdict.compared == 0
             assert gap.verdict.disagreeing == 0
-            assert gap.days == ()
+            assert gap.days == EMPTY_TUPLE
             tail = listing.stretches[3]
             assert tail.verdict.imported == 0
             assert tail.verdict.compared == 0
@@ -698,7 +699,7 @@ class TestTheDaysAfterTheLatestBalance:
 
             listing = _listed(seed_user, account)
 
-            assert listing.stretches == ()
+            assert listing.stretches == EMPTY_TUPLE
             assert listing.books.day_count == 0
             assert listing.books.reconciles is False
             assert listing.before_books is None

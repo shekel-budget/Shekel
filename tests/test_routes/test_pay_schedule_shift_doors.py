@@ -31,6 +31,7 @@ from app.models.user import User
 from app.services import pay_schedule_service
 from app.services.pay_rhythm import FixedDays
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     all_periods,
     rebuild_calendar,
@@ -331,7 +332,7 @@ class TestADoorRefusesAPairNoCalendarCanDerive:
             assert b'id="start_date-error"' not in response.data
             user_id = bare_user["user"].id
             assert pay_schedule_service.get_schedule(user_id) is None
-            assert all_periods(user_id) == []
+            assert all_periods(user_id) == EMPTY_LIST
 
     def test_the_same_short_cadence_is_accepted_with_no_convention(
         self, app, bare_auth_client, bare_user,

@@ -14,6 +14,7 @@ from app.extensions import db
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import current_pay_period, derived_span, make_projected_envelope_expense
 
 from ._helpers import _create_small_loan, _add_savings_account, _add_mortgage_account
@@ -105,7 +106,7 @@ class TestNetWorthHorizon:
             user_id = bare_user["user"].id
             assert savings_dashboard_service.compute_goal_progress(
                 BalanceContext.build(user_id),
-            ) == []
+            ) == EMPTY_LIST
             assert savings_dashboard_service.compute_debt_summary(
                 BalanceContext.build(user_id),
             ) is None
@@ -829,14 +830,14 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
             # no payday and really still has a rhythm, so the empty answer
             # below is the guard's and not a refusal wearing its clothes.
             calendar = calendar_for(user_id)
-            assert calendar.periods == ()
+            assert calendar.periods == EMPTY_TUPLE
             assert calendar.cadence.cadence.days == 14
 
             cell = savings_dashboard_service.compute_account_balance_cell(
                 BalanceContext.build(user_id), seed_user["account"].id,
             )
 
-            assert cell.projected == {}
+            assert cell.projected == EMPTY_DICT
 
     def test_an_owner_with_no_schedule_row_is_refused(self, app, seed_user):
         """The other half of "no paydays", and it is a refusal (plan step C4-d).

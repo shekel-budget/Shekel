@@ -67,6 +67,7 @@ from app.services.card_statement import (
     terms_in_effect,
 )
 from app.utils.dates import clamped_day, month_ordinal
+from tests._empty import EMPTY_LIST
 from tests._the_only import the_only
 
 #: The fixture card's terms: due on the 27th, closing 7 days before.  No month
@@ -368,13 +369,13 @@ class TestTheStatementSequence:
         """Sep 21 - Oct 19 straddles no close date."""
         assert statement_sequence(
             SERIES, date(2026, 9, 21), date(2026, 10, 19),
-        ) == []
+        ) == EMPTY_LIST
 
     def test_a_reversed_span_is_empty(self):
         """``last`` before ``first`` holds nothing."""
         assert statement_sequence(
             SERIES, date(2026, 11, 30), date(2026, 9, 1),
-        ) == []
+        ) == EMPTY_LIST
 
     def test_the_closes_move_with_the_months(self):
         """Due the 7th, 25 days: Jan 13, Feb 10, Mar 13, Apr 12, each its own month's."""

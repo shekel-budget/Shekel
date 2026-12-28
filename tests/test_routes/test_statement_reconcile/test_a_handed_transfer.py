@@ -14,6 +14,7 @@ import re
 
 from app.extensions import db
 from app.services import statement_match
+from tests._empty import EMPTY_LIST
 from tests._events import matches
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -160,7 +161,7 @@ class TestTheActHandedIt:
         db.session.expire_all()
 
         assert response.status_code == 200
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
         assert not matches()
         receipt = " ".join(response.get_data(as_text=True).split())
         assert (

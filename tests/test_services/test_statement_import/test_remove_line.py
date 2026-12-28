@@ -44,6 +44,7 @@ from app.services.statement_import import (
 )
 from app.services.statement_import._reads import orphan_merchants_by_import
 
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import event, matches
 from tests._explained import lines_explained_on, payment_is_explained
 from tests._test_helpers import capture_sql_statements
@@ -426,7 +427,7 @@ class TestTheMerchantsOnlyItNamed:
         """
         _import(seed_user)
         _import(seed_user, file_name="again.csv")
-        assert orphan_merchants_by_import(seed_user["account"].id) == {}
+        assert orphan_merchants_by_import(seed_user["account"].id) == EMPTY_DICT
 
         removal = _remove(seed_user, _line_on(date(2026, 3, 2)).id)
 
@@ -537,7 +538,7 @@ class TestTheDaysPageReadsEveryLineOfItsDay:
 
         assert lines_posted_on(
             seed_user["user"].id, seed_user["account"].id, date(2026, 3, 3),
-        ) == ()
+        ) == EMPTY_TUPLE
 
 
 class TestItRefusesWhatIsNotThisOwnersLine:
@@ -561,7 +562,7 @@ class TestItRefusesWhatIsNotThisOwnersLine:
 
         assert lines_posted_on(
             seed_user["user"].id, other.id, line.posted_on,
-        ) == ()
+        ) == EMPTY_TUPLE
         assert db.session.query(BankStatementLine).count() == 2
 
     def test_another_owners_line_is_refused(self, seed_user, seed_second_user):
@@ -577,7 +578,7 @@ class TestItRefusesWhatIsNotThisOwnersLine:
         assert lines_posted_on(
             seed_second_user["user"].id, seed_user["account"].id,
             line.posted_on,
-        ) == ()
+        ) == EMPTY_TUPLE
         assert db.session.query(BankStatementLine).count() == 2
         assert db.session.query(AnchorRelease).count() == 0
 

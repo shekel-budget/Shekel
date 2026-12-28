@@ -46,6 +46,7 @@ from app.services import pay_schedule_service
 from app.services.pay_rhythm import FixedDays, Monthly
 from app.utils.dates import add_months
 from app.utils.money import MONTHS_PER_YEAR, round_money
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     eras_of,
     restate_fixture_era,
@@ -104,7 +105,7 @@ class TestThePaycheckCountIsDerivedFromTheCadence:
             days for days in range(MIN_CADENCE_DAYS, MAX_CADENCE_DAYS + 1)
             if (DAYS_PER_YEAR / days) % 1 == Decimal("0.5")
         ]
-        assert halves == []
+        assert not halves
 
     def test_the_count_is_positive_across_the_whole_domain(self):
         """Every legal cadence yields at least one paycheck a year.
@@ -602,7 +603,7 @@ class TestAnAbsentCadenceIsRefusedRatherThanDefaulted:
             history_opens_on=None,
         )
 
-        assert empty.periods == ()
+        assert empty.periods == EMPTY_TUPLE
         assert empty.cadence == PayCadence(FixedDays(7))
 
     def test_the_loader_refuses_an_owner_with_no_schedule_and_no_periods(

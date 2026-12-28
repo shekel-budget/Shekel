@@ -282,7 +282,7 @@ def test_the_server_listens_on_no_network_port(store):
     tables = _docker("exec", store.name, "cat", "/proc/net/tcp", "/proc/net/tcp6")
     assert tables.returncode == 0, tables.stderr
     rows = [line.split() for line in tables.stdout.splitlines()]
-    assert [row[1] for row in rows if row[3] == _LISTENING] == []
+    assert not [row[1] for row in rows if row[3] == _LISTENING]
 
 
 @pytest.mark.usefixtures("seed_user")

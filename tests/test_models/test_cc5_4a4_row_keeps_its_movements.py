@@ -41,6 +41,7 @@ from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import match_press, match_withdrawal, money_writer
+from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
     create_account_of_type,
@@ -274,7 +275,7 @@ class TestTheOneActStillRemovesAMovement:
                 because=money_writer.LEFT_THE_BOOKS,
                 press=None,
             )
-            assert row.entries == []
+            assert row.entries == EMPTY_LIST
             db.session.commit()
             assert db.session.get(TransactionEntry, purchase_id) is None
             assert db.session.get(Transaction, row.id) is not None

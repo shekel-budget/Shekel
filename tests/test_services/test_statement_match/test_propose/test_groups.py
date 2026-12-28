@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app.services.statement_match._subjects import CandidateRow, RowKind
 from app.services.statement_match._propose import MAX_GROUP_DAY_ROWS, _day_buckets, propose
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 
 from ._helpers import _offers, _DAY, _line, _row, _bill
 
@@ -74,7 +75,7 @@ class TestAGroupSumsToTheLine:
                 _row(10, "2473.38", date(2026, 5, 21)),
                 _row(11, "100.00", date(2026, 5, 21)),
             ],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_two_possible_groups_are_not_proposed(self):
         """An ambiguous proposal is a question dressed as an answer."""
@@ -86,7 +87,7 @@ class TestAGroupSumsToTheLine:
                 _row(12, "-30.00", _DAY),
                 _row(13, "-70.00", _DAY),
             ],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_rows_on_different_days_are_not_grouped(self):
         """A group is what the bank took as ONE movement, on one day.
@@ -101,7 +102,7 @@ class TestAGroupSumsToTheLine:
                 _row(10, "-40.00", _DAY),
                 _row(11, "-60.00", _DAY + timedelta(days=1)),
             ],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_a_one_to_one_match_wins_over_a_group(self):
         """The simpler explanation of the same money is the one to show."""
@@ -221,7 +222,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         target = rows[-1].cash_amount + rows[-2].cash_amount
         assert all(row.cash_amount != target for row in rows)
 
-        assert _offers([_line(1, str(target), _DAY)], rows) == []
+        assert _offers([_line(1, str(target), _DAY)], rows) == EMPTY_LIST
 
     def test_an_unsettled_row_joins_a_day_inside_its_own_window(self):
         """Ruling **R-FV**'s third arm, which the undated pool switched off.
@@ -282,7 +283,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
             "the member must be IN the bucket, or this controls the "
             "bucketing rather than the per-member refusal"
         )
-        assert _offers([line], dated + [unreachable]) == []
+        assert _offers([line], dated + [unreachable]) == EMPTY_LIST
 
     def test_a_bill_paid_just_outside_its_paycheck_can_still_be_grouped(self):
         """The bucket and the pair test apply the SAME slack, or they disagree.
@@ -330,7 +331,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         ]
         target = dated[0].cash_amount + dated[1].cash_amount
 
-        assert propose([], dated + elsewhere).crowded_days == ()
+        assert propose([], dated + elsewhere).crowded_days == EMPTY_TUPLE
         assert len(_offers(
             [_line(1, str(target), _DAY)], dated + elsewhere,
         )) == 1
@@ -364,7 +365,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         )
         assert _offers(
             [_line(1, str(target), _DAY)], dated + [elsewhere],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_a_day_crowded_by_the_rows_that_joined_it_is_reported(self):
         """The search and the report read ONE bucketing.
@@ -385,14 +386,14 @@ class TestTheGroupSearchSaysWhatItSkipped:
         target = joiners[0].cash_amount + joiners[1].cash_amount
 
         assert propose([], dated + joiners).crowded_days == (_DAY,)
-        assert _offers([_line(1, str(target), _DAY)], dated + joiners) == []
+        assert _offers([_line(1, str(target), _DAY)], dated + joiners) == EMPTY_LIST
 
     def test_an_ordinary_day_is_searched_and_not_reported(self):
         """The control for the control: inside the bound, the group is found."""
         rows = self._binary_rows(MAX_GROUP_DAY_ROWS)
         target = rows[-1].cash_amount + rows[-2].cash_amount
 
-        assert propose([], rows).crowded_days == ()
+        assert propose([], rows).crowded_days == EMPTY_TUPLE
         proposals = _offers([_line(1, str(target), _DAY)], rows)
 
         assert len(proposals) == 1
@@ -448,7 +449,7 @@ class TestTheSearchReportsTheDaysITSkipped:
         )
         assert len(pass_over.proposals) == 1
         assert pass_over.proposals[0].rows[0].row_id == claimed.row_id
-        assert pass_over.crowded_days == ()
+        assert pass_over.crowded_days == EMPTY_TUPLE
 
     def test_a_day_that_is_still_over_the_cap_is_still_reported(self):
         """The other side, so the case above is not just "reports nothing".

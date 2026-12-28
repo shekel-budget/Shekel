@@ -24,6 +24,7 @@ from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 
+from tests._empty import EMPTY_LIST
 from tests._events import event, planted, reopened
 from tests._paid_on import paid_on
 from tests.test_services.test_statement_match._builders import (
@@ -124,7 +125,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         assert event(doomed.ref) is None
         db.session.expire(envelope)
         assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
-        assert on_its_way(account_id, scenario_id) == []
+        assert on_its_way(account_id, scenario_id) == EMPTY_LIST
 
     def test_a_stored_figure_settlement_is_still_refused(self, seed_user):
         """A ``derived`` close fixed its figure before this purchase existed.

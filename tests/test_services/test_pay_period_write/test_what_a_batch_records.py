@@ -19,6 +19,7 @@ from app.services import (
 )
 from app.schemas.validation import PayPeriodGenerateSchema
 from app.services.pay_rhythm import FixedDays
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import rhythm_of, all_periods
 
 from ._helpers import _paydays
@@ -245,7 +246,7 @@ class TestTheDerivedHorizonFollowsTheStoredCadence:
             )
             db.session.commit()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(14)
             assert _paydays(user_id)[-1] == (
                 date(2026, 1, 16), date(2026, 1, 29), 1,
@@ -305,7 +306,7 @@ class TestTheCadenceRule:
             )
             db.session.commit()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(14)
 
     def test_a_refused_batch_leaves_the_cadence_alone(self, app, bare_user):
@@ -479,7 +480,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
             db.session.rollback()
             assert all_periods(
                 bare_user["user"].id,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_the_form_bound_and_the_writer_bound_accept_the_same_cadence(self, app, bare_user):
         """What the generate form admits is exactly what the writer materialises.
@@ -553,5 +554,5 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
                     rhythm=rhythm_of(366),
                 )
             db.session.rollback()
-            assert all_periods(user_id) == []
+            assert all_periods(user_id) == EMPTY_LIST
             assert pay_schedule_service.get_schedule(user_id) is None

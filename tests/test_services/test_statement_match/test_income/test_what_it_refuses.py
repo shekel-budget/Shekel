@@ -26,6 +26,7 @@ from app.services.statement_match._homes import (
     IncomeHome,
 )
 
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import match_on
 from tests.test_services.test_statement_match._builders import (
     add_income,
@@ -57,7 +58,7 @@ class TestWhatItRefuses:
         with pytest.raises(ValidationError, match="money ARRIVING"):
             _record(seed_user, line)
 
-        assert _rows(seed_user) == []
+        assert _rows(seed_user) == EMPTY_LIST
 
     def test_a_claimed_merchant_credit_is_refused_as_income(self, seed_user):
         """A refund is not income, and this door says so rather than filing it.
@@ -111,7 +112,7 @@ class TestWhatItRefuses:
         with pytest.raises(ValidationError):
             add_income(seed_user, IncomeCreation(line_id=theirs.id))
 
-        assert _rows(seed_user) == []
+        assert _rows(seed_user) == EMPTY_LIST
 
     def test_a_day_the_bank_puts_in_the_future_is_refused_before_any_write(self, seed_user):
         """R-EJ's refusal, asked BEFORE the row exists rather than after.
@@ -133,7 +134,7 @@ class TestWhatItRefuses:
         with pytest.raises(ValidationError, match="has not happened yet"):
             _record(seed_user, line)
 
-        assert _rows(seed_user) == []
+        assert _rows(seed_user) == EMPTY_LIST
 
     def test_a_day_no_saved_period_covers_is_refused_before_any_write(self, seed_user):
         """The refusal has to fire BEFORE the row exists, not after it.
@@ -149,7 +150,7 @@ class TestWhatItRefuses:
         with pytest.raises(ValidationError, match="No pay period covers"):
             _record(seed_user, line)
 
-        assert _rows(seed_user) == []
+        assert _rows(seed_user) == EMPTY_LIST
 
 
 class TestTheScreenOffersExactlyWhatTheDoorAccepts:
@@ -159,7 +160,7 @@ class TestTheScreenOffersExactlyWhatTheDoorAccepts:
         """It has a create arm instead, which is a different card."""
         _a_deposit(seed_user, amount="-180.00")
 
-        assert review_set(a_scope(seed_user)).recordable_inflows == ()
+        assert review_set(a_scope(seed_user)).recordable_inflows == EMPTY_TUPLE
 
     def test_a_line_past_the_calendar_carries_no_period(self, seed_user):
         """The screen says so instead of rendering a doomed control.

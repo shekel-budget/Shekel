@@ -325,10 +325,10 @@ class TestACoverageWithdrawalIsAccepted:
             # And the retained tail was never materialised at its intermediate
             # shape: a two-call regenerate rewrites 2026-03-13's end to the
             # cadence projection and logs that as a repair before undoing it.
-            assert [
+            assert not [
                 record for record in caplog.records
                 if getattr(record, "event", None) == "pay_periods_rematerialised"
-            ] == []
+            ]
 
     def test_the_rolling_topup_appends_where_it_used_to_decline(
         self, app, seed_user, seed_periods, monkeypatch,

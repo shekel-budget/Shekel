@@ -12,6 +12,7 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import transaction_service
 
+from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, matches
 from tests.test_services.test_statement_match._builders import (
     a_later_period,
@@ -478,7 +479,7 @@ class TestAnAnswerlessMerchantIsLeftForTheOwner:
             assert _story(filing) == {
                 "filed": 0, "withheld": [], "refused": [],
             }
-            assert _purchases_in(envelope) == []
+            assert _purchases_in(envelope) == EMPTY_LIST
 
 
 class TestALineOutsideTheCalendarIsLeftAlone:

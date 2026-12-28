@@ -14,6 +14,7 @@ from app.services import recurrence_engine
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import ClosesOn, rule_occurrences
 from app.services.recurring_definition import resolved_definition
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     capture_sql_statements,
     create_account_of_type,
@@ -89,7 +90,7 @@ class TestDefinitionsNoLoanBounds:
                 ),
             )
 
-            assert _seam_reads(statements) == [], (
+            assert _seam_reads(statements) == EMPTY_LIST, (
                 "a transaction template's plan folded something for a "
                 "definition that pays into nothing"
             )
@@ -132,7 +133,7 @@ class TestTheLoanIsFoldedOncePerPass:
             assert "budget.loan_params" in _seam_reads(on_first), (
                 "precondition: the first definition's plan folded the loan"
             )
-            assert _seam_reads(on_second) == [], (
+            assert _seam_reads(on_second) == EMPTY_LIST, (
                 "the second definition into the same loan folded it again "
                 "on the same pass"
             )
@@ -185,7 +186,7 @@ class TestTheMaintainPassRetiresWhatTheLoanNoLongerJustifies:
             created = _maintain(template, _ctx(seed_user, later))
             db.session.commit()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert _occurrences_stored(template) == [INSTALLMENTS[0]], (
                 "the March and April installments were left projected "
                 "against a loan cleared in February"

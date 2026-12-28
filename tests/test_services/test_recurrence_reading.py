@@ -47,6 +47,7 @@ from app.services.recurrence import (
 # harness reads what it reads.
 from app.services.recurrence import _reading
 
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     bare_rule,
     eras_of,
@@ -262,7 +263,7 @@ class TestTheEmptySchedule:
             reading = read_rule(rule, empty)
 
             assert reading.resolved is None
-            assert reading.placements == ()
+            assert reading.placements == EMPTY_TUPLE
             assert reading.horizon is None, (
                 "an empty schedule reaches nowhere, and the reading says so"
             )
@@ -276,7 +277,7 @@ class TestTheEmptySchedule:
             )
             rule = _rule(EVERY_PERIOD)
 
-            assert rule_occurrences(rule, empty) == ()
+            assert rule_occurrences(rule, empty) == EMPTY_TUPLE
 
 
 class TestTheReadingKnowsHowFarItReached:

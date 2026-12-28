@@ -52,10 +52,10 @@ class TestTheDoorsAreLogged:
             caplog.clear()
             _skip(seed_user, line)
 
-        assert [
+        assert not [
             record for record in caplog.records
             if getattr(record, "event", None) == "statement_line_skipped"
-        ] == []
+        ]
 
     def test_undoing_one_emits_its_own_event(self, seed_user, caplog):
         """``statement_line_unskipped``, its own event and not a direction."""

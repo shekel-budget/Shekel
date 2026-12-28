@@ -10,6 +10,7 @@ from app.extensions import db
 from app.models.passkey import Passkey
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
+from tests._empty import EMPTY_LIST
 from tests._passkeys import (
     ADDED_AT,
     BE,
@@ -147,7 +148,7 @@ class TestTheAccount:
                 lambda response=response: _refused_account(response, held),
             )
             assert refusal is PasskeyRefusal.EXPIRED
-            assert statements == []
+            assert statements == EMPTY_LIST
 
 
 class TestASignIn:

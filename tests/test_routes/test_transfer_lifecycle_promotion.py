@@ -59,6 +59,7 @@ from app.services.recurrence import (
     reauthor_rule,
 )
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -432,7 +433,9 @@ class TestUnarchiveDerivesTheRestoredStart:
             standing_id, second_id = standing.id, second.id
             assert auth_client.post(f"/transfers/{second_id}/archive").status_code == 302
             assert auth_client.post(f"/transfers/{standing_id}/hard-delete").status_code == 302
-            assert _live_rows_of(second_id) == [], "precondition: archived rows are retired"
+            assert _live_rows_of(second_id) == EMPTY_LIST, (
+                "precondition: archived rows are retired"
+            )
 
             resp = auth_client.post(f"/transfers/{second_id}/unarchive")
 
@@ -500,7 +503,7 @@ class TestUnarchiveDerivesTheRestoredStart:
             still = _reload(archived_id)
             assert still.is_active is False, "the refusal flashed and unarchived anyway"
             assert still.recurrence_rule.newest.starts_on == _EARLY_START
-            assert _live_rows_of(archived_id) == []
+            assert _live_rows_of(archived_id) == EMPTY_LIST
 
 
 class TestHardDeletePromotesOnBothArms:

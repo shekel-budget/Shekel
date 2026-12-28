@@ -20,6 +20,7 @@ import subprocess
 import pytest
 import yaml
 
+from tests._empty import EMPTY_LIST
 from tests.test_forge._installed import BROKEN, COMPOSE, GITEA, SECRETS, STATE, Forge
 
 #: Stands in for a program: notes its arguments, and what is asked for of its environment.
@@ -157,7 +158,7 @@ def test_a_copy_is_checked_by_another_set(forge, restored):
     assert "check-copy: the throwaway Gitea did not come up healthy." in done.stderr
     assert "gitea says why" in done.stderr
     assert not forge.noted.exists()
-    assert _left(forge) == []
+    assert _left(forge) == EMPTY_LIST
     assert _check(forge, restored).returncode == 0
 
 
@@ -177,7 +178,7 @@ def test_a_copy_that_is_not_as_it_was_made_fails(forge, restored, part, says):
     assert says in done.stderr
     started = [call.rsplit(" ", 1)[1] for call in forge.asked() if " up " in call]
     assert started == {"refs": [], "gitea.dump": ["db"]}[part]
-    assert _left(forge) == []
+    assert _left(forge) == EMPTY_LIST
 
 
 def test_a_backup_itself_is_never_checked(forge):
@@ -189,7 +190,7 @@ def test_a_backup_itself_is_never_checked(forge):
         done = _check(forge, copy)
         assert done.returncode == 1
         assert f"check-copy: {forge.copy} is a backup" in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST
 
 
 @pytest.mark.parametrize("gone", ["gitea.dump", "data", "refs", "set", *SECRETS])
@@ -203,7 +204,7 @@ def test_a_copy_without_a_part_is_refused(forge, restored, gone):
 
     assert done.returncode == 1
     assert (f"{restored}/set is not a set" if gone == "set" else f"holds no {gone}") in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST
 
 
 def test_what_a_killed_check_left_goes_first(forge, restored):
@@ -225,7 +226,7 @@ def test_the_check_waits_for_its_turn(forge, restored):
         fcntl.flock(lock, fcntl.LOCK_EX)
         with pytest.raises(subprocess.TimeoutExpired):
             _check(forge, restored, timeout=1)
-        assert forge.asked() == []
+        assert forge.asked() == EMPTY_LIST
     assert _check(forge, restored).returncode == 0
 
 
@@ -235,7 +236,7 @@ def test_the_check_needs_a_copy_its_secrets_and_a_set(forge, count):
     done = forge.run("check-copy.sh", *[forge.copy] * count)
     assert done.returncode == 2
     assert "usage: check-copy.sh COPY SECRETS SET" in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST
 
 
 class Offsite:
@@ -330,4 +331,4 @@ def test_the_weekly_test_runs_only_by_its_unit(forge):
     done = forge.run("restore-check.sh", env=environment)
     assert done.returncode != 0
     assert "run me as gitea-restore-check.service" in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST

@@ -652,10 +652,10 @@ class TestTheUpgradeWritesDownWhatItDISCARDS:
             ):
                 _run(_M_C4C.upgrade, db.session)
 
-            assert [
+            assert not [
                 r.getMessage() for r in caplog.records
                 if r.levelno >= logging.WARNING
-            ] == []
+            ]
 
 
 class TestTheDowngradeIsNotUnconditionallyLossless:

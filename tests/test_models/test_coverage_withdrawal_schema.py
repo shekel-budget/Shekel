@@ -21,6 +21,7 @@ from sqlalchemy import text
 
 from app.extensions import db
 from app.models.coverage_withdrawal import CoverageWithdrawal
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_import.test_record._helpers import (
     _second_account,
 )
@@ -136,4 +137,4 @@ class TestTheTable:
             },
         )
 
-        assert compare_metadata(ctx, db.metadata) == []
+        assert compare_metadata(ctx, db.metadata) == EMPTY_LIST

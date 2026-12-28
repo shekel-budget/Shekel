@@ -39,6 +39,7 @@ from app.services.statement_match._pairing import (
 from app.services.statement_match._reconcile import (
     _unexamined,
 )
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import events_of, payment_of
 from tests._cards import add_card, add_savings
 from tests._test_helpers import typed
@@ -139,7 +140,7 @@ class TestOneShopOnTwoAccounts:
         reason = refusal_of(press(seed_user, own, into(groceries, line)))
 
         assert _found(held) == [(logged.ref, Decimal("-50.00"), other.name)]
-        assert held.named_for_merchant == held.inside_destination == ()
+        assert held.named_for_merchant == held.inside_destination == EMPTY_TUPLE
         assert (len(held.rows), held.total) == (1, Decimal("-50.00"))
         assert "your records already hold $50.00 leaving" in reason
         assert _spent_in(groceries) == written
@@ -273,7 +274,7 @@ class TestASharedEnvelopeIsNoEvidence:
 
         if on_the_card:
             assert [row.row_id for row in held.inside_destination] == [shop.ref]
-            assert held.on_other_accounts == ()
+            assert held.on_other_accounts == EMPTY_TUPLE
         else:
             assert held is None
 
@@ -322,7 +323,7 @@ class TestASharedEnvelopeIsNoEvidence:
 
         filing = file_new_swipes(a_scope(seed_user, checking), statement.id)
 
-        assert filing.outcome.refused == ()
+        assert filing.outcome.refused == EMPTY_TUPLE
         if written_on == "card":
             assert (filing.filed_count, filing.withheld) == (1, ())
             assert _spent_in(groceries) == [
@@ -446,7 +447,7 @@ class TestWhatCountsForADeposit:
 
         if written_on == "checking":
             assert held.total == Decimal("0.23")
-            assert held.on_other_accounts == ()
+            assert held.on_other_accounts == EMPTY_TUPLE
         else:
             assert held is None
 
@@ -567,7 +568,7 @@ class TestWhatCountsForATransfer:
         with pytest.raises(ValidationError, match=r"already hold \$480\.00 leaving"):
             make(seed_user, line, card)
         db.session.rollback()
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
 
         make(
             seed_user, line, card,
@@ -628,7 +629,7 @@ class TestARowElsewhereThatNothingCanPrice:
 
         if not unpriced:
             assert (filing.filed_count, filing.withheld) == (2, ())
-            assert panel == ()
+            assert panel == EMPTY_TUPLE
             return
         assert filing.filed_count == 0
         assert [said in one.reason for one in filing.withheld] == [True, True]

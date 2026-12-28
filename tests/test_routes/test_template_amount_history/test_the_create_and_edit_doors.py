@@ -18,6 +18,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas
 from app.services.balance_at import BalanceContext
 from app.services.obligations_aggregator import todays_price
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     cadence_payload,
     create_savings_account,
@@ -241,7 +242,7 @@ class TestEligibilityCanBeGAINED:
             tid, pid = template.id, profile.id
 
             assert tas.owns_its_amount(template) is False
-            assert tas.amount_versions(template) == []
+            assert tas.amount_versions(template) == EMPTY_LIST
             paycheck = todays_price(
                 [template], BalanceContext.build(seed_user["user"].id),
             )[template].amount

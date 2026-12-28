@@ -35,6 +35,7 @@ from app.services.statement_import._balance import (
     standing_bank_levels,
 )
 
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import capture_sql_statements
 
 from ._placement_builder import _seed_import
@@ -345,7 +346,7 @@ class TestADeleteWithdrawsByTheSameRule:
 
         assert previewed[earlier.import_id] == 1
         assert removal.anchors_released == 1
-        assert _standing(seed_user) == {}
+        assert _standing(seed_user) == EMPTY_DICT
 
     def test_importing_a_file_and_deleting_it_leaves_every_other_balance(self, seed_user):
         """**ruling#4890**'s example: 965.00 over 03-05..03-10, then a
@@ -414,4 +415,4 @@ class TestADeleteWithdrawsByTheSameRule:
         assert removal.lines_removed == 2
         assert previewed[third.import_id] == 1
         assert removal.anchors_released == 1
-        assert _standing(seed_user) == {}
+        assert _standing(seed_user) == EMPTY_DICT

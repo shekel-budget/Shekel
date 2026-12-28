@@ -20,6 +20,7 @@ from app.services.money_moved import moved_on
 from app.services.transfer_legs import parent_of
 from app.services.ledger_lines import transit_key
 from app.utils.dates import display_today
+from tests._empty import EMPTY_DICT
 from tests._events import (
     BankDay,
     HowKnown,
@@ -124,7 +125,7 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             db.session.expire(txn)
             # Worth nothing without its movement (R-BAL81), as the fold reads.
             assert paid_on(txn, txn.account_id) == Decimal("0")
-            assert _per_day(moved_on(account_id, scenario_id)) == {}
+            assert _per_day(moved_on(account_id, scenario_id)) == EMPTY_DICT
 
     def test_the_posted_ledger_books_the_family_as_income(
         self, app, seed_user, seed_periods,
@@ -285,7 +286,7 @@ class TestATransferIsCoveredOnBothLegs:
                 db.session.expire(leg.transfer)
                 leg = _leg_again(leg)
                 assert paid_on(leg, leg.account_id) == Decimal("0")
-                assert _per_day(moved_on(account_id, scenario_id)) == {}
+                assert _per_day(moved_on(account_id, scenario_id)) == EMPTY_DICT
 
     def test_the_ledger_books_each_movement_against_transit_and_nothing_whole(
         self, app, seed_user, seed_periods,

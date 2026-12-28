@@ -18,6 +18,7 @@ from app.services import transfer_service
 from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.ledger_lines import linked_key
+from tests._empty import EMPTY_LIST
 from tests._events import Plan, event_of, events_of, side_on
 from tests._ledger_reads import budgeted_lines
 from tests._test_helpers import (
@@ -284,7 +285,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
 
             assert _halves(loan, scenario_id) == ([], [])
-            assert walk_loan_ledger(loan.id, scenario_id).settled_splits == []
+            assert walk_loan_ledger(loan.id, scenario_id).settled_splits == EMPTY_LIST
 
     def test_a_drifted_payment_whose_money_moved_is_counted_once_by_its_money(
         self, app, seed_user, seed_periods,

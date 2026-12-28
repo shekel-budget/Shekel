@@ -24,6 +24,7 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.line_source_id import LineSourceId
 from app.models.statement_import import BankStatementLine, StatementImport
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_import._id_builder import an_id
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -140,7 +141,7 @@ class TestTheIdFollowsItsLine:
         db.session.expire_all()
 
         assert db.session.get(BankStatementLine, line_id) is None
-        assert _ids() == []
+        assert _ids() == EMPTY_LIST
 
     def test_an_id_on_another_accounts_line_is_refused(self, seed_user):
         """The id's account IS its line's: the composite key, not a copy."""
@@ -207,4 +208,4 @@ class TestTheTable:
             },
         )
 
-        assert compare_metadata(ctx, db.metadata) == []
+        assert compare_metadata(ctx, db.metadata) == EMPTY_LIST

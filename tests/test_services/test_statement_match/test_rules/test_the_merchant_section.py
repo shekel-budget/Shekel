@@ -24,6 +24,7 @@ from app.services.statement_match._offerable import named_templates
 from app.services.statement_match._rules import rules_for
 from app.utils.dates import display_today
 
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_merchant,
@@ -185,7 +186,7 @@ class TestTheSectionTheScreenRenders:
         # **And in NEITHER of the other two**, which is what makes the line
         # above a partition claim rather than a membership one: a line counted
         # twice would put it on a holding tab AND in the inbox.
-        assert review.parked == ()
+        assert review.parked == EMPTY_TUPLE
         # ...and the ANSWER that parked it is still reachable, on the MERCHANTS
         # surface: both of these merchants have been answered for, so the inbox
         # asks about neither and the directory shows both (rulings
@@ -198,7 +199,7 @@ class TestTheSectionTheScreenRenders:
         # were about -- no SWEPT card carries a sentence -- is
         # ``test_reconcile.test_the_tabs.TestOnlyTheInboxSweeps``, which stages a
         # non-empty swept set and a non-empty withheld set so it can fire.*
-        assert review.merchants.merchants == ()
+        assert review.merchants.merchants == EMPTY_TUPLE
         assert {
             entry.summary.merchant for entry in merchant_directory(
                 seed_user["user"].id, seed_user["account"].id, {},
@@ -302,7 +303,7 @@ class TestALineDatedMadeAfterItPosted:
         # that property with its last reader; these are the two bounds this
         # fixture could set, and they are the two the page states for itself
         # (``ReconcilePage.unexamined``).*
-        assert review.bounds.crowded_days == ()
+        assert review.bounds.crowded_days == EMPTY_TUPLE
         assert review.bounds.unpriceable_count == 0
         assert review.bounds.before_calendar_count == 0
         assert review.bounds.books is None
@@ -385,7 +386,7 @@ class TestAMerchantOutLIVESTheLinesThatNamedIt:
         )
         db.session.flush()
 
-        assert account_merchants(seed_user["account"].id) == {}
+        assert account_merchants(seed_user["account"].id) == EMPTY_DICT
 
 
 class TestEveryReadFilterHasAControlThatFiresOnItsOwn:
@@ -433,11 +434,11 @@ class TestEveryReadFilterHasAControlThatFiresOnItsOwn:
         # Asked for the WRONG owner of a real account: nothing.
         assert rules_for(
             seed_second_user["user"].id, seed_user["account"].id,
-        ) == {}
+        ) == EMPTY_DICT
         # Asked for the right owner and the WRONG account: nothing.
         assert rules_for(
             seed_user["user"].id, seed_second_user["account"].id,
-        ) == {}
+        ) == EMPTY_DICT
         # ...and the right pair finds exactly its own.
         assert sorted(
             rule.merchant for rule in rules_for(
@@ -492,7 +493,7 @@ class TestAStoredAnswerThatStoppedBeingOfferable:
 
         view = RuleView.build(the_accounts(seed_user))
 
-        assert view.template_names == {}
+        assert view.template_names == EMPTY_DICT
         assert view.stale_templates == {envelope.template_id: "Groceries"}
         assert view.label_for(envelope.template_id) == "Groceries"
 
@@ -520,8 +521,8 @@ class TestAStoredAnswerThatStoppedBeingOfferable:
             seed_user["user"].id, seed_user["account"].id,
         )
 
-        assert recorded.refused == ()
-        assert recorded.stated == ()
+        assert recorded.refused == EMPTY_TUPLE
+        assert recorded.stated == EMPTY_TUPLE
         assert recorded.unchanged_count == 1
         assert db.session.query(MerchantRule).count() == 1
 
@@ -601,7 +602,7 @@ class TestNamingAStoredTemplateIsScopedToTheOwner:
 
         assert named_templates(
             {theirs.template_id}, seed_user["user"].id,
-        ) == {}
+        ) == EMPTY_DICT
 
     def test_this_owners_template_is_named(self, seed_user):
         """The firing control: the clause narrows, it does not empty.

@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.services.balance_at import BalanceContext, balance_at
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
     month_brought_back,
@@ -393,7 +394,7 @@ class TestAChangeStillToCome:
         _saved(auth_client, rent, **_moved_to(kind, reserve))
 
         assert _on(rent, _JAN_1, _FEB_1, _MAR_1) == [reserve.id] * 3
-        assert rent.ended_accounts == []
+        assert rent.ended_accounts == EMPTY_LIST
         assert holiday_fund.id not in {_account_of(row) for row in _rows(rent).values()}
 
 

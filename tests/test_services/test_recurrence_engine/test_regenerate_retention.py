@@ -15,6 +15,7 @@ from app.extensions import db
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_LIST
 from tests._events import Plan, event, purchases_of, share_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests._test_helpers import (
@@ -418,7 +419,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            assert retained == []
+            assert retained == EMPTY_LIST
             assert holding.account_id == other.id
             assert empty.account_id == other.id
             assert event(purchase_ref).side.account_id == old_account

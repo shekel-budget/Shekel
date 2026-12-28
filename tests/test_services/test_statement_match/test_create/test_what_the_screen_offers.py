@@ -11,6 +11,7 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import pay_calendar, statement_match, status_seam, transaction_service
+from tests._empty import EMPTY_LIST
 from tests._events import payment_of, purchases_of
 from tests._test_helpers import eras_of, last_covered_day, typed
 
@@ -243,11 +244,11 @@ class TestTheSpanADestinationCarriesIsDERIVED:
 
             assert statement_match.destinations_for(
                 (seed_user["account"].id,), empty,
-            ) == []
+            ) == EMPTY_LIST
             assert statement_match.destinations_for(
                 (seed_user["account"].id,),
                 pay_calendar.calendar_for(seed_user["user"].id),
-            ) != []
+            ) != EMPTY_LIST
 
     def test_the_order_is_by_payday_and_not_by_period_id(self, app, seed_user):
         """"Oldest pay period first" is what the producer promises.

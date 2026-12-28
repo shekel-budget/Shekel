@@ -54,6 +54,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 #: The class whose construction is the write.
@@ -185,7 +186,7 @@ class TestTheOneWriter:
         instead of.
         """
         source = (_repo_root() / _MODEL_MODULE).read_text(encoding="utf-8")
-        assert _constructions_in(source) == []
+        assert _constructions_in(source) == EMPTY_LIST
 
     @pytest.mark.parametrize("spelling", [
         "from app.models.account_opening import AccountOpening\n"
@@ -213,4 +214,4 @@ class TestTheOneWriter:
         to share the class's name, and a control that cries wolf gets an
         allowlist added to it, which is how a fence stops meaning anything.
         """
-        assert _constructions_in("AccountOpening = object\nrow = AccountOpening()\n") == []
+        assert _constructions_in("AccountOpening = object\nrow = AccountOpening()\n") == EMPTY_LIST

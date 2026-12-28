@@ -46,6 +46,7 @@ from app.services.statement_match._already_held import (
 from app.services.statement_match._filing import _rule_filings
 from app.services.statement_match._homes import EnvelopeHome
 from app.services.statement_match._verdict import ruled
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._the_only import the_only
 from tests.test_services.test_statement_match._builders import (
     no_cash_back,
@@ -214,7 +215,7 @@ class TestARuleThatReachesNothingProducesNoVerdict:
 
     def test_a_line_with_no_placement_has_no_verdict(self):
         """The owner has said nothing about this merchant."""
-        assert _verdicts((_creatable(None),)) == {}
+        assert _verdicts((_creatable(None),)) == EMPTY_DICT
 
     def test_a_line_whose_rule_does_not_reach_it_has_no_verdict(self):
         """A rule exists and resolves to nothing in this line's own period.
@@ -229,7 +230,7 @@ class TestARuleThatReachesNothingProducesNoVerdict:
             unresolved_reason="that envelope has no row in this pay period",
         )
 
-        assert _verdicts((_creatable(unresolved),)) == {}
+        assert _verdicts((_creatable(unresolved),)) == EMPTY_DICT
 
 
 class TestAVerdictNamesTheActAndWhetherThePassWouldPerformIt:
@@ -504,7 +505,7 @@ class TestTheAutomaticDoorReadsTheVerdictRatherThanDerivingOne:
 
         creations, withheld = _rule_filings(review, frozenset({7}))
 
-        assert creations == []
+        assert creations == EMPTY_LIST
         assert [item.reason for item in withheld] == [
             "a reason no bound on this pass could have produced",
         ]
@@ -530,7 +531,7 @@ class TestTheAutomaticDoorReadsTheVerdictRatherThanDerivingOne:
         creations, withheld = _rule_filings(review, frozenset({7}))
 
         assert creations == [PurchaseCreation(line_id=7, transaction_id=777)]
-        assert withheld == []
+        assert withheld == EMPTY_LIST
 
     def test_a_line_that_is_not_a_fresh_swipe_is_neither_filed_nor_withheld(
         self,
@@ -561,8 +562,8 @@ class TestTheAutomaticDoorReadsTheVerdictRatherThanDerivingOne:
 
         creations, withheld = _rule_filings(review, frozenset())
 
-        assert creations == []
-        assert withheld == []
+        assert creations == EMPTY_LIST
+        assert withheld == EMPTY_LIST
 
     def test_a_line_with_no_verdict_is_neither_filed_nor_withheld(self):
         """No rule reaches it, so this pass withheld nothing about it."""
@@ -570,8 +571,8 @@ class TestTheAutomaticDoorReadsTheVerdictRatherThanDerivingOne:
 
         creations, withheld = _rule_filings(review, frozenset({7}))
 
-        assert creations == []
-        assert withheld == []
+        assert creations == EMPTY_LIST
+        assert withheld == EMPTY_LIST
 
 
 class TestTheSentenceTheScreenPrintsIsComposedHERE:

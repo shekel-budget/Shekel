@@ -89,6 +89,7 @@ import ast
 import re
 from pathlib import Path
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 _DB_TRANSACTION = "app/db_transaction.py"
@@ -494,7 +495,7 @@ class TestTheOwnerLockHasOneHome:
         taking every owner's lock.
         """
         real = _home_sources()
-        assert _surface_violations(real) == []
+        assert _surface_violations(real) == EMPTY_LIST
 
         def mutated(relative: str, tail: str) -> list[str]:
             sources = dict(real)

@@ -27,6 +27,7 @@ from app.services.projection_inputs import (
     load_payroll_wiring,
     price_payroll_feeds,
 )
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import make_line_cadence_rule, pricing_over, start_test_pay_list
 
 from ._helpers import _seed_deductions_fixture
@@ -329,7 +330,7 @@ class TestLoadPayrollFeeds:
                     feed.gross_at(period)
             finally:
                 event.remove(db.engine, "before_cursor_execute", _count)
-            assert statements == []
+            assert not statements
             # Non-vacuity for the raise path: the pricer the feed read priced
             # at least one walked paycheck with the raise's own label, the
             # first each July's application reaches, so the banner's path
@@ -580,8 +581,8 @@ class TestLoadPayrollFeeds:
                 feeds = load_payroll_feeds(pricing, [], {})
             finally:
                 event.remove(db.engine, "before_cursor_execute", _count)
-            assert feeds == {}
-            assert statements == [], (
+            assert feeds == EMPTY_DICT
+            assert not statements, (
                 "an empty account list issued a query: " + "; ".join(statements)
             )
 
@@ -715,7 +716,7 @@ class TestTheFeedIsBuiltOverTheWiring:
                 believed = build_payroll_feeds(wiring, believed_pricers)
             finally:
                 event.remove(db.engine, "before_cursor_execute", _count)
-            assert statements == [], (
+            assert not statements, (
                 "build_payroll_feeds issued a query; the queries belong to "
                 "load_payroll_wiring alone"
             )

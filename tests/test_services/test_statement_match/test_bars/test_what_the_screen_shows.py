@@ -18,6 +18,7 @@ from app.services.statement_match import (
     review_set,
 )
 
+from tests._empty import EMPTY_TUPLE
 from tests._events import payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bars,
@@ -48,7 +49,7 @@ class TestWhatTheScreenShowsInstead:
 
         review = review_set(a_scope(seed_user))
 
-        assert review.creatable == ()
+        assert review.creatable == EMPTY_TUPLE
         assert len(review.parked) == 1
         parked = review.parked[0]
         assert parked.barred_by is CreationBar.NEVER_A_PURCHASE
@@ -145,10 +146,10 @@ class TestWhatTheScreenShowsInstead:
         # ``bank_import:X-gj-4c``: an enumeration that named three of them
         # would pass while the line sat in the fourth.
         after = review_set(a_scope(seed_user))
-        assert after.parked == ()
-        assert after.add_shut == ()
-        assert after.creatable == ()
-        assert [row.line_id for row in after.unmatched] == []
+        assert after.parked == EMPTY_TUPLE
+        assert after.add_shut == EMPTY_TUPLE
+        assert after.creatable == EMPTY_TUPLE
+        assert not [row.line_id for row in after.unmatched]
         # The bar refused a PURCHASE and never touched the match: both rows
         # took the bank's day.
         assert {

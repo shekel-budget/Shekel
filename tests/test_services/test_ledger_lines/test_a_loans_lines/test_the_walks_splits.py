@@ -12,6 +12,7 @@ from app.enums import AcctTypeEnum, StatusEnum
 from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
 from app.services import loan_ledger, transfer_service
+from tests._empty import EMPTY_LIST
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     add_escrow_line,
@@ -435,7 +436,7 @@ class TestComputeLoanPaymentSplits:
             splits = loan_ledger.compute_loan_payment_splits(
                 loan.id, seed_user["scenario"].id,
             )
-            assert splits == []
+            assert splits == EMPTY_LIST
 
     def test_no_loan_params_returns_empty(self, app, seed_user):
         """An account with no LoanParams is not yet resolvable -- no splits."""
@@ -444,7 +445,7 @@ class TestComputeLoanPaymentSplits:
             splits = loan_ledger.compute_loan_payment_splits(
                 checking.id, seed_user["scenario"].id,
             )
-            assert splits == []
+            assert splits == EMPTY_LIST
 
 
 # ---------------------------------------------------------------------------

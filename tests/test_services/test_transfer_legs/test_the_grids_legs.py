@@ -46,6 +46,7 @@ from app.services.transfer_legs import (
 from app.services.transfer_service import settle_transfer
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.definition_accounts import accounts_on
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import event_of, side_on
 from tests._test_helpers import (
     basis_for,
@@ -144,7 +145,7 @@ class TestALegsRecordIsItsCoveringMovement:
                 assert movement.settled_on is None
                 assert side_on(event_of(settled), account).bank_day.day == date(2026, 2, 3)
             # No transfer named, no statement issued.
-            assert capture_sql_statements(lambda: preload_side_records([]))[1] == []
+            assert capture_sql_statements(lambda: preload_side_records([]))[1] == EMPTY_LIST
 
     def test_leg_of_builds_one_leg_that_reads_its_record(self, app, seed_user, seed_periods):
         """One leg built from its ACCOUNT reads the movement on that account.
@@ -224,11 +225,13 @@ class TestTheGridLoaderDrawsTheSetsSide:
                 (savings.id, True),
             ]
             # A transfer touching no member draws nowhere.
-            assert leg_accounts_shown(CashFlowSet.single(elsewhere), accounts_on(transfer)) == ()
+            assert leg_accounts_shown(
+                CashFlowSet.single(elsewhere), accounts_on(transfer),
+            ) == EMPTY_TUPLE
             assert grid_transfer_legs(
                 [transfer],
                 lambda t: leg_accounts_shown(CashFlowSet.single(elsewhere), accounts_on(t)),
-            ) == []
+            ) == EMPTY_LIST
 
     def test_both_endpoints_in_the_set_and_the_balance_line_on_neither_draws_the_from_side(
         self, app, seed_user, seed_periods,
@@ -707,4 +710,4 @@ class TestTheSetsTransferHalf:
             assert [cell_key(item) for item in projected] == [
                 (in_window.id, checking.id),
             ]
-            assert load_plan_items(scope((), PlanBand.EVERY), (), ()) == []
+            assert load_plan_items(scope((), PlanBand.EVERY), (), ()) == EMPTY_LIST

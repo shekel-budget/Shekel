@@ -40,6 +40,7 @@ from app.services.statement_match._rules import RuleAnswer, RuleView
 from app.services.statement_match._skipping import skip_line
 from app.services.statement_match._stating import state_rules
 from app.services.statement_match._verbs import Verb
+from tests._empty import EMPTY_TUPLE
 
 from ._builders import (
     a_bank_line,
@@ -148,7 +149,7 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         assert card.panel.add.records_income
         assert not card.panel.add.records_a_purchase
         # **Filed against NO container**, which is the whole difference.
-        assert card.panel.add.destinations == ()
+        assert card.panel.add.destinations == EMPTY_TUPLE
         assert card.panel.add.placement is None
 
     @pytest.mark.parametrize("act", tuple(AddAct))
@@ -417,8 +418,8 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         cards, candidates = _cards(seed_user)
         offered = candidates(cards[0].line)
 
-        assert offered.matching("") == ()
-        assert offered.matching("   ") == ()
+        assert offered.matching("") == EMPTY_TUPLE
+        assert offered.matching("   ") == EMPTY_TUPLE
 
     def test_the_index_answers_for_every_line_the_page_cards(self, seed_user):
         """No card may be one the pane cannot price.

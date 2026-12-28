@@ -14,6 +14,7 @@ import signal
 import subprocess
 import time
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 # The address the script pulls from, from the one module that reads the repository it names.
 from tests.test_deploy._repository import image_address
@@ -750,7 +751,7 @@ def _refused_before_the_pre_flight(stack, result: subprocess.CompletedProcess) -
     """
     calls = stack.invocations
     assert stack.pin == _OLD, _said(result, calls)
-    assert stack.dumps == [], _said(result, calls)
+    assert stack.dumps == EMPTY_LIST, _said(result, calls)
     assert not [call for call in calls if call.startswith(("run ", "exec ", "compose"))], (
         _said(result, calls))
 

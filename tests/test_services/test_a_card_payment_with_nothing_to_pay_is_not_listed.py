@@ -26,6 +26,7 @@ import pytest
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services import calendar_service, dashboard_service, transfer_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     add_txn,
     bare_expense_template,
@@ -90,8 +91,8 @@ class TestTheDashboardsDueList:
 
         due, pulse = _due(seed_user, monkeypatch, _JAN_5)
 
-        assert due == []
-        assert [box["day"] for box in pulse["street"] if box["due"]] == []
+        assert due == EMPTY_LIST
+        assert not [box["day"] for box in pulse["street"] if box["due"]]
         assert pulse["still_due"]["current_period"] == _ZERO
 
     @pytest.mark.usefixtures("seed_periods")

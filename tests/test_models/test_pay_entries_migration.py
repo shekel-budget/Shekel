@@ -40,6 +40,7 @@ from app.models.salary_pay_entry import SalaryPayEntry
 from app.models.salary_profile import SalaryProfile
 from app.services import pay_era_write
 from app.services.pay_rhythm import Monthly, Rhythm, SemiMonthly
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     era_of,
     load_migration_module,
@@ -421,7 +422,7 @@ class TestTheDowngrade:
             # The diagnostic runs against the schema the rollback left: it
             # lists nothing here, since the restore was forced to miss.
             diagnostic = message.split("diagnose with: ", 1)[1]
-            assert db.session.execute(sqlalchemy.text(diagnostic)).fetchall() == []
+            assert db.session.execute(sqlalchemy.text(diagnostic)).fetchall() == EMPTY_LIST
             assert _pay_list_exists()
             assert not _annual_column_exists()
 
@@ -671,7 +672,7 @@ class TestTheTable:
                     ),
                 },
             )
-            assert compare_metadata(ctx, db.metadata) == []
+            assert compare_metadata(ctx, db.metadata) == EMPTY_LIST
 
     def test_the_model_names_every_check_the_table_holds(self, app):
         """The CHECKs by name, model against ``pg_constraint``."""

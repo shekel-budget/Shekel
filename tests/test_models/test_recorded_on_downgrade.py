@@ -37,6 +37,7 @@ from sqlalchemy import text
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import freeze_today, load_migration_module
 
 _MIGRATION_FILENAME = (
@@ -96,7 +97,7 @@ class TestTheDowngradeRefusesWhatItCannotRebuild:
                 account_id=seed_user["account"].id,
             ).count() >= 1
 
-            assert _app_dated_rows() == [], (
+            assert _app_dated_rows() == EMPTY_LIST, (
                 "the backfill is the derivation verbatim, so a freshly "
                 "upgraded database has nothing a downgrade would destroy"
             )

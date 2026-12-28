@@ -28,6 +28,7 @@ from app.services.spending_report_service._window import (
     _series_windows,
     _shift_month,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     eras_of,
     freeze_today,
@@ -464,7 +465,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             assert report.hero.spent_total == Decimal("0")
             assert report.hero.vs_prior.baseline is None
             assert report.hero.vs_average.baseline is None
-            assert report.breakdown == [] and report.changes == []
+            assert report.breakdown == EMPTY_LIST and report.changes == EMPTY_LIST
 
     def test_the_report_reads_pay_periods_exactly_once(
         self, app, seed_user, seed_periods, monkeypatch,
@@ -522,7 +523,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             # that column, and ``_loader.calendar_for`` selects id + start_date
             # precisely so it already runs against the schema C4 leaves.
             assert "period_index" not in selects[0]
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"the report hydrated {len(hydrated)} PayPeriod row(s); "
                 f"it resolves every paycheck from the calendar it already "
                 f"holds, which is loaded as a column tuple"
@@ -576,7 +577,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             # (a leg's parent carries its period by design: rule 4's derive
             # arm reads it).
             assert len(by_period) == 2 and len(by_span) == 2
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 "an expense query hydrated a PayPeriod.  This asserts "
                 "the QUERY's loader, not that nothing downstream reads the "
                 "relationship: since the surprises list began pricing through "

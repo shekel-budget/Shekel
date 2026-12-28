@@ -28,6 +28,7 @@ from app.services.card_item import NO_PRICE
 from app.services.one_off import place_row_of
 from app.services.statement_match._rules import is_inflow
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
     give_the_bill_row_its_day_back,
@@ -251,7 +252,7 @@ class TestTheUpgrade:
                 assert db.session.get(Transaction, row_id) is None
             for template_id in books["one_offs"]:
                 assert db.session.get(TransactionTemplate, template_id) is None
-                assert _versions(template_id) == []
+                assert _versions(template_id) == EMPTY_LIST
 
     def test_the_deposit_and_the_cash_back_on_checking_are_untouched(self, app, books):
         """Not cash back on a card: every column, definition and price as it was."""
@@ -286,7 +287,7 @@ class TestTheUpgrade:
             _run(_MIGRATION.upgrade)
 
             give_the_bill_row_its_day_back(db.session)
-            assert _MIGRATION.cash_back_one_offs(db.session.connection()) == []
+            assert _MIGRATION.cash_back_one_offs(db.session.connection()) == EMPTY_LIST
 
 
 class TestTheUndoAfterTheUpgrade:

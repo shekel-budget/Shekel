@@ -33,6 +33,7 @@ from app.services.statement_match._bars import CreationBars
 from app.services.statement_match._rules import rules_for
 from app.services.cash_ledger import required_books_start
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
@@ -193,7 +194,7 @@ class TestItIsSuggestedATransferOnly:
         scope = a_scope(seed_user)
         review = statement_match.review_set(scope)
 
-        assert _proposed_for(review, line) == []
+        assert _proposed_for(review, line) == EMPTY_LIST
         assert [one.line.line_id for one in review.parked] == [line.id]
         assert _badge(seed_user) == _to_explain(scope) == 0
 
@@ -223,7 +224,7 @@ class TestItIsSuggestedATransferOnly:
         ]
         assert named == [(RowKind.LEG, transfer.id)]
         assert _proposed_for(review, payment) == [(RowKind.LEG, transfer.id)]
-        assert _proposed_for(review, ordinary) == []
+        assert _proposed_for(review, ordinary) == EMPTY_LIST
         # The payment line's card and the ordinary line's, both work.
         assert _badge(seed_user) == _to_explain(scope) == 2
 
@@ -263,7 +264,7 @@ class TestOnlyATransferIntoACardOrALoan:
         assert _proposed_for(review, to_savings) == [
             (RowKind.LEG, transfer.id),
         ]
-        assert _proposed_for(review, payment) == []
+        assert _proposed_for(review, payment) == EMPTY_LIST
         assert [one.line.line_id for one in review.parked] == [payment.id]
         assert _badge(seed_user) == _to_explain(scope) == 1
 
@@ -395,7 +396,7 @@ class TestTheSidesAreReadOnlyForAHeldLine:
             seed_user, lambda: calls.append("read") or [],
         )
 
-        assert calls == []
+        assert not calls
         assert len(partition.inbox) == 1
 
     def test_a_held_line_reads_them_once(self, seed_user):
@@ -409,5 +410,5 @@ class TestTheSidesAreReadOnlyForAHeldLine:
         )
 
         assert calls == ["read"]
-        assert partition.inbox == []
+        assert partition.inbox == EMPTY_LIST
         assert [one.id for one in partition.parked] == [line.id]

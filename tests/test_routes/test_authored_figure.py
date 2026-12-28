@@ -17,6 +17,7 @@ from decimal import Decimal
 from app.routes._authored_figure import as_rendered_field, figure_was_authored
 from app.schemas.validation.transactions import TransactionUpdateSchema
 from app.schemas.validation.transfers import TransferUpdateSchema
+from tests._empty import EMPTY_DICT
 
 
 class TestTheCompanionFieldsName:
@@ -143,16 +144,16 @@ class TestTheSchemasRefuseAFigureWithNoCompanion:
         unlock path on every finalised row, which is the trap ruling R-EG
         removed for the settle day.
         """
-        assert TransactionUpdateSchema().validate({"notes": "hello"}) == {}
-        assert TransferUpdateSchema().validate({"notes": "hello"}) == {}
+        assert TransactionUpdateSchema().validate({"notes": "hello"}) == EMPTY_DICT
+        assert TransferUpdateSchema().validate({"notes": "hello"}) == EMPTY_DICT
 
     def test_the_pair_together_is_accepted(self):
         """The ordinary case: both present, so the door can judge."""
         assert TransactionUpdateSchema().validate({
             "estimated_amount": "400.00",
             "estimated_amount_as_rendered": "250.00",
-        }) == {}
+        }) == EMPTY_DICT
         assert TransferUpdateSchema().validate({
             "amount": "400.00",
             "amount_as_rendered": "250.00",
-        }) == {}
+        }) == EMPTY_DICT

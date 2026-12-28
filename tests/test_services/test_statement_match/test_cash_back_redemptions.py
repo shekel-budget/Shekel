@@ -46,6 +46,7 @@ from app.services.statement_match._directory import NOT_SAID
 from app.services.statement_match._panel import AddAct
 from app.services.statement_match._rules import LinePipeline
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
+from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, Kind, WhoSaid, event, events_of, match_on, share_for
 from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type, is_an_envelope
@@ -183,7 +184,7 @@ class TestTheImportRecordsARedemption:
         # untouched: cash back is not money coming into it.
         assert _balance(seed_user, card) == Decimal("-785.00")
         assert _balance(seed_user, checking) == held
-        assert review_set(a_scope(seed_user, card)).unmatched == ()
+        assert review_set(a_scope(seed_user, card)).unmatched == EMPTY_TUPLE
 
     @pytest.mark.parametrize("second_day", (5, 7))
     def test_a_second_one_in_the_paycheck_joins_the_row(self, seed_user, card, second_day):
@@ -376,7 +377,7 @@ class TestTheRuleDoorTakesOnlyNever:
         )
         db.session.commit()
 
-        assert stated.refused == ()
+        assert stated.refused == EMPTY_TUPLE
         (entry,) = merchant_directory(seed_user["user"].id, card.id, {}).entries
         assert entry.summary.redeems_cash_back
         assert entry.summary.takes_only_never

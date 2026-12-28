@@ -29,6 +29,7 @@ from app.models.card_cash_back_reading import CardCashBackReading
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_cash_back_redeem import (
@@ -104,7 +105,7 @@ def _refused(client, card, response, sentence):
     assert response.status_code == 302
     assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
     assert _flashes(client) == [sentence]
-    assert _readings(card) == []
+    assert _readings(card) == EMPTY_LIST
 
 
 class TestAReadingIsSetBesideTheWalk:
@@ -357,7 +358,7 @@ class TestTheGate:
         )
 
         assert resp.status_code == 404
-        assert _readings(checking) == []
+        assert _readings(checking) == EMPTY_LIST
 
     def test_another_owners_card_is_404(
         self, auth_client, second_auth_client, seed_user, seed_periods_today,
@@ -371,7 +372,7 @@ class TestTheGate:
         )
 
         assert resp.status_code == 404
-        assert _readings(card) == []
+        assert _readings(card) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_card_with_no_terms_is_404(self, auth_client, seed_user):
@@ -386,4 +387,4 @@ class TestTheGate:
 
         assert resp.status_code == 404
         assert _door(card.id) not in _page(auth_client, card)
-        assert _readings(card) == []
+        assert _readings(card) == EMPTY_LIST

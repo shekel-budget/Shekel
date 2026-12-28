@@ -14,6 +14,7 @@ from app.extensions import db
 from app.services import pay_period_admin, pay_period_write, pay_schedule_service
 from app.services.pay_rhythm import FixedDays
 from app.utils.business_days import shortest_collision_free_cadence
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import record_paydays_across_a_hole, rhythm_of
 
 from ._helpers import _eras, _paydays, _all_period_ids
@@ -175,7 +176,7 @@ class TestAContinuingBatchMintsNothing:
             )
             db.session.commit()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert _eras(db.session, user_id) == [(date(2026, 1, 2), 14)]
 
     def test_a_continuing_batch_is_not_re_judged_against_the_collision_floor(self, app, bare_user):

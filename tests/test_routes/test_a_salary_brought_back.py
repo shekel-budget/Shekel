@@ -19,6 +19,7 @@ import pytest
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.services import recurrence_engine
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import rebuild_calendar
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _to_pay
 from tests.test_routes.test_a_line_re_dated import _rows
@@ -66,7 +67,7 @@ def test_archived_on_the_recurring_page_too(auth_client, salary):
     assert len(planned) == 26
     _press(auth_client, salary.template, "archive")
     _press_on_the_salary(auth_client, salary, "delete")
-    assert _to_pay(salary.template, _MAR_15) == []
+    assert _to_pay(salary.template, _MAR_15) == EMPTY_LIST
 
     with _later(auth_client, _MAY_20):
         page = _press_on_the_salary(auth_client, salary, "reactivate")

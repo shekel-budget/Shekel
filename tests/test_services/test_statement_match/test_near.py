@@ -42,6 +42,7 @@ from app.services.statement_match._pairing import days_outside
 from app.services.statement_match._offers import BankLine
 from app.services.statement_match._subjects import CandidateRow, RowKind
 from app.services.statement_match._propose import propose
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 
 from ._builders import the_bank_day
 
@@ -195,7 +196,7 @@ class TestTheBoundIsRELATIVE:
             [_line(1, "-1.00")], [_row(1, "-1.03")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == set()
 
     def test_the_bound_is_the_value_the_measurement_fixed(self):
@@ -226,7 +227,7 @@ class TestTheBoundIsRELATIVE:
         assert len(_offered([_line(1, "-1000.00")],
                             [_row(1, "-1005.00")])[0]) == 1
         assert _offered([_line(1, "-1000.00")],
-                        [_row(1, "-1005.01")])[0] == []
+                        [_row(1, "-1005.01")])[0] == EMPTY_LIST
 
     def test_the_bound_scales_the_money_a_proposal_moves(self):
         """What the owner is actually shown at a realistic magnitude.
@@ -270,7 +271,7 @@ class TestTheROWMustNAMETheMerchant:
             [_row(2772, "-131.60", name="CC Payback: Mint Mobile")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         # **...and the tier now SAYS it threw that candidate away** (plan step
         # ``bank_import:X-ge-1``).  This case asserted `set() == set()` until
         # then, which is the state that let ruling **R-GH**'s automatic door
@@ -290,7 +291,7 @@ class TestTheROWMustNAMETheMerchant:
             [_line(1, "-178.29", merchant=None)], [_row(1, "-178.32")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
 
     def test_the_merchant_is_matched_case_blind(self):
         """The bank shouts and the budget does not.
@@ -324,7 +325,7 @@ class TestTheROWMustNAMETheMerchant:
         assert _offered(
             [_line(1, "-100.00", merchant="BP")],
             [_row(1, "-100.14", name="Subprime Loan Payment")],
-        )[0] == []
+        )[0] == EMPTY_LIST
 
         assert len(_offered(
             [_line(1, "-100.00", merchant="BP")],
@@ -342,7 +343,7 @@ class TestTheROWMustNAMETheMerchant:
         assert _offered(
             [_line(1, "-100.00", merchant="Amazon")],
             [_row(1, "-100.14", name="Amazonas Travel Fund")],
-        )[0] == []
+        )[0] == EMPTY_LIST
 
     def test_the_merchant_may_sit_anywhere_in_the_rows_name(self):
         """A purchase's name is ``{envelope}: {description}``.
@@ -388,7 +389,7 @@ class TestTheWordsAScreenAddsNameNothing:
             [_line(1, "-120.05", merchant=merchant)], [row],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert "does not name this merchant" in declined[1]
 
     @pytest.mark.parametrize(("said_beside", "name"), [
@@ -404,7 +405,7 @@ class TestTheWordsAScreenAddsNameNothing:
         )
 
         assert proposal.rows == (row,)
-        assert declined == {}
+        assert declined == EMPTY_DICT
 
 
 class TestItOffersNothingTheDoorWouldREFUSE:
@@ -433,7 +434,7 @@ class TestItOffersNothingTheDoorWouldREFUSE:
             )],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         # **...and the tier does NOT report it**, a decision rather than an
         # oversight (plan step ``bank_import:X-ge-1``): the two refusals this
         # tier DOES publish are about evidence for the pairing, and this one
@@ -452,7 +453,7 @@ class TestItOffersNothingTheDoorWouldREFUSE:
             [_line(1, "-178.29")], [_row(1, "178.29")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
 
     def test_a_line_outside_the_row_s_day_window_is_not_offered(self):
         """The pair legality test is the exact tier's, shared not re-derived.
@@ -466,7 +467,7 @@ class TestItOffersNothingTheDoorWouldREFUSE:
             [_row(1, "-178.32", settled_on=_DAY)],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
 
 
 class TestTheCorrectableAccessorItself:
@@ -529,7 +530,7 @@ class TestAContestIsREPORTEDRatherThanSettled:
             [_row(1, "-178.32"), _row(2, "-178.32")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == {1}
 
     def test_a_two_basis_point_margin_does_not_decide(self):
@@ -549,7 +550,7 @@ class TestAContestIsREPORTEDRatherThanSettled:
              _row(2, "-120.38", name="Shopping: Amazon")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == {1}
 
     def test_a_reconciled_span_does_not_let_the_day_decide(self):
@@ -576,7 +577,7 @@ class TestAContestIsREPORTEDRatherThanSettled:
 
         proposals, undecided = _offered([line], [old, same_day])
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == {1}
 
     def test_one_reconciled_purchase_is_still_offered(self):
@@ -613,7 +614,7 @@ class TestAContestIsREPORTEDRatherThanSettled:
             [_line(1, "-178.29"), _line(2, "-178.35")], [row],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == {1, 2}
 
     def test_an_exact_pair_is_not_this_tier_s(self):
@@ -627,7 +628,7 @@ class TestAContestIsREPORTEDRatherThanSettled:
             [_line(1, "-178.29")], [_row(1, "-178.29")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == set()
 
 
@@ -683,7 +684,7 @@ class TestTheTiersInPROPOSE:
 
         assert len(exact) == 1
         assert {row.row_id for row in exact[0].rows} == {1, 2}
-        assert near == ()
+        assert near == EMPTY_TUPLE
 
     def test_a_repricing_proposal_sorts_last(self):
         """Ascending by how much accepting changes, one term further out.
@@ -726,7 +727,7 @@ class TestTheTiersInPROPOSE:
             [_row(1, "-178.32"), _row(2, "-178.32")],
         )
 
-        assert proposed.proposals == ()
+        assert proposed.proposals == EMPTY_TUPLE
         assert set(proposed.declined_lines) == {1}
 
     def test_a_line_the_tier_decided_is_not_reported_as_undecided(self):

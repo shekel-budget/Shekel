@@ -21,6 +21,7 @@ import pytest
 
 from app.extensions import db
 from app.models.transfer import Transfer
+from tests._empty import EMPTY_LIST
 from tests._events import transferred
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _to_pay
 from tests.test_routes.test_a_line_re_dated import _rows
@@ -242,5 +243,5 @@ class TestItStays:
             db.session.commit()
 
         with _later(auth_client, _MAR_13):
-            assert _corrected(auth_client, card) == []
+            assert _corrected(auth_client, card) == EMPTY_LIST
             assert _live(payment) == [_JAN_27, _FEB_27]

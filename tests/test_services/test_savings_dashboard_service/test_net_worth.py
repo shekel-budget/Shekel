@@ -17,6 +17,7 @@ from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import last_covered_day
 
 from ._helpers import _projection, _add_savings_account, _add_mortgage_account
@@ -419,8 +420,8 @@ class TestNetWorthProducerEdgeCases:
             compute_net_worth_series,
         )
         series = compute_net_worth_series([], [], 0)
-        assert series.periods == []
-        assert series.net == []
+        assert series.periods == EMPTY_LIST
+        assert series.net == EMPTY_LIST
         assert series.current_index == 0
         assert {f.name for f in fields(series)} == {
             "periods", "net", "composition", "current_index",

@@ -8,6 +8,7 @@ import pytest
 from app.extensions import db
 from app.services import cash_ledger
 from app.services.scenario_resolver import get_baseline_scenario
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _UNCORROBORATED, _ZERO, _settled, _agreement, _day
@@ -78,7 +79,7 @@ class TestWhichSideRestsOnAnAssumption:
             agreement = _agreement(seed_user)
 
             assert len(agreement.compared) >= 2
-            assert agreement.disagreeing == []
+            assert agreement.disagreeing == EMPTY_LIST
             assert agreement.constant_offset is not None
             assert agreement.constant_offset != _ZERO
             (run,) = agreement.runs

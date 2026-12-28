@@ -8,6 +8,7 @@ from app.services.statement_match import skip_line, unskip_line
 from app.services.statement_match._accepted_view import REGISTER_LIMIT
 from app.services.statement_match._skipping import skipped_acts, skipped_count
 
+from tests._empty import EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import a_bank_line, a_sighting, an_import
 
 from ._helpers import _owner, _skip
@@ -55,7 +56,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
 
         assert [act.skip_id for act in listed] == [recorded.skip_id]
         assert unskip_line(listed[0].skip_id, owner_id, account_id) == line.id
-        assert skipped_acts(owner_id, account_id).shown == ()
+        assert skipped_acts(owner_id, account_id).shown == EMPTY_TUPLE
 
     def test_a_line_two_imports_sighted_is_one_act_and_the_bound_counts_it_once(self, seed_user):
         """The window count and the bound are over LINES, not joined rows.
@@ -188,7 +189,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
 
         crossed = seed_user["user"].id, seed_second_user["account"].id
 
-        assert skipped_acts(*crossed).shown == ()
+        assert skipped_acts(*crossed).shown == EMPTY_TUPLE
         assert skipped_count(*crossed) == 0
 
     def test_the_count_equals_the_list_at_every_size(self, seed_user):
@@ -203,7 +204,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         owner_id, account_id = _owner(seed_user)
 
         assert skipped_count(owner_id, account_id) == 0
-        assert skipped_acts(owner_id, account_id).shown == ()
+        assert skipped_acts(owner_id, account_id).shown == EMPTY_TUPLE
 
         for expected in range(1, 4):
             self._skipped_line(seed_user, sequence_in_group=expected)
@@ -229,7 +230,7 @@ class TestTheReaderOverWhatTheDoorsRecorded:
         unskip_line(recorded.skip_id, owner_id, account_id)
 
         assert skipped_count(owner_id, account_id) == 0
-        assert skipped_acts(owner_id, account_id).shown == ()
+        assert skipped_acts(owner_id, account_id).shown == EMPTY_TUPLE
 
 
 class TestTheSkippedTabIsBOUNDEDAndSaysWhatItWithheld:

@@ -30,6 +30,7 @@ from app.services.balance_at import (
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import _flows, walk_cash_ledger
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import add_txn, make_its_typed_balance_set_it
 from tests.test_services.test_card_bill_counts_from_its_date import (
     _envelope,
@@ -198,7 +199,7 @@ class TestOffACard:
 
         books = card_books(checking, _pass(seed_user, _JAN_10))
 
-        assert books.on_their_dates == ()
+        assert books.on_their_dates == EMPTY_TUPLE
         assert books.corrections
         assert books.corrections == tuple(assertion_corrections(
             walk_cash_ledger(checking, seed_user["scenario"].id), None,

@@ -40,6 +40,7 @@ from app.services.pay_calendar import (
 )
 
 
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     era_of,
     eras_of,
@@ -137,7 +138,7 @@ class TestPaydaysInMonthThrough:
         """
         assert paydays_in_month_through(
             _calendar(26), date(2025, 12, 31),
-        ) == ()
+        ) == EMPTY_TUPLE
 
     def test_a_long_cadence_leaves_months_with_no_payday(self):
         """A cadence longer than a month is legal and empties some months.
@@ -147,7 +148,7 @@ class TestPaydaysInMonthThrough:
         and that is an answer rather than an error.
         """
         calendar = _calendar(3, cadence=45)
-        assert paydays_in_month_through(calendar, date(2026, 3, 31)) == ()
+        assert paydays_in_month_through(calendar, date(2026, 3, 31)) == EMPTY_TUPLE
         assert paydays_in_month_through(calendar, date(2026, 2, 28)) == (
             date(2026, 2, 16),
         )
@@ -163,7 +164,7 @@ class TestPaydaysInMonthThrough:
         """
         empty = PayCalendar.from_paydays([], eras_of([], 14), user_id=1, history_opens_on=None,
         )
-        assert paydays_in_month_through(empty, date(2026, 1, 31)) == ()
+        assert paydays_in_month_through(empty, date(2026, 1, 31)) == EMPTY_TUPLE
 
 
 class TestPaydaysInYearBefore:
@@ -177,7 +178,7 @@ class TestPaydaysInYearBefore:
 
     def test_the_years_first_payday_has_nothing_before_it(self):
         """A cumulative of zero, which is the correct answer and not an error."""
-        assert paydays_in_year_before(_calendar(26), date(2026, 1, 2)) == ()
+        assert paydays_in_year_before(_calendar(26), date(2026, 1, 2)) == EMPTY_TUPLE
 
     def test_the_previous_year_is_not_counted(self):
         """The wage base and the annual cap are both CALENDAR-year windows.
@@ -200,7 +201,7 @@ class TestPaydaysInYearBefore:
         a reversed pair is a caller defect rather than an ordinary question.
         """
         calendar = _calendar(6, opening=date(2026, 1, 1))
-        assert paydays_in_year_before(calendar, date(2026, 1, 1)) == ()
+        assert paydays_in_year_before(calendar, date(2026, 1, 1)) == EMPTY_TUPLE
 
 
 class TestTheSeamBetweenSavedAndProjected:
@@ -271,7 +272,7 @@ class TestTheSeamBetweenSavedAndProjected:
         """Past ``CALENDAR_DATE_MAX`` this application has no calendar."""
         assert paydays_in_month_through(
             _calendar(3), date(2101, 1, 31),
-        ) == ()
+        ) == EMPTY_TUPLE
 
 
 class TestTheBackwardRhythmAndItsFloor:
@@ -309,7 +310,7 @@ class TestTheBackwardRhythmAndItsFloor:
         assert paydays_in_month_through(
             _calendar(26, history_opens_on=_JANUARY_OPENING),
             date(2025, 12, 31),
-        ) == ()
+        ) == EMPTY_TUPLE
 
     def test_a_floor_on_a_rhythm_payday_keeps_that_payday(self):
         """The floor is INCLUSIVE, and this is the arm nothing measured.
@@ -407,7 +408,7 @@ class TestTheBackwardRhythmAndItsFloor:
         assert paydays_in_month_through(
             _calendar(26, history_opens_on=date(2026, 6, 1)),
             date(2025, 12, 31),
-        ) == ()
+        ) == EMPTY_TUPLE
 
     def test_the_floor_bounds_the_projection_and_never_the_record(self):
         """A SAVED payday below a stated floor is still counted.
@@ -446,7 +447,7 @@ class TestTheBackwardRhythmAndItsFloor:
         assert paydays_in_month_through(calendar, date(2000, 1, 31)) == (
             date(2000, 1, 7), date(2000, 1, 21),
         )
-        assert paydays_in_month_through(calendar, date(1999, 12, 31)) == ()
+        assert paydays_in_month_through(calendar, date(1999, 12, 31)) == EMPTY_TUPLE
 
     def test_the_backward_and_saved_halves_meet_with_no_gap_or_repeat(self):
         """One rhythm in three segments, and the seam is where it could break.
@@ -546,7 +547,7 @@ class TestTheBackwardRhythmAndItsFloor:
         assert paydays_in_month_through(annual, date(2025, 4, 30)) == (
             date(2025, 4, 1),
         )
-        assert paydays_in_month_through(annual, date(2025, 5, 31)) == ()
+        assert paydays_in_month_through(annual, date(2025, 5, 31)) == EMPTY_TUPLE
 
     def test_an_empty_calendar_has_no_rhythm_to_run_backward(self):
         """No payday means no anchor, so there is nothing to step back from."""
@@ -554,8 +555,8 @@ class TestTheBackwardRhythmAndItsFloor:
             [], eras_of([], 14), user_id=1, history_opens_on=date(2020, 1, 1),
         )
 
-        assert paydays_in_month_through(empty, date(2026, 1, 31)) == ()
-        assert paydays_in_year_before(empty, date(2026, 6, 1)) == ()
+        assert paydays_in_month_through(empty, date(2026, 1, 31)) == EMPTY_TUPLE
+        assert paydays_in_year_before(empty, date(2026, 6, 1)) == EMPTY_TUPLE
 
 
 class TestProjectionPaydaysInMonthThrough:
@@ -586,8 +587,8 @@ class TestProjectionPaydaysInMonthThrough:
 
         assert projection_paydays_in_month_through(
             calendar, date(2025, 12, 31),
-        ) == ()
-        assert paydays_in_month_through(calendar, date(2025, 12, 31)) != ()
+        ) == EMPTY_TUPLE
+        assert paydays_in_month_through(calendar, date(2025, 12, 31)) != EMPTY_TUPLE
 
     def test_the_first_payday_of_a_month_holding_two(self):
         """January 2026 opens on the 2nd; February on the 13th."""
@@ -626,7 +627,7 @@ class TestProjectionPaydaysInMonthThrough:
         assert calendar.period_containing(date(2026, 3, 31)) is not None
         assert projection_paydays_in_month_through(
             calendar, date(2026, 3, 31),
-        ) == ()
+        ) == EMPTY_TUPLE
 
     def test_a_month_past_the_horizon_counts_the_projected_paydays(self):
         """Past the record the rhythm continues, as the cash tier does (**N-394**).
@@ -669,7 +670,7 @@ class TestProjectionPaydaysInMonthThrough:
 
         assert projection_paydays_in_month_through(
             empty, date(2026, 1, 31),
-        ) == ()
+        ) == EMPTY_TUPLE
 
 
 class TestTheEngineRefusesAPaydayItsCalendarCannotPlace:

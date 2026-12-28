@@ -24,6 +24,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_figures import CardNextPayment, CreditUsed
 from app.services.card_page import card_page_figures
 from app.services.card_terms import load_card_term_versions, set_terms
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests.test_services.test_card_page_figures import _bought
 from tests.test_services.test_card_payment_follows_what_is_owed import _payoff
 from tests.test_services.test_card_payment_price import _dormant_card
@@ -99,7 +100,7 @@ class TestTheCardArm:
 
         assert tile.owed == page.owed
         assert tile.card.credit_used == page.statement.credit_used
-        assert page.payments.taken_off == ()
+        assert page.payments.taken_off == EMPTY_TUPLE
         assert tile.card.next_payment == page.payments.pays_it
 
     def test_on_a_payday_the_tile_names_todays_payment(self, seed_user, seed_periods):
@@ -129,11 +130,11 @@ class TestTheCardArm:
 
         tiles = _projections(seed_user, _JAN_8)
 
-        assert tiles[card.id].projected == {}
+        assert tiles[card.id].projected == EMPTY_DICT
         assert tiles[card.id].loan is None
         checking = tiles[seed_user["account"].id]
         assert checking.card is None
-        assert checking.projected != {}
+        assert checking.projected != EMPTY_DICT
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_dormant_card_with_no_payment(self, seed_user):

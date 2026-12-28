@@ -20,6 +20,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.user import User
 from app.services.auth_service import hash_password
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     figure_source_columns,
     load_migration_module,
@@ -504,7 +505,7 @@ class TestTransactionEntriesRelationship:
             txn = _make_txn(seed_user, seed_periods)
             db.session.commit()
             db.session.expire(txn)
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
 
 
 # ── Edge Case Tests ────────────────────────────────────────────────────

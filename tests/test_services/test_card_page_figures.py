@@ -39,6 +39,7 @@ from app.services.card_figures import CardNextPayment, CardPaymentLines, CreditU
 from app.services.card_page import card_page_figures
 from app.services.card_statement import CycleWindow
 from app.services.card_terms import load_card_term_versions, set_terms
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -765,7 +766,7 @@ class TestThisCyclesPurchases:
         assert (statement.latest.closes, statement.latest.balance) == (
             _JAN_5, Decimal("55.00"),
         )
-        assert statement.purchases.charges == ()
+        assert statement.purchases.charges == EMPTY_TUPLE
 
     @pytest.mark.parametrize(
         ("read_on", "latest_closed"),
@@ -886,7 +887,7 @@ class TestWhatACardCannotAnswer:
 
         assert figures.statement is None
         assert (figures.owed, figures.owed_on) == (Decimal("800.00"), _JAN_15)
-        assert figures.payments.taken_off == ()
+        assert figures.payments.taken_off == EMPTY_TUPLE
         assert figures.payments.pays_it.amount == Decimal("800.00")
 
     def test_no_saved_paycheck(self, seed_user):

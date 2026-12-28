@@ -14,6 +14,7 @@ from app.services.statement_match._verbs import Verb
 from app.services.statement_match._release import acts_of
 from app.services.statement_match._scope import no_period_refusal
 
+from tests._empty import EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import (
     filed_by,
     a_bank_line,
@@ -37,8 +38,8 @@ class TestTheTabsPartitionWhatTheAccountHolds:
         an_envelope(seed_user)
         db.session.commit()
 
-        assert _page(seed_user, Tab.SKIPPED).sections == ()
-        assert _page(seed_user, Tab.TRANSFERS).sections == ()
+        assert _page(seed_user, Tab.SKIPPED).sections == EMPTY_TUPLE
+        assert _page(seed_user, Tab.TRANSFERS).sections == EMPTY_TUPLE
 
     def test_the_inbox_groups_by_what_suggested_the_verb(self, seed_user):
         """Ruling **R-HP** replaced **R-HB**'s visible evidence grouping.
@@ -369,7 +370,7 @@ class TestOnlyTheInboxSweeps:
             "no withheld card is being kept out of a sweep, so the emptiness "
             "below is an absence rather than a suppression"
         )
-        assert [card for card in swept if card.panel.notes] == []
+        assert not [card for card in swept if card.panel.notes]
 
     def test_the_sweep_count_is_what_the_control_would_reach(self, seed_user):
         """A caption may not promise a number the click does not deliver.
@@ -400,11 +401,11 @@ class TestOnlyTheInboxSweeps:
         )
         db.session.commit()
 
-        assert _page(seed_user, Tab.TRANSFERS).sweeps == ()
+        assert _page(seed_user, Tab.TRANSFERS).sweeps == EMPTY_TUPLE
 
     def test_a_settled_tab_offers_no_sweep(self, seed_user):
         """An undo destroys rows one at a time, under **R-GY**'s confirm."""
         an_envelope(seed_user)
         db.session.commit()
 
-        assert _page(seed_user, Tab.EXPLAINED).sweeps == ()
+        assert _page(seed_user, Tab.EXPLAINED).sweeps == EMPTY_TUPLE

@@ -11,6 +11,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
+from tests._empty import EMPTY_LIST
 from tests._events import matches
 from tests.test_routes._statement_forms import (
     _consent_options,
@@ -207,7 +208,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
         pane = self._pane(auth_client, seed_user, line, rows=tokens)
 
         assert "These add up" in pane
-        assert _consent_options(pane, line.id) == [], (
+        assert _consent_options(pane, line.id) == EMPTY_LIST, (
             "an agreeing group was offered an act to consent to"
         )
         assert (f"consent-{line.id}", "0.00") in reconcile_form_fields(pane)

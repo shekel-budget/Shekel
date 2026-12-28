@@ -439,7 +439,7 @@ class TestNoOrmPayPeriodEntersTheSeam:
             for relative in self._SEAM
             if self._pay_period_imports(relative)
         }
-        assert offenders == {}, offenders
+        assert not offenders, offenders
 
     def test_the_census_sees_an_import_when_there_is_one(self):
         """The CONTROL: a module that DOES import the model is detected.

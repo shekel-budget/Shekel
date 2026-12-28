@@ -8,6 +8,7 @@ from decimal import Decimal
 from app.enums import SettledDayBasisEnum
 from app.services.statement_match import DAY_WINDOW
 from app.services.statement_match._subjects import CandidateRow, RowKind
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 
 from .._builders import the_bank_day
 from ._helpers import _offers, _period, _line, _bill
@@ -89,7 +90,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
             [_line(1, "-25.00", date(2026, 5, 1),
                    transaction_on=date(2026, 5, 2))],
             [self._purchase(10, "-25.00", date(2026, 5, 8))],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_a_purchase_the_bank_does_not_contradict_is_left_alone(self):
         """The bank corrects what it refutes, and nothing else.
@@ -106,7 +107,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
         )
 
         assert len(proposals) == 1
-        assert proposals[0].redated_purchases == ()
+        assert proposals[0].redated_purchases == EMPTY_TUPLE
 
     def test_a_line_on_the_purchase_day_is_offered(self):
         """The control: the floor is inclusive, as the door's own check is."""
@@ -169,7 +170,7 @@ class TestAnUndatedPurchaseIsBoundedByTheDayItWasMADE:
         line = _line(1, "-25.00", date(2026, 6, 1),
                      transaction_on=date(2026, 5, 30))
 
-        assert _offers([line], [self._undated_purchase(date(2026, 7, 27))]) == []
+        assert _offers([line], [self._undated_purchase(date(2026, 7, 27))]) == EMPTY_LIST
 
     def test_a_line_inside_the_window_still_is(self):
         """The 14 pairings the step exists for are 1 to 5 days out."""
@@ -243,13 +244,13 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
             [_line(1, "-25.00", date(2026, 4, 1))],
             [_bill(10, "-25.00",
                    period=(date(2026, 8, 27), date(2026, 9, 9)))],
-        ) == []
+        ) == EMPTY_LIST
         # And the mirror: an August line against a January paycheck.
         assert _offers(
             [_line(1, "-25.00", date(2026, 8, 1))],
             [_bill(10, "-25.00",
                    period=(date(2026, 1, 1), date(2026, 1, 14)))],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_a_line_inside_that_period_settles_the_bill(self):
         """The control the bound has to survive: inside the paycheck, offered.
@@ -374,7 +375,7 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
         # widened span is a bound rather than a licence.
         assert _offers(
             [_line(1, "-25.00", date(2026, 5, 29))], [_bill(10, "-25.00")],
-        ) == []
+        ) == EMPTY_LIST
 
 
 def _ticked(row_id, amount, made_on, asserted_for, name=None):

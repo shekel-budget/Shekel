@@ -20,6 +20,7 @@ from app.services.statement_match import (
     import_filed_acts,
 )
 
+from tests._empty import EMPTY_LIST
 from tests._events import matches
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -123,7 +124,7 @@ class TestTheDoorCannotReachAnotherOwner:
             assert _story(across) == {
                 "filed": 0, "withheld": [], "refused": [],
             }
-            assert _purchases_in(envelope) == []
+            assert _purchases_in(envelope) == EMPTY_LIST
 
             # ...and the control that proves the door was not simply inert.
             mine_filed = _file(seed_user, mine)
@@ -160,12 +161,12 @@ class TestTheDoorCannotReachAnotherOwner:
             )
 
             assert [group.amount for group in receipt] == [Decimal("-10.89")]
-            assert theirs == []
+            assert theirs == EMPTY_LIST
             # ...and asking for MY act while naming THEIR account answers
             # nothing rather than answering it.
             assert import_filed_acts(
                 seed_second_user["user"].id, seed_user["account"].id,
-            ) == []
+            ) == EMPTY_LIST
 
 
 class TestAnImportWithNothingToDoDerivesNothing:
@@ -200,7 +201,7 @@ class TestAnImportWithNothingToDoDerivesNothing:
             db.session.flush()
 
             assert filing.says_nothing is True
-            assert _purchases_in(envelope) == []
+            assert _purchases_in(envelope) == EMPTY_LIST
 
     def test_an_import_that_recorded_no_fresh_line_files_nothing(self, app, seed_user):
         """A re-import records no line, so no rule can reach one.
@@ -221,7 +222,7 @@ class TestAnImportWithNothingToDoDerivesNothing:
             db.session.flush()
 
             assert filing.says_nothing is True
-            assert _purchases_in(envelope) == []
+            assert _purchases_in(envelope) == EMPTY_LIST
 
 
 class TestARuleMayNotModifyAHandMadeRow:
@@ -371,7 +372,7 @@ class TestTheReceiptCarriesTheUndo:
 
             assert released.removed_rows == 1
             assert released.removed_cash == Decimal("-10.89")
-            assert _purchases_in(envelope) == []
+            assert _purchases_in(envelope) == EMPTY_LIST
             assert _balance_on(seed_user, day + timedelta(days=2)) == before
 
 
@@ -453,4 +454,4 @@ class TestTheRuleAndTheSweepAgreeAboutWhereMoneyGoes:
             assert _story(filing) == {
                 "filed": 0, "withheld": [], "refused": [],
             }
-            assert _purchases_in(envelope) == []
+            assert _purchases_in(envelope) == EMPTY_LIST

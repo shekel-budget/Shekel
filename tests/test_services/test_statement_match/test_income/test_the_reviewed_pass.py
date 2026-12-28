@@ -15,6 +15,7 @@ from app.services.statement_match import (
     review_set,
 )
 
+from tests._empty import EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import a_rule, a_scope
 
 from ._helpers import _a_deposit, _record_ticked
@@ -191,9 +192,9 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
         # a claim about every one of them: the other three are SUBSETS of
         # ``unmatched``, so an enumeration missing one is a claim about three.
         assert [item.line.line_id for item in review.creatable] == [line.id]
-        assert review.parked == ()
-        assert review.add_shut == ()
-        assert review.recordable_inflows == ()
+        assert review.parked == EMPTY_TUPLE
+        assert review.add_shut == EMPTY_TUPLE
+        assert review.recordable_inflows == EMPTY_TUPLE
         assert [item.line_id for item in review.unmatched] == [line.id]
         assert review.creatable[0].withheld is not None
         assert review.creatable[0].placement is None

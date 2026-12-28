@@ -35,6 +35,7 @@ from app.services.statement_match._accepted_view import (
 from app.services.statement_match._release import (
     acts_of,
 )
+from tests._empty import EMPTY_LIST
 
 from ._builders import a_bank_line, a_transaction, an_import
 
@@ -100,7 +101,7 @@ class TestALinelessActDoesNotBreakTheScreen:
 
         assert accepted_groups(
             seed_user["user"].id, seed_user["account"].id,
-        ) == []
+        ) == EMPTY_LIST
 
     def test_it_is_logged_at_error_by_the_read_that_counts_them(self, seed_user, caplog):
         """Skipping silently was the original defect; this is what replaces it.
@@ -149,4 +150,4 @@ class TestALinelessActDoesNotBreakTheScreen:
 
         assert acts_of(
             seed_user["user"].id, seed_user["account"].id,
-        ) == []
+        ) == EMPTY_LIST

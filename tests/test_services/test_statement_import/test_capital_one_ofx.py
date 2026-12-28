@@ -22,6 +22,7 @@ from app.services.statement_import import (
 )
 from app.enums import StatementSourceEnum
 
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_import import _ofx_builder as ofx
 
 _MAR_9 = date(2026, 3, 9)
@@ -115,7 +116,7 @@ class TestWhatTheFileStates:
         """A quiet month is read: rulings R-BAL71 and R-BAL74 need it to be."""
         parsed = _parse(ofx.build([], balance="-12.00"))
 
-        assert parsed.lines == []
+        assert parsed.lines == EMPTY_LIST
         assert (parsed.declared_start, parsed.declared_end) == (
             date(2026, 3, 1), date(2026, 3, 31),
         )

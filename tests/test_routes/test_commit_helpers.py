@@ -42,6 +42,7 @@ from app.routes._commit_helpers import (
     regenerate_commit_or_report,
 )
 from app.routes._redirect_target import RedirectTarget
+from tests._empty import EMPTY_LIST
 from tests._forged_errors import forged_integrity_error
 
 EXPECTED_CONSTRAINT = "uq_test_expected_constraint"
@@ -211,9 +212,9 @@ class TestHandleUniqueViolation:
             ):
                 result = handle_unique_violation(exc, _unique_ctx())
             assert result is None
-            assert rollbacks == []
+            assert rollbacks == EMPTY_LIST
             assert not caplog.records
-            assert get_flashed_messages(with_categories=True) == []
+            assert get_flashed_messages(with_categories=True) == EMPTY_LIST
 
 
 class TestRegenerateCommitOrReport:
@@ -241,7 +242,7 @@ class TestRegenerateCommitOrReport:
             )
             assert result is None
             assert calls == ["ran"]
-            assert get_flashed_messages(with_categories=True) == []
+            assert get_flashed_messages(with_categories=True) == EMPTY_LIST
 
     def test_stale_race_from_regenerate_reports_conflict(
         self, app, caplog,

@@ -33,6 +33,7 @@ from app.services.statement_match._receipt_sentences import income_summary
 from app.services.statement_match._rules import LinePipeline
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
+from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, bought, events_of
 from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type
@@ -134,8 +135,8 @@ class TestTheImportRecordsItWithNoPress:
 
         filing = _file(seed_user, card, statement)
 
-        assert filing.withheld == ()
-        assert filing.outcome.refused == ()
+        assert filing.withheld == EMPTY_TUPLE
+        assert filing.outcome.refused == EMPTY_TUPLE
         assert (
             filing.outcome.recorded_count, filing.outcome.deposited_count,
             filing.outcome.redeemed_count,
@@ -152,7 +153,7 @@ class TestTheImportRecordsItWithNoPress:
         assert taken.happened_on == taken.side.bank_day.day == line.posted_on
         # -800.00 - 25.00 = -825.00.
         assert _balance(seed_user, card) == Decimal("-825.00")
-        assert review_set(a_scope(seed_user, card)).unmatched == ()
+        assert review_set(a_scope(seed_user, card)).unmatched == EMPTY_TUPLE
 
     def test_a_redemption_and_the_line_that_undoes_it_come_to_nothing(self, seed_user, card):
         """$25.00 in and $25.00 out: one row holding both, and $800.00 owed."""

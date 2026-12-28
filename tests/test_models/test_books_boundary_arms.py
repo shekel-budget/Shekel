@@ -49,6 +49,7 @@ from app.opening_infrastructure import (
     apply_opening_infrastructure,
     remove_opening_infrastructure,
 )
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 _MIGRATIONS = REPO_ROOT / "migrations" / "versions"
@@ -456,7 +457,7 @@ class TestTheStatementIsTotalRatherThanAdditive:
 
     def test_a_full_install_drops_no_function(self):
         """Naming every arm withdraws none of them."""
-        assert _drops(_statements(ALL_ARMS)) == []
+        assert _drops(_statements(ALL_ARMS)) == EMPTY_LIST
 
 
 class TestTheArmSetIsValidated:
@@ -548,7 +549,7 @@ class TestEveryRevisionDeclaresItsOwnArms:
             )
         ]
 
-        assert offenders == [], (
+        assert not offenders, (
             f"{offenders} install ALL_ARMS; a revision names the arms it "
             "declared and censused, so the module can grow without reaching "
             "backwards into shipped history"

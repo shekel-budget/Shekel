@@ -22,6 +22,7 @@ from app.services.balance_at._inputs import (
     _contribution_inputs_for_accounts,
 )
 from app.services.balance_at._resolution import configured_loan, resolved_loan
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     all_periods,
     create_hysa_account,
@@ -304,7 +305,7 @@ class TestBalanceMapLoan:
 
             assert seam is not None
             # Paid off -> no contract left -> $0 current balance everywhere.
-            assert balance_at.loan_contract_installments(loan, bctx) == []
+            assert balance_at.loan_contract_installments(loan, bctx) == EMPTY_LIST
             assert _owed_today(loan, bctx) == Decimal("0.00")
             assert seam[periods[0].id] == Decimal("0.00")
             assert seam[periods[-1].id] == Decimal("0.00")
@@ -460,7 +461,7 @@ class TestTheLoanGateIsOneQuestion:
 
             # The shape really is the discriminating one.
             assert resolved is not None
-            assert balance_at.loan_contract_installments(loan, bctx) == []
+            assert balance_at.loan_contract_installments(loan, bctx) == EMPTY_LIST
             assert retired is True
             assert shipped is True
             assert retired == shipped

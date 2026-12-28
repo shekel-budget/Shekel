@@ -23,6 +23,7 @@ from app.exceptions import ValidationError
 from app.services import entry_service, status_seam
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import bought, event, events_of, purchases_of
 from tests._test_helpers import (
     an_entered_day,
@@ -349,7 +350,7 @@ class TestPostPaidEntryMutation:
             db.session.flush()
 
             txn = db.session.get(Transaction, txn_id)
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             assert settled_figure(txn) == Decimal("350.00")
             assert len(events_of(txn)) == 3
 

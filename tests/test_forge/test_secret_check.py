@@ -38,6 +38,7 @@ import tomllib
 import pytest
 import yaml
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 CHECK = REPO_ROOT / "forge/gitea/secret-check"
@@ -443,7 +444,7 @@ def test_the_rules_exempt_no_path():
         allowlists = [*tables.get("allowlists", []), *filter(None, [tables.get("allowlist")])]
         exempting += [rule["id"] for allowlist in allowlists
                       if "paths" in {key.lower() for key in allowlist}]
-    assert exempting == []
+    assert exempting == EMPTY_LIST
 
 
 @pytest.mark.parametrize("after_the_key", [
@@ -773,4 +774,4 @@ def test_every_entry_in_the_committed_list_names_its_object():
     finding reviewed."""
     lines = (CHECK / "known-findings").read_text(encoding="utf-8").splitlines()
     entries = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
-    assert [entry for entry in entries if not _ENTRY.fullmatch(entry)] == []
+    assert not [entry for entry in entries if not _ENTRY.fullmatch(entry)]

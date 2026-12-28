@@ -10,6 +10,7 @@ from app.models.user import User, UserSettings
 from app.services import auth_service
 from app.routes.accounts.statement_merchants import SEARCH_MAX_LENGTH
 from app.services.statement_match import DIRECTORY_LIMIT
+from tests._empty import EMPTY_DICT
 from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import, the_merchant_id
 from tests.test_routes._statement_forms import rule_form_controls
 
@@ -213,7 +214,7 @@ class TestOnlyOneMerchantIsEverOnTheWire:
         """
         page = _page(auth_client, seed_user["account"].id)
 
-        assert rule_form_controls(page) == {}
+        assert rule_form_controls(page) == EMPTY_DICT
 
     def test_an_open_page_submits_exactly_one_merchant(
         self, auth_client, seed_user, _three_merchants,
@@ -320,7 +321,7 @@ class TestWhatThePageStates:
         page = _page(auth_client, seed_user["account"].id)
 
         assert "Groceries" in page
-        assert rule_form_controls(page) == {}
+        assert rule_form_controls(page) == EMPTY_DICT
 
     def test_the_activity_column_states_the_count_and_the_day(self, auth_client, seed_user):
         """What makes a bank abbreviation answerable."""
@@ -500,7 +501,7 @@ class TestTheSearchBoxActuallySearches:
             auth_client, seed_user["account"].id,
             show="unsaid", q="zzzznothing",
         )
-        assert _rows(page) == {}
+        assert _rows(page) == EMPTY_DICT
         escape = re.search(r'href="([^"]+)"[^>]*>whole list</a>', page)
         assert escape is not None, "the empty state offered no way out"
 

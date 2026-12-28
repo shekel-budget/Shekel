@@ -25,6 +25,7 @@ from app.models.category import Category
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import bought, paid, transferred
 from tests._test_helpers import (
     capture_sql_statements,
@@ -116,7 +117,7 @@ def test_closing_the_envelope_moves_no_spending(seed_user, seed_periods, plan):
     assert still_open.changes == closed.changes
     assert still_open.series == closed.series
     assert closed.hero.spent_total == Decimal("90.00")
-    assert still_open.surprises.rows == []
+    assert still_open.surprises.rows == EMPTY_LIST
     assert [row.delta for row in closed.surprises.rows] == [Decimal("-10.00")]
 
 
@@ -162,7 +163,7 @@ def test_the_month_is_the_envelopes_not_the_purchases(seed_user, seed_periods, p
     assert january.hero.spent_total == Decimal("12.00")
     assert february.hero.spent_total == Decimal("0")
     assert february.hero.vs_prior.baseline == Decimal("12.00")
-    assert february.breakdown == []
+    assert february.breakdown == EMPTY_LIST
 
 
 def test_new_is_money_now_and_none_the_window_before(seed_user, seed_periods, plan):

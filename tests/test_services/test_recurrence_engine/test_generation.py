@@ -18,6 +18,7 @@ from app.services.recurrence._months import clamped_day, month_ordinal
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.amount_ownership import state_own_amount
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS, MONTHLY
 from tests._test_helpers import (
@@ -439,7 +440,7 @@ class TestGenerateForTemplate:
                 ), seed_user["scenario"].id,
             )
             db.session.flush()
-            assert second == []
+            assert second == EMPTY_LIST
             assert db.session.query(Transaction).filter_by(
                 template_id=template.id,
             ).count() == len(first)
@@ -504,7 +505,7 @@ class TestGenerateForTemplate:
                 ), seed_user["scenario"].id,
             )
 
-            assert created == []
+            assert created == EMPTY_LIST
 
     def test_effective_from_skips_earlier_periods(self, app, seed_user, seed_periods):
         """effective_from = 4th period's start → only generates from period 4."""

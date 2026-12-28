@@ -56,6 +56,7 @@ from alembic.operations import Operations
 from sqlalchemy import text
 
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
@@ -154,7 +155,7 @@ class TestTheTableIsGoneAtHead:
                 "       ('ref', 'auth', 'budget', 'salary', 'system')"
             )).scalars().all()
 
-        assert columns == [], (
+        assert columns == EMPTY_LIST, (
             f"a column still names a recurrence pattern: {columns}.  The "
             f"table those ids pointed at is dropped, so each is now a "
             f"dangling reference"

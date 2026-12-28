@@ -47,6 +47,7 @@ from app.services.statement_import import (
     record_statement,
 )
 from app.services.statement_import import _plan
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_sighting,
@@ -210,8 +211,8 @@ class TestTheIdStaysWithItsLine:
         """
         first = _record(monkeypatch, seed_user, [_line("TRN-881")])
         _undo(seed_user, first)
-        assert _lines() == []
-        assert _ids() == []
+        assert _lines() == EMPTY_LIST
+        assert _ids() == EMPTY_LIST
 
         _record(monkeypatch, seed_user, [_line("TRN-881", day=_OCT_9)])
 
@@ -278,7 +279,7 @@ class TestStepOnePairsByTheKey:
         )
 
         assert pairing.held == [(0, 1)]
-        assert pairing.fresh == []
+        assert pairing.fresh == EMPTY_LIST
 
     def test_the_count_step_skips_a_line_the_id_step_claimed(self, seed_user):
         """Step 3 must not hand the id's line to a second incoming line.
@@ -305,7 +306,7 @@ class TestStepOnePairsByTheKey:
         )
 
         assert sorted(pairing.held) == [(0, 1), (1, 0)]
-        assert pairing.fresh == []
+        assert pairing.fresh == EMPTY_LIST
 
 
 class TestTwoIdsOneLine:

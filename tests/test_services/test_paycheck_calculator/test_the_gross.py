@@ -8,6 +8,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import pytest
 
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
+from tests._empty import EMPTY_LIST
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
@@ -459,7 +460,7 @@ class TestEarningLines:
         assert [(l.name, l.amount, l.target_account_id) for l in result.earnings.taxable] == [
             ("Phone Allowance", Decimal("100.00"), None),
         ]
-        assert result.earnings.after_tax == []
+        assert result.earnings.after_tax == EMPTY_LIST
         assert result.earnings.taxable_income == Decimal("2407.69")
         assert result.taxes.federal == Decimal("183.08")
         assert result.taxes.state == Decimal("108.00")
@@ -467,7 +468,7 @@ class TestEarningLines:
         assert result.taxes.medicare == Decimal("34.91")
         assert result.earnings.net_pay == Decimal("1932.42")
         # The pass shares the deduction lists' shape and leaves them empty.
-        assert result.deductions.pre_tax == [] and result.deductions.post_tax == []
+        assert result.deductions.pre_tax == EMPTY_LIST and result.deductions.post_tax == EMPTY_LIST
 
     def test_an_after_tax_earning_joins_net_and_nothing_else(self, simple_tax_configs):
         """+$100 after tax: gross, taxable income and every tax line as the base case; net +
@@ -489,7 +490,7 @@ class TestEarningLines:
         assert result.earnings.base_biweekly == Decimal("2307.69")
         assert result.earnings.gross_biweekly == Decimal("2307.69")
         assert result.earnings.taxable_income == Decimal("2307.69")
-        assert result.earnings.taxable == []
+        assert result.earnings.taxable == EMPTY_LIST
         assert [(l.name, l.amount) for l in result.earnings.after_tax] == [
             ("Reimbursement", Decimal("100.00")),
         ]
@@ -563,7 +564,7 @@ class TestEarningLines:
         assert first.earnings.gross_biweekly == Decimal("2352.69")
         assert [l.amount for l in first.earnings.taxable] == [Decimal("45.00")]
         assert second.earnings.gross_biweekly == Decimal("2307.69")
-        assert second.earnings.taxable == []
+        assert second.earnings.taxable == EMPTY_LIST
         assert wages_before(basis, jan16.start_date) == Decimal("2352.69")
 
     def test_the_year_to_date_wages_carry_the_taxable_earning_into_the_ss_cap(self):

@@ -17,7 +17,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.exceptions import ValidationError
+from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.services import money_writer, transfer_service
 from app.services.anchor_service import AnchorTrueUpOutcome
@@ -31,6 +31,7 @@ from app.services.cash_ledger import (
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service import (
     AnswerRefused,
+    BalanceAnswer,
     OpeningUnanswered,
     PaymentAnswer,
     PaymentsUnanswered,
@@ -46,6 +47,7 @@ from tests._events import HowKnown, event_of, side_on
 from tests._test_helpers import (
     an_observed_day,
     create_transfer,
+    left_unexplained,
     restate_opening_equity,
 )
 from tests.test_services.test_an_opening_asks import _Asked
@@ -357,15 +359,6 @@ class TestTheAccountThatPays:
 
         assert paying.reads(checking, 0, 1) == [Decimal("700.00"), Decimal("400.00")]
 
-    def test_one_question_for_one_account(self, paying):
-        """A balance typed for checking since is not asked about beside the one it opened with."""
-        card, checking = paying.card(), paying.open("Checking", "700.00")
-        paying.plan(card, -1, from_account=checking, amount=_THREE_HUNDRED)
-        paying.type_balance(checking, Decimal("700.00"), 2)
-
-        assert paying.asks(3) == {"The Checking": None}
-        assert paying_question(paying.transfer) is None
-
     def test_what_he_said_of_a_later_balance_is_kept(self, paying):
         """He had said it was not out of day 2's $700.00, so it was not out of the first.
 
@@ -415,42 +408,315 @@ class TestTheAccountThatPays:
         assert said.endswith("Cancel this payment instead.")
 
 
+class _Followed(_Paying):
+    """Checking opened with $700.00 on day 0, and $700.00 typed for it for day 2 as well.
+
+    The $300.00 is sent to the card the day before, and is in the $800.00 typed for the card.
+    """
+
+    def __init__(self, *args):
+        """Type both of checking's balances and the card's."""
+        super().__init__(*args)
+        self.visa, self.payer = self.card(-20), self.open("Checking", "700.00")
+        self.type_balance(self.payer, Decimal("700.00"), 2)
+        self.type_balance(self.visa, _OWES_800, 2)
+        self.plan(self.visa, -1, from_account=self.payer, amount=_THREE_HUNDRED)
+
+    @property
+    def last(self):
+        """The id of the $700.00 typed for day 2."""
+        return cash_anchor_facts(self.payer.id)[-1].anchor_id
+
+    @property
+    def first(self):
+        """The id of the $700.00 it was opened with."""
+        return account_opening_fact(self.payer.id).balance_id
+
+    def in_the_card(self, last=None, sent=-1):
+        """What the popup posts for Yes about the card, and for day 2's $700.00 where asked."""
+        said = None if last is None else BalanceAnswer(self.last, last)
+        return replace(self.says(3, True, sent), paying=said)
+
+    def unexplained(self):
+        """What day 2's $700.00 is above what checking's records come to by then."""
+        return left_unexplained(self.payer, self.day(9))
+
+
+@pytest.fixture(name="followed")
+def _followed(seed_user, seed_periods):
+    """The example with a balance typed for checking since."""
+    return _Followed(seed_user, seed_periods)
+
+
+_OF_DAY_2 = pytest.mark.parametrize("last_had_let_go, on_day_1, unexplained", [
+    (True, "400.00", "300.00"), (False, "700.00", "0.00"),
+])
+
+
+class TestABalanceTypedForCheckingSince:
+    """Not out of the first $700.00: was it out of day 2's?
+
+    Already out: it had gone since the first, so checking holds 700 - 300 = $400.00 on day 1,
+    and the $700.00 typed for day 2 has $300.00 unexplained.  Not yet: checking holds $700.00 on
+    day 1, the money counts from the day of the balance it was still in (event_model.md 4.2),
+    and nothing is unexplained.  Either way it holds $400.00 from then on.
+    """
+
+    @_OF_DAY_2
+    def test_a_no_asks_about_it(self, followed, last_had_let_go, on_day_1, unexplained):
+        """Unanswered, the save is refused, naming day 2."""
+        assert followed.asks(3) == {"The Checking": None}
+        no = (followed.payer, False)
+        said = followed.refuses(
+            AnswerRefused, followed.pay, 3, no, balance_answer=followed.in_the_card(),
+        )
+        assert said == (
+            "Nothing was saved. Say whether this payment was already out of the balance you "
+            f"typed for The Checking for {followed.day(2):%b} {followed.day(2).day}."
+        )
+
+        followed.pay(3, no, balance_answer=followed.in_the_card(last_had_let_go))
+
+        assert followed.reads(followed.payer, 1, 2, 9) == [
+            Decimal(on_day_1), Decimal("400.00"), Decimal("400.00"),
+        ]
+        assert followed.unexplained() == Decimal(unexplained)
+        assert followed.reads(followed.visa, 2, 9) == [_OWES_800] * 2
+
+    def test_a_yes_leaves_nothing_to_ask(self, followed):
+        """Gone from the first, it was gone from day 2's too: $700.00 on every day."""
+        followed.pay(3, (followed.payer, True), balance_answer=followed.in_the_card())
+
+        assert followed.reads(followed.payer, 0, 2, 9) == [Decimal("700.00")] * 3
+        assert followed.unexplained() == Decimal("0.00")
+        assert paying_question(followed.transfer) is None
+
+    def test_what_is_said_of_it_beside_a_yes_is_not_kept(self, followed):
+        """A page that asked both at once says "not yet" of day 2's: the Yes answers it."""
+        followed.pay(3, (followed.payer, True), balance_answer=followed.in_the_card(False))
+
+        kept = followed.on(followed.payer)
+        assert (kept.in_balance_id, kept.after_balance_id) == (followed.first, None)
+
+    def test_nor_beside_a_yes_as_a_bank_line_is_matched(self, followed):
+        """Checking's line of day 2, a page saying Yes of the first and "not yet" of day 2's."""
+        line = SideDay(followed.payer.id, an_observed_day(followed.day(2)))
+        with followed.held(3):
+            asks = line_asks(
+                followed.transfer, BalanceContext.build(followed.transfer.user_id), line,
+            )
+            said = replace(asks.about.answer(True), paying=asks.paying.answer(False))
+            settle_as_said(
+                asks, said, line, submitted=None,
+                opening_answers=(BalanceAnswer(followed.first, True),),
+            )
+        db.session.commit()
+
+        kept = followed.on(followed.payer)
+        assert (kept.in_balance_id, kept.after_balance_id) == (followed.first, None)
+        assert followed.reads(followed.payer, 0, 2, 9) == [Decimal("700.00")] * 3
+
+    @pytest.mark.parametrize("sent", [-1, 0])
+    def test_nobody_has_said_anything_of_the_first(self, followed, sent):
+        """The first is what the refusal asks about: day 2's follows it."""
+        said = followed.refuses(
+            OpeningUnanswered, followed.pay, 3, balance_answer=followed.in_the_card(sent=sent),
+        )
+
+        assert "you opened The Checking with" in said
+
+    @_OF_DAY_2
+    def test_a_no_he_gave_before_it_was_paid(
+        self, followed, last_had_let_go, on_day_1, unexplained,
+    ):
+        """Kept since day 1, so Paid says nothing of it and still asks about day 2's."""
+        followed.save(1, (followed.payer, False))
+        assert "typed for The Checking" in followed.refuses(
+            AnswerRefused, followed.pay, 3, balance_answer=followed.in_the_card(),
+        )
+
+        followed.pay(3, balance_answer=followed.in_the_card(last_had_let_go))
+
+        assert followed.reads(followed.payer, 1, 9) == [Decimal(on_day_1), Decimal("400.00")]
+        assert followed.unexplained() == Decimal(unexplained)
+
+    def test_a_no_about_the_card_asks_nothing_more(self, followed):
+        """The question of day 2's comes with a Yes about the card alone (ruling#6763)."""
+        followed.pay(
+            3, (followed.payer, False), balance_answer=followed.says(3, False),
+        )
+
+        assert followed.reads(followed.payer, 2, 3) == [Decimal("700.00"), Decimal("400.00")]
+
+    def test_he_may_change_it_and_back(self, followed):
+        """His No about the first stands while what he says of day 2's changes."""
+        followed.pay(3, (followed.payer, False), balance_answer=followed.in_the_card(True))
+        no = (followed.payer, False)
+        read = []
+        for had_let_go in (False, True):
+            assert followed.asks(3) == {"The Checking": False}
+            assert paying_question(followed.transfer).already_out is not had_let_go
+            followed.save(3, no, balance_answer=followed.in_the_card(had_let_go))
+            kept = followed.on(followed.payer)
+            read.append((kept.after_balance_id, *followed.reads(followed.payer, 1, 9)))
+
+        assert read == [
+            (followed.last, Decimal("700.00"), Decimal("400.00")),
+            (followed.first, Decimal("400.00"), Decimal("400.00")),
+        ]
+
+    def test_an_answer_about_a_balance_typed_over_since(self, followed):
+        """$650.00 typed for day 3 in another tab: what he said was about day 2's."""
+        said = followed.in_the_card(True)
+        followed.type_balance(followed.payer, Decimal("650.00"), 3)
+
+        assert "no longer the last one typed for The Checking" in followed.refuses(
+            PageOutOfDate, followed.pay, 3, (followed.payer, False), balance_answer=said,
+        )
+
+    def test_moved_by_the_same_save_to_the_day_checking_opened(self, followed):
+        """Planned for day 1 it was asked about day 2's alone, and moved to day 0 about both."""
+        followed.plan(followed.visa, 1, from_account=followed.payer, amount=_THREE_HUNDRED)
+        assert followed.asks(3) == {}
+        assert paying_question(followed.transfer).after is None
+        moved = {"due_date": followed.day(0), "balance_answer": followed.in_the_card(False)}
+        followed.refuses(OpeningUnanswered, followed.pay, 3, **moved)
+
+        followed.pay(3, (followed.payer, True), **moved)
+
+        kept = followed.on(followed.payer)
+        assert (kept.in_balance_id, kept.after_balance_id) == (followed.first, None)
+
+
 class TestTheWindowACardsBalanceOpens:
     """$500.00 owed is typed for a card on day 2, and he says the $300.00 is in it."""
 
-    @pytest.mark.parametrize("had_left, reads", [(True, "700.00"), (False, "400.00")])
-    def test_its_one_question_is_about_what_checking_opened_with(
-        self, paying, had_left, reads,
-    ):
-        """Sent the day before checking opened at $700.00: already out of it, or not yet.
-
-        Not about the $700.00 typed for checking on day 1.
-        """
-        card, checking = paying.card(-20), paying.open("Checking", "700.00")
-        paying.type_balance(checking, Decimal("700.00"), 1)
-        paying.plan(card, -1, from_account=checking, amount=_THREE_HUNDRED)
-        yes = PaymentAnswer(
-            f"{paying.transfer.version_id}-300.00", True, sent_on=paying.day(-1),
-        )
-
-        refused = paying.refuses(PaymentsUnanswered, paying.type_for, card, "500.00", 2, said=yes)
-        assert refused == (
-            "Nothing was saved. Say whether this payment was already out of the balance you "
-            "typed for The Checking for Jan 30."
-        )
+    @staticmethod
+    def _asked_of(paying, card, yes):
+        """The payment as the window asks about it after *yes*."""
         with pytest.raises(PaymentsUnanswered) as asked:
             paying.type_for(card, "500.00", 2, said=yes)
         db.session.rollback()
         (payment,) = asked.value.payments
-        assert (payment.yes.paying.account_name, payment.yes.paying.typed) == (
-            "The Checking", Decimal("700.00"),
+        return payment.yes
+
+    @pytest.fixture(name="asking")
+    def _asking(self, paying):
+        """The accounts, the card and his Yes about it, sent the day before checking opened.
+
+        The card was opened long before, and checking with $700.00 on day 0, with $700.00 typed
+        for it for day 1.
+        """
+        card, checking = paying.card(-20), paying.open("Checking", "700.00")
+        paying.type_balance(checking, Decimal("700.00"), 1)
+        paying.plan(card, -1, from_account=checking, amount=_THREE_HUNDRED)
+        return paying, card, PaymentAnswer(
+            f"{paying.transfer.version_id}-300.00", True, sent_on=paying.day(-1),
         )
 
-        typed = paying.type_for(card, "500.00", 2, said=replace(
-            yes, paying=payment.yes.paying.answer(had_left),
-        ))
+    @pytest.mark.parametrize("answers, reads, unexplained", [
+        ((True, None), ["700.00", "700.00", "700.00"], "0.00"),
+        ((False, True), ["400.00", "400.00", "400.00"], "300.00"),
+        ((False, False), ["700.00", "400.00", "400.00"], "0.00"),
+    ])
+    def test_it_asks_what_checking_opened_with_then_what_was_typed_since(
+        self, asking, answers, reads, unexplained,
+    ):
+        """Already out of the first is out of both; not yet asks of day 1's.
 
-        assert typed is AnchorTrueUpOutcome.COMMITTED
-        assert paying.reads(checking, 0, 9)[1] == Decimal(reads)
+        Out of day 1's and not the first: 700 - 300 = $400.00 from day 0, $300.00 under what was
+        typed.  Out of neither: from day 1, whose $700.00 still held it.
+        """
+        (paying, card, yes), (had_left, last_had_let_go) = asking, answers
+        checking = paying.transfer.from_account
+        first = paying.refuses(PaymentsUnanswered, paying.type_for, card, "500.00", 2, said=yes)
+        assert first == (
+            "Nothing was saved. Say whether this payment was already out of the $700.00 you "
+            "opened The Checking with on Jan 30."
+        )
+        asks = self._asked_of(paying, card, yes)
+        assert [
+            (one.account_name, one.typed, one.balance.observed_on.civil)
+            for one in (asks.opening, asks.paying)
+        ] == [("The Checking", Decimal("700.00"), paying.day(on)) for on in (0, 1)]
+        said = replace(yes, opening=asks.opening.answer(had_left))
+        if last_had_let_go is not None:
+            assert "typed for The Checking for Jan 31." in paying.refuses(
+                PaymentsUnanswered, paying.type_for, card, "500.00", 2, said=said,
+            )
+            said = replace(said, paying=asks.paying.answer(last_had_let_go))
+
+        assert paying.type_for(card, "500.00", 2, said=said) is AnchorTrueUpOutcome.COMMITTED
+
+        assert paying.reads(checking, 0, 1, 9) == [Decimal(figure) for figure in reads]
+        assert left_unexplained(checking, paying.day(9)) == Decimal(unexplained)
         assert paying.reads(card, 2, 9) == [_OWES_500] * 2
         assert paying.transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
+        assert paying.type_for(card, "500.00", 2, said=said) is AnchorTrueUpOutcome.UNCHANGED
+
+    def test_no_balance_typed_since_it_opened(self, paying):
+        """Not out of the $700.00: 700 - 300 = $400.00, and the same save again changes nothing."""
+        card, checking = paying.card(-20), paying.open("Checking", "700.00")
+        paying.plan(card, -1, from_account=checking, amount=_THREE_HUNDRED)
+        yes = PaymentAnswer(
+            f"{paying.transfer.version_id}-300.00", True, sent_on=paying.day(-1),
+        )
+        asks = self._asked_of(paying, card, yes)
+        assert asks.paying is None
+        said = {had: replace(yes, opening=asks.opening.answer(had)) for had in (True, False)}
+
+        assert paying.type_for(card, "500.00", 2, said=said[False]) is (
+            AnchorTrueUpOutcome.COMMITTED
+        )
+
+        assert paying.reads(checking, 9) == [Decimal("400.00")]
+        assert paying.type_for(card, "500.00", 2, said=said[False]) is (
+            AnchorTrueUpOutcome.UNCHANGED
+        )
+        assert "changed since" in paying.refuses(
+            PaymentsUnanswered, paying.type_for, card, "500.00", 2, said=said[True],
+        )
+
+    def test_an_answer_about_what_it_was_opened_with_before(self, asking):
+        """What checking was opened with has been typed again since the window asked."""
+        paying, card, yes = asking
+        before = self._asked_of(paying, card, yes).opening.answer(True)
+        paying.retype(paying.transfer.from_account, "650.00")
+
+        assert "What the account was opened with has changed since it asked." in paying.refuses(
+            PaymentsUnanswered, paying.type_for, card, "500.00", 2,
+            said=replace(yes, opening=before),
+        )
+
+    def test_the_same_save_again_saying_otherwise(self, asking):
+        """Each of the three answers stored is told from the other two."""
+        paying, card, yes = asking
+        asks = self._asked_of(paying, card, yes)
+        three = [
+            replace(yes, opening=asks.opening.answer(had), paying=last) for had, last in (
+                (True, None),
+                (False, asks.paying.answer(True)),
+                (False, asks.paying.answer(False)),
+            )
+        ]
+        assert paying.type_for(card, "500.00", 2, said=three[1]) is AnchorTrueUpOutcome.COMMITTED
+
+        for other in (three[0], three[2]):
+            assert "changed since" in paying.refuses(
+                PaymentsUnanswered, paying.type_for, card, "500.00", 2, said=other,
+            )
+
+    def test_sent_after_checking_opened_asks_of_the_last_alone(self, asking):
+        """Sent on day 1, it was in the $700.00 of day 0: day 1's had not let it go."""
+        paying, card, yes = asking
+        checking = paying.transfer.from_account
+        asks = self._asked_of(paying, card, yes)
+        sent = replace(yes, sent_on=paying.day(1))
+        assert "typed for The Checking for Jan 31." in paying.refuses(
+            PaymentsUnanswered, paying.type_for, card, "500.00", 2, said=sent,
+        )
+
+        paying.type_for(card, "500.00", 2, said=replace(sent, paying=asks.paying.answer(False)))
+
+        assert left_unexplained(checking, paying.day(9)) == Decimal("0.00")
+        assert paying.reads(checking, 0, 9) == [Decimal("700.00"), Decimal("400.00")]

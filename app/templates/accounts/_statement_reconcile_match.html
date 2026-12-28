@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "_balance_question.html" import balance_answers %}
+{% from "_balance_question.html" import balance_answers, payer_question %}
 {% from "_opening_question.html" import opening_of_a_line %}
 
 {% macro payment_question(opened, ask, option_id=none) %}
@@ -24,11 +24,11 @@
   </legend>
   {{ balance_answers(
        about, 'balance_answer-' ~ names, 'balance-answer-' ~ names, ask.chosen,
-       paying=none if ask.asks.paying is none else {
-         'question': ask.asks.paying,
-         'field': 'paying_balance_answer-' ~ names,
-         'chosen': ask.paying_chosen,
-       },
+       payers=[] if ask.asks.paying is none or ask.asks.paying.after is not none else [{
+         'question': ask.asks.paying, 'field': 'paying_balance_answer-' ~ names,
+         'chosen': ask.paying_chosen, 'control': 'balance-answer-' ~ names,
+         'day': none, 'after': none, 'under': none,
+       }],
        holds_the_save=false,
      ) }}
 </fieldset>
@@ -88,6 +88,20 @@
   {% for ask in opened.openings_asked if ask.row.transfer_id == row.transfer_id %}
   {% set names = opened.line.line_id ~ '-' ~ row.transfer_id ~ '-' ~ ask.question.balance_id %}
   {{ opening_of_a_line(ask.question, 'opening_answer-' ~ names, 'opening-answer-' ~ names, ask.chosen) }}
+  {#- The last balance typed for that account, asked about under a No to its opening and a Yes
+      about the card. #}
+  {% for payment in opened.payers_after(ask) %}
+  {% set card = opened.line.line_id ~ '-' ~ row.transfer_id %}
+  <div class="rec-row-asks">
+    {{ payer_question(
+         {'question': payment.asks.paying, 'field': 'paying_balance_answer-' ~ card,
+          'chosen': payment.paying_chosen, 'control': 'balance-answer-' ~ card, 'day': none,
+          'after': 'opening-answer-' ~ names ~ '-out', 'under': 'balance-answer-' ~ card ~ '-in'},
+         payment.is_open(opened.consent) and payment.chosen is true and ask.chosen is false,
+         holds_the_save=false,
+       ) }}
+  </div>
+  {% endfor %}
   {% endfor %}
 </div>
 {%- endmacro %}

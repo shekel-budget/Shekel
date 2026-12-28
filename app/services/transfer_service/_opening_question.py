@@ -304,11 +304,20 @@ def _left_open(transfer: Transfer, planned_for: date) -> tuple[OpeningQuestion, 
     )
 
 
-def an_opening_is_asked_of(transfer: Transfer) -> bool:
-    """Return whether *transfer* asks, or was answered, about what an account opened with."""
-    return any(
-        question.is_asked for question in _left_open(transfer, dated_from(transfer))
-    )
+def opening_asked_of_the_payer(
+    transfer: Transfer, *, dated: date | None = None,
+) -> OpeningQuestion | None:
+    """Return what *transfer* asks, or was answered, of the opening of the account it leaves.
+
+    Args:
+        transfer: The transfer, as stored.
+        dated: The day a save leaves it planned for, or ``None`` where it moves no date.
+    """
+    planned_for = dated_from(transfer) if dated is None else dated
+    return next((
+        question for question in _left_open(transfer, planned_for)
+        if question.is_asked and not question.arriving
+    ), None)
 
 
 def asked_of_a_paid_one(

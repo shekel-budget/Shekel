@@ -299,7 +299,9 @@ class OpenedMatch:
         .refusal`), of the questions open as the form stands.
         """
         return any(ask.chosen is None for ask in self.openings_asked) or any(
-            ask.is_open(self.consent) and ask.asks.refusal(ask.said) is not None
+            ask.is_open(self.consent) and ask.asks.refusal(
+                ask.said, self.submitted.openings.get(ask.row.transfer_id, ()),
+            ) is not None
             for ask in self._asks
         )
 
@@ -310,6 +312,24 @@ class OpenedMatch:
         Drawn under the rows, whatever is done with a difference (step#7251).
         """
         return () if self.totals is None else self.totals.asks.openings
+
+    def payers_after(self, opening: "OpeningAsk") -> "tuple[PaymentAsk, ...]":
+        """Return the payment whose paying account is asked about again under a No to *opening*.
+
+        Args:
+            opening: What is asked of an account's opening.  A payment into a card is asked it
+                of the account that pays alone, so the last balance typed for that account is
+                what follows.
+
+        Returns:
+            One, or none.
+        """
+        return tuple(
+            ask for ask in self._asks
+            if ask.row.transfer_id == opening.row.transfer_id
+            and ask.asks.paying is not None
+            and ask.asks.paying.after is not None
+        )
 
     @property
     def _asks(self) -> "tuple[PaymentAsk, ...]":

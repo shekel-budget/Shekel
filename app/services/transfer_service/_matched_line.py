@@ -34,6 +34,7 @@ and the page reads it to know which card still needs one.
 Flask-isolated; it neither flushes nor commits.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from app.exceptions import ValidationError
@@ -72,7 +73,9 @@ class LineAsks:
         transfer: The payment.
         about: The question about the card's balance, answered by nobody yet.
         paying: What a Yes goes on to ask of the paying account's balance, or ``None``
-            where none was typed or the line has settled it.
+            where none was typed or the line has settled it.  Where the line leaves that
+            account's opening to ask about as well, which stands beside this, only under a No
+            to it (:meth:`asks_payer`).
     """
 
     transfer: Transfer
@@ -93,7 +96,17 @@ class LineAsks:
         """
         return self.about.decides or writes_another_amount
 
-    def refusal(self, said: BalanceAnswer | None) -> ValidationError | None:
+    def asks_payer(self, openings: "Iterable[BalanceAnswer]") -> bool:
+        """Return whether a Yes goes on to ask :attr:`paying` once *openings* are said.
+
+        Args:
+            openings: What the page said of the balances the accounts were opened with.
+        """
+        return self.paying is not None and self.paying.is_left_by(openings, None)
+
+    def refusal(
+        self, said: BalanceAnswer | None, openings: "Iterable[BalanceAnswer]" = (),
+    ) -> ValidationError | None:
         """Return why *said* does not answer this, or ``None`` where it does.
 
         A plain refusal, never :class:`~app.exceptions.PageOutOfDate`, which adds that the
@@ -101,6 +114,7 @@ class LineAsks:
 
         Args:
             said: What the page posted, or ``None`` for nothing.
+            openings: What it posted of the balances the accounts were opened with.
         """
         card = self.transfer.to_account.name
         read_on = self.about.balance.observed_on.civil
@@ -111,7 +125,7 @@ class LineAsks:
             )
         if said.balance_id != self.about.balance.anchor_id:
             return _typed_since(card)
-        if not said.already_in or self.paying is None:
+        if not said.already_in or not self.asks_payer(openings):
             return None
         payer = self.paying.account_name
         if said.paying is None:
@@ -164,6 +178,9 @@ def line_asks(
         else day == paying.balance.observed_on.civil
     ):
         paying = None
+    if paying is not None and paying.after is not None and not paying.after.waits:
+        # He has said No to it already, so this is the only one of the two left.
+        paying = replace(paying, after=None)
     return LineAsks(transfer=transfer, about=about, paying=paying)
 
 
@@ -198,4 +215,6 @@ def settle_as_said(
         opening_answers=opening_answers,
     )
     record_answer(transfer, said)
-    record_paying_answer(transfer, said.paying)
+    record_paying_answer(
+        transfer, said.paying if asks.asks_payer(opening_answers) else None,
+    )

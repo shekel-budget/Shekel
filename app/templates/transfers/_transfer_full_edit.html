@@ -1,4 +1,4 @@
-{% from "_balance_question.html" import balance_question_fields %}
+{% from "_balance_question.html" import balance_question_fields, payer_beside_its_opening %}
 {% from "_cancelled_item_macros.html" import cancelled_card %}
 {% from "_due_date_box.html" import due_date_box %}
 {% from "_opening_question.html" import opening_in_popup %}
@@ -162,7 +162,11 @@
        with (``transfers/_openings_unanswered.html``). #}
     <div id="opening-questions-{{ xfer.id }}" data-turns-status>
       {% for question in openings.values() %}
-      {{ opening_in_popup(question, 'opening-' ~ question.account.id ~ '-of-' ~ xfer.id, false, holds=paid_waits) }}
+      {% set opening_id = 'opening-' ~ question.account.id ~ '-of-' ~ xfer.id %}
+      {{ opening_in_popup(question, opening_id, false, holds=paid_waits) }}
+      {% if paying_question and paying_question.after and not question.arriving %}
+      {{ payer_beside_its_opening(paying_question, balance_question, "transfer-amount-" ~ xfer.id, opening_id) }}
+      {% endif %}
       {% endfor %}
     </div>
 

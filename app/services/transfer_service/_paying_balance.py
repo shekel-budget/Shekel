@@ -25,16 +25,20 @@ the $200.00 already out of it, and checking's line of Jan 18 matched, is still c
 the $1,800.00.
 
 **The balance asked about is the last typed for the account**, and only where the payment was
-sent on or before its day: one sent after it was plainly not out of it.  **But for a payment
-planned by the day the account was opened**: what it was opened with is asked about, whatever he
-says of the card (:mod:`._opening_question`, step#7251), and then alone, being what moves the
-account.  A window with one place to ask asks about it there (:func:`balance_of_the_payer`).
+sent on or before its day: one sent after it was plainly not out of it.
+
+**A payment planned by the day the account was opened is asked about that opening first**,
+whatever he says of the card (:mod:`._opening_question`, step#7251), and about the last balance
+under a No to it.  Already out of the $700.00 checking opened with, it was out of every balance
+typed since, so a Yes leaves nothing to ask.  The window a card's balance opens has no question of
+the opening's beside it, so its own Yes asks that too (:func:`opening_of_the_payer`).
 
 Flask-isolated; it never commits, and flushes only as
 :func:`~._balance_answer.side_id_of` says.
 """
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -54,13 +58,19 @@ from app.services.transfer_service._balance_question import (
     said_as,
 )
 from app.services.transfer_service._could_hold import records_reach
-from app.services.transfer_service._opening_question import an_opening_is_asked_of
+from app.services.transfer_service._opening_question import (
+    ANOTHER_OPENING,
+    OpeningQuestion,
+    opening_asked_of_the_payer,
+)
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
 
 @dataclass(frozen=True)
 class PayingQuestion:
-    """Whether a payment was already out of the last balance typed for the account paying it.
+    """Whether a payment was already out of a balance typed for the account paying it.
+
+    The last one, or in a card's window the one it was opened with as well.
 
     Attributes:
         account_name: The paying account.
@@ -68,12 +78,38 @@ class PayingQuestion:
         balance: The balance.
         already_out: The answer the page is drawn with: what the account counts now for a
             payment marked Paid, ``None`` for one that is not.
+        after: What the account was opened with, where that is asked about first, or ``None``.
+        opening: The question about what the account was opened with, where *balance* is that,
+            which is then asked in its words (ruling#7408), or ``None``.
     """
 
     account_name: str
     typed: Decimal
     balance: CashAnchorFact
     already_out: bool | None
+    after: OpeningQuestion | None = None
+    opening: OpeningQuestion | None = None
+
+    def is_left_by(self, openings: "Iterable[BalanceAnswer]", sent_on: date | None) -> bool:
+        """Return whether what is said of the opening leaves this to ask.
+
+        Args:
+            openings: What the page said of openings, this account's or another's.
+            sent_on: The day a Yes says it was sent, or ``None`` where it says none.
+
+        Returns:
+            ``False`` for one already out of the opening, and while nobody has said, unless it
+            was sent after the account was opened.
+        """
+        if self.after is None:
+            return True
+        said = next((
+            answer.already_in for answer in openings
+            if answer.balance_id == self.after.balance_id
+        ), self.after.already_counted)
+        if said is None:
+            return sent_on is not None and sent_on > self.after.opened_on
+        return not said
 
     def asks_of(self, sent_on: date) -> bool:
         """Return whether a payment sent on *sent_on* could be in or out of the balance.
@@ -104,6 +140,8 @@ class PayingQuestion:
     @property
     def unanswered(self) -> str:
         """Return what a save that needs the answer and has none is told."""
+        if self.opening is not None:
+            return f"Nothing was saved. Say whether this payment was {self.opening.asked_as}."
         return (
             "Nothing was saved. Say whether this payment was already out of the balance "
             f"you typed for {self.account_name} for {said_as(self.balance.observed_on.civil)}."
@@ -112,29 +150,32 @@ class PayingQuestion:
     @property
     def out_of_date(self) -> str:
         """Return what an answer about an older balance is told."""
+        if self.opening is not None:
+            return ANOTHER_OPENING
         return (
             "Nothing was saved: this page was out of date. The balance it asked about is "
             f"no longer the last one typed for {self.account_name}."
         )
 
 
-def paying_question(transfer: Transfer) -> PayingQuestion | None:
+def paying_question(
+    transfer: Transfer, *, dated: date | None = None,
+) -> PayingQuestion | None:
     """Return the question a Yes about *transfer* goes on to ask, or ``None`` for none.
 
     Args:
         transfer: A payment into a card.
+        dated: The day a save leaves it planned for, or ``None`` where it moves no date.
 
     Returns:
         The :class:`PayingQuestion`.  ``None`` where no balance typed for the paying account
-        could hold the payment, or the one it was opened with is asked about instead, and for
-        one marked Paid whose own day settles it: closed at
-        ``$0.00``, dated before that balance by the bank's own line, whose day says the bank
+        since it was opened could hold the payment, or he has said it was already out of what
+        the account was opened with, and for one marked Paid whose own day settles it: closed
+        at ``$0.00``, dated before that balance by the bank's own line, whose day says the bank
         had taken it, or dated after it, unless he said it was already out of it.
     """
-    question = last_balance_of(transfer.from_account)
-    if question is None or an_opening_is_asked_of(transfer):
-        return None
-    if transfer.status_id not in settled_status_ids():
+    question = _left_by_its_opening(transfer, dated)
+    if question is None or transfer.status_id not in settled_status_ids():
         return question
     payment = payment_of(transfer_sides(transfer)[0])
     if payment is None:
@@ -148,28 +189,47 @@ def paying_question(transfer: Transfer) -> PayingQuestion | None:
         and side.bank_day.civil < read_on
     ):
         return None
-    return PayingQuestion(
-        account_name=question.account_name,
-        typed=question.typed,
-        balance=question.balance,
-        already_out=side.after_balance_id != question.balance.anchor_id,
+    return replace(
+        question, already_out=side.after_balance_id != question.balance.anchor_id,
     )
 
 
-def balance_of_the_payer(transfer: Transfer) -> PayingQuestion | None:
-    """Return the one question a card's own window has about the account paying it.
+def _left_by_its_opening(
+    transfer: Transfer, dated: date | None,
+) -> PayingQuestion | None:
+    """Return the question about the last balance typed for the account *transfer* leaves.
+
+    Args:
+        transfer: A payment into a card.
+        dated: As :func:`paying_question`.
+
+    Returns:
+        With what is asked first of the account's opening, if anything is; ``None`` where he
+        has said the payment was already out of that, or no later balance could hold it.
+    """
+    question = last_balance_of(transfer.from_account)
+    if question is None:
+        return None
+    opening = opening_asked_of_the_payer(transfer, dated=dated)
+    if opening is not None and opening.already_counted:
+        return None
+    return replace(question, after=opening)
+
+
+def opening_of_the_payer(transfer: Transfer) -> PayingQuestion | None:
+    """Return what a card's own window asks of the opening of the account paying it.
 
     Args:
         transfer: An unpaid payment into the card.
 
     Returns:
-        About the balance the account was opened with where that is asked about, else as
-        :func:`last_balance_of`.
+        ``None`` where the payment is not asked about it.
     """
+    opening = opening_asked_of_the_payer(transfer)
+    if opening is None:
+        return None
     account = transfer.from_account
-    if an_opening_is_asked_of(transfer):
-        return _asked_of(account, cash_anchor_facts(account.id)[0])
-    return last_balance_of(account)
+    return replace(_asked_of(account, cash_anchor_facts(account.id)[0]), opening=opening)
 
 
 def last_balance_of(account: Account) -> PayingQuestion | None:
@@ -202,6 +262,7 @@ def _asked_of(account: Account, balance: CashAnchorFact) -> PayingQuestion:
 
 def paying_answer(
     transfer: Transfer, answer: BalanceAnswer | None,
+    openings: "Iterable[BalanceAnswer]" = (), *, dated: date | None = None,
 ) -> BalanceAnswer | None:
     """Return what a save says of the paying account that its record does not say already.
 
@@ -212,11 +273,14 @@ def paying_answer(
     Args:
         transfer: The payment, before any write.
         answer: What the save says of the card's balance, holding what it says of this one.
+        openings: What it says of the balances its accounts were opened with.
+        dated: The day it leaves the payment planned for.
 
     Returns:
         The answer to record (:func:`record_paying_answer`), or ``None`` where the save says
         nothing new: a No about the card, which asks nothing more, a payment sent after the
-        balance, or an answer the record already gives.
+        balance or already out of what the account was opened with, or an answer the record
+        already gives.
 
     Raises:
         AnswerRefused: An unpaid payment's Yes says nothing of a balance it must.
@@ -224,7 +288,10 @@ def paying_answer(
     """
     if answer is None or not answer.already_in:
         return None
-    return answer_to(paying_question(transfer), transfer, answer)
+    question = paying_question(transfer, dated=dated)
+    if question is None or not question.is_left_by(openings, answer.sent_on):
+        return None
+    return answer_to(question, transfer, answer)
 
 
 def answer_to(
@@ -260,7 +327,9 @@ def answer_to(
 def record_paying_answer(transfer: Transfer, said: BalanceAnswer | None) -> None:
     """Store on the paying side's record what :func:`paying_answer` heard.
 
-    After the save's days are written, so an answer changed beside a day wins over it.
+    After the save's days are written, so an answer changed beside a day wins over it, and
+    after what it says of the opening, which stands beside a Yes: not out of the $700.00
+    checking opened with, and out of the one typed two days on.
 
     Args:
         transfer: The payment, marked Paid.
@@ -271,23 +340,32 @@ def record_paying_answer(transfer: Transfer, said: BalanceAnswer | None) -> None
     paying = side_id_of(transfer_sides(transfer)[0])
     if paying is None:
         return
-    money_writer.not_in_balance(paying, None if said.already_in else said.balance_id)
-    if said.already_in:
-        money_writer.in_balance([paying], said.balance_id)
+    if not said.already_in:
+        money_writer.not_in_balance(paying, said.balance_id)
+        return
+    # Asked about, the opening was answered No, or this would not have been.
+    opening = opening_asked_of_the_payer(transfer)
+    money_writer.not_in_balance(paying, None if opening is None else opening.balance_id)
+    money_writer.in_balance([paying], said.balance_id)
 
 
-def said_the_same(transfer: Transfer, said: BalanceAnswer | None) -> bool:
-    """Return whether *transfer*'s record already says of the paying account what *said* does.
+def said_the_same(
+    transfer: Transfer, opening: BalanceAnswer | None, said: BalanceAnswer | None,
+) -> bool:
+    """Return whether *transfer*'s record already says of the paying account what was said.
 
     Args:
         transfer: A payment marked Paid.
-        said: The answer, or ``None`` where none was needed.
+        opening: The answer about what the account was opened with, or ``None``.
+        said: The one about the last balance typed for it, or ``None`` where none was needed.
     """
     payment = payment_of(transfer_sides(transfer)[0])
     if payment is None:
         return False
     side = payment.side
+    if opening is not None and opening.already_in:
+        return side.balance_id == opening.balance_id
     if said is None:
-        return side.after_balance_id is None
+        return side.after_balance_id == (None if opening is None else opening.balance_id)
     stored = side.balance_id if said.already_in else side.after_balance_id
     return stored == said.balance_id

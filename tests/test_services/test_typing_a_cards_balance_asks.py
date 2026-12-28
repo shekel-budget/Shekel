@@ -583,7 +583,7 @@ class TestNothingIsSaved:
 
         assert refused.about == row.id
         assert refused.facts == (
-            "Nothing was saved. Say whether this payment was already out of the balance you "
-            "typed for Savings for Jan 6."
+            "Nothing was saved. Say whether this payment was already out of the $700.00 you "
+            "opened Savings with on Jan 6."
         )
         assert is_projected(row)

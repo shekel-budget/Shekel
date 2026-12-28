@@ -30,6 +30,7 @@ from app.utils.money import ZERO
 _ANSWER_PREFIX = "payment_answer-"
 _DAY_PREFIX = "payment_sent_on-"
 _AMOUNT_PREFIX = "payment_amount-"
+_OPENING_PREFIX = "payment_opening-"
 _PAYING_PREFIX = "payment_paying-"
 
 
@@ -73,12 +74,14 @@ class YesBoxes:
     Attributes:
         sent_on: The day: the one given, else the one filled in for him.
         amount: How much was sent; ``None`` where the payment has an amount of its own.
-        paying_chosen: What was said already of the paying account's balance; ``None`` until
-            there is an answer, and for one said of a balance typed since.
+        opening_chosen: What was said already of the balance the paying account was opened
+            with; ``None`` until there is an answer, and for one about another balance.
+        paying_chosen: The same of the last balance typed for that account.
     """
 
     sent_on: date
     amount: AmountBox | None
+    opening_chosen: bool | None
     paying_chosen: bool | None
 
 
@@ -121,8 +124,13 @@ class PaymentQuestion:
         return f"{_AMOUNT_PREFIX}{self.payment.transfer_id}"
 
     @property
+    def opening_field(self) -> str:
+        """Return the name the answer about the paying account's opening posts under."""
+        return f"{_OPENING_PREFIX}{self.payment.transfer_id}"
+
+    @property
     def paying_field(self) -> str:
-        """Return the name the answer about the paying account posts under."""
+        """Return the name the answer about that account's last balance posts under."""
         return f"{_PAYING_PREFIX}{self.payment.transfer_id}"
 
 
@@ -145,6 +153,7 @@ def submitted_answers(form: Mapping[str, str]) -> dict[int, PaymentAnswer]:
             "answer": posted,
             "sent_on": form.get(f"{_DAY_PREFIX}{transfer_id}", ""),
             "amount": form.get(f"{_AMOUNT_PREFIX}{transfer_id}", ""),
+            "opening": form.get(f"{_OPENING_PREFIX}{transfer_id}", ""),
             "paying": form.get(f"{_PAYING_PREFIX}{transfer_id}", ""),
         }
         if not _payment_answer_schema.validate(said):
@@ -228,13 +237,12 @@ def _yes_boxes(
         asks: What its Yes goes on to say.
         answer: What was said of it, or ``None``.
     """
-    sent_on, sent, is_wrong, paying_chosen = asks.sent_on, asks.sent, False, None
-    if answer is not None:
-        sent_on = sent_on if answer.sent_on is None else answer.sent_on
-        sent = sent if answer.amount is None else answer.amount
-        is_wrong = answer.already_in and payment.sent(answer) is None
-        if asks.paying is not None:
-            paying_chosen = asks.paying.heard(answer.paying)
+    said = PaymentAnswer(payment.shown, False) if answer is None else answer
+    sent = asks.sent if said.amount is None else said.amount
+    is_wrong = said.already_in and payment.sent(said) is None
     return YesBoxes(
-        sent_on, AmountBox(sent, is_wrong) if payment.asks_amount else None, paying_chosen,
+        sent_on=asks.sent_on if said.sent_on is None else said.sent_on,
+        amount=AmountBox(sent, is_wrong) if payment.asks_amount else None,
+        opening_chosen=None if asks.opening is None else asks.opening.heard(said.opening),
+        paying_chosen=None if asks.paying is None else asks.paying.heard(said.paying),
     )

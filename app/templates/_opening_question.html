@@ -1,21 +1,9 @@
-{% from "_balance_question.html" import balance_answers %}
+{% from "_balance_question.html" import balance_answers, opening_legend %}
 {% from "_money_macros.html" import money %}
-{# "Is this transfer already in the $1,000.00 you opened Savings with on Dec 24?", one rendering
-   for every place that asks it (step#7251), in ruling#7408's words: of an account the money
-   comes into, and of one it leaves.
+{# The question of what an account was opened with (step#7251), its words
+   ``opening_legend``'s.
 
-   Expected:
-     question -- a ``transfer_service.OpeningQuestion``. #}
-{% macro opening_legend(question) %}
-{% if question.arriving %}
-Is this transfer already in the {{ money(question.opened_with) }} you opened
-{{ question.account.name }} with on {{ question.opened_on_in_words }}?
-{% else %}
-Was it already out of the {{ money(question.opened_with) }} you opened
-{{ question.account.name }} with on {{ question.opened_on_in_words }}?
-{% endif %}
-{% endmacro %}
-{# What counts now, where he has answered or where a paid transfer is never asked about.  An
+   What counts now, where he has answered or where a paid transfer is never asked about.  An
    unpaid one has neither come in nor gone out, so its No says less. #}
 {% macro opening_said(question, is_paid) %}
 {%- set figure = money(question.opened_with) %}

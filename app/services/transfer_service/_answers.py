@@ -52,7 +52,10 @@ def hear_the_answers(
         transfer, updates, updates.pop("save_asks"), stated, dated=dated,
     )
     updates["said_of_the_card"] = of_the_card
-    updates["paying_answer"] = paying_answer(transfer, updates.get("balance_answer"))
+    updates["paying_answer"] = paying_answer(
+        transfer, updates.get("balance_answer"), updates.get("opening_answers", ()),
+        dated=dated,
+    )
     heard = heard_of_openings(transfer, updates, stated, dated=dated)
     updates["said_of_openings"] = heard
     in_the_cards = of_the_card.told is not None and of_the_card.told.already_in
@@ -71,5 +74,5 @@ def record_the_answers(transfer: Transfer, updates: "dict[str, object]") -> None
         updates: The save's fields, what was heard taken out of them.
     """
     record_answer(transfer, updates.pop("said_of_the_card").told)
-    record_paying_answer(transfer, updates.pop("paying_answer"))
     record_opening_answers(transfer, updates.pop("said_of_openings"))
+    record_paying_answer(transfer, updates.pop("paying_answer"))

@@ -33,7 +33,7 @@ from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-
+from app.utils.balance_predicates import is_projected
 
 #: The two label prefixes :func:`leg_label` composes with.  Published so the
 #: one reader that PARSES a label back out (``grid_view_service
@@ -341,11 +341,12 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         The one it leaves keeps it on its record
         (:attr:`~app.models.transaction_entry.TransactionEntry.after_balance_id`, step#6528),
         and on the transfer while there is none
-        (:attr:`~app.models.transfer.Transfer.paying_after_balance_id`, step#7251).
+        (:attr:`~app.models.transfer.Transfer.paying_after_balance_id`, step#7251).  One
+        still to be paid has none, so a list of them is asked this without a read of each.
         """
         if self.is_income:
             return self.transfer.after_balance_id
-        if self.record is None:
+        if is_projected(self.transfer) or self.record is None:
             return self.transfer.paying_after_balance_id
         return self.record.after_balance_id
 

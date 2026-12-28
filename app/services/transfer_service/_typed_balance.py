@@ -83,7 +83,6 @@ from app.services import transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     CashAnchorFact,
-    account_opening_fact,
     cash_anchor_facts,
 )
 from app.services.money_moved import payment_of
@@ -115,7 +114,8 @@ from app.services.transfer_service._open_drop import open_drops
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     answer_to,
-    balance_of_the_payer,
+    opening_of_the_payer,
+    paying_question,
     record_paying_answer,
     said_the_same,
 )
@@ -149,6 +149,8 @@ class PaymentAnswer(AnswerAsShown):
             the page did not ask (:attr:`YesAsks.paying`).
         amount: What a Yes says was sent, or ``None`` where the page did not ask
             (:attr:`YesAsks.asks_amount`) or its box was blank.
+        opening: What it says of the balance the paying account was opened with, or ``None``
+            where the page did not ask (:attr:`YesAsks.opening`).
     """
 
     #: :attr:`PaymentAsked.shown`: its version, then its amount.
@@ -157,6 +159,7 @@ class PaymentAnswer(AnswerAsShown):
     sent_on: date | None = None
     paying: BalanceAnswer | None = None
     amount: Decimal | None = None
+    opening: BalanceAnswer | None = None
 
 
 @dataclass(frozen=True)
@@ -165,17 +168,22 @@ class YesAsks:
 
     Attributes:
         sent_on: The day it is filled in with, the owner's to change.
-        paying: The question about the paying account's last balance, for a day sent on
-            or before that balance's; ``None`` where no balance typed could hold it.
+        paying: The question about the paying account's last balance, for a day sent on or
+            before that balance's, and under a No to *opening*; ``None`` where no balance typed
+            since that account was opened could hold it.
         sent: How much its box says was sent, the owner's to change, where the card works the
             payment out: what the balances it could be in are lower by and no Yes before this
             one explains, never more than :attr:`PaymentAsked.amount`.  ``None`` where the
             payment has an amount of its own, which a Yes then records.
+        opening: The question about the balance the paying account was opened with, for a day
+            sent by then, which comes before *paying*; ``None`` for a payment not asked about
+            it.
     """
 
     sent_on: date
     paying: PayingQuestion | None
     sent: Decimal | None
+    opening: PayingQuestion | None = None
 
     @property
     def asks_amount(self) -> bool:
@@ -551,8 +559,9 @@ def _as_asked(
             paid_from=leg.transfer.from_account.name,
             yes=YesAsks(
                 sent_on=filled_in_day(leg.transfer, balance, calendar),
-                paying=balance_of_the_payer(leg.transfer),
+                paying=paying_question(leg.transfer),
                 sent=sent,
+                opening=opening_of_the_payer(leg.transfer),
             ) if is_projected(leg.transfer) else None,
         )
         for leg, amount, sent in legs
@@ -591,7 +600,7 @@ def _already_recorded(
     return answer.sent_on is None or (
         payment.side.bank_day.civil == answer.sent_on
         and answer.amount in (None, payment.amount)
-        and said_the_same(transfer, answer.paying)
+        and said_the_same(transfer, answer.opening, answer.paying)
     )
 
 
@@ -602,7 +611,7 @@ def _record(
 
     One marked Paid already is only linked.
 
-    A Yes stores what was said of the paying account's last balance with it, and of a
+    A Yes stores what was said of the paying account's balances with it, and of a
     payment the card works out, the amount he says he sent.  Settled without it, the
     payment would be recorded at what it asks once this balance stands: $0.00 where he
     sent the whole of it.
@@ -637,8 +646,16 @@ def _record(
     if amount is None:
         raise AnswerRefused(NO_AMOUNT)
     sent = days_it_was_sent(transfer, said)
-    of_the_payer = answer_to(payment.yes.paying, transfer, said)
-    opened_with = account_opening_fact(transfer.from_account_id).balance_id
+    of_its_opening = answer_to(
+        payment.yes.opening, transfer, replace(said, paying=answer.opening),
+    )
+    openings = () if of_its_opening is None else (of_its_opening,)
+    asks_payer = payment.yes.paying is not None and payment.yes.paying.is_left_by(
+        openings, answer.sent_on,
+    )
+    of_the_payer = (
+        answer_to(payment.yes.paying, transfer, said) if asks_payer else None
+    )
     transfer.after_balance_id = after_balance_id
     settle_transfer(
         transfer.id, transfer.user_id, side_days=sent,
@@ -646,11 +663,8 @@ def _record(
             StatedFigure(amount=amount, source=MovementFigureSourceEnum.TYPED)
             if payment.asks_amount else None
         ),
-        # The one the paying account was opened with is the settle's to hear: that account
-        # has no day by then to be given.
-        opening_answers=(of_the_payer,) if (
-            of_the_payer is not None and of_the_payer.balance_id == opened_with
-        ) else (),
+        # The settle's to hear: that account has no day by then to be given.
+        opening_answers=openings,
     )
     record_answer(transfer, said)
     record_paying_answer(transfer, of_the_payer)

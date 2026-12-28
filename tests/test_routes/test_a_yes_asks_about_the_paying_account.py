@@ -276,7 +276,7 @@ class TestWhenItAsks:
         transfer_service.update_transfer(row.id, row.user_id, from_account_id=savings.id)
         db.session.commit()
 
-        assert "Was it already out of the $500.00 you typed for Spare?" in " ".join(
+        assert "Was it already out of the $500.00 you opened Spare with on Jan 13?" in " ".join(
             _window(client, card, "800.00").split(),
         )
 

@@ -26,10 +26,10 @@
                 no amount of its own to say (ruling#7165): ``field``, ``value``,
                 ``is_wrong``, whether the one given was refused, and what it was
                 ``set_to_pay``, ``before`` what, not said of ``0.00``; or none.
-     paying  -- what a Yes goes on to ask of the paying account (ruling#6763), or none:
-                ``question``, a ``transfer_service.PayingQuestion``; ``field``; and
-                ``chosen``, as above.  With a day it is asked only while the day in the
-                box is on or before that balance's.
+     payers  -- what a Yes goes on to ask of the paying account (ruling#6763), each as
+                ``payer_question`` takes it: what it was opened with, where the window
+                asks that itself, and the last balance typed for it, asked only under a No to
+                the first.  Of the first shown and not answered, the cursor's start.
      if_not  -- what a No does, in one sentence, or none.
      starts_here -- whether the cursor starts here: on the first answer until one is
                     chosen.  Under a chosen Yes, on an amount that was refused, else on
@@ -52,7 +52,62 @@
        value="{{ day.value.isoformat() }}" max="{{ day.max.isoformat() }}"
        {%- if starts_here %} autofocus{% endif %}>
 {% endmacro %}
-{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, paying=none, holds_the_save=true, amount=none, held_by=none, arriving=true, held_by_paid=none, marks_paid=false) %}
+{# "Is this transfer already in the $1,000.00 you opened Savings with on Dec 24?", one rendering
+   for every place that asks it (step#7251), in ruling#7408's words: of an account the money
+   comes into, and of one it leaves.
+
+   Expected:
+     question -- a ``transfer_service.OpeningQuestion``. #}
+{% macro opening_legend(question) %}
+{% if question.arriving %}
+Is this transfer already in the {{ money(question.opened_with) }} you opened
+{{ question.account.name }} with on {{ question.opened_on_in_words }}?
+{% else %}
+Was it already out of the {{ money(question.opened_with) }} you opened
+{{ question.account.name }} with on {{ question.opened_on_in_words }}?
+{% endif %}
+{% endmacro %}
+{# "Was it already out of the $2,000.00 you typed for Checking?" (ruling#6763), drawn under a
+   Yes about the card, or beside the question of what that account was opened with, where the
+   page asks that on its own: it is asked only under a No to that one (step#7251).
+
+   Expected:
+     paying -- ``question``, a ``transfer_service.PayingQuestion``; ``field``; ``chosen``, as
+               ``balance_answers`` has it; ``control``, the prefix of its ids; and what it waits
+               for, each an id or none (static/js/balance_question.js): ``day``, the box of the
+               day it was sent, on or before that balance's; ``after``, the No about the
+               opening; and ``under``, the Yes about the card, where it is not drawn in it.
+     is_open -- whether all of that holds as it is drawn.
+     starts_here -- whether the cursor starts here.
+     look    -- the margins and size it is drawn in. #}
+{% macro payer_question(paying, is_open, holds_the_save=true, starts_here=false, look="mt-2") %}
+<fieldset class="{{ look }}" data-asks-payer
+          {%- if paying.day is not none %} data-shown-while-day="{{ paying.day }}" data-is-by="{{ paying.question.balance.observed_on.civil.isoformat() }}"{% endif %}
+          {%- if paying.after is not none %} data-asks-after="{{ paying.after }}"{% endif %}
+          {%- if paying.under is not none %} data-asks-under="{{ paying.under }}"{% endif %}
+          {%- if not is_open %} hidden disabled{% endif %}>
+  <legend class="form-label mb-1 small">
+    {% if paying.question.opening is not none %}
+    {{ opening_legend(paying.question.opening) }}
+    {% else %}
+    Was it already out of the {{ money(paying.question.typed) }} you typed for
+    {{ paying.question.account_name }}?
+    {% endif %}
+  </legend>
+  {% for already_out, said in [(true, 'Yes, it was already out'), (false, 'No, not yet')] %}
+  {%- set paying_id = paying.control ~ ('-out-of-payer' if already_out else '-still-in-payer') %}
+  <div class="form-check">
+    <input class="form-check-input" type="radio"{% if holds_the_save %} required{% endif %}
+           name="{{ paying.field }}" id="{{ paying_id }}"
+           value="{{ paying.question.answer(already_out).posted }}"
+           {%- if paying.chosen is not none and paying.chosen == already_out %} checked{% endif %}
+           {%- if starts_here and already_out %} autofocus{% endif %}>
+    <label class="form-check-label" for="{{ paying_id }}">{{ said }}</label>
+  </div>
+  {% endfor %}
+</fieldset>
+{% endmacro %}
+{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, payers=[], holds_the_save=true, amount=none, held_by=none, arriving=true, held_by_paid=none, marks_paid=false) %}
 {% set labels = [(true, 'Yes, it is already in it'), (false, 'No, not in it')] if arriving
    else [(true, 'Yes, it was already out'), (false, 'No, not yet')] %}
 {% for already_in, label in labels %}
@@ -69,12 +124,19 @@
          {%- if starts_here and already_in and not is_chosen %} autofocus{% endif %}>
   <label class="form-check-label" for="{{ answer_id }}">{{ label }}</label>
 </div>
-{% if already_in and (day is not none or paying is not none or amount is not none) %}
-{%- set asks_payer = paying is not none
-    and (day is none or paying.question.asks_of(day.value)) %}
+{% if already_in and (day is not none or payers or amount is not none) %}
 {%- set amount_first = amount is not none and amount.is_wrong %}
-{%- set payer_first = asks_payer and paying.chosen is none and not amount_first %}
-{%- set day_first = starts_here and is_chosen and not payer_first and not amount_first %}
+{#- The payers' questions shown as it is drawn, the one the cursor starts on, and whether one
+    before it still waits or was answered Yes, which leaves none after it to ask. #}
+{%- set asked = namespace(open=[], first=none, settled=false) %}
+{%- for paying in payers if day is none or paying.question.asks_of(day.value) %}
+{%- if not asked.settled %}
+{%- set asked.open = asked.open + [paying.field] %}
+{%- if paying.chosen is none and not amount_first %}{% set asked.first = paying.field %}{% endif %}
+{%- set asked.settled = paying.chosen is none or paying.chosen %}
+{%- endif %}
+{%- endfor %}
+{%- set day_first = starts_here and is_chosen and asked.first is none and not amount_first %}
 <fieldset class="ps-4 mb-1" data-shown-by="{{ answer_id }}"
           {%- if not is_chosen %} hidden disabled{% endif %}>
   {% if amount is not none %}
@@ -105,27 +167,12 @@
   <label class="text-body-secondary" for="{{ answer_id }}-day">Mark it Paid, sent on</label>
   {{ day_box(day, answer_id ~ '-day', day_first) }}
   {% endif %}
-  {% if paying is not none %}
-  <fieldset class="mt-2"
-            {%- if day is not none %} data-shown-while-day="{{ answer_id }}-day" data-is-by="{{ paying.question.balance.observed_on.civil.isoformat() }}"{% endif %}
-            {%- if not asks_payer %} hidden disabled{% endif %}>
-    <legend class="form-label mb-1 small">
-      Was it already out of the {{ money(paying.question.typed) }} you typed for
-      {{ paying.question.account_name }}?
-    </legend>
-    {% for already_out, said in [(true, 'Yes, it was already out'), (false, 'No, not yet')] %}
-    {%- set paying_id = control ~ ('-out-of-payer' if already_out else '-still-in-payer') %}
-    <div class="form-check">
-      <input class="form-check-input" type="radio"{% if holds_the_save %} required{% endif %}
-             name="{{ paying.field }}" id="{{ paying_id }}"
-             value="{{ paying.question.answer(already_out).posted }}"
-             {%- if paying.chosen is not none and paying.chosen == already_out %} checked{% endif %}
-             {%- if starts_here and is_chosen and payer_first and already_out %} autofocus{% endif %}>
-      <label class="form-check-label" for="{{ paying_id }}">{{ said }}</label>
-    </div>
-    {% endfor %}
-  </fieldset>
-  {% endif %}
+  {% for paying in payers %}
+  {{ payer_question(
+       paying, paying.field in asked.open, holds_the_save,
+       starts_here and is_chosen and asked.first == paying.field,
+     ) }}
+  {% endfor %}
 </fieldset>
 {% elif not already_in and if_not is not none %}
 <div class="ps-4 mb-1 text-body-secondary" data-shown-by="{{ answer_id }}"
@@ -154,7 +201,9 @@
    until the tick ``tick_id`` names is on.
 
    ``paying`` is ``transfer_service.paying_question``'s answer, which the popup asks under
-   a Yes, or none.  The list passes none: its tick is itself the bank's yes.
+   a Yes, or none.  One that follows the question of what the account was opened with stands
+   beside that (``payer_beside_its_opening``).  The list passes none: its tick is itself the
+   bank's yes.
 
    ``paid_from`` is the paying account a No leaves the payment to leave, which the popup
    of an unpaid payment names.  ``paid_waits`` is Paid already pressed, so No marks it
@@ -200,9 +249,11 @@
       </legend>
       {{ balance_answers(
            question, field, amount_id, question.already_in, day, if_not,
-           paying=none if paying is none else {
+           payers=[] if paying is none or paying.after is not none else [{
              'question': paying, 'field': 'paying_balance_answer', 'chosen': paying.already_out,
-           },
+             'control': amount_id, 'day': none if day is none else amount_id ~ '-in-day',
+             'after': none, 'under': none,
+           }],
            amount=none if drop is none else {
              'field': sent_field, 'value': drop.sent, 'is_wrong': false,
              'set_to_pay': drop.set_to_pay,
@@ -213,4 +264,22 @@
     </fieldset>
   </fieldset>
 </div>
+{% endmacro %}
+{# The popup's question of the paying account's last balance, where it follows the one of what
+   that account was opened with: under it, in the same place.
+
+   Expected:
+     paying    -- the ``transfer_service.PayingQuestion``, its ``after`` that question.
+     card      -- ``transfer_service.balance_question``'s answer, of the same payment.
+     amount_id -- as ``balance_question_fields`` was given it, which names the card's answers.
+     opening   -- the prefix of the ids of the opening's answers. #}
+{% macro payer_beside_its_opening(paying, card, amount_id, opening) %}
+{{ payer_question(
+     {'question': paying, 'field': 'paying_balance_answer', 'chosen': paying.already_out,
+      'control': amount_id, 'day': none if card.sent_on is none else amount_id ~ '-in-day',
+      'after': opening ~ '-out', 'under': amount_id ~ '-in'},
+     card.already_in is true and paying.after.already_counted is false
+       and (card.sent_on is none or paying.asks_of(card.sent_on)),
+     look="mb-2 small",
+   ) }}
 {% endmacro %}

@@ -1,4 +1,4 @@
-{% from "_balance_question.html" import balance_question_fields %}
+{% from "_balance_question.html" import balance_question_fields, payer_beside_its_opening %}
 {% from "_opening_question.html" import opening_in_popup %}
 {% from "_paid_item_macros.html" import from_the_bank, line_note_id, plan_facts, transfer_undo_question, undo_control %}
 {% from "_withdrawal_macros.html" import padlock, shown_line_ids %}
@@ -131,6 +131,9 @@
   {% endif %}
   {% if opening is not none %}
   {{ opening_in_popup(opening, opening_id, true) }}
+  {% if paying_question and paying_question.after and not opening.arriving %}
+  {{ payer_beside_its_opening(paying_question, balance_question, "settled-amount-" ~ xfer.id, opening_id) }}
+  {% endif %}
   {% endif %}
   {% endfor %}
 

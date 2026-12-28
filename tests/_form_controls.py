@@ -331,7 +331,7 @@ class _Fieldsets:
     def enter(self, attributes, is_opened):
         """Go into one, *is_opened* saying whether a script has opened it by what is typed."""
         behind_change = "id" in attributes and attributes["id"] in self._changeable
-        follows = attributes.keys() & {"data-shown-by", "data-shown-while-day"}
+        follows = attributes.keys() & {"data-shown-by", "data-asks-payer"}
         self._here.append((
             bool(follows or "disabled" in attributes) and not behind_change and not is_opened,
             behind_change,
@@ -421,15 +421,31 @@ class _PopupControls(EnabledFormControls):
         """Whether the script has opened this fieldset, by the control it names."""
         if "data-shown-by" in attributes:
             # None where the radio stands in a question still shut, which is unread.
-            name, says = self._boxes.get(attributes["data-shown-by"], (None, None))
-            if name in self.typed:
-                return self.typed[name] == says
-            return says in self.controls.get(name, [])
-        if "data-shown-while-day" in attributes:
-            name, drawn = self._boxes.get(attributes["data-shown-while-day"], (None, None))
-            day = self.typed.get(name, drawn)
-            return bool(day) and day <= attributes["data-is-by"]
+            return self._picks(attributes["data-shown-by"])
+        if "data-asks-payer" in attributes:
+            after, under = attributes.get("data-asks-after"), attributes.get("data-asks-under")
+            return (
+                (under is None or self._picks(under))
+                and self._is_by(attributes)
+                # One not read is shut: its question is answered No, or not asked.
+                and (after is None or after not in self._boxes or self._picks(after))
+            )
         return self._types_another(attributes.get("data-asks-of-amount"))
+
+    def _picks(self, answer_id):
+        """Whether the radio *answer_id* names is chosen as the form is sent."""
+        name, says = self._boxes.get(answer_id, (None, None))
+        if name in self.typed:
+            return self.typed[name] == says
+        return says in self.controls.get(name, [])
+
+    def _is_by(self, attributes):
+        """Whether the day in the box a payer's question names is by its balance's, if any."""
+        if "data-shown-while-day" not in attributes:
+            return True
+        name, drawn = self._boxes.get(attributes["data-shown-while-day"], (None, None))
+        day = self.typed.get(name, drawn)
+        return bool(day) and day <= attributes["data-is-by"]
 
     def _types_another(self, amount_id):
         """Whether what is typed in the box *amount_id* names is not what it was drawn with."""

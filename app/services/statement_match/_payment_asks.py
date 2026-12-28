@@ -342,7 +342,7 @@ def heard_answers(
         transfer_id = left.row.transfer_id
         if left.asks is not None and _waits(left.row, left.asks, landing):
             said = content.answers.get(transfer_id)
-            refusal = left.asks.refusal(said)
+            refusal = left.asks.refusal(said, content.openings.get(transfer_id, ()))
             if refusal is not None:
                 raise refusal
             heard.of_cards[transfer_id] = HeardAnswer(asks=left.asks, said=said)

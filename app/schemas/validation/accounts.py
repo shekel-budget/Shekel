@@ -95,8 +95,9 @@ class PaymentAnswerSchema(BaseSchema):
     """What the balance form's window posts of one payment (ruling#6503, task#6704).
 
     Loads a :class:`~app.services.transfer_service.PaymentAnswer`.  The day, the amount of
-    a payment the card works out (ruling#7165), and whether the paying account's balance had
-    lost the money (ruling#6763), come with a Yes alone, which opens them.  A Yes with one
+    a payment the card works out (ruling#7165), and whether the paying account's balances, what
+    it was opened with and the last one typed, had lost the money (ruling#6763), come with a
+    Yes alone, which opens them.  A Yes with one
     missing, or an amount no more than ``$0.00``, is the service's to refuse, naming the
     payment: an answer refused here is dropped whole and reads as none given.
     """
@@ -111,17 +112,18 @@ class PaymentAnswerSchema(BaseSchema):
     amount = fields.Decimal(
         places=2, validate=validate.Range(max=_MONETARY_INPUT_CEILING),
     )
+    opening = BalanceAnswerField()
     paying = BalanceAnswerField()
 
     @post_load
     def complete_the_answer(self, data, **_kwargs):
-        """Put what a Yes goes on to say on it: the day, the amount and the paying account."""
+        """Put what a Yes goes on to say on it: the day, the amount and the paying account's."""
         answer = data["answer"]
         if not answer.already_in:
             return answer
         return replace(
             answer, sent_on=data.get("sent_on"), amount=data.get("amount"),
-            paying=data.get("paying"),
+            opening=data.get("opening"), paying=data.get("paying"),
         )
 
 

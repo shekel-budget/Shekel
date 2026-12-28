@@ -69,18 +69,29 @@ repos:
         entry: pylint
         language: system
         types: [python]
-        files: ^tools/pylint/shekel_checkers/.*\.py$
+        files: ^tools/pylint/(shekel_checkers/.*|lint_migrations)\.py$
         pass_filenames: false
         # The custom checkers are the enforcement machinery; they hold the same
         # 10.00/10 floor they impose on app/ and scripts/ (mirrors ci.yml step
         # 5a2). Without this, a checker edit could silently regress the plugin
         # -- the R3 status-fence extension left it at 9.54 until the R10 package
-        # split. Scoped to the shekel_checkers/ package; its tests/ run under
-        # the shekel-checker-tests pytest hook below.
+        # split. It reads the shekel_checkers/ package and the program that
+        # lints the migrations; the tests/ run under the shekel-checker-tests
+        # pytest hook below.
         args:
           - tools/pylint/shekel_checkers/
+          - tools/pylint/lint_migrations.py
           - --fail-under=10
           - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import
+      - id: pylint-migrations
+        name: pylint each migration by itself (any message fails)
+        entry: python -m tools.pylint.lint_migrations
+        language: system
+        types: [python]
+        files: ^migrations/.*\.py$
+        # The staged migrations alone; ci.yml step 5a2b lints them all. It
+        # runs its own processes, so pre-commit starts one of it.
+        require_serial: true
       - id: pylint-cross-tree-duplicates
         name: cross-tree duplicate-code (app/ + scripts/)
         entry: pylint

@@ -412,9 +412,14 @@ jobs:
       # what stops a checker edit from silently regressing the plugin: the R3
       # status-fence extension had left it at 9.54 until the R10 package split
       # (docs/audits/balance_architecture/).  Scoped to the shekel_checkers/
-      # package only; its tests/ are run in step 5b.
+      # package and the program below; the tests/ are run in step 5b.
       - name: Lint checker package with pylint
-        run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint tools/pylint/shekel_checkers/ tools/pylint/lint_migrations.py --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+
+      # ── 5a2b. Lint migrations/ ───────────────────────────────────
+      # The program's docstring says why each alone, and why any message fails.
+      - name: Lint each migration by itself
+        run: python -m tools.pylint.lint_migrations
 
       # ── 5a3. Lint the hand-run checks and the root conftest ──────
       # `tests/manual/` holds the checks run by hand on a copy of production,

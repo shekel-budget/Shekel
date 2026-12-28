@@ -305,6 +305,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
                 "Lint with pylint",
                 "Lint scripts with pylint",
                 "Lint checker package with pylint",
+                "Lint each migration by itself",
                 "Lint verification harnesses with pylint",
                 "Test the custom pylint checkers",
                 "Cross-tree duplicate-code (pylint app/ + scripts/)",

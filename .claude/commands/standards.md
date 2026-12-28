@@ -19,6 +19,9 @@ report first.
      `python -m tools.ci.tests_lint`: it refuses any lint fault or disable the
      change adds to the tests, by comparison with the `dev` commit the branch
      holds.
+   - If any changed file is under `migrations/`, also run
+     `python -m tools.pylint.lint_migrations`: any message it prints is a
+     failure.
    - Run the checker's own unit tests: `pytest tools/pylint/tests -c /dev/null -q`.
 
 3. Test the changed code: map each changed `app/` module to its test file under

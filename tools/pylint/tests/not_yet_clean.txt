@@ -7,8 +7,6 @@ app/models/transaction_template.py
 app/models/transfer.py
 app/models/transfer_template.py
 app/routes/accounts/outstanding.py
-app/routes/auth/mfa.py
-app/routes/health.py
 app/routes/investment.py
 app/routes/templates/_edit.py
 app/routes/templates/crud.py

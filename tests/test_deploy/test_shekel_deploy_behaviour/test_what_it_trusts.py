@@ -167,10 +167,12 @@ class TestTheStacksFolderIsJudgedOnAWholeList:
         "find() { return 127; }",
         'find() { /usr/bin/find "$@"; return 1; }',
         'find() { /usr/bin/find "$@"; kill -9 "$BASHPID"; }',
-    ], ids=["missing", "failed-at-its-end", "killed-at-its-end"])
+    ], ids=["missing", "failed-at-its-end", "its-shell-killed"])
     def test_a_list_find_did_not_finish_is_refused(self, stack, function):
-        """No list, or one that names every entry and whose ``find`` then failed or was killed:
-        nothing says it is whole, so the run refuses, naming the stack's folder."""
+        """No list, or one that names the folder's link, which is safe, and whose ``find`` then
+        failed or whose shell was killed: a name in it does not say it is whole, so the run
+        refuses, naming the stack's folder."""
+        (stack.shekel_dir / "link").symlink_to(stack.env_file)
         _stand_in(stack, function)
         result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         _refused(stack, result, stack.shekel_dir, "holds an entry this account cannot list")

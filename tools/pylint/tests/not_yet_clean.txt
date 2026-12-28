@@ -47,7 +47,3 @@ app/services/tax_liability_service.py
 app/services/transfer_legs/_leg.py
 app/services/transfer_service/_create.py
 tests/
-tools/quill/_command.py
-tools/quill/_draft.py
-tools/quill/_fake.py
-tools/quill/_tracker.py

@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from tools.ci import arcs, scratch
+from tools.ci import repo_root, scratch
 
 #: The machine's folder of the repository, and the files of it read or run here.
-MACHINE = arcs.REPO / "forge" / "ci-runner"
+MACHINE = repo_root.REPO / "forge" / "ci-runner"
 SCRIPT = MACHINE / "app-image.sh"
 #: The recipe and the tax-law check, which the script runs from the source it is handed.
 RECIPE = "scripts/build_app_image.sh"
@@ -63,7 +63,7 @@ def _source(tmp_path: Path) -> tuple[Path, str]:
     repo = scratch.repository(tmp_path, "repo")
     (repo / "scripts").mkdir()
     for name in (RECIPE, TAX_LAW):
-        shutil.copy2(arcs.REPO / name, repo / name)
+        shutil.copy2(repo_root.REPO / name, repo / name)
     (repo / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
     scratch.run(repo, "add", "--all")
     scratch.run(repo, "commit", "--quiet", "--message", "source")
@@ -146,7 +146,7 @@ class TestTheBuild:
         """A tar archive ``git archive`` did not write names no commit, and an image that says
         no commit is one the deploy refuses (ruling#5433): docker is asked for nothing."""
         plain = tmp_path / "plain.tar"
-        subprocess.run(["tar", "-cf", plain, "-C", arcs.REPO, "Dockerfile"], check=True)
+        subprocess.run(["tar", "-cf", plain, "-C", repo_root.REPO, "Dockerfile"], check=True)
         result, asked, drive = _build(tmp_path, plain)
         assert (result.returncode, asked, drive) == (1, [], b"")
         assert "names its commit" in result.stderr
@@ -175,5 +175,5 @@ class TestWhatTheScriptsAgreeOn:
         """The check finds the ``app`` package beside its own folder, so it is mounted in the
         image's working folder, the Dockerfile's last WORKDIR."""
         folders = re.findall(r"(?m)^WORKDIR (\S+)$",
-                             (arcs.REPO / "Dockerfile").read_text(encoding="utf-8"))
+                             (repo_root.REPO / "Dockerfile").read_text(encoding="utf-8"))
         assert f"readonly APP={folders[-1]}\n" in SCRIPT.read_text(encoding="utf-8")

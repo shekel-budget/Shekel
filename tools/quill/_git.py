@@ -1,114 +1,59 @@
-"""The tracker tool's own questions of the code repository's git, and its writes there: a
-card's claim and its release.
+"""What CI's landing check, the commit hook and the release and update tools ask of the code
+repository's git about the plan's records.
+
+The plan itself is the plan server's (``~/projects/shekel-tracker``); what git holds of it is
+three kinds of file and one trailer, named in :mod:`tools.quill._names` and written by the
+installed ``quill``.  This module reads them and writes none.
 
 **Whether a card shipped is a TREE's answer** (ruling ``balance:R-BAL359``, the ship
-marker, replacing the ``Ships:`` and ``Reopens:`` trailers for quill).  Card N shipped when
-the file ``plan/ships/N`` (:func:`marker`) is in the tree of the merge of ``dev`` and
-``main`` (:func:`shipped`): a hotfix on ``main`` counts before ``main`` is merged back into
+marker, replacing the ``Ships:`` and ``Reopens:`` trailers).  Card N shipped when the file
+``plan/ships/N`` is in the tree of the merge of ``dev`` and ``main`` (:func:`merged_tree`,
+:func:`markers_in`): a hotfix on ``main`` counts before ``main`` is merged back into
 ``dev``, and a revert on ``dev`` counts before the release.  A marker's one line is the
 instant its card was claimed, so every claim writes different content.  Which change may add
 or change a marker is CI's one write rule, judged once where every change lands
 (``tools/quill/landing.py``, step X-cx's M2): the card's own branch, or a release or resync
 bringing the very commit through which the other branch took that marker in, and not the
 one through which it undid it (:func:`landings`).  Every reader here takes the markers
-``dev`` and ``main`` hold as they
-are.  This module writes a marker only in :func:`claim`'s commit.
+``dev`` and ``main`` hold as they are.
 
 **A task is done when its file ``plan/tasks/T`` is in that tree too** (ruling
-``balance:R-BAL386``; :func:`task_file`): a piece of one step or finding, a commit inside its
-card's one pull request, whose file that commit writes.  Before the card lands it is done in
-the tip of the card's live claim when the claim's own commits wrote that file
-(:attr:`Claim.tasks`, :func:`own_tasks`: ``quill claim`` cuts a claim from ``dev`` unless told
-otherwise, so its tip holds every task file ``dev`` does, and none of those is its own),
-where only the tracker says which card a task is under, so ``quill sync`` keeps a claim's
-task file only for a task under that claim's card.  A task file is read as a marker is
+``balance:R-BAL386``): a piece of one step or finding, a commit inside its card's one pull
+request, whose file that commit writes.  A task file is read as a marker is
 (:func:`lines_in`), and a revert of the commit that wrote it deletes it, so the task is no
 longer done.  Which change may write one is the markers' write rule, judged in the same walk
 (``tools/quill/landing.py``).
 
 **A task is IN PROGRESS while its card's branch holds the file ``plan/doing/N`` naming it and
-not the task's own done file** (ruling#1872, ruling#2009; :func:`doing_file`,
-:func:`in_progress`): the branch's state, not its history, so a merge, a rebase or a
-cherry-pick of another card's work brings that card's file, which this one never reads, and
-two copies of one branch that began different tasks meet as a conflict on the one file.
-``quill start`` begins a piece with a commit writing the file (:func:`start`), and the commit
-that writes the task's done file ends it, done; ``quill drop`` of a task begun ends it dropped
-instead, with a commit deleting the file (:func:`drop`, ruling#1900).  A commit names the
-piece it builds by the trailer ``Task: plan#T`` (:func:`task_trailer`, read by
+not the task's own done file** (ruling#1872, ruling#2009; :func:`in_progress`): the branch's
+state, not its history, so a merge, a rebase or a cherry-pick of another card's work brings
+that card's file, which this one never reads, and two copies of one branch that began
+different tasks meet as a conflict on the one file.  ``quill start`` begins a piece with a
+commit writing the file, and the commit that writes the task's done file ends it, done;
+``quill drop`` of a task begun ends it dropped instead, with a commit deleting the file
+(ruling#1900).  A commit names the piece it builds by the trailer ``Task: plan#T`` (read by
 :func:`stamps`), which ``start`` and ``drop`` write and the commit hook stamps on each commit
 of the piece (``tools/quill/commit_hook.py``): a record CI's landing check reads, which
 decides nothing of what is in progress.
 
-**A claim is the branch ``card/N`` on ``origin``** (:func:`card_branch`) whose tip neither
-``dev`` nor ``main`` holds (:func:`claims`).  ``quill claim`` makes it (:func:`claim`): a
-commit adding the card's marker, pushed CREATE-ONLY with a lease on the branch's absence, so
-exactly one session wins -- a second claim stacked on the first, a fast-forward a plain push
-would take, is refused ``stale info`` (measured on GitHub itself 2026-10-22, X-cx L8's
-``m1_lease_probe``).  ``quill release`` moves the work to ``released/N/<instant>`` and then
-deletes ``card/N`` with a lease on the tip it read (:func:`release`), so neither abandoned
-work nor a newer push is ever lost.
-
-**What a command reads** is :func:`read`, once: the claim branches as ``origin`` lists them
-(never this clone's ``origin/card/*``, which a deleted branch leaves behind), then ONE fetch
-of ``dev``, ``main`` and each of them, each by its name into its tracking ref
-(:func:`fetch`), then the record and the claims from what that fetch brought.
+**A claim is the branch ``card/N`` on ``origin``**, which ``quill claim`` makes with a commit
+adding the card's marker, and ``quill release`` keeps the work of on
+``released/N/<instant>`` (:func:`ever_claimed`).
 
 Every call starts git through :mod:`tools.ci.gitcmd`, so ``root`` alone decides which
-repository is read or written.  Nothing here writes the repository but :func:`fetch`'s
-tracking refs, :func:`claim`'s objects, push and local branch, :func:`start`'s and
-:func:`drop`'s commit, the branch each moves, its push, and the index entry and the file in the
-working tree of the ``plan/doing`` file it writes, and :func:`release`'s two pushes.
+repository is read.  Nothing here writes it but :func:`fetch`'s two tracking refs and the
+objects of the merge :func:`merge` asks git for.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tools.ci.gitcmd import DEV, FULL_ID, MAIN, GitError, git, is_ancestor, run, tracking
-from tools.quill._names import (CARD_BRANCH, MARKERS, RELEASED, TASK_TRAILER, TASKS, card_branch,
-                                card_of, claimed_card, doing_file, marker, numbered, released_card,
-                                task_file, task_named, task_trailer)
-
-#: What a marker's line says, and what :func:`claims` reads back from it.
-_CLAIMED = "claimed "
-
-
-@dataclass(frozen=True)
-class Claim:
-    """A card a session is building: ``sha``, the tip of the branch ``card/<card>`` on
-    ``origin``; ``committed``, when that tip was committed (ISO 8601, with its offset); and
-    ``claimed``, the instant the card's marker at that tip says it was claimed, None when the
-    tip holds no marker for it; ``tasks``, each task whose done file the claim's own
-    commits wrote (:func:`own_tasks`), whatever card the tracker says it is under; and
-    ``in_progress``, the task its tip says is in progress (:func:`in_progress`), None when
-    none is."""
-
-    card: int
-    sha: str
-    committed: str
-    claimed: str | None
-    tasks: frozenset[int]
-    in_progress: int | None
-
-    @property
-    def branch(self) -> str:
-        """``card/<card>``."""
-        return card_branch(self.card)
-
-
-@dataclass(frozen=True)
-class Shipped:
-    """What git says shipped (:func:`shipped`): ``cards``, the card numbers whose markers the
-    merge of ``dev`` and ``main`` holds; ``tasks``, the task numbers whose done files it holds;
-    ``history``, one line for each entry under :data:`MARKERS` that is no card's marker, or
-    under :data:`TASKS` that is no task's file, which no tracker write can change (R-BAL184)."""
-
-    cards: frozenset[int]
-    tasks: frozenset[int]
-    history: tuple[str, ...]
-
+from tools.ci.gitcmd import DEV, FULL_ID, MAIN, GitError, git, run, tracking
+from tools.quill._names import (CARD_BRANCH, MARKERS, RELEASED, TASK_TRAILER, TASKS, card_of,
+                                claimed_card, doing_file, numbered, released_card, task_file,
+                                task_named)
 
 @dataclass(frozen=True)
 class Entry:
@@ -149,7 +94,7 @@ class Took:
 class Stamp:
     """One of a claim's own commits as its trailers name tasks (:func:`stamps`): its ``sha``,
     ``parents`` and ``subject``, and ``tasks``, each task its trailers ``Task: plan#T`` name
-    (:func:`task_trailer`), in the order the message holds them."""
+    (:func:`tools.quill._names.task_trailer`), in the order the message holds them."""
 
     sha: str
     parents: tuple[str, ...]
@@ -157,27 +102,11 @@ class Stamp:
     tasks: tuple[int, ...]
 
 
-@dataclass(frozen=True)
-class Reads:
-    """What one command reads of git (:func:`read`): what shipped, and every claim by card."""
-
-    shipped: Shipped
-    claims: dict[int, Claim]
-    #: Each ``card/N`` ``origin`` holds whose tip ``dev`` or ``main`` already holds, with
-    #: that tip: merged work whose branch outlived its merge, which no session is building
-    #: and over which no claim can be pushed (:func:`claim` creates only).
-    merged: dict[int, str]
-
-
-class ClaimTaken(GitError):
-    """``origin`` already holds the branch a claim would create: another session claimed it,
-    or wrote this very commit first (:func:`claim`)."""
-
-
 class MarkerConflict(GitError):
-    """Two commits merge with a conflict on a ship marker (:func:`merged_tree`), or, where a
-    reader asks, a task's done file (:meth:`Merged.settled`), so whether those cards shipped
-    or those tasks are done is unknown: ``paths`` names each file that conflicts."""
+    """Two commits merge with a conflict on a ship marker (:func:`merged_tree`), or a change
+    leaves one on a marker or a task's done file (``tools/quill/landing.py``, rule 8), so
+    whether those cards shipped or those tasks are done is unknown: ``paths`` names each file
+    that conflicts."""
 
     def __init__(self, message: str, paths: tuple[str, ...]) -> None:
         """The error, saying ``message``, over the conflicting markers ``paths``."""
@@ -189,7 +118,6 @@ def doing_named(root: Path, blob: str) -> int | None:
     """The task a ``plan/doing`` file holding ``blob`` names (:func:`task_named`): the ONE
     reading of its line, :func:`in_progress`'s and CI's (``tools/quill/_doing.py``)."""
     return task_named(git(root, "cat-file", "blob", blob))
-
 
 
 def ever_claimed(root: Path) -> frozenset[int]:
@@ -212,50 +140,17 @@ def instant(when: datetime) -> str:
     return when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-#: The two integration branches as ``origin`` names them (``refs/heads/<name>``).
-INTEGRATION = tuple(name.removeprefix("origin/") for name in (DEV, MAIN))
-
-
-def origin_tips(root: Path) -> dict[str, str]:
-    """Each branch quill reads that ``origin`` holds -- ``dev``, ``main`` and every
-    ``card/<number>`` -- by its name there, with its tip: ONE ``git ls-remote``, asked of
-    ``origin``, not of this clone's tracking refs.  A branch under ``card/`` named by no card
-    number is not a claim and is passed over.  :func:`on_origin` reads its claims from it, and
-    ``quill watch`` compares it with the tips it saw last (``tools/quill/_watch.py``)."""
-    found = {}
-    out = git(root, "ls-remote", "origin", f"refs/heads/{CARD_BRANCH}*",
-              *(f"refs/heads/{name}" for name in INTEGRATION))
-    for line in out.splitlines():
-        sha, _, ref = line.partition("\t")
-        branch = ref.removeprefix("refs/heads/")
-        if ref.startswith("refs/heads/") and (branch in INTEGRATION
-                                              or claimed_card(branch) is not None):
-            found[branch] = sha
-    return found
-
-
-def on_origin(root: Path, tips: dict[str, str] | None = None) -> dict[int, str]:
-    """Every ``card/<number>`` branch ``origin`` holds, by card, with its tip: those
-    :func:`origin_tips` lists, or ``tips``, one such listing already read."""
-    listed = origin_tips(root) if tips is None else tips
-    return {number: sha for branch, sha in listed.items()
-            if (number := claimed_card(branch)) is not None}
-
-
-def fetch(root: Path, cards: Iterable[int] = (), timeout: float | None = None) -> None:
-    """Bring :data:`tools.ci.gitcmd.DEV`, :data:`tools.ci.gitcmd.MAIN` and the branch
-    ``card/N`` of each of ``cards`` up to date in ONE fetch, each by its name into its own
-    tracking ref, so "shipped" and "claimed" are today's answers: the refs a claim's push
-    writes too (git's update of a pushed branch's tracking ref), and no other.  ``timeout``
-    caps it in seconds (:func:`tools.ci.gitcmd.run`); None waits however long it takes.
+def fetch(root: Path, timeout: float | None = None) -> None:
+    """Bring :data:`tools.ci.gitcmd.DEV` and :data:`tools.ci.gitcmd.MAIN` up to date in ONE
+    fetch, each by its name into its own tracking ref and no other, so "shipped" is today's
+    answer.  ``timeout`` caps it in seconds (:func:`tools.ci.gitcmd.run`); None waits however
+    long it takes.
 
     Raises:
         tools.ci.gitcmd.GitError: when git fails, or has not finished within ``timeout``.
     """
-    refspecs = [f"+refs/heads/dev:{tracking(DEV)}", f"+refs/heads/main:{tracking(MAIN)}"]
-    refspecs += [f"+refs/heads/{card_branch(number)}:refs/remotes/origin/{card_branch(number)}"
-                 for number in sorted(set(cards))]
-    git(root, "fetch", "--quiet", "origin", *refspecs, timeout=timeout)
+    git(root, "fetch", "--quiet", "origin", f"+refs/heads/dev:{tracking(DEV)}",
+        f"+refs/heads/main:{tracking(MAIN)}", timeout=timeout)
 
 
 #: The two tips whose merge says what shipped: ``dev`` and ``main``, by their full names.
@@ -276,36 +171,34 @@ class Merged:
     conflicts the tree still holds a file, which is no settled record: the side that kept
     it, for a change against a delete, or git's conflict text, for two lines (measured
     2026-10-23, git 2.56), and so does a task's file.  So a reader of the tree reads the
-    conflicts first.  Quill's own read (:func:`shipped`) and CI's landing check
-    (``tools/quill/landing.py``) ask after the tasks; the release tool reads markers alone
-    and never reads a task (R-BAL386)."""
+    conflicts first.  CI's landing check (``tools/quill/landing.py``) asks after the tasks;
+    the release tool reads markers alone and never reads a task (R-BAL386)."""
 
     tips: tuple[str, str]
     tree: str
     conflicts: tuple[str, ...]
     task_conflicts: tuple[str, ...]
 
-    def settled(self, *, tasks: bool = False) -> str:
-        """``tree``, when no marker conflicts in it, nor, with ``tasks``, a task's file.
+    def settled(self) -> str:
+        """``tree``, when no marker conflicts in it.
 
         Raises:
             MarkerConflict: When one does, naming each.
         """
-        paths = (*self.conflicts, *(self.task_conflicts if tasks else ()))
-        if paths:
+        if self.conflicts:
             one, other = self.tips
-            what = "those cards shipped" + (" or those tasks are done" if tasks else "")
             raise MarkerConflict(f"{shown(one)} and {shown(other)} merge with a conflict on "
-                                 f"{', '.join(paths)}, so whether {what} is unknown: settle it "
-                                 f"in the merge of {MAIN} into {DEV} first", paths)
+                                 f"{', '.join(self.conflicts)}, so whether those cards shipped "
+                                 f"is unknown: settle it in the merge of {MAIN} into {DEV} "
+                                 "first", self.conflicts)
         return self.tree
 
 
 def merge(root: Path, tips: tuple[str, str]) -> Merged:
     """The merge of the two ``tips`` as git's three-way merge writes it, with each marker and
     task file that conflicts there (:class:`Merged`), written to the object store and to no
-    branch: the ONE merge :func:`merged_tree` and :func:`shipped` settle, and the one CI's
-    landing check reads before and after a change, conflicts and all
+    branch: the ONE merge :func:`merged_tree` settles, and the one CI's landing check reads
+    before and after a change, conflicts and all
     (``tools/quill/landing.py``, rule 8).  A conflict outside :data:`MARKERS` and
     :data:`TASKS` is no record's, and is not named.  The merge detects no rename (``-X
     no-renames``, which no setting can turn back on): two markers hold the same line when
@@ -316,14 +209,17 @@ def merge(root: Path, tips: tuple[str, str]) -> Merged:
     conflict it is what that merge would land in the wrong marker (M3's review, its 8).
 
     Raises:
-        GitError: When the merge fails.
+        GitError: When the merge fails.  Git answers a tip it cannot merge with exit 1, as it
+            answers a conflict, but prints no tree (measured 2026-12-28, git 2.98), so an
+            answer holding none is a failure whatever its status.
     """
     one, other = tips
     done = run(root, "merge-tree", "--write-tree", "-X", "no-renames", "--name-only",
                "--no-messages", "-z", one, other)
-    if done.returncode not in (0, 1):
+    names = [name for name in done.stdout.split("\0") if name]
+    if done.returncode not in (0, 1) or not names:
         raise GitError(f"git merge-tree {shown(one)} {shown(other)}: {done.stderr.strip()}")
-    tree, *conflicted = [name for name in done.stdout.split("\0") if name]
+    tree, *conflicted = names
     paths = {_conflicted(name, tips) for name in conflicted}
     return Merged(tips, tree, *(tuple(sorted(path for path in paths
                                              if path.startswith(f"{directory}/")))
@@ -342,10 +238,9 @@ def _conflicted(name: str, tips: tuple[str, str]) -> str:
 
 
 def merged_tree(root: Path, tips: tuple[str, str]) -> str:
-    """The tree of the merge of the two ``tips`` (:func:`merge`): what :func:`shipped` reads,
-    and what a release of a cut into ``main`` leaves production running
-    (``tools/release/_cards.py``).  A conflict on a marker leaves that card's record
-    unknown, so it is refused.
+    """The tree of the merge of the two ``tips`` (:func:`merge`): what a release of a cut into
+    ``main`` leaves production running (``tools/release/_cards.py``).  A conflict on a marker
+    leaves that card's record unknown, so it is refused.
 
     Raises:
         MarkerConflict: When a path under :data:`MARKERS` conflicts.
@@ -362,8 +257,8 @@ def lines_in(root: Path, tree: str,
     directory below it, or :data:`MARKERS` itself a file.  Named :data:`TASKS` or :data:`DOING`
     as ``directory``, each task whose done file, or card whose file naming its task in
     progress, it holds, and every other entry there, alike.  The ONE reading of a tree's
-    records: :func:`markers_in` names its cards, :func:`tasks_in` its tasks, and CI's landing
-    check compares the lines two merges hold (rule 8) and names each card's ``plan/doing`` file.
+    records: :func:`markers_in` names its cards, and CI's landing check compares the lines two
+    merges hold (rule 8) and names each card's ``plan/doing`` file.
 
     Raises:
         GitError: When git cannot read ``tree``.
@@ -382,48 +277,16 @@ def lines_in(root: Path, tree: str,
 
 def markers_in(root: Path, tree: str) -> tuple[frozenset[int], tuple[str, ...]]:
     """The cards whose markers the tree ``tree`` holds, and the path of each other entry
-    under :data:`MARKERS` there (:func:`lines_in`, its lines aside): :func:`shipped` reads the
-    merge of ``dev`` and ``main`` with it, and the release tool what production holds before
-    and after a release (``tools/release/_cards.py``), and which entries a release changes
-    are markers.
+    under :data:`MARKERS` there (:func:`lines_in`, its lines aside): the release tool reads what
+    production holds before and after a release with it (``tools/release/_cards.py``), and which
+    entries a release changes are markers; the image scan and the workflow audit, the cards the
+    commit they read holds (``tools/update``).
 
     Raises:
         GitError: When git cannot read ``tree``.
     """
     lines, strays = lines_in(root, tree)
     return frozenset(lines), strays
-
-
-def tasks_in(root: Path, tree: str) -> tuple[frozenset[int], tuple[str, ...]]:
-    """The tasks whose done files the tree ``tree`` holds, and the path of each other entry
-    under :data:`TASKS` there (:func:`lines_in`, its lines aside), as :func:`markers_in`
-    reads the markers: :func:`shipped` reads the merge of ``dev`` and ``main`` with it.
-
-    Raises:
-        GitError: When git cannot read ``tree``.
-    """
-    lines, strays = lines_in(root, tree, TASKS)
-    return frozenset(lines), strays
-
-
-def shipped(root: Path, tips: tuple[str, str] = TIPS) -> Shipped:
-    """What git says shipped: every card whose marker the merge of the two ``tips``
-    (:func:`merge`; ``dev`` and ``main`` unless named) holds (:func:`markers_in`), and every
-    task whose done file it holds (:func:`tasks_in`); any other entry under :data:`MARKERS`
-    or :data:`TASKS` there is a HISTORY line, acted on nowhere.
-
-    Raises:
-        MarkerConflict: When a marker or a task's file conflicts in that merge
-            (:meth:`Merged.settled`).
-    """
-    tree = merge(root, tips).settled(tasks=True)
-    cards, strays = markers_in(root, tree)
-    tasks, loose = tasks_in(root, tree)
-    return Shipped(cards, tasks, (
-        *(f"{path} on {DEV} or {MAIN} is no card's marker (a marker is a file "
-          f"{MARKERS}/<card number>): it is not acted on" for path in strays),
-        *(f"{path} on {DEV} or {MAIN} is no task's file (a task's file is a file "
-          f"{TASKS}/<task number>): it is not acted on" for path in loose)))
 
 
 def blob_at(root: Path, treeish: str, path: str) -> str | None:
@@ -439,66 +302,35 @@ def blob_at(root: Path, treeish: str, path: str) -> str | None:
     return entry.split(" ")[2].partition("\t")[0]
 
 
-def _claimed_at(root: Path, sha: str, number: int) -> str | None:
-    """The instant card ``number``'s marker at commit ``sha`` says it was claimed (its line,
-    less :data:`_CLAIMED`); None when ``sha`` holds no such marker file.
-
-    Raises:
-        GitError: When git cannot read ``sha``'s tree or the marker.
-    """
-    if (blob := blob_at(root, sha, marker(number))) is None:
-        return None
-    line = git(root, "cat-file", "blob", blob).strip()
-    return line.removeprefix(_CLAIMED) if line.startswith(_CLAIMED) else line
-
-
-def own_tasks(root: Path, tip: str) -> frozenset[int]:
-    """Each task whose done file the claim at ``tip`` wrote itself: one the tip holds
-    (:func:`lines_in`) with a line no commit its own commits grew from holds there.  Its own
-    commits are those neither ``dev`` nor ``main`` holds, and the commits they grew from are
-    that set's boundary, each a commit one of them holds: where the claim was cut, and each
-    tip of either a merge brought in.  So a file it took in unchanged from either is not its
-    own -- ``quill claim`` cuts from ``dev`` by default, whose every task file a claim would
-    otherwise name as its own (T1's review, its H1) -- and a file its own commits added or
-    changed is.
-
-    Raises:
-        GitError: When git cannot read ``tip`` or a commit it grew from.
-    """
-    lines = lines_in(root, tip, TASKS)[0]
-    out = git(root, "rev-list", "--boundary", tip, "--not", *TIPS)
-    grew_from = [lines_in(root, line[1:], TASKS)[0] for line in out.split() if line[0] == "-"]
-    return frozenset(number for number, blob in lines.items()
-                     if all(held.get(number) != blob for held in grew_from))
-
-
 def _named(values: str) -> tuple[int, ...]:
     """Each task the trailer values ``values``, one a line, name (:func:`task_named`)."""
-    return tuple(number for line in values.splitlines()
+    return tuple(number for line in values.split("\n")
                  if (number := task_named(line)) is not None)
 
 
 def stamps(root: Path, tip: str) -> list[Stamp]:
     """Each of the claim at ``tip``'s own commits, with the tasks its trailers name
-    (:class:`Stamp`): those neither ``dev`` nor ``main`` holds, as :func:`own_tasks` reads
-    them, newest first (git's ``--topo-order``: a commit before each it grew from).  Git
+    (:class:`Stamp`): those neither ``dev`` nor ``main`` holds, newest first (git's
+    ``--topo-order``: a commit before each it grew from).  Git
     matches each key in any case, and a value naming no card (``plan#<number>``) names
-    nothing (:func:`task_named`).  The ONE reading of what a claim's commits name, which CI's
-    landing check sends the plan tracker's door, which refuses each naming no task under its
-    card (``tools/quill/_stamps.py``); what is in progress is the branch's file, never these
+    nothing (:func:`task_named`); one folded over several lines is one value, as the commit
+    hook reads it.  Each commit's four parts end with NUL, the one character git refuses in a
+    message, so nothing a message holds moves one into another (finding#4284).
+
+    The ONE reading of what a claim's commits name, which CI's landing check sends the plan
+    tracker's door, which refuses each naming no task under its card
+    (``tools/quill/_stamps.py``); what is in progress is the branch's file, never these
     (:func:`in_progress`).
 
     Raises:
         GitError: When git cannot read ``tip``.
     """
-    out = git(root, "log", "--topo-order",
-              f"--format=%x01%H%x02%P%x02%(trailers:key={TASK_TRAILER},valueonly)%x02%s",
+    out = git(root, "log", "--topo-order", "-z",
+              f"--format=%H%x00%P%x00%(trailers:key={TASK_TRAILER},valueonly,unfold)%x00%s",
               tip, "--not", *TIPS)
-    found = []
-    for record in out.split("\x01")[1:]:
-        sha, parents, named, subject = record.split("\x02", 3)
-        found.append(Stamp(sha, tuple(parents.split()), subject.rstrip("\n"), _named(named)))
-    return found
+    fields = iter(out.split("\0")[:-1])
+    return [Stamp(sha, tuple(parents.split()), subject, _named(named))
+            for sha, parents, named, subject in zip(fields, fields, fields, fields, strict=True)]
 
 
 def in_progress(root: Path, tip: str, number: int) -> int | None:
@@ -507,11 +339,8 @@ def in_progress(root: Path, tip: str, number: int) -> int | None:
     ``plan#T``, :func:`doing_named`), while ``tip`` holds no done file for it
     (:func:`task_file`); None when it holds neither, or that file names no task.  Only card
     ``number``'s own file is read, so another card's, which a merge, a rebase or a
-    cherry-pick of its work brings, puts nothing in progress here.  The ONE reading of which
-    piece is in progress, from git alone, local refs and no network: ``quill start`` asks it
-    of ``HEAD`` before it begins a piece, ``quill drop`` before it drops a task, the commit
-    hook before every commit on a card's branch, and :func:`claims` of each claim's tip,
-    which ``show``, ``sync``, ``note`` and a filing's placing read.
+    cherry-pick of its work brings, puts nothing in progress here.  Read from git alone, local
+    refs and no network: the commit hook asks it before every commit on a card's branch.
 
     Raises:
         GitError: When git cannot read ``tip``.
@@ -520,35 +349,6 @@ def in_progress(root: Path, tip: str, number: int) -> int | None:
         return None
     task = doing_named(root, blob)
     return None if task is None or blob_at(root, tip, task_file(task)) is not None else task
-
-
-def claims(root: Path, cards: Iterable[int]) -> dict[int, Claim]:
-    """The claims among the ``card/N`` branches :func:`fetch` just brought for ``cards``: each
-    whose tip neither ``dev`` nor ``main`` holds.  One whose tip they hold is merged work
-    whose branch outlived its merge, so no session is building it."""
-    found = {}
-    for number in sorted(set(cards)):
-        tip = git(root, "rev-parse", f"refs/remotes/origin/{card_branch(number)}").strip()
-        if is_ancestor(root, tip, tracking(DEV)) or is_ancestor(root, tip, tracking(MAIN)):
-            continue
-        committed = git(root, "log", "-1", "--format=%cI", tip).strip()
-        found[number] = Claim(number, tip, committed, _claimed_at(root, tip, number),
-                              own_tasks(root, tip), in_progress(root, tip, number))
-    return found
-
-
-def read(root: Path, tips: dict[str, str] | None = None) -> Reads:
-    """What a command reads of git, once: the claim branches ``origin`` lists
-    (:func:`on_origin`; from ``tips``, :func:`origin_tips`'s listing, when one was read
-    already), ONE fetch of ``dev``, ``main`` and each of them (:func:`fetch`), then what
-    shipped (:func:`shipped`), every claim (:func:`claims`) and every listed branch that is
-    none, merged."""
-    listed = on_origin(root, tips)
-    fetch(root, listed)
-    found = claims(root, listed)
-    merged = {number: git(root, "rev-parse", f"refs/remotes/origin/{card_branch(number)}").strip()
-              for number in sorted(set(listed) - set(found))}
-    return Reads(shipped(root), found, merged)
 
 
 def _blobs(meta: str) -> tuple[str | None, str | None, str]:
@@ -596,8 +396,8 @@ def marker_changes(root: Path, refs: tuple[str, ...] = TIPS, *, first_parent: bo
     branch itself was in; with ``no_merges``, of each commit that is no merge alone (one
     parent, or none: a root, which only adds), whose change is the one it shows in history,
     never a merge's resolution.  The ONE walk of the
-    markers' history: :func:`history`, :func:`ever_marked` and :func:`landings` all read it,
-    the release tool reads it over a release's range (``<base>..<cut>``) for the commits
+    markers' history: :func:`ever_marked` and :func:`landings` both read it, the release tool
+    reads it over a release's range (``<base>..<cut>``) for the commits
     there that changed each marker (``tools/release/_cards.py``), and CI's landing check
     reads its commits of one parent over what a change brings, for a delete shown in
     history (``tools/quill/landing.py``, rule 8, ``R-BAL391``); with :data:`TASKS` named, the
@@ -624,41 +424,39 @@ def marker_changes(root: Path, refs: tuple[str, ...] = TIPS, *, first_parent: bo
     merge's resolution alone added or deleted is not listed, since no commit shows that
     change on its own.  Read with no rename detection, which git turns on by default, so a marker
     moved to another name reads as deleted and added, never ``R``; and each blob in full
-    (``--raw --no-abbrev``)."""
-    out = git(root, "log", "--format=%x01%H%x02%s", "--raw", "--no-abbrev", "--no-renames",
+    (``--raw --no-abbrev``).  Every part of the answer ends with NUL (:func:`_walked`)."""
+    out = git(root, "log", "-z", "--format=%H%x00%s", "--raw", "--no-abbrev", "--no-renames",
               "--full-history", "--diff-merges=first-parent",
               *(("--first-parent",) if first_parent else ()),
               *(("--no-merges",) if no_merges else ()), *refs, "--", *directories)
-    found = []
-    for record in filter(None, out.split("\x01")):
-        head, _, lines = record.partition("\n")
-        sha, _, subject = head.partition("\x02")
-        found.extend(_change(sha, subject, line) for line in filter(str.strip, lines.splitlines()))
+    return _walked(out)
+
+
+def _walked(out: str) -> list[MarkerChange]:
+    """Each change :func:`marker_changes`' ``git log -z`` answered, in its order: a commit is
+    its sha and its subject, then for each entry it changed the raw diff line before its path
+    (:func:`_blobs`; the commit's first after a newline) and that path, each ended by NUL.
+    NUL is the one character git refuses in a message, and each part is read by its place, so
+    nothing a subject holds is read as a sha or a change (finding#4284)."""
+    found, sha, subject = [], "", ""
+    fields = iter(out.split("\0")[:-1])
+    for first, second in zip(fields, fields, strict=True):
+        meta = first.removeprefix("\n")
+        if meta.startswith(":"):
+            was, blob, status = _blobs(meta)
+            found.append(MarkerChange(sha, subject, Entry(status, second, blob), was))
+        else:
+            sha, subject = first, second
     return found
-
-
-def _change(sha: str, subject: str, line: str) -> MarkerChange:
-    """The change one raw diff line of commit ``sha`` (its ``subject``) names: the line
-    before its path read once (:func:`_blobs`)."""
-    meta, _, path = line.partition("\t")
-    was, blob, status = _blobs(meta)
-    return MarkerChange(sha, subject, Entry(status, path, blob), was)
-
-
-def history(root: Path, number: int) -> list[tuple[str, str, str]]:
-    """Each commit on ``dev`` or ``main`` that added (``A``), changed (``M``), deleted
-    (``D``) or changed the type of (``T``) card ``number``'s marker, newest first: ``(status,
-    sha, subject)``, a merge that brought it in among them (:func:`marker_changes`)."""
-    return [(change.entry.status, change.sha, change.subject)
-            for change in marker_changes(root) if change.entry.path == marker(number)]
 
 
 def ever_marked(root: Path) -> frozenset[int]:
     """Every card whose marker a commit on ``dev`` or ``main`` ever held
     (:func:`marker_changes`): each card git ever said shipped, since "shipped" is a marker
     in the merge of the two, which holds no marker neither side does (no rename is
-    detected).  So it holds every card the tool closed as shipped that a revert has since
-    unshipped, which ``sync`` reopens, and every card :func:`shipped` names NOW."""
+    detected).  So it holds every card a revert has since unshipped, and every card shipped
+    NOW; CI's landing check passes a new marker from no claim only for a card it does not hold
+    (``tools/quill/landing.py``, rule 6)."""
     cards = {card_of(change.entry.path) for change in marker_changes(root)}
     return frozenset(number for number in cards if number is not None)
 
@@ -694,225 +492,3 @@ def checked_out(root: Path) -> str | None:
     if done.returncode not in (0, 1):
         raise GitError(f"git symbolic-ref HEAD: {done.stderr.strip()}")
     return done.stdout.strip() if done.returncode == 0 else None
-
-
-def has_branch(root: Path, name: str) -> bool:
-    """Whether this clone holds the local branch ``name``."""
-    done = run(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}")
-    if done.returncode not in (0, 1):
-        raise GitError(f"git rev-parse refs/heads/{name}: {done.stderr.strip()}")
-    return done.returncode == 0
-
-
-def _put(root: Path, tree: str | None, path: list[str], blob: str | None) -> str | None:
-    """The tree ``tree`` (None: an empty one) with the file at ``path`` (its names, outermost
-    first) holding ``blob``, or with ``blob`` None gone, and every other entry as it was,
-    written by ``git mktree``; None for a tree left with no entry, which its parent then
-    drops, as git holds no empty directory."""
-    lines = git(root, "ls-tree", "-z", tree).split("\0") if tree else []
-    entries = {line.partition("\t")[2]: line for line in lines if line}
-    name, *below = path
-    if below:
-        held = entries.get(name)
-        if held is not None and held.split(" ")[1] != "tree":
-            raise GitError(f"{name} is a file where {'/'.join(path)} needs a directory")
-        inner = _put(root, held.split(" ")[2].partition("\t")[0] if held else None, below,
-                     blob)
-        entries[name] = f"040000 tree {inner}\t{name}"
-        if inner is None:
-            del entries[name]
-    elif blob is None:
-        entries.pop(name, None)
-    else:
-        entries[name] = f"100644 blob {blob}\t{name}"
-    if not entries:
-        return None
-    return git(root, "mktree", "-z", stdin="".join(f"{line}\0" for line in entries.values())
-               ).strip()
-
-
-def _pushed(root: Path, *args: str) -> tuple[str, str]:
-    """One ``git push --porcelain`` of one ref to ``origin``: its flag (``*`` made, ``=``
-    already there, ``-`` deleted, ``!`` refused -- by a lease as ``stale info``, ...) and
-    its summary, as git prints them.
-
-    Raises:
-        GitError: When git printed no line for the ref (it failed before pushing).
-    """
-    done = run(root, "push", "--porcelain", *args)
-    lines = [line for line in done.stdout.splitlines() if line.count("\t") >= 2]
-    if not lines:
-        raise GitError(f"git push {' '.join(args)}: {done.stderr.strip() or done.stdout.strip()}")
-    flag, _, summary = lines[0].split("\t", 2)
-    return flag, summary
-
-
-def claim(root: Path, number: int, base: str, when: datetime) -> str:
-    """Claim card ``number``: a commit on ``base`` adding its marker, ``claimed <when>``
-    (:func:`instant`), made from objects alone -- no index, no hook, no working tree -- and
-    pushed CREATE-ONLY to ``card/<number>``; its sha.  Only a push that MADE the branch
-    (``*``) claims it.  An answer that ``origin`` already holds this very commit (``=``,
-    which git gives without testing the lease, measured 2026-10-22) is another session's
-    claim: two sessions of one machine, one identity, claiming the same card on the same base
-    in the same second write the same commit, and this one pushed second (M1's review L7;
-    quill never pushes its own claim twice).
-
-    Raises:
-        ClaimTaken: When ``origin`` already holds the branch.
-        GitError: When the push fails otherwise.
-    """
-    blob = git(root, "hash-object", "-w", "--stdin",
-               stdin=f"{_CLAIMED}{instant(when)}\n").strip()
-    tree = _put(root, git(root, "rev-parse", f"{base}^{{tree}}").strip(),
-                [*MARKERS.split("/"), str(number)], blob)
-    sha = git(root, "commit-tree", tree, "-p", base, "-m", f"claim plan#{number}").strip()
-    ref = f"refs/heads/{card_branch(number)}"
-    flag, summary = _pushed(root, f"--force-with-lease={ref}:", "origin", f"{sha}:{ref}")
-    if flag == "=" or (flag == "!" and "stale info" in summary):
-        raise ClaimTaken(f"{card_branch(number)} is on origin already")
-    if flag != "*":
-        raise GitError(f"the push of {card_branch(number)} answered {flag} {summary}")
-    return sha
-
-
-def check_out(root: Path, number: int, sha: str) -> str | None:
-    """Make the local branch ``card/<number>`` at ``sha``, with no upstream (so nothing is
-    written to the shared configuration), and switch to it; None when switched, else what git
-    said, the branch made or not."""
-    branch = card_branch(number)
-    git(root, "branch", "--no-track", branch, sha)
-    done = run(root, "switch", "--quiet", branch)
-    return None if done.returncode == 0 else done.stderr.strip()
-
-
-def push(root: Path, number: int) -> None:
-    """Push the local branch ``card/<number>`` to ``origin``'s branch of that name, never
-    forced: made, moved forward or already there.
-
-    Raises:
-        GitError: When the push is refused (``origin``'s branch holds work this one does not)
-            or fails.
-    """
-    ref = f"refs/heads/{card_branch(number)}"
-    flag, summary = _pushed(root, "origin", f"{ref}:{ref}")
-    if flag not in (" ", "*", "="):
-        raise GitError(f"the push of {card_branch(number)} answered {flag} {summary}: the "
-                       f"commits stand on the local branch; bring in what origin's holds, then "
-                       f"push it")
-
-
-def _mark(root: Path, number: int, paragraphs: list[str], what: str, doing: int | None) -> str:
-    """A commit on card ``number``'s local branch ``card/<number>``, its message
-    ``paragraphs``, whose one change is its file ``plan/doing/<number>`` (:func:`doing_file`)
-    naming task ``doing``, ``plan#<doing>``, or with ``doing`` None deleted, made from objects
-    alone -- no index, no hook -- the branch moved to it only from the tip it was made on (its
-    reflog saying ``what``), then that one path of the index and the working tree brought to
-    the commit's (``git restore``), so the next commit keeps the file as this one left it,
-    and the branch pushed (:func:`push`); its sha.  Every other path of the index and the
-    working tree is left as it was.  The one way :func:`start` and :func:`drop` write.
-
-    Raises:
-        GitError: When the branch moved while the commit was made, or the push is refused or
-            fails, the commit then standing on the local branch.
-    """
-    ref = f"refs/heads/{card_branch(number)}"
-    tip = git(root, "rev-parse", "--verify", ref).strip()
-    blob = (None if doing is None else
-            git(root, "hash-object", "-w", "--stdin", stdin=f"plan#{doing}\n").strip())
-    tree = _put(root, git(root, "rev-parse", f"{tip}^{{tree}}").strip(),
-                doing_file(number).split("/"), blob)
-    sha = git(root, "commit-tree", str(tree), "-p", tip,
-              *(arg for paragraph in paragraphs for arg in ("-m", paragraph))).strip()
-    git(root, "update-ref", "-m", what, ref, sha, tip)
-    git(root, "restore", f"--source={sha}", "--staged", "--worktree", "--",
-        doing_file(number))
-    push(root, number)
-    return sha
-
-
-def start(root: Path, number: int, task: int, title: str) -> str:
-    """Begin task ``task`` on card ``number``'s local branch ``card/<number>``
-    (ruling#1872, ruling#2009): a commit on its tip, ``start plan#<task>: <title>``, carrying the
-    trailer ``Task: plan#<task>`` (:func:`task_trailer`) and writing ``plan/doing/<number>``
-    to name the task, made and pushed by :func:`_mark` (no hook: the commit hook refuses a
-    commit while no piece is begun, which this one begins); its sha.
-
-    Raises:
-        GitError: As :func:`_mark` does.
-    """
-    return _mark(root, number, [f"start plan#{task}: {title}", task_trailer(task)],
-                 f"quill start plan#{task}", task)
-
-
-def drop(root: Path, number: int, task: int, title: str, why: str) -> str:
-    """Record the drop of task ``task``, begun on card ``number``'s local branch
-    ``card/<number>`` (ruling#1900, ruling#2009): a commit on its tip, ``drop plan#<task>:
-    <title>``, saying ``why``, carrying the trailer ``Task: plan#<task>`` (it is the commit
-    that ends the piece) and deleting ``plan/doing/<number>``, made and pushed by
-    :func:`_mark`; its sha.  Thereafter no task is in progress there (:func:`in_progress`)
-    until ``quill start`` begins one.
-
-    Raises:
-        GitError: As :func:`_mark` does.
-    """
-    return _mark(root, number, [f"drop plan#{task}: {title}", why, task_trailer(task)],
-                 f"quill drop plan#{task}", None)
-
-
-def release(root: Path, number: int, tip: str, when: datetime) -> str:
-    """Release card ``number``'s claim, whose branch's tip was read as ``tip``: that work
-    pushed create-only to ``released/<number>/<when>`` (compact, since a ref holds no ``:``),
-    then ``card/<number>`` deleted with a lease on ``tip``; the branch the work is kept on.
-
-    Raises:
-        GitError: When either push is refused or fails -- the delete's lease (``stale
-            info``) when the branch moved since it was read, which keeps that newer work, or
-            was deleted since.
-    """
-    kept = f"{RELEASED}{number}/{when.astimezone(UTC).strftime('%Y%m%dT%H%M%SZ')}"
-    flag, summary = _pushed(root, f"--force-with-lease=refs/heads/{kept}:", "origin",
-                            f"{tip}:refs/heads/{kept}")
-    if flag not in ("*", "="):
-        raise GitError(f"the push of {kept} answered {flag} {summary}")
-    ref = f"refs/heads/{card_branch(number)}"
-    flag, summary = _pushed(root, f"--force-with-lease={ref}:{tip}", "origin", f":{ref}")
-    if flag == "!" and "stale info" in summary:
-        raise GitError(f"{card_branch(number)} was not deleted ({flag} {summary}): it moved "
-                       f"since it was read (or was deleted since), so any newer work is kept; "
-                       f"its tip as read is on {kept}")
-    if flag != "-":
-        raise GitError(f"{card_branch(number)} was not deleted ({flag} {summary}); its tip as "
-                       f"read is on {kept}")
-    return kept
-
-
-def author_date(root: Path, ref: str) -> str:
-    """When ``ref``'s commit was first written, ISO 8601 with its offset.
-
-    The AUTHOR date, which a rebase or an amend keeps: the committer date moves
-    later with each, and a window starting at it would then miss what happened
-    between the two -- narrowing R-BAL174's review in the unsafe direction.
-    """
-    return git(root, "log", "-1", "--format=%aI", ref).strip()
-
-
-def started(root: Path, ref: str) -> str:
-    """When the work on branch ``ref`` started: the earliest author date among its own
-    commits (those not on :data:`tools.ci.gitcmd.DEV`, read by its full name, so no tag or
-    local branch named like it stands in: :func:`tools.ci.gitcmd.tracking`) and the commits
-    they grew from.
-
-    The commits they grew from are the boundary of that set -- every commit not
-    of the branch that one of its own commits sits on, under any line a merge
-    brought in; the own commits are there too because a rebase, a cherry-pick or
-    an amend keeps each one's author date while moving it onto a newer base.  So
-    every commit of the branch falls inside the window ``spec-history --since
-    <ref>`` reads (R-BAL174: the spec edits since the work started).  A ref with
-    no commit off dev is read as its own start: a branch just cut from dev
-    starts at its tip.  So is a branch already MERGED into dev, whose start git
-    no longer records; its window then starts at its last commit.
-    """
-    dates = git(root, "log", "--boundary", "--format=%aI", ref, "--not", tracking(DEV)).split()
-    if not dates:
-        return author_date(root, ref)
-    return min(dates, key=datetime.fromisoformat)

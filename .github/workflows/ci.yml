@@ -161,11 +161,10 @@ jobs:
         uses: $/.github/actions/checkout
 
       # This job holds secrets, so it runs the least third-party code it can:
-      # the two packages the check imports (``requests``, and ``cryptography``
-      # through quill's GitHub client), pyproject.toml's ``landing`` group,
-      # with the indirect packages they need, at the lock's versions and
-      # hashes.  A package the check comes to import beyond these fails the
-      # job red.
+      # the one package the check imports (``requests``), pyproject.toml's
+      # ``landing`` group, with the indirect packages it needs, at the lock's
+      # versions and hashes.  A package the check comes to import beyond
+      # these fails the job red.
       - name: Install the lock
         uses: $/.github/actions/install-lock
         with:
@@ -262,9 +261,10 @@ jobs:
 
       # ── 4b. Every tools package, at one floor, in one step ───────
       # Each package's 10.00/10 pylint floor and its tests: quill
-      # (tools/quill/: the private tracker's setup and the ``quill`` command;
-      # ruling balance:R-BAL170), ``tools/ci`` (this workflow's verdict, the
-      # archive banner and the arc list the tools read; step X-cx's L4),
+      # (tools/quill/: the landing check of step 4e, the commit hook and what
+      # the release and update tools read through it), ``tools/ci`` (this
+      # workflow's verdict, the archive banner and the repository's root the
+      # tools read; step X-cx's L4),
       # ``tools/release`` (what a release carries; step X-cx's L9a),
       # ``tools/rehearsal`` (the release rehearsal kit; step X-cx's
       # K1, rulings R-BAL314 and R-BAL315) and ``tools/update`` (the weekly

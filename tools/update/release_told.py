@@ -27,8 +27,8 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError
+from tools.ci.repo_root import REPO
 from tools.quill.door import Moved, NotVersions, described, fetch, versions_waiting
 from tools.update import host_teller
 from tools.update.app import mark

@@ -16,7 +16,7 @@ import re
 import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main
-from tools.quill._git import marker
+from tools.quill._names import marker
 from tools.quill._histories import answering, claim, judging, landed, merge, never, sent, start
 from tools.quill._histories import undone, verdict
 

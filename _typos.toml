@@ -29,10 +29,6 @@ extend-exclude = [
   "tests/manual/**",
   # Archived planning docs (write-once).
   "docs/plans/historical/**",
-  # Recorded GitHub API answers quill's tests replay
-  # (tools/quill/_recorded.py): GitHub's machine text -- node ids, commit
-  # signatures -- not ours to spell.
-  "tools/quill/recorded/**",
   # Recorded scanner output the image scan's tests read (tools/update/
   # test_scan.py, test_scan_seen.py): Grype's machine text -- package ids,
   # digests, CPEs -- not ours to spell (a catalog's id `df023aded3c8f9cf`

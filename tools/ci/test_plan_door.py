@@ -13,10 +13,10 @@ import threading
 
 import pytest
 
-from tools.ci.arcs import REPO
 from tools.ci.environment import NotSet
 from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, ALERT, CLOUDFLARE, DOOR, HOST, LANDING,
                                 USER_AGENT, WAITS, Answer, DoorError, posted)
+from tools.ci.repo_root import REPO
 from tools.ci.wire import Reply, Unanswered, wired
 
 #: An alert's request, as the weekly update's teller sends one (the tracker's comment 1572).

@@ -57,12 +57,12 @@ def _refusal(landing: Landing, entry: _git.Entry, files: dict[str, int]) -> str 
                 f"file, {_names.DOING}/<card number>), so no change may add or change it")
     if _git.doing_named(landing.root, entry.blob) is None:
         return (f"{entry.path}: what this change writes there names no task, which reads as "
-                f"nothing in progress on {_git.card_branch(number)}, silently: the file is one "
+                f"nothing in progress on {_names.card_branch(number)}, silently: the file is one "
                 "line, plan#<task number>, as quill start writes it")
     if number == landing.claim or landing.carries(entry):
         return None
     return (f"{entry.path}: {landing.pull.head or 'a branch of another repository'} writes it, "
-            f"but only card {number}'s own claim, {_git.card_branch(number)}, may add or change "
+            f"but only card {number}'s own claim, {_names.card_branch(number)}, may add or change "
             "the file naming its task in progress (quill start writes it there), and a release "
             "or a resync carries one only through the merge that took it in")
 

@@ -33,7 +33,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tools.ci.gitcmd import is_ancestor
-from tools.quill import _git, commit_hook
+from tools.quill import _git, _names, commit_hook
 
 #: The hook's code as a tree holds it: the module pre-commit's entry runs (``.venv/bin/python
 #: -m tools.quill.commit_hook``), at the path Python reads that name from in the working tree.
@@ -41,9 +41,8 @@ HOOK = f"{commit_hook.__name__.replace('.', '/')}.py"
 
 
 def _claims(root: Path, stamp: _git.Stamp, card: int) -> bool:
-    """Whether ``stamp`` is a claim of card ``card`` as ``quill claim`` makes one
-    (:func:`_git.claim`): a commit of one parent whose whole change against it writes the
-    card's marker.
+    """Whether ``stamp`` is a claim of card ``card`` as ``quill claim`` makes one: a commit of
+    one parent whose whole change against it writes the card's marker.
 
     Raises:
         tools.ci.gitcmd.GitError: When git cannot read the commit's change.
@@ -52,7 +51,7 @@ def _claims(root: Path, stamp: _git.Stamp, card: int) -> bool:
         return False
     written = _git.changes(root, stamp.parents[0], stamp.sha)
     return [(entry.path, entry.blob is not None) for entry in written] == [
-        (_git.marker(card), True)]
+        (_names.marker(card), True)]
 
 
 def work(root: Path, head: str, card: int) -> list[_git.Stamp]:

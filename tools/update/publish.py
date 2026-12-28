@@ -5,10 +5,10 @@ alike.
 
 **It runs main's own code holding the update App's token, and no package code but the
 ``landing`` group's** (``.github/workflows/updates.yml``'s ``publish`` job): ``requests`` and
-``cryptography`` and the packages they need, installed from main's lock, each file checked
-against its hash.  What it publishes is the folder the ``refresh`` job wrote, which ran
-package code and held no secret (:mod:`tools.update.folder`), and no workflow restores a cache
-that code could write (ruling#2471).
+the packages it needs, installed from main's lock, each file checked against its hash.  What
+it publishes is the folder the ``refresh`` job wrote, which ran package code and held no secret
+(:mod:`tools.update.folder`), and no workflow restores a cache that code could write
+(ruling#2471).
 
 **Each commit is made through GitHub's API**: a tree on the ``dev`` commit's tree holding the
 change's files, then the commit, which GitHub signs as the App's, then its branch made or moved

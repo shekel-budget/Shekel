@@ -66,8 +66,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import DEV, GitError, git, run, tracking
+from tools.ci.repo_root import REPO
 
 #: What is judged, and the part of it that has a gate of its own.
 TESTS, MANUAL = "tests/", "tests/manual/"

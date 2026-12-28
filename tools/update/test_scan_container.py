@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from tools.ci import scratch
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError
+from tools.ci.repo_root import REPO
 from tools.update import scan
 
 

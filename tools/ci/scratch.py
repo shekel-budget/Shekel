@@ -6,20 +6,18 @@ repository, whatever the calling process is bound to (a pre-commit hook binds
 it to the repository being committed: ``gitcmd._binding_variables``).  Never
 point it at a real checkout.
 
-:func:`bound_sentinel` stands up the other half of that claim's control: a
-repository the calling process IS bound to, which no call may touch, proven
-bound by the one git call here that does not go through ``gitcmd``
-(:func:`_prove_bound`).  Moved here from what are now quill's tests
-(``tools/quill``) by step X-cx's L4, so the card-trailer rules and the tracker
-tool test against one builder; the repository the tests start from
-(:func:`repository`), the ``dev`` they read (:func:`point_dev`) and the
-sentinel's controls joined it for BAL-609, each once spelled in both suites; the
-``main`` read beside ``dev`` (:func:`point_main`) joined it at X-cx L9d's review fix, and
-the bare ``origin`` quill's claims are pushed to (:func:`with_origin`) at X-cx's M1, and the
-second clone of it that moves ``dev`` and claims as GitHub and other sessions do
-(:func:`elsewhere`) at M1's review, and the commit pushed from that clone (:func:`land`) with
-the session-start hook's release line (task#4311), and the ``uv.lock`` those commits hold
-(:func:`lock`) at its review, once spelled alike in the tests of both.
+:func:`bound_sentinel` stands up the other half of that claim's control: a repository the
+calling process IS bound to, which no call may touch, proven bound by the one git call here
+that does not go through ``gitcmd`` (:func:`_prove_bound`).  Moved here from what are now
+quill's tests (``tools/quill``) by step X-cx's L4, so the card-trailer rules and quill test
+against one builder; the repository the tests start from (:func:`repository`), the ``dev`` they
+read (:func:`point_dev`) and the sentinel's controls joined it for BAL-609, each once spelled
+in both suites; the ``main`` read beside ``dev`` (:func:`point_main`) joined it at X-cx L9d's
+review fix, and the bare ``origin`` a test fetches from (:func:`with_origin`) at X-cx's M1, and
+the second clone of it that moves ``dev`` as GitHub does (:func:`elsewhere`) at M1's review,
+and the commit pushed from that clone (:func:`land`) with the session-start hook's release line
+(task#4311), and the ``uv.lock`` those commits hold (:func:`lock`) at its review, once spelled
+alike in the tests of both.
 """
 from __future__ import annotations
 
@@ -88,8 +86,8 @@ def repository(parent: Path, name: str = "code") -> Path:
 def with_origin(work: Path, base: str) -> None:
     """Give ``work`` a bare ``origin`` beside it holding ``dev`` and ``main`` at ``base``, and
     fetch both.  ``work``'s own configuration is pinned to :data:`ISOLATED`'s settings, so a
-    git call the code under test makes there itself -- not through :func:`run` -- (a ship
-    marker's claim commit, ``tools/quill/_git.claim``) is made alike on every machine."""
+    git call made there itself -- not through :func:`run` -- (a ``git commit`` the commit
+    hook's tests make through pre-commit) is made alike on every machine."""
     origin = _bare_origin(work)
     run(work.parent, "init", "--quiet", "--bare", str(origin))
     run(work, "remote", "add", "origin", str(origin))
@@ -108,10 +106,9 @@ def _bare_origin(work: Path) -> Path:
 def elsewhere(work: Path) -> Path:
     """A second clone of ``work``'s bare ``origin`` (:func:`with_origin`), beside ``work``,
     its ``dev`` and ``main`` fetched fresh: where a test moves ``dev`` as GitHub's merge queue
-    does and claims as a session in another clone does, so ``work`` sees either only
-    through a fetch of its own.  A push from ``work`` itself moves ``work``'s tracking refs
-    too, which hid quill's fetch from every test (M1's review M2).  Made on first use, then
-    reused; its path."""
+    does, so ``work`` sees it only through a fetch of its own.  A push from ``work`` itself
+    moves ``work``'s tracking refs too, which hid the fetch from every test (M1's review M2).
+    Made on first use, then reused; its path."""
     other = work.parent / f"{work.name}-elsewhere"
     if not other.exists():
         run(work.parent, "clone", "--quiet", "--no-checkout", str(_bare_origin(work)), str(other))

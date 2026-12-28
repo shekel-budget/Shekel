@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.ci.arcs import REPO
+from tools.ci.repo_root import REPO
 from tools.ci.test_ci_workflow import _workflows
 from tools.update import alert, gitea_access, scheduled_alert
 from tools.update.gitea_access import CREDENTIAL, CREDENTIALS_VARIABLE

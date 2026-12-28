@@ -36,9 +36,9 @@ and it fetches no ``dev``.
 
 **What it runs on.**  Its job (``.github/workflows/updates.yml``'s ``due``) holds only the
 workflow's own token, widened to ``issues: write`` for that job alone, and the runner's own
-``gh`` writes (:func:`sent`).  Quill's one door, through
-which this reads the walk, imports ``requests`` and ``cryptography``, so the job installs the
-``landing`` group, as the queue does; a failed install fails the job, which the alert reports.
+``gh`` writes (:func:`sent`).  Quill's one door, through which this reads the walk, imports
+``requests``, so the job installs the ``landing`` group, as the queue does; a failed install
+fails the job, which the alert reports.
 
 Usage, at the root of a checkout whose ``origin`` is this repository, which serves both tips
 with no credential, being public::
@@ -59,8 +59,8 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError
+from tools.ci.repo_root import REPO
 from tools.quill.door import Moved, NotVersions, described, fetch, versions_waiting
 from tools.update.app import ACTIONS, DEVELOPER, REPOSITORY_VARIABLE, unset
 

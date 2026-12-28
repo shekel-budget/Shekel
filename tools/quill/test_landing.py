@@ -23,24 +23,21 @@ from tools.ci.environment import NotSet
 from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, CLOUDFLARE, DOOR, LANDING, DoorError
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill import _ci_door, landing
-from tools.quill._git import marker
+from tools.quill._exits import described
+from tools.quill._names import marker
 from tools.quill._github import GitHubError
-from tools.quill._histories import MON, PERSON, TUE, answering, judging, sent
-from tools.quill._histories import card_node as _card
+from tools.quill._histories import MON, TUE, answering, judging, sent
 from tools.quill._histories import claim as _claim
-from tools.quill._histories import closed as _closed
-from tools.quill._histories import key_paths as _paths
 from tools.quill._histories import landed as _landed
 from tools.quill._histories import merge as _merge
 from tools.quill._histories import never as _never
 from tools.quill._histories import pull as _pull
 from tools.quill._histories import start as _start
-from tools.quill._histories import tracker as _tracker
 from tools.quill._histories import undone as _undone
 from tools.quill._histories import verdict as _verdict
-from tools.quill._recorded import recording
 from tools.quill.landing import CannotJudge, PullRequest, main, named, pull_from_environment
 from tools.quill.landing import pull_request
+from tools.quill.stand_in_session import session_of
 
 #: The landing route's place through Cloudflare and the secret holding its key, as the client's
 #: words name them.
@@ -67,23 +64,6 @@ def _check(capsys, code):
         return judged(onto, head_sha, head, base, door or _never)
 
     return _run
-
-
-def test_the_nodes_are_shaped_as_github_answers_the_reader():
-    """Two nodes :func:`_card` builds, between them with a type, a label, a parent, a
-    sub-issue and a close, hold exactly the key paths the recorded lookup's nodes hold
-    between them, less their board items: the fields the card-only reader asks for
-    (``_queries.BARE_CARD_FIELDS``).  No recorded node has a blocker, and :func:`_card`
-    builds none here, so a blocker's own shape is held in ``test_landing_findings.py``, whose
-    revert's cards quill's ``sync`` reads."""
-    recorded = next(exchange["answer"]["data"]["repository"]
-                    for exchange in recording("tracker")["exchanges"]
-                    if "c99999: issue(number: 99999)" in ((exchange["body"] or {}).get("query")
-                                                         or ""))
-    want = {path for node in recorded.values() if node for path in _paths(node)
-            if not path.startswith("projectItems")}
-    built = _tracker(_card(1), _closed(_card(2, parent=1), "COMPLETED", PERSON))
-    assert _paths(built[1]) | _paths(built[2]) == want
 
 
 # ---------------------------------------------------- arm 3: m2_probe/f2.sh's and f4.sh's cases
@@ -412,8 +392,8 @@ def test_the_records_door_opens_only_into_main_for_a_change_of_markers_alone(che
 def test_what_shipped_is_sent_as_the_change_and_the_other_branch_meet(check, code, where,
                                                                      shipped):
     """What the door reads as shipped, which decides whether a finding is owed, is every
-    marker git says shipped once the merge and the other branch meet,
-    as sync reads it once they have: card 6 shipped on main (a hotfix dev lacks yet) or on dev
+    marker git says shipped once the merge and the other branch meet, as the plan tracker
+    reads it once they have: card 6 shipped on main (a hotfix dev lacks yet) or on dev
     is sent with card/5's own card; card 6 nowhere, only on a branch nothing says lands, or on
     dev but undone by card/5's own change, is not."""
     root, base = code
@@ -631,6 +611,22 @@ def test_the_pull_request_is_read_with_the_jobs_token_from_its_repository(monkey
     monkeypatch.delenv(missing)
     with pytest.raises(landing.NotSet, match=f"{missing} is not set"):
         pull_from_environment(7)
+
+
+def test_the_read_of_the_pull_request_names_itself_when_the_forge_does_not_answer(monkeypatch):
+    """``requests``' own message names the host and never what was asked, so the read says it."""
+    for name, value in ((landing.PULL_TOKEN_VARIABLE, "t"), (landing.REPOSITORY_VARIABLE, "o/r"),
+                        (landing.API_VARIABLE, "https://forge.invalid/api/v1")):
+        monkeypatch.setenv(name, value)
+
+    def unanswered(*_sent, **_with):
+        """No answer in time."""
+        raise requests.ReadTimeout("Read timed out.")
+
+    monkeypatch.setattr(requests, "Session", lambda: session_of(unanswered))
+    with pytest.raises(requests.ReadTimeout) as failed:
+        pull_from_environment(7)
+    assert described(failed.value) == "Read timed out.; while reading pull request #7 of o/r"
 
 
 _ANSWER = {"base": {"ref": "dev"},

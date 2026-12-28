@@ -21,8 +21,8 @@ from datetime import UTC, datetime
 import pytest
 
 from tools.ci import gitcmd, scratch
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import DEV, MAIN, tracking
+from tools.ci.repo_root import REPO
 from tools.quill import door
 from tools.update import scan, scan_alerts
 from tools.update.teller import TITLE_CAP

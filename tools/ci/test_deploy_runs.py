@@ -23,7 +23,7 @@ import pytest
 
 from app.utils.passkey_origin import relying_party_id
 from scripts import postgres_pin
-from tools.ci import arcs, deploy_runs
+from tools.ci import deploy_runs, repo_root
 from tools.ci.deploy_runs import (
     CLEANUP,
     FIND_PASSWORDS,
@@ -77,7 +77,7 @@ DEPLOYED = {
 
 #: The PostgreSQL major the checkout's compose file pins.
 PINNED = str(postgres_pin.major(postgres_pin.pinned_image(
-    git(arcs.REPO, "show", "HEAD:docker-compose.yml"))))
+    git(repo_root.REPO, "show", "HEAD:docker-compose.yml"))))
 
 
 def _runs_major(major: str) -> dict[str, str]:
@@ -135,11 +135,12 @@ def _install(tmp_path) -> Install:
     # Written from a copy, since git locks the index it writes a tree from, which tests running
     # beside this one would then find locked.
     index = tmp_path / "index"
-    shutil.copy(arcs.REPO / git(arcs.REPO, "rev-parse", "--git-path", "index").strip(), index)
-    tree = git(arcs.REPO, "write-tree", environment={"GIT_INDEX_FILE": str(index)}).strip()
-    readme = git(arcs.REPO, "show", f"{tree}:README.md")
+    held = git(repo_root.REPO, "rev-parse", "--git-path", "index").strip()
+    shutil.copy(repo_root.REPO / held, index)
+    tree = git(repo_root.REPO, "write-tree", environment={"GIT_INDEX_FILE": str(index)}).strip()
+    readme = git(repo_root.REPO, "show", f"{tree}:README.md")
     return Install(tmp_path / "install", 8080,
-                   SeededOwner("owner@example.com", "a password of the owner's"), arcs.REPO,
+                   SeededOwner("owner@example.com", "a password of the owner's"), repo_root.REPO,
                    Release(UNDER_TEST, tree, readme), Release(MAIN, tree, readme))
 
 
@@ -212,14 +213,14 @@ def test_an_install_is_laid_out_by_the_readme_s_own_steps(install, answer):
     for name in ("docker-compose.yml", ".env.example", "deploy/nginx-bundled/nginx.conf",
                  "deploy/valkey/users.acl", "deploy/valkey/start.sh",
                  "deploy/postgres/provision_roles.sh"):
-        held = git(arcs.REPO, "show", f"{install.under_test.revision}:{name}")
+        held = git(repo_root.REPO, "show", f"{install.under_test.revision}:{name}")
         assert (install.folder / name).read_text("utf-8") == held, name
     assert (install.folder / "deploy/postgres/provision_roles.sh").stat().st_mode & 0o100
     required = re.findall(r"^\| `(\w+)` \| (?:Yes|With `SEED_USER_EMAIL`) \|",
                           install.under_test.readme, re.MULTILINE)
     assert len(required) == 9, required
     settings = _settings(install)
-    example = git(arcs.REPO, "show", f"{install.under_test.revision}:.env.example")
+    example = git(repo_root.REPO, "show", f"{install.under_test.revision}:.env.example")
     for name in required:
         assert settings[name], name
         assert f"\n{name}={settings[name]}\n" not in example, name
@@ -247,7 +248,7 @@ def test_a_release_s_blocks_install_its_own_image_and_files(install, answer, tmp
     unheld.lay_out(unheld.released)
     assert not [line for line in _asked(tmp_path) if line.startswith("pull")]
     assert f"image inspect --format held: {{{{.Id}}}} {MAIN}" in _asked(tmp_path)
-    compose = git(arcs.REPO, "show", f"{unheld.released.revision}:docker-compose.yml")
+    compose = git(repo_root.REPO, "show", f"{unheld.released.revision}:docker-compose.yml")
     assert (unheld.folder / "docker-compose.yml").read_text("utf-8") == compose
     assert _settings(unheld)["SHEKEL_IMAGE"] == MAIN
 
@@ -600,7 +601,7 @@ def test_the_tool_makes_the_three_deploys_on_two_stacks_and_names_the_one_that_f
     with none after it."""
     answer({})
     made: list[tuple[str, str]] = []
-    head = git(arcs.REPO, "rev-parse", "HEAD").strip()
+    head = git(repo_root.REPO, "rev-parse", "HEAD").strip()
     given: set[tuple[str, str, str, str]] = set()
 
     def recorded(name: str, fails: bool = False) -> Callable[[Install], None]:

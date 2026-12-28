@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.ci.test_ci_workflow import _every_step, _run_step, _workflows
 
 #: The action's directory, and the ``$/`` form GitHub loads it by from the running commit
@@ -32,7 +32,7 @@ from tools.ci.test_ci_workflow import _every_step, _run_step, _workflows
 DIRECTORY = ".github/actions/build-image"
 USES = f"$/{DIRECTORY}"
 #: The file that defines the action.
-ACTION_FILE = arcs.REPO / DIRECTORY / "action.yml"
+ACTION_FILE = repo_root.REPO / DIRECTORY / "action.yml"
 #: The recipe the action's step runs, from the checkout's root.
 SCRIPT = "scripts/build_app_image.sh"
 #: The third-party build action the action ran before the script, by name.
@@ -41,10 +41,10 @@ BUILD_PUSH = "docker/build-push-action"
 #: boot sets (:data:`BOOT`) and the script reads.
 FOLDER_VARIABLE = "SHEKEL_CI_BUILD_SECRETS"
 #: The boot of CI's own job machines, which fills that folder.
-BOOT = arcs.REPO / "forge" / "ci-runner" / "init.sh"
+BOOT = repo_root.REPO / "forge" / "ci-runner" / "init.sh"
 #: The Dockerfile the script builds, whose steps that download mount the folder's files as
 #: secrets.
-DOCKERFILE = arcs.REPO / "Dockerfile"
+DOCKERFILE = repo_root.REPO / "Dockerfile"
 #: The digest the stand-in ``docker`` says it built.
 DIGEST = "sha256:" + "0123456789abcdef" * 4
 #: Who built it, as a run attempt's URL names it.
@@ -132,7 +132,7 @@ class TestTheAppImageHasOneRecipe:
         ``inputs``: the result, and what the step wrote to its outputs."""
         work, output = folder / "work", folder / "github_output"
         (work / SCRIPT).parent.mkdir(parents=True)
-        shutil.copy2(arcs.REPO / SCRIPT, work / SCRIPT)
+        shutil.copy2(repo_root.REPO / SCRIPT, work / SCRIPT)
         for tree in (work, folder / "main"):
             tree.mkdir(exist_ok=True)
             (tree / "Dockerfile").touch()
@@ -234,7 +234,7 @@ class TestTheScript:
         """RUN the script from ``folder``, whose ``tree`` holds a Dockerfile."""
         (folder / "tree").mkdir(exist_ok=True)
         (folder / "tree" / "Dockerfile").touch()
-        return subprocess.run([arcs.REPO / SCRIPT, *arguments], cwd=folder, text=True,
+        return subprocess.run([repo_root.REPO / SCRIPT, *arguments], cwd=folder, text=True,
                               env={**_environment(folder), **env}, capture_output=True,
                               check=False, timeout=30)
 

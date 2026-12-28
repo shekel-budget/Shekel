@@ -1,4 +1,4 @@
-"""Quill's one public door: each name another package reads from quill's private modules.
+"""This package's one public door: each name another package reads from its private modules.
 
 ``shekel-private-module-import`` refuses another package's import of a private module,
 so a name another package must read is re-exported here, and this module holds no logic
@@ -6,8 +6,7 @@ and no name of its own (the shape of the plan gate's one door, ``registries.py``
 ``balance:R-BAL244``, until step X-cx's S3b deleted the gate; this door decided by the
 coordinator under ruling
 ``balance:R-BAL207``, 2026-10-13, as ``plan_labels``, and renamed when the release
-tool's card reader joined it, 2026-10-14).  ``quill.py`` is a public module and is
-imported directly, never through here.
+tool's card reader joined it, 2026-10-14).
 
 Each name, and who reads it:
 
@@ -18,7 +17,7 @@ Each name, and who reads it:
   marker (an earlier cut offered in the release's place is refused for one, never the
   whole release judged on nothing: M3's review, its 1), the cards a tree's markers name,
   the entries under :data:`MARKERS` that differ between two trees, and the commits of a
-  range that changed each marker, by quill's one reading of each.
+  range that changed each marker, by this package's one reading of each.
 - ``Named``, ``STEP`` and ``FINDING``, and ``card_named``: ``tools/release._cards``, for each
   card's id, its kind and its number, as the report and its refusals name it, and for the reading
   of a card named on the command line (``_names``; ruling#5033).
@@ -58,7 +57,7 @@ Each name, and who reads it:
   and tells the plan tracker each thing one waits for a card on, as each reason names it
   (``_versions``; ruling#2449, ruling#2450).  ``GitHub``, ``paged`` and ``reading``:
   ``tools/update.queue``, the queue on GitHub, for its reads and writes of the repository's pull
-  requests under the update App's token, through quill's one HTTP path to GitHub, its one walk of
+  requests under the update App's token, through the one HTTP path to GitHub, its one walk of
   a GraphQL connection and its naming of the read a failure cut short.  ``GitHub`` and
   ``reading``: ``tools/release._updates`` too, for its read of the update workflow's runs with no
   credential (ruling#2351).

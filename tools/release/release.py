@@ -67,7 +67,7 @@ from pathlib import Path
 import requests
 import yaml
 
-from tools.ci.arcs import REPO
+from tools.ci.repo_root import REPO
 from tools.ci.gitcmd import GitError
 from tools.quill.door import GitHubError, IgnoreFileError, NotVersions, described
 from tools.release._cards import ask

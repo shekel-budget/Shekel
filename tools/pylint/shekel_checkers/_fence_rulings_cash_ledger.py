@@ -387,6 +387,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "reject_movement_before_books_open",
     "earliest_assertion_day",
     "earliest_recorded_movement_day",
+    "earliest_stated_movement_day",
     # ``_walk`` (plan step X-a) -- the account's FACT stream and the
     # visible-day re-key of its source events.  Ruled NON-producers on
     # exactly the grounds ``loan_ledger``'s twins below are, and since plan

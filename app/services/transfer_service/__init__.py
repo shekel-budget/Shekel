@@ -126,6 +126,12 @@ from app.services.transfer_service._placed import (
     transfer_dates_after_move,
 )
 from app.services.transfer_service._open_drop import WentDown, went_down
+from app.services.transfer_service._opening_retyped import (
+    RetypeAnswer,
+    TransferAsked,
+    TransfersUnanswered,
+    ask_again_of_the_opening,
+)
 from app.services.transfer_service._opening_question import (
     OpeningQuestion,
     OpeningUnanswered,
@@ -185,6 +191,10 @@ __all__ = [
     "MayBeSent",
     "OpeningQuestion",
     "OpeningUnanswered",
+    "RetypeAnswer",
+    "TransferAsked",
+    "TransfersUnanswered",
+    "ask_again_of_the_opening",
     "PaymentAnswer",
     "PaymentAsked",
     "PaymentCounted",

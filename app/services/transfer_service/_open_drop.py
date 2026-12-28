@@ -296,6 +296,23 @@ def close_if_answered(card: Account, *, said_no: bool) -> None:
         ))
 
 
+def forget_unread_drops(card: Account) -> None:
+    """End what he said of a drop in balances *card*'s books no longer hold.
+
+    What the card was opened with was typed again, and its balances start there
+    (:mod:`._opening_retyped`).
+
+    Args:
+        card: The card.  No other account keeps any.
+    """
+    db.session.query(UnexplainedDropAnswer).filter(
+        UnexplainedDropAnswer.account_id == card.id,
+        UnexplainedDropAnswer.anchor_id.not_in(
+            [fact.anchor_id for fact in cash_anchor_facts(card.id)],
+        ),
+    ).delete()
+
+
 def a_payment_was_in(balance_id: int) -> None:
     """Take back that no payment explains a balance, since he says one was in it.
 

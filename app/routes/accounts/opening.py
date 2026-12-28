@@ -361,7 +361,7 @@ def books_opening_context(account: Account) -> "dict | None":
     # both consumers: the date input's ceiling and the sentence that tells the
     # owner why it stops there.  Asking twice is this project's DRY violation
     # rather than a cost.
-    earliest = cash_ledger.earliest_recorded_movement_day(account.id)
+    earliest = cash_ledger.earliest_stated_movement_day(account.id)
     first_assertion = cash_ledger.earliest_assertion_day(account.id)
     # The fourth bound (plan step **balance:X-f3c-2b-2b**), read here beside
     # the other two for the reason stated above them: one render asks each

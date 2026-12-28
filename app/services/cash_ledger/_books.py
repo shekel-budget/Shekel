@@ -402,19 +402,22 @@ def reject_line_before_books_open(
     )
 
 
-def earliest_recorded_movement_day(account_id: int) -> date | None:
-    """Return the first day *account_id* records cash moving, or ``None``.
+def earliest_stated_movement_day(account_id: int) -> date | None:
+    """Return the first day somebody said cash moved on *account_id*, or ``None``.
 
-    The earlier of two.  **The first day stored** is ``MIN(settled_on)`` over every payment
+    ``MIN(settled_on)`` over every payment
     and purchase, the SAME row set the database constraint counts -- one SQL statement
     (:data:`app.opening_infrastructure.RECORDED_DAYS_SQL`), interpolated
     here and into ``budget.assert_account_books_hold_its_movements`` rather
     than written twice.  That is what makes
     :func:`reject_books_open_on_or_after_movements` refuse all that the
     trigger refuses, instead of two authors agreeing to keep two queries in
-    step.  **The first day worked out** is a transfer's side nobody gave a day
-    (``money_moved.first_day_worked_out_on``), which no column holds and so no constraint
-    can judge (step#7250).
+    step.
+
+    **A day the app worked out for a transfer's side is not among them** (step#7251): typing
+    the opening again asks whether the new balance had that money
+    (``transfer_service.ask_again_of_the_opening``).  A loan is asked nothing, so its start is
+    bounded by those days too (:func:`earliest_recorded_movement_day`).
 
     **It asks nothing of the parent's state, and neither does the balance
     fold** (step#6230, ``money_moved.moved_on``): a movement under a
@@ -435,23 +438,38 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
         account_id: The account whose movements to bound.
 
     Returns:
-        The earliest day money moved on the account, or ``None`` when it records none.
+        The earliest such day, or ``None`` when the account records none.
     """
-    stored = db.session.execute(
+    return db.session.execute(
         text(
             f"SELECT MIN(settled_on) FROM ({RECORDED_DAYS_SQL}) "
             "AS movements WHERE account_id = :account_id"
         ),
         {"account_id": account_id},
     ).scalar()
-    worked_out = first_day_worked_out_on(account_id)
-    return min((day for day in (stored, worked_out) if day is not None), default=None)
+
+
+def earliest_recorded_movement_day(account_id: int) -> date | None:
+    """Return the first day cash moved on *account_id*, said or worked out, or ``None``.
+
+    The earlier of :func:`earliest_stated_movement_day` and the first day worked out for a
+    transfer's side nobody gave one (``money_moved.first_day_worked_out_on``), which no column
+    holds and so no constraint can judge (step#7250).
+
+    Args:
+        account_id: The account whose movements to bound.
+
+    Returns:
+        The earliest day money moved on the account, or ``None`` when it records none.
+    """
+    days = (earliest_stated_movement_day(account_id), first_day_worked_out_on(account_id))
+    return min((day for day in days if day is not None), default=None)
 
 
 def reject_books_open_on_or_after_movements(
     account_id: int, day: date,
 ) -> None:
-    """Refuse opening *account_id*'s books on or after a recorded movement.
+    """Refuse opening *account_id*'s books on or after a movement somebody gave a day.
 
     The OPENING side of the boundary (plan step **X-f3c-2b-2a**), and the exact
     mirror of :func:`reject_movement_before_books_open`: the movement door is
@@ -484,7 +502,7 @@ def reject_books_open_on_or_after_movements(
             value and the bound it broke so a surface can render it verbatim.
     """
     with db.session.no_autoflush:
-        earliest = earliest_recorded_movement_day(account_id)
+        earliest = earliest_stated_movement_day(account_id)
     # **The SAME predicate, asked from the other side.**  The movement door is
     # handed a day and asks where the books open; this door is handed the
     # books' day and asks whether they would hold the earliest movement the

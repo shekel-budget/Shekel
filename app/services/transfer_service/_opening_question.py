@@ -24,6 +24,9 @@ savings may have had it while checking had not let it go.
 a matched line, a tick on an account's list and a day typed for it each say when that account's
 own money moved, which is its answer.  So such a door has one question at most.
 
+**Typing the opening again asks again** (:mod:`._opening_retyped`): the new figure is a new
+fact, and what he said of the old one is no answer about it.
+
 **Not asked:** of a loan, which starts at the amount borrowed and not at a balance he read;
 of an opening that names no balance, since nobody typed one; nor of a card a payment goes into,
 whose own question (:mod:`._balance_question`) may be about what it was opened with.  **The
@@ -35,7 +38,7 @@ Flask-isolated; it never commits, and flushes only as
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -47,7 +50,7 @@ from app.services.account_projection import is_revolving
 from app.services.cash_ledger import account_opening_fact
 from app.services.money_moved import Side, payment_of
 from app.services.pay_calendar import PayCalendar, calendar_for
-from app.services.settle_day import SettleDay
+from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service._balance_answer import side_id_of
 from app.services.transfer_service._balance_question import (
@@ -219,6 +222,43 @@ def opening_questions(
     )
 
 
+def asked_of_a_paid_one(
+    transfer: Transfer, account: Account, calendar: PayCalendar, *, was_in: bool,
+) -> OpeningQuestion | None:
+    """Return what *account*'s opening, just typed again, asks of a transfer marked Paid.
+
+    By the reach every other door has, of a card a payment went into as well: a card's own
+    question is put as the payment is marked Paid, and this one is.  **What says nothing about
+    the new balance is no answer here**: that a balance typed since had the money, or that the
+    old opening did.  One that had not got it says the new one, of the same day or earlier, had
+    not either.
+
+    Args:
+        transfer: A transfer with a record on *account*.
+        account: The account, its opening naming the balance just typed.
+        calendar: Its owner's pay calendar.
+        was_in: Whether he had said a balance the account no longer reads had the money.  It is
+            asked about then whatever its bank says: a line can post days after the figure the
+            bank showed already had the money.
+
+    Returns:
+        The question, answered by nobody, or ``None``.
+    """
+    side = next((
+        side for side in _both_sides(transfer) if side.account.id == account.id
+    ), None)
+    question = None if side is None else side.question()
+    if question is None or side.came_after is not None:
+        return None
+    if not was_in:
+        reach = _Reach.of(transfer, calendar, dated_from(transfer), had_moved_by(
+            *(recorded_settle_day(leg.record) for leg in transfer_sides(transfer)),
+        ))
+        if side.dated_itself or not reach.holds(question):
+            return None
+    return replace(question, already_counted=None)
+
+
 def had_moved_by(*days: SettleDay | None, sent_on: date | None = None) -> date | None:
     """Return the earliest day the money is said to have moved by, or ``None``.
 
@@ -360,19 +400,32 @@ class _Reach:
         """
         question = None if side.dated_itself else side.question()
         if question is None or not (
-            question.balance_id in (side.found_in, side.came_after)
-            or could_be_in(self.planned_for, question.opened_on, self.calendar)
-            or self.moved_by <= question.opened_on
+            question.balance_id in (side.found_in, side.came_after) or self.holds(question)
         ):
             return None
         return question
+
+    def holds(self, question: OpeningQuestion) -> bool:
+        """Return whether the balance *question* is about could have had the money."""
+        return (
+            could_be_in(self.planned_for, question.opened_on, self.calendar)
+            or self.moved_by <= question.opened_on
+        )
 
 
 def _sides_asked(transfer: Transfer) -> tuple[_SideAsked, ...]:
     """Return the sides of *transfer* asked about, the account the money leaves first.
 
-    Not a card's a payment goes into, which has its own question, and none of one closed at
-    ``$0.00``, which records neither side.
+    Not a card's a payment goes into, which has its own question.
+    """
+    sides = _both_sides(transfer)
+    return sides[:1] if is_revolving(transfer.to_account) else sides
+
+
+def _both_sides(transfer: Transfer) -> tuple[_SideAsked, ...]:
+    """Return both sides of *transfer*, the account the money leaves first.
+
+    None of one closed at ``$0.00``, which records neither.
     """
     leaving = arriving = None
     if transfer.status_id in settled_status_ids():
@@ -380,11 +433,9 @@ def _sides_asked(transfer: Transfer) -> tuple[_SideAsked, ...]:
         if None in payments:
             return ()
         leaving, arriving = (payment.side for payment in payments)
-    payer = _SideAsked(transfer.from_account, False, leaving, None)
-    if is_revolving(transfer.to_account):
-        return (payer,)
     return (
-        payer, _SideAsked(transfer.to_account, True, arriving, transfer.after_balance_id),
+        _SideAsked(transfer.from_account, False, leaving, None),
+        _SideAsked(transfer.to_account, True, arriving, transfer.after_balance_id),
     )
 
 

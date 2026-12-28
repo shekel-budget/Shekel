@@ -325,6 +325,22 @@ def transferred_on(account_id: int, scenario_id: int) -> list[Share]:
     )
 
 
+def every_transfer_on(account_id: int) -> list[Share]:
+    """Return *account_id*'s side of each transfer that moved money, in every scenario.
+
+    :func:`transferred_on` for an account's opening, which is one for them all.
+
+    Args:
+        account_id: The account the money is on.
+
+    Returns:
+        One :class:`~._share.Share` per transfer, ascending by side, its paycheck loaded.
+    """
+    return _side_shares(
+        _on_account(account_id), options=(transfer_period_load_option(),),
+    )
+
+
 def shares_of(side_ids: Collection[int]) -> dict[int, Share]:
     """Return the shares of the sides named, as they are stored now.
 

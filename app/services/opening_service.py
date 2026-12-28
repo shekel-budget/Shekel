@@ -48,8 +48,8 @@ stated figure on any account that is not a card
 **Five rules bound the day (:func:`_reject_restatement_day`), and the one that
 is NOT among them is the point.**  The first two:
 
-* The books may not open on or after a day the account already records money
-  moving (:func:`app.services.cash_ledger.reject_books_open_on_or_after_movements`,
+* The books may not open on or after a day somebody said money moved on the account
+  (:func:`app.services.cash_ledger.reject_books_open_on_or_after_movements`,
   ruling **R-HG**).  That is the boundary this arc exists to hold, and the
   database holds it structurally; the service asks it so a date box gets a
   sentence rather than a database driver's abort at COMMIT.
@@ -79,14 +79,17 @@ This service is Flask-isolated per the project architecture rule: plain data
 in, a plain discriminant out, no ``request`` / ``session`` import.
 :func:`stage_account_opening` flushes nothing and :func:`apply_opening_restatement`
 flushes what it wrote.  Neither commits: the caller owns the transaction, but for a
-restatement that changes nothing, which the second rolls back (ruling **R-EQ**).
+restatement that changes nothing (ruling **R-EQ**), or that a transfer's question holds up
+(step#7251), which the second rolls back.
 """
 
 import enum
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from types import MappingProxyType
 
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
@@ -94,7 +97,12 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.account_opening import AccountOpening
-from app.services import anchor_service, cash_ledger, planned_rows_books
+from app.services import (
+    anchor_service,
+    cash_ledger,
+    planned_rows_books,
+    transfer_service,
+)
 from app.services.account_projection import is_revolving
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceGenerationError, RecurrenceResolutionError
@@ -672,6 +680,7 @@ def _the_balance_stated(account: Account, opening: BooksOpening) -> int:
 
 def apply_opening_restatement(
     *, account: Account, opening: BooksOpening,
+    answers: Mapping[int, transfer_service.RetypeAnswer] = MappingProxyType({}),
 ) -> OpeningRestatementOutcome:
     """Restate what *account*'s books opened with, flushed and not committed.
 
@@ -718,10 +727,13 @@ def apply_opening_restatement(
     doing both is how the app came to have two definitions of the opening in
     the first place.
 
-    **It touches no MOVEMENT, by construction rather than by care.**  The
-    constraint refuses a restatement onto or past a recorded movement, so a
-    legal restatement is one every movement already sits after; there is
-    nothing for it to re-date and nothing to reconcile.
+    **It re-dates no MOVEMENT, by construction rather than by care.**  The
+    constraint refuses a restatement onto or past a movement somebody gave a day, so a
+    legal restatement is one every such movement already sits after.  **A transfer nobody gave
+    a day on this account is asked about instead** (step#7251,
+    :func:`app.services.transfer_service.ask_again_of_the_opening`): whether the new balance
+    had its money is a fact only the owner has, and what he said of the old one is no answer.
+    What is stored of each such record is which balance had it, and no day or amount.
 
     Args:
         account: An attached :class:`~app.models.account.Account`.  Caller owns
@@ -731,6 +743,7 @@ def apply_opening_restatement(
             every entrance to this door shares one rule; the route adds no
             bound of its own and must not, or two entrances would answer one
             submission differently.
+        answers: What he said of each transfer the save asks about, by transfer id.
 
     Returns:
         The :class:`OpeningRestatementOutcome`.  ``UNCHANGED`` when the
@@ -749,6 +762,8 @@ def apply_opening_restatement(
             back on an account that is not a credit card
             (:func:`stage_account_opening`).  Raised before anything is
             staged.
+        TransfersUnanswered: When nobody has said whether the new balance had one of those
+            transfers' money.  The session is rolled back first.
     """
     acct_type = account.account_type
     if acct_type is not None and acct_type.has_amortization:
@@ -771,6 +786,7 @@ def apply_opening_restatement(
     # what it IS before its day is judged.
     _reject_restatement_day(account.id, account.user_id, opening.opened_on)
 
+    stood = cash_ledger.account_opening_fact(account.id).balance_id
     if not stage_account_opening(account=account, opening=opening):
         # Ruling R-EQ: the submission IS the governing opening, so there is
         # nothing to append.  Roll back
@@ -794,4 +810,10 @@ def apply_opening_restatement(
     # opening is per-ACCOUNT and scenario-free (ruling **R-GX**), and the worked-out
     # ledger reads it in whichever scenario it is asked for.
     db.session.flush()
+    if cash_ledger.account_opening_fact(account.id).balance_id != stood:
+        try:
+            transfer_service.ask_again_of_the_opening(account, stood, answers)
+        except ValidationError:
+            db.session.rollback()
+            raise
     return OpeningRestatementOutcome.RESTATED

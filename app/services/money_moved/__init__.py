@@ -64,6 +64,7 @@ from ._plan import (
 )
 from ._read import (
     by_account,
+    every_transfer_on,
     first_day_worked_out_on,
     moved_for_owner,
     moved_on,
@@ -95,6 +96,7 @@ __all__ = [
     "Side",
     "WorkingOut",
     "by_account",
+    "every_transfer_on",
     "explained",
     "first_day_worked_out_on",
     "holds_money",

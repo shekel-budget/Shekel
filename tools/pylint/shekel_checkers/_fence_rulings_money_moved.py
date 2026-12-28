@@ -36,6 +36,7 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # And one record a page named, read only where its owner is the one asking (step#6235).
     "recorded_on",
     "transferred_on",
+    "every_transfer_on",
     "shares_of",
     "share_owned_by",
     # Movements already in hand as the shares they are, for a caller that holds the

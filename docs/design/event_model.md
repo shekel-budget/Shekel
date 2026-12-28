@@ -285,6 +285,11 @@ transfer already in it starts at $800.00, and reads $1,000.00 that day and on Oc
 checking's bank takes the money (`CashLedgerWalk.opening_level`). A day the owner types for the
 other account does not end what he said of an opening, as it does for any other balance.
 
+**An opening typed again is asked about again.** The new figure may be right for the very reason
+that the old one did not have the money, so what the owner said of the old one is shown to him and
+never carried over (`transfer_service/_opening_retyped.py`). A purchase or a bill he had ticked in
+it moves to the new balance, whose day is the same or later.
+
 **Worked.** Electric is $120.00 and checking opens at $1,000.00. Paid is pressed on Oct 5 and the
 bank takes it on Oct 6.
 

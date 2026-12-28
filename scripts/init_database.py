@@ -62,7 +62,9 @@ Usage:
 """
 
 import contextlib
+from collections.abc import Iterator
 
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from app import create_app, ref_cache
@@ -111,7 +113,7 @@ def is_fresh_database():
     return not result.scalar()
 
 
-def init_fresh_database(connection):
+def init_fresh_database(connection: Connection) -> None:
     """Create the schema, the integrity infrastructure, and stamp Alembic.
 
     The steps below run in order -- with the append-only, level-within-file,
@@ -265,7 +267,7 @@ def init_fresh_database(connection):
     print("Alembic stamped to head.")
 
 
-def migrate_existing_database(connection):
+def migrate_existing_database(connection: Connection) -> None:
     """Run incremental Alembic migrations against a populated database.
 
     On the deploy's ONE connection, through the one runner the test-template
@@ -281,7 +283,7 @@ def migrate_existing_database(connection):
     print("Migrations applied (they commit with the rest of this deploy).")
 
 
-def _bring_to_release(connection):
+def _bring_to_release(connection: Connection) -> None:
     """Bring the database to this release, uncommitted: schema, seeds, check.
 
     Ruling **R-BAL122** ("Seed first, one order"): a new database and an
@@ -345,7 +347,7 @@ def _bring_to_release(connection):
 
 
 @contextlib.contextmanager
-def _session_joined_to(connection):
+def _session_joined_to(connection: Connection) -> Iterator[None]:
     """Make ``db.session`` a session JOINED to the deploy's transaction, for the block.
 
     Rulings **R-BAL113** and **R-BAL118**.  The reference seed, ``ref_cache``

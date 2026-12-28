@@ -63,7 +63,7 @@ import sys
 from pathlib import Path
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page
+from playwright.sync_api import BrowserContext, Page, Playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
@@ -149,7 +149,8 @@ def _is_authenticated(page: Page, base_url: str) -> bool:
     return signed_in(page.url)
 
 
-def _save_state_after_auth(page: Page, context, base_url: str, source: str) -> None:
+def _save_state_after_auth(page: Page, context: BrowserContext, base_url: str,
+                           source: str) -> None:
     """Verify authentication then persist the storage state, or raise.
 
     Args:
@@ -267,7 +268,8 @@ def status(base_url: str) -> bool:
     return valid
 
 
-def _screenshot_once(playwright, target: str, out_path: Path, full_page: bool) -> bool:
+def _screenshot_once(playwright: Playwright, target: str, out_path: Path,
+                     full_page: bool) -> bool:
     """Load ``target`` with the saved state and screenshot it, unless logged out.
 
     Args:

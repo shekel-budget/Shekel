@@ -39,8 +39,10 @@ from the directory that holds the compose files:
 import argparse
 import logging
 import sys
+from collections.abc import Sequence
 
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, scoped_session
 
 from scripts._integrity_balance import check_balance_anomalies
 from scripts._integrity_consistency import check_data_consistency
@@ -67,7 +69,11 @@ CATEGORY_FUNCTIONS = {
 }
 
 
-def run_all_checks(session, categories=None, verbose=False) -> list[CheckResult]:
+def run_all_checks(
+    session: scoped_session[Session],
+    categories: Sequence[str] | None = None,
+    verbose: bool = False,
+) -> list[CheckResult]:
     """Execute all integrity checks against the given database session.
 
     Args:
@@ -152,7 +158,7 @@ def summarize_results(results: list[CheckResult]) -> tuple[int, int]:
 # ── CLI ───────────────────────────────────────────────────────────
 
 
-def parse_args(argv=None):
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments.
 
     Args:

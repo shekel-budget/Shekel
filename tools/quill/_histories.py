@@ -24,6 +24,7 @@ or the door.
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import replace
 
 from tools.ci.scratch import commit, commit_files, point_dev, point_main, repository, run
@@ -95,24 +96,20 @@ def tracker(*cards):
     return nodes
 
 
-class Door:
+def answering(asked: list[Merge], *refusals: str, fails: Exception | None = None
+              ) -> Callable[[Merge], list[str]]:
     """The plan tracker's door as a test stands it in for :func:`_ci_door.refusals`: it keeps
-    git's facts of each merge it is asked about (``asked``), and answers ``refusals``, rule 7's
+    git's facts of each merge it is asked about in ``asked``, and answers ``refusals``, rule 7's
     sentences as the door would, or raises ``fails`` (a :class:`plan_door.DoorError`, or the
     ``NotSet`` of a secret the request lacks)."""
+    def door(facts: Merge) -> list[str]:
+        """Keep ``facts``; answer as given."""
+        asked.append(facts)
+        if fails is not None:
+            raise fails
+        return list(refusals)
 
-    def __init__(self, *refusals: str, fails: Exception | None = None) -> None:
-        """Hold the answer to give."""
-        self.refusals = list(refusals)
-        self.fails = fails
-        self.asked: list[Merge] = []
-
-    def __call__(self, facts: Merge) -> list[str]:
-        """Keep ``facts``; answer as held."""
-        self.asked.append(facts)
-        if self.fails is not None:
-            raise self.fails
-        return list(self.refusals)
+    return door
 
 
 def never(facts):

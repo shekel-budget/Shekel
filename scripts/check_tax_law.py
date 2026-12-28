@@ -45,14 +45,17 @@ Test entry point:
 
 import argparse
 import sys
-from datetime import datetime, time
+from collections.abc import Sequence
+from datetime import date, datetime, time
 
 from app import tax_law
 from app.services import tax_law_alarm
 from app.utils import dates
 
 
-def report(law, today, stage) -> tuple[list[str], int]:
+def report(
+    law: tax_law.TaxLaw, today: date, stage: tax_law_alarm.Stage,
+) -> tuple[list[str], int]:
     """Judge *law* on *today* for *stage*; return the lines to print and the exit status.
 
     Args:
@@ -84,7 +87,7 @@ def report(law, today, stage) -> tuple[list[str], int]:
     return lines, 1
 
 
-def _describe(gap) -> str:
+def _describe(gap: tax_law_alarm.Gap) -> str:
     """Return the one line naming *gap* and what prices it meanwhile.
 
     Args:
@@ -110,7 +113,7 @@ def _describe(gap) -> str:
     )
 
 
-def starts_epoch(law, stage) -> int:
+def starts_epoch(law: tax_law.TaxLaw, stage: tax_law_alarm.Stage) -> int:
     """Return the Unix time at which *stage* starts naming a gap in *law* as it stands.
 
     Midnight, in the display timezone, of
@@ -132,7 +135,7 @@ def starts_epoch(law, stage) -> int:
     return int(datetime.combine(day, time.min, tzinfo=dates.DISPLAY_TIMEZONE).timestamp())
 
 
-def main(argv=None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Judge the shipped law on today's display date for the stage named; print; return the status.
 
     Args:

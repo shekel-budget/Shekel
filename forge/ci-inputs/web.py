@@ -52,67 +52,64 @@ class _ListedSites(BaseHandler):
     http_request = https_request
 
 
-class Web:
-    """Downloads from the listed sites, signing in to a registry that asks for it."""
+def save(address: str, path: Path, room: int, accept: str = ANYTHING) -> None:
+    """Download ``address`` to the file ``path``, asking for the type ``accept``, and signing in to
+    a registry that asks for it.
 
-    def __init__(self) -> None:
-        """Nothing is asked yet."""
-        self._opener = build_opener(_ListedSites)
-
-    def save(self, address: str, path: Path, room: int, accept: str = ANYTHING) -> None:
-        """Download ``address`` to the file ``path``, asking for the type ``accept``.
-
-        Raises FetchError when a site on the way is not listed, the download is longer than
-        ``room`` bytes, or it still fails when tried again.
-        """
-        for left in reversed(range(_TRIES)):
-            failure: Exception
-            try:
-                with self._answer(address, accept) as answer, path.open("wb") as file:
-                    _copy(address, answer, file, room)
-                return
-            except HTTPError as error:
-                failure = error
-                if error.code not in _PASSING:
-                    break
-            except (OSError, http.client.HTTPException) as error:
-                failure = error
-            if left:
-                time.sleep(_PAUSE_SECONDS * (_TRIES - left))
-        raise FetchError(f"{address}: {failure}") from failure
-
-    def _answer(self, address: str, accept: str) -> http.client.HTTPResponse:
-        """The answer to a request for ``address``, signed in if its registry asks for that."""
+    Raises FetchError when a site on the way is not listed, the download is longer than ``room``
+    bytes, or it still fails when tried again.
+    """
+    for left in reversed(range(_TRIES)):
+        failure: Exception
         try:
-            return self._ask(address, accept, "")
+            with _answer(address, accept) as answer, path.open("wb") as file:
+                _copy(address, answer, file, room)
+            return
         except HTTPError as error:
-            asked = error.headers.get("WWW-Authenticate", "")
-            if error.code != 401 or not asked.startswith("Bearer "):
-                raise
-        return self._ask(address, accept, self._token(asked))
+            failure = error
+            if error.code not in _PASSING:
+                break
+        except (OSError, http.client.HTTPException) as error:
+            failure = error
+        if left:
+            time.sleep(_PAUSE_SECONDS * (_TRIES - left))
+    raise FetchError(f"{address}: {failure}") from failure
 
-    def _token(self, asked: str) -> str:
-        """A token for what the header ``asked`` names, given to anyone who asks for one."""
-        settings = dict(_SETTING.findall(asked))
-        query = urlencode({name: settings[name] for name in ("service", "scope")
-                           if name in settings})
-        address = f"{settings.get('realm', '')}?{query}"
-        with self._ask(address, ANYTHING, "") as answer:
-            try:
-                return json.load(answer)["token"]
-            except (ValueError, KeyError) as error:
-                raise FetchError(f"{address}: gives no token") from error
 
-    def _ask(self, address: str, accept: str, token: str) -> http.client.HTTPResponse:
-        """Ask for ``address``.
+def _answer(address: str, accept: str) -> http.client.HTTPResponse:
+    """The answer to a request for ``address``, signed in if its registry asks for that."""
+    try:
+        return _ask(address, accept, "")
+    except HTTPError as error:
+        asked = error.headers.get("WWW-Authenticate", "")
+        if error.code != 401 or not asked.startswith("Bearer "):
+            raise
+    return _ask(address, accept, _token(asked))
 
-        The token is never sent on with a redirect: it is the registry's, and the store its layers
-        come from is another site.
-        """
-        request = Request(address, headers={"Accept": accept, "User-Agent": _AGENT})
-        if token:
-            request.add_unredirected_header("Authorization", f"Bearer {token}")
-        return self._opener.open(request, timeout=SILENCE_SECONDS)
+
+def _token(asked: str) -> str:
+    """A token for what the header ``asked`` names, given to anyone who asks for one."""
+    settings = dict(_SETTING.findall(asked))
+    query = urlencode({name: settings[name] for name in ("service", "scope")
+                       if name in settings})
+    address = f"{settings.get('realm', '')}?{query}"
+    with _ask(address, ANYTHING, "") as answer:
+        try:
+            return json.load(answer)["token"]
+        except (ValueError, KeyError) as error:
+            raise FetchError(f"{address}: gives no token") from error
+
+
+def _ask(address: str, accept: str, token: str) -> http.client.HTTPResponse:
+    """Ask for ``address``.
+
+    The token is never sent on with a redirect: it is the registry's, and the store its layers
+    come from is another site.
+    """
+    request = Request(address, headers={"Accept": accept, "User-Agent": _AGENT})
+    if token:
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    return build_opener(_ListedSites).open(request, timeout=SILENCE_SECONDS)
 
 
 def _copy(address: str, answer: http.client.HTTPResponse, file: BinaryIO, room: int) -> None:

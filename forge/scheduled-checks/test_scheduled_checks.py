@@ -103,10 +103,8 @@ class _Gitea(http.server.BaseHTTPRequestHandler):
     scheduled run that ended is :data:`_RUN`, with :data:`_JOBS` on its first page of jobs, and
     the watch has none.  Each request's path and token are kept in the server's ``asked``."""
 
-    def do_GET(self):  # pylint: disable=invalid-name
-        """Keep the request; answer it.
-
-        Pylint: invalid-name -- ``http.server`` calls a handler's method by this name."""
+    def do_GET(self):
+        """Keep the request; answer it."""
         self.server.asked.append((self.path, self.headers["Authorization"]))
         listed = "/actions/workflows/{}/runs?event=schedule&status=completed&limit=1"
         jobs = f"/actions/runs/{_RUN}/jobs?page={{}}&limit={gitea_access.PAGE}"

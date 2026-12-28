@@ -124,7 +124,7 @@ The second line prints the build's `commit`.
 | `image_archive.py` | The check of the machine's archive, and root's own copy of it. |
 | `builds.py`, `engine.py` | The record, and what Docker is asked. |
 | `remove_old_builds.py` | The removal of old builds, run under the deploy's lock. |
-| `conftest.py`, `stand_ins.py`, `test_*.py` | The tests, and the machine and Docker they stand on. |
+| `conftest.py`, `shared_fixtures.py`, `stand_ins.py`, `test_*.py` | The tests, and the machine and Docker they stand on. |
 
 Production's package, `homelab-shekel`, installs them, so they come from the same commit of `main`
 as the deploy, by `sudo shekel-install` (`packages/homelab-shekel/PKGBUILD`). CI's machines they run

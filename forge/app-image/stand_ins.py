@@ -10,8 +10,9 @@ import io
 import json
 import sys
 import tarfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -33,59 +34,71 @@ def blob(content: bytes) -> str:
     return f"blobs/sha256/{hashlib.sha256(content).hexdigest()}"
 
 
+@dataclass(frozen=True)
 class Image:
-    """An image built from ``commit``, called ``name``, as the files of its archive: ``files``,
-    each path to its content.
+    """An image as the files of its archive, each path to its content, and its index's digest."""
+
+    files: dict[str, bytes]
+    digest: str
+
+
+def image(name: str, commit: str, **edits: Edit) -> Image:
+    """An image built from ``commit``, called ``name``.
 
     ``edits`` changes a document before its digest is taken, by which one: ``config``,
     ``manifest``, ``record`` (the provenance record's manifest), ``index`` (the image's own) or
     ``named`` (``index.json``).
     """
+    files: dict[str, bytes] = {}
+    document = partial(_document, files, edits)
+    layers = [_part(files, content, LAYER) for content in (b"the first layer", b"the second")]
+    config = document("config", {
+        "architecture": "amd64", "os": "linux", "config": {"Labels": {REVISION: commit}},
+        "rootfs": {"type": "layers", "diff_ids": []}}, CONFIG)
+    manifest = document("manifest", {
+        "schemaVersion": 2, "mediaType": MANIFEST, "config": config, "layers": layers},
+        MANIFEST, platform={"architecture": "amd64", "os": "linux"})
+    subject = {key: manifest[key] for key in ("mediaType", "digest", "size")}
+    record = document("record", {
+        "schemaVersion": 2, "mediaType": MANIFEST,
+        "artifactType": "application/vnd.docker.attestation.manifest.v1+json",
+        "config": _part(files, b"{}", "application/vnd.oci.empty.v1+json", data="e30="),
+        "layers": [_part(files, b"what built it", "application/vnd.in-toto+json", annotations={
+            "in-toto.io/predicate-type": "https://slsa.dev/provenance/v1"})],
+        "subject": subject}, MANIFEST,
+        annotations={"vnd.docker.reference.digest": manifest["digest"],
+                     "vnd.docker.reference.type": "attestation-manifest"},
+        platform={"architecture": "unknown", "os": "unknown"})
+    index = document("index", {
+        "schemaVersion": 2, "mediaType": INDEX, "manifests": [manifest, record]}, INDEX,
+        annotations={"io.containerd.image.name": name,
+                     "org.opencontainers.image.ref.name": name.rpartition(":")[2]})
+    named = {"schemaVersion": 2, "mediaType": INDEX, "manifests": [index]}
+    _edited(edits, "named", named)
+    files |= {"index.json": json.dumps(named).encode(), "manifest.json": b"[]",
+              "oci-layout": b'{"imageLayoutVersion":"1.0.0"}'}
+    return Image(files, index["digest"])
 
-    def __init__(self, name: str, commit: str, **edits: Edit) -> None:
-        """Make the image's files, each of ``edits`` applied."""
-        self.files: dict[str, bytes] = {}
-        self._edits = edits
-        layers = [self._part(content, LAYER) for content in (b"the first layer", b"the second")]
-        config = self._document("config", {
-            "architecture": "amd64", "os": "linux", "config": {"Labels": {REVISION: commit}},
-            "rootfs": {"type": "layers", "diff_ids": []}}, CONFIG)
-        manifest = self._document("manifest", {
-            "schemaVersion": 2, "mediaType": MANIFEST, "config": config, "layers": layers},
-            MANIFEST, platform={"architecture": "amd64", "os": "linux"})
-        subject = {key: manifest[key] for key in ("mediaType", "digest", "size")}
-        record = self._document("record", {
-            "schemaVersion": 2, "mediaType": MANIFEST,
-            "artifactType": "application/vnd.docker.attestation.manifest.v1+json",
-            "config": self._part(b"{}", "application/vnd.oci.empty.v1+json", data="e30="),
-            "layers": [self._part(b"what built it", "application/vnd.in-toto+json", annotations={
-                "in-toto.io/predicate-type": "https://slsa.dev/provenance/v1"})],
-            "subject": subject}, MANIFEST,
-            annotations={"vnd.docker.reference.digest": manifest["digest"],
-                         "vnd.docker.reference.type": "attestation-manifest"},
-            platform={"architecture": "unknown", "os": "unknown"})
-        index = self._document("index", {
-            "schemaVersion": 2, "mediaType": INDEX, "manifests": [manifest, record]}, INDEX,
-            annotations={"io.containerd.image.name": name,
-                         "org.opencontainers.image.ref.name": name.rpartition(":")[2]})
-        self.digest: str = index["digest"]
-        named = {"schemaVersion": 2, "mediaType": INDEX, "manifests": [index]}
-        edits.get("named", lambda _: None)(named)
-        self.files |= {"index.json": json.dumps(named).encode(), "manifest.json": b"[]",
-                       "oci-layout": b'{"imageLayoutVersion":"1.0.0"}'}
 
-    def _document(self, which: str, document: dict[str, Any], kind: str,
-                  **more: object) -> dict[str, Any]:
-        """Add the document ``which``, once its edit is applied: how another names it."""
-        self._edits.get(which, lambda _: None)(document)
-        return self._part(json.dumps(document).encode(), kind, **more)
+def _edited(edits: Mapping[str, Edit], which: str, document: dict[str, Any]) -> None:
+    """Change ``document`` by the one of ``edits`` for ``which``, if any."""
+    if which in edits:
+        edits[which](document)
 
-    def _part(self, content: bytes, kind: str, **more: object) -> dict[str, Any]:
-        """Add a part of ``kind``: how a document names it, with the fields ``more``."""
-        path = blob(content)
-        self.files[path] = content
-        return {"mediaType": kind, "digest": f"sha256:{path.rpartition('/')[2]}",
-                "size": len(content), **more}
+
+def _document(files: dict[str, bytes], edits: Mapping[str, Edit], which: str,
+              document: dict[str, Any], kind: str, **more: object) -> dict[str, Any]:
+    """Add the document ``which`` to ``files``, once its edit is applied: how another names it."""
+    _edited(edits, which, document)
+    return _part(files, json.dumps(document).encode(), kind, **more)
+
+
+def _part(files: dict[str, bytes], content: bytes, kind: str, **more: object) -> dict[str, Any]:
+    """Add a part of ``kind`` to ``files``: how a document names it, with the fields ``more``."""
+    path = blob(content)
+    files[path] = content
+    return {"mediaType": kind, "digest": f"sha256:{path.rpartition('/')[2]}",
+            "size": len(content), **more}
 
 
 def saved(files: dict[str, bytes]) -> bytes:
@@ -191,7 +204,7 @@ def fake_docker(state: Path) -> FakeDocker:
 _SLOT = """#!{python} -I
 import json, os, pathlib, subprocess, sys
 sys.path[0:0] = {path!r}
-from stand_ins import Image, saved
+from stand_ins import image, saved
 state = pathlib.Path({state!r})
 step, slot, *more = sys.argv[1:]
 with (state / "asked").open("a") as asked:
@@ -210,7 +223,7 @@ if step == "boot":
                                 capture_output=True, text=True).stdout.strip()
     left = state / "left"
     drive.write_bytes(left.read_bytes() if left.exists()
-                      else saved(Image(name, commit).files) + bytes(4096))
+                      else saved(image(name, commit).files) + bytes(4096))
 exits = state / "exits"
 if exits.exists() and exits.read_text().split()[0] == step:
     print(f"the slots' script cannot {{step}}", file=sys.stderr)

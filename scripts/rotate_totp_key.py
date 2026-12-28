@@ -51,7 +51,7 @@ import argparse
 import logging
 import os
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from app.models.user import MfaConfig
 from app.services import mfa_service
@@ -71,7 +71,9 @@ _OUTCOME_ROTATED = "rotated"
 _OUTCOME_SKIPPED = "skipped"
 
 
-def _rotate_one_config(config, primary_only, multi, logger) -> str:
+def _rotate_one_config(
+    config: MfaConfig, primary_only: Fernet, multi: MultiFernet, logger: logging.Logger,
+) -> str:
     """Rotate a single ``MfaConfig`` row in place.
 
     Encapsulates the per-row classification logic so

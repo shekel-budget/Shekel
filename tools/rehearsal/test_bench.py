@@ -300,37 +300,37 @@ def test_a_side_with_no_lock_or_one_uv_cannot_read_is_refused_by_name(tmp_path):
         bench.side_pins(broken)
 
 
+@dataclasses.dataclass
 class _Builds:
-    """A stand-in for :func:`bench.run` that records each ``uv sync`` and the venv it was
-    pointed at, and makes that venv's directory as uv would; each sync exits ``status``.  Any
-    other command (``uv export``) runs for real."""
+    """Each ``uv sync`` a stand-in for uv was asked, and the venv each was pointed ``into``; every
+    one exits ``status``."""
 
-    def __init__(self, status: int = 0) -> None:
-        """No sync run yet; each will exit ``status``."""
-        self.syncs: list[list[str]] = []
-        self.into: list[str] = []
-        self.status = status
-        self._real = bench.run
-
-    def __call__(self, argv: list[str], env: dict[str, str] | None = None,
-                 **given: object) -> subprocess.CompletedProcess[str]:
-        """Record a sync and answer as uv would; run anything else."""
-        if argv[:2] != ["uv", "sync"]:
-            return self._real(argv, env, **given)
-        assert env is not None
-        self.syncs.append(argv)
-        self.into.append(env["UV_PROJECT_ENVIRONMENT"])
-        (Path(env["UV_PROJECT_ENVIRONMENT"]) / "bin").mkdir(parents=True, exist_ok=True)
-        return subprocess.CompletedProcess(argv, self.status, "", "uv said no\n")
+    syncs: list[list[str]] = dataclasses.field(default_factory=list)
+    into: list[str] = dataclasses.field(default_factory=list)
+    status: int = 0
 
 
 @pytest.fixture(name="builds")
 def _builds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Builds:
-    """A throwaway ``XDG_CACHE_HOME`` and the stand-in builder."""
+    """A throwaway ``XDG_CACHE_HOME``, and :func:`bench.run` standing in for uv: a ``uv sync`` is
+    recorded and its venv's directory made as uv would; any other command (``uv export``) runs for
+    real."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    stand_in = _Builds()
-    monkeypatch.setattr(bench, "run", stand_in)
-    return stand_in
+    builds, real = _Builds(), bench.run
+
+    def run(argv: list[str], env: dict[str, str] | None = None,
+            **given: object) -> subprocess.CompletedProcess[str]:
+        """Record a sync and answer as uv would; run anything else."""
+        if argv[:2] != ["uv", "sync"]:
+            return real(argv, env, **given)
+        assert env is not None
+        builds.syncs.append(argv)
+        builds.into.append(env["UV_PROJECT_ENVIRONMENT"])
+        (Path(env["UV_PROJECT_ENVIRONMENT"]) / "bin").mkdir(parents=True, exist_ok=True)
+        return subprocess.CompletedProcess(argv, builds.status, "", "uv said no\n")
+
+    monkeypatch.setattr(bench, "run", run)
+    return builds
 
 
 def test_a_venv_is_built_once_for_its_pins_and_then_reused_untouched(tmp_path, builds):

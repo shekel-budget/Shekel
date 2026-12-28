@@ -20,6 +20,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -30,6 +32,7 @@ from tools.ci.plan_door import ALERT, CLOUDFLARE, Answer, DoorError, posted
 from tools.ci.scratch import ISOLATED, commit, commit_files, elsewhere, land, repository
 from tools.ci.scratch import run, with_origin
 from tools.quill.door import LOCK, GitHub
+from tools.quill.stand_in_session import answered, session_of
 from tools.update import queue
 from tools.update.judge import REREAD_SECONDS, REREADS
 from tools.update.queue import DEPENDABOT
@@ -74,103 +77,90 @@ def _input(query, variables):
             for field, value in (pair.split(": ") for pair in bound.split(", "))}
 
 
-class _Response:
-    """The slice of ``requests.Response`` quill's client reads."""
+@dataclass
+class _Compared:
+    """What GitHub's compare of two commits is answered from: ``origin``, the repository the run
+    fetches from, which :func:`_run` names; the heads ``refused``; and each pair compared, kept in
+    ``asked``."""
 
-    def __init__(self, status_code, body):
-        """One answer: its status and JSON body."""
-        self.status_code = status_code
-        self.content = json.dumps(body).encode()
-        self.text = self.content.decode()
-        self.headers = {}
-        self._body = body
-
-    def json(self):
-        """The body."""
-        return self._body
+    origin: Path | None = None
+    refused: set[str] = field(default_factory=set)
+    asked: list[tuple[str, str]] = field(default_factory=list)
 
 
-class _Compare:
-    """GitHub's compare of two commits by their full ids, as :class:`_GitHub` answers it: their
-    merge base as git finds it in ``origin``, the repository the run fetches from, which
-    :func:`_run` names, or a 404 where the head is one of ``refused``; each pair compared kept
-    in ``asked``."""
-
-    def __init__(self):
-        """Hold no origin yet, nothing refused and nothing asked."""
-        self.origin = None
-        self.refused = set()
-        self.asked = []
-
-    def __call__(self, url):
-        """The compare ``url`` names: the merge base, as GitHub's answer holds it."""
-        compare, _, pair = url.rpartition("/")
-        assert compare == f"https://api.github.com/repos/{_REPOSITORY}/compare"
-        onto, head = pair.split("...")
-        assert all(re.fullmatch("[0-9a-f]{40}", commit) for commit in (onto, head))
-        self.asked.append((onto, head))
-        if head in self.refused:
-            return _Response(404, {"message": "Not Found"})
-        return _Response(200, {"merge_base_commit": {
-            "sha": run(self.origin, "merge-base", onto, head)}})
+def _compare(compared, url):
+    """The compare of two commits by their full ids ``url`` names: their merge base as git finds
+    it in ``compared``'s origin, as GitHub's answer holds it, or a 404 where the head is
+    refused."""
+    compare, _, pair = url.rpartition("/")
+    assert compare == f"https://api.github.com/repos/{_REPOSITORY}/compare"
+    onto, head = pair.split("...")
+    assert all(re.fullmatch("[0-9a-f]{40}", commit) for commit in (onto, head))
+    compared.asked.append((onto, head))
+    if head in compared.refused:
+        return answered(404, {"message": "Not Found"})
+    return answered(200, {"merge_base_commit": {
+        "sha": run(compared.origin, "merge-base", onto, head)}})
 
 
+@dataclass
 class _GitHub:
-    """GitHub's API as the queue uses it, over recorded pull requests (each a node as
-    GraphQL answers :data:`queue._FIELDS`): the open ones ``page`` at a time, each one read
-    again from ``rereads`` (by number, its later states in turn, :data:`_REFUSED` refused as
-    GitHub refuses a read), each write in ``writes``, a retarget or an enqueue, one on a
-    number in ``refuse`` refused as GitHub refuses one, and each ``compare`` of two commits
-    (:class:`_Compare`).  It answers no other request, so a queue writing a comment, or reading
-    any, fails the test."""
+    """What GitHub's API holds as the queue uses it: recorded ``pulls`` (each a node as GraphQL
+    answers :data:`queue._FIELDS`), the open ones listed ``page`` at a time, or their ``listing``
+    answered another status than 200; each one read again from ``rereads`` (by number, its later
+    states in turn, :data:`_REFUSED` refused as GitHub refuses a read); each write in ``writes``, a
+    retarget or an enqueue, one on a number in ``refuse`` refused as GitHub refuses one; and what
+    each compare of two commits is answered from (:class:`_Compared`)."""
 
-    def __init__(self, pulls, *, page=100, rereads=None, refuse=(), listing=200):
-        """Hold the pull requests, their later states, and what GitHub refuses."""
-        self.pulls = pulls
-        self.page = page
-        self.rereads = {number: list(states) for number, states in (rereads or {}).items()}
-        self.refuse = set(refuse)
-        self.listing = listing
-        self.writes = []
-        self.compare = _Compare()
+    pulls: list[dict]
+    page: int = 100
+    rereads: dict[int, list[dict]] = field(default_factory=dict)
+    refuse: frozenset[int] = frozenset()
+    listing: int = 200
+    writes: list[tuple] = field(default_factory=list)
+    compare: _Compared = field(default_factory=_Compared)
 
-    def request(self, method, url, **kwargs):
-        """Answer one request as GitHub would."""
-        body = kwargs["json"]
-        if method == "GET":
-            return self.compare(url)
-        if method == "PATCH":
-            self.writes.append(("PATCH", url, body))
-            return _Response(200, {"number": int(url.rsplit("/", 1)[1])})
-        assert (method, url) == ("POST", _GRAPHQL)
-        return self._graphql(body["query"], body["variables"])
 
-    def _graphql(self, query, variables):
-        """Answer one GraphQL ``query`` as GitHub would."""
-        assert "comments(" not in query
-        if "enqueuePullRequest" in query:
-            fields = _input(query, variables)
-            self.writes.append(("enqueue", fields["pullRequestId"], fields.get("expectedHeadOid")))
-            if int(fields["pullRequestId"].removeprefix("PR_")) in self.refuse:
-                return _Response(200, {"errors": [{"message": "Pull request is not mergeable"}]})
-            return _Response(200, {"data": {"enqueuePullRequest": {
-                "mergeQueueEntry": {"position": 1}}}})
-        if "pullRequests(" in query:
-            if self.listing != 200:
-                return _Response(self.listing, {"message": "Bad credentials"})
-            start = int(variables["after"] or 0)
-            end = start + self.page
-            return _Response(200, {"data": {"repository": {"pullRequests": {
-                "nodes": self.pulls[start:end],
-                "pageInfo": {"hasNextPage": end < len(self.pulls), "endCursor": str(end)}}}}})
-        return self._reread(variables["number"])
+def _asked(fake, method, url, **kwargs):
+    """Answer one request as GitHub would, and no request but those the queue makes, so a queue
+    writing a comment, or reading any, fails the test."""
+    body = kwargs["json"]
+    if method == "GET":
+        return _compare(fake.compare, url)
+    if method == "PATCH":
+        fake.writes.append(("PATCH", url, body))
+        return answered(200, {"number": int(url.rsplit("/", 1)[1])})
+    assert (method, url) == ("POST", _GRAPHQL)
+    return _graphql(fake, body["query"], body["variables"])
 
-    def _reread(self, number):
-        """Pull request ``number`` read again: its next state, or refused at :data:`_REFUSED`."""
-        state = self.rereads[number].pop(0)
-        if state is _REFUSED:
-            return _Response(200, {"errors": [{"message": state["refused"]}]})
-        return _Response(200, {"data": {"repository": {"pullRequest": state}}})
+
+def _graphql(fake, query, variables):
+    """Answer one GraphQL ``query`` as GitHub would."""
+    assert "comments(" not in query
+    if "enqueuePullRequest" in query:
+        fields = _input(query, variables)
+        fake.writes.append(("enqueue", fields["pullRequestId"], fields.get("expectedHeadOid")))
+        if int(fields["pullRequestId"].removeprefix("PR_")) in fake.refuse:
+            return answered(200, {"errors": [{"message": "Pull request is not mergeable"}]})
+        return answered(200, {"data": {"enqueuePullRequest": {
+            "mergeQueueEntry": {"position": 1}}}})
+    if "pullRequests(" in query:
+        if fake.listing != 200:
+            return answered(fake.listing, {"message": "Bad credentials"})
+        start = int(variables["after"] or 0)
+        end = start + fake.page
+        return answered(200, {"data": {"repository": {"pullRequests": {
+            "nodes": fake.pulls[start:end],
+            "pageInfo": {"hasNextPage": end < len(fake.pulls), "endCursor": str(end)}}}}})
+    return _reread(fake, variables["number"])
+
+
+def _reread(fake, number):
+    """Pull request ``number`` read again: its next state, or refused at :data:`_REFUSED`."""
+    state = fake.rereads[number].pop(0)
+    if state is _REFUSED:
+        return answered(200, {"errors": [{"message": state["refused"]}]})
+    return answered(200, {"data": {"repository": {"pullRequest": state}}})
 
 
 #: What the plan's answer says, as the faked door gives it: the queue prints it whole.
@@ -314,13 +304,18 @@ class _World:
         return head, merge
 
 
+def _asking(fake):
+    """The queue's client, whose every request ``fake`` answers."""
+    return GitHub("token", session=session_of(partial(_asked, fake)))
+
+
 def _run(world, fake, sleep=None, plan=None):
     """The queue over ``fake``, which answers each compare from ``world``'s origin, in
     ``world``'s checkout, telling ``plan`` (a :class:`_Plan` of its own where none is given);
     its exit status and the sleeps."""
     slept = []
     fake.compare.origin = world.origin
-    status = queue.run(queue.Queue(GitHub("token", session=fake), _REPOSITORY, _APP,
+    status = queue.run(queue.Queue(_asking(fake), _REPOSITORY, _APP,
                                    world.work, sleep or slept.append, plan or _Plan()))
     return status, slept
 
@@ -401,7 +396,7 @@ def test_a_shallow_checkout_takes_the_trial_merge_its_two_parents_and_the_merge_
         run(checkout, "config", *setting.split("=", 1))
     fake = _GitHub([_node(7, head, merge)])
     fake.compare.origin = world.origin
-    assert queue.run(queue.Queue(GitHub("token", session=fake), _REPOSITORY, _APP, checkout,
+    assert queue.run(queue.Queue(_asking(fake), _REPOSITORY, _APP, checkout,
                                  lambda seconds: None, _Plan())) == 0
     assert fake.writes == [("enqueue", "PR_7", head)]
     assert fake.compare.asked == [(moved[3], head)]

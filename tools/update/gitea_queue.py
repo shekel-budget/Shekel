@@ -112,8 +112,8 @@ def _pull(listed: Mapping) -> Pull:
     (:meth:`_OnGitea.read`) not read yet."""
     return Pull(
         number=listed["number"], url=listed["html_url"], title=listed["title"],
-        branch=listed["head"]["label"], draft=listed["draft"], queued=False,
-        base=listed["base"]["ref"], head=listed["head"]["sha"], checks=None, removed=None,
+        branch=listed["head"]["label"], base=listed["base"]["ref"], head=listed["head"]["sha"],
+        standing=judge.Standing(listed["draft"], queued=False, checks=None, removed=None),
         mergeable=listed["mergeable"])
 
 
@@ -151,10 +151,10 @@ class _OnGitea(judge.Host[Pull]):
     def read(self, pull: Pull) -> Pull:
         """``pull`` with its checks, whether it is in the merge queue, its removal from it, and
         whether Gitea finds that it merges."""
-        return replace(
-            self.again(pull), queued=self._queued(pull),
+        return replace(self.again(pull), standing=judge.Standing(
+            pull.standing.draft, queued=self._queued(pull),
             checks=_checks(self._statuses(pull.head)),
-            removed=_removal(self._gitea.listed(f"/issues/{pull.number}/timeline")))
+            removed=_removal(self._gitea.listed(f"/issues/{pull.number}/timeline"))))
 
     def _queued(self, pull: Pull) -> bool:
         """Whether ``pull`` is in the merge queue: Gitea holds an entry of it there, and answers

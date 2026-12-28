@@ -6,13 +6,15 @@ along its ``--category`` values at plan step ``balance:X-bi-6-4c-4`` (ruling
 **R-BAL161**); ``scripts/_integrity_core.py`` says why.
 """
 
-from scripts._integrity_core import CheckSpec, run_check
+from sqlalchemy.orm import Session, scoped_session
+
+from scripts._integrity_core import CheckResult, CheckSpec, run_check
 
 
 # ── Category 4: Data Consistency ─────────────────────────────────
 
 
-def check_data_consistency(session):
+def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult]:
     """Run all DC-* data consistency checks.
 
     Cross-table logical consistency validations.

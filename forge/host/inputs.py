@@ -75,34 +75,27 @@ def inputs(machine: Machine) -> list[Input]:
 
     Raises Refusal when systemd, pacman or fontconfig cannot say what it is.
     """
-    arch = _Arch(machine)
-    found = [*_units(machine, arch), *_local(machine), *_hooks(machine, arch),
+    signed = machine.signed()
+    found = [*_units(machine, signed), *_local(machine), *_hooks(machine, signed),
              *_login_screen(machine)]
-    return found + _scripts(machine, arch, found)
+    return found + _scripts(machine, signed, found)
 
 
-class _Arch:
-    """Which files on a machine are Arch's: a package installed signed holds each, unchanged."""
+def _arch_s(machine: Machine, signed: set[str], paths: list[str]) -> set[str]:
+    """Those of ``paths`` that name, their links followed, a file that is Arch's: one that a
+    package of ``signed``, those signed when ``machine`` installed them, holds unchanged.
 
-    def __init__(self, machine: Machine) -> None:
-        """Read which of ``machine``'s packages were signed when they were installed."""
-        self.machine = machine
-        self.signed = machine.signed()
-
-    def of(self, paths: list[str]) -> set[str]:
-        """Those of ``paths`` that name, their links followed, a file that is Arch's.
-
-        Raises Refusal when pacman cannot say.
-        """
-        ends = {path: walk(self.machine.root, path).end for path in paths}
-        files = {path: end.path for path, end in ends.items()
-                 if end is not None and stat.S_ISREG(end.found.st_mode)}
-        packaged = self.machine.packaged(sorted(set(files.values())))
-        return {path for path, file in files.items() if file in packaged
-                and packaged[file][0] in self.signed and not packaged[file][1]}
+    Raises Refusal when pacman cannot say.
+    """
+    ends = {path: walk(machine.root, path).end for path in paths}
+    files = {path: end.path for path, end in ends.items()
+             if end is not None and stat.S_ISREG(end.found.st_mode)}
+    packaged = machine.packaged(sorted(set(files.values())))
+    return {path for path, file in files.items() if file in packaged
+            and packaged[file][0] in signed and not packaged[file][1]}
 
 
-def _units(machine: Machine, arch: _Arch) -> list[Input]:
+def _units(machine: Machine, signed: set[str]) -> list[Input]:
     """What systemd's units have root act on: what a unit that is all Arch's runs is not
     followed."""
     found = []
@@ -112,7 +105,8 @@ def _units(machine: Machine, arch: _Arch) -> list[Input]:
         found += files
         if runs:
             followed.append((defining, runs))
-    trusted = arch.of(sorted({file for defining, _ in followed for file in defining}))
+    trusted = _arch_s(machine, signed,
+                      sorted({file for defining, _ in followed for file in defining}))
     for defining, runs in followed:
         # A unit with no file of its own, made at run time, is no package's.
         if not defining or not set(defining) <= trusted:
@@ -169,7 +163,7 @@ def _local(machine: Machine) -> list[Input]:
     return found
 
 
-def _hooks(machine: Machine, arch: _Arch) -> list[Input]:
+def _hooks(machine: Machine, signed: set[str]) -> list[Input]:
     """Each of pacman's hook files, and what the ``Exec`` of each that is not Arch's names."""
     files = []
     for folder in machine.hook_folders():
@@ -178,7 +172,7 @@ def _hooks(machine: Machine, arch: _Arch) -> list[Input]:
             files += [f"{folder}/{name}" for name in sorted(os.listdir(where))
                       if name.endswith(".hook")]
     found = [Input("pacman's hooks", path, False) for path in files]
-    trusted = arch.of(files)
+    trusted = _arch_s(machine, signed, files)
     for path in files:
         end = walk(machine.root, path).end
         if path not in trusted and end is not None and stat.S_ISREG(end.found.st_mode):
@@ -240,7 +234,7 @@ def _unreadable(error: OSError) -> None:
     raise Refusal(f"{error.filename} cannot be listed: {error.strerror}") from error
 
 
-def _scripts(machine: Machine, arch: _Arch, found: list[Input]) -> list[Input]:
+def _scripts(machine: Machine, signed: set[str], found: list[Input]) -> list[Input]:
     """What each script among the programs ``found`` that is not Arch's names, and each such
     script among those names, in turn."""
     named: list[Input] = []
@@ -250,7 +244,7 @@ def _scripts(machine: Machine, arch: _Arch, found: list[Input]) -> list[Input]:
         ends = [end.path for end in (walk(machine.root, path).end for path in pending)
                 if end is not None and end.path not in read and _is_script(machine, end.path)]
         read.update(ends)
-        trusted = arch.of(ends)
+        trusted = _arch_s(machine, signed, ends)
         pending = []
         for script in dict.fromkeys(ends):
             if script not in trusted:

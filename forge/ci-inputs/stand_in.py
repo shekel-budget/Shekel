@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from filler import Branches, Filler, Wanted
+from filler import Branches, Filler, Wanted, started
 from pins import Pin
 from server import InputsHandler, InputsServer
 from stock import Stock
@@ -348,8 +348,8 @@ class Filling:
         repositories at ``others`` too.
         """
         state = self.folder / "state"
-        return Filler(Branches([str(self.gitea), *map(str, others)], state / "repository.git"),
-                      Stock(self.store, size_limit), Wanted(state / "wanted.json"))
+        return started(Branches([str(self.gitea), *map(str, others)], state / "repository.git"),
+                       Stock(self.store, size_limit), Wanted(state / "wanted.json"))
 
     def push(self, files: dict[str, str]) -> None:
         """Commit ``files`` to the branch checked out."""

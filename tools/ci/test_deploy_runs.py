@@ -42,7 +42,7 @@ from tools.ci.deploy_runs import (
     upgrade,
 )
 from tools.ci.gitcmd import git
-from tools.ci.sign_in import SignInFailed
+from tools.ci.sign_in import SeededOwner, SignInFailed
 
 UNDER_TEST = "shekel:ci"
 #: The local name main's release is built under (``ci.yml``'s ``image`` job, ruling#5132).
@@ -91,25 +91,12 @@ def _rows(answers: dict[str, str], status: int = 0) -> str:
     return json.dumps([[part, output, status] for part, output in answers.items()])
 
 
-class _Owner:
-    """Stands in for the seeded owner: it writes down where it signed in."""
-
-    email, password = "owner@example.com", "a password of the owner's"
-
-    def __init__(self) -> None:
-        """An owner who has not signed in, and whom no stack refuses."""
-        self.signed_in: list[str] = []
-        self.refused = False
-
-    def sign_in(self, base: str) -> None:
-        """Sign in at ``base``.
-
-        Raises:
-            SignInFailed: when ``refused``.
-        """
-        if self.refused:
-            raise SignInFailed("the password led to /login")
-        self.signed_in.append(base)
+@pytest.fixture(name="signed_in", autouse=True)
+def _signed_in(monkeypatch) -> list[str]:
+    """Where the seeded owner signed in, each written down in place of a browser's visit."""
+    where: list[str] = []
+    monkeypatch.setattr(SeededOwner, "sign_in", lambda _owner, base: where.append(base))
+    return where
 
 
 @pytest.fixture(name="answer")
@@ -151,7 +138,8 @@ def _install(tmp_path) -> Install:
     shutil.copy(arcs.REPO / git(arcs.REPO, "rev-parse", "--git-path", "index").strip(), index)
     tree = git(arcs.REPO, "write-tree", environment={"GIT_INDEX_FILE": str(index)}).strip()
     readme = git(arcs.REPO, "show", f"{tree}:README.md")
-    return Install(tmp_path / "install", 8080, _Owner(), arcs.REPO,
+    return Install(tmp_path / "install", 8080,
+                   SeededOwner("owner@example.com", "a password of the owner's"), arcs.REPO,
                    Release(UNDER_TEST, tree, readme), Release(MAIN, tree, readme))
 
 
@@ -364,11 +352,17 @@ def test_the_upgrade_starts_from_main_s_release_and_asks_no_registry(
 # ------------------------------------------------------------------ what each must end in
 
 
-def test_a_deploy_that_ended_well_is_signed_in_to(install, answer):
+@pytest.fixture(name="unwaited")
+def _unwaited(monkeypatch):
+    """The check gives a container no time to be healthy."""
+    monkeypatch.setattr(deploy_runs, "_HEALTHY_SECONDS", 0)
+
+
+def test_a_deploy_that_ended_well_is_signed_in_to(install, answer, signed_in):
     """The control of every case below."""
     answer(DEPLOYED)
     _check_deployed(install)
-    assert install.owner.signed_in == ["http://localhost:8080"]
+    assert signed_in == ["http://localhost:8080"]
 
 
 @pytest.mark.parametrize(("wrong", "said"), [
@@ -385,21 +379,25 @@ def test_a_deploy_that_ended_well_is_signed_in_to(install, answer):
     ({"{{.State.Health.Status}} shekel-prod-nginx": "unhealthy"},
      "nginx is unhealthy after 0 s"),
 ])
-def test_a_deploy_that_did_not_end_as_it_must_is_refused(
-        install, answer, monkeypatch, wrong, said):
+@pytest.mark.usefixtures("unwaited")
+def test_a_deploy_that_did_not_end_as_it_must_is_refused(install, answer, signed_in, wrong, said):
     """Each thing a deploy must end in, alone not holding, and the owner never signed in."""
-    monkeypatch.setattr(deploy_runs, "_HEALTHY_SECONDS", 0)
     assert set(wrong) < set(DEPLOYED)
     answer({**DEPLOYED, **wrong})
     with pytest.raises(DeployFailed, match=said):
         _check_deployed(install)
-    assert not install.owner.signed_in
+    assert not signed_in
 
 
-def test_a_deploy_whose_owner_cannot_sign_in_is_refused(install, answer):
+def test_a_deploy_whose_owner_cannot_sign_in_is_refused(install, answer, monkeypatch):
     """Every container healthy and the database in order, yet the seeded owner is sent back."""
     answer(DEPLOYED)
-    install.owner.refused = True
+
+    def refused(_owner, _base):
+        """The password leads back to the sign-in page."""
+        raise SignInFailed("the password led to /login")
+
+    monkeypatch.setattr(SeededOwner, "sign_in", refused)
     with pytest.raises(SignInFailed, match="led to /login"):
         _check_deployed(install)
 
@@ -517,17 +515,9 @@ REDEPLOYED = {
 }
 
 
-@pytest.mark.parametrize(("said", "left", "refusal"), [
-    (HANDED, REDEPLOYED, None),
-    (HANDED.replace("123", "0"), REDEPLOYED, "handed nothing to shekel_owner"),
-    ("Restore complete.", REDEPLOYED, "handed nothing to shekel_owner"),
-    (HANDED, DEPLOYED, "the restore's start ran no deploy"),
-])
-def test_a_restore_must_hand_the_database_over_and_run_the_deploy(
-        install, answer, said, left, refusal):
-    """A restore whose script hands nothing to the owner, or says nothing of it, or whose start
-    runs no deploy of its own, is refused, though the stack it leaves is in order.  The two
-    scripts are stand-ins."""
+def _to_restore(install: Install, said: str, left: dict[str, str]) -> Install:
+    """``install``, its checkout's two scripts stand-ins: the restore says ``said``, and leaves
+    docker answering of the stack ``left``."""
     checkout = install.folder.parent / "checkout"
     scripts = checkout / "scripts"
     scripts.mkdir(parents=True)
@@ -535,15 +525,29 @@ def test_a_restore_must_hand_the_database_over_and_run_the_deploy(
     (scripts / "backup.sh").write_text(BACKUP, encoding="utf-8")
     (scripts / "restore.sh").write_text(
         RESTORE.format(said=said, left=checkout / "left.json"), encoding="utf-8")
-    answer(DEPLOYED)
     install.folder.mkdir()
-    upgraded = dataclasses.replace(install, checkout=checkout)
-    if refusal is None:
-        restore(upgraded)
-        assert install.owner.signed_in == ["http://localhost:8080"]
-    else:
-        with pytest.raises(DeployFailed, match=refusal):
-            restore(upgraded)
+    return dataclasses.replace(install, checkout=checkout)
+
+
+def test_a_restore_that_hands_over_and_deploys_is_signed_in_to(install, answer, signed_in):
+    """The control of every case below."""
+    answer(DEPLOYED)
+    restore(_to_restore(install, HANDED, REDEPLOYED))
+    assert signed_in == ["http://localhost:8080"]
+
+
+@pytest.mark.parametrize(("said", "left", "refusal"), [
+    (HANDED.replace("123", "0"), REDEPLOYED, "handed nothing to shekel_owner"),
+    ("Restore complete.", REDEPLOYED, "handed nothing to shekel_owner"),
+    (HANDED, DEPLOYED, "the restore's start ran no deploy"),
+])
+def test_a_restore_must_hand_the_database_over_and_run_the_deploy(
+        install, answer, said, left, refusal):
+    """A restore whose script hands nothing to the owner, or says nothing of it, or whose start
+    runs no deploy of its own, is refused, though the stack it leaves is in order."""
+    answer(DEPLOYED)
+    with pytest.raises(DeployFailed, match=refusal):
+        restore(_to_restore(install, said, left))
 
 
 # ---------------------------------------------------------------------------- the stack

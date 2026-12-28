@@ -32,7 +32,8 @@ _LIST = REPO_ROOT / "tools/pylint/tests/not_yet_clean.txt"
 _SETTINGS = [
     ("disable", "too-few-public-methods, missing-type-doc, redundant-returns-doc"),
     ("enable", "useless-suppression"),
-    ("good-names", "id,db,bp,app,fs,e,f,i,j,k,n,v,_initialized"),
+    ("good-names", "id,db,bp,app,fs,e,f,i,j,k,n,v,_initialized,"
+                   "do_GET,do_POST,do_CONNECT"),
     ("ignored-argument-names", "_.*|^ignored_|^unused_|^kwargs$"),
     ("init-hook", (
         "'import sys, os; sys.path.insert(0, os.path.abspath(\"tools/pylint\")); "

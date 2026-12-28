@@ -1,6 +1,6 @@
 """The network as the tests of ``tools/`` stand it in for the plan tracker's door client
 (:mod:`tools.ci.plan_door`): ``http.client``'s own connection over a stand-in socket
-(:class:`Wire`), so the bytes a test reads are the ones ``http.client`` would send, and each
+(:func:`wired`), so the bytes a test reads are the ones ``http.client`` would send, and each
 answer a test gives (:class:`Reply`) is read as ``http.client`` reads one off the wire.
 Nothing reaches a network.  Test code, shared by ``tools/ci/test_plan_door.py`` and
 ``tools/quill/test__ci_door.py``, as :mod:`tools.ci.scratch` is.
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import http.client
 import io
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from http import HTTPStatus
 
@@ -118,34 +118,38 @@ class _Socket:
         """Nothing to close."""
 
 
-class Wire:
+class _Connection(http.client.HTTPConnection):
+    """``http.client``'s connection, to the stand-in socket that gives ``answer``."""
+
+    def __init__(self, opened: Opened, answer: Reply | Unanswered | OSError) -> None:
+        """Hold where to keep what is sent, and what to answer."""
+        super().__init__(opened.host, timeout=opened.timeout)
+        self._opened, self._answer = opened, answer
+
+    def connect(self) -> None:
+        """Raise the answer's ``OSError``, or connect to a stand-in socket giving it."""
+        if isinstance(self._answer, OSError):
+            raise self._answer
+        self.sock = _Socket(self._opened, self._answer)
+
+    def close(self) -> None:
+        """Close as ``http.client`` does, kept in what was opened."""
+        self._opened.closed = True
+        super().close()
+
+
+def wired(opened: list[Opened], *answers: Reply | Unanswered | OSError
+          ) -> Callable[..., http.client.HTTPConnection]:
     """The network, as the client's ``connect`` (``http.client.HTTPSConnection`` in its stead):
-    each connection opened takes the next of ``answers``, a :class:`Reply` or an
-    :class:`Unanswered` it gives once the request is sent, or an ``OSError`` its connecting
-    raises (a connection refused, or one that times out); each kept in ``opened``."""
+    each connection takes the next of ``answers``, a :class:`Reply` or an :class:`Unanswered` it
+    gives once the request is sent, or an ``OSError`` its connecting raises (a connection refused,
+    or one that times out); each kept in ``opened``."""
+    left = list(answers)
 
-    def __init__(self, *answers: Reply | Unanswered | OSError) -> None:
-        """Hold the answers to give, in order."""
-        self.answers = list(answers)
-        self.opened: list[Opened] = []
-
-    def __call__(self, host: str, timeout: float | None = None) -> http.client.HTTPConnection:
+    def connect(host: str, timeout: float | None = None) -> http.client.HTTPConnection:
         """A new connection to ``host``, ``http.client``'s own over a stand-in socket."""
-        opened, answer = Opened(host, timeout), self.answers.pop(0)
-        self.opened.append(opened)
+        answer = left.pop(0)
+        opened.append(Opened(host, timeout))
+        return _Connection(opened[-1], answer)
 
-        class _Connection(http.client.HTTPConnection):
-            """``http.client``'s connection, connecting to the stand-in socket."""
-
-            def connect(self) -> None:
-                """Raise the answer's ``OSError``, or connect to a stand-in socket giving it."""
-                if isinstance(answer, OSError):
-                    raise answer
-                self.sock = _Socket(opened, answer)
-
-            def close(self) -> None:
-                """Close as ``http.client`` does, kept in ``opened``."""
-                opened.closed = True
-                super().close()
-
-        return _Connection(host, timeout=timeout)
+    return connect

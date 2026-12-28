@@ -83,6 +83,7 @@ import sys
 from urllib.parse import urlparse, urlunparse
 
 import psycopg
+from flask import Flask
 from psycopg import sql
 
 from app import create_app
@@ -265,7 +266,7 @@ def _start_each_table_in_an_id_range_of_its_own() -> None:
     db.session.commit()
 
 
-def _populate_template(app) -> None:
+def _populate_template(app: Flask) -> None:
     """Materialise the schema, run migrations, re-apply the infrastructure, seed.
 
     Steps, in order:

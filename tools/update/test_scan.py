@@ -16,6 +16,8 @@ import signal
 import stat
 import subprocess
 import sys
+from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -87,73 +89,90 @@ def _command(arguments: list[str]) -> str:
     return "rm" if arguments[:2] == ["image", "rm"] else arguments[0]
 
 
+@dataclass
 class _Docker:
-    """A stand-in for docker (:data:`tools.update.scan.Docker`): each call recorded, as its
-    daemon, its arguments, the variables it adds and its seconds.  An inspect answers
-    ``image``; a save writes the file it names as docker does, 0600; the scanner writes its
-    catalog into the catalog's file, the modes of the files it was handed recorded as it runs;
-    each command answers its answer (:func:`_command` names it); and each command ``failing``
-    names raises as a failed one."""
+    """What a stand-in for docker answers, and what it was asked: an inspect answers ``image``,
+    each other command its ``answers``' (:func:`_command` names it), each one ``failing`` names
+    fails, and once the command ``stops`` names has answered, the process is sent SIGTERM.  Each
+    call is kept in ``calls``, as its daemon, its arguments, the variables it adds and its seconds;
+    and in ``modes``, the modes of the files the scanner was handed as it ran."""
 
-    def __init__(self, image: str = _IMAGE, failing: frozenset[str] = frozenset(),
-                 **answers: bytes) -> None:
-        """A stand-in whose inspect answers ``image`` and whose ``failing`` commands fail;
-        ``answers`` replace, by name, what it answers otherwise: ``load``, that it loaded
-        ``image``; ``tag``, nothing, as docker's tag writes on its standard output;
-        ``probe``, :data:`_REPORTED`; ``rm``, that it removed the probe's name; ``scan``, a
-        labelled copy of the recorded scan; ``down``, nothing, as compose's teardown writes on
-        its standard output; and ``catalog``, what the scanner writes, the recorded catalog."""
-        self.calls: list[tuple[str, list[str], dict[str, str], int]] = []
-        self.image = image
-        self.failing = failing
-        self.answers = {"load": f"Loaded image ID: {image}\n".encode(),
-                        "tag": b"", "probe": json.dumps(_REPORTED).encode(),
-                        "rm": f"Untagged: {scan.PROBED}:a-run-s-tag\n".encode(),
-                        "scan": json.dumps(_labelled({scan.REVISION: _BUILT_FROM})).encode(),
-                        "down": b"", "catalog": CATALOGUED.read_bytes(), **answers}
-        self.modes: tuple[int, ...] | None = None
-
-    def __call__(self, daemon, arguments, added, seconds) -> bytes:
-        """One docker command, as the class says."""
-        self.calls.append((daemon, list(arguments), dict(added), seconds))
-        if (command := _command(list(arguments))) in self.failing:
-            raise scan.ScanFailed(f"docker {command} failed")
-        if command == "inspect":
-            return f"{self.image}\n".encode()
-        if command == "save":
-            saved = Path(arguments[arguments.index("--output") + 1])
-            saved.write_bytes(b"an image")
-            saved.chmod(0o600)
-            return b""
-        if command == "scan":
-            self.modes = tuple(stat.S_IMODE(Path(added[name]).stat().st_mode)
-                               for name in ("SCAN_IMAGE", "SCAN_CATALOG"))
-            Path(added["SCAN_CATALOG"]).write_bytes(self.answers["catalog"])
-        return self.answers[command]
+    image: str
+    failing: frozenset[str]
+    stops: str | None
+    answers: dict[str, bytes]
+    calls: list[tuple[str, list[str], dict[str, str], int]] = field(default_factory=list)
+    modes: tuple[int, ...] | None = None
 
 
+def _docker(image: str = _IMAGE, failing: frozenset[str] = frozenset(), stops: str | None = None,
+            **answers: bytes) -> _Docker:
+    """A stand-in whose inspect answers ``image`` and whose ``failing`` commands fail, stopping the
+    scan after ``stops`` as systemd stops a run at its unit's limit or at a shutdown: between a
+    command's end and the scan's next step, never while docker is still at work on one, which
+    step#4400 is for.  ``answers`` replace, by name, what it answers otherwise: ``load``, that it
+    loaded ``image``; ``tag``, nothing, as docker's tag writes on its standard output; ``probe``,
+    :data:`_REPORTED`; ``rm``, that it removed the probe's name; ``scan``, a labelled copy of the
+    recorded scan; ``down``, nothing, as compose's teardown writes on its standard output; and
+    ``catalog``, what the scanner writes, the recorded catalog."""
+    return _Docker(image, failing, stops, {
+        "load": f"Loaded image ID: {image}\n".encode(),
+        "tag": b"", "probe": json.dumps(_REPORTED).encode(),
+        "rm": f"Untagged: {scan.PROBED}:a-run-s-tag\n".encode(),
+        "scan": json.dumps(_labelled({scan.REVISION: _BUILT_FROM})).encode(),
+        "down": b"", "catalog": CATALOGUED.read_bytes(), **answers})
+
+
+def _ran(docker: _Docker, daemon, arguments, added, seconds) -> bytes:
+    """One command ``docker`` is asked (:data:`tools.update.scan.Docker`), kept and answered: a
+    save writes the file it names as docker does, 0600, and the scanner its catalog into the
+    catalog's file."""
+    docker.calls.append((daemon, list(arguments), dict(added), seconds))
+    if (command := _command(list(arguments))) in docker.failing:
+        raise scan.ScanFailed(f"docker {command} failed")
+    if command == "inspect":
+        return f"{docker.image}\n".encode()
+    if command == "save":
+        saved = Path(arguments[arguments.index("--output") + 1])
+        saved.write_bytes(b"an image")
+        saved.chmod(0o600)
+        return b""
+    if command == "scan":
+        docker.modes = tuple(stat.S_IMODE(Path(added[name]).stat().st_mode)
+                             for name in ("SCAN_IMAGE", "SCAN_CATALOG"))
+        Path(added["SCAN_CATALOG"]).write_bytes(docker.answers["catalog"])
+    if command == docker.stops:
+        os.kill(os.getpid(), signal.SIGTERM)
+    return docker.answers[command]
+
+
+@dataclass
 class _Uv:
-    """A stand-in for uv (:data:`tools.update.scan.Uv`): each call recorded, as its arguments
-    and its seconds, with each file of the directory it ran in, by name, and its text; it
-    answers ``answer``, the recorded tree, or fails where ``fails``."""
+    """What a stand-in for uv answers, ``answer``, the recorded tree, or fails where it ``fails``;
+    and what it was asked: each call kept in ``calls``, as its arguments and its seconds; the
+    ``directory`` it last ran in, and each of the ``files`` there, by name, and its text."""
 
-    def __init__(self, answer: bytes = TREE.read_bytes(), fails: bool = False) -> None:
-        """A stand-in answering ``answer``, or failing where ``fails``."""
-        self.calls: list[tuple[list[str], int]] = []
-        self.files: dict[str, str] = {}
-        self.directory: Path | None = None
-        self.answer = answer
-        self.fails = fails
+    answer: bytes = TREE.read_bytes()
+    fails: bool = False
+    calls: list[tuple[list[str], int]] = field(default_factory=list)
+    files: dict[str, str] = field(default_factory=dict)
+    directory: Path | None = None
 
-    def __call__(self, directory, arguments, seconds) -> bytes:
-        """One uv command, as the class says."""
-        self.calls.append((list(arguments), seconds))
-        self.directory = directory
-        self.files = {path.name: path.read_text(encoding="utf-8")
-                      for path in directory.iterdir()}
-        if self.fails:
-            raise scan.ScanFailed("uv tree failed")
-        return self.answer
+
+def _locked(uv: _Uv, directory, arguments, seconds) -> bytes:
+    """One command ``uv`` is asked (:data:`tools.update.scan.Uv`), kept and answered."""
+    uv.calls.append((list(arguments), seconds))
+    uv.directory = directory
+    uv.files = {path.name: path.read_text(encoding="utf-8") for path in directory.iterdir()}
+    if uv.fails:
+        raise scan.ScanFailed("uv tree failed")
+    return uv.answer
+
+
+def _scanned(docker: _Docker, uv: _Uv | None = None) -> scan.Scanned:
+    """This checkout's scan, its docker ``docker`` and its uv ``uv``, one that answers the recorded
+    tree where none is given."""
+    return scan.scanned(REPO, partial(_ran, docker), partial(_locked, uv or _Uv()))
 
 
 @pytest.fixture(name="rootless")
@@ -214,8 +233,8 @@ def test_a_scan_reads_production_on_its_daemon_and_scans_the_saved_file_on_the_r
     project is taken down, handed the same variables, so the network compose made for the
     scanner goes too (task#3864); the files are gone once the scan ends (ruling#3822); and
     each Debian package's source is the recorded status file's (ruling#4166)."""
-    docker, uv = _Docker(), _Uv()
-    assert scan.scanned(REPO, docker, uv) == scan.Scanned(_IMAGE, _BUILT_FROM, (_CRITICAL,), {
+    docker, uv = _docker(), _Uv()
+    assert _scanned(docker, uv) == scan.Scanned(_IMAGE, _BUILT_FROM, (_CRITICAL,), {
         "libc-bin": "glibc", "libkrb5-3": "krb5", "openssl": "openssl", "perl": "perl"})
     saved, added, name = str(_saved(docker)), _handed(docker), _named(docker)
     assert docker.calls == [
@@ -267,7 +286,7 @@ def test_a_venv_that_is_not_the_lock_s_set_refuses_the_scan():
     del tree["resolution"]["alembic==1.20.0@registry+https://pypi.org/simple"]
     uv = _Uv(json.dumps(tree).encode())
     with pytest.raises(scan.NotAScan, match="in it, but not in the lock's set: alembic 1.20.0$"):
-        scan.scanned(REPO, _Docker(), uv)
+        _scanned(_docker(), uv)
     assert uv.directory is not None and not uv.directory.exists()
 
 
@@ -276,7 +295,7 @@ def test_a_uv_that_fails_fails_the_scan_its_lock_s_files_gone():
     """A uv that cannot work the set out is a scan that could not run, never a clean one."""
     uv = _Uv(fails=True)
     with pytest.raises(scan.ScanFailed, match="^uv tree failed$"):
-        scan.scanned(REPO, _Docker(), uv)
+        _scanned(_docker(), uv)
     assert uv.directory is not None and not uv.directory.exists()
 
 
@@ -287,7 +306,7 @@ def test_an_image_built_from_a_commit_this_checkout_lacks_runs_no_uv():
     lacking = "0123456789abcdef" * 2 + "01234567"
     uv = _Uv()
     with pytest.raises(GitError, match=f"cat-file blob {lacking}:Dockerfile"):
-        scan.scanned(REPO, _Docker(scan=json.dumps(_labelled({scan.REVISION: lacking})).encode()),
+        _scanned(_docker(scan=json.dumps(_labelled({scan.REVISION: lacking})).encode()),
                      uv)
     assert not uv.calls
 
@@ -297,8 +316,8 @@ def test_an_image_whose_python_uv_cannot_be_told_of_runs_no_uv():
     """An image whose python is no CPython is refused before uv runs (ruling#3877)."""
     uv = _Uv()
     with pytest.raises(scan.NotAScan, match="the image's python is pypy"):
-        scan.scanned(REPO, _Docker(probe=json.dumps({**_REPORTED, "implementation": "pypy"})
-                                   .encode()), uv)
+        _scanned(_docker(probe=json.dumps({**_REPORTED, "implementation": "pypy"})
+                         .encode()), uv)
     assert not uv.calls
 
 
@@ -308,9 +327,9 @@ def test_the_run_s_name_is_removed_before_the_scanner_runs_however_the_probe_end
     """The name the scan gives its loaded copy of production's image stands on the rootless
     daemon only while the probe runs: removed after a probe that fails, which is then the
     failure, and before the scanner runs."""
-    docker = _Docker(failing=frozenset({failing}))
+    docker = _docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"^docker {failing} failed$"):
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     commands = [_command(arguments) for _, arguments, _, _ in docker.calls]
     assert commands[2:] == ["load", "tag", "probe", "rm",
                             *(["scan"] if failing == "scan" else []), "down"]
@@ -322,9 +341,9 @@ def test_a_removal_that_fails_is_reported_never_read_as_a_clean_scan(probe_fails
     """The scan's name for its loaded image left on the rootless daemon fails the scan, the
     scanner never run; the failure names it, and the probe's own failure where the removal
     followed one."""
-    docker = _Docker(failing=frozenset({"rm", *(["probe"] if probe_fails else [])}))
+    docker = _docker(failing=frozenset({"rm", *(["probe"] if probe_fails else [])}))
     with pytest.raises(scan.ScanFailed) as failed:
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     assert str(failed.value) == (
         f"the name {_named(docker)} given the copy of production's image loaded onto "
         f"{_ROOTLESS} was not removed: docker rm failed"
@@ -336,9 +355,9 @@ def test_a_removal_that_fails_is_reported_never_read_as_a_clean_scan(probe_fails
 def test_a_load_that_names_another_image_runs_no_probe():
     """The probe runs the image the load says it loaded, production's, or nothing runs; the
     scan named nothing, so it removes nothing (ruling#4274)."""
-    docker = _Docker(load=b"Loaded image: shekel:latest\n")
+    docker = _docker(load=b"Loaded image: shekel:latest\n")
     with pytest.raises(scan.ScanFailed, match=f"loaded no image {_IMAGE}, production's"):
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     assert [_command(arguments) for _, arguments, _, _ in docker.calls][2:] == ["load", "down"]
 
 
@@ -346,9 +365,9 @@ def test_a_load_that_names_another_image_runs_no_probe():
 def test_a_tag_that_fails_removes_nothing():
     """A tag that fails gave the loaded image no name of the run's: the probe never runs, and
     the scan removes nothing, as any name the image holds is another's (ruling#4274)."""
-    docker = _Docker(failing=frozenset({"tag"}))
+    docker = _docker(failing=frozenset({"tag"}))
     with pytest.raises(scan.ScanFailed, match="^docker tag failed$"):
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     assert [_command(arguments) for _, arguments, _, _ in docker.calls][2:] == ["load", "tag",
                                                                                 "down"]
 
@@ -359,8 +378,8 @@ def test_each_scan_names_the_loaded_image_by_a_tag_of_its_own():
     the run's own, so neither removes a name the other made (ruling#4274)."""
     names = []
     for _ in range(2):
-        docker = _Docker()
-        scan.scanned(REPO, docker, _Uv())
+        docker = _docker()
+        _scanned(docker)
         names.append(_named(docker))
     assert names[0] != names[1]
 
@@ -371,9 +390,9 @@ def test_the_compose_project_is_taken_down_however_its_runs_end(failing):
     """A load, a tag, a probe or a scanner that fails: the scanner's compose project is taken
     down all the same, last, on the rootless daemon, handed the variables the runs are, and the
     failure is the one that ended the runs (task#3864)."""
-    docker = _Docker(failing=frozenset({failing}))
+    docker = _docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"^docker {failing} failed$"):
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     assert docker.calls[-1] == (_ROOTLESS, _DOWN, _handed(docker), scan.DOCKER_SECONDS)
     assert [_command(arguments) for _, arguments, _, _ in docker.calls].count("down") == 1
 
@@ -390,11 +409,11 @@ def test_a_teardown_that_fails_is_reported_never_read_as_a_clean_scan(failing, a
     """A compose project left standing fails the scan, a scan that was clean among them, and no
     lock's set is worked out; the failure says so, and names what ended the runs where the
     teardown followed a failure or a refusal; the files are gone all the same."""
-    docker, uv = _Docker(failing=failing | {"down"}, **answers), _Uv()
+    docker, uv = _docker(failing=failing | {"down"}, **answers), _Uv()
     said = (f"the scanner's compose project on {_ROOTLESS} was not taken down: docker down "
             f"failed{after}")
     with pytest.raises(scan.ScanFailed, match=f"^{re.escape(said)}$"):
-        scan.scanned(REPO, docker, uv)
+        _scanned(docker, uv)
     assert not uv.calls
     assert not _saved(docker).parent.exists()
 
@@ -410,9 +429,9 @@ def test_a_scan_that_did_not_see_the_interpreter_is_refused(answers, said):
     """A scanner that wrote no catalog, a probe that reported nothing, or a catalog that lists
     not the interpreter the image runs: the scan is refused (ruling#3788), the files gone
     all the same."""
-    docker = _Docker(**answers)
+    docker = _docker(**answers)
     with pytest.raises(scan.NotAScan, match=re.escape(said)):
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     assert not _saved(docker).parent.exists()
 
 
@@ -425,9 +444,9 @@ def test_a_scanner_daemon_not_rootless_refuses_the_scan_before_production_is_rea
     monkeypatch.setattr(private_cluster, "endpoint", lambda: "")
     monkeypatch.setattr(private_cluster, "asked_rootless", lambda: asked)
     monkeypatch.setenv("SHEKEL_ALLOW_HOST_DOCKER", "1")
-    docker = _Docker()
+    docker = _docker()
     with pytest.raises(scan.ScanFailed, match=f"docker's default daemon {said}: start it"):
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     assert not docker.calls
 
 
@@ -436,9 +455,9 @@ def test_a_scanner_daemon_not_rootless_refuses_the_scan_before_production_is_rea
                                    f"ghcr.io/saltyreformed-labs/shekel@{_IMAGE}"])
 def test_a_container_that_names_no_image_digest_saves_nothing(image):
     """What the inspect answers is a digest or the scan stops there."""
-    docker = _Docker(image=image)
+    docker = _docker(image=image)
     with pytest.raises(scan.ScanFailed, match="which is no image digest"):
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     assert [arguments[0] for _, arguments, _, _ in docker.calls] == ["inspect"]
 
 
@@ -447,53 +466,26 @@ def test_a_container_that_names_no_image_digest_saves_nothing(image):
 def test_the_saved_file_is_deleted_however_the_scan_fails(failing):
     """A save, a load, a tag, a probe or a scan that fails leaves no saved image and no catalog
     behind."""
-    docker = _Docker(failing=frozenset({failing}))
+    docker = _docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"docker {failing} failed"):
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     assert not _saved(docker).parent.exists()
-
-
-class _Terminated:
-    """An action for SIGTERM that records each one and goes on, so a scan that did not take
-    the signal as its exit runs to its end, failing its test, where the signal's own action
-    would end the test's process."""
-
-    def __init__(self) -> None:
-        """An action that has recorded no signal yet."""
-        self.caught: list[int] = []
-
-    def __call__(self, signum: int, _frame: object) -> None:
-        """One SIGTERM, recorded."""
-        self.caught.append(signum)
 
 
 @pytest.fixture(name="terminated")
 def _terminated():
-    """SIGTERM's action for the test, a :class:`_Terminated`, the one before it restored
-    after."""
-    action = _Terminated()
+    """SIGTERM's action for the test, and the list it keeps each one in, the action before it
+    restored after.  It goes on, so a scan that did not take the signal as its exit runs to its
+    end, failing its test, where the signal's own action would end the test's process."""
+    caught = []
+
+    def action(signum, _frame):
+        """Keep one SIGTERM."""
+        caught.append(signum)
+
     before = signal.signal(signal.SIGTERM, action)
-    yield action
+    yield action, caught
     signal.signal(signal.SIGTERM, before)
-
-
-class _Stopping(_Docker):
-    """The stand-in for docker, the process sent SIGTERM once the command ``at`` names has
-    answered, still inside the scan's call to it, as systemd stops a run at its unit's limit or
-    at a shutdown.  So it stops a scan between a command's end and its next step, never one
-    whose command docker is still at work on, which step#4400 is for."""
-
-    def __init__(self, at: str) -> None:
-        """A stand-in that answers as :class:`_Docker` does, sending SIGTERM at ``at``."""
-        super().__init__()
-        self.at = at
-
-    def __call__(self, daemon, arguments, added, seconds) -> bytes:
-        """One docker command, SIGTERM sent once it has answered where it is ``at``."""
-        answer = super().__call__(daemon, arguments, added, seconds)
-        if _command(list(arguments)) == self.at:
-            os.kill(os.getpid(), signal.SIGTERM)
-        return answer
 
 
 @pytest.mark.usefixtures("rootless")
@@ -502,25 +494,26 @@ class _Stopping(_Docker):
     ("scan", ["inspect", "save", "load", "tag", "probe", "rm", "scan", "down"]),
 ])
 def test_a_scan_systemd_stops_removes_what_it_made_then_exits(at, ran, terminated):
-    """SIGTERM as the probe or the scanner answers (:class:`_Stopping`): the scan exits as a
+    """SIGTERM as the probe or the scanner answers (:class:`_Docker`): the scan exits as a
     shell reports a process the signal ended, 143, once the run's name for the loaded image is
     removed and the compose project taken down, the saved file gone; the signal is the scan's
     alone, and SIGTERM's action before the scan is its action again after."""
-    docker = _Stopping(at)
+    docker = _docker(stops=at)
+    action, caught = terminated
     with pytest.raises(SystemExit) as stopped:
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     assert stopped.value.code == 128 + signal.SIGTERM
     assert [_command(arguments) for _, arguments, _, _ in docker.calls] == ran
     assert not _saved(docker).parent.exists()
-    assert not terminated.caught
-    assert signal.getsignal(signal.SIGTERM) is terminated
+    assert not caught
+    assert signal.getsignal(signal.SIGTERM) is action
 
 
 @pytest.mark.usefixtures("rootless")
 def test_a_scan_that_ends_leaves_sigterm_s_action_as_it_found_it(terminated):
     """A clean scan restores SIGTERM's action as it returns: the exit is the scan's alone."""
-    assert scan.scanned(REPO, _Docker(), _Uv()).found == (_CRITICAL,)
-    assert signal.getsignal(signal.SIGTERM) is terminated
+    assert _scanned(_docker()).found == (_CRITICAL,)
+    assert signal.getsignal(signal.SIGTERM) is terminated[0]
 
 
 @pytest.mark.usefixtures("rootless")
@@ -532,10 +525,10 @@ def test_the_venv_held_to_the_lock_is_the_one_the_image_s_python_reports():
     reported = json.dumps({**_REPORTED, "prefix": "/srv/venv"}).encode()
     moved = CATALOGUED.read_bytes().replace(b'"/opt/venv/', b'"/srv/venv/')
     assert moved != CATALOGUED.read_bytes()
-    assert scan.scanned(REPO, _Docker(probe=reported, catalog=moved), _Uv()).found == (_CRITICAL,)
+    assert _scanned(_docker(probe=reported, catalog=moved)).found == (_CRITICAL,)
     with pytest.raises(scan.NotAScan, match="^Grype's catalog of the venv /srv/venv is not the "
                                             "lock's set for the image, .*: missing from it"):
-        scan.scanned(REPO, _Docker(probe=reported), _Uv())
+        _scanned(_docker(probe=reported))
 
 
 @pytest.mark.usefixtures("rootless")
@@ -546,9 +539,9 @@ def test_the_venv_held_to_the_lock_is_the_one_the_image_s_python_reports():
 def test_a_scanned_image_naming_no_commit_is_refused(labels):
     """The commit later steps read the image's fixes at is the label's whole sha, or the scan
     is refused: dev's recorded image, built with no label, among them."""
-    docker = _Docker(scan=json.dumps(_labelled(labels)).encode())
+    docker = _docker(scan=json.dumps(_labelled(labels)).encode())
     with pytest.raises(scan.NotAScan, match="names no commit it was built from"):
-        scan.scanned(REPO, docker, _Uv())
+        _scanned(docker)
     with pytest.raises(scan.NotAScan, match="names no commit it was built from"):
         scan.revision(_recorded())
 
@@ -557,7 +550,7 @@ def test_a_scanned_image_naming_no_commit_is_refused(labels):
 def test_a_scanner_answer_that_is_no_scan_is_refused():
     """What the scanner writes is judged as data: no JSON is no scan."""
     with pytest.raises(scan.NotAScan, match="it is no JSON"):
-        scan.scanned(REPO, _Docker(scan=b"Error: no image"), _Uv())
+        _scanned(_docker(scan=b"Error: no image"))
 
 
 # -- the scan's docker, a real process -------------------------------------------------------
@@ -613,7 +606,7 @@ def test_each_docker_command_runs_on_the_daemon_the_scan_names(tmp_path, monkeyp
     the project's teardown, the saved file's path; the tag and the removal run on the
     rootless daemon too."""
     log = _on_path(tmp_path, monkeypatch, f"echo {_IMAGE}")
-    done = scan.scanned(REPO, uv=_Uv())
+    done = scan.scanned(REPO, uv=partial(_locked, _Uv()))
     assert (done.image, done.revision, done.found) == (_IMAGE, _BUILT_FROM, (_CRITICAL,))
     inspect, save, load, tag, probe, remove, run, down = (
         log.read_text(encoding="utf-8").splitlines())
@@ -635,7 +628,7 @@ def test_a_docker_command_that_fails_says_its_last_line_of_error(inspect, said, 
     """docker's exit status and the last line it wrote on its error stream are the failure's."""
     _on_path(tmp_path, monkeypatch, inspect)
     with pytest.raises(scan.ScanFailed, match=f"docker inspect on {scan.PRODUCTION} {said}$"):
-        scan.scanned(REPO, uv=_Uv())
+        scan.scanned(REPO, uv=partial(_locked, _Uv()))
 
 
 @pytest.mark.usefixtures("rootless")
@@ -644,7 +637,7 @@ def test_a_docker_command_that_does_not_finish_in_time_fails(tmp_path, monkeypat
     _on_path(tmp_path, monkeypatch, "exec sleep 5")
     monkeypatch.setattr(scan, "DOCKER_SECONDS", 1)
     with pytest.raises(scan.ScanFailed, match="did not finish within 1 s"):
-        scan.scanned(REPO, uv=_Uv())
+        scan.scanned(REPO, uv=partial(_locked, _Uv()))
 
 
 # -- the scan's uv, a real process -----------------------------------------------------------
@@ -681,7 +674,7 @@ def test_the_scan_runs_the_developer_s_uv_in_a_directory_holding_the_lock_alone(
     """The real uv runner, the scan's own: the first ``uv`` on the path, run in a directory
     holding the commit's project and lock and nothing else, with the tree's arguments."""
     log = _uv_on_path(tmp_path, monkeypatch)
-    assert scan.scanned(REPO, _Docker()).found == (_CRITICAL,)
+    assert scan.scanned(REPO, partial(_ran, _docker())).found == (_CRITICAL,)
     assert log.read_text(encoding="utf-8").splitlines() == [*_TREE, "pyproject.toml", "uv.lock"]
 
 
@@ -690,4 +683,4 @@ def test_a_uv_that_fails_says_its_last_line_of_error(tmp_path, monkeypatch):
     """uv's exit status and the last line it wrote on its error stream are the failure's."""
     _uv_on_path(tmp_path, monkeypatch, fails=True)
     with pytest.raises(scan.ScanFailed, match="^uv tree exited 2: error: No interpreter found$"):
-        scan.scanned(REPO, _Docker())
+        scan.scanned(REPO, partial(_ran, _docker()))

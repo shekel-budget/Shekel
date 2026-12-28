@@ -29,6 +29,7 @@ import json
 import sys
 import time
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -136,97 +137,107 @@ class Wanted:
         new.rename(self._path)
 
 
+@dataclass
 class Filler:
-    """Keeps the store holding what the repositories' branches name."""
+    """What fills ``stock`` with what ``branches`` name, and what it keeps from one pass to the
+    next: ``wanted``, what each pass found named; ``debian``, Debian's packages; ``pins``, what
+    each branch's commit pins, so a commit is read, and one that cannot be is logged, once and not
+    every pass; ``failed``, when each thing that failed is tried again; and ``silent``, the
+    repositories that did not answer the last pass.
+    """
 
-    def __init__(self, branches: Branches, stock: Stock, wanted: Wanted) -> None:
-        """Fill ``stock`` for ``branches``, noting in ``wanted`` what each pass finds named."""
-        self._branches = branches
-        self._stock = stock
-        self._wanted = wanted
-        self._debian = DebianPackages(stock)
-        # What each branch's commit pins, so a commit is read, and one that cannot be is logged,
-        # once and not every pass.
-        self._pins: dict[str, frozenset[Pin]] = {}
-        # When each thing that failed is tried again.
-        self._failed: dict[Pin | str, float] = {}
-        # The repositories that did not answer the last pass.
-        self._silent: set[str] = set()
+    branches: Branches
+    stock: Stock
+    wanted: Wanted
+    debian: DebianPackages
+    pins: dict[str, frozenset[Pin]] = field(default_factory=dict)
+    failed: dict[Pin | str, float] = field(default_factory=dict)
+    silent: set[str] = field(default_factory=set)
 
-    def run_pass(self) -> None:
-        """Look at every branch once, and fetch what any of them names that is not stored."""
-        began = time.time_ns()
-        silent = self._branches.update()
-        for name in sorted(silent.keys() - self._silent):
-            _say(f"{name} does not answer: {silent[name]}")
-        for name in sorted(self._silent - silent.keys()):
-            _say(f"{name} answers again")
-        self._silent = set(silent)
-        commits = self._branches.commits()
-        self._pins = {commit: self._pins[commit] if commit in self._pins
-                      else self._read(commit, name) for commit, name in commits.items()}
-        named = set().union(*self._pins.values())
-        steps = {pin for pin in named if pin.kind == "debian"}
-        named -= steps
-        today = datetime.now(UTC).date()
-        changed = self._wanted.name(named, today)
-        missing = [pin for pin in sorted(named) if not self._stock.holds(pin)
-                   and time.monotonic() >= self._failed.get(pin, 0)]
-        if changed or missing:
-            self._tidy(today)
-        for pin in missing:
-            self._fetch(pin)
-        if self._debian.due(steps) and time.monotonic() >= self._failed.get(_DEBIAN, 0):
-            self._refresh_debian(steps)
-        if not silent:
-            self._stock.mark_pass(began)
 
-    def _read(self, commit: str, name: str) -> frozenset[Pin]:
-        """What ``commit``, on the branch ``name`` (OWNER/NAME/BRANCH), pins: nothing when its list
-        cannot be read whole, which is logged.
-        """
-        try:
-            return frozenset(read_pins(self._branches.copy, commit))
-        except PinError as error:
-            owner, repository, branch = name.split("/", 2)
-            _say(f"nothing is fetched for {branch} ({commit}) of {owner}/{repository}: {error}")
-            return frozenset()
+def started(branches: Branches, stock: Stock, wanted: Wanted) -> Filler:
+    """A filler of ``stock`` that has made no pass yet."""
+    return Filler(branches, stock, wanted, DebianPackages(stock))
 
-    def _fetch(self, pin: Pin) -> None:
-        """Put the input ``pin`` names in the store, or say why not and when it is tried again."""
-        started = time.monotonic()
-        try:
-            fetch_input(self._stock, pin)
-        except FetchError as error:
-            self._failed[pin] = time.monotonic() + _RETRY_SECONDS
-            _say(f"not stored, and tried again in {_RETRY_SECONDS} s: {pin.kind} {pin.address} "
-                 f"{pin.fingerprint}: {error}")
-            return
-        self._failed.pop(pin, None)
-        _say(f"stored {pin.kind} {pin.address} {pin.fingerprint} "
-             f"in {time.monotonic() - started:.1f} s")
 
-    def _refresh_debian(self, steps: set[Pin]) -> None:
-        """Fetch Debian's packages anew for ``steps``, or say why not and when it tries again."""
-        started = time.monotonic()
-        try:
-            refused = self._debian.refresh(steps)
-        except FetchError as error:
-            self._failed[_DEBIAN] = time.monotonic() + _RETRY_SECONDS
-            _say(f"{_DEBIAN} not fetched anew, and tried again in {_RETRY_SECONDS} s: {error}")
-            return
-        for step, why in refused.items():
-            _say(f"{_DEBIAN} left out those of a step apt refuses: apt-get {step.address}: {why}")
-        _say(f"{_DEBIAN} fetched anew in {time.monotonic() - started:.1f} s")
+def run_pass(filler: Filler) -> None:
+    """Look at every branch once, and fetch what any of them names that is not stored."""
+    began = time.time_ns()
+    silent = filler.branches.update()
+    for name in sorted(silent.keys() - filler.silent):
+        _say(f"{name} does not answer: {silent[name]}")
+    for name in sorted(filler.silent - silent.keys()):
+        _say(f"{name} answers again")
+    filler.silent = set(silent)
+    commits = filler.branches.commits()
+    filler.pins = {commit: filler.pins[commit] if commit in filler.pins
+                   else _read(filler.branches, commit, name) for commit, name in commits.items()}
+    named = set().union(*filler.pins.values())
+    steps = {pin for pin in named if pin.kind == "debian"}
+    named -= steps
+    today = datetime.now(UTC).date()
+    changed = filler.wanted.name(named, today)
+    missing = [pin for pin in sorted(named) if not filler.stock.holds(pin)
+               and time.monotonic() >= filler.failed.get(pin, 0)]
+    if changed or missing:
+        _tidy(filler.stock, filler.wanted, today)
+    for pin in missing:
+        _fetch(filler, pin)
+    if filler.debian.due(steps) and time.monotonic() >= filler.failed.get(_DEBIAN, 0):
+        _refresh_debian(filler, steps)
+    if not silent:
+        filler.stock.mark_pass(began)
 
-    def _tidy(self, today: date) -> None:
-        """Delete what no branch has named for long enough, and more of it while room is short."""
-        self._wanted.forget_before(today - _KEEP)
-        self._stock.tidy(self._wanted.pins())
-        while self._stock.size() > _SIZE_LIMIT - _ROOM and self._wanted.oldest() < today:
-            self._wanted.forget_before(self._wanted.oldest() + timedelta(days=1))
-            self._stock.tidy(self._wanted.pins())
-        self._wanted.save()
+
+def _read(branches: Branches, commit: str, name: str) -> frozenset[Pin]:
+    """What ``commit``, on the branch ``name`` (OWNER/NAME/BRANCH), pins: nothing when its list
+    cannot be read whole, which is logged.
+    """
+    try:
+        return frozenset(read_pins(branches.copy, commit))
+    except PinError as error:
+        owner, repository, branch = name.split("/", 2)
+        _say(f"nothing is fetched for {branch} ({commit}) of {owner}/{repository}: {error}")
+        return frozenset()
+
+
+def _fetch(filler: Filler, pin: Pin) -> None:
+    """Put the input ``pin`` names in the store, or say why not and when it is tried again."""
+    began = time.monotonic()
+    try:
+        fetch_input(filler.stock, pin)
+    except FetchError as error:
+        filler.failed[pin] = time.monotonic() + _RETRY_SECONDS
+        _say(f"not stored, and tried again in {_RETRY_SECONDS} s: {pin.kind} {pin.address} "
+             f"{pin.fingerprint}: {error}")
+        return
+    filler.failed.pop(pin, None)
+    _say(f"stored {pin.kind} {pin.address} {pin.fingerprint} "
+         f"in {time.monotonic() - began:.1f} s")
+
+
+def _refresh_debian(filler: Filler, steps: set[Pin]) -> None:
+    """Fetch Debian's packages anew for ``steps``, or say why not and when it tries again."""
+    began = time.monotonic()
+    try:
+        refused = filler.debian.refresh(steps)
+    except FetchError as error:
+        filler.failed[_DEBIAN] = time.monotonic() + _RETRY_SECONDS
+        _say(f"{_DEBIAN} not fetched anew, and tried again in {_RETRY_SECONDS} s: {error}")
+        return
+    for step, why in refused.items():
+        _say(f"{_DEBIAN} left out those of a step apt refuses: apt-get {step.address}: {why}")
+    _say(f"{_DEBIAN} fetched anew in {time.monotonic() - began:.1f} s")
+
+
+def _tidy(stock: Stock, wanted: Wanted, today: date) -> None:
+    """Delete what no branch has named for long enough, and more of it while room is short."""
+    wanted.forget_before(today - _KEEP)
+    stock.tidy(wanted.pins())
+    while stock.size() > _SIZE_LIMIT - _ROOM and wanted.oldest() < today:
+        wanted.forget_before(wanted.oldest() + timedelta(days=1))
+        stock.tidy(wanted.pins())
+    wanted.save()
 
 
 def _name(address: str) -> str:
@@ -244,10 +255,10 @@ def main() -> None:
     if len(sys.argv) < 4:
         sys.exit(f"usage: {sys.argv[0]} STORE STATE REPOSITORY...")
     state = Path(sys.argv[2])
-    filler = Filler(Branches(sys.argv[3:], state / "repository.git"),
-                    Stock(Path(sys.argv[1]), _SIZE_LIMIT), Wanted(state / "wanted.json"))
+    filler = started(Branches(sys.argv[3:], state / "repository.git"),
+                     Stock(Path(sys.argv[1]), _SIZE_LIMIT), Wanted(state / "wanted.json"))
     while True:
-        filler.run_pass()
+        run_pass(filler)
         time.sleep(_PASS_SECONDS)
 
 

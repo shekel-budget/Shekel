@@ -15,7 +15,7 @@ from tools.ci.environment import NotSet
 from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, CLOUDFLARE, DOOR, DOWN, HOST, LANDING,
                                 QUOTED, TIMEOUT_SECONDS, USER_AGENT, WAITS, Answer, DoorError,
                                 Route, posted)
-from tools.ci.wire import Reply, Unanswered, Wire
+from tools.ci.wire import Reply, Unanswered, wired
 from tools.quill._ci_door import Merge, refusals
 from tools.quill._git import Stamp
 
@@ -44,7 +44,8 @@ def _door(status: int, payload: object) -> Reply:
     return Reply(status, json.dumps(payload), "application/json")
 
 
-def _sender(wire: Wire, waited: list[float]) -> Callable[[Route, object], Answer]:
+def _sender(wire: Callable[..., http.client.HTTPConnection], waited: list[float]
+            ) -> Callable[[Route, object], Answer]:
     """The client's send over ``wire``, each wait kept in ``waited``."""
     return lambda route, body: posted(route, body, wire, waited.append)
 
@@ -59,13 +60,13 @@ def _secrets(monkeypatch):
 
 def _ask(*answers: Reply | Unanswered | OSError):
     """Ask the door over a wire giving ``answers``: what :func:`refusals` returns or raises,
-    the wire, and each wait it slept."""
-    wire, waited = Wire(*answers), []
+    each connection it opened, and each wait it slept."""
+    opened, waited = [], []
     try:
-        outcome: object = refusals(MERGE, _sender(wire, waited))
+        outcome: object = refusals(MERGE, _sender(wired(opened, *answers), waited))
     except DoorError as error:
         outcome = error
-    return outcome, wire, waited
+    return outcome, opened, waited
 
 
 @pytest.mark.usefixtures("secrets")
@@ -74,9 +75,9 @@ def test_the_request_posts_the_merge_with_the_three_secrets_and_its_name():
     bearer and the client's own name, the only one sent, a JSON body of the door's seven
     members, each set of numbers in order and each commit's trailers in theirs, and the
     timeout."""
-    outcome, wire, waited = _ask(_door(200, {"refusals": []}))
-    assert outcome == [] and not waited and len(wire.opened) == 1
-    request = wire.opened[0]
+    outcome, opened, waited = _ask(_door(200, {"refusals": []}))
+    assert outcome == [] and not waited and len(opened) == 1
+    request = opened[0]
     assert (request.host, request.line) == (HOST, "POST /ci/landing HTTP/1.1")
     assert URL == f"https://{HOST}/ci/landing"
     headers = request.headers
@@ -98,20 +99,21 @@ def test_the_request_posts_the_merge_with_the_three_secrets_and_its_name():
 @pytest.mark.usefixtures("secrets")
 def test_a_branch_of_another_repository_is_sent_as_null():
     """``head`` None is JSON's null, as the door reads a branch of another repository."""
-    wire = Wire(_door(200, {"refusals": []}))
+    opened = []
+    wire = wired(opened, _door(200, {"refusals": []}))
     merge = Merge(None, frozenset({5}), frozenset({5}), frozenset(), frozenset(), (),
                   frozenset({5}))
     refusals(merge, _sender(wire, []))
-    assert len(wire.opened) == 1
-    assert json.loads(wire.opened[0].body)["head"] is None
+    assert len(opened) == 1
+    assert json.loads(opened[0].body)["head"] is None
 
 
 @pytest.mark.usefixtures("secrets")
 def test_a_200_of_refusals_answers_its_sentences_in_the_doors_order():
     """The door's sentences, as it ordered them."""
     said = ["plan/ships/4288: the plan holds no ruling#4288", "plan/tasks/4290: a first"]
-    outcome, wire, waited = _ask(_door(200, {"refusals": said}))
-    assert outcome == said and len(wire.opened) == 1 and not waited
+    outcome, opened, waited = _ask(_door(200, {"refusals": said}))
+    assert outcome == said and len(opened) == 1 and not waited
 
 
 #: Each answer that judged nothing, and is final at once: the door's JSON errors and the
@@ -138,10 +140,10 @@ FINAL: dict[str, Reply] = {
 def test_an_answer_that_judged_nothing_raises_quoting_its_status_and_body_at_once(answer):
     """Any answer but a 200 judged nothing: it raises quoting its status and its body's start,
     and is never asked again, since a wrong key or a malformed request never mends itself."""
-    outcome, wire, waited = _ask(answer)
+    outcome, opened, waited = _ask(answer)
     assert isinstance(outcome, DoorError)
     assert f"POST {URL} -> {answer.status}: {answer.body}" == str(outcome)
-    assert len(wire.opened) == 1 and not waited
+    assert len(opened) == 1 and not waited
 
 
 #: Each 200 whose body is not exactly the door's refusals.
@@ -161,20 +163,20 @@ OTHER_200S: dict[str, Reply] = {
 @pytest.mark.parametrize("answer", OTHER_200S.values(), ids=OTHER_200S.keys())
 def test_a_200_of_another_shape_raises_quoting_it(answer):
     """A 200 whose body is not exactly ``{"refusals": [text, ...]}`` is no judgement."""
-    outcome, wire, _ = _ask(answer)
+    outcome, opened, _ = _ask(answer)
     assert isinstance(outcome, DoorError)
     assert str(outcome) == (f"POST {URL} -> 200 with a body that is not the door's refusals: "
                             f"{answer.body}")
-    assert len(wire.opened) == 1
+    assert len(opened) == 1
 
 
 @pytest.mark.usefixtures("secrets")
 def test_a_redirect_is_not_followed():
     """A 3xx is an answer that judged nothing: the request is never sent on, with the
     tracker's landing key, to where it points."""
-    outcome, wire, _ = _ask(Reply(307, "", fields={"Location": "https://elsewhere/"}))
+    outcome, opened, _ = _ask(Reply(307, "", fields={"Location": "https://elsewhere/"}))
     assert isinstance(outcome, DoorError) and str(outcome) == f"POST {URL} -> 307: "
-    assert len(wire.opened) == 1
+    assert len(opened) == 1
 
 
 @pytest.mark.usefixtures("secrets")
@@ -213,9 +215,9 @@ def test_the_answers_asked_again_are_the_rulings_three():
 def test_a_door_down_for_now_is_asked_again_after_five_seconds(made):
     """One answer meaning down for now, then the door's refusals: asked twice, five seconds
     apart, the same request each time, and its sentences answered."""
-    outcome, wire, waited = _ask(made(), _door(200, {"refusals": ["one"]}))
-    assert outcome == ["one"] and len(wire.opened) == 2 and waited == [5]
-    sent = {bytes(opened.data) for opened in wire.opened if opened.data}
+    outcome, opened, waited = _ask(made(), _door(200, {"refusals": ["one"]}))
+    assert outcome == ["one"] and len(opened) == 2 and waited == [5]
+    sent = {bytes(each.data) for each in opened if each.data}
     assert len(sent) == 1  # one request, sent again unchanged where the first was sent at all
 
 
@@ -226,11 +228,11 @@ def test_a_door_down_each_time_raises_after_the_waits_quoting_its_last_answer(do
     raised, saying how many times it was asked and how long it waited in all."""
     answers = [DOWN_ANSWERS[down]() for _ in range(5)]
     status, body = answers[-1].status, answers[-1].body
-    outcome, wire, waited = _ask(*answers)
+    outcome, opened, waited = _ask(*answers)
     assert isinstance(outcome, DoorError)
     assert str(outcome) == (f"POST {URL} -> {status} after asking 5 times, waiting 60 s in all: "
                             f"{body}")
-    assert len(wire.opened) == 5 and waited == [5, 10, 15, 30]
+    assert len(opened) == 5 and waited == [5, 10, 15, 30]
 
 
 @pytest.mark.usefixtures("secrets")
@@ -238,36 +240,36 @@ def test_a_door_never_reached_raises_after_the_waits_naming_the_failure():
     """A connection that fails each time: the same waits, then a :class:`DoorError` naming
     the last failure, which it is raised from."""
     failures = [ConnectionRefusedError(f"refused {each}") for each in range(5)]
-    outcome, wire, waited = _ask(*failures)
+    outcome, opened, waited = _ask(*failures)
     assert isinstance(outcome, DoorError) and outcome.__cause__ is failures[-1]
     assert str(outcome) == (f"POST {URL} -> no answer after asking 5 times, waiting 60 s in "
                             "all: refused 4")
-    assert len(wire.opened) == 5 and waited == [5, 10, 15, 30]
+    assert len(opened) == 5 and waited == [5, 10, 15, 30]
 
 
 @pytest.mark.usefixtures("secrets")
 def test_a_final_answer_after_a_down_one_raises_at_once_saying_so():
     """Down, then a wrong key: the wrong key is final, raised after the one wait, saying the
     door was asked twice."""
-    outcome, wire, waited = _ask(Reply(502, NGINX_502),
-                                 _door(401, {"error": "not the tracker's key"}))
+    outcome, opened, waited = _ask(Reply(502, NGINX_502),
+                                   _door(401, {"error": "not the tracker's key"}))
     assert isinstance(outcome, DoorError)
     assert str(outcome) == (f"POST {URL} -> 401 after asking 2 times, waiting 5 s in all: "
                             '{"error": "not the tracker\'s key"}')
-    assert len(wire.opened) == 2 and waited == [5]
+    assert len(opened) == 2 and waited == [5]
 
 
 @pytest.mark.usefixtures("secrets")
 def test_another_failure_of_the_request_raises_at_once():
     """A failure of the request that is no connection failing or timing out (a body cut off
     before the length it named) is never asked again."""
-    outcome, wire, waited = _ask(Reply(200, "{", "application/json",
-                                       {"Content-Length": "10"}))
+    outcome, opened, waited = _ask(Reply(200, "{", "application/json",
+                                         {"Content-Length": "10"}))
     assert isinstance(outcome, DoorError)
     assert isinstance(outcome.__cause__, http.client.IncompleteRead)
     assert str(outcome) == (f"POST {URL} -> no answer: IncompleteRead(1 bytes read, 9 more "
                             "expected)")
-    assert len(wire.opened) == 1 and not waited
+    assert len(opened) == 1 and not waited
 
 
 @pytest.mark.parametrize("missing", list(SECRETS))
@@ -284,11 +286,12 @@ def test_a_secret_unset_or_empty_raises_when_the_request_would_be_sent(
             monkeypatch.setenv(name, value)
         elif not unset:
             monkeypatch.setenv(name, "")
-    wire = Wire()
+    opened = []
+    wire = wired(opened)
     with pytest.raises(NotSet, match=f"^{missing} is not set, so the plan tracker's ci door "
                                      "cannot be asked$"):
         refusals(merge, _sender(wire, []))
-    assert not wire.opened
+    assert not opened
 
 
 #: Values of a secret no header carries as it is, each a value mistyped or pasted with more
@@ -308,14 +311,15 @@ def test_a_secret_no_header_carries_raises_naming_it_and_never_its_value(monkeyp
     secret and never its value, which the check would print to the run's log: the sentence is
     the same whatever the value."""
     monkeypatch.setenv(name, value)
-    wire = Wire()
+    opened = []
+    wire = wired(opened)
     with pytest.raises(DoorError) as raised:
         refusals(MERGE, _sender(wire, []))
     assert str(raised.value) == (
         f"{name} holds whitespace, a control or a non-ASCII character, which no value of it "
         "holds, so the plan tracker's ci door cannot be asked: set the secret again (its value "
         "is not shown)")
-    assert not wire.opened
+    assert not opened
 
 
 def test_the_door_is_asked_through_the_client_by_default():

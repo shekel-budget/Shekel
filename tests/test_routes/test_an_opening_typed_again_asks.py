@@ -28,9 +28,12 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.services import transfer_service
+from app.models.transfer import Transfer
+from app.services import money_writer, transfer_service
 from app.services.balance_at import BalanceContext, balance_at
-from app.services.cash_ledger import account_opening_fact
+from app.services.cash_anchor_service import apply_anchor_true_up
+from app.services.cash_ledger import account_opening_fact, governing_anchor
+from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service import BalanceAnswer
 from tests._settle_days import press_paid_on_transfer
 from tests._test_helpers import create_account_via_service, create_transfer
@@ -325,3 +328,144 @@ def test_nothing_to_ask_saves_at_once(savings):
     assert "opening_answer-" not in savings.page
     assert savings.saves(opening_equity="800.00").status_code == 302
     assert savings.reads() == Decimal("800.00")
+
+
+class TestWhatItSaysMayBeDatedByThatDay:
+    """The card's first sentence: today's, until he says a transfer was not in the balance."""
+
+    _TODAYS = (
+        "anything that moved by then is already inside it -- which is why nothing this account "
+        "records may be dated on or before it."
+    )
+    _BUT_FOR_ONE = (
+        "anything that moved by then is already inside it, unless you said a transfer was not. "
+        "Nothing else this account records may be dated on or before it."
+    )
+
+    def _says(self, edit):
+        """Which of the two the page says, by name, and never both."""
+        edit.visit()
+        words = _words(edit.page)
+        (said,) = [
+            name for name, sentence in (("today's", self._TODAYS), ("but for", self._BUT_FOR_ONE))
+            if sentence in words
+        ]
+        return said
+
+    @staticmethod
+    def _said_not_in_it(savings, *, out=False):
+        """Plan $200.00 into savings, or out of it, and say the $1,000.00 had not got it."""
+        ends = (savings.account, savings.checking)
+        transfer = create_transfer(
+            savings.seed_user, *(ends if out else ends[::-1]), savings.paychecks[1],
+            amount=Decimal("200.00"), due_date=_JAN_16,
+        )
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, opening_answers=(
+                BalanceAnswer(account_opening_fact(savings.account.id).balance_id, False),
+            ),
+        )
+        db.session.commit()
+        return transfer
+
+    @pytest.mark.parametrize("out", [False, True], ids=["in", "out"])
+    @pytest.mark.parametrize("had, says", [
+        (None, "today's"), (True, "today's"), (False, "but for"),
+    ])
+    def test_a_transfer_marked_paid(self, savings, out, had, says):
+        """Nobody said, he said it was in it, and he said it was not."""
+        assert self._says(savings) == "today's"
+
+        savings.moved(had, out=out)
+
+        assert self._says(savings) == says
+
+    @pytest.mark.parametrize("out", [False, True], ids=["in", "out"])
+    def test_one_still_to_be_paid(self, savings, out):
+        """His No is on the transfer until it is Paid."""
+        self._said_not_in_it(savings, out=out)
+
+        assert self._says(savings) == "but for"
+
+    def test_one_cancelled(self, savings):
+        """It will move nothing."""
+        transfer = self._said_not_in_it(savings)
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, status_id=ref_cache.status_id(StatusEnum.CANCELLED),
+        )
+        db.session.commit()
+
+        assert self._says(savings) == "today's"
+
+    def test_one_hidden_with_its_archived_item(self, savings):
+        """No page shows it, so this one does not speak of it."""
+        transfer = self._said_not_in_it(savings)
+        transfer_service.hide_transfer(transfer.id, transfer.user_id)
+        db.session.commit()
+
+        assert self._says(savings) == "today's"
+
+    def test_the_other_accounts_answer_is_not_its_own(self, savings):
+        """$200.00 between two opened that day: in what one opened with, still in the other's."""
+        left = savings.account
+        savings.open("Money Market")
+        reached = savings.account
+        transfer = create_transfer(
+            savings.seed_user, left, reached, savings.paychecks[1],
+            amount=Decimal("200.00"), due_date=_JAN_16,
+        )
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, status_id=ref_cache.status_id(StatusEnum.DONE),
+            opening_answers=tuple(
+                BalanceAnswer(account_opening_fact(account.id).balance_id, had)
+                for account, had in ((left, False), (reached, True))
+            ),
+        )
+        db.session.commit()
+
+        assert self._says(savings) == "today's"
+        savings.account = left
+        assert self._says(savings) == "but for"
+
+    def test_nor_beside_its_own_about_a_later_balance(self, savings):
+        """Not in what savings opened with, nor out of a balance typed for checking since."""
+        moved = db.session.get(Transfer, savings.moved(False))
+        apply_anchor_true_up(
+            account=savings.checking, new_balance=Decimal("1000.00"), observed_on=_JAN_17,
+        )
+        money_writer.not_in_balance(
+            transfer_sides(moved)[0].record.id, governing_anchor(savings.checking.id).anchor_id,
+        )
+        db.session.commit()
+        savings.account = savings.checking
+
+        assert self._says(savings) == "today's"
+
+    def test_not_out_of_one_typed_since_either(self, savings):
+        """Money still in a balance typed the next day was still in the one before it."""
+        moved = db.session.get(Transfer, savings.moved(False, out=True))
+        apply_anchor_true_up(
+            account=savings.account, new_balance=Decimal("1000.00"), observed_on=_JAN_17,
+        )
+        money_writer.not_in_balance(
+            transfer_sides(moved)[0].record.id, governing_anchor(savings.account.id).anchor_id,
+        )
+        db.session.commit()
+
+        assert self._says(savings) == "but for"
+
+    def test_a_card_payment_long_after_it_opened(self, edit):
+        """Not in a balance typed for the card since: no word on what it was opened with."""
+        edit.open("Credit Card", "-800.00")
+        payment = edit.moved(on=_JAN_17)
+        apply_anchor_true_up(
+            account=edit.account, new_balance=Decimal("-600.00"), observed_on=_JAN_19,
+        )
+        last = governing_anchor(edit.account.id).anchor_id
+        transfer_service.update_transfer(
+            payment, edit.seed_user["user"].id, balance_answer=BalanceAnswer(last, False),
+        )
+        db.session.commit()
+        assert db.session.get(Transfer, payment).after_balance_id == last
+
+        assert self._says(edit) == "today's"

@@ -82,6 +82,8 @@
      asked             -- ``(TransferAsked, his answer or None)`` for each of those
                           transfers, else empty; with it ``refusal``, what the save
                           said, and ``before``, what the books open with until it saves.
+     lacked_a_transfer -- whether he has said a transfer was not in this balance, which
+                          the first sentence then says (step#7251).
 #}
 <div class="card mt-4" id="books-opening">
   <div class="card-header d-flex justify-content-between align-items-center gap-2">
@@ -101,8 +103,10 @@
       <strong>{{ books_opening.opened_on.strftime('%b %-d, %Y') }}</strong>
       {% if books_opening.asks_owed %}owing{% else %}holding{% endif %} <strong>{{ money(books_opening.equity) }}</strong>{% if books_opening.asks_rewards %}{% if books_opening.rewards is not none %}, with <strong>{{ money(books_opening.rewards) }}</strong> of cash back{% else %}, its cash back not stated{% endif %}{% endif %}. That figure is
       the closing balance for that day, so anything that moved by then is
-      already inside it, unless you said a transfer was not. Nothing else this
-      account records may be dated on or before it.
+      already inside it{% if books_opening.lacked_a_transfer %}, unless you said
+      a transfer was not. Nothing else this account records may be dated on or
+      before it.{% else %} -- which is why nothing this account records may be
+      dated on or before it.{% endif %}
       {% if not books_opening.declared %}
       Nobody stated this figure: it was worked out from the balances you
       recorded later, so it can be wrong. If your bank shows a different one,

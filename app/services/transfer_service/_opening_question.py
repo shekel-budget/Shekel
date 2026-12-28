@@ -54,18 +54,21 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy import and_, or_
+
 from app import ref_cache
 from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import PageOutOfDate, ValidationError
+from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import liability_sign, money_writer
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import account_opening_fact
-from app.services.money_moved import Side, payments_of
+from app.services.money_moved import Side, every_transfer_on, payments_of
 from app.services.pay_calendar import PayCalendar
 from app.services.settle_day import SettleDay
-from app.services.transfer_legs import side_legs, transfer_sides
+from app.services.transfer_legs import preload_side_records, side_legs, transfer_sides
 from app.services.transfer_service._balance_answer import side_id_of
 from app.services.transfer_service._balance_question import (
     AnswerRefused,
@@ -82,6 +85,7 @@ from app.services.transfer_service._opening_reach import (
 from app.services.transfer_service._side_days import PairDays
 from app.utils.balance_predicates import (
     enters_settled_band,
+    is_projected_clause,
     settled_status_ids,
 )
 from app.utils.dates import day_with_year_if_not_this
@@ -433,6 +437,43 @@ def opening_asked_of_a_line(
         return None
     question = _SideAsked(account, arriving, None, None).question(posted_on)
     return question if question is not None and question.is_asked else None
+
+
+def an_opening_lacked_a_transfer(account: Account) -> bool:
+    """Return whether he has said the balance *account* was opened with had not got a transfer.
+
+    Its edit page says so then of what may be dated by that day (step#7251).  That a balance
+    typed since had not got one says it of the opening too, where the transfer was planned by
+    the day it opened.
+
+    Args:
+        account: The account.
+    """
+    paid = [
+        share.plan.transfer for share in every_transfer_on(account.id)
+        if share.side.after_balance_id is not None
+    ]
+    preload_side_records(paid)
+    planned = db.session.query(Transfer).filter(
+        Transfer.is_deleted.is_(False),
+        is_projected_clause(Transfer),
+        or_(
+            and_(
+                Transfer.from_account_id == account.id,
+                Transfer.paying_after_balance_id.isnot(None),
+            ),
+            and_(
+                Transfer.to_account_id == account.id,
+                Transfer.after_balance_id.isnot(None),
+            ),
+        ),
+    ).all()
+    return any(
+        question.is_asked and question.already_counted is False
+        for transfer in paid + planned for side in _both_sides(transfer)
+        if side.account.id == account.id
+        and (question := side.question(dated_from(transfer))) is not None
+    )
 
 
 def _sides_asked(transfer: Transfer) -> tuple[_SideAsked, ...]:

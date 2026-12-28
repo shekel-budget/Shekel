@@ -74,7 +74,11 @@ from app.services.opening_service import OpeningRestatementOutcome
 from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import StrandedRow, first_row_an_opening_strands
 from app.services.recurrence import RecurrenceGenerationError, RecurrenceResolutionError
-from app.services.transfer_service import RetypeAnswer, TransfersUnanswered
+from app.services.transfer_service import (
+    RetypeAnswer,
+    TransfersUnanswered,
+    an_opening_lacked_a_transfer,
+)
 from app.utils.account_validation import _opening_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import day_with_year_if_not_this, display_today
@@ -355,10 +359,12 @@ def books_opening_context(account: Account) -> "dict | None":
         :class:`OpeningCeiling` carrying the date box's ``max`` and the
         sentence naming which of the FIVE bounds set it, ``typed`` (what the boxes
         hold, the standing figures here) and ``asked`` (the transfers a refused
-        save asks about, none here: :func:`_asks_of_each_transfer`) -- or ``None`` for
-        an AMORTIZING account, whose opening is its loan's original principal,
-        and where a broken invariant costs the card (no opening row, or a
-        recurring rule that cannot be walked).
+        save asks about, none here: :func:`_asks_of_each_transfer`) and
+        ``lacked_a_transfer`` (whether he has said the balance had not got one, which
+        its first sentence then says) -- or ``None`` for an AMORTIZING account,
+        whose opening is its loan's original principal, and where a broken
+        invariant costs the card (no opening row, or a recurring rule that cannot
+        be walked).
         ``None`` rather than a flag the template branches on: a card that must
         not be offered is absent, not disabled, which is the dead-end
         affordance rule ``anchor.anchor_form`` states.
@@ -440,6 +446,7 @@ def books_opening_context(account: Account) -> "dict | None":
             opened_on=opening.opened_on, equity=shown, rewards=opening.opening_rewards,
         ),
         "asked": (),
+        "lacked_a_transfer": an_opening_lacked_a_transfer(account),
     }
 
 

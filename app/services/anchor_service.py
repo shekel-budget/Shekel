@@ -435,12 +435,10 @@ def resolve_observation_day(
 def earliest_observable_day(account: Account) -> date:
     """Return the first day a balance may be typed for on *account*.
 
-    The later of where the owner's recorded history starts
-    (:func:`app.services.pay_period_service.earliest_recordable_day`) and the day the
-    account's books opened: the balances an account is read from start at its opening's
-    (:func:`app.services.typed_balances.from_the_opening_on_clause`), so one typed for a day
-    before it would be saved and shown nowhere (finding#1444).  The balance form's own
-    ``min`` too, so a browser refuses what the save would.
+    Where the owner's recorded history starts
+    (:func:`app.services.pay_period_service.earliest_recordable_day`), or the day the
+    account's balances are read from where that is later (:func:`_balances_read_from`).  The
+    balance form's own ``min`` too, so a browser refuses what the save would.
 
     Args:
         account: The account, its books open.
@@ -448,19 +446,33 @@ def earliest_observable_day(account: Account) -> date:
     Returns:
         The day.
     """
-    return max(
-        pay_period_service.earliest_recordable_day(account.user_id),
-        cash_ledger.required_books_start(account.id).opened_on,
-    )
+    recorded_from = pay_period_service.earliest_recordable_day(account.user_id)
+    read_from = _balances_read_from(account)
+    return recorded_from if read_from is None else max(recorded_from, read_from)
+
+
+def _balances_read_from(account: Account) -> date | None:
+    """Return the day of the balance *account*'s opening names, or ``None`` where it names none.
+
+    An account whose opening names the balance he typed is read from that balance on
+    (:func:`app.services.typed_balances.from_the_opening_on_clause`), so one typed for a day
+    before it would be saved and shown nowhere (finding#1444).  One whose opening the app
+    worked out keeps every balance typed for it, so a day before is a day like any other.
+
+    Args:
+        account: The account, its books open.
+    """
+    opening = cash_ledger.account_opening_fact(account.id)
+    return None if opening.balance_id is None else opening.opened_on
 
 
 def observation_day_for(account: Account, observed_on: date | None) -> ObservationDay:
     """Return the civil day a balance is typed for on *account*, whose books are open.
 
-    :func:`resolve_observation_day`, and one rule more: not before the account's books
-    opened (:func:`earliest_observable_day`).  What the account held earlier is said by
-    opening its books earlier, which that refusal names.  Adding an account asks the first
-    alone, since the balance typed there is what opens them.
+    :func:`resolve_observation_day`, and one rule more: not before the balance the account was
+    opened with, where he typed one (:func:`_balances_read_from`).  What the account held
+    earlier is said by opening its books earlier, which that refusal names.  Adding an account
+    asks the first alone, since the balance typed there is what opens them.
 
     Args:
         account: The account.  Caller owns the ownership check.
@@ -470,12 +482,12 @@ def observation_day_for(account: Account, observed_on: date | None) -> Observati
         The :class:`ObservationDay`.
 
     Raises:
-        ValidationError: As :func:`resolve_observation_day`, and when the day is before the
-            account's books opened, naming both days and what to change instead.
+        ValidationError: As :func:`resolve_observation_day`, and when the day is before that
+            balance's, naming both days and what to change instead.
     """
     day = resolve_observation_day(account.user_id, observed_on)
-    opened_on = cash_ledger.required_books_start(account.id).opened_on
-    if day.civil_day < opened_on:
+    opened_on = _balances_read_from(account)
+    if opened_on is not None and day.civil_day < opened_on:
         raise ValidationError(
             f"You cannot enter a balance for {day.civil_day.isoformat()}: this account's "
             f"books open on {opened_on.isoformat()}.  To say what it held before that, "

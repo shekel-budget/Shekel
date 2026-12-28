@@ -135,6 +135,7 @@ from app.services.transfer_service._opening_retyped import (
 from app.services.transfer_service._opening_question import (
     OpeningQuestion,
     OpeningUnanswered,
+    an_opening_lacked_a_transfer,
     hear_what_was_left,
     opening_asked_of_a_line,
     openings_left_to_ask,
@@ -194,6 +195,7 @@ __all__ = [
     "RetypeAnswer",
     "TransferAsked",
     "TransfersUnanswered",
+    "an_opening_lacked_a_transfer",
     "ask_again_of_the_opening",
     "PaymentAnswer",
     "PaymentAsked",

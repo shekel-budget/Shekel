@@ -8,7 +8,8 @@ holds no day and no figure of its own, and the account's typed balances are read
   many balances it types.
 * :class:`TestTheBalancesAreReadFromIt` -- what the account's list of typed balances holds once
   its opening has moved, or been typed again.
-* :class:`TestADayBeforeTheBooksOpen` -- a balance typed for one is refused (finding#1444).
+* :class:`TestADayBeforeTheBooksOpen` -- a balance typed for one is refused (finding#1444),
+  where the opening names a balance.
 """
 
 from datetime import timedelta
@@ -21,7 +22,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.account_opening import AccountOpening
-from app.services import anchor_service, cash_anchor_service
+from app.services import anchor_service, cash_anchor_service, pay_period_service
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.cash_ledger import (
     account_opening_fact,
@@ -37,6 +38,7 @@ from app.utils.dates import display_today
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_via_service,
+    restate_opening_equity,
     settle_instant_on,
 )
 
@@ -223,6 +225,31 @@ class TestADayBeforeTheBooksOpen:
         """The bound from its other side, and the first day the form offers."""
         assert anchor_service.earliest_observable_day(card) == opened_on
         assert anchor_service.observation_day_for(card, opened_on).civil_day == opened_on
+
+    def test_where_nobody_typed_the_opening_it_is_taken_and_read(self, card, opened_on):
+        """An opening the app worked out names no balance, and leaves out none (step#7251).
+
+        $10.00 owed is typed for the day before: listed with the $250.00, and what the card
+        reads that day.  The form offers the day, back to the first paycheck's.
+        """
+        earlier = opened_on - _ONE_DAY
+        restate_opening_equity(db.session, card, Decimal("-250.00"))
+        db.session.commit()
+        assert account_opening_fact(card.id).balance_id is None
+
+        cash_anchor_service.apply_anchor_true_up(
+            account=card, new_balance=Decimal("-10.00"), observed_on=earlier,
+        )
+
+        assert _listed(card) == [
+            (earlier, Decimal("-10.00")), (opened_on, Decimal("-250.00")),
+        ]
+        ctx = BalanceContext.build(card.user_id, as_of=display_today())
+        assert cash_balance_at(card, ctx, earlier) == Decimal("-10.00")
+        assert cash_balance_at(card, ctx, opened_on) == Decimal("-250.00")
+        assert anchor_service.earliest_observable_day(card) == (
+            pay_period_service.earliest_recordable_day(card.user_id)
+        ) < opened_on
 
     def test_the_calendars_own_first_day_still_bounds_it(self, card, seed_periods):
         """Books opened before his first paycheck: the paycheck is the later day, and bounds."""

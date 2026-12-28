@@ -502,8 +502,9 @@ class TestLoanPrincipalSettles:
                 "treated as extra principal."
             )
 
+    @pytest.mark.usefixtures("auth_client")
     def test_unsettled_transfer_no_reduction(  # C14-3
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """C14-3: A Projected (unconfirmed) transfer leaves the loan's
         balance unchanged.
@@ -513,17 +514,14 @@ class TestLoanPrincipalSettles:
         the principal.  Without this guard the balance would
         double-count every projected
         recurrence-engine row alongside the actual settlements.
-        The ``auth_client`` fixture is included to keep the test
-        symmetric with the settle-driven cases (and to confirm the
-        Flask test context is live), but no HTTP POST is issued --
-        the transfer remains Projected.
+        It runs signed in, as the settle-driven cases do, but no HTTP
+        POST is issued -- the transfer remains Projected.
 
         The pre-condition reads the transfer and its loan side's record,
         where it read the loan-side income shadow's status until plan step
         ``balance:X-bi-6-4d-2`` made a transfer one row (ruling **R-BAL167**
         class 1): Projected, and no payment recorded on the loan.
         """
-        _ = auth_client  # Fixture kept for context-setup symmetry.
         with app.app_context():
             ctx = self._setup_loan(seed_user, seed_periods)
 

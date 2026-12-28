@@ -44,8 +44,7 @@ from tests._audit_trigger_workloads import (
 
 @pytest.fixture(name="owner")
 def _owner():
-    """The owner every workload writes as (:func:`build_owner`).
-    """
+    """The owner every workload writes as (:func:`build_owner`)."""
     return build_owner()
 
 
@@ -124,9 +123,6 @@ class TestEveryChangedRowIsAuditedOnce:
         report's recorded figures were measured on), all of them by its one
         operation, so a workload that shrinks or stops changing rows fails
         here rather than passing with less, or nothing, to count.
-
-        Pylint: ``unused-argument`` -- ``app`` and ``db`` are requested for the
-        application context and the test's own database.
         """
         workload = workload_class(owner)
         for run in ("first", "repeat"):
@@ -169,9 +165,6 @@ class TestTheMeasuredCostSurfaceIsPinned:
         recorded figures describe the OLD surface (R-BAL144).  The function,
         attachments and three audit-log indexes read are the module's as the
         template installs them (BAL-556).
-
-        Pylint: ``unused-argument`` -- ``app`` and ``db`` are requested for the
-        application context and the test's own database the surface is read from.
         """
         surface = cost_surface()
         fingerprint = fingerprint_of(surface)

@@ -44,9 +44,9 @@ from tests.test_services.test_card_payment_price import _card
 
 
 @pytest.fixture(name="on_jan_22", autouse=True)
-def _on_jan_22(seed_periods):
+def _on_jan_22(request):
     """Today is Jan 22, inside Jan 16's paycheck."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
     with _held_at(_JAN_22):
         yield
 

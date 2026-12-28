@@ -267,8 +267,7 @@ def _opens(tmp_path, pages, kept):
 def _matched_line(
     seed_user, account, day, amount, words, **parents,
 ):
-    """Commit a line of *amount* the bank words as *words*, matched to the parent named.
-    """
+    """Commit a line of *amount* the bank words as *words*, matched to the parent named."""
     line = a_bank_line(
         seed_user, an_import(seed_user, account), amount=amount, posted_on=day, description=words,
     )
@@ -718,8 +717,7 @@ def test_an_envelope_that_goes_back_closes_first_and_carries_nothing(
 def test_one_with_nothing_left_says_what_was_spent_alone(
     seed_periods_today, tmp_path, envelopes, spent, left,
 ):
-    """Gas of 80.00, spent to the cent or 5.00 over, said its plan too, and now does not.
-    """
+    """Gas of 80.00, spent to the cent or 5.00 over, said its plan too, and now does not."""
     rows, here = envelopes
     later = f"page/pay-periods/{seed_periods_today[5].start_date}/carry-forward-preview"
 

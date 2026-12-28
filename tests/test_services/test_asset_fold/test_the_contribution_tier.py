@@ -296,7 +296,6 @@ class TestTheContributionTier:
         )
         assert columns[seed_periods[1].id].contribution == Decimal("190.58")
 
-    # pylint: disable-next=protected-access
     def test_a_LINKED_feed_pricing_zero_folds_exactly_as_NO_feed_does(
         self, seed_user, seed_periods,
     ):

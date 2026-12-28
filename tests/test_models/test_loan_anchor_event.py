@@ -24,8 +24,6 @@ This module exercises three layers of the model contract:
      ``AUDITED_TABLES`` and the new ref enum members resolve via
      ``ref_cache.loan_anchor_source_id``.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest
-# fixture pattern; bodies bind fixtures by name.
 from __future__ import annotations
 
 from datetime import date

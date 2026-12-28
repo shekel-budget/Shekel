@@ -47,13 +47,12 @@ _JUN_1 = date(2026, 6, 1)
 
 
 @pytest.fixture(name="planned")
-def _planned(app, seed_user, seed_periods):
+def _planned(seed_user, seed_periods):
     """A bill and a standing transfer, a price change and a row of each, and an ad-hoc transfer.
 
     Returns:
         ``(bill, standing, ad_hoc transfer's id)``, committed.
     """
-    del app
     savings = create_savings_account(
         seed_user, db.session, "Series Savings", Decimal("0.00"),
     )

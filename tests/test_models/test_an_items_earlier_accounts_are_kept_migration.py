@@ -27,9 +27,9 @@ _TABLES = ("bill_ended_accounts", "transfer_ended_accounts")
 
 
 @pytest.fixture(name="bill_id")
-def _a_bill_and_a_transfer(seed_user, seed_periods):
+def _a_bill_and_a_transfer(request, seed_user):
     """A bill and a transfer, each of every paycheck, committed: the bill's id."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
     bill = bare_expense_template(db.session, seed_user)
     make_every_period_rule(bill)
     savings = create_savings_account(seed_user, db.session, "Savings", Decimal("0.00"))

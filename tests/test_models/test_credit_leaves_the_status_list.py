@@ -46,10 +46,7 @@ def _credit_flags():
 
 @pytest.fixture(autouse=True)
 def _with_credit_back():
-    """Step the case's database down through the revision, so Credit is a status again.
-
-    Pylint: ``redefined-outer-name`` -- the canonical pytest fixture pattern.
-    """
+    """Step the case's database down through the revision, so Credit is a status again."""
     run_migration_callable(M.downgrade, db.session)
 
 

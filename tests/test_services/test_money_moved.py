@@ -94,9 +94,8 @@ def _line(seed_user, account, amount, posted_on):
 
 
 @pytest.fixture(name="world")
-def _world(app, seed_user):
+def _world(seed_user):
     """The paycheck the module's docstring describes."""
-    del app
     checking, card, savings = seed_user["account"], add_card(seed_user), savings_of(seed_user)
     groceries = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
     electric = a_plan(seed_user, "Electric", "120.00")

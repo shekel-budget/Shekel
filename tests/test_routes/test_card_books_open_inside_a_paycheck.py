@@ -101,9 +101,11 @@ def _card_opened(seed_user, day, name="Visa"):
 
 
 @pytest.fixture(name="the_card")
-def _the_card(on_jan_22, seed_user, seed_periods):
+def _the_card(request):
     """The Visa, its books opening Jan 20, four days into Jan 16's paycheck."""
-    del on_jan_22, seed_periods
+    request.getfixturevalue("on_jan_22")
+    seed_user = request.getfixturevalue("seed_user")
+    request.getfixturevalue("seed_periods")
     return _card_opened(seed_user, _JAN_20)
 
 
@@ -376,9 +378,11 @@ class TestTheBooksOpenToday:
     """ruling#4879: the day the books open stays inside them."""
 
     @pytest.fixture(name="opened_today")
-    def _opened_today(self, on_jan_22, seed_user, seed_periods):
+    def _opened_today(self, request):
         """The Visa, its books opening Jan 22, which is today."""
-        del on_jan_22, seed_periods
+        request.getfixturevalue("on_jan_22")
+        seed_user = request.getfixturevalue("seed_user")
+        request.getfixturevalue("seed_periods")
         return _card_opened(seed_user, _JAN_22)
 
     def test_a_bill_set_up_starts_with_the_next_paycheck(

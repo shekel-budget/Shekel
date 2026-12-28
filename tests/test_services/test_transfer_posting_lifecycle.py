@@ -36,8 +36,6 @@ AFTER the origination assertion -- so the settled effect is exactly the
 post-assertion effect riding on top of the opening.  All money is ``Decimal``
 from strings, with the arithmetic shown per the testing standard.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture
-# pattern; test bodies bind fixtures by name.
 from __future__ import annotations
 
 from decimal import Decimal

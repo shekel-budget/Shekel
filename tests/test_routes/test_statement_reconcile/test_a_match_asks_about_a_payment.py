@@ -91,8 +91,7 @@ def _on_jan_22():
 
 @pytest.fixture(name="client")
 def _client(request):
-    """The signed-in client.
-    """
+    """The signed-in client."""
     return request.getfixturevalue("auth_client")
 
 
@@ -730,10 +729,7 @@ class TestASuggestedMatch:
 
     @pytest.mark.usefixtures("client", "balance")
     def test_an_automatic_payment_at_its_own_amount_keeps_it(self, client, seed_user, card):
-        """$800.00 against the $800.00 the card works out asks nothing.
-
-        Pylint: ``unused-argument`` -- *balance* orders the typing before the payoff.
-        """
+        """$800.00 against the $800.00 the card works out asks nothing."""
         _payoff(seed_user, card)
         line = _line(seed_user, "-800.00")
 
@@ -741,10 +737,7 @@ class TestASuggestedMatch:
 
     @pytest.mark.usefixtures("client", "balance")
     def test_an_automatic_payment_near_it_does_not(self, client, seed_user, card):
-        """The bank's $800.10 to the Visa would be written over the $800.00, so that one asks.
-
-        Pylint: ``unused-argument`` -- *balance* orders the typing before the payoff.
-        """
+        """The bank's $800.10 to the Visa would be written over the $800.00, so that one asks."""
         _payoff(seed_user, card)
         line = _line(seed_user, "-800.10", merchant=card.name)
         page = _Reconcile(client, seed_user["account"])
@@ -771,8 +764,7 @@ class TestOnThePage:
     def test_an_answer_outlives_a_redraw(
         self, client, seed_user, seed_periods, balance, payment,
     ):
-        """Ticking another row redraws the pane, with what was answered still chosen.
-        """
+        """Ticking another row redraws the pane, with what was answered still chosen."""
         _water(seed_user, seed_periods)
         line = _line(seed_user, "-245.00")
         page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
@@ -920,8 +912,7 @@ class TestACraftedAnswer:
     def test_an_answer_about_a_row_not_in_the_match(
         self, client, seed_user, seed_periods, card, balance,
     ):
-        """It answers for no payment of this match, so the one matched is still unanswered.
-        """
+        """It answers for no payment of this match, so the one matched is still unanswered."""
         payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         other = _one_off(seed_user, card, seed_periods[1], "75.00", _JAN_17)
         line = _line(seed_user)

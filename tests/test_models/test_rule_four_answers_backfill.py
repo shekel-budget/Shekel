@@ -33,10 +33,6 @@ database is already at head.  It is the same construction
 ``test_merchant_promotion_backfill.py`` uses beside it, and it restores the
 schema on teardown.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern,
-# and ``unused-argument`` is unavoidable for a fixture requested for its side
-# effect -- ``pre_migration_shape`` puts the schema back the way the migration
-# found it and the test bodies do not reference what it yields.
 from __future__ import annotations
 
 

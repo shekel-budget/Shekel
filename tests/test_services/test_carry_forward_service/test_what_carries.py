@@ -606,7 +606,6 @@ class TestCarryForwardStatusRecheck:
         ORM-level flush at the old version succeed, silently
         overwriting our batch.
         """
-            # noqa: pylint: disable=protected-access
         with app.app_context():
             txn = _create_transaction(seed_user, seed_periods, name="Version Bump")
             db.session.commit()

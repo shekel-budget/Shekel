@@ -70,9 +70,8 @@ def _marks(line):
 
 
 @pytest.fixture(name="groceries")
-def _groceries(app, seed_user):
+def _groceries(seed_user):
     """An open $500.00 Groceries envelope on checking."""
-    del app
     return a_plan(seed_user, "Groceries", "500.00", is_envelope=True)
 
 

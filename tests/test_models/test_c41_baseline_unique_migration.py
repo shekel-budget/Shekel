@@ -46,15 +46,6 @@ session's connection so the migration's ``op.create_index`` and the
 ``op.get_bind`` proxy resolve to real DDL through Alembic's
 Operations proxy.  This mirrors the test-c19 round-trip pattern.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture
-# pattern; tests in this file declare local fixtures and consume them
-# under the same names.  ``unused-argument`` is unavoidable for the
-# ``restore_baseline_index`` fixture, which yields nothing and is
-# requested purely so its teardown reaches the test's cleanup phase
-# even on failure.  ``too-many-arguments`` / ``too-many-positional-
-# arguments`` fire on the multi-user integration tests that need
-# four conftest fixtures plus the local restore fixture; the
-# threshold is below pytest's standard fixture footprint.
 from __future__ import annotations
 
 from unittest.mock import patch

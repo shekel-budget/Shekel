@@ -56,8 +56,7 @@ _ONE_PASS = dict.fromkeys((_PERIOD_BUILDS, *_CONTRACT_TABLES), 1)
 
 @pytest.fixture(name="loan")
 def _loan(seed_user, seed_periods, monkeypatch):
-    """Return an ARM with one escrow line and one settled payment, read Mar 20.
-    """
+    """Return an ARM with one escrow line and one settled payment, read Mar 20."""
     freeze_today(monkeypatch, _TODAY)
     account = create_loan_account(
         seed_user, db.session,

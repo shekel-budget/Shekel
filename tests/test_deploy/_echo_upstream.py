@@ -33,8 +33,7 @@ class EchoUpstream(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        """Answer a GET, nginx's readiness probe and the tests' requests.
-        """
+        """Answer a GET, nginx's readiness probe and the tests' requests."""
         self._answer()
 
     def do_HEAD(self) -> None:  # pylint: disable=invalid-name

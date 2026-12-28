@@ -331,8 +331,7 @@ class TestTheBorrowedDayAgainstAStatedBalance:
     def test_the_other_account_reads_short_until_its_own_line_is_matched(
         self, seed_user, sets_it, while_borrowed,
     ):
-        """*while_borrowed*, then $1,500.00 once Savings' line is matched.
-        """
+        """*while_borrowed*, then $1,500.00 once Savings' line is matched."""
         savings = a_savings(seed_user)
         if sets_it:
             make_its_typed_balance_set_it(savings)

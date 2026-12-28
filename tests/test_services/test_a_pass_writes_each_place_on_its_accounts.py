@@ -60,23 +60,21 @@ def _three_accounts(seed_user):
 
 
 @pytest.fixture(name="paychecks", autouse=True)
-def _paychecks(seed_user, accounts):
+def _paychecks(request, seed_user):
     """Ten paychecks, today in the fifth, planned once the accounts are open."""
-    del accounts
+    request.getfixturevalue("accounts")
     return build_periods_today(seed_user)
 
 
 @pytest.fixture(name="rent")
-def _rent(seed_user, paychecks):
+def _rent(seed_user):
     """$1,200.00 of every paycheck, on Checking from its first."""
-    del paychecks
     return make_expense_template(db.session, seed_user)
 
 
 @pytest.fixture(name="put_by")
-def _put_by(seed_user, accounts, paychecks):
+def _put_by(seed_user, accounts):
     """$200.00 of every paycheck, from Checking to Savings from its first."""
-    del paychecks
     savings = db.session.get(type(seed_user["account"]), accounts.savings)
     return make_transfer_template(db.session, seed_user, savings)
 

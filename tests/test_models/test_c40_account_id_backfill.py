@@ -20,11 +20,6 @@ A module-level fixture temporarily drops the NOT NULL constraint on
 rows with NULL ``account_id``, restoring the constraint after each
 test so subsequent tests see the production schema.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture
-# pattern; ``unused-argument`` is unavoidable for fixtures requested
-# for their side effects (the ``nullable_account_id`` fixture relaxes
-# a schema constraint and restores it on teardown -- the test bodies
-# do not reference the yielded value but must receive the fixture).
 from __future__ import annotations
 
 from decimal import Decimal

@@ -105,9 +105,8 @@ def _on_jan_21():
 
 
 @pytest.fixture(name="client")
-def _client(on_jan_21, request):
+def _client(request):
     """The signed-in client."""
-    del on_jan_21  # Asked for so the clock is set before the sign-in.
     return request.getfixturevalue("auth_client")
 
 

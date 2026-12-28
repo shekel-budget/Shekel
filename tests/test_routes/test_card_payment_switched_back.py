@@ -94,9 +94,8 @@ def _clock(today):
 
 
 @pytest.fixture(name="card")
-def _the_card(clock, seed_user, seed_periods):
+def _the_card(seed_user, seed_periods):
     """The module's card, holding the $800.00."""
-    del clock
     card = _card(seed_user)
     _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
     return card

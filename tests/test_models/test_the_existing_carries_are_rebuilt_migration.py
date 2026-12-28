@@ -539,28 +539,24 @@ class TestWhatIsNotACarry:
         )
 
 
-def _type_over(db_session, source, target, _periods):
+def _type_over(_db_session, _source, target, _periods):
     """The owner typed a figure over the carried one."""
-    del db_session, source
     state_own_amount(target, Decimal("175.00"))
 
 
-def _hand_back(db_session, source, target, _periods):
+def _hand_back(_db_session, _source, target, _periods):
     """The owner took the template's amount on the carried-into row."""
-    del db_session, source
     declare_derived(target, AmountSourceEnum.TEMPLATE)
     target.is_override = False
 
 
-def _revert(db_session, source, target, _periods):
+def _revert(_db_session, source, _target, _periods):
     """The envelope was set back to Projected."""
-    del db_session, target
     _set_back(source)
 
 
-def _delete_source(db_session, source, target, _periods):
+def _delete_source(db_session, source, _target, _periods):
     """The envelope was deleted, its purchases taken off the books first as the app does."""
-    del target
     for entry in list(source.entries):
         db_session.delete(entry)
     db_session.flush()
@@ -574,9 +570,8 @@ def _carry_elsewhere(db_session, source, target, periods):
     _fold(db_session, source, later, "60.00")
 
 
-def _reprice(db_session, source, target, _periods):
+def _reprice(db_session, source, _target, _periods):
     """The definition's price was corrected for the days both rows are due."""
-    del target
     for version in db_session.query(TemplateAmountVersion).filter_by(
         transaction_template_id=source.template_id,
     ):

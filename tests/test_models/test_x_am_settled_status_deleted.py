@@ -35,8 +35,6 @@ asserted in prose in the revision, not by this file; what
 MATTERS -- the DELETE alone is refused, and the DELETE after the re-point is
 not.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern;
-# test bodies bind ``app`` / ``db`` / ``seed_user`` by name.
 from __future__ import annotations
 
 from decimal import Decimal

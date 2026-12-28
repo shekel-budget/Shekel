@@ -48,13 +48,8 @@ def _today(monkeypatch):
 
 
 @pytest.fixture(name="definition", params=["transaction", "transfer"])
-def _definition(app, seed_user, request):
-    """Yield a saved definition of each kind, holding no price.
-
-    Pylint: ``redefined-outer-name`` -- ``db`` is the fixture that clones the
-    case's database, which has to run before the definition is saved.
-    """
-    del app
+def _definition(seed_user, request):
+    """Yield a saved definition of each kind, holding no price."""
     if request.param == "transaction":
         template = make_expense_template(db.session, seed_user, name="Geico")
     else:

@@ -74,8 +74,7 @@ class TestAStatementsPayment:
 
     @pytest.fixture(name="overdue")
     def _overdue(self, auth_client, seed_user, seed_periods):
-        """Jan 27's payment, left by the switch.
-        """
+        """Jan 27's payment, left by the switch."""
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         row = _row_of(_scheduled(seed_user, card), _JAN_27)
@@ -111,8 +110,6 @@ class TestAPaydaysPayment:
 
         Cancelled, as a payday's own payment is (**ruling#4910**), its $300.00 would be
         planned nowhere: paid on due dates, Mar 13's paycheck has no payment to take over.
-
-        Pylint: ``unused-argument`` -- *on_feb_2* orders the clock before the sign-in.
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)

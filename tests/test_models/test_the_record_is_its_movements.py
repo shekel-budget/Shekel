@@ -62,8 +62,6 @@ graded is the posting-ledger reconciliation oracles'
 (the migration's docstring).  The per-class list is in the commit that
 deleted them.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture
-# pattern; bodies bind fixtures by name.
 from __future__ import annotations
 
 from decimal import Decimal

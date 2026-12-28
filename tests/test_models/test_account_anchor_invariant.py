@@ -68,8 +68,6 @@ balance surviving a schedule rebuild -- is graded by
 restore of the FK is graded by
 ``tests/test_models/test_anchor_cache_downgrade.py``.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture
-# pattern; the test bodies receive fixtures via name binding.
 from __future__ import annotations
 
 import pathlib

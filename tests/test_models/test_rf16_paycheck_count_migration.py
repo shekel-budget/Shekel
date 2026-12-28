@@ -27,12 +27,6 @@ The Alembic ``MigrationContext`` bootstrap mirrors
 ``test_c41_baseline_unique_migration.py``, which is this repository's
 established pattern for driving a migration's own callables from a test.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern.
-# ``unused-argument`` is unavoidable for ``restore_dropped_column``, which
-# yields nothing and is requested purely so its teardown reaches the cleanup
-# phase even when the body raises -- without it a failed test would leave the
-# column in place and every later test in the same per-worker database would
-# run against a schema that is not head.
 from __future__ import annotations
 
 import logging

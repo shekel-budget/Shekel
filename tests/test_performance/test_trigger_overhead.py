@@ -128,9 +128,6 @@ class TestAuditTriggerOverheadReport:
         Each sample is one :meth:`~tests._audit_trigger_workloads.Workload.reset`
         (untimed) and one :meth:`~tests._audit_trigger_workloads.Workload.act`
         (timed); the commit after it is untimed too.
-
-        Pylint: ``unused-argument`` -- ``app`` and ``db`` are requested for the
-        application context and the test's own database.
         """
         workload = workload_class(perf_user)
 

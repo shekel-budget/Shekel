@@ -170,8 +170,7 @@ class TestTheDatabaseHoldsIt:
     def test_a_definition_holds_only_an_allowed_pair(
         self, app, seed_user, *, type_enum, answer,
     ):
-        """Each of the six pairs, written past the doors.
-        """
+        """Each of the six pairs, written past the doors."""
         with app.app_context():
             db.session.add(
                 _definition(seed_user, "A pair", answer=answer, type_enum=type_enum),

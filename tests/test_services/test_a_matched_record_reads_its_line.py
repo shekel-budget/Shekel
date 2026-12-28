@@ -142,9 +142,8 @@ class _Books:
 
 
 @pytest.fixture(name="books")
-def _books(app, seed_user) -> _Books:
+def _books(seed_user) -> _Books:
     """The module docstring's accounts."""
-    del app
     return _Books(seed_user)
 
 

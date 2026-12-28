@@ -26,10 +26,6 @@ sighting and deleted the line's column), so every read of it here is raw SQL
 against the re-added column: the ORM attribute of that name is the line's
 read over its sightings now, which this fixture has emptied.
 """
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern,
-# and ``unused-argument`` is unavoidable for a fixture requested for its side
-# effect -- ``pre_migration_shape`` puts the schema back the way the migration
-# found it and the test bodies do not reference what it yields.
 from __future__ import annotations
 
 import contextlib

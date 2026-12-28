@@ -461,9 +461,9 @@ class TestAWindowMustBelongToTheOwner:
             # at full strength -- through the ENGINE, not through the resolver
             # underneath it -- because what it grades is what generation does.
             narrowed_ctx = BalanceContext.build(seed_user["user"].id)
-            # pylint: disable-next=protected-access  # the memo IS the subject:
-            # see the comment above -- no public door can seat a calendar here,
-            # which is exactly what this control has to prove still matters.
+            # The memo IS the subject: see the comment above -- no public door
+            # can seat a calendar here, which is exactly what this control has
+            # to prove still matters.
             narrowed_ctx._calendars[seed_user["user"].id] = (
                 PayCalendar.from_paydays(
                     paydays=[(target.id, target.start_date)],

@@ -54,17 +54,17 @@ from tests.test_services.test_card_payment_price import _card, _price
 
 
 @pytest.fixture(name="on_jan_22")
-def _on_jan_22(seed_periods):
+def _on_jan_22(request):
     """Today is Jan 22, inside Jan 16's paycheck."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
     with _held_at(_JAN_22):
         yield
 
 
 @pytest.fixture(name="the_card")
-def _the_card(on_jan_22, seed_user):
+def _the_card(request, seed_user):
     """``(card, payoff)``: a card owing $0.00 on Jan 20, and what pays it off each payday."""
-    del on_jan_22
+    request.getfixturevalue("on_jan_22")
     card = _card(seed_user)
     payoff = _payoff(seed_user, card)
     db.session.commit()

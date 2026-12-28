@@ -423,10 +423,6 @@ class TestTheBasisIsOneDerivationPerReadPass:
         derivations are excluded from the comparison, exactly as
         ``BalanceContext``'s own memo caches are), so an equality assertion
         would pass on two objects that each resolve the projection separately.
-
-        Pylint: ``unused-argument`` -- ``app``, ``db`` and ``seed_periods``
-        are requested for the state they set up (the app context, the
-        database, the periods the read pass is built over), never read.
         """
         ctx = BalanceContext.build(seed_user["user"].id)
 

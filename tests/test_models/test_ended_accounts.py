@@ -34,9 +34,9 @@ def _savings_account(seed_user):
 
 
 @pytest.fixture(name="bill")
-def _bill(seed_user, seed_periods):
+def _bill(request, seed_user):
     """A bill of every paycheck, on Checking."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
     bill = bare_expense_template(db.session, seed_user)
     make_every_period_rule(bill)
     db.session.commit()
@@ -44,9 +44,10 @@ def _bill(seed_user, seed_periods):
 
 
 @pytest.fixture(name="transfer")
-def _transfer(seed_user, seed_periods, savings):
+def _transfer(request, seed_user):
     """A transfer of every paycheck, from Checking to Savings."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
+    savings = request.getfixturevalue("savings")
     transfer = TransferTemplate(
         user_id=seed_user["user"].id, name="Put by",
         newest_from_account_id=seed_user["account"].id, newest_to_account_id=savings.id,

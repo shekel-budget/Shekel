@@ -83,13 +83,15 @@ def _on_jan_22():
 
 
 @pytest.fixture(name="the_card")
-def _the_card(on_jan_22, seed_user, seed_periods):
+def _the_card(request):
     """A card trued up to $0.00 on Jan 20, and its payoff row each payday.
 
     Returns:
         ``(card, payoff)``: the account and the payoff's definition.
     """
-    del on_jan_22, seed_periods
+    request.getfixturevalue("on_jan_22")
+    seed_user = request.getfixturevalue("seed_user")
+    request.getfixturevalue("seed_periods")
     card = _card(seed_user)
     payoff = _payoff(seed_user, card)
     db.session.commit()

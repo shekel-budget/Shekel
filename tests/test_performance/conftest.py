@@ -11,6 +11,5 @@ from tests._audit_trigger_workloads import build_owner
 
 @pytest.fixture()
 def perf_user():
-    """Create the owner the benchmarks write as (a 52-paycheck calendar).
-    """
+    """Create the owner the benchmarks write as (a 52-paycheck calendar)."""
     return build_owner()

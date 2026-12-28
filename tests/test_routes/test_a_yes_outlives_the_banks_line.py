@@ -179,8 +179,7 @@ def _on_jan_22():
 
 @pytest.fixture(name="owner")
 def _the_owner(request, seed_user, seed_periods):
-    """The example, nothing typed yet.
-    """
+    """The example, nothing typed yet."""
     client = request.getfixturevalue("auth_client")
     card = _card(seed_user)
     _spend(seed_user, card, seed_periods[0], "1000.00", _JAN[3])

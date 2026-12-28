@@ -179,9 +179,6 @@ class TestTheSchemaEachWay:
 
     def test_above_it_holds_no_transfer_column(self, app):
         """The template, built at head and stepped down to ``078c307c3932``: no column, no key, two terms, one source.
-
-        Pylint: ``unused-argument`` -- ``db`` is requested for the test's own
-        database the catalog is read from.
         """
         with app.app_context():
             assert _schema() == _ABOVE
@@ -192,9 +189,6 @@ class TestTheSchemaEachWay:
         The key comes back as ``fk_transactions_transfer_id`` with ``ON DELETE
         CASCADE``, the name ``772043eee094``'s downgrade drops, and the
         reference row by name.
-
-        Pylint: ``unused-argument`` -- ``db`` is requested for the test's own
-        database the migration runs on.
         """
         with app.app_context():
             run_migration_callable(_MIGRATION.downgrade, _db.session)
@@ -323,11 +317,7 @@ class TestTheTwinCopyIsDropped:
             )
 
     def test_a_database_holding_no_copy_upgrades(self, app):
-        """A database with no copy (``create_all``'s, or this downgrade's) upgrades and says so.
-
-        Pylint: ``unused-argument`` -- ``db`` is requested for the test's own
-        database the migration runs on.
-        """
+        """A database with no copy (``create_all``'s, or this downgrade's) upgrades and says so."""
         with app.app_context():
             run_migration_callable(_MIGRATION.downgrade, _db.session)
             printed = io.StringIO()

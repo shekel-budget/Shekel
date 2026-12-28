@@ -54,9 +54,6 @@ class TestPayTotals:
     def test_each_figure_of_a_paycheck_with_every_kind(self):
         """Base pay 3,000.00 and one line of each kind.
 
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
-
         gross          = 3,000.00 + 45.00                      = 3,045.00
         taxed_gross    = 3,045.00 + 5.00                       = 3,050.00
         not_paid       = 3,050.00 - 3,045.00                   =     5.00
@@ -86,11 +83,7 @@ class TestPayTotals:
         assert totals.net(Decimal("500.00")) == Decimal("2202.50")
 
     def test_two_lines_of_a_kind_add(self):
-        """Two taxable earnings both join the gross: 2,000.00 + 45.00 + 60.00 = 2,105.00.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
-        """
+        """Two taxable earnings both join the gross: 2,000.00 + 45.00 + 60.00 = 2,105.00."""
         totals = pay_totals(Decimal("2000.00"), (
             _line(PaycheckLineKindEnum.TAXABLE_EARNING, "45.00"),
             _line(PaycheckLineKindEnum.TAXABLE_EARNING, "60.00"),
@@ -100,9 +93,6 @@ class TestPayTotals:
 
     def test_the_two_wages_floor_at_zero(self):
         """Deductions above the gross leave both taxed wages at 0.00, and the net goes below it.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
 
         gross 100.00; pre_fica 150.00 and pre_tax 150.00 + 50.00 = 200.00
         fica_wages    = max(100.00 - 150.00, 0) = 0.00
@@ -121,9 +111,6 @@ class TestPayTotals:
         """Base pay alone is the gross, the taxed gross, both wages and the net before tax.
 
         Nothing is taxed and not paid: 2,884.62 - 2,884.62 = 0.00.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
         """
         totals = pay_totals(Decimal("2884.62"), ())
         assert (
@@ -145,9 +132,6 @@ class TestNotPaid:
     def test_two_amounts_taxed_and_not_paid_add_and_no_other_kind_joins(self):
         """4.14 + 1.86 taxed and not paid, beside a line of every other kind: 6.00.
 
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
-
         gross       = 3,000.00 + 45.00            = 3,045.00 (the taxable earning)
         taxed_gross = 3,045.00 + 4.14 + 1.86      = 3,051.00
         not_paid    = 3,051.00 - 3,045.00         =     6.00
@@ -168,9 +152,6 @@ class TestNotPaid:
 
     def test_a_priced_paycheck_reads_it_off_its_own_lines(self):
         """A paycheck's ``total_not_paid`` is its base pay's and lines' ``not_paid``: 4.14.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
 
         Base 3,631.70 and the developer's own 4.14 (step#2638's spec), beside
         a 45.00 taxable earning: gross 3,676.70, the taxed gross 3,680.84, so
@@ -223,9 +204,6 @@ class TestEachFigureReadsItsColumn:
     def test_the_trials_change_takes_the_amount_out_of_the_fica_wages_alone(self, monkeypatch):
         """The kind's Social Security and Medicare entry 1 -> 0: those wages lose its 5.00.
 
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
-
         The lines of :func:`_every_kind` on base pay 3,000.00:
 
             fica_wages     3,000.00 + 45.00 + 5.00 - 150.00 = 2,900.00
@@ -247,9 +225,6 @@ class TestEachFigureReadsItsColumn:
     @pytest.mark.parametrize("kind", tuple(PaycheckLineKindEnum))
     def test_one_entry_moves_its_own_figure_by_the_kinds_line(self, monkeypatch, kind, column):
         """Every kind and every column: the entry changes, and only its figure follows.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
 
         A non-zero entry becomes 0, and a 0 becomes the kind's own side: -1
         for a deduction, 1 for an earning.  With base pay 3,000.00 and the
@@ -311,9 +286,6 @@ class TestTheIncomeTaxWageHasOneSpelling:
     ):
         """Every kind's income-tax entry changed: :data:`_INCOME_TAX_WAGE_WITH_ONE_ENTRY_CHANGED`.
 
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
-
         The wage is the taxed gross less the pre-tax deductions in every row
         (none reaches its floor), and the deductions' own pre-tax total, the
         cockpit's figure, is the same pre-tax deductions.
@@ -336,9 +308,6 @@ class TestTheTaxesTabsYear:
     def test_a_taxed_gross_and_its_lines_make_the_paychecks_figures(self):
         """The taxed gross 3,050.00 and the lines of every kind: the base pay is 3,000.00 again.
 
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
-
         base_pay  3,050.00 - 45.00 - 5.00 = 3,000.00 (the taxed-gross earnings
         taken back out), so every figure is
         :meth:`TestPayTotals.test_each_figure_of_a_paycheck_with_every_kind`'s:
@@ -353,9 +322,6 @@ class TestTheTaxesTabsYear:
 
     def test_its_wages_read_their_columns_too(self, monkeypatch):
         """The trial's change to the table: its Social Security and Medicare wages lose 5.00.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
-        cache the kind ids are read from.
 
         The taxed gross 3,050.00 still holds the 5.00 (a stub's Gross Pay
         prints it); taken back out with the other taxed-gross earning, the

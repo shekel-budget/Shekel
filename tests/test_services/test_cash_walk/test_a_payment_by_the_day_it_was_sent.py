@@ -115,8 +115,7 @@ class TestAPaymentAlreadyPaid:
     def test_the_line_places_it(
         self, seed_user, card, paid, sent, owes,
     ):
-        """800 where it was sent by Jan 17, and 800 - 200 = 600 from Jan 18 where after.
-        """
+        """800 where it was sent by Jan 17, and 800 - 200 = 600 from Jan 18 where after."""
         _true_up(card, "800.00", _JAN[17])
         _matched(_line(seed_user, card, sent=sent), paid)
 

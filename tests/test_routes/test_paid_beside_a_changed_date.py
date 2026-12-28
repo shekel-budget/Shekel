@@ -71,8 +71,7 @@ def _on_jan_17():
 
 @pytest.fixture(name="client")
 def _client(request):
-    """The signed-in client.
-    """
+    """The signed-in client."""
     return request.getfixturevalue("auth_client")
 
 

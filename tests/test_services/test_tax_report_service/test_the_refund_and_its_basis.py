@@ -7,11 +7,17 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import WithholdingKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services.tax_report_service import MeasuredFrom, TaxReport, compute_tax_report
-from tests._test_helpers import add_test_pay_stub, record_test_pay_stub_year_to_date
+from tests._test_helpers import (
+    add_test_pay_stub,
+    make_full_year_periods,
+    make_tax_profile,
+    record_test_pay_stub_year_to_date,
+    saved_paydays,
+)
 
-from ._helpers import ZERO, _committed_profile, _make_full_year_periods, _derived, _project_sum
+from ._helpers import ZERO, _project_sum
 
 
 # ── Withholding basis: what priced the modeled paychecks ──────────
@@ -53,14 +59,14 @@ class TestWithholdingBasis:
 
     def _bases(self, seed_user):
         """The report's per-job withholding bases for 2026, today 2026-03-01."""
-        _db.session.commit()
+        db.session.commit()
         report = compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
         return report.withholding.bases
 
     def test_the_formulas_then_the_stub(self, seed_user):
         """A 03-13 stub: the five earlier paydays take the formulas, the rest the stub."""
-        profile = _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        profile = make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         self._stub(profile, date(2026, 3, 13))
 
         (basis,) = self._bases(seed_user)
@@ -70,8 +76,8 @@ class TestWithholdingBasis:
 
     def test_every_pricing_stub_is_named_in_payday_order(self, seed_user):
         """Two stubs: each prices the paychecks from its payday on, both are named."""
-        profile = _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        profile = make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         self._stub(profile, date(2026, 6, 19))
         self._stub(profile, date(2026, 1, 2))
 
@@ -87,8 +93,8 @@ class TestWithholdingBasis:
         one: the paydays through 06-19 are measured, and the 06-19 stub, the
         latest on or before each later payday, prices every one after it.
         """
-        profile = _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        profile = make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         self._stub(profile, date(2026, 3, 13))
         self._measured_stub(profile, date(2026, 6, 19))
 
@@ -99,8 +105,8 @@ class TestWithholdingBasis:
 
     def test_a_switched_off_stub_is_not_named(self, seed_user):
         """The engine skips a stub switched off, so the card does not name it."""
-        profile = _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        profile = make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         self._stub(profile, date(2026, 3, 13))
         profile.pay_stubs[0].use_for_pricing = False
 
@@ -117,9 +123,9 @@ class TestWithholdingBasis:
         year.  A union of the two would read "the tax formulas, then your
         03-13 stub" for a filer whose second job no stub ever priced.
         """
-        first = _committed_profile(seed_user, name="First Job", sort_order=0)
-        _committed_profile(seed_user, name="Second Job", sort_order=1)
-        _make_full_year_periods(seed_user["user"])
+        first = make_tax_profile(seed_user, name="First Job", sort_order=0)
+        make_tax_profile(seed_user, name="Second Job", sort_order=1)
+        make_full_year_periods(seed_user["user"])
         self._stub(first, date(2026, 3, 13))
 
         bases = self._bases(seed_user)
@@ -133,8 +139,8 @@ class TestWithholdingBasis:
         self, seed_user,
     ):
         """Every payday measured: no basis to name, and no formulas either."""
-        profile = _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        profile = make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         self._stub(profile, date(2026, 3, 13))
         self._measured_stub(profile, date(2026, 12, 18))
 
@@ -147,7 +153,7 @@ class TestWithholdingBasis:
 class TestSingleProfileFullyModeled:
     """130,000 single/NC, no pay stub, 26 periods."""
 
-    def test_end_to_end_anchor(self, db, seed_user):
+    def test_end_to_end_anchor(self, seed_user):
         """Refund, chips, W-2, and Schedule A on the locked anchor.
 
         Withholding is fully modeled (no pay stub); gross is exact
@@ -169,9 +175,9 @@ class TestSingleProfileFullyModeled:
         Marginal = 24% (113,900 in (105,700, 201,775]).
         next_stub with today 2026-03-01: first payday > 03-01 is 2026-03-13.
         """
-        profile = _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
-        periods = _derived(seed_user["user"].id)
+        profile = make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
+        periods = saved_paydays(seed_user["user"].id)
         db.session.commit()
 
         report = compute_tax_report(
@@ -267,7 +273,7 @@ class TestSingleProfileFullyModeled:
 class TestActcDrivesFederalRefund:
     """T-P5: a CTC-heavy household's federal refund IS the refundable ACTC."""
 
-    def test_actc_added_to_federal_refund(self, db, seed_user):
+    def test_actc_added_to_federal_refund(self, seed_user):
         """MFJ, 4 children, 78,000 (3,000/period): liability 0, ACTC drives refund.
 
         Federal (2026 MFJ, std ded 32,200; CTC 2,200; refundable cap 1,700):
@@ -279,11 +285,11 @@ class TestActcDrivesFederalRefund:
         the old nonrefundable-clamp model (liability 0, refund = withheld)
         would have missed entirely.
         """
-        _committed_profile(
+        make_tax_profile(
             seed_user, filing_status_name="married_jointly",
             pay="3000.00", qualifying_children=4,  # $78,000.00 a year / 26
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -311,17 +317,17 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
     federal side is asserted; the state side is the state's law, unmoved.
     """
 
-    def _report(self, db, seed_user, children):
+    def _report(self, seed_user, children):
         """The 2025 report of the household with *children* qualifying children."""
-        _committed_profile(
+        make_tax_profile(
             seed_user, filing_status_name="married_jointly", pay="4000.00",
             qualifying_children=children, first_payday=date(2025, 1, 3),
         )
-        _make_full_year_periods(seed_user["user"], start=date(2025, 1, 3))
+        make_full_year_periods(seed_user["user"], start=date(2025, 1, 3))
         db.session.commit()
         return compute_tax_report(seed_user["user"].id, 2025, date(2025, 3, 1))
 
-    def test_no_child_the_new_deduction_is_the_refund(self, db, seed_user):
+    def test_no_child_the_new_deduction_is_the_refund(self, seed_user):
         """The 1,500 the law added, at 12%, comes back: 179.94.
 
         Withholding (Pub 15-T 2025, 30,000):
@@ -336,7 +342,7 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
         paychecks' rounding).  On one set of figures for both it would be
         0.02 (8,223 / 26 = 316.27 a paycheck).
         """
-        report = self._report(db, seed_user, children=0)
+        report = self._report(seed_user, children=0)
 
         assert report.withholding.total.wages == Decimal("104000.00")
         assert report.withholding.total.federal == Decimal("8402.94")
@@ -345,7 +351,7 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
         assert report.liability.federal.liability == Decimal("8223.00")
         assert report.refund.federal_refund == Decimal("179.94")
 
-    def test_one_child_the_new_credit_comes_back_too(self, db, seed_user):
+    def test_one_child_the_new_credit_comes_back_too(self, seed_user):
         """The deduction's 180 and the credit's 200 come back: 380.02.
 
         Withholding (30,000 and the W-4's 2,000 a child):
@@ -355,7 +361,7 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
           liability = 8223.00 - 2200.00 = 6,023.00; ACTC 0.00 (credit used in full)
         Refund = 6403.02 - 6023.00 = 380.02.
         """
-        report = self._report(db, seed_user, children=1)
+        report = self._report(seed_user, children=1)
 
         assert report.withholding.total.federal == Decimal("6403.02")
         assert report.liability.federal.child_credit_amount == Decimal("2200.00")
@@ -370,7 +376,7 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
 class TestAStubsYearToDateMovesRefundByDelta:
     """A stub whose year-to-date federal differs from the modeled moves the refund by it."""
 
-    def test_federal_delta_and_box_tieouts(self, db, seed_user):
+    def test_federal_delta_and_box_tieouts(self, seed_user):
         """Elapsed-gross-matched stub, +1,000 injected on its year-to-date federal.
 
         A stub on 2026-06-19 (i=12) measures paydays i=0..12.  Its
@@ -391,8 +397,8 @@ class TestAStubsYearToDateMovesRefundByDelta:
         and (liability unchanged) refund.federal_refund moves by +1,000.
         Box 2 == total.federal == measured.federal + modeled.federal.
         """
-        profile = _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        profile = make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         # Fully-modeled baseline (no stub yet).
@@ -401,7 +407,7 @@ class TestAStubsYearToDateMovesRefundByDelta:
         # Independent oracle over the elapsed subset (i=0..12) and the stub's
         # own paycheck (i=12).
         elapsed = [
-            p for p in _derived(seed_user["user"].id)
+            p for p in saved_paydays(seed_user["user"].id)
             if p.start_date <= date(2026, 6, 19)
         ]
         assert len(elapsed) == 13  # 06-19 is the last elapsed payday

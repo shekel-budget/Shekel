@@ -74,6 +74,7 @@ import pytest
 from app import ref_cache
 from app import tax_law as app_tax_law
 from app.enums import FilingStatusEnum, PaycheckLineKindEnum
+from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.salary_paydays import paycheck_on
 from app.tax_law import TaxLaw
@@ -87,12 +88,13 @@ _STATE = Decimal("304.00")
 
 
 @pytest.fixture(name="owner")
-def _owner(app, db, seed_user, seed_periods, tax_law):  # pylint: disable=unused-argument
+def _owner(request, seed_user, tax_law):
     """The module docstring's owner, committed, priced under the law as published through 2026.
 
-    Pylint: ``unused-argument`` -- ``app`` and ``seed_periods`` are asked for their side
-    effects, the app context and the owner's paydays from 2026-01-02.
+    ``seed_periods`` is asked for its side effect, the owner's paydays from
+    2026-01-02.
     """
+    request.getfixturevalue("seed_periods")
     tax_law(TaxLaw(years=tuple(
         year for year in app_tax_law.LAW.years if year.tax_year <= _WORKED_ON
     )))

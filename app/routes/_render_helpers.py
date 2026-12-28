@@ -35,10 +35,11 @@ from app.services.cash_ledger import (
 )
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.cash_flow_set import CashFlowSet, draws_with_its_money
+from app.services.money_moved import shares_in_hand
 from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
+from app.services.settle_day import SettleDay, settle_day_of
 from app.services.grid_view_service import due_captions_by_key
 from app.services.transaction_service import (
     credit_opens_the_popover_by_key,
@@ -46,6 +47,7 @@ from app.services.transaction_service import (
 from app.services.transfer_legs import (
     PlanItem,
     cell_key,
+    held_records,
     item_of,
     parent_of,
     side_legs,
@@ -385,10 +387,10 @@ def transfer_settled_amount(
     return {xfer.id: settled_figure(xfer)}
 
 
-#: How an EVIDENCED side's day is known, in the popover's words (ruling
+#: How a side's day is known where it was given one, in the popover's words (ruling
 #: **R-BAL142**'s own wording: the bank showed it, you reconciled it, you typed
-#: it).  A ``borrowed`` side has no entry: its caption names what it borrows, or
-#: its day alone where it borrows none, as a card's side keeping the payment's own
+#: it).  A side nobody gave a day has no entry: its caption names the side it follows, or
+#: its day alone where it follows none, as a card's side keeping the payment's own
 #: date does (ruling#4906).
 _KNOWN_AS = {
     SettledDayBasisEnum.OBSERVED: "bank-shown",
@@ -408,9 +410,9 @@ class TransferSideBox:
         account_id: The account the side is on.
         account_name: Its display name.
         prefill: What the box is prefilled with and what the PATCH grades its
-            submission against: the side's OWN day when it has evidence, else
-            ``None`` -- a borrowed side's box renders EMPTY (ruling
-            **R-BAL164**), so any day typed there, the borrowed one included,
+            submission against: the day the side was GIVEN, else ``None`` -- the box
+            of a side whose day is worked out renders EMPTY (ruling
+            **R-BAL164**), so any day typed there, the worked-out one included,
             is that side's own.
         caption: How the side's day is known, in plain words, or ``None`` for
             a side holding no day (a ``$0.00`` close records no movement, so
@@ -429,15 +431,13 @@ def transfer_side_boxes(
 ) -> "tuple[TransferSideBox, TransferSideBox]":
     """Return the popover's two date boxes, from-side then to-side.
 
-    Each side's day is read off its leg's RECORD -- the payment record the
-    status seam's Transfer arm writes for that side (plan step
-    ``balance:X-bi-6-4d-2``), read off the transfer's list for that side
-    (:attr:`~app.services.transfer_legs.TransferLeg.record`,
-    **ruling#1984**), which the caller pre-loads in ONE statement for every
-    reader of its request (``transfer_legs.preload_side_records``, ledger row
-    **BAL-530**).  The ONE producer both the popover's render
-    and the PATCH's grading read, so what a box was prefilled with and what
-    its submission is graded against cannot part.
+    Each side's day is the one the reader of money that moved says it has
+    (``money_moved.Side.bank_day``), given or worked out, both asked at once.  Their
+    records are read off the transfer's list for each side (**ruling#1984**), which the
+    caller pre-loads in ONE statement for every reader of its request
+    (``transfer_legs.preload_side_records``, ledger row **BAL-530**).  The ONE producer
+    both the popover's render and the PATCH's grading read, so what a box was prefilled
+    with and what its submission is graded against cannot part.
 
     Args:
         xfer: The transfer.
@@ -445,32 +445,28 @@ def transfer_side_boxes(
     Returns:
         The two boxes.
     """
-    days = {}
-    for leg in side_legs(xfer):
-        days[leg.account_id] = (
-            None if leg.record is None else recorded_settle_day(leg.record)
-        )
+    days = {
+        share.side.account_id: share.side.bank_day
+        for share in shares_in_hand(held_records(side_legs(xfer)))
+    }
     boxes = []
     for field, account, other in (
         ("settled_on_from", xfer.from_account, xfer.to_account),
         ("settled_on_to", xfer.to_account, xfer.from_account),
     ):
-        day, other_day = days[account.id], days[other.id]
+        # A ``$0.00`` close records neither side, any other payment both.
+        day, other_day = days.get(account.id), days.get(other.id)
         if day is None:
-            prefill, caption = None, None
-        elif is_evidence(day):
-            prefill, caption = day, _KNOWN_AS[day.basis]
-        elif (
-            other_day is not None and is_evidence(other_day)
-            and other_day.day == day.day
-        ):
-            prefill = None
-            caption = f"same as {other.name}, {day.day:%m-%d} (a guess)"
+            caption = None
+        elif day.basis is not None:
+            caption = _KNOWN_AS[day.basis]
+        elif other_day.basis is not None and other_day == day:
+            caption = f"same as {other.name}, {day.civil:%m-%d} (a guess)"
         else:
-            prefill, caption = None, f"{day.day:%m-%d} (a guess)"
+            caption = f"{day.civil:%m-%d} (a guess)"
         boxes.append(TransferSideBox(
             field=field, account_id=account.id, account_name=account.name,
-            prefill=prefill, caption=caption,
+            prefill=settle_day_of(day), caption=caption,
         ))
     return boxes[0], boxes[1]
 

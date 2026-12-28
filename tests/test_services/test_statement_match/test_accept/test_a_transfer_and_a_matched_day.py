@@ -1,0 +1,285 @@
+"""A transfer is matched through its own service, and a matched item keeps the bank's day."""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.exceptions import ValidationError
+from app.extensions import db
+from app.services import transaction_service
+
+from tests._events import BankDay, HowKnown, event_of, match_on, payment_of, side_on
+from tests._test_helpers import an_entered_day, on_both_sides
+
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_transaction,
+    an_import,
+)
+
+from ._helpers import _submit
+
+
+class TestATransferIsMatchedThroughItsService:
+    """The kind the bank shows most, and the one that must not be touched directly.
+
+    **13 of 22 non-swipe one-to-one matches on the developer's own 2026-08-16
+    statement export were transfer shadows** -- the mortgage transfer, the Van
+    Loan payment, the money market moves -- and 9 of those carried a day the
+    bank corrects.  So this is the ordinary case rather than an exotic one, and
+    it must go through ``transfer_service``, as every write of a transfer does
+    (``CLAUDE.md``); ``transaction_service.settle_transaction`` REFUSED a shadow
+    until plan step balance:X-bi-6-5 (the shadows went at balance:X-bi-6-4d-2).
+    """
+
+    @staticmethod
+    def _a_transfer(seed_user, *, amount="75.00", settled=False):
+        """Return a transfer off the seeded checking account into a new Savings.
+
+        Built through ``transfer_service.create_transfer``, the sole creation
+        chokepoint, so the pair and its invariants are the real ones.  It
+        returned the transfer's Checking SHADOW until plan step
+        ``balance:X-bi-6-4d-2``, when each side's record moved off its shadow
+        onto the transfer (ruling **R-BAL88**): the class reads a side as the
+        transfer's side on that account and ticks it as the transfer (ruling
+        **R-BAL167** classes 1 and 4).
+
+        Args:
+            seed_user: The seeded user bundle.
+            amount: The transfer amount.
+            settled: Whether to settle the pair first, so the match CORRECTS a
+                day rather than settling one.
+
+        Returns:
+            The :class:`~app.models.transfer.Transfer`.
+        """
+        from app.models.account import Account  # local: this class only
+        from app.services import account_service, transfer_service
+        from tests._test_helpers import (
+            create_transfer,
+            open_books_before_the_first_assertion,
+        )
+
+        destination = account_service.create_account(
+            account_service.AccountSpec(
+                user_id=seed_user["user"].id,
+                account_type_id=seed_user["account"].account_type_id,
+                name="Savings",
+                anchor_balance=Decimal("100.00"),
+                observed_on=seed_user["bootstrap_period"].start_date,
+            )
+        )
+        db.session.flush()
+        # **Its BOOKS open before the bootstrap period** (plan step X-f3c-2b,
+        # ruling **R-HG**).  ``observed_on`` above puts the origination
+        # ASSERTION on the period's first day, which is right -- and it puts
+        # the books there too, while the transfers this class matches settle on
+        # that same day.  An opening equity is its own day's CLOSING balance,
+        # so those settles are inside it.
+        open_books_before_the_first_assertion(db.session, destination)
+        transfer = create_transfer(
+            seed_user, seed_user["account"], destination,
+            seed_user["bootstrap_period"], amount=Decimal(amount),
+        )
+        if settled:
+            transfer_service.settle_transfer(
+                transfer.id, seed_user["user"].id,
+                side_days=on_both_sides(
+                    transfer.from_account_id, transfer.to_account_id,
+                    an_entered_day(
+                        seed_user["bootstrap_period"].start_date + timedelta(days=5),
+                    ),
+                ),
+            )
+        db.session.flush()
+        assert isinstance(destination, Account)
+        return transfer
+
+    def test_a_projected_transfer_settles_through_the_transfer_service(self, seed_user):
+        """One call settles the transfer and dates both its sides' records.
+
+        Each side is its RECORD since plan step ``balance:X-bi-6-4d-2`` (ruling
+        **R-BAL167** class 1): the transfer says Paid and each side's record
+        is dated, where each shadow said Paid until then.
+        """
+        transfer = self._a_transfer(seed_user)
+        bank_day = seed_user["bootstrap_period"].start_date
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-75.00",
+            posted_on=bank_day,
+        )
+
+        accepted = _submit(seed_user, lines=[line], transfers=[transfer])
+
+        assert accepted.settled_count == 1
+        moved = event_of(transfer)
+        assert side_on(moved, transfer.from_account_id).bank_day.day == bank_day
+        assert transfer.status.is_settled
+        assert side_on(moved, transfer.to_account_id).bank_day is not None
+
+    def test_a_settled_transfer_sides_day_is_CORRECTED(self, seed_user):
+        """The majority case on real data, and the one a settle verb cannot do.
+
+        ``transfer_service.settle_transfer`` is an idempotent no-op on a
+        transfer already in the settled band -- it writes nothing and reports
+        False -- so a door that only knew that verb would silently fail to
+        correct 9 of the developer's own 13 shadow matches.  The dispatch takes
+        ``update_transfer`` here instead, and this is the control over it.
+        """
+        transfer = self._a_transfer(seed_user, settled=True)
+        bank_day = seed_user["bootstrap_period"].start_date
+        assert side_on(
+            event_of(transfer), transfer.from_account_id,
+        ).bank_day.day != bank_day
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-75.00",
+            posted_on=bank_day,
+        )
+
+        accepted = _submit(seed_user, lines=[line], transfers=[transfer])
+
+        assert accepted.corrected_count == 1
+        assert accepted.settled_count == 0
+        assert side_on(
+            event_of(transfer), transfer.from_account_id,
+        ).bank_day.day == bank_day
+
+    def test_a_match_states_ITS_side_and_the_far_side_borrows(self, seed_user):
+        """The bank showed Checking; Savings' side borrows that day (ruling R-BAL89).
+
+        Plan step ``balance:X-bi-6-4c-3`` (design D5): the matcher states
+        ``observed`` for the side on the statement's account only.  It stated it
+        for BOTH until then, which is how every far side of a matched transfer
+        came to claim a bank line it never had.
+        """
+        transfer = self._a_transfer(seed_user)
+        bank_day = seed_user["bootstrap_period"].start_date
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-75.00",
+            posted_on=bank_day,
+        )
+
+        _submit(seed_user, lines=[line], transfers=[transfer])
+
+        moved = event_of(transfer)
+        assert side_on(moved, transfer.from_account_id).bank_day == BankDay(
+            bank_day, HowKnown.BANK,
+        )
+        assert side_on(moved, transfer.to_account_id).bank_day == BankDay(
+            bank_day, HowKnown.WORKED_OUT,
+        )
+
+    def test_a_correction_moves_a_side_that_only_borrowed_its_day(self, seed_user):
+        """Paid pressed, then the statement: BOTH sides land on the bank's day.
+
+        Ruling **R-BAL163**'s worked example: a Paid press leaves both sides
+        borrowing the press day, so a Checking statement showing another day
+        moves Checking (its own now) and Savings (still borrowing) together.
+        """
+        from app.services import transfer_service  # local: this class only
+
+        transfer = self._a_transfer(seed_user)
+        transfer_service.settle_transfer(transfer.id, seed_user["user"].id)
+        db.session.flush()
+        bank_day = seed_user["bootstrap_period"].start_date
+        assert side_on(
+            event_of(transfer), transfer.from_account_id,
+        ).bank_day.day != bank_day
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-75.00",
+            posted_on=bank_day,
+        )
+
+        accepted = _submit(seed_user, lines=[line], transfers=[transfer])
+
+        assert accepted.corrected_count == 1
+        moved = event_of(transfer)
+        assert side_on(moved, transfer.from_account_id).bank_day == BankDay(
+            bank_day, HowKnown.BANK,
+        )
+        assert side_on(moved, transfer.to_account_id).bank_day == BankDay(
+            bank_day, HowKnown.WORKED_OUT,
+        )
+
+    def test_a_correction_leaves_a_far_side_with_its_own_day(self, seed_user):
+        """A far side the owner TYPED keeps its day when Checking's statement moves Checking.
+
+        Declared change 2 of plan step ``balance:X-bi-6-4c-3``: a statement
+        re-dates only its own side, and a side with evidence of its own does not
+        follow (ruling **R-BAL142**).  The ``settled`` fixture states one day
+        typed on both sides, the one-box popover's meaning (ruling R-BAL165).
+        """
+        transfer = self._a_transfer(seed_user, settled=True)
+        typed_day = side_on(event_of(transfer), transfer.to_account_id).bank_day
+        assert typed_day.known is HowKnown.OWNER
+        bank_day = seed_user["bootstrap_period"].start_date
+        assert typed_day.day != bank_day
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-75.00",
+            posted_on=bank_day,
+        )
+
+        _submit(seed_user, lines=[line], transfers=[transfer])
+
+        moved = event_of(transfer)
+        assert side_on(moved, transfer.from_account_id).bank_day == BankDay(
+            bank_day, HowKnown.BANK,
+        )
+        assert side_on(moved, transfer.to_account_id).bank_day == typed_day
+
+    def test_a_hidden_TRANSFER_is_not_matchable(self, seed_user):
+        """Not money this account owes, and pricing one asks about a gone row.
+
+        The flag is set on the transfer directly rather than through
+        ``hide_transfer``, so the flag is the only thing that
+        differs from a live transfer.  It planted a live shadow under a
+        hidden transfer, a state no door wrote, until plan step
+        ``balance:X-bi-6-4d-2`` made a transfer one row (ruling **R-BAL258**).
+        """
+        from app.models.transfer import Transfer  # local: this test only
+
+        transfer = self._a_transfer(seed_user)
+        parent = db.session.get(Transfer, transfer.id)
+        parent.is_deleted = True
+        db.session.flush()
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-75.00",
+            posted_on=seed_user["bootstrap_period"].start_date,
+        )
+
+        with pytest.raises(ValidationError, match="no longer available"):
+            _submit(seed_user, lines=[line], transfers=[parent])
+
+
+class TestAnAcceptedMatchKeepsTheBanksDay:
+    """Nobody moves a matched item off the day its line was posted (**ruling#563**, step#7250).
+
+    A day moved by hand was saved until then, and the screen said the match no longer held.
+    What an item's day and amount are while it is matched is held by
+    ``tests/test_services/test_a_matched_record_reads_its_line.py``.
+    """
+
+    def test_a_hand_moved_day_is_refused_and_the_match_stands(self, seed_user):
+        """Salary $2,473.38 and an allowance of $100.00 on one $2,573.38 line."""
+        bank_day = seed_user["bootstrap_period"].start_date
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="2573.38", posted_on=bank_day,
+        )
+        salary = a_transaction(
+            seed_user, name="Salary", amount="2473.38", income=True,
+        )
+        allowance = a_transaction(
+            seed_user, name="Allowance", amount="100.00", income=True,
+        )
+        _submit(seed_user, lines=[line], transactions=[salary, allowance])
+        refs = {payment_of(salary).ref, payment_of(allowance).ref}
+
+        with pytest.raises(ValidationError, match="undo the match first"):
+            transaction_service.apply_requested_status(
+                salary, salary.status_id,
+                settle_day=an_entered_day(bank_day + timedelta(days=1)),
+            )
+
+        assert payment_of(salary).side.bank_day == BankDay(bank_day, HowKnown.BANK)
+        assert match_on(line.id).event_refs == refs

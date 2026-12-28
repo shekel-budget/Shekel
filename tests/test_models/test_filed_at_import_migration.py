@@ -13,12 +13,15 @@ directions.
   database, each carrying an act of either kind across.
 """
 
-import pytest
 import sqlalchemy
 
 from app.extensions import db
 from app.models.statement_match import StatementMatch
-from tests._test_helpers import load_migration_module, run_migration_callable
+from tests._test_helpers import (
+    a_match_of_one_purchase,
+    load_migration_module,
+    run_migration_callable,
+)
 
 _MIGRATION = load_migration_module(
     "f1a6c93e7b20_the_no_press_flag_says_filed_at_import.py",
@@ -67,13 +70,9 @@ def _two_acts(seed_user):
         ``(ticked_id, filed_id)``.
     """
     acts = [
-        StatementMatch(
-            account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            filed_at_import=filed,
-        )
+        a_match_of_one_purchase(seed_user, filed_at_import=filed)
         for filed in (False, True)
     ]
-    db.session.add_all(acts)
     db.session.commit()
     return tuple(act.id for act in acts)
 
@@ -89,9 +88,8 @@ class TestTheColumn:
         assert _the_column(_OLD) is None
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRoundTrip:
-    """Both directions run on this test's own database (the ``db`` fixture's clone)."""
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone)."""
 
     def test_the_downgrade_restores_the_old_name_with_every_value(self, seed_user):
         """Down: the old name says which act was ticked and which was filed."""

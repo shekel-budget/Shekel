@@ -27,7 +27,6 @@ the window its installment charges for.
 """
 
 import importlib
-import pathlib
 import pkgutil
 from dataclasses import dataclass
 from datetime import date
@@ -39,6 +38,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
+from app.extensions import db
 from app.services import loan_resolver
 from app.services.amortization_engine import RateChangeRecord
 from app.services.installment_calendar import installment_dates
@@ -54,15 +54,13 @@ from app.services.loan_ledger import (
 from app.services.loan_ledger._charges import contract_charges
 from app.utils import money
 from app.utils.money import installment_interest
-from tests._test_helpers import create_loan_account
+from tests._repo_root import REPO_ROOT
+from tests._test_helpers import create_loan_account, LoanSpec
 from tests.oracles.loan_monthly_composition import rate_period
 
 _MONTHLY = InterestAccrualConventionEnum.MONTHLY_1_12
 _ORIGINATION = date(2026, 1, 15)
 _PRINCIPAL = Decimal("100000.00")
-
-# Anchored to THIS file, so the census grades the tree from any working directory.
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 #: Every module that calls the one interest producer, by the walk it is: the
 #: one replay (the posted ledger, the plan's timeline, the contract line, the
@@ -345,9 +343,9 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
             for call in producer_calls["replay"]
         )
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_payoff_strategy_charges_a_stored_loan_under_it(
-        self, auth_client, seed_user, db, seed_periods_today,
-        producer_calls, sentinel_convention,
+        self, auth_client, seed_user, producer_calls, sentinel_convention,
     ):
         """``debt_strategy_service``: a stored loan's convention reaches the payoff projection.
 
@@ -361,9 +359,11 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         balance the extra $200 leaves after the first bill still to come.
         """
         create_loan_account(
-            seed_user, db.session, name="Van", principal=Decimal("25000.00"),
-            rate=Decimal("0.05500"), term=60, origination_date=date(2025, 1, 1),
-            payment_day=15,
+            seed_user, db.session,
+            LoanSpec(
+                name="Van", principal=Decimal("25000.00"), rate=Decimal("0.05500"), term=60,
+                origination_date=date(2025, 1, 1), payment_day=15,
+            ),
         )
         db.session.commit()
 
@@ -380,9 +380,9 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
             for calls in producer_calls.values() for call in calls
         )
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_refinance_prices_its_hypothetical_loan_under_it(
-        self, auth_client, seed_user, db, seed_periods_today,
-        producer_calls, sentinel_convention,
+        self, auth_client, seed_user, producer_calls, sentinel_convention,
     ):
         """The refinance calculator: the hypothetical loan keeps the refinanced loan's convention.
 
@@ -402,9 +402,11 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         made no projection call.
         """
         account = create_loan_account(
-            seed_user, db.session, name="Van", principal=Decimal("25000.00"),
-            rate=Decimal("0.05500"), term=60, origination_date=date(2025, 1, 1),
-            payment_day=15,
+            seed_user, db.session,
+            LoanSpec(
+                name="Van", principal=Decimal("25000.00"), rate=Decimal("0.05500"), term=60,
+                origination_date=date(2025, 1, 1), payment_day=15,
+            ),
         )
         db.session.commit()
 
@@ -434,7 +436,7 @@ def _every_app_module() -> dict[str, ModuleType]:
     every module beneath it skipped.
     """
     modules = {"app": importlib.import_module("app")}
-    for info in pkgutil.walk_packages([str(_REPO_ROOT / "app")], prefix="app."):
+    for info in pkgutil.walk_packages([str(REPO_ROOT / "app")], prefix="app."):
         modules[info.name] = importlib.import_module(info.name)
     return modules
 

@@ -21,7 +21,7 @@ from app.services.loan_ledger import walk_loan_ledgers
 from app.exceptions import NotFoundError, ValidationError
 from tests._events import event_of, events_of
 from tests._ledger_reads import account_net, budgeted_lines
-from tests._test_helpers import create_account_of_type, create_loan_account, typed
+from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec, typed
 from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import (
@@ -183,9 +183,7 @@ class TestMovingATransferBetweenAccounts:
                 td["account"].id, td["savings_account"].id,
             )
 
-    def test_a_move_that_would_make_the_endpoints_equal_is_refused(
-        self, app, db, transfer_data
-    ):
+    def test_a_move_that_would_make_the_endpoints_equal_is_refused(self, app, transfer_data):
         """A transfer between one account and itself moves no money.
 
         ``ck_transfers_different_accounts`` says so at the storage tier; the
@@ -203,9 +201,7 @@ class TestMovingATransferBetweenAccounts:
                 )
             db.session.rollback()
 
-    def test_a_move_making_a_loan_the_SOURCE_is_refused(
-        self, app, db, transfer_data, seed_user
-    ):
+    def test_a_move_making_a_loan_the_SOURCE_is_refused(self, app, transfer_data):
         """A transfer OUT of a loan is a disbursement, which is not modelled.
 
         The create path has refused it since the loan ledger was built
@@ -218,8 +214,7 @@ class TestMovingATransferBetweenAccounts:
             xfer = _create_basic_transfer(td)
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="Refusing Loan",
-                origination_date=date(2020, 1, 1),
+                LoanSpec(name="Refusing Loan", origination_date=date(2020, 1, 1)),
             )
 
             with pytest.raises(ValidationError, match="out of a loan"):
@@ -228,9 +223,7 @@ class TestMovingATransferBetweenAccounts:
                 )
             db.session.rollback()
 
-    def test_a_legacy_loan_SOURCE_row_can_still_move_its_destination(
-        self, app, db, transfer_data
-    ):
+    def test_a_legacy_loan_SOURCE_row_can_still_move_its_destination(self, app, transfer_data):
         """The source refusal is asked about a source MOVE, not about every edit.
 
         **Found by an adversarial review of plan step R10-b.**  Asked on any
@@ -258,8 +251,7 @@ class TestMovingATransferBetweenAccounts:
             td = transfer_data
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="Legacy Source Loan",
-                origination_date=date(2020, 1, 1),
+                LoanSpec(name="Legacy Source Loan", origination_date=date(2020, 1, 1)),
             )
             elsewhere = self._other_savings(td, name="New Destination")
             xfer = _create_basic_transfer(td)
@@ -289,7 +281,7 @@ class TestMovingATransferBetweenAccounts:
             assert _reread(xfer.id).from_account_id == td["account"].id
 
     def test_a_move_onto_a_loan_is_graded_against_THAT_loan_s_origination(
-        self, app, db, transfer_data
+        self, app, transfer_data,
     ):
         """Ruling R-C follows the destination, not just the dates.
 
@@ -305,8 +297,7 @@ class TestMovingATransferBetweenAccounts:
             xfer = _create_basic_transfer(td)
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="Late Loan",
-                origination_date=date(2099, 1, 1),
+                LoanSpec(name="Late Loan", origination_date=date(2099, 1, 1)),
             )
 
             with pytest.raises(ValidationError, match="before it originates"):
@@ -316,24 +307,35 @@ class TestMovingATransferBetweenAccounts:
             db.session.rollback()
 
     def test_a_move_to_another_user_s_account_is_not_found(
-        self, app, db, transfer_data, seed_second_user
+        self, app, transfer_data, seed_second_user,
     ):
         """Cross-user endpoints answer 404, not 400 (the security response rule).
 
         The service tier checks its own ownership so a caller that skips the
         route cannot re-point a transfer across an ownership line, and the
-        message is identical to a missing account's -- no existence oracle.
+        message is a missing account's, the id asked for aside -- no existence
+        oracle.
         """
         with app.app_context():
             td = transfer_data
-            xfer = _create_basic_transfer(td)
+            transfer_id = _create_basic_transfer(td).id
+            db.session.commit()
+            user_id = td["user"].id
+            theirs = seed_second_user["account"].id
 
-            with pytest.raises(NotFoundError):
-                transfer_service.update_transfer(
-                    xfer.id, td["user"].id,
-                    to_account_id=seed_second_user["account"].id,
-                )
-            db.session.rollback()
+            refusals = {}
+            for asked_for in (theirs, theirs + 100_000):
+                with pytest.raises(NotFoundError) as refused:
+                    transfer_service.update_transfer(
+                        transfer_id, user_id, to_account_id=asked_for,
+                    )
+                db.session.rollback()
+                refusals[asked_for] = str(refused.value)
+
+            assert refusals == {
+                asked_for: f"Destination account {asked_for} not found."
+                for asked_for in (theirs, theirs + 100_000)
+            }
 
     def test_a_refused_amount_does_not_move_the_transfer_first(
         self, app, transfer_data
@@ -415,9 +417,7 @@ class TestMovingATransferBetweenAccounts:
             row = _reread(xfer.id)
             assert (row.from_account_id, row.to_account_id, row.amount) == before
 
-    def test_moving_a_payment_ONTO_a_loan_moves_its_relationship(
-        self, app, db, transfer_data
-    ):
+    def test_moving_a_payment_ONTO_a_loan_moves_its_relationship(self, app, transfer_data):
         """The relationship moves with the column to the loan a payment JOINS.
 
         **The firing control for assigning the RELATIONSHIP rather than the
@@ -433,8 +433,7 @@ class TestMovingATransferBetweenAccounts:
             td = transfer_data
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="Joined Loan",
-                origination_date=date(2020, 1, 1),
+                LoanSpec(name="Joined Loan", origination_date=date(2020, 1, 1)),
             )
             xfer = _create_basic_transfer(td)
             db.session.flush()
@@ -452,9 +451,7 @@ class TestMovingATransferBetweenAccounts:
                 "the relationship must move with the column"
             )
 
-    def test_a_move_and_a_settle_in_ONE_call_settle_against_the_new_loan(
-        self, app, db, transfer_data
-    ):
+    def test_a_move_and_a_settle_in_ONE_call_settle_against_the_new_loan(self, app, transfer_data):
         """A move and a settle in ONE call land on the destination it MOVES TO.
 
         The two acts compose: the call re-points the transfer at the loan and
@@ -478,9 +475,10 @@ class TestMovingATransferBetweenAccounts:
             td = transfer_data
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="One Call Loan",
-                origination_date=date(2020, 1, 1),
-                principal=Decimal("5000.00"),
+                LoanSpec(
+                    name="One Call Loan", principal=Decimal("5000.00"),
+                    origination_date=date(2020, 1, 1),
+                ),
             )
             xfer = _create_basic_transfer(td)
             db.session.flush()

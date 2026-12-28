@@ -9,18 +9,19 @@ from decimal import Decimal
 import pytest
 
 from app.enums import PaycheckLineKindEnum
+from app.extensions import db
 from tests._test_helpers import make_flat_paycheck_line, make_salary_profile
 
 from ._helpers import _law
 
 
 @pytest.fixture(name="owner")
-def _owner(app, db, seed_user, seed_periods, tax_law):  # pylint: disable=unused-argument
+def _owner(request, seed_user, tax_law):
     """The module docstring's owner, committed: ``{"profile", "health", "phone"}``.
 
-    Pylint: ``unused-argument`` -- ``app`` and ``seed_periods`` are asked for
-    their side effects, the app context and the owner's 2026 paydays.
+    ``seed_periods`` is asked for its side effect, the owner's 2026 paydays.
     """
+    request.getfixturevalue("seed_periods")
     tax_law(_law())
     profile = make_salary_profile(
         seed_user, db.session, name="Day Job", pay=Decimal("3000.00"),

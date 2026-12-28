@@ -254,7 +254,7 @@ def _capture_cash_detail_context(app, auth_client, account_id, *, setup=False):
 
     recorded = []
 
-    def _record(sender, template, context, **extra):
+    def _record(_sender, template, context, **_extra):
         recorded.append((template, context))
 
     template_rendered.connect(_record, app)

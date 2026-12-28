@@ -259,15 +259,16 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 /* AMBER IS THE CAUTION ROLE (the design language's D11).  A withheld rule, a
    declined tier and a parked payment are never amber.
 
-   FOUR THINGS ON THIS SCREEN ARE.  This comment claimed ONE until plan step
+   THREE THINGS ON THIS SCREEN ARE (a fourth, an applied act that no longer
+   held, went with step#7250).  This comment claimed ONE until plan step
    bank_import:X-gj-1b and THREE until X-gj-1c, each time a count nobody could
    check against the markup beside it -- which is the class this arc has now
    measured wrong several times, in this very comment, twice:
-     1. a deposit whose own pay period already holds money ARRIVING that no
-        bank line explains, which is how a paycheck gets counted twice.  Not
-        only INCOME rows -- a stored refund is one of them since ruling
-        bank_import:R-II, and the value said `income` in its own name until
-        plan step bank_import:X-gj-2b-3.  It renders TWICE for one
+     1. a line whose money the books may already hold, charge or deposit: a
+        row written down within 14 days of it that could be the same money
+        (`statement_match/_already_held.py` says which rows count), which is
+        how one paycheck, or one shop, gets counted twice.  Until step#4856
+        it was a deposit alone, by its own pay period.  It renders TWICE for one
         signal -- `.rec-risk-glyph` on the card and `.rec-risk` in the panel --
         which is one fact disclosed at two grains, not two signals;
      2. the hero's OFF BY when it is non-zero (`.rec-off`), which is the whole
@@ -275,16 +276,7 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
      3. a door's refusal, in Bootstrap's own `alert-warning` rather than in
         these tokens -- the match pane's and the offer's.  Named here because
         a reader auditing "what is amber" reads THIS comment, and a signal
-        that borrows another stylesheet's amber is still amber to them;
-     4. an applied act that NO LONGER HOLDS (`.rec-act-drift`, plan step
-        bank_import:X-gj-1c), and its `text-warning-emphasis` rows, which
-        resolve to this same token because the project overrides
-        `--bs-warning-text-emphasis` to it.  It is NOT money at risk: a
-        cascade elsewhere has taken a row the act names, so the record has
-        stopped saying what it said.  It is amber because D11's role is
-        CAUTION rather than money specifically -- the hero's OFF BY is drawn
-        in the same token for the same reason -- and it is the one thing on a
-        settled tab a reader must act on. */
+        that borrows another stylesheet's amber is still amber to them. */
 .rec-risk-glyph { color: var(--shekel-warning); }
 
 .rec-risk {
@@ -488,20 +480,18 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
    them. */
 .rec-act .rec-summary { cursor: default; }
 
+/* THE CARD A MATCHED ITEM'S PAGE LED TO (ruling#7314): one among up to a few
+   hundred alike, so the one the link named is outlined, clear of the top. */
+.rec-act:target {
+  outline: 2px solid var(--shekel-accent);
+  outline-offset: 2px;
+  scroll-margin-top: 5rem;
+}
+
 .rec-by-rule {
   color: var(--shekel-text-muted);
   font-size: 0.75rem;
   margin-left: 0.35rem;
-}
-
-/* AN ACT THAT NO LONGER HOLDS.  Amber, because it is the one thing on a
-   settled tab a reader must act on -- and it is not money at risk so much as
-   a record that has stopped saying what it said, which is the same class of
-   caution the hero's OFF BY is drawn in. */
-.rec-act-drift {
-  border-top: 1px solid var(--shekel-border-subtle);
-  padding: 0.5rem 0.75rem;
-  color: var(--shekel-warning);
 }
 
 /* THE MEMBER ROWS THE SENTENCE COULD NOT FIT.  Muted, because it completes a

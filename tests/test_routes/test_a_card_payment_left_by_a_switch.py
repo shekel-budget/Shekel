@@ -23,9 +23,8 @@ import pytest
 
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services.settle_day import recorded_settle_day
-from app.services.transfer_legs import transfer_sides
 from app.utils.balance_predicates import is_projected
+from tests._events import event_of
 from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import _figure
@@ -74,11 +73,8 @@ class TestAStatementsPayment:
     """Jan 27's, overdue on Feb 2, when the payment is made each payday from Jan 30."""
 
     @pytest.fixture(name="overdue")
-    def _overdue(self, on_feb_2, auth_client, seed_user, seed_periods):  # pylint: disable=unused-argument
-        """Jan 27's payment, left by the switch.
-
-        Pylint: ``unused-argument`` -- *on_feb_2* orders the clock before the sign-in.
-        """
+    def _overdue(self, auth_client, seed_user, seed_periods):
+        """Jan 27's payment, left by the switch."""
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         row = _row_of(_scheduled(seed_user, card), _JAN_27)
@@ -89,9 +85,7 @@ class TestAStatementsPayment:
         _pay(auth_client, overdue)
 
         db.session.expire_all()
-        assert [
-            recorded_settle_day(leg.record).day for leg in transfer_sides(overdue)
-        ] == [_JAN_27, _JAN_27]
+        assert [side.bank_day.day for side in event_of(overdue).sides] == [_JAN_27, _JAN_27]
 
     def test_carried_forward_it_moves(self, auth_client, overdue, seed_periods):
         """It pays its own statement, so it goes to Jan 30's paycheck, dated today."""
@@ -110,14 +104,12 @@ class TestAPaydaysPayment:
     """Jan 16's, overdue on Feb 2, when the payment is made on each due date from Feb 27."""
 
     def test_put_off_it_moves_with_its_amount_and_cancels_nothing(
-        self, on_feb_2, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user, seed_periods,
     ):
         """Put in Mar 13's paycheck: its $300.00 goes there, and Feb 27's still asks.
 
         Cancelled, as a payday's own payment is (**ruling#4910**), its $300.00 would be
         planned nowhere: paid on due dates, Mar 13's paycheck has no payment to take over.
-
-        Pylint: ``unused-argument`` -- *on_feb_2* orders the clock before the sign-in.
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)

@@ -46,7 +46,7 @@ class TestShekelMoneyMovedWriteChecker(CheckerTestCase):
         "update(Anything).values(dict({0}=said))",
     ])
     def test_each_column_each_way(self, column, written):
-        """A column of moved money, written each way there is, in a service that is not the writer."""
+        """A column of moved money, written each way there is, by a service not the writer."""
         source = written.format(column)
 
         assert self._said(source) == [column]

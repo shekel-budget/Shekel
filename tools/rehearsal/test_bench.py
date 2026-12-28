@@ -244,13 +244,15 @@ def test_an_env_of_the_last_stage_in_another_form_is_refused_by_name(tmp_path, e
 def test_the_bench_builds_its_image_under_this_tree_s_pinned_locale(monkeypatch):
     """The wiring: :func:`bench.image_tag` runs this tree's builder in the environment its
     ``Dockerfile`` gives, production's ``C.UTF-8``, on the daemon the cluster module named,
-    from a shell with no ``LC_ALL``."""
+    from a shell with no ``LC_ALL``, and from this checkout, whichever folder the kit was
+    started in, since the builder is a module of it."""
     monkeypatch.delenv("LC_ALL", raising=False)
     seen: dict[str, str] = {}
 
-    def builder(argv: list[str], env: dict[str, str] | None = None,
-                **_given: object) -> subprocess.CompletedProcess[str]:
+    def builder(argv: list[str], env: dict[str, str] | None = None, *,
+                cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         """Answer as ``build_test_db_image.py --json`` does, recording its environment."""
+        assert (argv[1:], cwd) == (["-m", "scripts.build_test_db_image", "--json"], arcs.REPO)
         assert env is not None
         seen.update(env)
         return subprocess.CompletedProcess(argv, 0, '{"tag": "shekel-test-db:k"}\n', "")
@@ -298,37 +300,37 @@ def test_a_side_with_no_lock_or_one_uv_cannot_read_is_refused_by_name(tmp_path):
         bench.side_pins(broken)
 
 
+@dataclasses.dataclass
 class _Builds:
-    """A stand-in for :func:`bench.run` that records each ``uv sync`` and the venv it was
-    pointed at, and makes that venv's directory as uv would; each sync exits ``status``.  Any
-    other command (``uv export``) runs for real."""
+    """Each ``uv sync`` a stand-in for uv was asked, and the venv each was pointed ``into``; every
+    one exits ``status``."""
 
-    def __init__(self, status: int = 0) -> None:
-        """No sync run yet; each will exit ``status``."""
-        self.syncs: list[list[str]] = []
-        self.into: list[str] = []
-        self.status = status
-        self._real = bench.run
-
-    def __call__(self, argv: list[str], env: dict[str, str] | None = None,
-                 **given: object) -> subprocess.CompletedProcess[str]:
-        """Record a sync and answer as uv would; run anything else."""
-        if argv[:2] != ["uv", "sync"]:
-            return self._real(argv, env, **given)
-        assert env is not None
-        self.syncs.append(argv)
-        self.into.append(env["UV_PROJECT_ENVIRONMENT"])
-        (Path(env["UV_PROJECT_ENVIRONMENT"]) / "bin").mkdir(parents=True, exist_ok=True)
-        return subprocess.CompletedProcess(argv, self.status, "", "uv said no\n")
+    syncs: list[list[str]] = dataclasses.field(default_factory=list)
+    into: list[str] = dataclasses.field(default_factory=list)
+    status: int = 0
 
 
 @pytest.fixture(name="builds")
 def _builds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Builds:
-    """A throwaway ``XDG_CACHE_HOME`` and the stand-in builder."""
+    """A throwaway ``XDG_CACHE_HOME``, and :func:`bench.run` standing in for uv: a ``uv sync`` is
+    recorded and its venv's directory made as uv would; any other command (``uv export``) runs for
+    real."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    stand_in = _Builds()
-    monkeypatch.setattr(bench, "run", stand_in)
-    return stand_in
+    builds, real = _Builds(), bench.run
+
+    def run(argv: list[str], env: dict[str, str] | None = None,
+            **given: object) -> subprocess.CompletedProcess[str]:
+        """Record a sync and answer as uv would; run anything else."""
+        if argv[:2] != ["uv", "sync"]:
+            return real(argv, env, **given)
+        assert env is not None
+        builds.syncs.append(argv)
+        builds.into.append(env["UV_PROJECT_ENVIRONMENT"])
+        (Path(env["UV_PROJECT_ENVIRONMENT"]) / "bin").mkdir(parents=True, exist_ok=True)
+        return subprocess.CompletedProcess(argv, builds.status, "", "uv said no\n")
+
+    monkeypatch.setattr(bench, "run", run)
+    return builds
 
 
 def test_a_venv_is_built_once_for_its_pins_and_then_reused_untouched(tmp_path, builds):

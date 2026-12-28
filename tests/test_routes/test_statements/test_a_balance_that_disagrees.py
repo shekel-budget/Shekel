@@ -19,6 +19,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.statement_import import StatementImport
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_import import _csv_builder as build
@@ -50,7 +51,7 @@ def _on(day, amount, name):
     return (date(2026, 3, day), amount, f"POS DEBIT ({name})")
 
 
-def _import_named(db, account_id, file_name):
+def _import_named(account_id, file_name):
     """Return the newest import of *file_name*."""
     return (
         db.session.query(StatementImport)
@@ -60,7 +61,7 @@ def _import_named(db, account_id, file_name):
 
 
 @pytest.fixture(name="card_id")
-def _card_id(db, seed_user):
+def _card_id(seed_user):
     """The owner's credit card, beside the seeded Checking account."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
@@ -109,9 +110,7 @@ class TestACardsBalanceIsKeptWhereItDisagrees:
     _PAID = ofx.line(date(2026, 8, 14), "63.70", "CAPITAL ONE MOBILE PYMT")
     _ACE = ofx.line(date(2026, 8, 20), "-8.00", "ACE")
 
-    def test_the_owner_does_nothing_and_the_third_file_settles_it(
-        self, auth_client, db, card_id,
-    ):
+    def test_the_owner_does_nothing_and_the_third_file_settles_it(self, auth_client, card_id):
         """The first states 63.71, a cent out, and nothing can show it.  The
         second is a cent from it and says so.  The third agrees with the second,
         and Books vs bank walks from those two."""
@@ -149,7 +148,7 @@ class TestACardsBalanceIsKeptWhereItDisagrees:
 
         for name, day in (("aug04.ofx", 4), ("aug16.ofx", 16), ("aug21.ofx", 21)):
             assert _placed_on(
-                card_id, _import_named(db, card_id, name).id,
+                card_id, _import_named(card_id, name).id,
             ) == date(2026, 8, day)
         page = " ".join(auth_client.get(
             f"/accounts/{card_id}/statements/agreement",
@@ -158,9 +157,7 @@ class TestACardsBalanceIsKeptWhereItDisagrees:
         assert "-$63.71</span> for 2026-08-04 (aug04.ofx)" in page
         assert page.count("off by $0.01</span>") == 1
 
-    def test_a_balance_dated_after_the_files_last_day(
-        self, auth_client, db, card_id,
-    ):
+    def test_a_balance_dated_after_the_files_last_day(self, auth_client, card_id):
         """January's charges, downloaded on March 20: the 175.00 is March's.  No
         missing span would place it, and the page's badge gives the same
         reason."""
@@ -182,7 +179,7 @@ class TestACardsBalanceIsKeptWhereItDisagrees:
         )
         assert "Importing the span that is missing" not in message
         assert _placed_on(
-            card_id, _import_named(db, card_id, "january.ofx").id,
+            card_id, _import_named(card_id, "january.ofx").id,
         ) is None
         assert _badge(auth_client, card_id) == (
             "This balance is as of a day later than any this file covers, so it "
@@ -194,9 +191,7 @@ class TestACheckingExportsFirstBalanceIsACentOut:
     """SECU's day is worked out against what is recorded, so a wrong first
     balance holds the right ones back and the receipt says what to do."""
 
-    def test_every_receipt_names_it_and_its_steps_put_it_right(
-        self, auth_client, db, seed_user,
-    ):
+    def test_every_receipt_names_it_and_its_steps_put_it_right(self, auth_client, seed_user):
         """965.01 on 03-10 is a cent out: 962.00 on 03-12 and 955.00 on 03-20 are
         right.  Each receipt is 0.01 from it, which is how the owner knows it is
         the wrong one, and the steps it gives end with the right two
@@ -241,7 +236,7 @@ class TestACheckingExportsFirstBalanceIsACentOut:
 
         auth_client.post(
             f"/accounts/{account_id}/statements/delete",
-            data={"import_id": _import_named(db, account_id, "wrong.csv").id},
+            data={"import_id": _import_named(account_id, "wrong.csv").id},
             follow_redirects=True,
         )
         _category, message = _send("three.csv")
@@ -264,9 +259,7 @@ class TestACheckingExportsFirstBalanceIsACentOut:
 class TestTheBalanceItDisagreedWithIsNotInDoubt:
     """The way out deletes an import, so it is offered only where it is one."""
 
-    def test_a_PROVED_balance_is_named_and_no_delete_is_offered(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_PROVED_balance_is_named_and_no_delete_is_offered(self, auth_client, seed_user):
         """965.00 is proved by its own file's lines.  962.01 on 03-12 is a cent
         from the 962.00 it comes to, and it is not the 965.00 that is wrong."""
         account_id = seed_user["account"].id
@@ -303,9 +296,7 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
         assert "delete that import" not in message
         assert "may be the one that is wrong" not in message
 
-    def test_one_this_import_WITHDREW_is_said_to_be_gone(
-        self, auth_client, db, seed_user,
-    ):
+    def test_one_this_import_WITHDREW_is_said_to_be_gone(self, auth_client, seed_user):
         """The second file adds -9.00 on 03-02, a day the first's 97.00 was
         worked out over, so that balance goes with this very import.  Telling
         the owner to delete the file would be an act with nothing to gain."""
@@ -340,16 +331,14 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
         )
         assert "Nothing has confirmed its stated balance" in message
         assert _placed_on(
-            account_id, _import_named(db, account_id, "two.csv").id,
+            account_id, _import_named(account_id, "two.csv").id,
         ) == date(2026, 3, 2)
 
 
 class TestAGuessedDayNeverSaysTheDaysBeforeItAreMissing:
     """**finding#4905**."""
 
-    def test_a_file_that_follows_straight_on_from_recorded_days(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_file_that_follows_straight_on_from_recorded_days(self, auth_client, seed_user):
         """03-01, 03-02 and 03-03 are all recorded, and no balance stands on
         any of them: 97.00 was withdrawn and 50.00 was placed nowhere.  So the
         file of 03-04 has its day taken from it, and what it lacked was a
@@ -389,7 +378,7 @@ class TestABalanceDatedBeforeTheFilesOwnDays:
     #: The badge on the statements page, whose title is what a hover says.
     _BADGE = "as of a day earlier than any this file covers"
 
-    def _refuses_nothing_and_says_so(self, auth_client, db, account_id, sent):
+    def _refuses_nothing_and_says_so(self, auth_client, account_id, sent):
         """Import *sent* and check the receipt, the lines and the page."""
         category, message = _receipt(
             _upload(auth_client, account_id, **sent),
@@ -403,7 +392,7 @@ class TestABalanceDatedBeforeTheFilesOwnDays:
         assert "Importing the span that is missing" not in message
         assert " apart" not in message
         assert _placed_on(
-            account_id, _import_named(db, account_id, sent["filename"]).id,
+            account_id, _import_named(account_id, sent["filename"]).id,
         ) is None
         page = " ".join(auth_client.get(
             f"/accounts/{account_id}/statements",
@@ -412,13 +401,11 @@ class TestABalanceDatedBeforeTheFilesOwnDays:
         assert "Importing the file again says which" not in page
 
     @pytest.mark.parametrize("proved_from", [None, "100.00"])
-    def test_a_first_checking_export(
-        self, auth_client, db, seed_user, proved_from,
-    ):
+    def test_a_first_checking_export(self, auth_client, seed_user, proved_from):
         """One line on 03-05 and a balance as of 03-01, with and without a
         running balance beside the line."""
         self._refuses_nothing_and_says_so(
-            auth_client, db, seed_user["account"].id, {
+            auth_client, seed_user["account"].id, {
                 "payload": build.build(
                     build.chained(
                         proved_from or "0.00", [_on(5, "-5.00", "Shell")],
@@ -430,9 +417,9 @@ class TestABalanceDatedBeforeTheFilesOwnDays:
             },
         )
 
-    def test_a_first_card_file(self, auth_client, db, card_id):
+    def test_a_first_card_file(self, auth_client, card_id):
         """It declares 08-05 to 08-09 and states its balance as of 08-01."""
-        self._refuses_nothing_and_says_so(auth_client, db, card_id, {
+        self._refuses_nothing_and_says_so(auth_client, card_id, {
             "payload": ofx.build(
                 [ofx.line(date(2026, 8, 6), "-12.00", "SHELL")],
                 start=date(2026, 8, 5), end=date(2026, 8, 9),

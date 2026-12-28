@@ -73,6 +73,13 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 
 - **Use existing fixtures** from `conftest.py` (`seed_user`, `seed_second_user`,
   `auth_client`, `second_auth_client`, ...). No ad-hoc user setup in test methods.
+- **Ask only for what is read.** A parameter is one the body reads; set-up it needs and does not
+  read goes in one `@pytest.mark.usefixtures(...)` list above it, the state the test runs in: a
+  stopped clock first, named again there when it is the class's, since a test's own list runs before
+  its class's. A fixture asks for such set-up in its body, `request.getfixturevalue("x")`, which
+  runs after its parameters: a clock that must come before rows it reads has both asked for there,
+  in order. `db` is imported, never a parameter; `del x` only hides one.
+  `docs/testing-standards.md`, How a test asks for its set-up.
 - **Check for existing coverage** before writing a new test.
 - **Money that moved is made and checked through `tests/_events/`** (`bought`, `paid`, `matched`,
   `events_of`, ...), never by naming its tables, which step#6237 replaces. The files that still name
@@ -125,3 +132,7 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **Decimals from strings** in assertions -- `Decimal("12.34")` (gate:
   `shekel-decimal-from-float` runs on `tests/`).
 - Every test has a docstring; test behavior, not implementation.
+- **A change adds no pylint fault to `tests/`, and no disable** (gate:
+  `python -m tools.ci.tests_lint`, at an edit, a commit and in CI). It compares the tests with the
+  `dev` commit the branch holds, so a fault already there, moved, split or under a new name in its
+  file, is not yours; a new one is fixed at its root.

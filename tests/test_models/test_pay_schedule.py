@@ -26,14 +26,13 @@ Coverage:
 """
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 from datetime import date
 
 import pytest
 from sqlalchemy import CheckConstraint, UniqueConstraint, text
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
 from app.models.pay_era import CADENCE_DAYS_MAX, CADENCE_DAYS_MIN, PayEra
 from app.models.pay_schedule import PaySchedule
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
@@ -42,33 +41,14 @@ from tests._test_helpers import (
     restore_pay_period_derived_columns,
     rhythm_of,
     relax_pay_schedule_shift_not_null,
+    load_migration_module,
 )
 
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
 _MIGRATION_FILE = "af8254074bef_phase1_create_budget_pay_schedule_.py"
 
 
-def _load_migration(filename: str):
-    """Load an Alembic migration file as a module via importlib.
-
-    ``migrations/versions`` has no ``__init__.py`` so a normal import
-    fails; this mirrors how alembic loads scripts at runtime and how
-    the Phase 0 ``test_pay_period_index_unique`` test reaches its
-    migration.  Used to run the migration's real backfill SQL against
-    the test session so the test exercises the shipped statement, not a
-    copy.
-    """
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_M = _load_migration(_MIGRATION_FILE)
+_M = load_migration_module(_MIGRATION_FILE)
 # The migration's real backfill statement, exercised directly so the
 # test validates the shipped SQL rather than a copy of it.
 # Pylint: ``protected-access`` -- intentionally reads the migration
@@ -103,11 +83,11 @@ def _named_constraint_contype(session, name: str) -> str | None:
 class TestPostUpgradeCatalogShape:
     """The per-worker template carries the table, constraints, and trigger."""
 
-    def test_table_constraints_and_trigger_present(self, app, db):
+    def test_table_constraints_and_trigger_present(self, app):
         """pay_schedule exists with its named constraints and audit trigger.
 
         If this fails the template predates the Phase 1 migration;
-        rebuild it via ``python scripts/build_test_template.py``.
+        rebuild it via ``python -m scripts.build_test_template``.
         """
         with app.app_context():
             assert _named_constraint_contype(
@@ -252,11 +232,6 @@ class TestTheHistoryWindowIsTheApplicationsCalendar:
     day the database refuses as a 500.
     """
 
-    def test_the_bound_is_the_applications_own_calendar(self):
-        """The model re-exports the window; it does not choose one."""
-        assert CALENDAR_DATE_MIN == CALENDAR_DATE_MIN
-        assert CALENDAR_DATE_MAX == CALENDAR_DATE_MAX
-
     def test_the_check_constraint_carries_those_dates(self):
         """The DDL is an f-string over the same two names.
 
@@ -273,7 +248,7 @@ class TestTheHistoryWindowIsTheApplicationsCalendar:
             f"AND DATE '{CALENDAR_DATE_MAX.isoformat()}'"
         )
 
-    def test_the_INSTALLED_constraint_matches_the_model(self, app, db):
+    def test_the_INSTALLED_constraint_matches_the_model(self, app):
         """The catalogue and the model state the same bound.
 
         **This is the reconciler for a deliberate duplicate.**  Migration
@@ -297,7 +272,7 @@ class TestTheHistoryWindowIsTheApplicationsCalendar:
 
         assert installed is not None, (
             "ck_pay_schedule_history_opens_range is not installed; rebuild "
-            "the template with python scripts/build_test_template.py"
+            "the template with python -m scripts.build_test_template"
         )
         # The WHOLE normalised definition, not a substring sweep for the two
         # dates: an adversarial review of this step pointed out that
@@ -321,7 +296,7 @@ class TestConstraintBehaviour:
     column (plan step ``pay_calendar:C17-a``).
     """
 
-    def test_second_row_for_same_user_raises(self, app, db, bare_user):
+    def test_second_row_for_same_user_raises(self, app, bare_user):
         """uq_pay_schedule_user forbids two schedule rows for one user."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -336,7 +311,7 @@ class TestConstraintBehaviour:
             finally:
                 db.session.rollback()
 
-    def test_non_positive_rolling_target_raises(self, app, db, bare_user):
+    def test_non_positive_rolling_target_raises(self, app, bare_user):
         """rolling_target_periods = 0 violates ck_pay_schedule_positive_target."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -358,7 +333,7 @@ class TestTheHistoryOpeningColumn:
     Plan step **balance:X-bh-2**, ruling **balance:R-IA**.
     """
 
-    def test_a_row_may_omit_it_entirely(self, app, db, bare_user):
+    def test_a_row_may_omit_it_entirely(self, app, bare_user):
         """NULLABLE, and NULL is a MEANING: run the rhythm to the app's floor.
 
         Every row that existed before this column did carries NULL, and there
@@ -375,7 +350,7 @@ class TestTheHistoryOpeningColumn:
                 user_id=user_id,
             ).one().history_opens_on is None
 
-    def test_a_day_inside_the_window_is_stored(self, app, db, bare_user):
+    def test_a_day_inside_the_window_is_stored(self, app, bare_user):
         """THE CONTROL for the two refusals below.
 
         Without it both would pass against a column that refused every date.
@@ -392,7 +367,7 @@ class TestTheHistoryOpeningColumn:
             ).one().history_opens_on == date(2026, 1, 5)
 
     @pytest.mark.parametrize("day", [date(1999, 12, 31), date(2101, 1, 1)])
-    def test_a_day_outside_the_window_raises(self, app, db, bare_user, day):
+    def test_a_day_outside_the_window_raises(self, app, bare_user, day):
         """An HTML date input accepts a five-digit year, so this is ordinary.
 
         Both ends: a stray ``0202`` names a floor no rhythm reaches, and a
@@ -444,9 +419,7 @@ class TestBackfill:
     a superset for both.  Ledger row **P79** owns the general shape.
     """
 
-    def test_backfills_user_with_periods_at_last_period_cadence(
-        self, app, db, bare_user,
-    ):
+    def test_backfills_user_with_periods_at_last_period_cadence(self, app, bare_user):
         """A user with periods gets a row at the last period's cadence.
 
         ``bare_user`` is given 10-day-cadence periods; the backfill must
@@ -493,7 +466,7 @@ class TestBackfill:
             assert backfilled.rolling_enabled is False
             assert backfilled.rolling_target_periods == 52
 
-    def test_skips_user_without_periods(self, app, db, bare_user, seed_user):
+    def test_skips_user_without_periods(self, app, bare_user, seed_user):
         """A user with no periods is skipped even while another is backfilled.
 
         ``seed_user`` carries a bootstrap period (its default account's
@@ -523,7 +496,7 @@ class TestBackfill:
                 .count()
             ) == 0, "a user with no periods must not be backfilled"
 
-    def test_backfill_is_idempotent(self, app, db, bare_user):
+    def test_backfill_is_idempotent(self, app, bare_user):
         """Running the backfill twice inserts exactly one row, no error.
 
         ``ON CONFLICT (user_id) DO NOTHING`` makes a re-run after a

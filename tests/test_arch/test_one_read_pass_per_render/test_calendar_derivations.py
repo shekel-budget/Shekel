@@ -7,6 +7,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_pay_entry import SalaryPayEntry
 from app.models.salary_profile import SalaryProfile
@@ -36,13 +37,12 @@ from ._helpers import (
 _REGENERATION_DOOR = ("app.services.recurrence_engine", "regenerate_for_template")
 
 
-def _create_form(db, seed_periods):
+def _create_form(seed_periods):
     """Return the create form's fields for a job paid $2,884.62 from the first saved payday.
 
     Read inside an app context: the filing status is looked up by its row.
 
     Args:
-        db: The ``db`` fixture.
         seed_periods: The ``seed_periods`` fixture; its first payday, 01-02,
             is the pay's payday and the stub's Pay Date, six days after its
             Period End (``stub_period_on``).
@@ -59,7 +59,7 @@ def _create_form(db, seed_periods):
     }
 
 
-def _created_profile_id(app, db, auth_client, seed_user, seed_periods):
+def _created_profile_id(app, auth_client, seed_user, seed_periods):
     """Create the job through POST /salary, outside any counting window, and return its id.
 
     Through the create door rather than a builder, because a salary write's
@@ -67,13 +67,12 @@ def _created_profile_id(app, db, auth_client, seed_user, seed_periods):
 
     Args:
         app: The ``app`` fixture.
-        db: The ``db`` fixture.
         auth_client: The signed-in owner's client.
         seed_user: The ``seed_user`` fixture.
         seed_periods: The ``seed_periods`` fixture.
     """
     with app.app_context():
-        form = _create_form(db, seed_periods)
+        form = _create_form(seed_periods)
     assert auth_client.post("/salary", data=form).status_code == 302
     with app.app_context():
         return db.session.query(SalaryProfile).filter_by(
@@ -111,7 +110,7 @@ class TestOneCalendarDerivationPerRender:
     """
 
     def test_savings_derives_the_calendar_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /savings derives the owner's pay calendar exactly once.
 
@@ -119,7 +118,7 @@ class TestOneCalendarDerivationPerRender:
         pay its goals and debt-to-income both read (step#3129).
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_calls(_CALENDAR_DOOR, _HELD_CALENDAR_DOOR) as counts:
             resp = auth_client.get("/savings")
@@ -136,11 +135,11 @@ class TestOneCalendarDerivationPerRender:
         )
 
     def test_retirement_derives_the_calendar_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /retirement derives the owner's pay calendar exactly once."""
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_calls(_CALENDAR_DOOR) as counts:
             resp = auth_client.get("/retirement")
@@ -152,7 +151,7 @@ class TestOneCalendarDerivationPerRender:
         )
 
     def test_dashboard_derives_the_calendar_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET / derives the owner's pay calendar exactly once.
 
@@ -167,7 +166,7 @@ class TestOneCalendarDerivationPerRender:
         the broken tree as well as the fixed one.
         """
         with app.app_context():
-            _seed_dashboard_owner(db, seed_user, seed_periods_today)
+            _seed_dashboard_owner(seed_user, seed_periods_today)
 
         with counting_calls(_CALENDAR_DOOR, _HELD_CALENDAR_DOOR) as counts:
             resp = auth_client.get("/")
@@ -197,7 +196,7 @@ class TestOneCalendarDerivationPerRender:
         )
 
     def test_dashboard_fragments_derive_the_calendar_once_each(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Each dashboard HTMX fragment derives the pay calendar exactly once.
 
@@ -216,7 +215,7 @@ class TestOneCalendarDerivationPerRender:
         a coincidence of two queries agreeing.
         """
         with app.app_context():
-            _seed_dashboard_owner(db, seed_user, seed_periods_today)
+            _seed_dashboard_owner(seed_user, seed_periods_today)
 
         for path in ("/dashboard/pulse", "/dashboard/balance"):
             with counting_calls(_CALENDAR_DOOR) as counts:
@@ -229,7 +228,7 @@ class TestOneCalendarDerivationPerRender:
             )
 
     def test_the_statements_render_derives_the_calendar_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /analytics/income-statement derives the pay calendar once.
 
@@ -248,7 +247,7 @@ class TestOneCalendarDerivationPerRender:
         schedule, which is how ``/retirement`` acquired two passes.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_calls(_CALENDAR_DOOR) as counts:
             resp = auth_client.get(
@@ -314,7 +313,7 @@ class TestOneCalendarDerivationPerRender:
         )
 
     def test_the_transfer_create_form_derives_the_calendar_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /transfers/new derives the pay calendar once.
 
@@ -324,7 +323,7 @@ class TestOneCalendarDerivationPerRender:
         it now derives once and asks it both questions.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_calls(_CALENDAR_DOOR) as counts:
             resp = auth_client.get("/transfers/new")
@@ -383,7 +382,7 @@ class TestOneCalendarDerivationPerRender:
         )
 
     def test_the_salary_profile_post_derives_the_calendar_once(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """POST /salary derives the owner's pay calendar exactly once.
 
@@ -408,7 +407,7 @@ class TestOneCalendarDerivationPerRender:
         not tell that from a POST deriving twice.
         """
         with app.app_context():
-            form = _create_form(db, seed_periods)
+            form = _create_form(seed_periods)
 
         with counting_calls(_CALENDAR_DOOR) as counts:
             resp = auth_client.post("/salary", data=form)
@@ -447,8 +446,8 @@ class TestOneCalendarDerivationPerRender:
             f"pay list it prices"
         )
 
-    def test_the_salary_update_post_derives_the_calendar_once(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+    def test_the_salary_update_post_derives_the_calendar_once(
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """POST /salary/<id> with a stub's two dates derives the pay calendar once.
 
@@ -465,14 +464,9 @@ class TestOneCalendarDerivationPerRender:
         moving from 6 to 3, and the regeneration being reached once inside the
         window, are asserted beside the count: a door that refused, or a
         regeneration that returned early, derives one calendar too.
-
-        Pylint: ``too-many-arguments`` / ``too-many-positional-arguments``
-        (6/5) -- six fixtures, each read: the job is created through the
-        signed-in client from the saved calendar on a frozen day, and read back
-        through the session.
         """
         freeze_today(monkeypatch, date(2026, 3, 20))
-        profile_id = _created_profile_id(app, db, auth_client, seed_user, seed_periods)
+        profile_id = _created_profile_id(app, auth_client, seed_user, seed_periods)
         page = auth_client.get(f"/salary/{profile_id}/edit")
         controls = rendered_form_controls(
             page.get_data(as_text=True), f"/salary/{profile_id}",
@@ -504,8 +498,8 @@ class TestOneCalendarDerivationPerRender:
             f"and hands it to the gap's payday check and the regeneration"
         )
 
-    def test_the_pay_entry_fix_post_derives_the_calendar_once(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+    def test_the_pay_entry_fix_post_derives_the_calendar_once(
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """POST /salary/pay/<id>/fix moving an entry's payday derives the calendar once.
 
@@ -520,12 +514,9 @@ class TestOneCalendarDerivationPerRender:
         is not asked again (ruling R-SAL53's shape) and a Fix of the amount
         alone derives only the regeneration's calendar.  The entry moving and
         the regeneration being reached once are asserted beside the count.
-
-        Pylint: ``too-many-arguments`` / ``too-many-positional-arguments``
-        (6/5) -- six fixtures, each read, as in the update door's case above.
         """
         freeze_today(monkeypatch, date(2026, 3, 20))
-        profile_id = _created_profile_id(app, db, auth_client, seed_user, seed_periods)
+        profile_id = _created_profile_id(app, auth_client, seed_user, seed_periods)
         with app.app_context():
             entry = db.session.get(SalaryProfile, profile_id).pay_entries[0]
             entry_id = entry.id
@@ -557,7 +548,7 @@ class TestOneCalendarDerivationPerRender:
         )
 
     def test_the_count_grows_with_the_account_set_when_a_producer_derives(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """NEGATIVE CONTROL: a per-account derivation would be VISIBLE here.
 
@@ -568,7 +559,7 @@ class TestOneCalendarDerivationPerRender:
         above on the tree that derived seven times -- which is what happened.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
             for index in range(2):
                 make_investment_account(
                     seed_user, db.session, seed_periods_today[0],
@@ -594,7 +585,7 @@ class TestOneCalendarDerivationPerRender:
     @pytest.mark.parametrize("path", ["/grid", "/dashboard"])
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_rolling_owner_derives_twice_and_that_is_the_bound(
-        self, app, db, auth_client, seed_user, path,
+        self, app, auth_client, seed_user, path,
     ):
         """With rolling ON, ``/grid`` and ``/dashboard`` derive exactly TWICE.
 
@@ -619,7 +610,6 @@ class TestOneCalendarDerivationPerRender:
 
         Args:
             app: The ``app`` fixture.
-            db: The ``db`` fixture.
             auth_client: The signed-in owner's client.
             seed_user: The ``seed_user`` fixture.
             path: The render to count, as a URL.

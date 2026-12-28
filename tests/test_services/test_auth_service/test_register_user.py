@@ -9,13 +9,14 @@ from app.models.category import Category
 from app.models.scenario import Scenario
 from app.services import auth_service, registration_service
 from app.exceptions import ConflictError, ValidationError
+from app.extensions import db
 from tests._test_helpers import registration_spec
 
 
 class TestRegisterUser:
     """Tests for registration_service.register_user()."""
 
-    def test_register_user_creates_user(self, app, db):
+    def test_register_user_creates_user(self, app):
         """register_user() creates a User, UserSettings, and baseline Scenario.
 
         Verifies all three records exist in the database with the correct
@@ -46,7 +47,7 @@ class TestRegisterUser:
             assert scenarios[0].is_baseline is True
             assert scenarios[0].name == "Baseline"
 
-    def test_register_user_password_is_bcrypt_hashed(self, app, db):
+    def test_register_user_password_is_bcrypt_hashed(self, app):
         """register_user() stores a bcrypt hash, not the plaintext password.
 
         Verifies the hash starts with $2b$ (bcrypt identifier) and that
@@ -64,7 +65,7 @@ class TestRegisterUser:
             assert user.password_hash.startswith("$2b$")
             assert auth_service.verify_password(plaintext, user.password_hash)
 
-    def test_register_user_settings_have_correct_defaults(self, app, db):
+    def test_register_user_settings_have_correct_defaults(self, app):
         """register_user() creates UserSettings with the model-defined defaults.
 
         Checks each default value matches the column definition in the
@@ -86,7 +87,7 @@ class TestRegisterUser:
             assert settings.low_balance_threshold == 500
             assert settings.safe_withdrawal_rate == Decimal("0.0400")
 
-    def test_register_user_email_is_lowercased(self, app, db):
+    def test_register_user_email_is_lowercased(self, app):
         """register_user() lowercases the email before storage.
 
         Email addresses are case-insensitive per RFC 5321, so storage
@@ -101,7 +102,7 @@ class TestRegisterUser:
 
             assert user.email == "upper@example.com"
 
-    def test_register_user_email_is_stripped(self, app, db):
+    def test_register_user_email_is_stripped(self, app):
         """register_user() strips whitespace from email before storage."""
         with app.app_context():
             user = registration_service.register_user(registration_spec(
@@ -112,7 +113,7 @@ class TestRegisterUser:
 
             assert user.email == "spaced@example.com"
 
-    def test_register_user_display_name_is_stripped(self, app, db):
+    def test_register_user_display_name_is_stripped(self, app):
         """register_user() strips whitespace from display_name before storage."""
         with app.app_context():
             user = registration_service.register_user(registration_spec(
@@ -123,9 +124,8 @@ class TestRegisterUser:
 
             assert user.display_name == "Padded Name"
 
-    def test_register_user_duplicate_email_raises_conflict(
-        self, app, db, seed_user
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_register_user_duplicate_email_raises_conflict(self, app):
         """register_user() raises ConflictError for a duplicate email.
 
         Uses the seed_user fixture which has email test@shekel.local.
@@ -137,9 +137,8 @@ class TestRegisterUser:
                     display_name="Dup Test",
                 ))
 
-    def test_register_user_duplicate_email_case_insensitive(
-        self, app, db, seed_user
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_register_user_duplicate_email_case_insensitive(self, app):
         """register_user() detects duplicates even with different casing.
 
         Verifies that email lowercasing happens before the uniqueness
@@ -152,7 +151,7 @@ class TestRegisterUser:
                     display_name="Case Test",
                 ))
 
-    def test_register_user_short_password_raises_validation(self, app, db):
+    def test_register_user_short_password_raises_validation(self, app):
         """register_user() raises ValidationError for passwords under 12 chars."""
         with app.app_context():
             with pytest.raises(ValidationError, match="at least 12 characters"):
@@ -161,7 +160,7 @@ class TestRegisterUser:
                     display_name="Short Test",
                 ))
 
-    def test_register_user_exactly_12_chars_succeeds(self, app, db):
+    def test_register_user_exactly_12_chars_succeeds(self, app):
         """register_user() accepts a password that is exactly 12 characters."""
         with app.app_context():
             user = registration_service.register_user(registration_spec(
@@ -172,7 +171,7 @@ class TestRegisterUser:
 
             assert user.id is not None
 
-    def test_register_user_invalid_email_no_at_sign(self, app, db):
+    def test_register_user_invalid_email_no_at_sign(self, app):
         """register_user() rejects an email with no @ sign."""
         with app.app_context():
             with pytest.raises(ValidationError, match="Invalid email format"):
@@ -181,7 +180,7 @@ class TestRegisterUser:
                     display_name="No At Test",
                 ))
 
-    def test_register_user_invalid_email_no_domain(self, app, db):
+    def test_register_user_invalid_email_no_domain(self, app):
         """register_user() rejects an email with no domain after @."""
         with app.app_context():
             with pytest.raises(ValidationError, match="Invalid email format"):
@@ -190,7 +189,7 @@ class TestRegisterUser:
                     display_name="No Domain Test",
                 ))
 
-    def test_register_user_invalid_email_no_tld(self, app, db):
+    def test_register_user_invalid_email_no_tld(self, app):
         """register_user() rejects an email with no TLD (no dot in domain)."""
         with app.app_context():
             with pytest.raises(ValidationError, match="Invalid email format"):
@@ -199,7 +198,7 @@ class TestRegisterUser:
                     display_name="No TLD Test",
                 ))
 
-    def test_register_user_invalid_email_spaces(self, app, db):
+    def test_register_user_invalid_email_spaces(self, app):
         """register_user() rejects an email with internal spaces.
 
         After stripping, 'user @example.com' still has an internal space
@@ -212,7 +211,7 @@ class TestRegisterUser:
                     display_name="Space Test",
                 ))
 
-    def test_register_user_empty_email_raises_validation(self, app, db):
+    def test_register_user_empty_email_raises_validation(self, app):
         """register_user() raises ValidationError for an empty email."""
         with app.app_context():
             with pytest.raises(ValidationError, match="Invalid email format"):
@@ -221,7 +220,7 @@ class TestRegisterUser:
                     display_name="Empty Email Test",
                 ))
 
-    def test_register_user_empty_display_name_raises_validation(self, app, db):
+    def test_register_user_empty_display_name_raises_validation(self, app):
         """register_user() raises ValidationError for an empty display name."""
         with app.app_context():
             with pytest.raises(ValidationError, match="Display name is required"):
@@ -230,9 +229,7 @@ class TestRegisterUser:
                     display_name="",
                 ))
 
-    def test_register_user_whitespace_display_name_raises_validation(
-        self, app, db
-    ):
+    def test_register_user_whitespace_display_name_raises_validation(self, app):
         """register_user() raises ValidationError for a whitespace-only display name.
 
         After stripping, the display name becomes empty and is rejected.
@@ -244,14 +241,14 @@ class TestRegisterUser:
                     display_name="   ",
                 ))
 
-    def test_register_user_does_not_commit(self, app, db):
+    def test_register_user_does_not_commit(self, app):
         """register_user() does not commit the transaction.
 
         The caller (route) is responsible for committing. Rolling back
         after register_user() returns should discard the new user.
         """
         with app.app_context():
-            user = registration_service.register_user(registration_spec(
+            registration_service.register_user(registration_spec(
                 email="nocommit@example.com", password="securepass123",
                 display_name="No Commit",
             ))
@@ -263,9 +260,7 @@ class TestRegisterUser:
             ).first()
             assert found is None
 
-    def test_register_user_validation_order_email_before_password(
-        self, app, db
-    ):
+    def test_register_user_validation_order_email_before_password(self, app):
         """register_user() validates email format before password length.
 
         When both email and password are invalid, the email error fires
@@ -280,7 +275,7 @@ class TestRegisterUser:
             # Confirm it is the email error, not the password error.
             assert "12 characters" not in str(exc_info.value)
 
-    def test_register_user_creates_default_categories(self, app, db):
+    def test_register_user_creates_default_categories(self, app):
         """register_user() creates 23 default categories for the new user.
 
         23 since step#1034 took "Credit Card: Payback" out of the defaults
@@ -298,7 +293,7 @@ class TestRegisterUser:
             ).all()
             assert len(categories) == 23
 
-    def test_register_user_categories_have_correct_groups(self, app, db):
+    def test_register_user_categories_have_correct_groups(self, app):
         """register_user() creates categories spanning all expected groups."""
         with app.app_context():
             user = registration_service.register_user(registration_spec(
@@ -316,7 +311,7 @@ class TestRegisterUser:
                 "Health", "Financial", "Transfers",
             }
 
-    def test_register_user_categories_include_income_salary(self, app, db):
+    def test_register_user_categories_include_income_salary(self, app):
         """register_user() creates the Income: Salary category needed for salary profiles."""
         with app.app_context():
             user = registration_service.register_user(registration_spec(
@@ -330,13 +325,13 @@ class TestRegisterUser:
             ).first()
             assert salary_cat is not None
 
-    def test_default_categories_include_transfers(self, app, db):
+    def test_default_categories_include_transfers(self):
         """DEFAULT_CATEGORIES list contains the two transfer categories."""
         from app.services.registration_service import DEFAULT_CATEGORIES
         assert ("Transfers", "Incoming") in DEFAULT_CATEGORIES
         assert ("Transfers", "Outgoing") in DEFAULT_CATEGORIES
 
-    def test_seed_user_creates_transfer_categories(self, app, db):
+    def test_seed_user_creates_transfer_categories(self, app):
         """register_user() creates both Transfers: Incoming and Transfers: Outgoing."""
         with app.app_context():
             user = registration_service.register_user(registration_spec(
@@ -352,7 +347,7 @@ class TestRegisterUser:
             item_names = {c.item_name for c in transfer_cats}
             assert item_names == {"Incoming", "Outgoing"}
 
-    def test_transfer_categories_have_valid_sort_order(self, app, db):
+    def test_transfer_categories_have_valid_sort_order(self, app):
         """Transfer categories have unique, non-null sort_order values."""
         with app.app_context():
             user = registration_service.register_user(registration_spec(
@@ -376,7 +371,7 @@ class TestRegisterUser:
             for cat in transfer_cats:
                 assert cat.sort_order is not None
 
-    def test_register_user_categories_have_sort_order(self, app, db):
+    def test_register_user_categories_have_sort_order(self, app):
         """register_user() assigns sequential sort_order to its 23 categories (24 before step#1034)."""
         with app.app_context():
             user = registration_service.register_user(registration_spec(
@@ -391,7 +386,7 @@ class TestRegisterUser:
             orders = [c.sort_order for c in categories]
             assert orders == list(range(23))
 
-    def test_register_user_categories_rollback_on_failure(self, app, db):
+    def test_register_user_categories_rollback_on_failure(self, app):
         """register_user() categories are discarded on transaction rollback."""
         with app.app_context():
             registration_service.register_user(registration_spec(

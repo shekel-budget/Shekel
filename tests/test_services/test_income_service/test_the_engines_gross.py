@@ -51,9 +51,7 @@ class TestThePerPeriodGrossIsTheENGINES:
             {account_id: params},
         )[account_id]
 
-    def test_the_raise_lands_ON_ITS_DAY_and_not_before(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_raise_lands_ON_ITS_DAY_and_not_before(self, app, seed_user, seed_periods):
         """C17-1 and the effective-month case, in ONE feed.
 
         Hand arithmetic: ``104000 / 26 = 4000.00`` before the March 2026
@@ -89,9 +87,7 @@ class TestThePerPeriodGrossIsTheENGINES:
             assert straddle.start_date == date(2026, 3, 13)
             assert feed.gross_at(straddle) == Decimal("4060.00")
 
-    def test_no_raise_yields_the_byte_identical_pre_fix_value(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_no_raise_yields_the_byte_identical_pre_fix_value(self, app, seed_user, seed_periods):
         """C17-2: no raises -> the engine value equals the pre-fix value.
 
         With zero raises the post-raise annual salary equals the base, so the
@@ -112,9 +108,7 @@ class TestThePerPeriodGrossIsTheENGINES:
             after = calendar.period_containing(_AS_OF_AFTER_RAISE)
             assert feed.gross_at(after) == _NO_RAISE_GROSS
 
-    def test_no_funding_job_REFUSES_rather_than_answering_zero(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_no_funding_job_REFUSES_rather_than_answering_zero(self, app, seed_user, seed_periods):
         """C17-3 INVERTED, and the inversion is the ruling.
 
         The deleted helper answered ``Decimal("0")`` for an owner with no
@@ -167,7 +161,7 @@ class TestConsumerIntegration:
     """C17-4: every downstream consumer reads the same engine value."""
 
     def test_the_seam_and_the_engine_agree_on_a_raised_paycheck(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """C17-4: the seam's feed IS the engine's own breakdown.
 

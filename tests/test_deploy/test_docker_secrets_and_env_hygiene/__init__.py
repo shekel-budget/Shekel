@@ -2,7 +2,7 @@
 
 Covers audit findings F-108 (`.env.dev` references nonexistent path),
 F-109 (`.env.example` carries a functional dev `POSTGRES_PASSWORD`),
-F-112 (DevConfig missing pragma comment about HTTP-localhost cookie
+F-112 (development's configuration missing pragma comment about HTTP-localhost cookie
 posture), and F-148 (env-only secrets posture migrated to operator-
 optional Docker secrets).
 

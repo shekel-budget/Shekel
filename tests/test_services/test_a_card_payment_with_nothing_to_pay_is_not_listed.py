@@ -21,6 +21,8 @@ at $1,000.  Each test holds the day it reads on.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services import calendar_service, dashboard_service, transfer_service
@@ -81,9 +83,8 @@ def _drawn(summary):
 class TestTheDashboardsDueList:
     """What the current paycheck still has to pay."""
 
-    def test_nothing_owed_lists_no_payment_and_draws_none(
-        self, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_nothing_owed_lists_no_payment_and_draws_none(self, seed_user, monkeypatch):
         """Read Jan 5, the Jan 2 payment $0.00 and past its date: nothing is due, or overdue."""
         _paid_each_payday(seed_user)
 
@@ -93,9 +94,10 @@ class TestTheDashboardsDueList:
         assert [box["day"] for box in pulse["street"] if box["due"]] == []
         assert pulse["still_due"]["current_period"] == _ZERO
 
-    def test_an_amount_typed_over_it_lists_it(self, seed_user, seed_periods, monkeypatch):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_amount_typed_over_it_lists_it(self, seed_user, monkeypatch):
         """$50.00 typed over the Jan 2 payment: due at $50.00, and in still due."""
-        _card_, payment = _paid_each_payday(seed_user)
+        _card, payment = _paid_each_payday(seed_user)
         _type_over(_row(payment, _JAN_2), "50.00")
 
         due, pulse = _due(seed_user, monkeypatch, _JAN_5)
@@ -147,7 +149,8 @@ class TestTheCalendar:
             eight_hundred, Decimal("-800.00"),
         )
 
-    def test_the_year_draws_none_of_them(self, seed_user, seed_periods, monkeypatch):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_year_draws_none_of_them(self, seed_user, monkeypatch):
         """Nothing owed all year, saved paychecks and estimated ones: every month draws nothing."""
         _paid_each_payday(seed_user)
         freeze_today(monkeypatch, _JAN_5)
@@ -158,9 +161,10 @@ class TestTheCalendar:
 
         assert [_drawn(month) for month in year.months] == [{}] * 12
 
-    def test_one_marked_paid_at_zero_is_drawn(self, seed_user, seed_periods, monkeypatch):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_marked_paid_at_zero_is_drawn(self, seed_user, monkeypatch):
         """The Jan 2 payment marked Paid: a record of paying nothing, drawn $0.00 and paid."""
-        _card_, payment = _paid_each_payday(seed_user)
+        _card, payment = _paid_each_payday(seed_user)
         paid = _row(payment, _JAN_2)
         # No day: a $0.00 close moved no money, so the door takes none.
         transfer_service.settle_transfer(paid.id, paid.user_id)
@@ -171,8 +175,9 @@ class TestTheCalendar:
         assert _drawn(january) == {2: [("Transfer to Visa", _ZERO)]}
         assert january.day_entries[2][0].is_paid
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_past_the_last_saved_paycheck_only_a_payment_that_pays_is_estimated(
-        self, seed_user, seed_periods, monkeypatch,
+        self, seed_user, monkeypatch,
     ):
         """A $50.00 phone bill on the Visa each 10th, June estimated: paid Jun 19, not Jun 5.
 

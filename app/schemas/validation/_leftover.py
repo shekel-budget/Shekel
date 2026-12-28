@@ -100,7 +100,7 @@ class LeftoverAnswerFieldsMixin:
     leftover_answer_id = LeftoverAnswerField()
 
     @validates_schema
-    def validate_leftover_answer(self, data, **kwargs):
+    def validate_leftover_answer(self, data, **_kwargs):
         """Refuse an answer the type may not have, or an expense with none.
 
         Raises:
@@ -118,7 +118,7 @@ class LeftoverAnswerFieldsMixin:
             raise ValidationError(refusal, LEFTOVER_ANSWER_KEY)
 
     @post_load
-    def state_the_answer_of_income(self, data, **kwargs):
+    def state_the_answer_of_income(self, data, **_kwargs):
         """Give income its one answer, "Unpaid until paid"."""
         type_id = data.get("transaction_type_id")
         if type_id is not None and ref_cache.transaction_type_is_income(type_id):

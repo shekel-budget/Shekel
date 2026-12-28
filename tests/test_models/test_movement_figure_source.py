@@ -55,21 +55,21 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
     """Two arms, one predicate each, read back by name."""
 
     @staticmethod
-    def _unrequire(db_session):
+    def _unrequire():
         """Drop the CHECK requiring a purchase's source, so the pre-backfill state is expressible.
 
         The column holds no NOT NULL since ``b7d2e4f19a63`` (a side's record
         names no source); this CHECK is what refuses a purchase naming none.
         """
-        db_session.session.execute(sqlalchemy.text(
+        db.session.execute(sqlalchemy.text(
             "ALTER TABLE budget.transaction_entries DROP CONSTRAINT "
             "ck_transaction_entries_side_record_names_no_figure_source"
         ))
 
     @staticmethod
-    def _source_names(db_session):
+    def _source_names():
         """Return ``{entry id: source name}`` for every purchase."""
-        rows = db_session.session.execute(sqlalchemy.text(
+        rows = db.session.execute(sqlalchemy.text(
             "SELECT e.id, s.name FROM budget.transaction_entries e "
             "LEFT JOIN ref.movement_figure_sources s "
             "  ON s.id = e.figure_source_id"
@@ -90,24 +90,23 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         db.session.flush()
         return entry
 
-    def test_a_purchase_with_a_bank_observed_day_is_OBSERVED(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_with_a_bank_observed_day_is_OBSERVED(self, app, seed_user, seed_periods):
+        """A purchase whose day the bank observed was written by the bank: ``observed``."""
         with app.app_context():
-            self._unrequire(db)
+            self._unrequire()
             envelope = _envelope(seed_user, seed_periods[0])
             entry = self._bare_purchase(
                 envelope, seed_user, envelope.pay_period.start_date,
                 SettledDayBasisEnum.OBSERVED,
             )
             _MIGRATION.classify_figure_sources(db.session.connection())
-            assert self._source_names(db)[entry.id] == "observed"
+            assert self._source_names()[entry.id] == "observed"
             db.session.rollback()
 
-    def test_an_asserted_day_is_TYPED(self, app, db, seed_user, seed_periods):
+    def test_an_asserted_day_is_TYPED(self, app, seed_user, seed_periods):
         """The reconcile panel's bound is not the bank stating a figure."""
         with app.app_context():
-            self._unrequire(db)
+            self._unrequire()
             envelope = _envelope(seed_user, seed_periods[0])
             entry = self._bare_purchase(
                 envelope, seed_user,
@@ -115,33 +114,33 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
                 SettledDayBasisEnum.ASSERTED,
             )
             _MIGRATION.classify_figure_sources(db.session.connection())
-            assert self._source_names(db)[entry.id] == "typed"
+            assert self._source_names()[entry.id] == "typed"
             db.session.rollback()
 
-    def test_an_entered_day_is_TYPED(self, app, db, seed_user, seed_periods):
+    def test_an_entered_day_is_TYPED(self, app, seed_user, seed_periods):
+        """A purchase whose day a person entered was typed: ``typed``."""
         with app.app_context():
-            self._unrequire(db)
+            self._unrequire()
             envelope = _envelope(seed_user, seed_periods[0])
             entry = self._bare_purchase(
                 envelope, seed_user, envelope.pay_period.start_date,
                 SettledDayBasisEnum.ENTERED,
             )
             _MIGRATION.classify_figure_sources(db.session.connection())
-            assert self._source_names(db)[entry.id] == "typed"
+            assert self._source_names()[entry.id] == "typed"
             db.session.rollback()
 
-    def test_an_undated_purchase_is_TYPED(self, app, db, seed_user, seed_periods):
+    def test_an_undated_purchase_is_TYPED(self, app, seed_user, seed_periods):
+        """A purchase with no day at all was typed too: ``typed``."""
         with app.app_context():
-            self._unrequire(db)
+            self._unrequire()
             envelope = _envelope(seed_user, seed_periods[0])
             entry = self._bare_purchase(envelope, seed_user, None, None)
             _MIGRATION.classify_figure_sources(db.session.connection())
-            assert self._source_names(db)[entry.id] == "typed"
+            assert self._source_names()[entry.id] == "typed"
             db.session.rollback()
 
-    def test_the_parents_basis_is_never_consulted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_parents_basis_is_never_consulted(self, app, seed_user, seed_periods):
         """The firing control for R-BAL39's 'never from the parent'.
 
         A purchase under an envelope whose own record says ``purchases``
@@ -149,7 +148,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         is observed whatever the parent records.
         """
         with app.app_context():
-            self._unrequire(db)
+            self._unrequire()
             envelope = _envelope(seed_user, seed_periods[0])
             entry = self._bare_purchase(
                 envelope, seed_user, envelope.pay_period.start_date,
@@ -160,15 +159,13 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             db.session.flush()
             assert envelope.covering_movements == []
             _MIGRATION.classify_figure_sources(db.session.connection())
-            assert self._source_names(db)[entry.id] == "observed"
+            assert self._source_names()[entry.id] == "observed"
             db.session.rollback()
 
-    def test_no_purchase_is_left_unclassified(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_no_purchase_is_left_unclassified(self, app, seed_user, seed_periods):
         """The NOT NULL proof, on every shape at once."""
         with app.app_context():
-            self._unrequire(db)
+            self._unrequire()
             envelope = _envelope(seed_user, seed_periods[0])
             start = envelope.pay_period.start_date
             for settled_on, basis in (
@@ -179,7 +176,8 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             ):
                 self._bare_purchase(envelope, seed_user, settled_on, basis)
             _MIGRATION.classify_figure_sources(db.session.connection())
-            assert None not in self._source_names(db).values()
+            assert None not in self._source_names().values()
             # And the refusal the NOT NULL step rests on has nothing to say.
-            _MIGRATION._refuse_unclassified(db.session.connection())  # pylint: disable=protected-access -- driving the migration's own backstop
+            # Pylint: ``protected-access`` -- driving the migration's own backstop
+            _MIGRATION._refuse_unclassified(db.session.connection())  # pylint: disable=protected-access
             db.session.rollback()

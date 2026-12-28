@@ -46,7 +46,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_deploy._compose import REPO_ROOT
+from tests._repo_root import REPO_ROOT
 
 #: The project file every uv run reads its settings from, the build hashes it requires among
 #: them (task#2550).

@@ -15,6 +15,7 @@ depends_on = None
 
 
 def upgrade():
+    """Add the grid's default account and give each user their checking account."""
     op.add_column(
         "user_settings",
         sa.Column(
@@ -45,4 +46,5 @@ def upgrade():
 
 
 def downgrade():
+    """Drop the grid's default account."""
     op.drop_column("user_settings", "default_grid_account_id", schema="auth")

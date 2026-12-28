@@ -54,17 +54,17 @@ from tests.test_services.test_card_payment_price import _card, _price
 
 
 @pytest.fixture(name="on_jan_22")
-def _on_jan_22(seed_periods):
+def _on_jan_22(request):
     """Today is Jan 22, inside Jan 16's paycheck."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
     with _held_at(_JAN_22):
         yield
 
 
 @pytest.fixture(name="the_card")
-def _the_card(on_jan_22, seed_user):
+def _the_card(request, seed_user):
     """``(card, payoff)``: a card owing $0.00 on Jan 20, and what pays it off each payday."""
-    del on_jan_22
+    request.getfixturevalue("on_jan_22")
     card = _card(seed_user)
     payoff = _payoff(seed_user, card)
     db.session.commit()
@@ -222,9 +222,9 @@ class TestACardWhoseBooksOpenAfterTheSchedulesDay:
         db.session.commit()
         return card
 
-    def test_set_up_on_it(self, on_jan_22, auth_client, seed_user, make):
+    @pytest.mark.usefixtures("on_jan_22")
+    def test_set_up_on_it(self, auth_client, seed_user, make):
         """Due Jan 22, after the books open, so it is offered and comes back due Jan 22."""
-        del on_jan_22
         item = make(auth_client, seed_user, self._second(seed_user), _EVERY_PAYCHECK)
         _delete(auth_client, _row_of(item, _JAN_16))
         assert list(months_offered(item)) == [_JAN_16]
@@ -234,11 +234,9 @@ class TestACardWhoseBooksOpenAfterTheSchedulesDay:
         assert _dates(item)[0] == (_JAN_22, _JAN_22)
         assert not months_offered(item)
 
-    def test_its_books_restated_to_open_after_it(
-        self, on_jan_22, auth_client, seed_user, make,
-    ):
+    @pytest.mark.usefixtures("on_jan_22")
+    def test_its_books_restated_to_open_after_it(self, auth_client, seed_user, make):
         """Due Jan 22 and deleted, then the books open Jan 24: held by them, so not offered."""
-        del on_jan_22
         card = self._second(seed_user)
         item = make(auth_client, seed_user, card, _EVERY_PAYCHECK)
         _delete(auth_client, _row_of(item, _JAN_16))
@@ -250,9 +248,9 @@ class TestACardWhoseBooksOpenAfterTheSchedulesDay:
 
             assert not months_offered(item)
 
-    def test_moved_onto_it(self, on_jan_22, auth_client, seed_user, make):
+    @pytest.mark.usefixtures("on_jan_22")
+    def test_moved_onto_it(self, auth_client, seed_user, make):
         """Deleted elsewhere and moved here on Jan 22, it comes onto this card that day."""
-        del on_jan_22
         first = seed_user["account"] if make is _set_up else _card(seed_user)
         db.session.commit()
         item = make(auth_client, seed_user, first, _EVERY_PAYCHECK)

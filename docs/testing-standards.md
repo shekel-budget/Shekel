@@ -11,16 +11,49 @@ must-knows; a fact lives in one tier and the other tiers point at it.
 
 ## Test Infrastructure
 
-- Tests use a real PostgreSQL database (`TEST_DATABASE_URL` or TestConfig defaults).
-- `conftest.py` builds the app once per worker, and the `db` fixture (`tests/_app_fixtures.py`)
-  clones each test's database from the template and drops it when the test ends, so nothing is
-  truncated.
+- Tests use a real PostgreSQL database (`TEST_DATABASE_URL`, or the default in `app/config.py`).
+- `conftest.py` builds the app once per worker, and the `own_database` fixture
+  (`tests/_app_fixtures.py`) clones each test's database from the template and drops it when the
+  test ends, so nothing is truncated.
 - Test categories: `test_routes/`, `test_services/`, `test_models/`, `test_integration/`,
   `test_adversarial/`, `test_scripts/`.
 - **Use existing fixtures** from `conftest.py` (`seed_user`, `seed_second_user`, `auth_client`,
   `second_auth_client`, etc.). Do not create ad-hoc user setup in test methods.
 - **Check for existing coverage** before writing a new test. Duplicate tests waste time and create
   maintenance burden.
+
+## How a test asks for its set-up
+
+A test says what it uses, so that pylint's `unused-argument` and `redefined-outer-name` find a
+mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/` on 2026-12-28, and
+762 more that disables hid.
+
+- **A parameter is one the body reads.** `del seed_periods` and `_ = auth_client` hide one from
+  pylint and are the same fault.
+- **What a test needs and does not read goes in one list above it**,
+  `@pytest.mark.usefixtures("seed_periods")`, or above its class or file when every test under it
+  needs the same. The list is the state the test runs in, not a claim that it fails without it:
+  `test_failed_login` (`tests/test_routes/test_auth/test_login_and_logout.py`) would pass with no
+  user at all, and could then no longer catch an app that takes any password. A name is left out
+  where another in the list, or an autouse fixture, sets it up already.
+- **The order is pytest's**: autouse fixtures, then the lists (the test's, its class's, its file's),
+  then the parameters. So a stopped clock goes in the list, ahead of the rows it dates, and two
+  owners stand in the order they are made. A test's own list runs before its class's: a test with a
+  list of its own, under a class whose list stops the clock, names that clock again, first.
+- **A name may stand in the list and among the parameters**, to hold its place in that order, and is
+  no duplicate: `test_failed_login` reads `client` and lists it, since a list of `seed_user` alone
+  would make the user before the browser.
+- **`db` is imported**, `from app.extensions import db`, and never asked for. Every test has a
+  database of its own by the autouse `own_database`, and runs inside the app's context.
+- **A fixture that wants another only for its effect asks for it in its body**, first:
+  `request.getfixturevalue("seed_periods")`. Its parameters are what it reads, and they are set up
+  before its body runs. So where something it does not read must come before something it does, a
+  stopped clock before the rows it dates, it asks for all of them in its body, in order: `the_card`,
+  `tests/test_routes/test_card_books_open_inside_a_paycheck.py`.
+- **A fixture used in its own file is named apart from its function**:
+  `@pytest.fixture(name="card")` over `def _card(...)`, so that no parameter hides the function.
+- **A name something else fixes and the body does not read takes an underscore**: a listener's
+  `_connection`, a stand-in's `**_kwargs`, an entry of a table of functions.
 
 ## Test Run Guidelines
 
@@ -153,10 +186,9 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   `docs/audits/test_improvements/test-performance-research.md` for the full profile.
 
 - **CI: six shards, each through the wrapper at `-n logical`** (plan step `bank_import:X-gy`,
-  rulings R-BI38..R-BI41, 2026-09-22). `.github/workflows/ci.yml` runs a `scope` job (the change-set
-  classifier), `commit-trailers` (step X-cx's L4, on the range `scope` hands over), `landing` (step
-  X-cx's M2: which change may write a ship marker), `plan-gate`, `tax-law`, `lint` and six `test`
-  shards in parallel, and a `lint-and-test` job -- the check branch protection requires -- that
+  rulings R-BI38..R-BI41, 2026-09-22). `.github/workflows/ci.yml` runs `landing` (step X-cx's M2:
+  which change may write a ship marker), `tools`, `tax-law`, `lint`, `tests-lint`, six `test` shards
+  and `image` in parallel, and a `lint-and-test` job -- the check branch protection requires -- that
   needs them all, runs `if: always()` and fails closed through `tools/ci/ci_verdict.py` (GitHub
   counts a SKIPPED required check as passing). Each shard exports
   `SHEKEL_TEST_SHARD=<index>/<total>` and keeps the share `tests/_shard.py` assigns: a stable hash
@@ -363,12 +395,12 @@ under its name is refused at its create rather than overwriting the first.
 **A test's environment never reaches the harness** (ruling#3900). A test may set any libpq setting
 (`PGHOSTADDR`, `PGSERVICE`, `PGOPTIONS` and the rest) with `monkeypatch`, as
 `tests/test_scripts/test_dev_two_factor.py` does. pytest-flask's autouse fixtures take the shared
-`monkeypatch` before `db`, so the setting is still in force when `db`'s teardown drops the test's
-database. Every clone, drop and catalog read of the harness goes over one admin connection per
-worker, opened as `tests/_worker_database.py` is imported, before any test runs. libpq reads the
-environment only when a connection opens, so the setting reaches the app's engine and any connection
-the test opens itself, never the harness. The connection is never reopened, since a reopen would
-read the environment of that moment.
+`monkeypatch` before `own_database`, so the setting is still in force when that fixture's teardown
+drops the test's database. Every clone, drop and catalog read of the harness goes over one admin
+connection per worker, opened as `tests/_worker_database.py` is imported, before any test runs.
+libpq reads the environment only when a connection opens, so the setting reaches the app's engine
+and any connection the test opens itself, never the harness. The connection is never reopened, since
+a reopen would read the environment of that moment.
 
 **State a test keeps in its PROCESS is the same.** A module global, a cache or a counter is seen
 only by the tests that happen to run on that worker, in whatever order they run, and any test can

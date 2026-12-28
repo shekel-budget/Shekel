@@ -18,6 +18,8 @@ first occurrence and every paycheck row the create wrote, with its account.
 
 from datetime import date
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
@@ -63,9 +65,8 @@ def _created(auth_client, seed_user, first_payday):
 class TestWhereANewProfilesPaychecksStart:
     """The rule starts on the later of today and the first payday typed."""
 
-    def test_todays_payday_starts_at_todays_paycheck(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_todays_payday_starts_at_todays_paycheck(self, app, auth_client, seed_user):
         """First payday 03-13, the form's default: paychecks from 03-13 on.
 
         Input: the first pay entry on 2026-03-13, the payday of the paycheck
@@ -89,9 +90,8 @@ class TestWhereANewProfilesPaychecksStart:
                 ],
             )
 
-    def test_an_older_stubs_payday_backdates_nothing(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_older_stubs_payday_backdates_nothing(self, app, auth_client, seed_user):
         """First payday 02-27, a paycheck that has ended: paychecks still from 03-13 on.
 
         Input: the first pay entry on 2026-02-27, the payday of the last
@@ -111,9 +111,8 @@ class TestWhereANewProfilesPaychecksStart:
                 ],
             )
 
-    def test_the_next_payday_starts_there(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_next_payday_starts_there(self, app, auth_client, seed_user):
         """First payday 03-27, the next one: paychecks from 03-27 on, none in today's.
 
         Input: the first pay entry on 2026-03-27, the owner's next payday,

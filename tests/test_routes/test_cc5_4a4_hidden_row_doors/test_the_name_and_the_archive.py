@@ -9,6 +9,7 @@ import pytest
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.transaction_service import settle_transaction
@@ -23,14 +24,8 @@ from tests._test_helpers import (
 from tests.test_routes.test_cc5_4a5_popover_presses import dialog_delete_values
 
 from ._helpers import (
-    _occurrence,
-    _holds_nothing_and_locks_nothing,
-    _is_gone_and_locks_nothing,
-    _is_the_deleted_cell,
-    _a_purchase_form,
-    _SURFACES,
-    _press,
-    _is_the_gone_answer,
+    _a_purchase_form, _a_stale_checkmark_is_told_it_is_gone, _delete,
+    _holds_nothing_and_locks_nothing, _is_the_gone_answer, _occurrence, _press, _SURFACES,
 )
 
 
@@ -71,7 +66,7 @@ class TestNothingLeaksThroughTheName:
 
     @pytest.mark.parametrize("surface", _SURFACES)
     def test_another_users_hidden_row_is_not_named(
-        self, app, db, auth_client, seed_user, seed_second_user, surface,
+        self, app, auth_client, seed_second_user, surface,
     ):
         """Another user's made-up $81.00 Gym, archived by them: its name never reaches you."""
         with app.app_context():
@@ -88,7 +83,7 @@ class TestNothingLeaksThroughTheName:
 
     @pytest.mark.parametrize("surface", ("card", "list", "list_tp"))
     def test_a_row_hidden_from_a_companion_is_not_named(
-        self, app, db, companion_client, seed_user, seed_periods_today, surface,
+        self, app, companion_client, seed_user, seed_periods_today, surface,
     ):
         """The owner's archived Spa, never shown to the companion: the companion's controls.
 
@@ -147,7 +142,7 @@ class TestAnArchivedItemsRowSaysArchived:
 
     @pytest.mark.parametrize("surface", _SURFACES)
     def test_a_stale_tab_is_told_the_item_was_archived(
-        self, app, db, auth_client, seed_user, seed_periods_today, surface,
+        self, app, auth_client, seed_user, seed_periods_today, surface,
     ):
         """Gym is archived, then a stale page presses each door on its hidden occurrence."""
         with app.app_context():
@@ -169,25 +164,22 @@ class TestAnArchivedItemsRowSaysArchived:
             _holds_nothing_and_locks_nothing(row_id, period, user_id)
 
     def test_a_row_deleted_and_then_archived_no_longer_exists(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """One Gym row deleted, and later the whole item archived: there is no row to name."""
         with app.app_context():
             period = seed_periods_today[3]
             template, row = self._gym(seed_user, period)
             row_id, user_id = row.id, seed_user["user"].id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            _delete(auth_client, row_id)
             assert auth_client.post(
                 f"/templates/{template.id}/archive",
             ).status_code == 302
 
-            response = auth_client.post(f"/transactions/{row_id}/mark-done")
-
-            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id)
 
     def test_a_row_deleted_after_the_archive_no_longer_exists(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Gym archived first, and its row deleted by the owner afterwards.
 
@@ -213,13 +205,10 @@ class TestAnArchivedItemsRowSaysArchived:
                 query_string=dialog_delete_values(auth_client, row_id),
             ).status_code == 200
 
-            response = auth_client.post(f"/transactions/{row_id}/mark-done")
-
-            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id)
 
     def test_a_deactivated_salary_profiles_row_no_longer_exists(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A made-up salary profile deactivated, then its Day Job row deleted.
 
@@ -238,7 +227,7 @@ class TestAnArchivedItemsRowSaysArchived:
             )
             db.session.add(template)
             db.session.flush()
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             # Through the shared builder, which gives the profile the dated pay
             # list plan step salary:X-av-3a replaced ``annual_salary`` with;
             # the figure is made up and nothing here reads it.
@@ -259,16 +248,11 @@ class TestAnArchivedItemsRowSaysArchived:
             db.session.expire_all()
             assert db.session.get(TransactionTemplate, template_id).is_active is False
             assert db.session.get(Transaction, row_id).is_deleted is False
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            _delete(auth_client, row_id)
 
-            response = auth_client.post(f"/transactions/{row_id}/mark-done")
+            _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id)
 
-            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
-
-    def test_the_settle_verb_says_archived(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_the_settle_verb_says_archived(self, app, auth_client, seed_user, seed_periods_today):
         """A service caller that skipped the door settles Gym's hidden occurrence.
 
         The words a SERVICE caller reads (``reject_unsettleable``); the

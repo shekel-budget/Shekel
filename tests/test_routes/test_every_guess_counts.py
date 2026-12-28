@@ -662,13 +662,9 @@ class TestARefusedGuessLogsItsAddress:
 
             assert self._addresses(caplog, EVT_LOGIN_FAILED) == [self._CLIENT]
 
-    def test_a_wrong_password_at_change_password(
-        self, app, client, seed_user, caplog,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_a_wrong_password_at_change_password(self, app, client, caplog):
         """Change password logs a wrong current password."""
-        # Pylint: ``unused-argument`` -- ``seed_user`` is asked for so the
-        # account exists to sign in to.
-        # pylint: disable=unused-argument
         with app.app_context():
             self._sign_in(client)
 
@@ -691,16 +687,13 @@ class TestTheCodeFormIsLimitedByThePendingAccount:
     """
 
     @pytest.fixture
-    def rate_app(self, app, monkeypatch):
+    def rate_app(self):
         """A fresh app with the limiter on from the start, as in production.
 
         Yields:
             The app.
         """
-        # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
-        # built first: the last app built decides whether the one limiter is on.
-        # pylint: disable=unused-argument
-        with limited_app(monkeypatch) as limited:
+        with limited_app() as limited:
             yield limited
 
     def _guess_from(self, rate_app, address, email=_EMAIL, password=_PASSWORD):

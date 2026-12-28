@@ -54,6 +54,7 @@ from app.services.recurring_transfer_query import (
 from app.services.template_amount_service import owns_its_amount
 from app.utils.dates import display_today
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     record_paydays_across_a_hole,
     rhythm_of,
@@ -81,9 +82,10 @@ def _loan(seed_user, escrow_annual=None):
     """Create the controlled short loan, optionally escrowing, and its context."""
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=_ORIGINATION, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=_ORIGINATION,
+            payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     if escrow_annual is not None:
         params = loan_params_for(db.session, account.id)
@@ -168,9 +170,7 @@ class TestStandingPayment:
     is pinned on the producer that still answers it.
     """
 
-    def test_a_loan_with_no_recurring_payment_has_no_standing_payment(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_a_loan_with_no_recurring_payment_has_no_standing_payment(self, seed_user):
         """No active recurring payment -> ``None``, not a zeroed value.
 
         The distinction is load-bearing: ``None`` means the contract is the only
@@ -183,9 +183,7 @@ class TestStandingPayment:
             account.id, seed_user["user"].id,
         ) is None
 
-    def test_it_reads_the_stated_base_when_there_is_no_settings_row(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_it_reads_the_stated_base_when_there_is_no_settings_row(self, seed_user):
         """A definition with no settings row STATES its base and derives nothing.
 
         This is the shape both of the developer's live loans are in
@@ -205,9 +203,7 @@ class TestStandingPayment:
         # The PRICE is not on the value: the tier resolves it per occurrence
         # through the amount model (``cash_ledger.definition_cash_by_row``).
 
-    def test_it_reads_the_mode_and_the_extra_from_the_settings_row(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_it_reads_the_mode_and_the_extra_from_the_settings_row(self, seed_user):
         """A DERIVE-mode payment with a standing extra reports both."""
         account, _ = _loan(seed_user)
         _recurring_payment(
@@ -233,9 +229,7 @@ class TestEveryDefinitionIntoAnAccount:
     member, so the two cannot disagree about which definitions qualify.
     """
 
-    def test_it_returns_every_active_ruled_definition_oldest_first(
-        self, seed_user, db,
-    ):
+    def test_it_returns_every_active_ruled_definition_oldest_first(self, seed_user):
         """Two definitions into one loan are both returned, ascending by id."""
         account, _ = _loan(seed_user)
         first = _recurring_payment(
@@ -255,9 +249,7 @@ class TestEveryDefinitionIntoAnAccount:
             account.id, seed_user["user"].id,
         ) is templates[0]
 
-    def test_an_archived_or_rule_less_definition_is_not_in_the_set(
-        self, seed_user, db,
-    ):
+    def test_an_archived_or_rule_less_definition_is_not_in_the_set(self, seed_user):
         """Inactive, or carrying no rule, is not a definition that pays forward."""
         account, _ = _loan(seed_user)
         kept = _recurring_payment(
@@ -282,9 +274,7 @@ class TestEveryDefinitionIntoAnAccount:
 
         assert [template.id for template in templates] == [kept.id]
 
-    def test_an_account_with_no_definition_answers_the_empty_set(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_an_account_with_no_definition_answers_the_empty_set(self, seed_user):
         """``[]`` here is ``None`` one function over; both mean the contract is the only estimate."""
         account, _ = _loan(seed_user)
 
@@ -299,9 +289,7 @@ class TestEveryDefinitionIntoAnAccount:
 class TestEstimatedTierPricing:
     """What :func:`loan_plan` synthesizes for an installment no row covers."""
 
-    def test_an_estimated_installment_takes_the_stated_base_over_the_contract(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_an_estimated_installment_takes_the_stated_base_over_the_contract(self, seed_user):
         """A definition paying UNDER contract is modelled at what it pays.
 
         Before plan step R7d-a every ESTIMATED slot carried the contract's P&I,
@@ -318,9 +306,7 @@ class TestEstimatedTierPricing:
         assert estimated, "the loan has no rows, so every slot is ESTIMATED"
         assert {payment.cash for payment in estimated} == {under}
 
-    def test_an_estimated_installment_states_its_own_escrow_beside_the_cash(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_an_estimated_installment_states_its_own_escrow_beside_the_cash(self, seed_user):
         """The (cash, escrow) pair is the one the loan replay takes.
 
         A stated base is escrow-inclusive, so a tier calling its escrow ``0.00``
@@ -349,9 +335,7 @@ class TestEstimatedTierPricing:
             for charge in loan_timeline(account, ctx).stream.charges
         } == {Decimal("616.99")}
 
-    def test_a_derived_installment_takes_the_contract_plus_escrow_and_extra(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_a_derived_installment_takes_the_contract_plus_escrow_and_extra(self, seed_user):
         """DERIVE mode keeps reading the contract -- that is what it means."""
         account, ctx = _loan(seed_user, escrow_annual=Decimal("7403.88"))
         _recurring_payment(
@@ -368,9 +352,7 @@ class TestEstimatedTierPricing:
         expected = contractual_pi + Decimal("616.99") + Decimal("100.00")
         assert estimated[0].cash == expected
 
-    def test_a_stated_price_is_resolved_AS_OF_each_occurrence(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_a_stated_price_is_resolved_AS_OF_each_occurrence(self, seed_user):
         """A price stated for a FUTURE date must not reach earlier occurrences.
 
         **The defect an adversarial review of plan step R7d-a found**, kept
@@ -401,9 +383,7 @@ class TestEstimatedTierPricing:
         assert by_due[date(2026, 6, 1)] == Decimal("700.00")
         assert by_due[date(2026, 7, 1)] == Decimal("700.00")
 
-    def test_a_loan_with_no_recurring_payment_still_takes_the_contract(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_a_loan_with_no_recurring_payment_still_takes_the_contract(self, seed_user):
         """No definition -> the contract's P&I plus escrow, as before the step.
 
         The regression guard for the case R7d-a must NOT move: a loan the owner
@@ -512,9 +492,7 @@ class TestPayoffDoesNotMoveWithMaterialisation:
         Decimal("0.00"),       # the definition pays the contract exactly
         Decimal("1200.00"),    # the definition pays OVER contract
     ])
-    def test_the_payoff_is_the_same_with_the_future_rows_absent(
-        self, seed_user, db, base_delta,  # pylint: disable=unused-argument
-    ):
+    def test_the_payoff_is_the_same_with_the_future_rows_absent(self, seed_user, base_delta):
         """Deleting every FUTURE payment row must not move the payoff.
 
         The state is not hypothetical: ``pay_period_admin.regenerate_pay_periods``
@@ -535,9 +513,7 @@ class TestPayoffDoesNotMoveWithMaterialisation:
 
         assert without_rows == with_rows
 
-    def test_the_payoff_is_the_same_however_far_the_horizon_reaches(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_the_payoff_is_the_same_however_far_the_horizon_reaches(self, seed_user):
         """An underpaying loan is modelled at its own figure for its WHOLE life.
 
         **This varies the HORIZON, which is the property its name states.** An
@@ -623,9 +599,7 @@ class TestTheEscrowPairingFoldsToTheSameBalance:
     interest and equity suite staying green under exactly that mutation.
     """
 
-    def test_an_escrowing_loan_folds_like_its_escrow_free_twin(
-        self, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    def test_an_escrowing_loan_folds_like_its_escrow_free_twin(self, seed_user):
         """Adding escrow to a contract-priced, CURRENT loan moves NO projected figure.
 
         Two identical loans, one escrowing `$7,403.88` a year (`$616.99` a
@@ -646,20 +620,22 @@ class TestTheEscrowPairingFoldsToTheSameBalance:
         that is current, which is the loan it now builds.
         """
         escrowing = create_loan_account(
-            seed_user, db.session, name="Escrowing",
-            principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-            origination_date=_AS_OF, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Escrowing", principal=_PRINCIPAL, rate=_RATE, term=_TERM,
+                origination_date=_AS_OF, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         add_escrow_line(
             db.session, escrowing.id, "Property Tax", Decimal("7403.88"),
             effective_date=_AS_OF,
         )
         bare = create_loan_account(
-            seed_user, db.session, name="No Escrow",
-            principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-            origination_date=_AS_OF, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="No Escrow", principal=_PRINCIPAL, rate=_RATE, term=_TERM,
+                origination_date=_AS_OF, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         db.session.flush()
         ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)

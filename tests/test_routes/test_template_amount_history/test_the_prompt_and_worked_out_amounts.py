@@ -7,6 +7,8 @@ import re
 from datetime import date, time, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.utils.dates import display_today
@@ -99,9 +101,8 @@ class TestTheConflictChooserRoundTrip:
         txn = _future_override_txn(seed_user, template, amount="1500.00")
         return template, txn, self._series(template)
 
-    def test_the_chooser_leaves_no_price_behind(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_chooser_leaves_no_price_behind(self, app, auth_client, seed_user):
         """The first submit renders the chooser and records nothing."""
         with app.app_context():
             template, _txn, before = self._template_with_conflict(seed_user)
@@ -123,9 +124,8 @@ class TestTheConflictChooserRoundTrip:
             assert self._series(template) == before
             assert (rise, Decimal("1400.00")) not in before
 
-    def test_apply_records_the_price_exactly_once(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_apply_records_the_price_exactly_once(self, app, auth_client, seed_user):
         """Apply re-runs the same edit, so the price lands once at its date."""
         with app.app_context():
             template, txn, before = self._template_with_conflict(seed_user)
@@ -152,9 +152,8 @@ class TestTheConflictChooserRoundTrip:
             ]
 
 
-    def test_a_scheduled_rise_survives_a_rename_end_to_end(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_scheduled_rise_survives_a_rename_end_to_end(self, app, auth_client, seed_user):
         """Schedule a December rise, then rename: December stays December.
 
         The full path an adversarial review walked through the real form: the
@@ -235,8 +234,9 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
             body,
         ) is not None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_price_stated_under_a_scheduled_one_asks_and_names_it(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """$1,300.00 stated under a scheduled $1,800.00: the page asks about $1,300.00.
 
@@ -280,9 +280,8 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
                 db.session.get(TransactionTemplate, tid),
             ) == before
 
-    def test_a_salary_profiles_definition_never_asks(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_salary_profiles_definition_never_asks(self, app, auth_client, seed_user):
         """A paycheck's edit commits without asking, its hand-edited row kept.
 
         The definition is priced before the profile names it, so it HOLDS a
@@ -322,9 +321,8 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
             assert kept.is_override is True
             assert resolved_amount(kept) == Decimal("2500.00")
 
-    def test_a_loan_payment_that_follows_its_loan_never_asks(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_loan_payment_that_follows_its_loan_never_asks(self, app, auth_client, seed_user):
         """A derive-mode payment's edit asks nothing about a price it does not state.
 
         The transfer door passed the flag as always-true, so an edit typing
@@ -445,9 +443,8 @@ class TestAWorkedOutAmountIsShownNotTyped:
             body,
         ), body[body.find("data-worked-out-amount"):][:400]
 
-    def test_a_salary_profiles_definition_shows_todays_paycheck(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_salary_profiles_definition_shows_todays_paycheck(self, app, auth_client, seed_user):
         """Today's paycheck and its source, never the dormant $2,000.00."""
         with app.app_context():
             template = self._salary_definition(seed_user)
@@ -461,9 +458,8 @@ class TestAWorkedOutAmountIsShownNotTyped:
                 "2000.00",
             )
 
-    def test_a_tracking_payment_shows_the_loans_figure(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_tracking_payment_shows_the_loans_figure(self, app, auth_client, seed_user):
         """The figure the loan works out today, never the dormant $500.00."""
         with app.app_context():
             template = self._tracking_payment(seed_user)
@@ -476,8 +472,9 @@ class TestAWorkedOutAmountIsShownNotTyped:
                 body, template, "This payment follows the loan.", "500.00",
             )
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_typed_amount_on_a_paycheck_definition_is_refused_whole(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A crafted Amount is refused with the reason; the rename beside it is not saved."""
         with app.app_context():
@@ -500,8 +497,9 @@ class TestAWorkedOutAmountIsShownNotTyped:
             assert saved.name == "Day Job"
             assert TestTheConflictChooserRoundTrip._series(saved) == before
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_typed_amount_on_a_tracking_payment_is_refused_whole(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The transfer twin: refused with the loan's reason, nothing saved."""
         with app.app_context():
@@ -597,8 +595,9 @@ class TestTheBoxIsReadOnTheOwnersDay:
             "the history panel names Current and Scheduled by the owner's day"
         )
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_transaction_definitions_rename_restates_nothing(
-        self, app, auth_client, seed_user, seed_periods_today, monkeypatch,
+        self, app, auth_client, seed_user, monkeypatch,
     ):
         """$178.00 today, $200.00 from the owner's tomorrow: a rename keeps both as they are."""
         with app.app_context():
@@ -626,8 +625,9 @@ class TestTheBoxIsReadOnTheOwnersDay:
             assert saved.name == "Geico Auto"
             assert TestTheConflictChooserRoundTrip._series(saved) == before
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_transfer_definitions_rename_restates_nothing(
-        self, app, auth_client, seed_user, seed_periods_today, monkeypatch,
+        self, app, auth_client, seed_user, monkeypatch,
     ):
         """The transfer twin: the box offers $178.00, and the rename restates nothing."""
         with app.app_context():
@@ -694,9 +694,8 @@ class TestTheBoxLeavesOutAStandingExtra:
         )
         return template, series
 
-    def test_the_box_offers_the_stated_price(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_box_offers_the_stated_price(self, app, auth_client, seed_user):
         """The box offers $500.00, never $500.00 + $100.00."""
         with app.app_context():
             template, _series = self._manual_payment(seed_user)
@@ -707,9 +706,8 @@ class TestTheBoxLeavesOutAStandingExtra:
 
             assert TestTheBoxIsReadOnTheOwnersDay._box_value(body) == "500.00"
 
-    def test_saving_the_form_unchanged_restates_nothing(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_saving_the_form_unchanged_restates_nothing(self, app, auth_client, seed_user):
         """The form posted as rendered keeps the history, and $600.00 leaves checking.
 
         Every control a browser posts, unchanged, so the Amount is the box's

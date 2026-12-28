@@ -32,7 +32,7 @@ def _isolate_astroid_module_cache():
     shared mutable state).
 
     **It had already cost a green that was not earned (finding N-45).**
-    ``TestShekelPackagePrivacyChecker::test_allows_seam_submodules_importing_each_other``
+    ``test_allows_seam_submodules_importing_each_other``
     asserted the privacy checker stays SILENT on an intra-package private
     import spelled with real ``app.services.balance_at`` names.  Under this
     directory's rootdir the real ``app`` package is not importable, so the

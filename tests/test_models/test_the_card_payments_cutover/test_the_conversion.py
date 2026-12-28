@@ -64,7 +64,7 @@ pytestmark = pytest.mark.usefixtures("below_the_old_credit_drop")
 #: on a row inserted as it stands.
 _OWN = frozenset({
     "id", "transfer_template_id", "expense_transfer_id", "income_transfer_id",
-    "match_id", "bank_statement_line_id", "transaction_entry_id", "name",
+    "match_id", "bank_statement_line_id", "transaction_entry_id", "rest_entry_id", "name",
     "created_at", "updated_at", "version_id",
 })
 

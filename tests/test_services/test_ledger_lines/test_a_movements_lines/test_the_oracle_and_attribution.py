@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import LedgerAccountClassEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import transfer_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
@@ -59,16 +59,16 @@ class TestPostedPurchaseEffect:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             add_txn(
-                _db.session, seed_user, period, "Groceries", "50.00",
+                db.session, seed_user, period, "Groceries", "50.00",
                 status_enum=StatusEnum.DONE, category_key="Groceries",
                 settled_on=display_today(),
             )
             add_txn(
-                _db.session, seed_user, period, "Salary", "2000.00",
+                db.session, seed_user, period, "Salary", "2000.00",
                 status_enum=StatusEnum.RECEIVED, is_income=True,
                 category_key="Salary", settled_on=display_today(),
             )
-            _db.session.commit()
+            db.session.commit()
 
             scenario_id = _scenario_id(seed_user)
             account_id = seed_user["account"].id
@@ -77,10 +77,10 @@ class TestPostedPurchaseEffect:
                 account_id, scenario_id,
             ) == Decimal("1950.00")
             assert account_net(
-                _db.session, account_id, scenario_id,
+                db.session, account_id, scenario_id,
             ) == Decimal("2950.00")
 
-    def test_effect_leaves_a_card_purchase_out(self, app, db, seed_user):
+    def test_effect_leaves_a_card_purchase_out(self, app, seed_user):
         """The oracle sums checking's DATED movements and leaves a card purchase out.
 
         Arithmetic: a settled envelope with $60 + $50 checking purchases and
@@ -93,7 +93,7 @@ class TestPostedPurchaseEffect:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             txn = create_envelope_txn(
-                seed_user, _db.session, period, "Groceries Env",
+                seed_user, db.session, period, "Groceries Env",
                 Decimal("200.00"),
             )
             _add_txn_entry(txn, "60.00", bank_day=display_today())
@@ -102,13 +102,13 @@ class TestPostedPurchaseEffect:
                 txn, "40.00", account=add_card(seed_user), bank_day=display_today(),
             )
             paid(txn)
-            _db.session.commit()
+            db.session.commit()
 
             assert posted_purchase_effect(
                 seed_user["account"].id, _scenario_id(seed_user),
             ) == Decimal("-110.00")
 
-    def test_effect_is_blind_to_the_parents_status(self, app, db, seed_user):
+    def test_effect_is_blind_to_the_parents_status(self, app, seed_user):
         """A dated purchase under a PROJECTED envelope counts exactly as one under a closed one.
 
         The narrowing the oracle lost at plan step ``balance:X-bi-4a``: it
@@ -119,15 +119,15 @@ class TestPostedPurchaseEffect:
         with app.app_context():
             period = seed_user["bootstrap_period"]
             envelope = create_envelope_txn(
-                seed_user, _db.session, period, "Open Env", Decimal("200.00"),
+                seed_user, db.session, period, "Open Env", Decimal("200.00"),
             )
             _add_txn_entry(envelope, "30.00", bank_day=display_today())
             add_txn(
-                _db.session, seed_user, period, "Rent", "50.00",
+                db.session, seed_user, period, "Rent", "50.00",
                 status_enum=StatusEnum.DONE, category_key="Rent",
                 settled_on=display_today(),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert posted_purchase_effect(
                 seed_user["account"].id, _scenario_id(seed_user),
@@ -154,7 +154,7 @@ class TestPeriodAttribution:
     """
 
     def test_revert_and_move_leaves_the_settles_paycheck_no_line(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The settle's paycheck holds nothing after the move; the re-settle books into F.
 
@@ -170,17 +170,17 @@ class TestPeriodAttribution:
             period = seed_periods[0]
             moved_to = seed_periods[5]
             txn = add_txn(
-                _db.session, seed_user, period, "Groceries", "100.00",
+                db.session, seed_user, period, "Groceries", "100.00",
                 status_enum=StatusEnum.DONE, category_key="Groceries",
                 settled_on=date(2026, 1, 5),
             )
-            _db.session.commit()
+            db.session.commit()
             groceries = category_key(
                 seed_user["categories"]["Groceries"].id,
                 LedgerAccountClassEnum.EXPENSE,
             )
             # The settle books into P.
-            assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {
+            assert budgeted_nets_by_period(db.session, seed_user["scenario"].id) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("-100.00"),
                     groceries: Decimal("100.00"),
@@ -194,14 +194,14 @@ class TestPeriodAttribution:
             assert not txn.status.is_settled and payment_of(txn) is None
 
             # Neither paycheck holds a line.
-            assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {}
+            assert budgeted_nets_by_period(db.session, seed_user["scenario"].id) == {}
 
             # A later re-settle books into the NEW period alone, on the seam's
             # stamp.
             paid(txn)
-            _db.session.commit()
+            db.session.commit()
             assert payment_of(txn).happened_on == display_today()
-            assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {
+            assert budgeted_nets_by_period(db.session, seed_user["scenario"].id) == {
                 moved_to.id: {
                     linked_key(seed_user["account"]): Decimal("-100.00"),
                     groceries: Decimal("100.00"),
@@ -209,7 +209,7 @@ class TestPeriodAttribution:
             }
 
     def test_transfer_revert_and_move_leaves_the_settles_paycheck_no_line(
-        self, app, db, seed_user, seed_periods, savings,
+        self, app, seed_user, seed_periods, savings,
     ):
         """A transfer's revert-and-move leaves the settle's paycheck with no line, like a row's.
 
@@ -222,20 +222,20 @@ class TestPeriodAttribution:
             period = seed_periods[0]
             moved_to = seed_periods[5]
             transfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 period, amount=Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             # The settle books into P.
-            assert set(budgeted_nets_by_period(_db.session, seed_user["scenario"].id)) == {period.id}
+            assert set(budgeted_nets_by_period(db.session, seed_user["scenario"].id)) == {period.id}
 
             transfer_service.update_transfer(
                 transfer.id, seed_user["user"].id,
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
                 pay_period_id=moved_to.id,
             )
-            _db.session.commit()
+            db.session.commit()
 
             # P holds $0.00 on both real keys and transit, and F holds nothing:
             # the read holds no $0.00 line, so neither paycheck is here.
-            assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {}
+            assert budgeted_nets_by_period(db.session, seed_user["scenario"].id) == {}

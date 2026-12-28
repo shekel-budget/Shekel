@@ -103,9 +103,8 @@ class TestCreateByPayPerPaycheck:
             assert controls["pay_payday"] == ["2026-03-13"]
             assert "pay_amount" in controls
 
-    def test_a_day_that_is_not_a_payday_creates_nothing(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_that_is_not_a_payday_creates_nothing(self, app, auth_client, seed_user):
         """2026-01-03 is the day after a payday: refused with the stub door's words."""
         with app.app_context():
             controls = rendered_page_form(auth_client, "/salary/new", "/salary")
@@ -137,9 +136,8 @@ class TestUpToTheNextPayday:
         b"next payday, 2026-03-27."
     )
 
-    def test_create_refuses_a_payday_after_the_next(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_refuses_a_payday_after_the_next(self, app, auth_client, seed_user):
         """04-10 has not been paid yet on 03-20: the pay doors' words; no profile."""
         with app.app_context():
             controls = rendered_page_form(auth_client, "/salary/new", "/salary")
@@ -158,9 +156,8 @@ class TestUpToTheNextPayday:
                 user_id=seed_user["user"].id,
             ).count() == 0
 
-    def test_create_takes_the_next_payday(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_takes_the_next_payday(self, app, auth_client, seed_user):
         """03-27 is the next payday: the first entry is written on it."""
         with app.app_context():
             profile = create_through_the_form(
@@ -481,9 +478,8 @@ class TestOwnership:
             # The pair: the same URL shape resolves for the owner's own entry.
             assert auth_client.post(_fix_url(mine), data=controls).status_code == 302
 
-    def test_an_entry_that_does_not_exist_is_a_404(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_entry_that_does_not_exist_is_a_404(self, app, auth_client):
         """No such entry: the same 404."""
         with app.app_context():
             response = auth_client.post("/salary/pay/999999/fix", data={

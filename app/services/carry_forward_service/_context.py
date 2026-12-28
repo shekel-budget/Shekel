@@ -17,7 +17,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING, List, Optional
+from typing import List, Optional
 
 from sqlalchemy.orm import selectinload
 
@@ -27,6 +27,7 @@ from app.exceptions import NotFoundError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services import recurrence_engine
 from app.services.card_today import today_on_a_card
 from app.services.cash_ledger import AmountBasis, amount_basis
 from app.services.generation_schedule import GenerationSchedule
@@ -38,13 +39,9 @@ from app.services.one_off import (
     day_answered,
 )
 from app.services.pay_calendar import DerivedPeriod
+from app.services.recurrence_engine import DerivedRowFields
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.due_days import day_on_a_card
-
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    # For the annotation alone: the classifier reaches the engine through a
-    # deferred import (``_classify_leftover_target`` says why).
-    from app.services.recurrence_engine import DerivedRowFields
 
 
 @dataclass(frozen=True)
@@ -779,12 +776,6 @@ def _classify_leftover_target(
     Returns:
         _TargetResolution describing the destination decision.
     """
-    # Pylint: ``import-outside-toplevel`` -- deferred import:
-    # recurrence_engine and carry_forward_service sit at the same service
-    # layer; the deferred form documents the one-way dependency
-    # (carry-forward depends on recurrence-engine, never the reverse).
-    from app.services import recurrence_engine  # pylint: disable=import-outside-toplevel
-
     target_id = ctx.target_period.period_id
     all_rows = _target_canonical_rows(
         source_txn, target_id, ctx.scenario_id, include_deleted=True,

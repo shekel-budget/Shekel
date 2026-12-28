@@ -18,6 +18,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import StatementSourceEnum
+from app.extensions import db
 from app.models.coverage_withdrawal import CoverageWithdrawal
 from app.models.statement_import import BankStatementLine
 from app.services.bank_file_coverage import covered_runs
@@ -59,7 +60,7 @@ def _second(description="POINT OF SALE DEBIT L340 PHARMACY"):
     ]))
 
 
-def _line_on(db, account_id, day):
+def _line_on(account_id, day):
     """Return the one recorded line of *account_id* posted on *day*."""
     return db.session.query(BankStatementLine).filter(
         BankStatementLine.account_id == account_id,
@@ -67,7 +68,7 @@ def _line_on(db, account_id, day):
     ).one()
 
 
-def _withdrawals(db):
+def _withdrawals():
     """Return every ``(import_id, uncovered_on)`` the database holds, sorted."""
     db.session.expire_all()
     return sorted(
@@ -76,10 +77,10 @@ def _withdrawals(db):
     )
 
 
-def _remove(db, owner_id, account_id, line_id):
+def _remove(owner_id, account_id, line_id):
     """Run the removal door, and return the withdrawals after it."""
     remove_line(line_id, owner_id, account_id)
-    return _withdrawals(db)
+    return _withdrawals()
 
 
 def _bank_says(account_id, *days):
@@ -96,9 +97,7 @@ def _money(*figures):
 class TestTheImportsThatShowedItStopCoveringItsDay:
     """The measured case, and what a later file does to it."""
 
-    def test_the_day_and_the_days_after_it_read_no_bank_balance(
-        self, app, db, seed_user,
-    ):
+    def test_the_day_and_the_days_after_it_read_no_bank_balance(self, seed_user):
         """Removing 03-05 leaves 03-04 at 34.19 and prices 03-05 and 03-06 at nothing.
 
         Before, the second file's window still covered 03-05, so 34.19 was
@@ -115,8 +114,8 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
         ) == _money("34.19", "24.19", "19.19")
 
         withdrawn = _remove(
-            db, seed_user["user"].id, account_id,
-            _line_on(db, account_id, _march(5)).id,
+            seed_user["user"].id, account_id,
+            _line_on(account_id, _march(5)).id,
         )
 
         assert withdrawn == [(second.import_id, _march(5))]
@@ -127,9 +126,7 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
             account_id, _march(4), _march(5), _march(6),
         ) == _money("34.19", None, None)
 
-    def test_a_file_with_the_new_wording_covers_the_day_again(
-        self, app, db, seed_user,
-    ):
+    def test_a_file_with_the_new_wording_covers_the_day_again(self, seed_user):
         """The reworded file re-records 03-05 and the month reads as the bank does.
 
         Its window holds 03-05, so the run is 03-02..03-06 again, walked from
@@ -141,8 +138,8 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
         _import(seed_user)
         second = _import(seed_user, _second(), file_name="second.csv")
         _remove(
-            db, seed_user["user"].id, account_id,
-            _line_on(db, account_id, _march(5)).id,
+            seed_user["user"].id, account_id,
+            _line_on(account_id, _march(5)).id,
         )
 
         _import(seed_user, _second("SOMETHING ELSE ENTIRELY"),
@@ -152,10 +149,10 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
         assert _bank_says(
             account_id, _march(4), _march(5), _march(6),
         ) == _money("34.19", "24.19", "19.19")
-        assert _withdrawals(db) == [(second.import_id, _march(5))]
+        assert _withdrawals() == [(second.import_id, _march(5))]
 
     def test_an_import_that_covered_the_day_without_showing_the_line_still_covers_it(
-        self, app, db, seed_user,
+        self, seed_user,
     ):
         """Only an import that SHOWED the line stops covering its day.
 
@@ -169,14 +166,12 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
         an_import(seed_user, declared=window)
         line = a_bank_line(seed_user, showed, posted_on=_march(5))
 
-        withdrawn = _remove(db, seed_user["user"].id, account_id, line.id)
+        withdrawn = _remove(seed_user["user"].id, account_id, line.id)
 
         assert withdrawn == [(showed.id, _march(5))]
         assert covered_runs(account_id) == [window]
 
-    def test_two_lines_one_import_showed_on_one_day_withdraw_it_once(
-        self, app, db, seed_user,
-    ):
+    def test_two_lines_one_import_showed_on_one_day_withdraw_it_once(self, seed_user):
         """The second removal on a day finds the import already withdrawn there.
 
         One row per import and day, so the second removal writes nothing and
@@ -189,9 +184,9 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
             seed_user, statement, posted_on=_march(5), amount="-7.00",
         )
         owner_id = seed_user["user"].id
-        _remove(db, owner_id, account_id, first.id)
+        _remove(owner_id, account_id, first.id)
 
-        withdrawn = _remove(db, owner_id, account_id, second.id)
+        withdrawn = _remove(owner_id, account_id, second.id)
 
         assert withdrawn == [(statement.id, _march(5))]
         assert covered_runs(account_id) == [
@@ -202,9 +197,7 @@ class TestTheImportsThatShowedItStopCoveringItsDay:
 class TestABalanceWhoseFileStatesItsDay:
     """**ruling#5117**: such a balance is never withdrawn, so the gap is what holds it."""
 
-    def test_a_balance_after_the_gap_prices_its_own_side_only(
-        self, app, db, seed_user,
-    ):
+    def test_a_balance_after_the_gap_prices_its_own_side_only(self, seed_user):
         """A card's two statements, and a reworded 08-06 charge removed.
 
         ``aug04`` states -63.70 owed on 08-04 (-40.00 and -23.70);
@@ -241,7 +234,7 @@ class TestABalanceWhoseFileStatesItsDay:
                 ),
             )
 
-        _remove(db, card.user_id, card.id, _line_on(db, card.id, _aug(6)).id)
+        _remove(card.user_id, card.id, _line_on(card.id, _aug(6)).id)
 
         runs = bank_record(card.id).runs
         assert [
@@ -259,7 +252,7 @@ class TestTheStretchABalanceRestsOn:
     """:func:`~app.services.statement_import._balance.placements_of` over a gap."""
 
     def test_a_balance_on_the_day_before_its_window_rests_on_nothing_when_its_first_day_goes(
-        self, app, db, seed_user,
+        self, seed_user,
     ):
         """No run holds 03-04 once 03-05 is uncovered, and the stretch stays empty.
 
@@ -272,14 +265,14 @@ class TestTheStretchABalanceRestsOn:
         """
         account = seed_user["account"]
         _seed_import(
-            db, account, stated="100.00", effective_on=_march(4),
+            account, stated="100.00", effective_on=_march(4),
             period=(_march(5), _march(10)),
             lines=[(_march(5), "-10.00"), (_march(8), "-5.00")],
         )
 
         _remove(
-            db, seed_user["user"].id, account.id,
-            _line_on(db, account.id, _march(5)).id,
+            seed_user["user"].id, account.id,
+            _line_on(account.id, _march(5)).id,
         )
 
         assert [
@@ -297,17 +290,17 @@ class TestTheStretchABalanceRestsOn:
 class TestDeletingAnImport:
     """The withdrawals go with the import whose window they narrowed."""
 
-    def test_deleting_an_import_takes_its_withdrawals(self, app, db, seed_user):
+    def test_deleting_an_import_takes_its_withdrawals(self, seed_user):
         """The second file goes, and with it its window and its 03-05 row."""
         account_id = seed_user["account"].id
         _import(seed_user)
         second = _import(seed_user, _second(), file_name="second.csv")
         _remove(
-            db, seed_user["user"].id, account_id,
-            _line_on(db, account_id, _march(5)).id,
+            seed_user["user"].id, account_id,
+            _line_on(account_id, _march(5)).id,
         )
 
         delete_import(second.import_id, seed_user["user"].id, account_id)
 
-        assert _withdrawals(db) == []
+        assert _withdrawals() == []
         assert covered_runs(account_id) == [(_march(2), _march(4))]

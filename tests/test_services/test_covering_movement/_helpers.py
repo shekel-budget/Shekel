@@ -137,7 +137,7 @@ def _settled_pair(seed_user, period, *, to_account=None, amount="500.00"):
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
     xfer = create_settled_transfer(
-        seed_user, db.session, seed_user["account"], to_account,
+        seed_user, seed_user["account"], to_account,
         period, amount=Decimal(amount),
     )
     db.session.flush()

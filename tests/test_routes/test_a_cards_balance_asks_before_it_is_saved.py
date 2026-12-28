@@ -112,11 +112,8 @@ def _today(request):
 
 
 @pytest.fixture(name="client")
-def _client(today, request):  # pylint: disable=unused-argument
-    """The signed-in client.
-
-    Pylint: ``unused-argument`` -- *today* orders the clock before the sign-in.
-    """
+def _client(request):
+    """The signed-in client."""
     return request.getfixturevalue("auth_client")
 
 
@@ -259,7 +256,7 @@ def _each_payday(seed_user, card, amount):
     db.session.add(template)
     db.session.flush()
     state_template_price(template, Decimal(amount))
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     db.session.flush()
     _generated(seed_user, transfer_recurrence.generate_for_template, template)
     for other in db.session.query(Transfer).filter(

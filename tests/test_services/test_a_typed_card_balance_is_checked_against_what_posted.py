@@ -263,9 +263,9 @@ class TestTheFirstDayABalanceCanBeTickedOn:
         db.session.commit()
         return account
 
-    def test_a_cards_opening_balance_names_it(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_cards_opening_balance_names_it(self, seed_user):
         """Opened Jan 20: Jan 21 on that day's list, and ``None`` once Jan 21 is typed."""
-        del seed_periods
         card = self._opened(seed_user, "Credit Card")
         assert _statement(seed_user, card).ticks_open_on == _JAN_21
 
@@ -273,9 +273,9 @@ class TestTheFirstDayABalanceCanBeTickedOn:
 
         assert _statement(seed_user, card).ticks_open_on is None
 
-    def test_off_a_card_there_is_none(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_off_a_card_there_is_none(self, seed_user):
         """A checking account's opening-day list is as it was (step#5081 owns it)."""
-        del seed_periods
         assert _statement(
             seed_user, self._opened(seed_user, "Checking"),
         ).ticks_open_on is None

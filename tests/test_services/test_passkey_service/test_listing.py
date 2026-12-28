@@ -67,7 +67,8 @@ def test_another_accounts_passkey_is_not_found_and_stays(user, second_user, cloc
     assert db.session.get(Passkey, theirs.id) is not None
 
 
-def test_a_passkey_that_does_not_exist_is_not_found(user, clock):
+@pytest.mark.usefixtures("user", "clock")
+def test_a_passkey_that_does_not_exist_is_not_found(user):
     """The same refusal as another account's."""
     with pytest.raises(NotFoundError):
         passkey_service.remove_passkey(user.id, 999_999)
@@ -76,7 +77,8 @@ def test_a_passkey_that_does_not_exist_is_not_found(user, clock):
 class TestHoldingAPasskey:
     """Whether an account holds any passkey."""
 
-    def test_an_account_with_none_holds_none(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_account_with_none_holds_none(self, user):
         """No row names it."""
         assert passkey_service.has_passkey(user.id) is False
 
@@ -118,7 +120,8 @@ class TestRemovingEvery:
         )] == [theirs.id]
         assert add_row(second_user["user"]) is not None
 
-    def test_an_add_in_flight_alone_is_removed(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_add_in_flight_alone_is_removed(self, user):
         """No passkey yet, an add begun: the add goes, True."""
         passkey_service.registration_options(user, origin=ORIGIN)
 
@@ -134,7 +137,8 @@ class TestRemovingEvery:
 
         assert db.session.get(Passkey, theirs.id) is not None
 
-    def test_a_passkey_made_before_the_removal_is_never_kept_after_it(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_passkey_made_before_the_removal_is_never_kept_after_it(self, user):
         """Registered, then removed: its keeping finds no add, is refused, keeps nothing."""
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)

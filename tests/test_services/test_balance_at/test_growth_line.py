@@ -51,9 +51,7 @@ def _line(seed_user, account, dates, levers=None):
 class TestTheGrowthInsideABalance:
     """Growth counts from the day the line opens, and nothing else is in it."""
 
-    def test_a_withdrawal_comes_out_of_what_was_put_in(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_withdrawal_comes_out_of_what_was_put_in(self, seed_user, seed_periods):
         """7% a year, $1,000.00 planned out on the line's 14th day, 03-26.
 
         Seventy days through 03-12: 20,000 * 1.07 ** (70 / 365) = 20,261.20,
@@ -90,9 +88,7 @@ class TestTheGrowthInsideABalance:
         assert abs(later.growth - earned) <= Decimal("0.01")
         assert later.invested == opening.balance - Decimal("1000.00")
 
-    def test_a_losing_account_has_negative_growth(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_losing_account_has_negative_growth(self, seed_user, seed_periods):
         """At -10% a year what was put in stays above the balance."""
         account = _account(seed_user, seed_periods, "-0.10000")
 
@@ -101,9 +97,7 @@ class TestTheGrowthInsideABalance:
         assert later.invested == opening.balance
         assert later.balance < opening.balance
 
-    def test_the_balance_is_the_one_every_page_reads(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_the_balance_is_the_one_every_page_reads(self, seed_user, seed_periods):
         """Each date, in the order asked, reads ``balance_at``'s own answer."""
         account = _account(seed_user, seed_periods, "0.07000")
         dates = [date(2027, 1, 1), _OPENS_ON, _LATER]
@@ -117,9 +111,7 @@ class TestTheGrowthInsideABalance:
 class TestTheLineUnderALever:
     """A typed contribution is money put in, not growth."""
 
-    def test_a_typed_contribution_is_in_both_figures(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_typed_contribution_is_in_both_figures(self, seed_user, seed_periods):
         """$400.00 a paycheck typed at 0%: one payday by 03-26, 20,400.00."""
         account = _account(seed_user, seed_periods, "0")
         assert _line(
@@ -131,7 +123,7 @@ class TestTheLineUnderALever:
 class TestAnAccountWithNoParameters:
     """Nothing says what it earns, so there is no line."""
 
-    def test_it_is_refused_by_name(self, db, seed_user, seed_periods):
+    def test_it_is_refused_by_name(self, seed_user, seed_periods):
         """The refusal names the account and the read that does answer."""
         account = _account(seed_user, seed_periods, "0")
         db.session.delete(

@@ -1,7 +1,7 @@
 """``scripts/seed_ref_tables.py`` repairs a database missing a ref row (ruling R-BAL123).
 
 Finding **BAL-536**: the script built the app with a plain ``create_app()``,
-whose eager ``ref_cache.init`` refuses a ref table that lacks a row for one of
+whose eager ``ref_loader.load`` refuses a ref table that lacks a row for one of
 its enum members -- so the operator's repair tool died on exactly the database
 it exists to repair, before its seed ran.  It now builds the app without that
 read (``init_ref_cache=False``), seeds, and commits.
@@ -16,22 +16,20 @@ unset) so no other database can be reached.
 """
 from __future__ import annotations
 
-import pathlib
 import subprocess
 import sys
 
 from sqlalchemy import text
 
+from app.extensions import db
 from tests._production_child import production_env
-
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-_SCRIPT = _REPO_ROOT / "scripts" / "seed_ref_tables.py"
+from tests._repo_root import REPO_ROOT
 
 
 class TestTheRepairToolRepairs:
     """The tool seeds a missing row instead of dying on it."""
 
-    def test_a_missing_ref_row_is_seeded_back_and_committed(self, app, db):
+    def test_a_missing_ref_row_is_seeded_back_and_committed(self):
         """A deleted enum row is inserted again, and the tool exits 0.
 
         ``ref.statement_sources`` 'secu_checking_csv' backs an enum member the
@@ -45,11 +43,11 @@ class TestTheRepairToolRepairs:
         db.session.commit()
 
         result = subprocess.run(
-            [sys.executable, str(_SCRIPT)],
+            [sys.executable, "-m", "scripts.seed_ref_tables"],
             env=production_env(
                 db.engine.url.render_as_string(hide_password=False),
             ),
-            cwd=_REPO_ROOT, capture_output=True, text=True, timeout=25,
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=25,
             check=False,
         )
 

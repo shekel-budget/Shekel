@@ -30,7 +30,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.services.ledger_lines import (
     LedgerLine,
@@ -65,12 +65,14 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
+    StatedBalance,
 )
 
 
 def _assert_nothing_is_staged():
     """Assert the rule left no new object pending in the session."""
-    assert not _db.session.new
+    assert not db.session.new
 
 
 def _booked(lines):
@@ -81,7 +83,7 @@ def _booked(lines):
 def _opened_money_market(seed_user, name):
     """Return a Money Market (an INTEREST account) opened 3 days ago at $1,000."""
     return create_account_of_type(
-        seed_user, _db.session, "Money Market", name,
+        seed_user, db.session, "Money Market", name,
         anchor_balance=Decimal("1000.00"),
         observed_on=display_today() - timedelta(days=3),
     )
@@ -98,27 +100,27 @@ def _assert_on(account, balance, *, days_after_opening, seconds):
             which orders two assertions observed on one day.
     """
     opening = (
-        _db.session.query(AccountAnchorHistory)
+        db.session.query(AccountAnchorHistory)
         .filter_by(account_id=account.id)
         .order_by(AccountAnchorHistory.observed_on, AccountAnchorHistory.id)
         .first()
     )
     observed_on = opening.observed_on + timedelta(days=days_after_opening)
-    _db.session.add(AccountAnchorHistory(
+    db.session.add(AccountAnchorHistory(
         account_id=account.id,
         anchor_balance=Decimal(balance),
         created_at=opening.created_at + timedelta(seconds=seconds),
         observed_on=observed_on,
         recorded_on=observed_on,
     ))
-    _db.session.flush()
+    db.session.flush()
 
 
 class TestTheMovementRuleNamesKeys:
     """``ledger_lines.purchase_target``: a movement's two legs, by key."""
 
     def test_a_paid_expense_books_its_account_against_its_category(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $40.00 Groceries payment: Checking -40.00, Groceries Expense +40.00.
 
@@ -143,9 +145,7 @@ class TestTheMovementRuleNamesKeys:
             }
             _assert_nothing_is_staged()
 
-    def test_each_side_of_a_transfer_books_against_transit(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_each_side_of_a_transfer_books_against_transit(self, app, seed_user, seed_periods):
         """$250.00 Checking -> Savings: each side against Transfers in transit.
 
         From-side ``{Checking -250.00, Transit +250.00}``, to-side
@@ -154,10 +154,10 @@ class TestTheMovementRuleNamesKeys:
         """
         with app.app_context():
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Keys Savings",
+                seed_user, db.session, "Savings", "Keys Savings",
             )
             xfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
 
@@ -182,9 +182,7 @@ class TestTheMovementRuleNamesKeys:
 class TestTheAccountCorrectionRuleNamesKeys:
     """The account corrections' lines, by key (``ledger_lines._account_anchors``)."""
 
-    def test_an_opening_and_a_true_up_name_their_two_counters(
-        self, app, db, seed_user,
-    ):
+    def test_an_opening_and_a_true_up_name_their_two_counters(self, app, seed_user):
         """$1,000.00 opened, trued up to $1,150.00: Opening equity, then Interest.
 
         The opening books ``+1,000.00`` on the account (nothing before it) and
@@ -227,9 +225,7 @@ class TestTheLoanRulesNameKeys:
         """Freeze today after every payment period the case settles in."""
         freeze_today(monkeypatch, date(2026, 5, 15))
 
-    def test_a_payment_and_the_anchors_name_the_loans_lines(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payment_and_the_anchors_name_the_loans_lines(self, app, seed_user, seed_periods):
         """$1,000.00 on a 6% loan trued up to $100,000.00: interest $500.00.
 
         The month's interest is ``100,000.00 x 0.06 / 12 = 500.00``, so the
@@ -242,14 +238,14 @@ class TestTheLoanRulesNameKeys:
         """
         with app.app_context():
             loan = create_loan_with_trueup(
-                seed_user, _db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
-                anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), name="Keys Loan",
+                seed_user, db.session,
+                LoanSpec(
+                    name="Keys Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2025, 1, 1),
+                ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
             )
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
             )
             walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
@@ -303,14 +299,14 @@ class TestTheLoanRulesNameKeys:
         """
         with app.app_context():
             loan = create_loan_with_trueup(
-                seed_user, _db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
-                anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), name="Payoff Keys Loan",
+                seed_user, db.session,
+                LoanSpec(
+                    name="Payoff Keys Loan", principal=Decimal("250000.00"),
+                    rate=Decimal("0.06000"), term=360, origination_date=date(2025, 1, 1),
+                ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
             )
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("150000.00"),
             )
             walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
@@ -388,9 +384,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
         """Freeze today after every payment period the case settles in."""
         freeze_today(monkeypatch, date(2026, 5, 15))
 
-    def test_every_correction_of_every_kind_of_account(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_every_correction_of_every_kind_of_account(self, app, seed_user, seed_periods):
         """A true-up of each projection kind, and a loan's opening, true-up and split.
 
         The census says every correction was booked, so no rule's absence
@@ -404,7 +398,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
             scenario_id = seed_user["scenario"].id
             accounts = [
                 create_account_of_type(
-                    seed_user, _db.session, type_name, type_name,
+                    seed_user, db.session, type_name, type_name,
                     anchor_balance=Decimal("1000.00"),
                     observed_on=display_today() - timedelta(days=3),
                 )
@@ -413,15 +407,15 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
             for account in (seed_user["account"], *accounts):
                 _assert_on(account, "1150.00", days_after_opening=1, seconds=1)
             loan = create_loan_with_trueup(
-                seed_user, _db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
-                anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), name="Own Lines Loan",
+                seed_user, db.session,
+                LoanSpec(
+                    name="Own Lines Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2025, 1, 1),
+                ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
                 escrow_annual=Decimal("1200.00"),
             )
             xfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
             )
 
@@ -449,11 +443,9 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                     leg for side in transfer_sides(xfer)
                     for leg in purchase_target(share_of(side.record)).items()
                 ),
-            ]) == _sorted_lines(_booked(worked_out_lines(scenario_pass(_db.session, scenario_id))))
+            ]) == _sorted_lines(_booked(worked_out_lines(scenario_pass(db.session, scenario_id))))
 
-    def test_the_assertion_fires_on_a_leg_on_another_accounts_line(
-        self, app, db, seed_user,
-    ):
+    def test_the_assertion_fires_on_a_leg_on_another_accounts_line(self, app, seed_user):
         """The pin's negative control: a counter leg on another account's line."""
         with app.app_context():
             account = seed_user["account"]

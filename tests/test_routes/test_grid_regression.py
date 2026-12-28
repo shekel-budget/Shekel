@@ -35,6 +35,8 @@ land, these tests will be updated alongside them.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -78,8 +80,8 @@ class TestPaydayWorkflowRegression:
 
     # -- C-0-1 -------------------------------------------------------
 
-    def test_trueup_anchor_balance(self, app, auth_client, seed_user,
-                                   seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_trueup_anchor_balance(self, app, auth_client, seed_user):
         """Anchor balance true-up updates the balance, sets the anchor
         period to the current period, and returns display HTML with the
         balanceChanged HX-Trigger.
@@ -337,8 +339,8 @@ class TestPaydayWorkflowRegression:
 
     # -- C-0-6 -------------------------------------------------------
 
-    def test_balance_row_refresh(self, app, auth_client, seed_user,
-                                 seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_balance_row_refresh(self, app, auth_client, seed_user):
         """The table's read after a change returns the tfoot with calculated
         balances and a single <tr> element.
 

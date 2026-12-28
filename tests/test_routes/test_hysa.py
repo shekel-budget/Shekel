@@ -4,6 +4,8 @@ Tests for HYSA routes (detail view and params update).
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
@@ -99,7 +101,8 @@ class TestHysaDetailView:
     only as a redirect stub (see ``TestCashDetailRedirectStubs``).
     """
 
-    def test_hysa_detail_view(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_hysa_detail_view(self, auth_client, seed_user):
         """Returns 200 with interest data.
 
         Re-pinned (rule 2 exception; CRIT-01 / F-001 / Commit 4):
@@ -118,7 +121,7 @@ class TestHysaDetailView:
         assert b"HYSA" in resp.data
         assert b"APY" in resp.data
 
-    def test_hysa_detail_idor(self, auth_client, second_user, db):
+    def test_hysa_detail_idor(self, auth_client, second_user):
         """GET another user's HYSA account returns 404 (security)
         and does not leak victim data."""
         other_acct, _ = _create_other_hysa(second_user, db.session)
@@ -129,12 +132,12 @@ class TestHysaDetailView:
             "IDOR response leaked victim's account name"
         )
 
-    def test_hysa_detail_nonexistent(self, auth_client, seed_user, db):
+    def test_hysa_detail_nonexistent(self, auth_client):
         """Bad account ID returns 404 (security: 404 for not-found and not-yours)."""
         resp = auth_client.get("/accounts/99999/details")
         assert resp.status_code == 404
 
-    def test_cash_detail_wrong_type(self, auth_client, seed_user, db):
+    def test_cash_detail_wrong_type(self, auth_client, seed_user):
         """A loan (has_amortization) account is NOT served by the cash page.
 
         The merged cash detail page serves cash accounts only; loans,
@@ -159,7 +162,7 @@ class TestHysaDetailView:
         resp = auth_client.get(f"/accounts/{account.id}/details")
         assert resp.status_code == 404
 
-    def test_hysa_detail_login_required(self, client, db):
+    def test_hysa_detail_login_required(self, client):
         """Unauthenticated → redirect to login."""
         resp = client.get("/accounts/1/details")
         assert resp.status_code == 302
@@ -169,7 +172,8 @@ class TestHysaDetailView:
 class TestInterestParamsUpdate:
     """POST /accounts/<id>/interest/params."""
 
-    def test_hysa_params_update(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_hysa_params_update(self, auth_client, seed_user):
         """Valid params → updates APY and compounding."""
         account, _ = _create_hysa_account(seed_user, db.session)
 
@@ -188,7 +192,7 @@ class TestInterestParamsUpdate:
             CompoundingFrequencyEnum.MONTHLY,
         )
 
-    def test_hysa_params_update_validation(self, auth_client, seed_user, db):
+    def test_hysa_params_update_validation(self, auth_client, seed_user):
         """Invalid params → validation error."""
         account, _ = _create_hysa_account(seed_user, db.session)
 
@@ -205,7 +209,7 @@ class TestInterestParamsUpdate:
         params = db.session.query(InterestParams).filter_by(account_id=account.id).one()
         assert params.apy == Decimal("0.04500")
 
-    def test_hysa_params_update_idor(self, auth_client, second_user, db):
+    def test_hysa_params_update_idor(self, auth_client, second_user):
         """POST to another user's HYSA params is rejected
         and leaves the victim's data completely unchanged."""
         # Phase A: Setup victim's data with known values.
@@ -240,7 +244,7 @@ class TestInterestParamsUpdate:
 class TestHysaNegativePaths:
     """Negative-path and boundary tests for HYSA routes."""
 
-    def test_params_update_invalid_apy(self, auth_client, seed_user, db):
+    def test_params_update_invalid_apy(self, auth_client, seed_user):
         """Non-numeric APY is rejected and DB is unchanged."""
         account, params = _create_hysa_account(seed_user, db.session)
         orig_apy = params.apy
@@ -255,7 +259,7 @@ class TestHysaNegativePaths:
         after = db.session.query(InterestParams).filter_by(account_id=account.id).one()
         assert after.apy == orig_apy, "Invalid APY modified the DB!"
 
-    def test_params_update_negative_apy(self, auth_client, seed_user, db):
+    def test_params_update_negative_apy(self, auth_client, seed_user):
         """Negative APY is rejected by Range(min=0) validator."""
         account, params = _create_hysa_account(seed_user, db.session)
         orig_apy = params.apy
@@ -270,9 +274,7 @@ class TestHysaNegativePaths:
         after = db.session.query(InterestParams).filter_by(account_id=account.id).one()
         assert after.apy == orig_apy, "Negative APY modified the DB!"
 
-    def test_params_update_invalid_compounding_frequency(
-        self, auth_client, seed_user, db,
-    ):
+    def test_params_update_invalid_compounding_frequency(self, auth_client, seed_user):
         """Invalid compounding frequency is rejected by OneOf validator."""
         account, params = _create_hysa_account(seed_user, db.session)
         orig_freq = params.compounding_frequency_id
@@ -287,7 +289,7 @@ class TestHysaNegativePaths:
         after = db.session.query(InterestParams).filter_by(account_id=account.id).one()
         assert after.compounding_frequency_id == orig_freq
 
-    def test_params_update_nonexistent_account(self, auth_client, seed_user, db):
+    def test_params_update_nonexistent_account(self, auth_client):
         """POST to nonexistent account returns 404 (security: 404 for not-found and not-yours)."""
         resp = auth_client.post(
             "/accounts/999999/interest/params",
@@ -295,7 +297,7 @@ class TestHysaNegativePaths:
         )
         assert resp.status_code == 404
 
-    def test_params_update_wrong_account_type(self, auth_client, seed_user, db):
+    def test_params_update_wrong_account_type(self, auth_client, seed_user):
         """POST HYSA params to a checking account is rejected."""
         checking_acct = seed_user["account"]
         resp = auth_client.post(
@@ -307,7 +309,7 @@ class TestHysaNegativePaths:
         resp2 = auth_client.get(resp.headers["Location"])
         assert b"does not support interest parameters" in resp2.data
 
-    def test_params_update_extremely_high_apy(self, auth_client, seed_user, db):
+    def test_params_update_extremely_high_apy(self, auth_client, seed_user):
         """APY > 1 (100%) is rejected by Range(max=1) validator."""
         account, params = _create_hysa_account(seed_user, db.session)
         orig_apy = params.apy
@@ -326,7 +328,8 @@ class TestHysaNegativePaths:
 class TestCreateHysaAccount:
     """Creating a HYSA account auto-creates InterestParams."""
 
-    def test_create_hysa_account_auto_params(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_hysa_account_auto_params(self, auth_client):
         """POST to create account with HYSA type auto-creates InterestParams
         with an explicit zero-APY sentinel (HIGH-06 / Commit 24).
 
@@ -385,7 +388,7 @@ def _cash_detail_current_balance(app, auth_client, account_id):
 
     recorded = []
 
-    def _record(sender, template, context, **extra):
+    def _record(_sender, context, **_extra):
         recorded.append(context)
 
     template_rendered.connect(_record, app)
@@ -406,7 +409,7 @@ class TestHysaDetailCountsTransferDeposits:
     """
 
     def test_hysa_detail_includes_transfer_deposit(
-        self, app, auth_client, seed_user, db, seed_periods_today
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Verify that the HYSA detail page includes the deposits
         transfers make into the account in the balance projection.  Without
@@ -473,9 +476,8 @@ class TestHysaDetailCountsTransferDeposits:
             "$500 transfer deposit (expected anchor + deposit + interest)"
         )
 
-    def test_hysa_detail_no_transfers_regression(
-        self, app, auth_client, seed_user, db, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_hysa_detail_no_transfers_regression(self, app, auth_client, seed_user):
         """Verify that the HYSA detail page still works correctly when
         there are no transfers.  The account_id query must return an
         empty set without errors, and the balance equals anchor + interest.

@@ -49,9 +49,8 @@ step X-au-c2a measured that mistake at 2,277 spurious moved lines.
 
 import json
 import sys
-import traceback
-from datetime import date
-from decimal import Decimal
+
+from _dump_kit import guard, money, plain
 
 from app import create_app
 from app.extensions import db
@@ -80,79 +79,6 @@ from app.services.pay_calendar import calendar_for
 _HORIZON_YEARS = [1, 10, 40]
 
 
-def _money(value):
-    """Stringify a Decimal so the diff is textual and exact.
-
-    ``None`` passes through as ``None`` so an absent figure stays
-    distinguishable from a zero one.
-    """
-    if value is None:
-        return None
-    if isinstance(value, Decimal):
-        return f"{value:.6f}"
-    return str(value)
-
-
-def _plain(value, depth=0):
-    """Serialise ANY producer result to comparable plain data.
-
-    Generic rather than field-by-field, for the reason
-    :mod:`tests.manual.verify_reader_baseline` records: a draft that named the
-    fields it expected reported "identical" over three surfaces it had never
-    captured.  Walking the structure removes the guess.
-
-    ORM instances collapse to ``ClassName#id``: their identity is stable across
-    the two runs and their attribute graph is unbounded.
-    """
-    if value is None or isinstance(value, (bool, int, str)):
-        return value
-    if isinstance(value, Decimal):
-        return _money(value)
-    if isinstance(value, float):
-        return f"FLOAT:{value!r}"
-    if isinstance(value, date):
-        return value.isoformat()
-    if depth > 8:
-        return "DEPTH"
-    if isinstance(value, dict):
-        return {str(k): _plain(v, depth + 1) for k, v in sorted(
-            value.items(), key=lambda kv: str(kv[0]),
-        )}
-    if isinstance(value, (list, tuple, set)):
-        return [_plain(v, depth + 1) for v in value]
-    if hasattr(value, "_sa_instance_state"):
-        return f"{type(value).__name__}#{getattr(value, 'id', None)}"
-    if hasattr(value, "__dict__"):
-        return {
-            "__type__": type(value).__name__,
-            **{
-                k: _plain(v, depth + 1)
-                for k, v in sorted(vars(value).items())
-                if not k.startswith("_")
-            },
-        }
-    return str(value)
-
-
-def _guard(label, thunk):
-    """Run *thunk*, recording a RAISE rather than aborting the dump.
-
-    A producer that raises on one account must not hide the rest, and the raise
-    itself is a fact worth diffing: this leaf makes the calendar value REFUSE a
-    range it used to answer short (ledger row P23), so "raised here, answered
-    there" has to show up as a move rather than as a crashed run.
-    """
-    try:
-        return thunk()
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        return {
-            "RAISED": type(exc).__name__,
-            "message": str(exc)[:400],
-            "where": label,
-            "tb": traceback.format_exc(limit=3)[-400:],
-        }
-
-
 def _clock_facts(user_id):
     """Record what decides whether the two axes coincide at all.
 
@@ -168,12 +94,12 @@ def _clock_facts(user_id):
         "as_of": ctx.as_of.isoformat(),
         "cadence": calendar.eras[-1].rhythm.cadence.phrase,
         "saved_paydays": len(calendar.periods),
-        "opening_bound": _plain(calendar.opening_bound()),
-        "horizon": _plain(calendar.horizon()),
+        "opening_bound": plain(calendar.opening_bound()),
+        "horizon": plain(calendar.horizon()),
         "as_of_opens_a_period": (
             covering is not None and covering.start_date == ctx.as_of
         ),
-        "period_covering_as_of": _plain(covering),
+        "period_covering_as_of": plain(covering),
     }
 
 
@@ -200,24 +126,24 @@ def _gap(user_id):
             # the BEFORE file is the marker for which side is which.
             "axis": None if axis is None else {
                 "len": len(axis),
-                "head": _plain(list(axis)[:3]),
-                "tail": _plain(list(axis)[-3:]),
+                "head": plain(list(axis)[:3]),
+                "tail": plain(list(axis)[-3:]),
             },
-            "as_of": _plain(picture.as_of),
+            "as_of": plain(picture.as_of),
             # The NET-frame analysis.  The gross-frame one this dumped went
             # with ``compute_gap_data`` at plan step C2-f2d-2: it was computed
             # at the possibly-unset stored tax rate and reached no screen.
-            "gap_analysis": _plain(picture.net),
-            "planned_retirement_date": _plain(picture.retirement_date),
+            "gap_analysis": plain(picture.net),
+            "planned_retirement_date": plain(picture.retirement_date),
             "projections": [
                 {
-                    "account": _plain(proj["account"]),
-                    "current_balance": _money(proj["current_balance"]),
-                    "projected_balance": _money(proj["projected_balance"]),
-                    "employee_per_period": _money(
+                    "account": plain(proj["account"]),
+                    "current_balance": money(proj["current_balance"]),
+                    "projected_balance": money(proj["projected_balance"]),
+                    "employee_per_period": money(
                         proj["contribution"].amount_set,
                     ),
-                    "employer_per_period": _money(
+                    "employer_per_period": money(
                         proj["contribution"].employer,
                     ),
                     "rows": len(proj["path"]),
@@ -226,7 +152,7 @@ def _gap(user_id):
                     "row_sample": [
                         {
                             "step": step * 10,
-                            "end_balance": _money(balance),
+                            "end_balance": money(balance),
                         }
                         for step, balance in enumerate(proj["path"][::10])
                     ],
@@ -234,7 +160,7 @@ def _gap(user_id):
                 for proj in picture.projections
             ],
         }
-    return _guard("gap", build)
+    return guard("gap", build)
 
 
 def _stored_picture(user_id):
@@ -264,7 +190,7 @@ def _stored_picture(user_id):
 
 def _readiness(user_id):
     """The readiness verdict, its two chart series and its countdown."""
-    return _plain(_guard(
+    return plain(guard(
         "readiness",
         lambda: retirement_readiness.readiness_from_picture(
             _stored_picture(user_id),
@@ -274,7 +200,7 @@ def _readiness(user_id):
 
 def _levers(user_id):
     """Both lever solvers -- the contribution annuity and the retire-later bisect."""
-    return _plain(_guard(
+    return plain(guard(
         "levers", lambda: retirement_levers.compute_lever_data(
             retirement_plan.load_retirement_inputs(
                 BalanceContext.build(user_id),
@@ -289,8 +215,8 @@ def _horizon(user_id):
         net_worth = savings_dashboard_service.compute_dashboard_data(
             BalanceContext.build(user_id),
         )["net_worth"]
-        return _plain(net_worth.horizon)
-    return _guard("horizon", build)
+        return plain(net_worth.horizon)
+    return guard("horizon", build)
 
 
 def _growth_charts(user_id, accounts):
@@ -298,7 +224,7 @@ def _growth_charts(user_id, accounts):
     charts = {}
     for account in accounts:
         for years in _HORIZON_YEARS:
-            charts[f"{account.id}:{years}y"] = _plain(_guard(
+            charts[f"{account.id}:{years}y"] = plain(guard(
                 f"chart:{account.id}:{years}",
                 lambda a=account, y=years: compute_growth_chart_data(
                     user_id, a, y, None,
@@ -325,7 +251,7 @@ def _property_charts(user_id, accounts):
             ctx.as_of,
         )
     return {
-        str(account.id): _plain(_guard(
+        str(account.id): plain(guard(
             f"property:{account.id}", lambda a=account: build(a),
         ))
         for account in accounts
@@ -349,7 +275,7 @@ def _dump_user(user_id):
         if classify_account(account) is AccountProjectionKind.APPRECIATING
     ]
     return {
-        "clock": _guard("clock", lambda: _clock_facts(user_id)),
+        "clock": guard("clock", lambda: _clock_facts(user_id)),
         "gap": _gap(user_id),
         "readiness": _readiness(user_id),
         "levers": _levers(user_id),

@@ -24,6 +24,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.loan_ledger import (
@@ -41,6 +42,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
 )
 from tests.oracles.loan_monthly_composition import rate_period
@@ -211,12 +213,14 @@ class TestTheClosingPaymentOnTheRecord:
 class TestTheDeriveArmBillsIt:
     """The amount model's derive arm over a stored loan (``LoanPricing.derive_cash``)."""
 
-    def _loan(self, seed_user, db):
+    def _loan(self, seed_user):
         """The stored $3,000.00 loan."""
         return create_loan_account(
-            seed_user, db.session, name="Three Installments",
-            principal=Decimal("3000.00"), rate=Decimal("0.05000"), term=3,
-            origination_date=_ORIGINATION, payment_day=15,
+            seed_user, db.session,
+            LoanSpec(
+                name="Three Installments", principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                term=3, origination_date=_ORIGINATION, payment_day=15,
+            ),
         )
 
     def _price(self, seed_user, loan, due, extra=Decimal("0.00")):
@@ -225,8 +229,9 @@ class TestTheDeriveArmBillsIt:
             due, due, loan.id, extra,
         )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_last_installment_bills_what_the_standing_extra_leaves(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """A $100.00 standing extra joins Mar 15's bill, and Apr 15's closes what is left.
 
@@ -239,7 +244,7 @@ class TestTheDeriveArmBillsIt:
         """
         freeze_today(monkeypatch, date(2026, 2, 1))
         with app.app_context():
-            loan = self._loan(seed_user, db)
+            loan = self._loan(seed_user)
             db.session.commit()
             extra = Decimal("100.00")
             assert self._price(
@@ -248,7 +253,7 @@ class TestTheDeriveArmBillsIt:
             assert self._price(seed_user, loan, _LAST, extra) == Decimal("807.10")
 
     def test_a_settled_payment_moves_the_last_bill(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """$1,508.34 settled for Feb 15: the last installment bills $504.18.
 
@@ -258,11 +263,11 @@ class TestTheDeriveArmBillsIt:
         """
         freeze_today(monkeypatch, date(2026, 3, 1))
         with app.app_context():
-            loan = self._loan(seed_user, db)
+            loan = self._loan(seed_user)
             # seed_periods[3] opens 2026-02-13, the paycheck the Feb 15
             # installment is paid from.
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[3], amount=Decimal("1508.34"),
                 settled_on=seed_periods[3].start_date,
                 due_date=date(2026, 2, 15),
@@ -270,9 +275,8 @@ class TestTheDeriveArmBillsIt:
             db.session.commit()
             assert self._price(seed_user, loan, _LAST) == Decimal("504.18")
 
-    def test_the_last_bill_carries_its_installments_escrow(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_last_bill_carries_its_installments_escrow(self, app, seed_user, monkeypatch):
         """$1,200.00 a year of escrow: every installment carries $100.00, the last too.
 
         Each earlier installment billed as the contract bills it pays its
@@ -281,7 +285,7 @@ class TestTheDeriveArmBillsIt:
         """
         freeze_today(monkeypatch, date(2026, 2, 1))
         with app.app_context():
-            loan = self._loan(seed_user, db)
+            loan = self._loan(seed_user)
             add_escrow_line(db.session, loan.id, "Taxes", Decimal("1200.00"))
             db.session.commit()
             assert self._price(seed_user, loan, _LAST) == Decimal("1108.35")
@@ -290,8 +294,9 @@ class TestTheDeriveArmBillsIt:
 class TestThePayersForecast:
     """What the closing bill takes from the account that pays the loan."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_loan_behind_with_a_standing_extra_is_not_billed_twice(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """$12,000.00 still owed on Mar 18, $150.00 extra: Jan 1 bills $1,698.77, none refunded.
 
@@ -304,9 +309,11 @@ class TestThePayersForecast:
         freeze_today(monkeypatch, date(2026, 3, 20))
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Behind",
-                principal=Decimal("12000.00"), rate=Decimal("0.06000"),
-                term=12, origination_date=date(2026, 1, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Behind", principal=Decimal("12000.00"), rate=Decimal("0.06000"), term=12,
+                    origination_date=date(2026, 1, 1), payment_day=1,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("12000.00"),

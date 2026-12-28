@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.category import Category
 from app.services import money_writer
 from app.services.money_moved import spent_on
@@ -27,16 +28,16 @@ from ._helpers import _txn, _pp_window, _group
 class TestBreakdown:
     """Category breakdown: amounts, shares, ordering, window filtering."""
 
-    def test_shares_sum_to_one(self, app, seed_user, seed_periods, db):
+    def test_shares_sum_to_one(self, app, seed_user, seed_periods):
         """Group/item shares are amount/total and sum to 1.0000.
 
         Window = period[0] with Rent 1200 (Home), Groceries 500 (Family),
         Car Payment 300 (Auto): total 2000.  Shares 0.60 / 0.25 / 0.15.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "Rent", "Rent", "1200.00")
-            _txn(db, seed_user, seed_periods[0], "Food", "Groceries", "500.00")
-            _txn(db, seed_user, seed_periods[0], "Car", "Car Payment", "300.00")
+            _txn(seed_user, seed_periods[0], "Rent", "Rent", "1200.00")
+            _txn(seed_user, seed_periods[0], "Food", "Groceries", "500.00")
+            _txn(seed_user, seed_periods[0], "Car", "Car Payment", "300.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -60,7 +61,7 @@ class TestBreakdown:
             assert home.items[0].item_name == "Rent"
             assert home.items[0].share == Decimal("0.6")
 
-    def test_multi_item_group_ordered(self, app, seed_user, seed_periods, db):
+    def test_multi_item_group_ordered(self, app, seed_user, seed_periods):
         """A group's items are amount-descending; the group sums them.
 
         Auto = Car Payment 300 + Gas 100 = 400; items ordered Car, Gas.
@@ -73,8 +74,8 @@ class TestBreakdown:
             db.session.flush()
             seed_user["categories"]["Gas"] = gas
 
-            _txn(db, seed_user, seed_periods[0], "Car", "Car Payment", "300.00")
-            _txn(db, seed_user, seed_periods[0], "Fuel", "Gas", "100.00")
+            _txn(seed_user, seed_periods[0], "Car", "Car Payment", "300.00")
+            _txn(seed_user, seed_periods[0], "Fuel", "Gas", "100.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -88,7 +89,7 @@ class TestBreakdown:
             assert auto.items[1].amount == Decimal("100.00")
 
     def test_tied_items_in_one_group_order_by_name_not_by_insertion(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Two categories that spent the SAME are ordered by the data (**P74**).
 
@@ -113,7 +114,7 @@ class TestBreakdown:
                 db.session.flush()
                 seed_user["categories"][name] = cat
                 _txn(
-                    db, seed_user, seed_periods[0], f"T{name}", name, "75.00",
+                    seed_user, seed_periods[0], f"T{name}", name, "75.00",
                 )
             db.session.commit()
 
@@ -131,7 +132,7 @@ class TestBreakdown:
                 "the order the rows happened to be inserted in"
             )
 
-    def test_window_filters_non_measured_rows(self, app, seed_user, seed_periods, db):
+    def test_window_filters_non_measured_rows(self, app, seed_user, seed_periods):
         """Only expenses in the window that hold money count.
 
         Seeds one paid expense (included) plus a projected, a cancelled, a
@@ -147,14 +148,14 @@ class TestBreakdown:
         re-expression, developer-confirmed 2026-09-23.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "Kept", "Rent", "500.00")
-            _txn(db, seed_user, seed_periods[0], "Proj", "Rent", "999.00",
+            _txn(seed_user, seed_periods[0], "Kept", "Rent", "500.00")
+            _txn(seed_user, seed_periods[0], "Proj", "Rent", "999.00",
                  status_enum=StatusEnum.PROJECTED)
-            _txn(db, seed_user, seed_periods[0], "Cxl", "Rent", "999.00",
+            _txn(seed_user, seed_periods[0], "Cxl", "Rent", "999.00",
                  status_enum=StatusEnum.CANCELLED)
-            _txn(db, seed_user, seed_periods[0], "Inc", "Salary", "999.00",
+            _txn(seed_user, seed_periods[0], "Inc", "Salary", "999.00",
                  actual="999.00", is_income=True, status_enum=StatusEnum.RECEIVED)
-            deleted = _txn(db, seed_user, seed_periods[0], "Del", "Rent",
+            deleted = _txn(seed_user, seed_periods[0], "Del", "Rent",
                            "999.00", actual="999.00")
             money_writer.remove(
                 [entry.id for entry in deleted.entries], seed_user["user"].id,
@@ -162,7 +163,7 @@ class TestBreakdown:
                 press=None,
             )
             deleted.is_deleted = True
-            _txn(db, seed_user, seed_periods[1], "Other", "Rent", "999.00")
+            _txn(seed_user, seed_periods[1], "Other", "Rent", "999.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -173,7 +174,7 @@ class TestBreakdown:
             assert len(report.breakdown) == 1
             assert report.breakdown[0].items[0].item_name == "Rent"
 
-    def test_month_window_attribution(self, app, seed_user, seed_periods, db):
+    def test_month_window_attribution(self, app, seed_user, seed_periods):
         """A month window keeps rows whose COALESCE(due_date, start) is in-month.
 
         seed_periods span Jan-May 2026.  A month=1 window keeps only the
@@ -181,9 +182,9 @@ class TestBreakdown:
         """
         with app.app_context():
             # period[0] starts 2026-01-02 (January); period[4] starts in Feb+.
-            _txn(db, seed_user, seed_periods[0], "JanRent", "Rent", "1200.00",
+            _txn(seed_user, seed_periods[0], "JanRent", "Rent", "1200.00",
                  due_date=date(2026, 1, 10))
-            _txn(db, seed_user, seed_periods[4], "FebRent", "Rent", "800.00",
+            _txn(seed_user, seed_periods[4], "FebRent", "Rent", "800.00",
                  due_date=date(2026, 2, 28))
             db.session.commit()
 
@@ -195,8 +196,7 @@ class TestBreakdown:
             assert report.hero.spent_total == Decimal("1200.00")
             assert report.scope.window_label == "January 2026"
 
-    def test_cross_boundary_due_date_belongs_to_its_month(self, app, seed_user,
-                                                          seed_periods, db):
+    def test_cross_boundary_due_date_belongs_to_its_month(self, app, seed_user, seed_periods):
         """A bill due in month M funded from a period outside M belongs to M.
 
         period[1] spans 2026-01-16..29 (entirely January) and holds a bill
@@ -207,7 +207,7 @@ class TestBreakdown:
         February counts the 150.00; January does not.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[1], "EarlyFebBill", "Rent",
+            _txn(seed_user, seed_periods[1], "EarlyFebBill", "Rent",
                  "150.00", due_date=date(2026, 2, 5))
             db.session.commit()
 
@@ -249,9 +249,7 @@ class TestARefundReducesSpendRatherThanAddingToIt:
     boundary is pinned rather than a single example.
     """
 
-    def test_the_three_shapes_carry_their_own_signs(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_three_shapes_carry_their_own_signs(self, app, seed_user, seed_periods):
         """Ordinary, partly refunded, and refund dominated.
 
         Asserts the WINDOW total as well as the per-row figures, because the
@@ -282,9 +280,7 @@ class TestARefundReducesSpendRatherThanAddingToIt:
                 [ordinary, partly, dominated],
             ) == Decimal("83.33")
 
-    def test_a_refunded_category_total_is_NEGATIVE(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_refunded_category_total_is_NEGATIVE(self, app, seed_user, seed_periods):
         """The per-category figure a refund-dominated window reports.
 
         A refund REDUCES what a category cost, which is what *did I stay in

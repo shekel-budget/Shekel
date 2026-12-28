@@ -505,9 +505,6 @@ class TestDayCountConventionDocstring:
         guard exists to keep documented.  The paragraph moved WITH the guard;
         losing it is the failure mode a deletion makes easy.
         """
-        from app.services.interest_projection import (  # pylint: disable=import-outside-toplevel
-            accrued_interest,
-        )
 
         doc = accrued_interest.__doc__ or ""
         assert "366" in doc

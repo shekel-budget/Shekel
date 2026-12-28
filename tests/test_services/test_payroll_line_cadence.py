@@ -42,7 +42,7 @@ def _line(seed_user, name="Health"):
 class TestThePhrase:
     """One producer, three answers on the developer's data."""
 
-    def test_no_rule_reads_every_paycheck_with_or_without_a_calendar(self, app, db, seed_user):
+    def test_no_rule_reads_every_paycheck_with_or_without_a_calendar(self, app, seed_user):
         """A line with no rule needs no calendar to be worded."""
         with app.app_context():
             line = _line(seed_user)
@@ -51,15 +51,13 @@ class TestThePhrase:
                 line, calendar_for(seed_user["user"].id),
             ) == "Every paycheck"
 
-    def test_the_two_migrated_shapes_read_as_the_recurring_surface_would(
-        self, app, db, seed_user,
-    ):
+    def test_the_two_migrated_shapes_read_as_the_recurring_surface_would(self, app, seed_user):
         """The 24 and 12 shapes are worded by ``describe``, not by a second vocabulary."""
         with app.app_context():
             twenty_four = _line(seed_user, "Health")
-            make_line_cadence_rule(db.session, twenty_four, 24)
+            make_line_cadence_rule(twenty_four, 24)
             twelve = _line(seed_user, "Transit")
-            make_line_cadence_rule(db.session, twelve, 12)
+            make_line_cadence_rule(twelve, 12)
             calendar = calendar_for(seed_user["user"].id)
             assert payroll_line_cadence.cadence_phrase(twenty_four, calendar) == (
                 "Every paycheck (at most 2 a month)"
@@ -70,7 +68,7 @@ class TestThePhrase:
                 twelve.id: "Monthly (first paycheck)",
             }
 
-    def test_no_rule_is_worded_as_the_walk_words_an_every_paycheck_rule(self, app, db, seed_user):
+    def test_no_rule_is_worded_as_the_walk_words_an_every_paycheck_rule(self, app, seed_user):
         """``EVERY_PAYCHECK`` is what ``describe`` says of a bare every-paycheck rule.
 
         Two spellings of one phrase (``payroll_line_cadence.EVERY_PAYCHECK`` and
@@ -94,21 +92,19 @@ class TestThePhrase:
             )
             assert payroll_line_cadence.EVERY_PAYCHECK == describe(bare).cadence
 
-    def test_a_rule_with_no_calendar_is_the_callers_error(self, app, db, seed_user):
+    def test_a_rule_with_no_calendar_is_the_callers_error(self, app, seed_user):
         """A line with a rule and no calendar to resolve it against is refused, by name."""
         with app.app_context():
             line = _line(seed_user)
-            make_line_cadence_rule(db.session, line, 24)
+            make_line_cadence_rule(line, 24)
             with pytest.raises(ValueError, match=f"deduction {line.id} carries a recurrence rule"):
                 payroll_line_cadence.cadence_phrase(line, None)
 
-    def test_a_rule_against_an_empty_schedule_is_refused_not_misstated(
-        self, app, db, seed_user,
-    ):
+    def test_a_rule_against_an_empty_schedule_is_refused_not_misstated(self, app, seed_user):
         """An owner whose schedule holds no payday cannot have the line worded as every paycheck."""
         with app.app_context():
             line = _line(seed_user)
-            make_line_cadence_rule(db.session, line, 24)
+            make_line_cadence_rule(line, 24)
             empty = derived_calendar([], user_id=seed_user["user"].id)
             with pytest.raises(RecurrenceResolutionError, match="holds no pay periods"):
                 payroll_line_cadence.cadence_phrase(line, empty)
@@ -124,7 +120,7 @@ class TestTheFirstOccurrence:
     a 1st, so the three answers are three different dates.
     """
 
-    def test_each_authorable_unit_starts_on_its_own_zero(self, app, db, seed_user):
+    def test_each_authorable_unit_starts_on_its_own_zero(self, app, seed_user):
         """PERIOD: the opening payday; MONTH: its 1st; YEAR: its January 1st."""
         # pylint: disable=import-outside-toplevel
         from app.enums import RecurrenceUnitEnum
@@ -144,7 +140,7 @@ class TestTheFirstOccurrence:
                 RecurrenceUnitEnum.YEAR, 1, calendar,
             ) == date(2026, 1, 1)
 
-    def test_the_month_zero_is_the_migrated_twelve_shapes_start(self, app, db, seed_user):
+    def test_the_month_zero_is_the_migrated_twelve_shapes_start(self, app, seed_user):
         """The MONTH answer IS what migration 542c61e48ee8 wrote for a 12 line.
 
         The downgrade reads a monthly deduction rule back as a 12 only when
@@ -157,14 +153,14 @@ class TestTheFirstOccurrence:
 
         with app.app_context():
             line = _line(seed_user, "Transit")
-            migrated = make_line_cadence_rule(db.session, line, 12)
+            migrated = make_line_cadence_rule(line, 12)
             calendar = calendar_for(seed_user["user"].id)
             assert payroll_line_cadence.first_occurrence(
                 RecurrenceUnitEnum.MONTH, 1, calendar,
             ) == migrated.newest.starts_on
 
     def test_a_month_zero_on_a_mid_month_opening_is_the_first_not_the_opening(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """The rejected reading -- 'monthly on the opening payday's day' -- is not what is derived.
 
@@ -190,9 +186,7 @@ class TestTheFirstOccurrence:
                 RecurrenceUnitEnum.PERIOD, 1, calendar,
             ) == date(2026, 1, 15)
 
-    def test_a_whole_number_of_years_spelled_in_months_takes_the_year_zero(
-        self, app, db, seed_user,
-    ):
+    def test_a_whole_number_of_years_spelled_in_months_takes_the_year_zero(self, app, seed_user):
         """'Every 12 months' is stored as (1, YEAR) (R-R17), so its zero is January 1st.
 
         The adversarial review of this step traced the defect the stated
@@ -224,7 +218,7 @@ class TestTheFirstOccurrence:
                 RecurrenceUnitEnum.YEAR, 1, march,
             ) == date(2026, 1, 1)
 
-    def test_an_empty_schedule_is_refused_by_name(self, app, db, seed_user):
+    def test_an_empty_schedule_is_refused_by_name(self, app, seed_user):
         """No opening payday, no rule to derive -- the same refusal ``resolve`` makes."""
         # pylint: disable=import-outside-toplevel
         from app.enums import RecurrenceUnitEnum
@@ -234,9 +228,7 @@ class TestTheFirstOccurrence:
             with pytest.raises(RecurrenceResolutionError, match="has no pay periods"):
                 payroll_line_cadence.first_occurrence(RecurrenceUnitEnum.MONTH, 1, empty)
 
-    def test_a_unit_the_table_states_no_zero_for_raises_at_the_lookup(
-        self, app, db, seed_user,
-    ):
+    def test_a_unit_the_table_states_no_zero_for_raises_at_the_lookup(self, app, seed_user):
         """WEEK is not offered (R8-b); reaching here with it is a new unit owing an entry."""
         # pylint: disable=import-outside-toplevel
         from app.enums import RecurrenceUnitEnum

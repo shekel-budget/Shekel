@@ -17,7 +17,8 @@ import pytest
 from tests._repo_root import REPO_ROOT
 
 from ._helpers import (
-    _OLD, _NEW, _NEW_DIGEST, _flat, _said, _install_cosign, _verifies, _NO_MIGRATIONS,
+    Command, Machine, _HEALTHY, _NEW, _NEW_DIGEST, _NO_MIGRATIONS, _OLD, _flat, _install_cosign,
+    _said, _verifies,
 )
 
 
@@ -74,7 +75,7 @@ class TestTheDeployTakesNoArgumentThatSkipsTheCheck:
     def test_no_verify_is_an_unknown_argument(self, stack, args):
         """Exit 2, naming it, with no cosign or docker call and the pin as it was."""
         cosign = _install_cosign(stack, refusal=_REFUSED)
-        result = stack.run(args=args, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(args=args))
         calls = stack.invocations
         assert result.returncode == 2, _said(result, calls)
         assert "ERROR: unknown argument: --no-verify" in result.stderr, _said(result, calls)
@@ -89,7 +90,7 @@ class TestTheDeployTakesNoArgumentThatSkipsTheCheck:
         link = tmp_path / "elsewhere" / "deploy-it.sh"
         link.parent.mkdir()
         link.symlink_to(stack.unchecked)
-        result = stack.run(script=link, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=link), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert f"cosign verify FAILED for {_NEW}" in result.stderr, _said(result, calls)
@@ -105,8 +106,8 @@ class TestTheEmergencyCommandChecksNoSignatureAndSaysSo:
         it deploys as the deploy does, and its alert's title says UNCHECKED."""
         cosign = _install_cosign(stack, refusal=_REFUSED)
         settings, alerts = _alerts(stack)
-        result = stack.run(script=stack.unchecked, settings=settings, health="healthy",
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=stack.unchecked),
+                           machine=Machine(settings=settings), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _verifies(cosign) == [], _said(result, calls)
@@ -122,7 +123,7 @@ class TestTheEmergencyCommandChecksNoSignatureAndSaysSo:
     def test_the_deploy_s_alert_is_the_plain_one(self, stack):
         """The control: the deploy checks, and its alert's title is ``Shekel deployed``."""
         settings, alerts = _alerts(stack)
-        result = stack.run(settings=settings, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert len(_verifies(stack.cosign_log)) == 1, _said(result, calls)
@@ -132,8 +133,9 @@ class TestTheEmergencyCommandChecksNoSignatureAndSaysSo:
     def test_its_dry_run_says_so_and_changes_nothing(self, stack):
         """The plan, with no cosign call, no dump and no rewrite."""
         cosign = _install_cosign(stack, refusal=_REFUSED)
-        result = stack.run(script=stack.unchecked, args=["--dry-run", _NEW_DIGEST],
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           command=Command(script=stack.unchecked,
+                                           args=["--dry-run", _NEW_DIGEST]))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert "UNCHECKED: no signature check of" in _flat(result.stdout), _said(result, calls)
@@ -143,8 +145,9 @@ class TestTheEmergencyCommandChecksNoSignatureAndSaysSo:
 
     def test_it_takes_no_verify_no_more_than_the_deploy(self, stack):
         """Its grammar is the deploy's: ``--no-verify`` is unknown to it too."""
-        result = stack.run(script=stack.unchecked, args=["--no-verify", _NEW_DIGEST],
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           command=Command(script=stack.unchecked,
+                                           args=["--no-verify", _NEW_DIGEST]))
         assert result.returncode == 2, _said(result, stack.invocations)
         assert "unknown argument: --no-verify" in result.stderr, _said(result, stack.invocations)
 

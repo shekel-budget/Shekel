@@ -23,12 +23,14 @@ import pytest
 
 from app.enums import AcctTypeEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import loan_loaders, transfer_service
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     create_settled_transfer,
     create_transfer,
+    LoanSpec,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -38,13 +40,16 @@ ORIGINATION = date(2026, 3, 1)
 
 
 @pytest.fixture(name="loan_and_checking")
-def _loan_and_checking(db, seed_user, seed_periods):
+def _loan_and_checking(request, seed_user):
     """A mortgage originating 2026-03-01 (payment day 1) and its funding account."""
+    request.getfixturevalue("seed_periods")
     acct = create_loan_account(
-        seed_user, db.session, name="Probe Mortgage",
-        principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-        term=360, origination_date=ORIGINATION, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Probe Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.05000"),
+            term=360, origination_date=ORIGINATION, payment_day=1,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     checking = create_account_of_type(
         seed_user, db.session, "Checking", "Chk",
@@ -95,7 +100,7 @@ class TestTheBoundaryIsInclusive:
                 assert xfer.due_date == due
 
     def test_the_day_after_origination_really_pays_the_loan_down(
-        self, app, db, seed_user, seed_periods, loan_and_checking,
+        self, app, seed_user, seed_periods, loan_and_checking,
     ):
         """The POSITIVE half of the boundary: one day later, the money lands.
 
@@ -113,7 +118,7 @@ class TestTheBoundaryIsInclusive:
         acct, checking = loan_and_checking
         with app.app_context():
             create_settled_transfer(
-                seed_user, db.session, checking, acct, seed_periods[5],
+                seed_user, checking, acct, seed_periods[5],
                 amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 18),
             )
@@ -194,7 +199,7 @@ class TestTheEditPathIsGuardedToo:
     """Ruling: extend the guard to the update path (a second door)."""
 
     def test_moving_a_payments_due_date_before_origination_is_refused(
-        self, app, db, seed_user, seed_periods, loan_and_checking,
+        self, app, seed_user, seed_periods, loan_and_checking,
     ):
         """A legally-created payment cannot be edited backwards past origination.
 
@@ -221,7 +226,7 @@ class TestTheEditPathIsGuardedToo:
                 )
 
     def test_the_refused_edit_leaves_the_transfer_untouched(
-        self, app, db, seed_user, seed_periods, loan_and_checking,
+        self, app, seed_user, seed_periods, loan_and_checking,
     ):
         """A rejected edit is atomic -- the transfer is unchanged.
 
@@ -271,7 +276,7 @@ class TestTheEditPathIsGuardedToo:
             assert xfer.due_date == date(2026, 5, 1)
 
     def test_moving_a_payment_to_an_earlier_period_is_refused(
-        self, app, db, seed_user, seed_periods, loan_and_checking,
+        self, app, seed_user, seed_periods, loan_and_checking,
     ):
         """``pay_period_id`` moves the installment too, when there is no due date.
 
@@ -294,7 +299,7 @@ class TestTheEditPathIsGuardedToo:
                 )
 
     def test_an_unrelated_edit_of_a_legacy_row_still_works(
-        self, app, db, seed_user, seed_periods, loan_and_checking,
+        self, app, seed_user, seed_periods, loan_and_checking,
     ):
         """A pre-existing pre-origination row stays editable in other respects.
 
@@ -324,7 +329,7 @@ class TestTheEditPathIsGuardedToo:
             assert xfer.due_date == date(2026, 2, 1)
 
     def test_a_legacy_rows_own_paycheck_and_dates_posted_back_are_no_move(
-        self, app, db, seed_user, seed_periods, loan_and_checking,
+        self, app, seed_user, seed_periods, loan_and_checking,
     ):
         """The popup posts every box it draws, so an untouched one is not a move.
 
@@ -381,9 +386,7 @@ class TestWhatMustStayAllowed:
             )
             assert xfer.id is not None
 
-    def test_a_non_loan_destination_is_never_checked(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_non_loan_destination_is_never_checked(self, app, seed_user, seed_periods):
         """An ordinary savings transfer is untouched by the loan guard."""
         with app.app_context():
             checking = create_account_of_type(
@@ -402,7 +405,7 @@ class TestWhatMustStayAllowed:
             assert xfer.id is not None
 
     def test_an_amortizing_account_with_no_params_is_not_checked(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A Mortgage-typed account with no LoanParams has no origination to compare.
 
@@ -436,7 +439,7 @@ class TestTheMoneyItProtects:
     """What the refused write would have done, measured."""
 
     def test_a_settled_pre_origination_payment_books_no_principal(
-        self, app, db, seed_user, seed_periods, loan_and_checking,
+        self, app, seed_user, seed_periods, loan_and_checking,
     ):
         """The erasure itself, demonstrated on a row planted under the guard.
 
@@ -451,7 +454,7 @@ class TestTheMoneyItProtects:
         acct, checking = loan_and_checking
         with app.app_context():
             xfer = create_settled_transfer(
-                seed_user, db.session, checking, acct, seed_periods[8],
+                seed_user, checking, acct, seed_periods[8],
                 amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 10),
             )

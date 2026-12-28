@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import statement_match
 from app.services.statement_match import (
     Consent,
@@ -45,9 +46,7 @@ class TestARefusedItemCostsOnlyItself:
     ``ValidationError``.
     """
 
-    def test_one_refused_creation_does_not_cost_the_others(
-        self, app, db, seed_user,
-    ):
+    def test_one_refused_creation_does_not_cost_the_others(self, app, seed_user):
         """A refused item leaves nothing behind and the rest still land."""
         with app.app_context():
             envelope = _groceries(seed_user)
@@ -95,9 +94,7 @@ class TestTheDoorCannotReachAnotherOwner:
     feeds the receipt shows nothing.
     """
 
-    def test_a_FOREIGN_import_id_files_nothing(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_a_FOREIGN_import_id_files_nothing(self, app, seed_user, seed_second_user):
         """The scope's account is the ONE statement of whose lines are reached.
 
         The second owner's import carries a swipe whose merchant name the FIRST
@@ -137,9 +134,7 @@ class TestTheDoorCannotReachAnotherOwner:
                 Decimal("10.89"),
             ]
 
-    def test_the_receipt_shows_no_other_owners_act(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_the_receipt_shows_no_other_owners_act(self, app, seed_user, seed_second_user):
         """`import_filed_acts` narrows by OWNER and ACCOUNT, not by the flag.
 
         Both owners' rules file; each receipt holds its own act and only its
@@ -183,9 +178,7 @@ class TestAnImportWithNothingToDoDerivesNothing:
     asserted against the state it claims to be equivalent to.
     """
 
-    def test_an_account_with_NO_container_rule_files_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_with_NO_container_rule_files_nothing(self, app, seed_user):
         """Only a template or new-envelope answer can place a line.
 
         The account here holds a *never a purchase* rule and an *ask me every
@@ -209,9 +202,7 @@ class TestAnImportWithNothingToDoDerivesNothing:
             assert filing.says_nothing is True
             assert _purchases_in(envelope) == []
 
-    def test_an_import_that_recorded_NO_fresh_line_files_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_an_import_that_recorded_NO_fresh_line_files_nothing(self, app, seed_user):
         """A re-import records no line, so no rule can reach one.
 
         The import row here owns no line at all, which is what an overlapping
@@ -303,9 +294,7 @@ class TestARuleMayNotModifyAHandMadeRow:
 class TestTheReceiptCarriesTheUndo:
     """Ruling **R-GH**: every application is receipted, and undoable."""
 
-    def test_the_receipt_lists_only_the_acts_a_RULE_performed(
-        self, app, db, seed_user,
-    ):
+    def test_the_receipt_lists_only_the_acts_a_RULE_performed(self, app, seed_user):
         """The receipt is a READ over ``filed_at_import``, not a flash.
 
         A ticked creation sits beside a rule-filed one; only the second is on
@@ -357,9 +346,7 @@ class TestTheReceiptCarriesTheUndo:
             assert receipt[0].amount == Decimal("-10.89")
             assert receipt[0].filed_at_import is True
 
-    def test_undoing_a_rule_filed_act_removes_the_purchase_it_created(
-        self, app, db, seed_user,
-    ):
+    def test_undoing_a_rule_filed_act_removes_the_purchase_it_created(self, app, seed_user):
         """R-GG's undo, reached from the receipt this step renders.
 
         A rule filed the purchase, so the owner never pressed anything to
@@ -391,9 +378,7 @@ class TestTheReceiptCarriesTheUndo:
 class TestTheRuleAndTheSweepAgreeAboutWhereMoneyGoes:
     """One derivation, two readers -- the property X-ge rests on."""
 
-    def test_a_placement_names_a_creation_exactly_when_it_names_a_value(
-        self, app, db, seed_user,
-    ):
+    def test_a_placement_names_a_creation_exactly_when_it_names_a_value(self, app, seed_user):
         """:meth:`Placement.creation_for` and :attr:`select_value` agree.
 
         The sweep control the owner presses and the rule that fires without one
@@ -443,9 +428,7 @@ class TestTheRuleAndTheSweepAgreeAboutWhereMoneyGoes:
 
             assert len(seen) == 2, "both container kinds were exercised"
 
-    def test_a_line_naming_NO_merchant_keys_no_rule(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_naming_NO_merchant_keys_no_rule(self, app, seed_user):
         """The rule's key is a merchant ROW held to this account (**R-GR**).
 
         A line naming no merchant at all keys no rule, which is the direction a

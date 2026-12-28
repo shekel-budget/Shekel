@@ -43,7 +43,9 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
     SPLIT_LOAN,
+    StatedBalance,
 )
 
 (_ORIGINATION_PRINCIPAL, _ORIGINATION_DATE, _RATE, _ANCHOR_BALANCE,
@@ -55,16 +57,17 @@ def _split_loan(seed_user, *, escrow_annual=None):
     """Create the synthetic split loan (origination $250k, trued to $100k)."""
     return create_loan_with_trueup(
         seed_user, db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=_ANCHOR_BALANCE, anchor_date=_ANCHOR_DATE, rate=_RATE,
-        origination_date=_ORIGINATION_DATE, escrow_annual=escrow_annual,
+        LoanSpec(
+            name="Split Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+            origination_date=_ORIGINATION_DATE,
+        ), StatedBalance(_ANCHOR_BALANCE, _ANCHOR_DATE), escrow_annual=escrow_annual,
     )
 
 
 def _settle(seed_user, loan, period, cash, *, settled_on):
     """Settle one Checking -> loan payment in the test's session."""
     return create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=cash, settled_on=settled_on,
     )
 
@@ -82,9 +85,7 @@ class TestPaidInYearChips:
         """
         freeze_today(monkeypatch, _FROZEN_TODAY)
 
-    def test_single_payment_split_by_paid_year(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_single_payment_split_by_paid_year(self, app, seed_user, seed_periods):
         """One $1,000 payment paid 2026 folds $500.00 interest and $500.00 principal.
 
         Trued to $100,000 @ 6%: interest = round(100000 * 0.005) = 500.00;
@@ -114,9 +115,7 @@ class TestPaidInYearChips:
                     loan, ctx, year,
                 ) == Decimal("0.00")
 
-    def test_running_split_across_payments(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_running_split_across_payments(self, app, seed_user, seed_periods):
         """Three 2026 payments fold their real split on the shrinking balance.
 
         Interest accrues on 100000 -> 99500 -> 98997.50: interest
@@ -141,7 +140,7 @@ class TestPaidInYearChips:
                 loan, ctx, 2026,
             ) == Decimal("1507.51")
 
-    def test_chips_sum_to_cash(self, app, db, seed_user, seed_periods):
+    def test_chips_sum_to_cash(self, app, seed_user, seed_periods):
         """The two chips together equal an escrow-free payment's cash.
 
         One $1,000 payment: principal 500 + interest 500 = 1000 = cash, proving the
@@ -160,9 +159,7 @@ class TestPaidInYearChips:
             principal = balance_at.loan_principal_paid_in_year(loan, ctx, 2026)
             assert interest + principal == Decimal("1000.00")
 
-    def test_attributes_by_the_paid_date_not_the_pay_period(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_attributes_by_the_paid_date_not_the_pay_period(self, app, seed_user, seed_periods):
         """A 2026-period payment PAID in 2025 folds into 2025 (both chips).
 
         A period-``_P1`` payment (a 2026 pay period) settled 2025-12-20 attributes
@@ -189,7 +186,7 @@ class TestPaidInYearChips:
             ) == Decimal("0.00")
 
     def test_new_years_eve_evening_settle_folds_into_the_display_year(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """THE L9 CASE: a settle at 8:05 PM EST Dec 31 folds into the Dec 31 year.
 
@@ -214,9 +211,7 @@ class TestPaidInYearChips:
                 loan, ctx, 2026,
             ) == Decimal("0.00")
 
-    def test_extra_payment_lands_in_principal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_extra_payment_lands_in_principal(self, app, seed_user, seed_periods):
         """A $1,500 payment folds 500 interest and 1000 principal (extra included).
 
         interest 500.00, escrow 0, principal = 1500 - 500 - 0 = 1000.00 -- the
@@ -238,9 +233,7 @@ class TestPaidInYearChips:
                 loan, ctx, 2026,
             ) == Decimal("1000.00")
 
-    def test_escrow_is_excluded_from_both_chips(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_escrow_is_excluded_from_both_chips(self, app, seed_user, seed_periods):
         """Escrow is neither interest nor principal, so it counts in neither chip.
 
         Escrow $1,200/yr = $100/mo.  A $1,100 payment splits interest 500.00,
@@ -264,9 +257,7 @@ class TestPaidInYearChips:
                 loan, ctx, 2026,
             ) == Decimal("500.00")
 
-    def test_reverted_payment_drops_out(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_reverted_payment_drops_out(self, app, seed_user, seed_periods):
         """A settled-then-reverted payment folds nothing (it leaves the settled set).
 
         The fold reads the SETTLED payments; reverting a payment to Projected
@@ -299,9 +290,7 @@ class TestPaidInYearChips:
                 loan, ctx_after, 2026,
             ) == Decimal("0.00")
 
-    def test_chips_are_scenario_scoped(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_chips_are_scenario_scoped(self, app, seed_user, seed_periods):
         """Each scenario folds only its own paid interest, never the other's.
 
         The baseline settles TWO payments (interest 500.00 + 497.50 = 997.50); a
@@ -322,7 +311,7 @@ class TestPaidInYearChips:
                     settled_on=date(2026, 6, 1),
                 )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 6, 1), scenario=whatif,
             )
@@ -341,9 +330,7 @@ class TestPaidInYearChips:
                 loan, whatif_ctx, 2026,
             ) == Decimal("500.00")
 
-    def test_configured_loan_with_no_payments_folds_zero_not_none(
-        self, app, db, seed_user,
-    ):
+    def test_configured_loan_with_no_payments_folds_zero_not_none(self, app, seed_user):
         """A configured loan that paid nothing this year folds 0.00 (TOTAL, not None).
 
         The deleted posting readers returned ``None`` for an un-backfilled loan;
@@ -353,8 +340,11 @@ class TestPaidInYearChips:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_ORIGINATION_PRINCIPAL,
-                rate=_RATE, origination_date=_ORIGINATION_DATE,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id)

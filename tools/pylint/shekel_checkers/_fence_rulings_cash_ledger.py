@@ -99,12 +99,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ROW or TRANSFER is worth -- none folds, dates, sums, or reads an
     # anchor, and the batch is a dict keyed by a row's id or a transfer
     # leg's ``(transfer id, account id)`` rather than anything per account.
-    # ``settled_contribution`` is ruled with them,
-    # under :data:`_ROW_VALUATION_MODULES` -- it is DEFINED one module
-    # down and only re-exported here, and this fence keys on where a
-    # function is DEFINED.  (It was ``owned_contribution`` until plan step
-    # X-bx renamed it; its budget twin ``owned_amount`` was ruled there too
-    # until plan step X-bu deleted the accessor.)
+    # ``settled_contribution`` is ruled one module down, where it is defined
+    # (:data:`_ROW_VALUATION_MODULES`).
     # Their leg twins -- ``planned_leg_contribution`` (plan step X-bi-6a),
     # ``leg_contribution_of`` and ``leg_contributions_by_key`` (leaf
     # X-bi-6-1b) -- were ruled here until leaf ``balance:X-bi-6-5`` 4
@@ -314,35 +310,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # siblings carried that ruling until plan step X-c2b3 deleted them
     # (ruling R-K made ``_cash_periods.period_view_of`` their successor).
     "planned_deltas",
-    # ``_events`` (plan step X-a) -- the cash EVENT STREAM, the exact
-    # counterpart of the ``loan_ledger`` non-producer rulings below and
-    # non-producers for the same reason: each answers "what happened, and
-    # when", never "what is held at time T".  ``settled_civil_day`` is the
-    # ONE statement of which civil day a settled source's cash moved on;
-    # ``cash_anchor_facts`` is a LOADER of stored assertions (the money that
-    # moved is ``app.services.money_moved``'s since step#6231).  The stream ORDERING that
-    # ``merge_anchor_and_cash_events`` used to return as a third list is
-    # gone: the walks advanced their own sources against
-    # ``ReconciledThrough.covers``, so the order was applied where the
-    # replay happened rather than published as a fact of its own; the one
-    # replay asks ``StatementCoverage`` per source since plan step X-f3a-1,
-    # for the fold and, since task#2525, the posted ledger.
-    # ``observed_on`` and ``delta`` LEFT this set at plan step X-f3c-1 with
-    # the class that carried them: ``CashAnchorCorrection`` is
-    # ``balance_at._assertions``' now, because its ``balance_before`` is a
-    # prefix sum and this package's producer set is empty and stays empty.
-    # A ruling for a name the package no longer defines classifies nothing
-    # and would un-fence whatever took the name, which is what
-    # ``test_classification_sets_match_the_real_fenced_modules`` is for --
-    # it caught exactly this pair.
-    #
-    # ``settled_civil_day`` REPLACED ``attribution_instant`` at ruling R-DH
-    # (2026-07-31) and ``visible_on`` left with it: both facts carry their
-    # civil day as a FIELD resolved once at construction, so no public
-    # method is left for this set to rule on.  A day is not a balance.
-    "cash_anchor_facts",
-    # A balance typed and not saved, as a fact with no figure: a day and an id no row has.
-    "unsaved",
+    # The balances an owner typed for an account, its opening record and which balance holds
+    # what left this set for :mod:`._fence_rulings_typed_balances` with step#7250, as the
+    # loads of money that moved left for theirs with step#6231.  A ruling for a name the
+    # package no longer defines classifies nothing and would un-fence whatever took the name.
     # ``owner_cash_records`` (task#2648, ruling#2623) -- the money that moved
     # over every account one owner holds, beside each walked account's
     # ``walk_cash_ledger`` built from the same load.  It SUMS nothing: no running
@@ -356,14 +327,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``_movements_of``, its last reader, at leaf ``X-bi-6-4a``: that loader
     # moved onto ``transfer_legs``' join, where a transfer movement's parent
     # is its LEG.)
-    # ``account_opening_fact`` (X-f3c-2a, R-GX) -- a LOADER of the stored
-    # ``account_openings`` row: returning a recorded balance is not
-    # computing one.  The FOLD seeds from it.
-    "account_opening_fact",
-    # Its NON-RAISING twin (X-f3c-2b-2a), carrying its ruling verbatim for
-    # the reason ``governing_anchor`` carries ``resolve_anchor``'s: same
-    # row, same query, and only the empty-state policy differs.
-    "governing_account_opening",
     # ``books_start`` and ``required_books_start`` (card step#2436,
     # task#3964, ruling#3954) -- the DAY an account's books start and
     # the figure a refusal names beside it: a configured loan's origination
@@ -472,38 +435,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``live_cash``, and it was the cash-ledger package's ONLY
     # ``budget.transfers`` query.
     "loan_pricing",
-    # ``_clearing`` (plan step X-f3a-1, ruling **R-FL**) -- WHICH STATEMENT
-    # showed a line, which is the recorded fact that replaced ``covers``'
-    # date comparison on the cash side.  One ruling, because
-    # they are one question at three surfaces:
-    # ``named_anchor_id`` names the assertion ONE line's own link does, the whole
-    # rule of a card's ticked purchase, which only
-    # its tick puts inside one (ruling#5060),
-    # ``anchor_holding`` names the one that holds money that moved, a payment into a card
-    # known to have come after one among it (task#5093, task#5130),
-    # ``planned_anchor_holding`` for money a card counts from its date with no
-    # record (step#6231), ``statement_coverage`` builds the rule from an account's
-    # assertion facts, ``coverage_for`` is its database twin for a caller
-    # holding no walk, and ``coverage`` is the property on ``CashLedgerWalk``
-    # for a caller holding one.
-    #
-    # Non-producers on exactly the ground ``covers`` and
-    # ``reconciled_through`` stand on, and the classification did not change
-    # when the fact did: each answers whether ONE event is inside ONE
-    # assertion, or which assertion it is inside.  None of them reads a
-    # figure -- an ``account_anchor_history`` id and a bool are not money --
-    # and none folds, dates, sums or samples anything.
-    #
-    # ``day_of`` is the day of the assertion an id names, the twin of
-    # ``ReconciledThrough.observed_day``, which the same argument admits: a day
-    # is not a balance.
-    "anchor_holding",
+    # The clearing rule off a walk a caller already holds (``CashLedgerWalk.coverage``), and
+    # the day an account counts a movement from (step#6768): which statement holds a line, and
+    # a day.  Neither is a figure; the rule itself is ruled in
+    # :mod:`._fence_rulings_typed_balances`.
     "coverage",
-    "coverage_for",
-    # The day an account counts a movement from (step#6768): a day, as ``day_of`` is.
     "counted_from",
-    "day_of",
-    "named_anchor_id",
-    "planned_anchor_holding",
-    "statement_coverage",
 })

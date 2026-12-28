@@ -57,7 +57,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 # Pylint: ``wrong-import-position`` -- this import must FOLLOW the ``sys.path``
 # line above, which is what makes this checkout's ``tools`` the one imported.
 # pylint: disable=wrong-import-position
-from tools.dev_two_factor import (  # noqa: E402
+from tools.dev_sign_in import (  # noqa: E402
     sign_in_with_dev_key, why_not_signed_in,
 )
 # pylint: enable=wrong-import-position
@@ -135,7 +135,7 @@ def _login(page, args):
     """Sign in, the password then the dev key's code, failing loudly rather than going on.
 
     Every account has two-factor (step#3452), so the account signs in through
-    the dev-app tools' one sign-in (:func:`tools.dev_two_factor.sign_in_with_dev_key`),
+    the dev-app tools' one sign-in (:func:`tools.dev_sign_in.sign_in_with_dev_key`),
     which needs the dev key written onto it.
     """
     if not sign_in_with_dev_key(

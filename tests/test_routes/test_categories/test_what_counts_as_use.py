@@ -49,7 +49,7 @@ class TestArchiveHelpers:
     for various data configurations.
     """
 
-    def test_existing_categories_default_active(self, app, db, seed_user):
+    def test_existing_categories_default_active(self, app, seed_user):
         """C-5A.5-1: Seed categories all have is_active=True after migration."""
         with app.app_context():
             categories = (
@@ -63,7 +63,7 @@ class TestArchiveHelpers:
                     f"Category '{cat.display_name}' should default to is_active=True"
                 )
 
-    def test_template_has_paid_history_true(self, app, db, seed_user, seed_periods_today):
+    def test_template_has_paid_history_true(self, app, seed_user, seed_periods_today):
         """C-5A.5-2: template_has_paid_history returns True when a Paid transaction exists.
 
         The definition's own row, settled the way Mark Paid settles it (plan
@@ -82,7 +82,7 @@ class TestArchiveHelpers:
             result = template_has_paid_history(template.id)
             assert result is True
 
-    def test_template_has_paid_history_false(self, app, db, seed_user, seed_periods_today):
+    def test_template_has_paid_history_false(self, app, seed_user, seed_periods_today):
         """C-5A.5-3: template_has_paid_history returns False when only Projected txns exist."""
         with app.app_context():
             template = make_expense_template(
@@ -95,9 +95,7 @@ class TestArchiveHelpers:
             result = template_has_paid_history(template.id)
             assert result is False
 
-    def test_transfer_template_has_paid_history_true(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_transfer_template_has_paid_history_true(self, app, seed_user, seed_periods_today):
         """C-5A.5-4: transfer_template_has_paid_history returns True when Paid transfer exists.
 
         The transfer is the engine's (:func:`generate_transfer_of`, plan step
@@ -123,9 +121,7 @@ class TestArchiveHelpers:
             result = transfer_template_has_paid_history(xfer_template.id)
             assert result is True
 
-    def test_transfer_template_has_paid_history_false(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_transfer_template_has_paid_history_false(self, app, seed_user, seed_periods_today):
         """C-5A.5-5: transfer_template_has_paid_history returns False when only Projected."""
         with app.app_context():
             savings_account = create_savings_account(
@@ -141,7 +137,7 @@ class TestArchiveHelpers:
             result = transfer_template_has_paid_history(xfer_template.id)
             assert result is False
 
-    def test_account_has_history_true(self, app, db, seed_user, seed_periods_today):
+    def test_account_has_history_true(self, app, seed_user, seed_periods_today):
         """C-5A.5-6: account_has_history returns True when account has any non-deleted txn."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -161,7 +157,7 @@ class TestArchiveHelpers:
             result = account_has_history(seed_user["account"].id)
             assert result is True
 
-    def test_account_has_history_false(self, app, db, seed_user):
+    def test_account_has_history_false(self, app, seed_user):
         """C-5A.5-7: account_has_history returns False when account has zero transactions."""
         with app.app_context():
             # seed_user["account"] has no transactions (each test gets a freshly
@@ -170,7 +166,7 @@ class TestArchiveHelpers:
             assert result is False
 
     def test_account_has_history_through_a_definition_on_it(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A live row UNDER one of the account's definitions is history too.
 
@@ -198,7 +194,7 @@ class TestArchiveHelpers:
             db.session.commit()
             assert account_has_history(other.id) is False
 
-    def test_category_has_usage_true(self, app, db, seed_user):
+    def test_category_has_usage_true(self, app, seed_user):
         """C-5A.5-8: category_has_usage returns True when a template references the category."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -218,7 +214,7 @@ class TestArchiveHelpers:
             result = category_has_usage(category.id, seed_user["user"].id)
             assert result is True
 
-    def test_category_has_usage_false(self, app, db, seed_user):
+    def test_category_has_usage_false(self, app, seed_user):
         """C-5A.5-9: category_has_usage returns False when nothing references the category."""
         with app.app_context():
             # Create a fresh category with no templates or transactions.
@@ -233,9 +229,7 @@ class TestArchiveHelpers:
             result = category_has_usage(cat.id, seed_user["user"].id)
             assert result is False
 
-    def test_category_has_usage_scoped_to_user(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_category_has_usage_scoped_to_user(self, app, seed_user, seed_second_user):
         """C-5A.5-10: category_has_usage returns False when only another user's template uses it.
 
         User B creates a template referencing User B's category.  When
@@ -315,7 +309,7 @@ class TestACategoryAStandingMERCHANTRULEFilesUnderIsInUse:
         db.session.commit()
         return rule
 
-    def test_the_helper_counts_it(self, app, db, seed_user):
+    def test_the_helper_counts_it(self, app, seed_user):
         """The predicate itself, on a category nothing ELSE references."""
         with app.app_context():
             category = Category(
@@ -331,9 +325,7 @@ class TestACategoryAStandingMERCHANTRULEFilesUnderIsInUse:
                 category.id, seed_user["user"].id,
             ) is True
 
-    def test_the_delete_door_ARCHIVES_it_and_keeps_the_rule(
-        self, app, auth_client, db, seed_user,
-    ):
+    def test_the_delete_door_ARCHIVES_it_and_keeps_the_rule(self, app, auth_client, seed_user):
         """The consequence, at the door where the money-shaped loss happened.
 
         The category survives as archived and the owner's answer survives with
@@ -364,7 +356,7 @@ class TestACategoryAStandingMERCHANTRULEFilesUnderIsInUse:
             assert db.session.get(MerchantRule, rule_id) is not None
 
     def test_a_category_NO_rule_names_is_still_permanently_deleted(
-        self, app, auth_client, db, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """The firing control: the new clause narrows, it does not block.
 
@@ -390,7 +382,7 @@ class TestACategoryAStandingMERCHANTRULEFilesUnderIsInUse:
             assert db.session.get(Category, category_id) is None
 
     def test_a_STRANGERS_rule_cannot_name_this_owners_category_at_all(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """Why the rule clause needs no ``user_id`` term, shown structurally.
 
@@ -435,8 +427,7 @@ class TestACategoryAStandingMERCHANTRULEFilesUnderIsInUse:
 
             assert "fk_merchant_rules_category_owner" in str(caught.value)
 
-    def test_a_rule_on_ANOTHER_ACCOUNT_of_this_owner_counts(
-        self, app, db, seed_user):
+    def test_a_rule_on_ANOTHER_ACCOUNT_of_this_owner_counts(self, app, seed_user):
         """The clause is scoped by neither owner nor ACCOUNT, and the second
         absence is the load-bearing one.
 
@@ -541,7 +532,7 @@ class TestATransferAnswersForItsOwnCategoryAndAccounts:
         return transfer, source, destination
 
     def test_a_category_only_a_transfer_DEFINITION_names_is_in_use(
-        self, app, auth_client, db, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """BAL-545: the definition alone archives the category at the door.
 
@@ -577,9 +568,7 @@ class TestATransferAnswersForItsOwnCategoryAndAccounts:
                 TransferTemplate, template_id,
             ).category_id == category_id
 
-    def test_a_category_only_a_transfer_carries_is_in_use_even_once_hidden(
-        self, app, db, seed_user,
-    ):
+    def test_a_category_only_a_transfer_carries_is_in_use_even_once_hidden(self, app, seed_user):
         """The Transfer arm answers for a category only a transfer carries.
 
         The category goes on through the transfer service and no row carries
@@ -612,7 +601,7 @@ class TestATransferAnswersForItsOwnCategoryAndAccounts:
             ) is True
 
     def test_a_STRANGERS_transfer_or_definition_does_not_count(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """Both transfer clauses are scoped by the OWNER's ``user_id``.
 
@@ -730,7 +719,7 @@ class TestATransferAnswersForItsOwnCategoryAndAccounts:
             assert account_has_history(destination.id) is False
 
     def test_the_account_door_archives_an_account_a_live_transfer_names(
-        self, app, auth_client, db, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """BAL-539's consequence, at the door: archived, the transfer kept.
 

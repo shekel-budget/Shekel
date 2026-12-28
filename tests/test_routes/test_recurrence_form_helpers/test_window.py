@@ -10,6 +10,7 @@ from flask import Response, get_flashed_messages
 
 from app import ref_cache
 from app.enums import RecurrenceUnitEnum
+from app.extensions import db
 from app.routes._recurrence_form_helpers import resolve_recurrence_rule_for_update
 from app.routes._recurrence_form_refusals import RecurrenceFormContext
 from app.routes._redirect_target import RedirectTarget
@@ -29,6 +30,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
     validated_cadence,
 )
@@ -126,8 +128,9 @@ class TestAnUpdateMayNotInvertTheWindow:
             calendar_for(seed_user["user"].id),
         )
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
     def test_a_loan_cleared_before_its_first_installment_stores_no_inverted_pair(
-        self, app, auth_client, seed_user, db, seed_periods, monkeypatch,  # pylint: disable=unused-argument
+        self, app, seed_user, monkeypatch,
     ):
         """The EMPTY derived window is a VALUE the door composes, never a stored pair (plan step R7d-g).
 
@@ -149,9 +152,11 @@ class TestAnUpdateMayNotInvertTheWindow:
         with app.app_context():
             freeze_today(monkeypatch, date(2026, 7, 1))
             loan = create_loan_account(
-                seed_user, db.session, name="Cleared Early",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 6, 20), payment_day=15,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Cleared Early", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 6, 20), payment_day=15,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),
@@ -198,9 +203,8 @@ class TestAnUpdateMayNotInvertTheWindow:
                 "early was refused: something stored an inverted pair"
             )
 
-    def test_clearing_the_start_while_setting_an_earlier_end_is_refused(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_clearing_the_start_while_setting_an_earlier_end_is_refused(self, app, seed_user):
         """The cleared date box drops the key, so the STORED start applies.
 
         ``starts_on`` is not ``allow_none``, so an emptied control arrives
@@ -227,8 +231,9 @@ class TestAnUpdateMayNotInvertTheWindow:
             assert isinstance(refusal, Response)
             assert rule.end_date is None, "the rule must be left untouched"
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
     def test_a_cadence_switch_that_lifts_the_stored_start_past_the_stop_is_refused(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, app, seed_user,
     ):
         """The pair the DOOR would store inverts though the authored pair does not (plan step R7d-g).
 
@@ -329,9 +334,8 @@ class TestAnUpdateMayNotInvertTheWindow:
             assert rule.newest.starts_on == date(2026, 1, 2)
             assert rule.end_date == date(2026, 1, 18)
 
-    def test_moving_the_start_PAST_a_stored_end_is_refused(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_moving_the_start_PAST_a_stored_end_is_refused(self, app, seed_user):
         """The direction no reviewer listed, and the schema cannot see it AT ALL.
 
         The form states a new "Starts on" and says nothing about the "Ends"
@@ -365,9 +369,8 @@ class TestAnUpdateMayNotInvertTheWindow:
                 "the rule must be left untouched"
             )
 
-    def test_an_end_ON_the_new_start_is_ALLOWED(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_an_end_ON_the_new_start_is_ALLOWED(self, app, seed_user):
         """The boundary, and the control for both cases above.
 
         A rule whose closing bound is its own first occurrence fires exactly
@@ -395,9 +398,8 @@ class TestAnUpdateMayNotInvertTheWindow:
             assert outcome is None
             assert rule.end_date == date(2026, 6, 1)
 
-    def test_an_amount_only_edit_states_neither_and_is_not_graded(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_an_amount_only_edit_states_neither_and_is_not_graded(self, app, seed_user):
         """A partial update carries no recurrence keys and must stay savable.
 
         The rule's own stored window was checked when it was written, so

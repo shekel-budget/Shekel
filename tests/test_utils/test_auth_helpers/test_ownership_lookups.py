@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from flask_login import login_user
+import pytest
 
 from app.extensions import db
 from app.models.account import Account
@@ -17,7 +18,7 @@ from tests._test_helpers import record_paydays_across_a_hole
 class TestGetOr404:
     """Tests for the get_or_404 ownership helper (Pattern A)."""
 
-    def test_returns_owned_record(self, app, db, seed_user):
+    def test_returns_owned_record(self, app, seed_user):
         """Happy path: returns the record when it belongs to the current user."""
         with app.test_request_context():
             login_user(seed_user["user"])
@@ -25,14 +26,14 @@ class TestGetOr404:
             assert result is not None
             assert result.id == seed_user["account"].id
 
-    def test_returns_none_for_nonexistent_pk(self, app, db, seed_user):
+    def test_returns_none_for_nonexistent_pk(self, app, seed_user):
         """Returns None when no record exists at the given PK."""
         with app.test_request_context():
             login_user(seed_user["user"])
             result = get_or_404(Account, 999999)
             assert result is None
 
-    def test_returns_none_for_other_users_record(self, app, db, seed_user, second_user):
+    def test_returns_none_for_other_users_record(self, app, seed_user, second_user):
         """Core security test: user A cannot load user B's record."""
         with app.test_request_context():
             login_user(seed_user["user"])
@@ -40,14 +41,14 @@ class TestGetOr404:
             result = get_or_404(Account, second_user["account"].id)
             assert result is None
 
-    def test_returns_none_for_pk_zero(self, app, db, seed_user):
+    def test_returns_none_for_pk_zero(self, app, seed_user):
         """PK=0 does not exist in PostgreSQL autoincrement; must not crash."""
         with app.test_request_context():
             login_user(seed_user["user"])
             result = get_or_404(Account, 0)
             assert result is None
 
-    def test_custom_user_id_field_nonexistent(self, app, db, seed_user):
+    def test_custom_user_id_field_nonexistent(self, app, seed_user):
         """Passing a nonexistent field name returns None (safe fallback)."""
         with app.test_request_context():
             login_user(seed_user["user"])
@@ -78,7 +79,7 @@ class TestGetOwnedViaParent:
         db.session.flush()
         return txn
 
-    def test_returns_owned_child_record(self, app, db, seed_user, seed_periods):
+    def test_returns_owned_child_record(self, app, seed_user, seed_periods):
         """Happy path: returns the child when its parent belongs to the current user."""
         with app.test_request_context():
             login_user(seed_user["user"])
@@ -87,20 +88,21 @@ class TestGetOwnedViaParent:
             assert result is not None
             assert result.id == txn.id
 
-    def test_returns_none_for_nonexistent_pk(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_returns_none_for_nonexistent_pk(self, app, seed_user):
         """Returns None when no child record exists at the given PK."""
         with app.test_request_context():
             login_user(seed_user["user"])
             result = get_owned_via_parent(Transaction, 999999, "pay_period")
             assert result is None
 
-    def test_returns_none_for_other_users_child(self, app, db, seed_user, second_user, seed_periods):
+    @pytest.mark.usefixtures("seed_user", "second_user", "seed_periods")
+    def test_returns_none_for_other_users_child(self, app, seed_user, second_user):
         """Core security test: user A cannot load user B's child record."""
         with app.test_request_context():
             login_user(seed_user["user"])
 
             # Create a pay period for the second user.
-            from app.services import pay_period_write
             periods2 = record_paydays_across_a_hole(
                 user_id=second_user["user"].id,
                 first_payday=date(2026, 3, 1),
@@ -126,7 +128,7 @@ class TestGetOwnedViaParent:
             result = get_owned_via_parent(Transaction, txn2.id, "pay_period")
             assert result is None
 
-    def test_returns_none_when_parent_attr_missing(self, app, db, seed_user, seed_periods):
+    def test_returns_none_when_parent_attr_missing(self, app, seed_user, seed_periods):
         """Bad parent_attr name returns None instead of crashing."""
         with app.test_request_context():
             login_user(seed_user["user"])
@@ -136,7 +138,7 @@ class TestGetOwnedViaParent:
             )
             assert result is None
 
-    def test_returns_none_when_parent_user_id_attr_missing(self, app, db, seed_user, seed_periods):
+    def test_returns_none_when_parent_user_id_attr_missing(self, app, seed_user, seed_periods):
         """Bad parent_user_id_attr name returns None instead of crashing."""
         with app.test_request_context():
             login_user(seed_user["user"])

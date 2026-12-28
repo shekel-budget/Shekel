@@ -16,8 +16,12 @@ report first.
      `--fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import`
      are hard failures regardless of score.
    - If any changed file is under `tests/`, also run
-     `pylint tests/ --disable=all --enable=shekel-decimal-from-float` to catch
-     float-sourced Decimals in hand-computed assertions.
+     `python -m tools.ci.tests_lint`: it refuses any lint fault or disable the
+     change adds to the tests, by comparison with the `dev` commit the branch
+     holds.
+   - If any changed file is under `migrations/`, also run
+     `python -m tools.pylint.lint_migrations`: any message it prints is a
+     failure.
    - Run the checker's own unit tests: `pytest tools/pylint/tests -c /dev/null -q`.
 
 3. Test the changed code: map each changed `app/` module to its test file under

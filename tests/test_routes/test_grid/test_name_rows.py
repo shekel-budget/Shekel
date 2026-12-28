@@ -3,6 +3,8 @@
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.category import Category
 from app.models.ref import AccountType, Status, TransactionType
@@ -33,9 +35,8 @@ class TestTransactionNameRows:
         """Return the current period for the seed user."""
         return current_pay_period(seed_user["user"].id)
 
-    def test_grid_separate_rows_for_same_category_transactions(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_separate_rows_for_same_category_transactions(self, app, auth_client, seed_user):
         """Two templates in the same category produce two distinct grid rows,
         each with the transaction name in the row header.
         """
@@ -82,9 +83,8 @@ class TestTransactionNameRows:
             assert "State Farm" in th_labels
             assert "Geico" in th_labels
 
-    def test_grid_one_time_transaction_gets_own_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_one_time_transaction_gets_own_row(self, app, auth_client, seed_user):
         """A one-off (a rule-less definition's row) produces its own row with
         the transaction name in the row header.
         """
@@ -115,9 +115,8 @@ class TestTransactionNameRows:
             )
             assert "Car Repair" in th_labels
 
-    def test_grid_transfer_gets_own_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_transfer_gets_own_row(self, app, auth_client, seed_user):
         """A transfer produces its own grid row with its leg's name in the header.
 
         It planted the transfer's expense TWIN beside it until plan step
@@ -182,9 +181,8 @@ class TestTransactionNameRows:
             # "Transfer to" prefix is stripped -- row shows just "Savings".
             assert "Savings" in th_labels
 
-    def test_grid_empty_cell_has_correct_category_id(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_empty_cell_has_correct_category_id(self, app, auth_client, seed_user):
         """Empty cells pass the correct category_id for quick create,
         matching the row key's category.
         """
@@ -214,9 +212,8 @@ class TestTransactionNameRows:
             cat_id = seed_user["categories"]["Rent"].id
             assert f"category_id={cat_id}" in html
 
-    def test_grid_group_headers_appear(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_group_headers_appear(self, app, auth_client, seed_user):
         """Group header rows appear before each category group's transactions
         with the group-header-row CSS class.
         """
@@ -257,9 +254,8 @@ class TestTransactionNameRows:
             assert "Home" in html
             assert "Auto" in html
 
-    def test_grid_inline_edit_works_after_restructure(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_inline_edit_works_after_restructure(self, app, auth_client, seed_user):
         """Inline quick-edit still works: GET returns form, PATCH updates
         the cell, and HX-Trigger fires balanceChanged.
         """
@@ -296,9 +292,8 @@ class TestTransactionNameRows:
             assert b"95" in resp.data
             assert resp.headers.get("HX-Trigger") == "balanceChanged"
 
-    def test_grid_empty_cell_quick_create_works(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_empty_cell_quick_create_works(self, app, auth_client, seed_user):
         """GI-9 regression: clicking an empty cell loads the quick-create form."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -338,9 +333,8 @@ class TestTransactionNameRows:
             assert resp.status_code == 200
             assert b"estimated_amount" in resp.data
 
-    def test_grid_keyboard_nav_classes_correct(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_keyboard_nav_classes_correct(self, app, auth_client, seed_user):
         """Transaction rows do not have excluded CSS classes; group headers,
         subtotals, and banners do.
 
@@ -394,9 +388,8 @@ class TestTransactionNameRows:
             assert "section-banner-income" in html
             assert "section-banner-expense" in html
 
-    def test_grid_empty_state_no_transactions(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_empty_state_no_transactions(self, app, auth_client):
         """Grid renders cleanly with no transactions -- section banners,
         subtotal rows with zeros, and no crash.
         """
@@ -413,9 +406,8 @@ class TestTransactionNameRows:
             assert "Net Cash Flow" in html
             assert "Projected End Balance" in html
 
-    def test_grid_subtotals_unchanged_after_restructure(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_subtotals_unchanged_after_restructure(self, app, auth_client, seed_user):
         """Subtotals iterate over all transactions per period, not row keys.
         Total Income shows $2,000, Total Expenses shows $1,500, Net shows $500.
         """
@@ -571,9 +563,8 @@ class TestTransactionNameRows:
             assert "$2,350" in read
             assert "$2,050" in read
 
-    def test_grid_row_ordering_is_deterministic(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_row_ordering_is_deterministic(self, app, auth_client, seed_user):
         """Row ordering is deterministic -- two requests produce identical
         row label sequences.
         """
@@ -619,9 +610,8 @@ class TestTransactionNameRows:
             assert labels1 == labels2
             assert len(labels1) >= 4  # At least 4 transaction rows.
 
-    def test_grid_credit_payback_gets_own_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_credit_payback_gets_own_row(self, app, auth_client, seed_user):
         """The card's payoff row, which pays back a row put on the card, has its own grid row.
 
         Credit wrote a CC Payback row here until task#2929; since
@@ -676,9 +666,8 @@ class TestTransactionNameRows:
                 r'aria-label="Transfer to Visa: ([^"]*)"', payoff_row,
             )[:2] == ["$0.00 -- Projected", "$75.00 -- Projected"]
 
-    def test_grid_cancelled_transaction_handling(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_cancelled_transaction_handling(self, app, auth_client, seed_user):
         """A row holding nothing but a cancelled item is drawn (ruling#6684).
 
         In the compact view, with no "All Rows": a one-time item cancelled by

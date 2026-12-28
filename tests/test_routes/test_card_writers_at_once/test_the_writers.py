@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._events import Plan, events_of, purchases_of
@@ -45,7 +46,7 @@ class TestMarkAsCreditTOCTOUPrevention:
     press re-graded in ``tests/test_services/test_credit_puts_the_row_on_the_card.py``.
     """
 
-    def test_concurrent_mark_credit_yields_one_payment_on_the_card(self, app, db):
+    def test_concurrent_mark_credit_yields_one_payment_on_the_card(self, app):
         """Two simultaneous /mark-credit POSTs end with ONE movement on the card.
 
         The request's owner write lock serialises the threads at the
@@ -127,7 +128,7 @@ class TestConcurrentCCTicks:
     purchase.
     """
 
-    def test_concurrent_ticked_adds_both_go_on_the_card(self, app, db):
+    def test_concurrent_ticked_adds_both_go_on_the_card(self, app):
         """Two concurrent CC-ticked purchase POSTs both land on the card.
 
         **The race this graded left the add route at task#2930.**
@@ -207,7 +208,7 @@ class TestConcurrentCCTicks:
         ]
 
 
-    def test_concurrent_edit_ticks_move_both_onto_the_card(self, app, db):
+    def test_concurrent_edit_ticks_move_both_onto_the_card(self, app):
         """Two tabs ticking CC on two purchases of one envelope move both onto the card.
 
         The payback sync's race from task#2930 (the task's review,
@@ -284,7 +285,7 @@ class TestMarkCreditRouteIntegrityErrorCatch:
     """
 
     def test_other_integrity_errors_still_return_400(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """An IntegrityError from the press does not silently 200.
 
@@ -302,9 +303,13 @@ class TestMarkCreditRouteIntegrityErrorCatch:
         # Build an IntegrityError that names a different constraint;
         # the route must NOT treat it as idempotent success.
         class _FakeDiag:  # pylint: disable=too-few-public-methods
+            """The driver's diagnostics, naming a constraint this route knows nothing of."""
+
             constraint_name = "ck_some_unrelated_constraint"
 
         class _FakeOrig(Exception):
+            """The driver's own error, carrying those diagnostics."""
+
             diag = _FakeDiag()
 
         forged = IntegrityError(

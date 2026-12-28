@@ -3,6 +3,9 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import balance_at, loan_loaders
 from app.services.balance_at import BalanceContext
@@ -27,7 +30,7 @@ class TestConfirmedRowsGuards:
     reader of one read it as no rows.*
     """
 
-    def test_no_baseline_scenario_has_no_rows(self, app, db, seed_user, seed_periods):
+    def test_no_baseline_scenario_has_no_rows(self, app, seed_user, seed_periods):
         """No scenario -> no rows, though the loan's baseline holds a payment."""
         with app.app_context():
             loan = _make_loan(seed_user)
@@ -39,9 +42,7 @@ class TestConfirmedRowsGuards:
             )
             assert balance_at.loan_confirmed_rows(loan, ctx) == []
 
-    def test_an_account_that_is_not_a_configured_loan_has_no_rows(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_that_is_not_a_configured_loan_has_no_rows(self, app, seed_user):
         """A non-loan account -> no rows (its walk carries no calendar).
 
         The WALK is asked whether the account is a configured loan, not
@@ -55,9 +56,7 @@ class TestConfirmedRowsGuards:
             assert loan_loaders.load_loan_params(checking.id) is None
             assert _rows(checking, seed_user) == []
 
-    def test_an_as_of_before_origination_has_no_rows(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_as_of_before_origination_has_no_rows(self, app, seed_user, seed_periods):
         """Before the loan exists -> no rows, though its walk answers for the date.
 
         A loan configured before it closes HAS an opening fact, so its walk
@@ -77,7 +76,7 @@ class TestConfirmedRowsGuards:
                 anchor_date=date(2026, 3, 2),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[6], settled_on=date(2026, 4, 1),
                 due_date=date(2026, 4, 1),
             )
@@ -89,7 +88,7 @@ class TestConfirmedRowsGuards:
             ] == [date(2026, 4, 1)]
 
     def test_a_what_if_scenario_folds_its_own_anchors_not_the_baseline_payments(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Scenario scoping holds: a what-if sees the anchors, never the payments.
 
@@ -120,9 +119,8 @@ class TestConfirmedRowsGuards:
             ) == _ANCHOR_BALANCE
             assert what_if_rows == []
 
-    def test_a_configured_loan_with_no_payments_has_no_rows(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_configured_loan_with_no_payments_has_no_rows(self, app, seed_user):
         """No confirmed payment yet reads no rows, over a walk that still answers.
 
         The loan exists and its anchors fold to the trueup balance; a row is a

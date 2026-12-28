@@ -6,17 +6,22 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.services import balance_at
 from app.services.tax_report_service import compute_tax_report
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
-    SPLIT_LOAN,
     create_loan_with_trueup,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
+    make_full_year_periods,
+    make_tax_profile,
+    SPLIT_LOAN,
+    StatedBalance,
 )
 
-from ._helpers import ZERO, _make_profile, _committed_profile, _make_full_year_periods
+from ._helpers import ZERO
 
 
 # ── Degrade cases ─────────────────────────────────────────────────
@@ -25,14 +30,14 @@ from ._helpers import ZERO, _make_profile, _committed_profile, _make_full_year_p
 class TestDegradeCases:
     """No profile -> None; no periods -> all-modeled zero report."""
 
-    def test_no_active_profile_returns_none(self, db, seed_user):
+    def test_no_active_profile_returns_none(self, seed_user):
         """A user with a baseline scenario but no active profile -> None."""
         db.session.commit()
         assert compute_tax_report(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         ) is None
 
-    def test_zero_period_year_degrades_to_zero(self, db, seed_user):
+    def test_zero_period_year_degrades_to_zero(self, seed_user):
         """Profile but no 2026 periods -> zeros, no crash, effective None.
 
         Withholding is all zero (empty periods, no checkpoint); the
@@ -40,7 +45,7 @@ class TestDegradeCases:
         refunds are 0.  box 1 is 0 -> effective_rate None; no periods ->
         next_stub None.
         """
-        _committed_profile(seed_user)
+        make_tax_profile(seed_user)
         db.session.commit()
 
         report = compute_tax_report(
@@ -68,7 +73,7 @@ class TestDegradeCases:
 class TestMultiProfileSum:
     """Two active profiles sum; filing inputs come from the primary."""
 
-    def test_sum_wages_primary_filing_inputs(self, db, seed_user):
+    def test_sum_wages_primary_filing_inputs(self, seed_user):
         """Primary (single, 2 kids, 130k) + secondary (MFJ, 100k), summed.
 
         **The report's wages are what the 26 MODELLED PAYCHECKS pay, not the
@@ -97,16 +102,16 @@ class TestMultiProfileSum:
         Marginal = 32% (213,899.90 in (201,775, 256,225]).
         Filing inputs disclosed as coming from the primary profile.
         """
-        primary = _make_profile(
+        primary = make_tax_profile(
             seed_user, name="Primary Job", filing_status_name="single",
             pay="5000.00", qualifying_children=2, sort_order=0,  # $130,000.00 a year / 26
         )
-        _make_profile(
+        make_tax_profile(
             seed_user, name="Second Job",
             filing_status_name="married_jointly",
             pay="3846.15", sort_order=1,  # $100,000.00 a year / 26
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -150,9 +155,7 @@ class TestScheduleAMortgageInterest:
     silently asserted a nonzero home-mortgage deduction built from a car loan.
     """
 
-    def test_mortgage_interest_matches_year_end_hybrid(
-        self, db, seed_user, monkeypatch,
-    ):
+    def test_mortgage_interest_matches_year_end_hybrid(self, seed_user, monkeypatch):
         """A seeded mortgage gives nonzero 2026 interest == the seam figure.
 
         Standing up a fresh liability/withholding fixture plus a full loan
@@ -170,20 +173,19 @@ class TestScheduleAMortgageInterest:
         on alone.  The value is pinned by the hand-computed test beneath.
         """
         freeze_today(monkeypatch, date(2026, 6, 1))
-        _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         # A MORTGAGE, which is what this test's name and docstring always
         # claimed: the fixture took ``create_loan_with_trueup``'s AUTO_LOAN
         # default, so before ``_load_mortgage_accounts`` existed this asserted
         # a nonzero HOME-MORTGAGE deduction built from a car loan.
         loan = create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=SPLIT_LOAN.origination_principal,
-            anchor_balance=SPLIT_LOAN.anchor_balance,
-            anchor_date=SPLIT_LOAN.anchor_date,
-            rate=SPLIT_LOAN.rate,
-            origination_date=SPLIT_LOAN.origination_date,
-            account_type=AcctTypeEnum.MORTGAGE,
+            LoanSpec(
+                name="Split Loan", principal=SPLIT_LOAN.origination_principal,
+                rate=SPLIT_LOAN.rate, term=360, origination_date=SPLIT_LOAN.origination_date,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ), StatedBalance(SPLIT_LOAN.anchor_balance, SPLIT_LOAN.anchor_date),
         )
         db.session.commit()
 
@@ -209,7 +211,7 @@ class TestScheduleAMortgageInterest:
         assert report.schedule_a.components.property_tax is None
 
     def test_schedule_a_deducts_the_hand_computed_interest_in_the_year_paid(
-        self, db, seed_user, monkeypatch,
+        self, seed_user, monkeypatch,
     ):
         """THE VALUE: $500.00 of interest, PAID in 2025, deducts in 2025.
 
@@ -241,22 +243,21 @@ class TestScheduleAMortgageInterest:
         to AUTO_LOAN, and taking that default is what hid N-9 in the first place.
         """
         freeze_today(monkeypatch, date(2026, 6, 1))
-        _committed_profile(seed_user)
+        make_tax_profile(seed_user)
         # The ORM rows: this case WRITES a transfer into one of them, which
         # needs the row a ``pay_period_id`` points at.
-        periods = _make_full_year_periods(seed_user["user"])
+        periods = make_full_year_periods(seed_user["user"])
         loan = create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=SPLIT_LOAN.origination_principal,
-            anchor_balance=SPLIT_LOAN.anchor_balance,
-            anchor_date=SPLIT_LOAN.anchor_date,
-            rate=SPLIT_LOAN.rate,
-            origination_date=SPLIT_LOAN.origination_date,
-            account_type=AcctTypeEnum.MORTGAGE,
+            LoanSpec(
+                name="Split Loan", principal=SPLIT_LOAN.origination_principal,
+                rate=SPLIT_LOAN.rate, term=360, origination_date=SPLIT_LOAN.origination_date,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ), StatedBalance(SPLIT_LOAN.anchor_balance, SPLIT_LOAN.anchor_date),
         )
         # Due 2026-02-01 (period index 1, payment_day 1); settled 2025-12-20.
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             periods[1], amount=Decimal("1000.00"),
             settled_on=date(2025, 12, 20),
         )
@@ -292,9 +293,7 @@ class TestScheduleAMortgageInterest:
             Decimal("500.00") + report.withholding.total.state
         )
 
-    def test_a_car_loans_interest_is_not_home_mortgage_interest(
-        self, db, seed_user, monkeypatch,
-    ):
+    def test_a_car_loans_interest_is_not_home_mortgage_interest(self, seed_user, monkeypatch):
         """An AUTO_LOAN contributes NOTHING to the Schedule A mortgage term.
 
         Personal interest is not deductible.  The pre-fix ``_load_debt_accounts``
@@ -317,16 +316,15 @@ class TestScheduleAMortgageInterest:
         which flips it for anyone near the threshold.
         """
         freeze_today(monkeypatch, date(2026, 6, 1))
-        _committed_profile(seed_user)
-        _make_full_year_periods(seed_user["user"])
+        make_tax_profile(seed_user)
+        make_full_year_periods(seed_user["user"])
         create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=SPLIT_LOAN.origination_principal,
-            anchor_balance=SPLIT_LOAN.anchor_balance,
-            anchor_date=SPLIT_LOAN.anchor_date,
-            rate=SPLIT_LOAN.rate,
-            origination_date=SPLIT_LOAN.origination_date,
-            account_type=AcctTypeEnum.AUTO_LOAN,
+            LoanSpec(
+                name="Split Loan", principal=SPLIT_LOAN.origination_principal,
+                rate=SPLIT_LOAN.rate, term=360, origination_date=SPLIT_LOAN.origination_date,
+                account_type=AcctTypeEnum.AUTO_LOAN,
+            ), StatedBalance(SPLIT_LOAN.anchor_balance, SPLIT_LOAN.anchor_date),
         )
         db.session.commit()
 

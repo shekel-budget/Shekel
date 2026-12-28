@@ -61,8 +61,8 @@ def _purchases_offered(seed_user):
     ids=["the bank took it", "still on its way"],
 )
 def test_a_cancel_moves_only_what_was_still_expected(
-    app, db, seed_user, seed_periods_today, at_the_bank, today_reads,
-):  # pylint: disable=unused-argument,redefined-outer-name
+    seed_user, seed_periods_today, at_the_bank, today_reads,
+):
     """Today's balance stands, and the forecast gives back the unspent $60.00 alone.
 
     A purchase the bank has taken is out of today's balance ($960.00); one still on its way

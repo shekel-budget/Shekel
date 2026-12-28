@@ -40,7 +40,7 @@ from ._helpers import (
 
 #: The status-band rule's two refusals (``app/side_band_infrastructure``), as
 #: the database words them.
-_UNSETTLED_DATED = r"is not settled but 1 of its payment records are dated"
+_UNSETTLED_DATED = r"is not settled but holds 1 payment record"
 
 
 def _stage_a_dated_side_record(transfer, account, day, amount):
@@ -77,9 +77,7 @@ def _stage_a_dated_side_record(transfer, account, day, amount):
 class TestTheSettledHalfComplementsThePlanHalf:
     """Ruling R-BAL140: every payment into the loan is in exactly ONE half."""
 
-    def test_every_transfer_state_lands_in_exactly_one_half(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_every_transfer_state_lands_in_exactly_one_half(self, app, seed_user, seed_periods):
         """The states this case covers, each placed by the transfer's status and its money.
 
         * Projected, nothing moved                    -> planned;
@@ -160,16 +158,16 @@ class TestTheSettledHalfComplementsThePlanHalf:
 
             plain = projected("1000.00")
             paid = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
+                seed_user, checking, loan, period,
                 amount=Decimal("1001.00"), settled_on=_CLOSED_ON, due_date=_DUE,
             )
             zero = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
+                seed_user, checking, loan, period,
                 amount=Decimal("1002.00"), settled_amount=Decimal("0.00"),
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )
             reverted = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
+                seed_user, checking, loan, period,
                 amount=Decimal("1010.00"), settled_on=_CLOSED_ON, due_date=_DUE,
             )
             db.session.commit()
@@ -185,7 +183,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
             db.session.commit()
             cancelled_moved = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
+                seed_user, checking, loan, period,
                 amount=Decimal("1008.00"), settled_on=_CLOSED_ON, due_date=_DUE,
             )
             db.session.commit()
@@ -193,7 +191,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 ref_cache.status_id(StatusEnum.CANCELLED)
             )
             with refused_by_database_rule(
-                r"is not settled but 2 of its payment records are dated",
+                r"is not settled but holds 2 payment record",
             ):
                 db.session.commit()
             db.session.rollback()
@@ -262,7 +260,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             checking = seed_user["account"]
             scenario_id = seed_user["scenario"].id
             close = create_settled_transfer(
-                seed_user, db.session, checking, loan, seed_periods[_PERIOD],
+                seed_user, checking, loan, seed_periods[_PERIOD],
                 amount=Decimal("1000.00"), settled_amount=Decimal("0.00"),
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )
@@ -289,8 +287,8 @@ class TestTheSettledHalfComplementsThePlanHalf:
             assert walk_loan_ledger(loan.id, scenario_id).settled_splits == []
 
     def test_a_drifted_payment_whose_money_moved_is_counted_once_by_its_money(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """R-BAL140's case: planned at $1,000.00, $900.00 moved on the loan side, parent Projected.
 
         The walk counted it ONCE, as a settled payment of the $900.00 that
@@ -339,8 +337,8 @@ class TestTheContributionFeedCountsADriftOnce:
     """
 
     def test_a_twin_settled_with_nothing_moved_is_one_planned_contribution(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """$250.00 planned, twin Paid, nothing moved: no twin can exist, ONE planned $250.00.
 
         The feed read it as ONE planned $250.00: the parent decides, and no
@@ -373,8 +371,8 @@ class TestTheContributionFeedCountsADriftOnce:
             ] == [(Decimal("250.00"), False)]
 
     def test_a_twin_settled_with_its_money_moved_is_one_confirmed_contribution(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """$250.00 planned, $240.00 moved, parent Projected: refused at commit.
 
         The feed read it as ONE confirmed $240.00.  **The state is REFUSED at
@@ -416,8 +414,8 @@ class TestTheLoanSidesMovementIsItsRecord:
     """
 
     def test_a_paid_loan_payment_s_movement_posts_on_its_settle_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Paid $1,000.00: the loan side's movement posts $1,000.00 on 03-05.
 
         The case paid $1,000.00, then soft-deleted its twin around the
@@ -449,7 +447,7 @@ class TestTheLoanSidesMovementIsItsRecord:
         with app.app_context():
             loan = _loan(seed_user)
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )

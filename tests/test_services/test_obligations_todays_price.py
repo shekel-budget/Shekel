@@ -44,6 +44,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._test_helpers import (
+    LoanSpec,
     add_escrow_line,
     create_loan_account,
     create_savings_account,
@@ -137,9 +138,8 @@ def _pass(seed_user, as_of: date) -> BalanceContext:
 class TestAScheduledPriceCountsFromItsDay:
     """Each figure reads $15.49 before the rise's day and $17.99 from it."""
 
-    def test_the_recurring_rows_amount_and_monthly_figure(
-        self, app, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_the_recurring_rows_amount_and_monthly_figure(self, app, seed_user):
         """The Amount column and the monthly column, one price for both.
 
         A monthly rule commits one occurrence a month, so the monthly figure
@@ -162,9 +162,8 @@ class TestAScheduledPriceCountsFromItsDay:
             assert after.amount == _NEW_PRICE
             assert after.equivalent.monthly == _NEW_PRICE
 
-    def test_the_archived_drawers_amount(
-        self, app, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_the_archived_drawers_amount(self, app, seed_user):
         """The drawer shows the price the active list would, on the same day."""
         with app.app_context():
             template = _subscription(seed_user, is_active=False)
@@ -179,9 +178,8 @@ class TestAScheduledPriceCountsFromItsDay:
             assert before.amount == _OLD_PRICE
             assert after.amount == _NEW_PRICE
 
-    def test_the_drawer_renders_that_amount_on_the_page(
-        self, app, auth_client, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_the_drawer_renders_that_amount_on_the_page(self, app, auth_client, seed_user):
         """The page's drawer cell is the row's figure, not the template's column.
 
         ``templates/list.html`` printed ``t.default_amount`` in both drawer
@@ -200,7 +198,8 @@ class TestAScheduledPriceCountsFromItsDay:
             assert "$15.49" in html
             assert "$17.99" not in html
 
-    def test_the_emergency_fund_floor(self, app, seed_user, seed_periods_52):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_the_emergency_fund_floor(self, app, seed_user):
         """The floor counts today's price, not the scheduled one.
 
         With nothing settled the floor IS the committed total (the higher of
@@ -221,9 +220,8 @@ class TestAScheduledPriceCountsFromItsDay:
             assert before["avg_monthly_expenses"] == _OLD_PRICE
             assert after["avg_monthly_expenses"] == _NEW_PRICE
 
-    def test_a_goals_monthly_contribution(
-        self, app, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_a_goals_monthly_contribution(self, app, seed_user):
         """A monthly transfer into a goal's account: $100.00, rising to $150.00.
 
         One occurrence a month, so the contribution is the price: ``$100.00``
@@ -266,18 +264,19 @@ class TestAScheduledPriceCountsFromItsDay:
 def _loan(seed_user):
     """Return the $12,000.00 loan at 5% over 24 months, originating today."""
     return create_loan_account(
-        seed_user, db.session, name="Car Loan",
-        principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-        term=24, origination_date=_TODAY, payment_day=1,
+        seed_user, db.session,
+        LoanSpec(
+            name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=_TODAY, payment_day=1,
+        ),
     )
 
 
 class TestALoanPaymentIsPricedByRuleFour:
     """Both arms of amount rule 4 on the Recurring row and in the floor."""
 
-    def test_a_manual_payments_standing_extra_is_counted(
-        self, app, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_a_manual_payments_standing_extra_is_counted(self, app, seed_user):
         """$500.00 stated plus a $100.00 standing extra: $600.00 leaves checking.
 
         Rule 4's manual arm is the stated series plus the extra
@@ -305,9 +304,8 @@ class TestALoanPaymentIsPricedByRuleFour:
                 today,
             )["avg_monthly_expenses"] == Decimal("600.00")
 
-    def test_a_tracking_payment_follows_the_contract(
-        self, app, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_a_tracking_payment_follows_the_contract(self, app, seed_user):
         """A payment that tracks the loan is what the loan says, escrow and all.
 
         Its stored snapshot is ``$200.00`` (what the fixture created it with),

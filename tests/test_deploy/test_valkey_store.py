@@ -1,8 +1,8 @@
 """The rate limiter's real store (ruling R-BAL298): the pinned Valkey image, started as the
 compose files start it, under the committed ACL, driven by the app's own limiter.
 
-The suite runs the limiter on ``memory://`` (TestConfig), which refuses no command, so a grant
-missing from ``deploy/valkey/users.acl`` would pass it and fail in production, where the
+The suite's configuration runs the limiter on ``memory://``, which refuses no command, so a
+grant missing from ``deploy/valkey/users.acl`` would pass it and fail in production, where the
 limiter is fail-closed (``RATELIMIT_SWALLOW_ERRORS`` off, no in-memory fallback) and every
 rate-limited request would fail.  These tests run the store as production does:
 
@@ -18,8 +18,8 @@ rate-limited request would fail.  These tests run the store as production does:
   holds in code (ruling#2633): the server listens on no network port.
   The volume itself, as declared, is graded on its own: it admits the app service's user,
   and an older image's given the service's group, and no other.
-* The app's own limiter (Flask-Limiter on limits' moving-window strategy, BaseConfig's
-  settings) drives ``/login``'s ``5 per 15 minutes`` logged in by the app's own storage
+* The app's own limiter (Flask-Limiter on limits' moving-window strategy, the settings every
+  configuration shares) drives ``/login``'s ``5 per 15 minutes`` logged in by the app's own storage
   options, as the ``shekel`` user with the server's password: each request's
   acquire (``acquire_moving_window.lua``) and the window read behind its X-RateLimit-*
   headers (``moving_window.lua``), each run by EVALSHA on a server that holds no script yet,
@@ -64,11 +64,13 @@ from valkey.exceptions import AuthenticationError, NoPermissionError
 from werkzeug.test import TestResponse
 
 from app import create_app
-from app.config import DevContainerConfig, ProdConfig
+from app.config import configuration
 from app.extensions import db
 from app.rate_limits import limiter
+from tests._configurations import production_environment
 from tests._seed_owner_fixtures import SEED_USER_EMAIL
-from tests.test_deploy._compose import REPO_ROOT, hardening_args, service, volume
+from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import hardening_args, service, volume
 
 pytestmark = pytest.mark.docker
 
@@ -98,7 +100,9 @@ def _app_socket() -> PurePosixPath:
     Raises:
         AssertionError: when that configuration names its store by other than a socket file.
     """
-    address = ProdConfig.RATELIMIT_STORAGE_URI
+    with pytest.MonkeyPatch.context() as patched:
+        production_environment(patched)
+        address = configuration("production")["RATELIMIT_STORAGE_URI"]
     assert address.startswith(_SOCKET_SCHEME), f"the app names no socket: {address}"
     return PurePosixPath(address.removeprefix(_SOCKET_SCHEME))
 
@@ -161,10 +165,10 @@ class _Store:
     @property
     def login(self) -> dict[str, str]:
         """The app's own login to this server: the storage options its configurations beside
-        Valkey build (``app.config._ValkeyStore``, shared by DevContainerConfig and
-        ProdConfig), given this server's ``shekel`` password where the entrypoint puts it."""
+        Valkey build (production's and the containerized dev app's, which share them), given
+        this server's ``shekel`` password where the entrypoint puts it."""
         with mock.patch.dict(os.environ, {"VALKEY_PASSWORD": self.password}):
-            return DevContainerConfig().RATELIMIT_STORAGE_OPTIONS
+            return configuration("development-container")["RATELIMIT_STORAGE_OPTIONS"]
 
     @staticmethod
     def login_of(username: str, password: str) -> dict[str, str]:

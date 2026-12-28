@@ -24,6 +24,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.exceptions import AmountUnresolvable
+from app.services.salary_row_pricing import salary_net_for
 
 from ._amount_basis import AmountBasis
 from ._amount_rule import AmountRule
@@ -194,11 +195,6 @@ def _salary_answer(txn, basis: AmountBasis) -> Decimal:
         UnsupportedStateError: The row's profile is in a state the tax law
             does not list (plan step salary:X-at-3), from the pricer.
     """
-    # Pylint: ``import-outside-toplevel`` -- the paycheck / tax stack stays off
-    # this module's load path, the same reason ``amount_basis`` imports it at
-    # call time (finding N-267).
-    # pylint: disable=import-outside-toplevel
-    from app.services.salary_row_pricing import salary_net_for
     net = salary_net_for(txn, basis.salary)
     if net is None:
         raise AmountUnresolvable(

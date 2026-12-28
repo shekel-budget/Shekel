@@ -4,20 +4,19 @@ Shekel Budget App -- The Pinned Process Locale
 Tests that the application factory refuses to start under any ``LC_ALL`` but
 the pinned one, and that the production image sets that one (plan step
 ``recurrence:R12``, ruling ``R-R92``).  A module of its own because the refusal
-is the factory's, not a configuration class's (whose tests are the package
+is the factory's, not a configuration's (whose tests are the package
 ``tests/test_config/``), and that package's one module sat at pylint's
 module-length ceiling when this one was written.
 """
 
-from pathlib import Path
 
 import pytest
 
 import app as app_package
 from app import PINNED_LOCALE, create_app
-from app.config import DevConfig, ProdConfig
+from tests._repo_root import REPO_ROOT
 
-_DOCKERFILE = Path(__file__).resolve().parents[1] / "Dockerfile"
+_DOCKERFILE = REPO_ROOT / "Dockerfile"
 
 
 class TestTheFactoryRequiresThePinnedLocale:
@@ -41,28 +40,25 @@ class TestTheFactoryRequiresThePinnedLocale:
         """No ``LC_ALL`` at all -- a host shell's default -- is refused.
 
         Under EVERY configuration, production's included: the check precedes
-        the configuration, so it answers before ``ProdConfig`` could refuse
+        the configuration, so it answers before production's could refuse
         for a reason of its own.  The message is the operator's only
         instruction, so it is pinned: it must say what it saw, what it
         requires, and where the value is set -- including that a container
         built before the pin needs its image rebuilt.
 
         A regression in the check would BUILD the app, and the development
-        and production classes resolve their database from the host's
-        ``.env`` at import -- the developer's dev database, whose schemas and
-        reference rows the development arm writes.  Measured: a mutation that
-        disabled the check reached ``localhost:5432/shekel``.  So every class
-        is pointed at this run's own test database first, and a failure here
-        cannot touch anything outside the run's cluster.
+        and production ones take their database from the host's ``.env`` --
+        the developer's dev database, whose schemas and reference rows the
+        development arm writes.  Measured: a mutation that disabled the check
+        reached ``localhost:5432/shekel``.  So each is handed this run's own
+        test database, and a failure here cannot touch anything outside the
+        run's cluster.
         """
-        for config_class in (DevConfig, ProdConfig):
-            monkeypatch.setattr(
-                config_class, "SQLALCHEMY_DATABASE_URI",
-                app.config["SQLALCHEMY_DATABASE_URI"],
-            )
         monkeypatch.delenv("LC_ALL", raising=False)
         with pytest.raises(ValueError) as exc:
-            create_app(config_name)
+            create_app(
+                config_name, database_url=app.config["SQLALCHEMY_DATABASE_URI"],
+            )
         message = str(exc.value)
         assert message.startswith("LC_ALL is unset; ")
         assert f"requires LC_ALL={PINNED_LOCALE}" in message

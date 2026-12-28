@@ -208,10 +208,10 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
             ),
         ],
     )
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_save_is_byte_identical_to_cancel_after_it(
-        self, app, auth_client, seed_user, seed_periods_today,
-        revert, build, typed, held, marker, shows,
-    ):  # pylint: disable=too-many-arguments,unused-argument
+        self, app, auth_client, seed_user, revert, build, typed, held, marker, shows,
+    ):  # pylint: disable=too-many-arguments
         """Save from a screen, then Cancel from the same editor: one fragment.
 
         The Cancel GET runs AFTER the save, so both draw the post-write state;
@@ -255,9 +255,8 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
             else:
                 assert tail == ""
 
-    def test_a_card_saved_from_savings_shows_what_it_owes(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_saved_from_savings_shows_what_it_owes(self, app, auth_client, seed_user):
         """CC-365 itself: 1,200.00 owed saved from /savings reads ``$1,200.00``.
 
         A Visa owing ``$1,000.00`` (held ``-1,000.00``) is saved from its
@@ -303,10 +302,10 @@ class TestAScreenThatNoLongerShowsTheAccount:
             ),
         ],
     )
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_save_commits_and_answers_an_empty_cell(
-        self, app, auth_client, seed_user, seed_periods_today,
-        revert, build, typed, held,
-    ):  # pylint: disable=too-many-arguments,unused-argument
+        self, app, auth_client, seed_user, revert, build, typed, held,
+    ):  # pylint: disable=too-many-arguments
         """Open the editor, archive the account in another tab, press Save.
 
         The /savings and investment draws read the owner's ACTIVE accounts, so
@@ -362,10 +361,10 @@ class TestTheCellGetsKeepTheirGates:
             ),
         ],
     )
+    @pytest.mark.usefixtures("auth_client", "seed_second_user", "seed_periods_today")
     def test_the_owner_is_served_and_another_user_is_not(
-        self, app, auth_client, seed_user, seed_second_user,
-        seed_periods_today, path, build, marker,
-    ):  # pylint: disable=too-many-arguments,unused-argument
+        self, app, auth_client, seed_user, seed_second_user, path, build, marker,
+    ):  # pylint: disable=too-many-arguments
         """The owner's account draws its cell; the second user's is a 404."""
         with app.app_context():
             own = build(seed_user)

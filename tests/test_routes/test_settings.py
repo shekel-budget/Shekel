@@ -34,7 +34,7 @@ from tests._test_helpers import (
 class TestSettingsShow:
     """Tests for GET /settings."""
 
-    def test_settings_page_renders(self, app, auth_client, seed_user):
+    def test_settings_page_renders(self, app, auth_client):
         """GET /settings renders the settings page with general section."""
         with app.app_context():
             resp = auth_client.get("/settings")
@@ -126,7 +126,7 @@ class TestSettingsUpdate:
             assert settings.default_inflation_rate == Decimal("0.0400")
             assert settings.low_balance_threshold == 1000
 
-    def test_invalid_grid_periods(self, app, auth_client, seed_user):
+    def test_invalid_grid_periods(self, app, auth_client):
         """POST /settings with non-numeric grid_periods flashes error."""
         with app.app_context():
             resp = auth_client.post("/settings", data={
@@ -136,7 +136,7 @@ class TestSettingsUpdate:
             assert resp.status_code == 200
             assert b"Please correct the highlighted errors" in resp.data
 
-    def test_invalid_inflation_rate(self, app, auth_client, seed_user):
+    def test_invalid_inflation_rate(self, app, auth_client):
         """POST /settings with invalid Decimal for inflation flashes error."""
         with app.app_context():
             resp = auth_client.post("/settings", data={
@@ -146,7 +146,7 @@ class TestSettingsUpdate:
             assert resp.status_code == 200
             assert b"Please correct the highlighted errors" in resp.data
 
-    def test_invalid_threshold(self, app, auth_client, seed_user):
+    def test_invalid_threshold(self, app, auth_client):
         """POST /settings with non-numeric threshold flashes error."""
         with app.app_context():
             resp = auth_client.post("/settings", data={
@@ -185,7 +185,7 @@ class TestSettingsUpdate:
 class TestGridAccountSetting:
     """Tests for the default grid account dropdown in settings."""
 
-    def test_settings_renders_account_dropdown(self, app, auth_client, seed_user):
+    def test_settings_renders_account_dropdown(self, app, auth_client):
         """GET /settings renders the grid account dropdown with user's accounts."""
         with app.app_context():
             resp = auth_client.get("/settings")
@@ -227,7 +227,7 @@ class TestGridAccountSetting:
             ).one()
             assert settings.default_grid_account_id is None
 
-    def test_reject_invalid_grid_account(self, app, auth_client, seed_user):
+    def test_reject_invalid_grid_account(self, app, auth_client):
         """POST /settings with invalid account id flashes error."""
         with app.app_context():
             resp = auth_client.post("/settings", data={
@@ -241,7 +241,7 @@ class TestGridAccountSetting:
 class TestSettingsDashboard:
     """Tests for the settings dashboard sections and redirects."""
 
-    def test_settings_dashboard_default_section(self, app, auth_client, seed_user):
+    def test_settings_dashboard_default_section(self, app, auth_client):
         """GET /settings renders the dashboard with General section by default."""
         with app.app_context():
             resp = auth_client.get("/settings")
@@ -249,7 +249,7 @@ class TestSettingsDashboard:
             assert b"Settings" in resp.data
             assert b"General" in resp.data
 
-    def test_settings_dashboard_categories_section(self, app, auth_client, seed_user):
+    def test_settings_dashboard_categories_section(self, app, auth_client):
         """GET /settings?section=categories renders category management."""
         with app.app_context():
             resp = auth_client.get("/settings?section=categories")
@@ -257,7 +257,7 @@ class TestSettingsDashboard:
             assert b"Add Category" in resp.data
             assert b'name="group_name"' in resp.data
 
-    def test_settings_dashboard_tax_section(self, app, auth_client, seed_user):
+    def test_settings_dashboard_tax_section(self, app, auth_client):
         """GET /settings?section=tax renders the tax law, read-only, as Tax Rates."""
         with app.app_context():
             resp = auth_client.get("/settings?section=tax")
@@ -265,9 +265,7 @@ class TestSettingsDashboard:
             assert b"Tax Rates" in resp.data
             assert b"Federal Tax Brackets" in resp.data
 
-    def test_settings_dashboard_retirement_section_redirects(
-        self, app, auth_client, seed_user,
-    ):
+    def test_settings_dashboard_retirement_section_redirects(self, app, auth_client):
         """GET /settings?section=retirement redirects to /retirement.
 
         Gate A ruling 6 (retirement rebuild P3a): the Settings >
@@ -281,14 +279,14 @@ class TestSettingsDashboard:
             assert resp.status_code == 302
             assert "/retirement" in resp.headers["Location"]
 
-    def test_settings_dashboard_account_types_section(self, app, auth_client, seed_user):
+    def test_settings_dashboard_account_types_section(self, app, auth_client):
         """GET /settings?section=account-types renders account type management."""
         with app.app_context():
             resp = auth_client.get("/settings?section=account-types")
             assert resp.status_code == 200
             assert b"Account Types" in resp.data
 
-    def test_settings_account_types_shows_categories(self, app, auth_client, seed_user):
+    def test_settings_account_types_shows_categories(self, app, auth_client):
         """Account types section includes the category dropdown with all four categories."""
         with app.app_context():
             resp = auth_client.get("/settings?section=account-types")
@@ -300,7 +298,7 @@ class TestSettingsDashboard:
             assert "Investment" in html
             assert 'name="category_id"' in html
 
-    def test_settings_account_types_shows_flags(self, app, auth_client, seed_user):
+    def test_settings_account_types_shows_flags(self, app, auth_client):
         """Account types section includes metadata flag checkboxes."""
         with app.app_context():
             resp = auth_client.get("/settings?section=account-types")
@@ -313,11 +311,10 @@ class TestSettingsDashboard:
             assert 'name="is_liquid"' in html
             assert 'name="icon_class"' in html
 
-    def test_settings_create_full_type_via_form(self, app, auth_client, seed_user):
+    def test_settings_create_full_type_via_form(self, app, auth_client):
         """POST with all metadata fields creates a complete account type."""
         from app import ref_cache
         from app.enums import AcctCategoryEnum
-        from app.models.ref import AccountType
 
         with app.app_context():
             liability_id = ref_cache.acct_category_id(AcctCategoryEnum.LIABILITY)
@@ -356,7 +353,6 @@ class TestSettingsDashboard:
         """
         from app import ref_cache
         from app.enums import AcctCategoryEnum
-        from app.models.ref import AccountType
 
         with app.app_context():
             custom_type = AccountType(
@@ -385,9 +381,7 @@ class TestSettingsDashboard:
             assert custom_type.has_interest is True
             assert custom_type.is_liquid is True
 
-    def test_settings_dashboard_pay_periods_section(
-        self, app, bare_auth_client, bare_user,
-    ):
+    def test_settings_dashboard_pay_periods_section(self, app, bare_auth_client):
         """GET /settings?section=pay-periods renders the generation form.
 
         **Re-pointed from ``seed_user`` to ``bare_user`` at plan step
@@ -405,9 +399,7 @@ class TestSettingsDashboard:
             assert b"Generate Pay Periods" in resp.data
             assert b'name="start_date"' in resp.data
 
-    def test_settings_pay_periods_offers_a_rhythm_holder_the_manage_card(
-        self, app, auth_client, seed_user,
-    ):
+    def test_settings_pay_periods_offers_a_rhythm_holder_the_manage_card(self, app, auth_client):
         """An owner who holds paydays is offered management, not generation.
 
         The other half of the exclusivity (plan step ``pay_calendar:C14-f``).
@@ -421,21 +413,21 @@ class TestSettingsDashboard:
             assert b'name="start_date"' not in resp.data
             assert b"/pay-periods/extend" in resp.data
 
-    def test_settings_dashboard_invalid_section_defaults_to_general(self, app, auth_client, seed_user):
+    def test_settings_dashboard_invalid_section_defaults_to_general(self, app, auth_client):
         """GET /settings?section=bogus defaults to the General section."""
         with app.app_context():
             resp = auth_client.get("/settings?section=bogus")
             assert resp.status_code == 200
             assert b"General" in resp.data
 
-    def test_categories_get_redirects_to_settings(self, app, auth_client, seed_user):
+    def test_categories_get_redirects_to_settings(self, app, auth_client):
         """GET /categories returns 302 redirect to settings dashboard."""
         with app.app_context():
             resp = auth_client.get("/categories")
             assert resp.status_code == 302
             assert "section=categories" in resp.headers["Location"]
 
-    def test_categories_post_still_works(self, app, auth_client, seed_user):
+    def test_categories_post_still_works(self, app, auth_client):
         """POST /categories still processes form submission (not redirected)."""
         with app.app_context():
             resp = auth_client.post("/categories", data={
@@ -445,7 +437,7 @@ class TestSettingsDashboard:
             assert resp.status_code == 200
             assert b"TestItem" in resp.data
 
-    def test_settings_dashboard_security_section(self, app, auth_client, seed_user):
+    def test_settings_dashboard_security_section(self, app, auth_client):
         """GET /settings?section=security lands on the Security page.
 
         Security is a page of its own for every user, out of Settings
@@ -507,7 +499,7 @@ class TestSettingsNegativePaths:
             ).one()
             assert settings.default_grid_account_id is None
 
-    def test_grid_account_non_numeric_id(self, app, auth_client, seed_user):
+    def test_grid_account_non_numeric_id(self, app, auth_client):
         """Non-numeric grid account ID triggers ValueError and flashes error."""
         with app.app_context():
             resp = auth_client.post("/settings", data={
@@ -646,7 +638,7 @@ class TestSection8Settings:
             ).one()
             assert settings.anchor_staleness_days == 7
 
-    def test_settings_validation_rejects_negative_threshold(self, app, auth_client, seed_user):
+    def test_settings_validation_rejects_negative_threshold(self, app, auth_client):
         """POST with negative large_transaction_threshold is rejected.
 
         Schema validates min=0; negative values should produce a
@@ -660,7 +652,7 @@ class TestSection8Settings:
             assert resp.status_code == 200
             assert b"Please correct the highlighted errors" in resp.data
 
-    def test_settings_validation_rejects_zero_staleness(self, app, auth_client, seed_user):
+    def test_settings_validation_rejects_zero_staleness(self, app, auth_client):
         """POST with anchor_staleness_days=0 is rejected.
 
         Schema validates min=1; zero means the anchor is always stale,
@@ -674,7 +666,7 @@ class TestSection8Settings:
             assert resp.status_code == 200
             assert b"Please correct the highlighted errors" in resp.data
 
-    def test_settings_defaults_rendered_on_get(self, app, auth_client, seed_user):
+    def test_settings_defaults_rendered_on_get(self, app, auth_client):
         """GET /settings renders the threshold fields with their defaults.
 
         Default values: large_transaction_threshold=500,
@@ -697,7 +689,7 @@ class TestSection8Settings:
             # The retired trend setting no longer renders a field.
             assert 'name="trend_alert_threshold"' not in html
 
-    def test_settings_page_includes_dashboard_analytics_section(self, app, auth_client, seed_user):
+    def test_settings_page_includes_dashboard_analytics_section(self, app, auth_client):
         """GET /settings includes the Dashboard & Analytics section heading."""
         with app.app_context():
             resp = auth_client.get("/settings")
@@ -717,7 +709,6 @@ class TestDefaultGridAccountPicker:
         """
         with app.app_context():
             from app.services import account_service  # pylint: disable=import-outside-toplevel
-            from decimal import Decimal  # pylint: disable=import-outside-toplevel
 
             mortgage_type = db.session.query(AccountType).filter_by(
                 name="Mortgage",
@@ -751,7 +742,7 @@ class TestTheTaxRatesSectionShowsTheLawReadOnly:
     """
 
     def test_the_section_shows_the_installed_laws_figures_and_sources(
-        self, app, auth_client, seed_user, tax_law,
+        self, app, auth_client, tax_law,
     ):
         """Every figure is the installed law's, with the year's source listed."""
         tax_law(TaxLaw(years=(made_up_year(
@@ -771,9 +762,7 @@ class TestTheTaxRatesSectionShowsTheLawReadOnly:
         assert "Child Credit:</span> $2,000.00" in html  # the year's credits
         assert str(escape(MADE_UP_SOURCES[0])) in html  # autoescaped, as rendered
 
-    def test_each_year_lists_its_documents_then_the_federal_statutes(
-        self, app, auth_client, seed_user,
-    ):
+    def test_each_year_lists_its_documents_then_the_federal_statutes(self, app, auth_client):
         """Five lines, a statute each and no figure in them, after the year's own (ruling#6776)."""
         with app.app_context():
             html = auth_client.get("/settings?section=tax").data.decode()
@@ -791,7 +780,7 @@ class TestTheTaxRatesSectionShowsTheLawReadOnly:
                 "IRC sec. 3102(f) (wages above which an employer withholds Additional Medicare)",
             ]
 
-    def test_no_form_on_the_section_posts_anywhere(self, app, auth_client, seed_user):
+    def test_no_form_on_the_section_posts_anywhere(self, app, auth_client):
         """The shipped law renders with no form: nothing on the page edits it."""
         with app.app_context():
             html = auth_client.get("/settings?section=tax").data.decode()

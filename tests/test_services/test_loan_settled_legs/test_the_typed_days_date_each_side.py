@@ -2,10 +2,10 @@
 
 The module graded the loan walk's refusal of a settled payment whose record carries no day (ruling
 **R-BAL147**) and the repair that refusal pointed to, until plan step ``balance:X-bi-6-5``'s third
-leaf deleted the refusal: the status-band rule refuses that state at commit, and its own test is
-``tests/test_models/test_a_transfer_side_s_record_follows_its_status.py``'s
-``test_an_undated_record_under_a_paid_transfer_is_refused``.  Its two cases went with it (developer
-answer 2026-10-27, "Delete all 6"); the repair's three are left.
+leaf deleted the refusal, since the status-band rule refused that state at commit.  A record with
+no day is a side nobody gave one since step#7250, and the loan reads the day worked out for it.
+The refusal's two cases went with it (developer answer 2026-10-27, "Delete all 6"); the repair's
+three are left.
 """
 
 from datetime import date
@@ -16,6 +16,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.loan_ledger import walk_loan_ledger
+from app.services.money_moved import payment_of
 from app.services.transfer_legs import transfer_side_leg
 from app.utils.dates import display_today
 from tests._test_helpers import create_settled_transfer
@@ -45,9 +46,9 @@ class TestTheLoanReadsTheDaysTypedIntoThePopover:
     **Each case starts from the ordinary Paid payment** since plan step
     ``balance:X-bi-6-4d-2``.  It started from the state the refusal
     describes -- Paid, its loan side's record un-dated -- and asserted the
-    walk refused it first; the status-band rule refuses that state at
-    commit, and a request reads only what is committed, so no request can
-    meet it (developer answer 2026-10-09, "Rewrite from a Paid start": the
+    walk refused it first; the status-band rule refused that state at
+    commit until step#7250, and a request reads only what is committed, so no
+    request could meet it (developer answer 2026-10-09, "Rewrite from a Paid start": the
     broken-state setup and its error check dropped, every checked day
     unchanged).
 
@@ -64,7 +65,7 @@ class TestTheLoanReadsTheDaysTypedIntoThePopover:
         """The $1,000.00 loan payment, Paid on 03-05 through the door."""
         loan = _loan(seed_user)
         transfer = create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             seed_periods[_PERIOD], amount=Decimal("1000.00"),
             settled_on=_CLOSED_ON, due_date=_DUE,
         )
@@ -79,7 +80,7 @@ class TestTheLoanReadsTheDaysTypedIntoThePopover:
         source = transfer_side_leg(
             db.session.get(Transfer, transfer_id), is_income=False,
         )
-        return outcome.visible_on, source.record.settled_on
+        return outcome.visible_on, payment_of(source).side.bank_day.civil
 
     def test_a_day_typed_into_the_loan_box_dates_the_payment(
         self, app, auth_client, seed_user, seed_periods,

@@ -6,10 +6,13 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.services.cash_ledger import amounts_by_key
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
-from tests._test_helpers import create_loan_account, priced_alone
+from tests._test_helpers import create_loan_account, LoanSpec, priced_alone
 
 from ._helpers import (
     ORIGINATION,
@@ -42,8 +45,9 @@ class TestOnePassIsAFixedPoint:
     the payoff read before the write is the payoff read after it.
     """
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_generating_the_rows_does_not_move_the_bound_they_were_written_under(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user,
     ):
         """Generate, re-read, maintain, generate again: same stop, no new row.
 
@@ -71,9 +75,8 @@ class TestOnePassIsAFixedPoint:
             assert again == []
             assert _occurrences_stored(template) == list(INSTALLMENTS)
 
-    def test_a_second_definition_does_not_move_the_bound_either(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_second_definition_does_not_move_the_bound_either(self, app, seed_user):
         """Plan ledger row D47's shape, from generation's side.
 
         On the tree this module was first cut against, a second definition's
@@ -121,9 +124,8 @@ class TestOnePassIsAFixedPoint:
             assert _occurrences_stored(standing) == list(INSTALLMENTS[:2])
             assert _occurrences_stored(second) == list(INSTALLMENTS[:2])
 
-    def test_the_rounding_cent_is_stable_rather_than_a_break(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_rounding_cent_is_stable_rather_than_a_break(self, app, seed_user):
         """Plan ledger row REC-517, re-pinned where plan step R16-f put it.
 
         ``$3,000.00`` at 5% over three months: the contract's last installment
@@ -144,10 +146,12 @@ class TestOnePassIsAFixedPoint:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Closes On The Cent",
-                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
-                term=TERM_MONTHS, origination_date=ORIGINATION,
-                payment_day=PAYMENT_DAY,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closes On The Cent", principal=Decimal("3000.00"),
+                    rate=Decimal("0.05000"), term=TERM_MONTHS, origination_date=ORIGINATION,
+                    payment_day=PAYMENT_DAY,
+                ),
             )
             template = _payment(db.session, seed_user, loan)
             db.session.commit()

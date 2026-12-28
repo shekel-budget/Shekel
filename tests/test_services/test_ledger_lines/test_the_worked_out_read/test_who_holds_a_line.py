@@ -12,7 +12,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.category import Category
 from app.models.scenario import Scenario
 from app.services import transfer_service
@@ -23,29 +23,30 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_cash_transaction,
     create_settled_transfer,
+    LoanSpec,
 )
 
 
 def _empty_account(owner, name="Empty"):
     """Return an account of *owner*'s holding a $0.00 opening, which books nothing."""
     return create_account_of_type(
-        owner, _db.session, "Savings", name, anchor_balance=Decimal("0.00"),
+        owner, db.session, "Savings", name, anchor_balance=Decimal("0.00"),
     )
 
 
 class TestEachKindOfRecordMakesALine:
     """A correction, a movement and a loan's terms: each is a line of its account."""
 
-    def test_an_opening_is_one(self, app, db, seed_user):
+    def test_an_opening_is_one(self, app, seed_user):
         """A non-zero opening books on the account's own line and its counter."""
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Savings", "Opened",
+                seed_user, db.session, "Savings", "Opened",
                 anchor_balance=Decimal("500.00"),
             )
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is True
 
-    def test_a_settled_purchase_is_one(self, app, db, seed_user):
+    def test_a_settled_purchase_is_one(self, app, seed_user):
         """A $0.00 opening holds a line once a purchase settles on it."""
         with app.app_context():
             account = _empty_account(seed_user)
@@ -57,12 +58,12 @@ class TestEachKindOfRecordMakesALine:
             )
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is True
 
-    def test_a_loans_terms_are_one(self, app, db, seed_user):
+    def test_a_loans_terms_are_one(self, app, seed_user):
         """A configured loan's opening comes from its terms."""
         with app.app_context():
             loan = create_loan_account(
-                seed_user, _db.session, name="Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05000"),
+                seed_user, db.session,
+                LoanSpec(name="Loan", principal=Decimal("20000.00"), rate=Decimal("0.05000")),
             )
             assert accounts_hold_lines([loan], route_pass(seed_user["user"].id)) is True
 
@@ -70,9 +71,7 @@ class TestEachKindOfRecordMakesALine:
 class TestALineMustBeTheAccountsOwn:
     """Negative controls: what stands beside an account is not its line."""
 
-    def test_an_account_holding_nothing_beside_one_holding_lines(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_holding_nothing_beside_one_holding_lines(self, app, seed_user):
         """The seed Checking holds its opening; the account beside it holds none."""
         with app.app_context():
             account = _empty_account(seed_user)
@@ -81,7 +80,7 @@ class TestALineMustBeTheAccountsOwn:
             ) is True
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is False
 
-    def test_any_of_several_is_enough(self, app, db, seed_user):
+    def test_any_of_several_is_enough(self, app, seed_user):
         """The type edit asks of all a type's accounts, and none is an answer too."""
         with app.app_context():
             account = _empty_account(seed_user)
@@ -90,9 +89,7 @@ class TestALineMustBeTheAccountsOwn:
             ) is True
             assert accounts_hold_lines([], route_pass(seed_user["user"].id)) is False
 
-    def test_another_owners_account_is_refused(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_another_owners_account_is_refused(self, app, seed_user, seed_second_user):
         """Another owner's account is not this pass's to answer for: refused by name.
 
         The second owner's Checking holds its opening, in a ledger the seed
@@ -114,9 +111,7 @@ class TestALineMustBeTheAccountsOwn:
             ):
                 accounts_hold_lines([account, theirs], route_pass(owner_id))
 
-    def test_a_category_line_sharing_the_accounts_id_is_not_its_line(
-        self, app, db, seed_user,
-    ):
+    def test_a_category_line_sharing_the_accounts_id_is_not_its_line(self, app, seed_user):
         """A key's record id means an account only on a key that names an account.
 
         The test database's id offsets keep accounts' and categories' ids apart, so
@@ -129,8 +124,8 @@ class TestALineMustBeTheAccountsOwn:
                 id=account.id, user_id=seed_user["user"].id,
                 group_name="Shared", item_name="Number",
             )
-            _db.session.add(category)
-            _db.session.flush()
+            db.session.add(category)
+            db.session.flush()
             create_settled_cash_transaction(
                 seed_user, seed_user["bootstrap_period"],
                 Decimal("70.00"), category=category,
@@ -141,7 +136,7 @@ class TestALineMustBeTheAccountsOwn:
 class TestTheBaselineIsWhatIsAsked:
     """The route's pass reads its owner's baseline, the one scenario the app writes."""
 
-    def test_a_line_only_in_another_scenario_does_not_count(self, app, db, seed_user):
+    def test_a_line_only_in_another_scenario_does_not_count(self, app, seed_user):
         """A purchase settled in a what-if is no line of the baseline.
 
         No door writes a scenario beside the baseline, so the test writes one by
@@ -153,8 +148,8 @@ class TestTheBaselineIsWhatIsAsked:
             whatif = Scenario(
                 user_id=seed_user["user"].id, name="What-if", is_baseline=False,
             )
-            _db.session.add(whatif)
-            _db.session.flush()
+            db.session.add(whatif)
+            db.session.flush()
             create_settled_cash_transaction(
                 seed_user, seed_user["bootstrap_period"],
                 Decimal("70.00"), account=account, scenario=whatif,
@@ -186,11 +181,11 @@ class TestADeletedRecordLeavesNoLine:
         with app.app_context():
             account = _empty_account(seed_user)
             transfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_user["bootstrap_period"], amount=Decimal("60.00"),
             )
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is True
             transfer_service.delete_transfer(transfer.id, seed_user["user"].id)
-            _db.session.flush()
+            db.session.flush()
 
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is False

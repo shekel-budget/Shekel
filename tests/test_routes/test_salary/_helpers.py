@@ -59,7 +59,7 @@ def _create_profile(seed_user):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -82,7 +82,6 @@ def _create_other_user_profile():
     Returns:
         dict with keys: user, profile.
     """
-    from datetime import date as _date  # pylint: disable=import-outside-toplevel
 
     other_user = User(
         email="other@shekel.local",
@@ -98,7 +97,7 @@ def _create_other_user_profile():
     # The owner's calendar, so the account factory can resolve an anchor
     # period without raising ValidationError.
     # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    _bootstrap = open_owner_calendar(other_user.id, _date(2024, 1, 5))[0]
+    _bootstrap = open_owner_calendar(other_user.id, date(2024, 1, 5))[0]
 
     checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
     account = account_service.create_account(
@@ -136,7 +135,7 @@ def _create_other_user_profile():
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -154,7 +153,7 @@ def _create_other_user_profile():
     return {"user": other_user, "profile": profile}
 
 
-def _respace_paydays(db, user_id, cadence_days):
+def _respace_paydays(user_id, cadence_days):
     """Re-generate the owner's schedule AT *cadence_days*, committed.
 
     Both the persisted cadence and the paydays move, through the one write
@@ -162,7 +161,6 @@ def _respace_paydays(db, user_id, cadence_days):
     schedule row saying 7 beside 14-day paydays is not.
 
     Args:
-        db: The test session wrapper.
         user_id: The owner to respace.
         cadence_days: The new days between paydays.
     """
@@ -268,7 +266,7 @@ def _a_line(profile, name, per_year=26):
     db.session.add(deduction)
     db.session.flush()
     if per_year != 26:
-        make_line_cadence_rule(db.session, deduction, per_year)
+        make_line_cadence_rule(deduction, per_year)
     db.session.commit()
     return deduction
 
@@ -368,7 +366,7 @@ def _create_second_user_salary_profile(second_user_data):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -420,7 +418,7 @@ def _create_inactive_profile(seed_user, name="Old Job"):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     profile = SalaryProfile(
         period_end_days_before_payday=6,
         user_id=seed_user["user"].id,
@@ -450,7 +448,7 @@ def _capture_render(app, auth_client, url, template_name):
 
     recorded = []
 
-    def _record(sender, template, context, **extra):
+    def _record(_sender, template, context, **_extra):
         recorded.append((template, context))
 
     template_rendered.connect(_record, app)

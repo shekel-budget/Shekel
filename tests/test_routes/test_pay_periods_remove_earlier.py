@@ -18,6 +18,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.pay_stub import PayStub
 from app.services import pay_period_admin, pay_period_write, pay_schedule_service
 from tests._test_helpers import add_txn, all_periods, make_salary_profile, rhythm_of
@@ -77,7 +78,7 @@ class TestTheCard:
     """The settings card is the ruled preview."""
 
     def test_the_card_renders_the_ruled_words_and_every_paycheck(
-        self, app, db, bare_auth_client, bare_user,
+        self, app, bare_auth_client, bare_user,
     ):
         """Title, text, label, button; one option per paycheck, the first first."""
         with app.app_context():
@@ -103,7 +104,7 @@ class TestTheRemoveEarlierRoute:
     """POST /pay-periods/remove-earlier."""
 
     def test_the_card_removes_the_paychecks_before_the_one_picked(
-        self, app, db, bare_auth_client, bare_user,
+        self, app, bare_auth_client, bare_user,
     ):
         """Undo an add: add two, pick the old first, and they go."""
         with app.app_context():
@@ -126,9 +127,7 @@ class TestTheRemoveEarlierRoute:
                 user_id,
             ).eras] == [date(2026, 1, 2)]
 
-    def test_the_default_option_removes_nothing(
-        self, app, db, bare_auth_client, bare_user,
-    ):
+    def test_the_default_option_removes_nothing(self, app, bare_auth_client, bare_user):
         """The first option is the current first paycheck: a no-op, said so."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -145,7 +144,7 @@ class TestTheRemoveEarlierRoute:
             assert _paydays(user_id) == before
 
     def test_a_paycheck_holding_money_flashes_the_ruling_and_removes_nothing(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """R-PC109's own example through the card: Groceries is named."""
         with app.app_context():
@@ -169,7 +168,7 @@ class TestTheRemoveEarlierRoute:
             assert _paydays(user_id) == before
 
     def test_another_owners_paycheck_is_refused_and_theirs_stands(
-        self, app, db, bare_auth_client, bare_user, seed_user, seed_periods,
+        self, app, bare_auth_client, bare_user, seed_user, seed_periods,
     ):
         """An id from another owner: the unresolved flash, nothing removed anywhere."""
         with app.app_context():
@@ -188,9 +187,7 @@ class TestTheRemoveEarlierRoute:
             assert _paydays(user_id) == mine
             assert _paydays(seed_user["user"].id) == theirs
 
-    def test_a_malformed_id_is_refused_by_the_form(
-        self, app, db, bare_auth_client, bare_user,
-    ):
+    def test_a_malformed_id_is_refused_by_the_form(self, app, bare_auth_client, bare_user):
         """Not a row id: the schema's flash, the schedule as it was."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -210,9 +207,7 @@ class TestTheRemoveEarlierRoute:
 class TestTheRouteCatchesTheDoorsRefusalsOnly:
     """The route flashes ``PayPeriodRemovalRefused`` and nothing broader (review 3)."""
 
-    def test_a_pay_stub_refusal_is_flashed(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    def test_a_pay_stub_refusal_is_flashed(self, app, auth_client, seed_user, seed_periods):
         """A ruled refusal raised before any write reaches the owner as a flash."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -237,7 +232,7 @@ class TestTheRouteCatchesTheDoorsRefusalsOnly:
             assert _paydays(user_id) == before
 
     def test_a_refusal_from_below_the_door_is_not_flashed_as_advice(
-        self, app, db, bare_auth_client, bare_user, monkeypatch,
+        self, app, bare_auth_client, bare_user, monkeypatch,
     ):
         """A ValidationError from below the door is a defect: it surfaces, unflashed.
 

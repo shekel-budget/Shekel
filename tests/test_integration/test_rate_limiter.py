@@ -25,7 +25,7 @@ already in tests/test_routes/test_errors.py and tests/test_routes/
 test_auth/, so a single change to the toggle pattern would surface
 in all rate-limit suites at once.
 
-Storage backend: TestConfig forces ``memory://`` regardless of the
+Storage backend: the suite's configuration names ``memory://`` regardless of the
 operator's environment, so these tests run on any laptop without a
 Valkey instance.  The behavior under Valkey unreachability is verified
 by patching the storage's ``incr`` method to raise -- this exercises
@@ -39,16 +39,17 @@ from unittest.mock import patch
 import pytest
 from limits.storage import MemoryStorage
 
-from app import CONFIG_MAP, create_app
-from app.extensions import db as _db
+from app import create_app
+from app.extensions import db
 from app.rate_limits import limiter, rate_limit_key
 from app.utils.log_events import EVT_RATE_LIMIT_EXCEEDED
+from tests._configurations import suite_app_with
 from tests._other_user_fixtures import SEED_SECOND_USER_EMAIL, SEED_SECOND_USER_PASSWORD
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 
 
-# Window math for the default ceiling.  RATELIMIT_DEFAULT in BaseConfig
+# Window math for the default ceiling.  RATELIMIT_DEFAULT in app/config.py
 # is "200 per hour;30 per minute"; the per-minute clause is the one a
 # pytest-time loop will trip first.  31 hits ensures the 31st is the
 # rejection (1-indexed: hits 1..30 succeed, hit 31 returns 429).
@@ -58,7 +59,7 @@ _HITS_TO_TRIP_DEFAULT = _DEFAULT_PER_MINUTE + 1
 # ``/login``'s own limit, 5 per 15 minutes, in ``app/routes/auth/credentials.py``.
 _LOGIN_LIMIT = 5
 
-# An address on ``TestConfig.FORWARDED_ALLOW_IPS``, as nginx is in production.
+# An address on the suite's ``FORWARDED_ALLOW_IPS``, as nginx is in production.
 _NGINX = "172.32.0.4"
 
 
@@ -70,8 +71,8 @@ def _enable_limiter_on_fresh_app():
     for calling ``_disable_limiter(app)`` when done to dispose the engine
     and reset the module-level limiter state for subsequent tests.
 
-    The fresh-app pattern is required because TestConfig sets
-    RATELIMIT_ENABLED=False at the class level, and Flask-Limiter
+    The fresh-app pattern is required because the suite's configuration
+    sets RATELIMIT_ENABLED=False, and Flask-Limiter
     short-circuits the entire decorator stack when ``enabled`` is False;
     flipping it on the live app would not take effect until the next
     init_app call.
@@ -93,7 +94,7 @@ def _disable_limiter(rate_app):
     connections, clears the rate-limit storage's counter state so a
     later test cannot inherit stale counts via the module-level
     singleton, then disables the limiter so the *next* test starts
-    with rate-limiting off (TestConfig default).
+    with rate-limiting off (the suite's default).
 
     Counter reset rationale: ``limiter.init_app(rate_app)`` set
     ``limiter._storage`` to a fresh MemoryStorage for the test's
@@ -111,7 +112,7 @@ def _disable_limiter(rate_app):
     shekel-audits/security-2026-04-15/c-38-followups.md Issue 2a.
     """
     with rate_app.app_context():
-        _db.engine.dispose()
+        db.engine.dispose()
     # ``limiter.reset()`` asserts ``_storage is not None`` internally;
     # the helper is only ever called after ``_enable_limiter_on_fresh_
     # app`` has run ``init_app`` (which populates ``_storage``), so the
@@ -126,7 +127,7 @@ def _disable_limiter(rate_app):
 
 
 class TestDefaultLimitCeiling:
-    """The default ceiling (BaseConfig.RATELIMIT_DEFAULT) applies to
+    """The default ceiling (``RATELIMIT_DEFAULT``) applies to
     routes that lack an explicit ``@limiter.limit`` decorator.
 
     Closes audit finding F-034: only 4 of ~93 mutating routes had any
@@ -135,9 +136,9 @@ class TestDefaultLimitCeiling:
     request rate.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_default_per_minute_limit_trips_on_undecorated_route(self):
-        """A route with no @limiter.limit gets the BaseConfig per-minute ceiling.
+        """A route with no @limiter.limit gets the default per-minute ceiling.
 
         Registers a temporary route on a fresh app, hits it 31 times,
         and asserts the 31st response is 429.  The route is added at
@@ -181,7 +182,7 @@ class TestDefaultLimitCeiling:
         finally:
             _disable_limiter(rate_app)
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_default_limit_emits_retry_after_header(self):
         """A 429 from the default ceiling carries a Retry-After header.
 
@@ -241,7 +242,7 @@ class TestHealthEndpointExemption:
     self-inflicted DoS on rate limiting.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_health_bypasses_per_minute_default_ceiling(self):
         """/health must succeed past the 30/minute default ceiling.
 
@@ -274,7 +275,7 @@ class TestFailClosedOnStorageOutage:
     """When the rate-limit storage backend is unreachable, requests to
     rate-limited routes must NOT silently proceed.
 
-    BaseConfig sets ``RATELIMIT_IN_MEMORY_FALLBACK_ENABLED = False``
+    Every configuration sets ``RATELIMIT_IN_MEMORY_FALLBACK_ENABLED = False``
     and ``RATELIMIT_SWALLOW_ERRORS = False``.  Flask-Limiter
     (_extension.py:1142-1169) raises the storage exception when both
     flags are False; Flask catches it and returns 500 via the existing
@@ -284,7 +285,7 @@ class TestFailClosedOnStorageOutage:
     during a Valkey outage.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_storage_outage_returns_5xx_not_200(self):
         """A storage exception during a rate-limit check produces 5xx.
 
@@ -392,7 +393,7 @@ class TestKeyFunctionIsTheOneKey:
 def _through_nginx(client_address, arrived_with=None):
     """Return the request arguments for *client_address* arriving through nginx.
 
-    The direct caller is an address on ``TestConfig.FORWARDED_ALLOW_IPS``.
+    The direct caller is an address on the suite's ``FORWARDED_ALLOW_IPS``.
     ``X-Forwarded-For`` is what nginx sends, the address it saw alone
     (``$remote_addr``, ruling#4213), or, given *arrived_with*, what a
     proxy that appends writes (``$proxy_add_x_forwarded_for``): the client's
@@ -438,13 +439,8 @@ class TestEachClientHasItsOwnCounter:
     """Requests through nginx count per client, and no header buys another count."""
 
     @pytest.fixture
-    def rate_client(self, app):  # pylint: disable=unused-argument
+    def rate_client(self):
         """A client of a fresh app with the limiter on.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's
-        app is built before this one: each ``create_app`` re-initialises the
-        one global limiter, and the last app built decides whether it is on
-        (``tests/_limited_app.py``).
 
         Yields:
             The test client.
@@ -546,7 +542,7 @@ class TestEachAccountHasItsOwnCounter:
     """
 
     @pytest.fixture
-    def counted_app(self, app, monkeypatch):  # pylint: disable=unused-argument
+    def counted_app(self):
         """A fresh app with the limiter on and an undecorated gated route.
 
         The limiter is on from the start of ``create_app``, as in production,
@@ -558,17 +554,10 @@ class TestEachAccountHasItsOwnCounter:
         The route costs nothing to answer and carries only the default
         ceiling, so its 30-a-minute clause is what a test spends.
 
-        Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's
-        app is built before this one, for the reason ``rate_client`` gives.
-
         Yields:
             The app.
         """
-        # ``app.CONFIG_MAP``, the class ``create_app`` reads: importing
-        # ``TestConfig`` here would find a newer class once a test that reloads
-        # ``app.config`` has run on this worker, and the limiter would stay off.
-        monkeypatch.setattr(CONFIG_MAP["testing"], "RATELIMIT_ENABLED", True)
-        rate_app = create_app("testing")
+        rate_app = suite_app_with(RATELIMIT_ENABLED=True)
 
         @rate_app.route("/test-gated-route")
         def gated():
@@ -660,12 +649,12 @@ class TestEachAccountHasItsOwnCounter:
 
 class TestRateLimitHeaders:
     """``X-RateLimit-*`` response headers are emitted when the limiter
-    is active.  BaseConfig sets ``RATELIMIT_HEADERS_ENABLED = True``
+    is active.  Every configuration sets ``RATELIMIT_HEADERS_ENABLED = True``
     so a front-end retry library or operator diagnostic does not have
     to inspect Valkey directly to learn current consumption.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_x_ratelimit_headers_present_on_limited_route(self):
         """A limited request carries X-RateLimit-Limit and -Remaining headers.
 
@@ -701,9 +690,9 @@ class TestStorageBackendIsConfigDriven:
     """The Limiter's storage backend is resolved from app.config in
     init_app(), NOT from a constructor argument in app/rate_limits.py.
 
-    This is the linchpin behavior that lets TestConfig force the
+    This is the linchpin behavior that lets the suite keep the
     in-memory backend regardless of the operator's environment, and
-    lets ProdConfig default to Valkey without code changes.  Flask-
+    production its Valkey, without code changes.  Flask-
     Limiter v4 (_extension.py:371-376) gives the constructor's
     storage_uri precedence over app.config -- so a constructor URI
     would silently override every environment's choice.
@@ -726,7 +715,7 @@ class TestStorageBackendIsConfigDriven:
         symptom of a regression that re-pinned at construction.
         """
         # At this point the test session has already imported app and
-        # called init_app(testing), whose store is TestConfig's
+        # called init_app(testing), whose store is the suite's
         # ("memory://").  A regression that pins the constructor URI
         # would manifest as _storage_uri being a production URI
         # (valkey+unix://...) instead.
@@ -735,20 +724,20 @@ class TestStorageBackendIsConfigDriven:
         # pylint: disable-next=protected-access
         assert limiter._storage_uri is None or limiter._storage_uri == "memory://", (
             "Limiter._storage_uri should be None (constructor) or "
-            "memory:// (TestConfig's store).  A valkey+unix:// or other "
+            "memory:// (the suite's store).  A valkey+unix:// or other "
             "production URI here means app/rate_limits.py is pinning "
             "storage at construction, which would override each "
             "configuration's RATELIMIT_STORAGE_URI."
         )
 
     def test_test_config_forces_memory_backend(self):
-        """TestConfig.RATELIMIT_STORAGE_URI=memory:// yields MemoryStorage.
+        """The suite's RATELIMIT_STORAGE_URI=memory:// yields MemoryStorage.
 
-        Asserts that ``init_app`` on a fresh app built from TestConfig
+        Asserts that ``init_app`` on a fresh app of the suite's configuration
         produces a MemoryStorage instance.  This is the storage-class-
         level assertion that complements the URI-level test above.
 
-        The fresh-app pattern is required because TestConfig sets
+        The fresh-app pattern is required because the suite sets
         ``RATELIMIT_ENABLED=False`` and Flask-Limiter's ``init_app``
         short-circuits at the head of the method when ``enabled=False``
         (see flask_limiter/_extension.py ``init_app`` second ``if``
@@ -762,7 +751,7 @@ class TestStorageBackendIsConfigDriven:
 
         The helper below builds a fresh app with ``RATELIMIT_ENABLED
         =True`` so ``init_app`` proceeds past the short-circuit and
-        constructs storage from the TestConfig URI.  The test then
+        constructs storage from the suite's URI.  The test then
         verifies what its name claims: that the URI string the test
         config dictates resolves to a MemoryStorage instance.
         """
@@ -771,7 +760,7 @@ class TestStorageBackendIsConfigDriven:
             assert isinstance(limiter.storage, MemoryStorage), (
                 f"limiter.storage is "
                 f"{type(limiter.storage).__name__}; "
-                "TestConfig.RATELIMIT_STORAGE_URI=memory:// should produce "
+                "the suite's RATELIMIT_STORAGE_URI=memory:// should produce "
                 "a MemoryStorage instance."
             )
         finally:
@@ -782,4 +771,3 @@ class TestStorageBackendIsConfigDriven:
 # for several tests in this module.  Importing it implicitly via
 # function arguments wires the fixture chain; an explicit pytest.mark
 # is not needed.
-pytestmark = pytest.mark.usefixtures("setup_database")

@@ -8,9 +8,11 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services.balance_at._assertions import assertion_corrections
 from app.services.balance_at._fold import sample_cumulative
 from app.services.cash_ledger import account_opening_fact, dated_deltas, walk_cash_ledger
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     append_balance_assertion,
     create_savings_account,
@@ -19,7 +21,7 @@ from tests._test_helpers import (
     make_its_typed_balance_set_it,
 )
 
-from ._helpers import _LATE_AS_OF, _instant, _fold, _BOOKS_OPEN_ON, _opened_at
+from ._helpers import _LATE_AS_OF, _fold, _BOOKS_OPEN_ON, _opened_at
 
 
 def _recorded_steps(account, scenario):
@@ -75,9 +77,8 @@ class TestTheOpeningEquityIsTheSeed:
     books by, ``$0.00`` wherever the two agree.
     """
 
-    def test_the_seed_is_the_stored_opening_equity_and_nothing_else(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_seed_is_the_stored_opening_equity_and_nothing_else(self, seed_user):
         """A date before every event reads the stored figure, verbatim.
 
         The account is created asserting $1,000.00, so ``create_account`` writes
@@ -94,7 +95,7 @@ class TestTheOpeningEquityIsTheSeed:
         # The books' day is named because this case SAMPLES around it -- one
         # of the four dates below is the day before them (plan step X-f3c-2c).
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         db.session.commit()
 
@@ -104,9 +105,7 @@ class TestTheOpeningEquityIsTheSeed:
         ])
         assert set(folded.values()) == {Decimal("1000.00")}
 
-    def test_a_record_dated_before_the_books_opened_is_REFUSED(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_record_dated_before_the_books_opened_is_REFUSED(self, seed_user, seed_periods):
         """FLIPPED at plan step X-f3c-2b: the shape is now unstorable.
 
         **This test asserted the double count until 2026-08-28**, deliberately,
@@ -133,7 +132,7 @@ class TestTheOpeningEquityIsTheSeed:
         # forward restatement shoved the books past the account's own
         # origination everywhere else in this package.
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         db.session.flush()
         with pytest.raises(ValidationError) as exc:
@@ -150,8 +149,8 @@ class TestTheOpeningEquityIsTheSeed:
         db.session.rollback()
 
     def test_the_opening_day_itself_is_refused_not_just_an_earlier_one(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The `<=` half of R-HG, on the fold's own fixture.
 
         Paired with the case above and with
@@ -168,7 +167,7 @@ class TestTheOpeningEquityIsTheSeed:
         account = seed_user["account"]
         # Tight books, NAMED, for the reason the case above states.
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         db.session.flush()
         with pytest.raises(ValidationError):
@@ -178,7 +177,7 @@ class TestTheOpeningEquityIsTheSeed:
             )
         db.session.rollback()
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("500.00"),
@@ -187,8 +186,8 @@ class TestTheOpeningEquityIsTheSeed:
         db.session.commit()
 
     def test_the_real_money_market_shape(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The production Money Market shape, as X-f3c-2b's migration leaves it.
 
         The real account asserts $4,879.26 for 2026-05-01 over four records
@@ -220,7 +219,7 @@ class TestTheOpeningEquityIsTheSeed:
         account = create_savings_account(
             seed_user, db.session, "Money Market", Decimal("4879.26"),
         )
-        _opened_at(account, _instant(2026, 4, 5))
+        _opened_at(account, display_instant(2026, 4, 5))
         for amount, day, is_income in (
             (Decimal("500.00"), 6, True),
             (Decimal("500.00"), 9, True),
@@ -234,7 +233,7 @@ class TestTheOpeningEquityIsTheSeed:
             )
         append_balance_assertion(
             db.session, account, Decimal("4879.26"),
-            at=_instant(2026, 5, 1),
+            at=display_instant(2026, 5, 1),
         )
         db.session.commit()
 
@@ -250,8 +249,8 @@ class TestTheOpeningEquityIsTheSeed:
         assert folded[date(2026, 5, 1)] == Decimal("4879.26")
 
     def test_the_real_savings_shape(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The production Fidelity Savings shape, as the migration leaves it.
 
         The real account 2 declared $5,363.56 for 2026-04-06 with a single
@@ -281,7 +280,7 @@ class TestTheOpeningEquityIsTheSeed:
         account = create_savings_account(
             seed_user, db.session, "Fidelity Savings", Decimal("4863.56"),
         )
-        _opened_at(account, _instant(2026, 3, 26))
+        _opened_at(account, display_instant(2026, 3, 26))
         create_settled_cash_transaction(
             seed_user, seed_periods[6], Decimal("500.00"),
             account=account, is_income=True,
@@ -289,7 +288,7 @@ class TestTheOpeningEquityIsTheSeed:
         )
         append_balance_assertion(
             db.session, account, Decimal("5363.56"),
-            at=_instant(2026, 4, 6),
+            at=display_instant(2026, 4, 6),
         )
         db.session.commit()
 
@@ -301,8 +300,8 @@ class TestTheOpeningEquityIsTheSeed:
         assert folded[date(2026, 4, 6)] == Decimal("5363.56")
 
     def test_the_fold_is_the_seed_plus_the_steps_and_nothing_else(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The pin that the fold adds NO term of its own (plan step X-f3c-2a).
 
         The fold used to re-derive the opening's emitted correction in order to
@@ -336,14 +335,14 @@ class TestTheOpeningEquityIsTheSeed:
         freeze_today(monkeypatch, date(2026, 4, 1))
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
+        _opened_at(account, display_instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("500.00"),
             settled_on=date(2026, 1, 15), name="between-books-and-assertion",
         )
         append_balance_assertion(
             db.session, account, Decimal("2000.00"),
-            _instant(2026, 3, 1),
+            display_instant(2026, 3, 1),
         )
         create_settled_cash_transaction(
             seed_user, seed_periods[6], Decimal("250.00"),

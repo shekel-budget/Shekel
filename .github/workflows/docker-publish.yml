@@ -116,7 +116,7 @@ jobs:
       # The real clock, in the display timezone: fails from December 1 while
       # next year is missing (scripts/check_tax_law.py).
       - name: Is next year's tax law in? (refuses from December 1)
-        run: python scripts/check_tax_law.py refuse
+        run: python -m scripts.check_tax_law refuse
 
       # The Unix time this law's refusal starts (midnight Eastern), for the
       # build's own check below.  An assignment, so a failing script fails
@@ -125,7 +125,7 @@ jobs:
         id: refuse_from
         shell: bash
         run: |
-          epoch="$(python scripts/check_tax_law.py refuse --starts-epoch)"
+          epoch="$(python -m scripts.check_tax_law refuse --starts-epoch)"
           echo "epoch=${epoch}" >> "${GITHUB_OUTPUT}"
 
   build-and-push:

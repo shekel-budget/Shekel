@@ -407,6 +407,7 @@ class TestContributionPerPeriodRange:
     """
 
     def _base(self, **overrides):
+        """A ``$10,000.00`` goal the schema accepts, with *overrides* over it."""
         data = {
             "account_id": "1", "name": "Emergency Fund",
             "target_amount": "10000.00",

@@ -12,7 +12,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import LedgerAccountKindEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.pay_stub import PayStub
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -34,6 +34,7 @@ from tests._test_helpers import (
     add_txn,
     create_loan_account,
     create_savings_account,
+    LoanSpec,
     make_salary_profile,
     restate_account_opening,
 )
@@ -56,7 +57,7 @@ def _opening_nets_by_period(scenario_id, account):
     money is not an answer.
     """
     nets = {}
-    for line in opening_lines(_db.session, linked_key(account), scenario_id):
+    for line in opening_lines(db.session, linked_key(account), scenario_id):
         filed = filed_period_id(line, account.user_id)
         nets[filed] = nets.get(filed, Decimal("0.00")) + line.amount
     return {period_id: net for period_id, net in nets.items() if net != 0}
@@ -76,9 +77,7 @@ class TestWhatAPaycheckMayHold:
         head = _added_head(user_id, 2)
         return user_id, head
 
-    def test_a_typed_row_is_refused_in_the_ruled_words(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_typed_row_is_refused_in_the_ruled_words(self, app, seed_user, seed_periods):
         """The ruling's own example: one row the owner typed, named."""
         with app.app_context():
             user_id, head = self._world(seed_user)
@@ -94,9 +93,7 @@ class TestWhatAPaycheckMayHold:
             )
             _unchanged(user_id, paydays, eras)
 
-    def test_items_in_two_paychecks_are_each_named(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_items_in_two_paychecks_are_each_named(self, app, seed_user, seed_periods):
         """One sentence per paycheck, then one remedy in the plural."""
         with app.app_context():
             user_id, head = self._world(seed_user)
@@ -113,7 +110,7 @@ class TestWhatAPaycheckMayHold:
 
     @pytest.mark.parametrize("status", [StatusEnum.DONE, StatusEnum.CANCELLED])
     def test_a_template_row_the_owner_marked_is_refused(
-        self, app, db, seed_user, seed_periods, status,
+        self, app, seed_user, seed_periods, status,
     ):
         """A template row paid or cancelled is the owner's act.
 
@@ -137,9 +134,7 @@ class TestWhatAPaycheckMayHold:
 
             assert "(Rent)" in _held(user_id, seed_periods[0])
 
-    def test_a_template_row_the_owner_changed_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_template_row_the_owner_changed_is_refused(self, app, seed_user, seed_periods):
         """An override is the owner's figure, not the template's."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -153,9 +148,7 @@ class TestWhatAPaycheckMayHold:
 
             assert "(Rent)" in _held(user_id, seed_periods[0])
 
-    def test_a_template_row_holding_a_purchase_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_template_row_holding_a_purchase_is_refused(self, app, seed_user, seed_periods):
         """Untouched but for a purchase: the purchase is the owner's money."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -170,9 +163,7 @@ class TestWhatAPaycheckMayHold:
 
             assert "(Rent)" in _held(user_id, seed_periods[0])
 
-    def test_a_transfer_made_by_hand_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_made_by_hand_is_refused(self, app, seed_user, seed_periods):
         """A one-time transfer refuses the removal, counted as one item."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -197,9 +188,7 @@ class TestWhatAPaycheckMayHold:
 
             assert message.startswith("The 2025-12-19 paycheck holds 1 item ")
 
-    def test_a_pay_stub_on_a_removed_payday_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_pay_stub_on_a_removed_payday_is_refused(self, app, seed_user, seed_periods):
         """A stub sits on a paycheck the app holds (R-SAL49)."""
         with app.app_context():
             user_id, head = self._world(seed_user)
@@ -217,7 +206,7 @@ class TestWhatAPaycheckMayHold:
             )
 
     def test_a_template_row_paid_then_undone_goes_with_the_paycheck(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The undo removes the payment, so the row is an untouched one again.
 
@@ -251,7 +240,7 @@ class TestWhatAPaycheckMayHold:
             ).count() == 0
 
     def test_a_transfer_paid_then_undone_goes_with_the_paycheck(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The transfer's twin: both sides' records go at the undo, so nothing refuses.
 
@@ -287,9 +276,7 @@ class TestWhatAPaycheckMayHold:
                 id=transfer_id,
             ).count() == 0
 
-    def test_template_rows_alone_go_with_the_paycheck(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_template_rows_alone_go_with_the_paycheck(self, app, seed_user, seed_periods):
         """The control: the same world with nothing the owner made is removed."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -321,7 +308,7 @@ class TestAnOpeningIsReFiled:
     """
 
     def test_an_account_opening_filed_in_an_added_paycheck_goes_back(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Review 1's first probe: the add, then the removal."""
         with app.app_context():
@@ -332,7 +319,7 @@ class TestAnOpeningIsReFiled:
             nets = _opening_nets_by_period(scenario, seed_user["account"])
             added_first = head[0].id
             assert set(nets) == {added_first}, "the opening's money sits in the head"
-            totals = worked_out_totals(_db.session, user_id)
+            totals = worked_out_totals(db.session, user_id)
 
             assert pay_period_admin.remove_earlier_pay_periods(
                 user_id, seed_periods[0].id,
@@ -344,18 +331,20 @@ class TestAnOpeningIsReFiled:
             assert _opening_nets_by_period(scenario, seed_user["account"]) == {
                 seed_periods[0].id: nets[added_first],
             }
-            assert worked_out_totals(_db.session, user_id) == totals
+            assert worked_out_totals(db.session, user_id) == totals
 
     def test_a_loans_opening_filed_in_an_added_paycheck_goes_back(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Review 1's second probe: a loan from 2020, then the add and the removal."""
         with app.app_context():
             user_id = seed_user["user"].id
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=date(2020, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=date(2020, 1, 1),
+                ),
             )
             db.session.commit()
             head = _added_head(user_id, 2)
@@ -364,7 +353,7 @@ class TestAnOpeningIsReFiled:
             nets = _opening_nets_by_period(scenario, loan)
             added_first = head[0].id
             assert set(nets) == {added_first}, "the loan opening's money sits in the head"
-            totals = worked_out_totals(_db.session, user_id)
+            totals = worked_out_totals(db.session, user_id)
 
             assert pay_period_admin.remove_earlier_pay_periods(
                 user_id, seed_periods[0].id,
@@ -374,7 +363,7 @@ class TestAnOpeningIsReFiled:
             assert _opening_nets_by_period(scenario, loan) == {
                 seed_periods[0].id: nets[added_first],
             }
-            assert worked_out_totals(_db.session, user_id) == totals
+            assert worked_out_totals(db.session, user_id) == totals
 
 
 class TestNoWorkedOutTotalMoves:
@@ -387,7 +376,7 @@ class TestNoWorkedOutTotalMoves:
     """
 
     def test_a_loans_and_an_accounts_openings_in_the_head_move_no_total(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Openings and a loan's planned payments in the added paychecks; every total equal.
 
@@ -401,16 +390,18 @@ class TestNoWorkedOutTotalMoves:
             user_id = seed_user["user"].id
             checking = seed_user["account"]
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=date(2020, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=date(2020, 1, 1),
+                ),
             )
             _monthly_transfer_from(seed_user, loan, date(2025, 11, 24))
             db.session.commit()
             head = _added_head(user_id, 3)
             held = {period.id for period in head}
             db.session.commit()
-            assert _db.session.query(Transfer).filter(
+            assert db.session.query(Transfer).filter(
                 Transfer.pay_period_id.in_(held),
             ).count() == 2, "the head must hold the loan's planned payments"
             # The equity an account's opening books against, and a loan's: no
@@ -424,7 +415,7 @@ class TestNoWorkedOutTotalMoves:
             def _filed_openings():
                 """Return the kinds of opening the worked-out ledger files, per paycheck."""
                 filed = {}
-                for _scenario_id, line in owner_worked_out_lines(_db.session, user_id):
+                for _scenario_id, line in owner_worked_out_lines(db.session, user_id):
                     if line.key.kind in openings:
                         filed.setdefault(
                             filed_period_id(line, user_id), set(),
@@ -433,7 +424,7 @@ class TestNoWorkedOutTotalMoves:
 
             assert _filed_openings() == {head[0].id: openings}
             scenario = seed_user["scenario"].id
-            before = worked_out_totals(_db.session, user_id)
+            before = worked_out_totals(db.session, user_id)
             # What each opening books, debit-positive: Checking's stated
             # $1,000.00, and the loan's principal owed, a liability's credit.
             assert before[(scenario, linked_key(checking))] == Decimal("1000.00")
@@ -444,5 +435,5 @@ class TestNoWorkedOutTotalMoves:
             ) == 3
             db.session.commit()
 
-            assert worked_out_totals(_db.session, user_id) == before
+            assert worked_out_totals(db.session, user_id) == before
             assert _filed_openings() == {seed_periods[0].id: openings}

@@ -16,7 +16,8 @@ depends_on = None
 
 def upgrade():
     """Apply forward migration."""
-    op.add_column('user_settings', sa.Column('low_balance_threshold', sa.Integer(), nullable=True), schema='auth')
+    op.add_column('user_settings', sa.Column('low_balance_threshold', sa.Integer(), nullable=True),
+                  schema='auth')
 
 
 def downgrade():

@@ -63,14 +63,19 @@ _HASH_SEED = "0"
 #: to ``DATABASE_URL`` and only the deploy step blanks, so the boot would connect where it
 #: named.  Honoured by every python-dotenv pinned since 2026-03-21 (1.2.2 on).
 _NO_DOTENV = ("PYTHON_DOTENV_DISABLED", "1")
+#: What an image's ``Dockerfile`` sets to folders of the image: its venv's programs, and the
+#: app's folder, where Python looks for ``app`` (from step#7298).  Each probe puts its side's own
+#: tree there itself.
+_THE_IMAGES_FOLDERS = frozenset({"PATH", "PYTHONPATH"})
 #: How much of a refused deploy's stderr the report quotes.
 _QUOTED_LINES = 20
 
 
 def image_environment(worktree: Path) -> dict[str, str]:
     """What production gives the app beside its secrets and URLs, read from the side's own
-    tree: every ``ENV`` of its ``Dockerfile``'s last stage but ``PATH``, which names the
-    image's venv (:func:`bench.dockerfile_environment`), the app's ``TZ`` among them, and the
+    tree: every ``ENV`` of its ``Dockerfile``'s last stage (:func:`bench.dockerfile_environment`),
+    the app's ``TZ`` among them, but the two that name the image's own folders
+    (:data:`_THE_IMAGES_FOLDERS`), which this machine does not hold; and the
     ``PASSKEY_ORIGIN`` its production compose file names, where it names one: a tree from before
     task#3488 names none, and its app reads none.
 
@@ -93,7 +98,8 @@ def image_environment(worktree: Path) -> dict[str, str]:
     if len(origins) > 1:
         raise bench.BenchError(
             f"{worktree / _COMPOSE} names {len(origins)} PASSKEY_ORIGIN lines, not one")
-    environment = {name: value for name, value in image.items() if name != "PATH"}
+    environment = {name: value for name, value in image.items()
+                   if name not in _THE_IMAGES_FOLDERS}
     if origins:
         environment["PASSKEY_ORIGIN"] = origins[0]
     return environment

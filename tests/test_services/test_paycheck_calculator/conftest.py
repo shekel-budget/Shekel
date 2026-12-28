@@ -23,8 +23,8 @@ from ._helpers import (
 # ── Pytest Fixtures ──────────────────────────────────────────────
 
 
-@pytest.fixture
-def simple_bracket_set():
+@pytest.fixture(name="simple_bracket_set")
+def _simple_bracket_set():
     """2-bracket progressive set: 10% up to $50k, 22% above."""
     return FakeFederalRules(
         standard_deduction=Decimal("15000"),
@@ -35,14 +35,14 @@ def simple_bracket_set():
     )
 
 
-@pytest.fixture
-def nc_state_config():
+@pytest.fixture(name="nc_state_config")
+def _nc_state_config():
     """NC flat rate 4.5%."""
     return FakeStateTaxRules(flat_rate="0.045")
 
 
-@pytest.fixture
-def standard_fica():
+@pytest.fixture(name="standard_fica")
+def _standard_fica():
     """Standard 2026 FICA rates."""
     return FakeFicaRules()
 

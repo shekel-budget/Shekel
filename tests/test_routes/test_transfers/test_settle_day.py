@@ -143,7 +143,7 @@ class TestTransferSettleDayEditDoor:
         }
 
     def test_a_RE_SUBMITTED_day_does_not_restate_its_basis(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Plan step **X-az**: the ECHO rule at the TRANSFER PATCH.
 
@@ -210,7 +210,7 @@ class TestTransferSettleDayEditDoor:
             )
 
     def test_a_transfer_day_the_owner_MOVED_is_their_own(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The firing half of the rule above, so it is not "never restate".
 
@@ -239,7 +239,7 @@ class TestTransferSettleDayEditDoor:
             assert bases == {BankDay(corrected, HowKnown.OWNER)}
 
     def test_the_LEG_door_of_the_transfer_PATCH_echoes_too(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Plan step **X-az**: the ECHO rule at the grid's status door.
 

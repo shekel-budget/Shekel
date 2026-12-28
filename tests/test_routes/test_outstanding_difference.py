@@ -7,7 +7,7 @@ typed covers its day (ruling#5020, step#1226), so a case about the footer types 
 balance AFTER its file, as he does: import, match, then type.
 
 **What is graded here and what is graded one layer down.**  The service suites
-own the money -- ``tests/test_services/test_outstanding_difference.py`` owns
+own the money -- ``tests/test_services/test_outstanding_difference/`` owns
 the subtraction and its scope, and
 ``tests/test_services/test_bank_agreement/`` owns the span verdict and its
 four firing controls.  This file owns what a browser can reach: that the card
@@ -25,6 +25,8 @@ fragment is that same shape, so the same case is asserted for it.
 
 from datetime import date, timedelta
 from decimal import Decimal
+
+import pytest
 
 from app.extensions import db
 from app.services import account_service, cash_anchor_service, outstanding_difference
@@ -91,7 +93,7 @@ def _reconciled_account(seed_user, seed_periods):
         ),
     )
     _seed_import(
-        db, account, stated="350.00",
+        account, stated="350.00",
         effective_on=date(2026, 3, 2),
         proved=True,
         lines=[(date(2026, 3, 2), "-50.00")],
@@ -142,9 +144,8 @@ class TestTheCardRendersOnThePage:
             assert fragment.strip()
             assert fragment.strip() in page
 
-    def test_the_region_refreshes_on_balanceChanged(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_region_refreshes_on_balanceChanged(self, app, auth_client, seed_user):
         """Both sides of the figure move on that event, so the card listens.
 
         A true-up appends the assertion the difference is measured against, and
@@ -259,9 +260,8 @@ class TestTheCardIsWithheldWhereTheQuestionDoesNotApply:
             assert fragment.status_code == 200
             assert fragment.get_data(as_text=True).strip() == ""
 
-    def test_an_AMORTIZING_account_404s_on_the_fragment(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_AMORTIZING_account_404s_on_the_fragment(self, app, auth_client, seed_user):
         """The kind gate, on the fragment and not only on the page.
 
         A loan's balance is not a cash anchor (ruling D4 / plan step A1,
@@ -286,10 +286,8 @@ class TestTheCardIsWithheldWhereTheQuestionDoesNotApply:
 class TestAnotherOwnerCannotReachIt:
     """404 for both "not found" and "not yours"."""
 
-    def test_a_second_owner_gets_404_on_the_fragment(
-        self, app, second_auth_client, seed_user, seed_second_user,
-        seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("second_auth_client", "seed_periods")
+    def test_a_second_owner_gets_404_on_the_fragment(self, app, second_auth_client, seed_user):
         """The security response rule, and the URL still ROUTES.
 
         Asserted together on purpose: a 404 from the URL MAP and a 404 from the
@@ -316,7 +314,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
     """
 
     def test_a_RECONCILING_span_says_so_and_links_to_the_comparison(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Every day imported, compared and agreeing, and the difference ZERO.
 
@@ -339,7 +337,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             assert f"/accounts/{account.id}/statements/agreement" in body
 
     def test_a_DISAGREEING_span_counts_the_days_rather_than_claiming_none(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The one span day carries a row the bank never posted.
 
@@ -365,7 +363,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             assert "that were compared" in body
 
     def test_a_GAP_between_two_imports_is_said_ONCE(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The two uncompared counts share no day, so the card says each once.
 
@@ -388,14 +386,14 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
                 ),
             )
             _seed_import(
-                db, account, stated="1000.00", effective_on=date(2026, 3, 2),
+                account, stated="1000.00", effective_on=date(2026, 3, 2),
                 proved=True,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
             )
             _seed_import(
-                db, account,
+                account,
                 lines=[(date(2026, 3, 5), "-25.00"),
                        (date(2026, 3, 6), "-10.00")],
                 file_name="second.csv",
@@ -422,7 +420,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             assert "fall inside an imported statement" not in said
 
     def test_BOTH_uncompared_counts_are_said_and_ADD_UP(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Days no statement covers, AND imported days the comparison never drew.
 
@@ -437,13 +435,13 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"],
+                seed_user["account"],
                 lines=[(date(2024, 1, 5), "-5.00"),
                        (date(2024, 1, 10), "-5.00")],
                 file_name="old.csv",
             )
             _seed_import(
-                db, seed_user["account"],
+                seed_user["account"],
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
                 file_name="new.csv",
@@ -478,8 +476,8 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             assert 781 + 6 == over.unchecked
 
     def test_an_EMPTY_span_says_the_books_open_after_the_declaration(
-        self, app, auth_client, seed_user, seed_periods, db,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """A brand-new account: the books open on the day it declares.
 
         The footer must not say a statement agrees or disagrees -- there is no
@@ -526,7 +524,7 @@ class TestABankFileAnswersIt:
         _build_a_difference(seed_user, seed_periods)
         assert "$150.00" in self._card(auth_client, checking)
 
-        _seed_import(db, checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
+        _seed_import(checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
         db.session.commit()
 
         assert self._card(auth_client, checking) == ""
@@ -542,7 +540,7 @@ class TestABankFileAnswersIt:
         _build_a_difference(seed_user, seed_periods)
 
         _seed_import(
-            db, checking, lines=[(date(2026, 3, 1), "-5.00"), (date(2026, 3, 2), "-9.00")],
+            checking, lines=[(date(2026, 3, 1), "-5.00"), (date(2026, 3, 2), "-9.00")],
         )
         db.session.commit()
 
@@ -554,7 +552,7 @@ class TestABankFileAnswersIt:
         """$990.00 typed for Mar 3 once the file is in: 990 - 850 = $140.00."""
         checking = seed_user["account"]
         _build_a_difference(seed_user, seed_periods)
-        _seed_import(db, checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
+        _seed_import(checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
 
         _types_after_the_file(checking, "990.00", _ON)
 
@@ -582,7 +580,7 @@ class TestABankFileAnswersIt:
         before = self._card(auth_client, card)
         assert "-$20.00" in before
 
-        _seed_import(db, card, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
+        _seed_import(card, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
         db.session.commit()
 
         assert "-$20.00" in self._card(auth_client, card)

@@ -3,6 +3,9 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.services.cash_ledger import (
     ReconciledThrough,
     reconciled_through,
@@ -11,6 +14,7 @@ from app.services.cash_ledger import (
 from app.services.balance_at._assertions import assertion_corrections
 from app.services.money_moved import moved_on
 from app.utils.dates import DISPLAY_TIMEZONE, to_display_date
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     account_never_asserted,
     create_savings_account,
@@ -20,13 +24,7 @@ from tests._test_helpers import (
 )
 
 from ._helpers import (
-    _instant,
-    _opened_at,
-    _assert_balance,
-    _money_steps,
-    _corrections,
-    _running_balance,
-    _fold_at,
+    _opened_at, _assert_balance, _money_steps, _corrections, _running_balance, _fold_at,
 )
 
 
@@ -49,8 +47,8 @@ class TestTheClosingBalancePartition:
     """
 
     def test_a_settle_recorded_after_the_assertion_is_still_absorbed(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """$108.15 and $131.60 recorded 10 minutes later move NOTHING.
 
         Hand-computed: both expenses carry the assertion's own civil day, so the
@@ -78,10 +76,10 @@ class TestTheClosingBalancePartition:
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
         period = seed_periods[6]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         _assert_balance(
             account, Decimal("2932.41"),
-            _instant(2026, 7, 24, 12, 57, 8),
+            display_instant(2026, 7, 24, 12, 57, 8),
         )
         # Both were RECORDED minutes after the assertion and both carry its own
         # civil day, which is the shape ruling R-DH (a) turns on: the settle day
@@ -95,9 +93,7 @@ class TestTheClosingBalancePartition:
 
         assert _running_balance(account, scenario) == Decimal("2932.41")
 
-    def test_a_settle_before_the_assertion_is_absorbed(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+    def test_a_settle_before_the_assertion_is_absorbed(self, seed_user, seed_periods, monkeypatch):
         """A $50.00 expense settled 57 minutes EARLIER moves nothing.
 
         The user asserted $2,932.41 at 12:57:08 having already spent the $50.00
@@ -110,8 +106,8 @@ class TestTheClosingBalancePartition:
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
         period = seed_periods[6]
-        _opened_at(account, _instant(2026, 1, 1))
-        asserted_at = _instant(2026, 7, 24, 12, 57, 8)
+        _opened_at(account, display_instant(2026, 1, 1))
+        asserted_at = display_instant(2026, 7, 24, 12, 57, 8)
         _assert_balance(account, Decimal("2932.41"), asserted_at)
         create_settled_cash_transaction(
             seed_user, period, Decimal("50.00"),
@@ -125,8 +121,8 @@ class TestTheClosingBalancePartition:
         assert _running_balance(account, scenario) == Decimal("2932.41")
 
     def test_a_settle_at_exactly_the_assertion_instant_is_absorbed(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The boundary is ``<=``: a source on the assertion's own day is inside it.
 
         A source dated the assertion's own civil day is subsumed by its reset
@@ -139,8 +135,8 @@ class TestTheClosingBalancePartition:
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
         period = seed_periods[6]
-        _opened_at(account, _instant(2026, 1, 1))
-        asserted_at = _instant(2026, 7, 24, 12, 57, 8)
+        _opened_at(account, display_instant(2026, 1, 1))
+        asserted_at = display_instant(2026, 7, 24, 12, 57, 8)
         _assert_balance(account, Decimal("2932.41"), asserted_at)
         create_settled_cash_transaction(
             seed_user, period, Decimal("77.00"),
@@ -153,8 +149,8 @@ class TestTheClosingBalancePartition:
         assert _running_balance(account, scenario) == Decimal("2932.41")
 
     def test_both_same_day_settles_go_with_the_assertion_whatever_the_order(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The discriminating control: one civil day, ONE answer (ruling R-DH (a)).
 
         Both expenses carry the civil date 2026-07-24, exactly as the assertion
@@ -176,8 +172,8 @@ class TestTheClosingBalancePartition:
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
         period = seed_periods[6]
-        _opened_at(account, _instant(2026, 1, 1))
-        asserted_at = _instant(2026, 7, 24, 12, 57, 8)
+        _opened_at(account, display_instant(2026, 1, 1))
+        asserted_at = display_instant(2026, 7, 24, 12, 57, 8)
         _assert_balance(account, Decimal("2932.41"), asserted_at)
         earlier = create_settled_cash_transaction(
             seed_user, period, Decimal("40.00"),
@@ -208,8 +204,8 @@ class TestEveryAssertionIsReplayed:
     """The past is the assertion history, not today's assertion carried back."""
 
     def test_three_assertions_each_reset_the_running_balance(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """Hand-computed corrections and a per-date fold across the history.
 
         Stream: the account's own origination assertion, $1,000.00 on the
@@ -244,13 +240,13 @@ class TestEveryAssertionIsReplayed:
             seed_user, period, Decimal("200.00"),
             settled_on=date(2026, 2, 1), name="feb spend",
         )
-        march = _instant(2026, 3, 1)
+        march = display_instant(2026, 3, 1)
         _assert_balance(account, Decimal("900.00"), march)
         create_settled_cash_transaction(
             seed_user, period, Decimal("300.00"),
             settled_on=date(2026, 4, 1), name="apr spend",
         )
-        may = _instant(2026, 5, 1)
+        may = display_instant(2026, 5, 1)
         _assert_balance(account, Decimal("500.00"), may)
         db.session.commit()
 
@@ -303,9 +299,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
     a BUSINESS day that does not follow the recording order, and none at all.
     """
 
-    def test_they_agree_on_an_account_with_several_assertions(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_they_agree_on_an_account_with_several_assertions(self, seed_user):
         """Three assertions on three different days -- both answer the last.
 
         Hand-computed: the account's own origination, a re-assertion on
@@ -316,14 +311,14 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         together, which equality alone cannot catch.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         _assert_balance(
             account, Decimal("1200.00"),
-            _instant(2026, 2, 15, 9, 0, 0),
+            display_instant(2026, 2, 15, 9, 0, 0),
         )
         _assert_balance(
             account, Decimal("1400.00"),
-            _instant(2026, 3, 20, 9, 0, 0),
+            display_instant(2026, 3, 20, 9, 0, 0),
         )
         db.session.commit()
 
@@ -334,9 +329,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
             date(2026, 3, 20),
         )
 
-    def test_they_agree_when_the_business_day_defies_the_recording_order(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_they_agree_when_the_business_day_defies_the_recording_order(self, seed_user):
         """The shape that broke the retired third statement, reproduced.
 
         ``observed_on`` has been USER-SUPPLIED since plan step 2, so a user can
@@ -353,11 +347,11 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         the recording clock without failing.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         # Recorded FIRST, for the LATER business day.
         _assert_balance(
             account, Decimal("1400.00"),
-            _instant(2026, 3, 20, 9, 0, 0),
+            display_instant(2026, 3, 20, 9, 0, 0),
         )
         # Recorded SECOND, for an EARLIER business day -- the back-fill.  The
         # two clocks MUST be given separately here: the fixture built both from
@@ -367,8 +361,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         # the test could not fail).
         _assert_balance(
             account, Decimal("1200.00"),
-            _instant(2026, 2, 15, 9, 0, 0),
-            recorded_at=_instant(2026, 4, 1, 9, 0, 0),
+            display_instant(2026, 2, 15, 9, 0, 0),
+            recorded_at=display_instant(2026, 4, 1, 9, 0, 0),
         )
         db.session.commit()
 
@@ -379,9 +373,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
             date(2026, 3, 20),
         )
 
-    def test_they_agree_that_an_unasserted_account_has_no_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_they_agree_that_an_unasserted_account_has_no_day(self, seed_user):
         """Both answer ``None``, which reconciles nothing.
 
         The honest answer for an account with no declared balance to be inside
@@ -403,9 +396,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         assert reconciled_through(account.id) == ReconciledThrough(None)
         assert not walk.reconciled_through.covers(date(2026, 3, 20))
 
-    def test_the_sql_form_answers_for_ONE_account(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_sql_form_answers_for_ONE_account(self, seed_user):
         """A second account's later assertion does not become this one's.
 
         ``reconciled_through`` is a ``MAX`` and the account scope is the only
@@ -426,17 +418,17 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         cover a purchase posted 2026-09-09.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         _assert_balance(
             account, Decimal("1000.00"),
-            _instant(2026, 3, 1, 9, 0, 0),
+            display_instant(2026, 3, 1, 9, 0, 0),
         )
         other = create_savings_account(
             seed_user, db.session, "Other", Decimal("5000.00"),
         )
         _assert_balance(
             other, Decimal("5000.00"),
-            _instant(2026, 9, 9, 9, 0, 0),
+            display_instant(2026, 9, 9, 9, 0, 0),
         )
         db.session.commit()
 

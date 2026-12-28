@@ -25,7 +25,6 @@ they read the paycheck a fresh pass prices instead.
 """
 
 import logging
-from decimal import Decimal
 
 import pytest
 import sqlalchemy
@@ -41,8 +40,9 @@ from tests._test_helpers import make_salary_profile, leftover_answer_for
 
 def _linked_profile(seed_user, db_session):
     """An active profile priced through a template with a cadence."""
-    # pylint: disable=import-outside-toplevel  -- the test-helper module's
+    # Pylint: ``import-outside-toplevel`` -- the test-helper module's
     # own convention, so this file's import block stays the service's.
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import TxnTypeEnum
     from app.models.transaction_template import TransactionTemplate
@@ -58,7 +58,7 @@ def _linked_profile(seed_user, db_session):
     )
     db_session.add(template)
     db_session.flush()
-    make_every_period_rule(db_session, template)
+    make_every_period_rule(template)
     profile = make_salary_profile(seed_user, db_session)
     profile.template_id = template.id
     db_session.flush()
@@ -68,8 +68,9 @@ def _linked_profile(seed_user, db_session):
 class TestTheServiceTakesThePassAndReturnsWhatItKept:
     """The contract the move from the route tier changed (R-SAL24)."""
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_retained_ids_come_back_rather_than_being_flashed(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """A conflict's retained rows are the return value, in full.
 
@@ -83,8 +84,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             db.session.commit()
             seen = {}
 
-            def _conflict(template, schedule, scenario_id, *, effective_from):
-                seen["template"] = template
+            def _conflict(template, _schedule, _scenario_id, *, effective_from):
+                seen.update(template=template, effective_from=effective_from)
                 raise RecurrenceConflict(overridden=[1], retained=[7, 9])
 
             monkeypatch.setattr(
@@ -97,10 +98,10 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
             assert retained == [7, 9]
             assert seen["template"] is profile.template
+            assert seen["effective_from"] == ctx.as_of
 
-    def test_a_clean_regeneration_returns_nothing_kept(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_clean_regeneration_returns_nothing_kept(self, app, seed_user):
         """No conflict, no retained rows: an empty list, never ``None``.
 
         The route hands the answer straight to ``flash_retained_notice``,
@@ -116,9 +117,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
             assert retained == []
 
-    def test_it_prices_no_paycheck_and_states_no_amount(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_prices_no_paycheck_and_states_no_amount(self, app, seed_user, monkeypatch):
         """The regeneration redraws rows and writes no figure (plan step X-bp).
 
         It re-stated the template's ``default_amount`` at today's net until
@@ -142,9 +142,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             db.session.flush()
             assert template_amount_service.amount_versions(profile.template) == []
 
-    def test_a_profile_with_no_template_is_left_alone(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_profile_with_no_template_is_left_alone(self, app, seed_user, monkeypatch):
         """No template, no rows to regenerate: nothing priced, nothing called."""
         with app.app_context():
             profile = make_salary_profile(seed_user, db.session)
@@ -165,8 +164,9 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
             assert salary_regeneration.regenerate_salary_transactions(ctx, profile) == []
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_database_error_is_logged_with_the_profile_and_re_raised(
-        self, app, db, seed_user, seed_periods_today, monkeypatch, caplog,
+        self, app, seed_user, monkeypatch, caplog,
     ):
         """The narrow catch is a logging hook, not a swallow (C-46 / F-145)."""
         with app.app_context():
@@ -190,9 +190,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
                 for record in caplog.records
             ), "the failure was re-raised without the profile id being logged"
 
-    def test_a_lost_race_is_re_raised_and_logged_as_a_conflict(
-        self, app, db, seed_user, seed_periods_today, caplog,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_lost_race_is_re_raised_and_logged_as_a_conflict(self, app, seed_user, caplog):
         """A ``StaleDataError`` from the walk's flush leaves as itself, logged at INFO only.
 
         A lost version race is not a failure of the regeneration, and the
@@ -244,8 +243,9 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             ], "a lost race was logged as a failure of the regeneration"
             db.session.rollback()
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_failed_flush_is_logged_with_the_profile_it_expired(
-        self, app, db, seed_user, seed_periods_today, monkeypatch, caplog,
+        self, app, seed_user, monkeypatch, caplog,
     ):
         """A flush that fails inside the walk expires the profile; the log still names it.
 

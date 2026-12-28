@@ -6,12 +6,14 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.utils.dates import add_months
 from tests._test_helpers import (
     create_loan_account,
     create_savings_account,
     create_settled_cash_transaction,
     create_transfer,
+    LoanSpec,
     one_off_row_of,
     restate_account_opening,
 )
@@ -66,7 +68,7 @@ def family(figures: "dict[str, str]", word: str) -> "dict[str, str]":
     }
 
 
-def build_world(db, seed_user, periods) -> World:
+def build_world(seed_user, periods) -> World:
     """Commit the owner :class:`World` describes over ``seed_user`` and ``seed_periods_today``."""
     checking, categories = seed_user["account"], seed_user["categories"]
     first = periods[0].start_date
@@ -80,7 +82,8 @@ def build_world(db, seed_user, periods) -> World:
     loan_opened = add_months(first.replace(day=1), -_LOAN_MONTHS_BEFORE)
     restate_account_opening(db.session, checking, loan_opened)
     loan = create_loan_account(
-        seed_user, db.session, principal=Decimal("12000.00"), origination_date=loan_opened,
+        seed_user, db.session,
+        LoanSpec(principal=Decimal("12000.00"), origination_date=loan_opened),
     )
     groceries = create_settled_cash_transaction(
         seed_user, periods[1], Decimal("40.00"), category=categories["Groceries"],

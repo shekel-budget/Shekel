@@ -168,7 +168,7 @@ def _repeating_template(owner):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     db.session.refresh(template)
     return template
 

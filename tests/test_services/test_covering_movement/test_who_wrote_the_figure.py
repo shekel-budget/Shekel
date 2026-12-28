@@ -30,10 +30,12 @@ from tests._events import (
     event,
     event_of,
     in_balance,
+    matches,
     paid,
     purchases_of,
     reopened,
     shown,
+    unmatched,
 )
 from tests._test_helpers import (
     an_entered_day,
@@ -77,6 +79,28 @@ def _born_from_a_line(seed_user, envelope, day):
     return db.session.get(TransactionEntry, born.ref)
 
 
+def _left_with_the_banks_word(seed_user, envelope, day):
+    """A purchase in *envelope* holding the bank's $12.79 and *day*, its match undone.
+
+    It was typed at $12.75.  While the match stands neither can be changed (ruling#563), and
+    undoing it leaves both.
+    """
+    bought_it = entry_service.create_entry(
+        envelope.id, seed_user["user"].id,
+        EntryDetails(
+            figure=typed(Decimal("12.75")), description="Kroger", purchased_on=day,
+        ),
+    )
+    unmatched(shown(
+        event(bought_it.side.id), Decimal("-12.79"), day, difference=Decimal("-0.04"),
+    ))
+    entry = db.session.get(TransactionEntry, bought_it.side.id)
+    assert (entry.amount, entry.figure_source_id) == (
+        Decimal("12.79"), _source(MovementFigureSourceEnum.OBSERVED),
+    )
+    return entry
+
+
 class TestTheSourceFollowsWhoStatedTheFigure:
     """A corrected figure is labelled by WHO STATED it, never by the day.
 
@@ -116,7 +140,8 @@ class TestTheSourceFollowsWhoStatedTheFigure:
 
         The reconcile-then-correct shape ruling R-BAL61 measured (5 settled
         rows on the 2026-09-18 restore): the matcher confirmed the DAY, and
-        a person later typed the figure through the popover.  The old
+        a person later typed the figure through the popover, once the match is
+        undone (ruling#563), which leaves the bank's day.  The old
         inference (``_source_of`` over the day's basis) labelled that figure
         the bank's; delete this leaf's change and this fails.
         """
@@ -126,6 +151,7 @@ class TestTheSourceFollowsWhoStatedTheFigure:
             assert _only_movement(txn).figure_source_id == _source(
                 MovementFigureSourceEnum.RESOLVED,
             )
+            unmatched(matches()[0])
             transaction_service.apply_requested_status(
                 txn, txn.status_id,
                 stated=transaction_service.StatedRecord(figure=typed(Decimal("148.40"))),
@@ -302,6 +328,7 @@ class TestThePurchaseDoorsStateTheSource:
     """Who wrote the figure, by the door that wrote it."""
 
     def test_a_hand_typed_purchase_is_typed(self, app, seed_user, seed_periods):
+        """A ``$12.79`` purchase typed in by hand has a figure a person wrote."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             entry = entry_service.create_entry(
@@ -326,10 +353,12 @@ class TestThePurchaseDoorsStateTheSource:
     def test_a_human_amount_edit_makes_a_bank_figure_typed(
         self, app, seed_user, seed_periods,
     ):
+        """A bank line's purchase retyped as ``$12.97`` becomes a figure a person wrote."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
-            db.session.flush()
+            entry = _left_with_the_banks_word(
+                seed_user, envelope, seed_periods[0].start_date,
+            )
             entry_service.update_entry(
                 entry.id, seed_user["user"].id, figure=typed(Decimal("12.97")),
             )
@@ -376,8 +405,9 @@ class TestThePurchaseDoorsStateTheSource:
         """
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
-            db.session.flush()
+            entry = _left_with_the_banks_word(
+                seed_user, envelope, seed_periods[0].start_date,
+            )
             entry_service.update_entry(
                 entry.id, seed_user["user"].id,
                 figure=typed(Decimal("13.00")),
@@ -414,10 +444,12 @@ class TestThePurchaseDoorsStateTheSource:
     def test_a_day_only_edit_on_the_owners_word_leaves_the_source_alone(
         self, app, seed_user, seed_periods,
     ):
+        """A bank line's purchase given another day keeps a figure the bank wrote."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
-            entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
-            db.session.flush()
+            entry = _left_with_the_banks_word(
+                seed_user, envelope, seed_periods[0].start_date,
+            )
             entry_service.update_entry(
                 entry.id, seed_user["user"].id,
                 settle_day=an_entered_day(seed_periods[0].start_date + timedelta(days=1)),
@@ -454,6 +486,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
     def test_the_entry_doors_refuse_the_record(
         self, app, seed_user, seed_periods,
     ):
+        """A payment can be neither edited nor deleted through the purchase doors, and stays."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             _settle(envelope)
@@ -552,6 +585,7 @@ class TestTheCatalogueIsSeededAndResolvable:
 
     @pytest.mark.parametrize("member", list(MovementFigureSourceEnum))
     def test_each_member_resolves(self, app, member):
+        """Each kind of source has a row of its own."""
         with app.app_context():
             assert isinstance(_source(member), int)
 
@@ -593,6 +627,7 @@ class TestTheRecordTakesTheSourceOffTheMovement:
     def test_a_typed_correction_reads_typed_off_its_movement(
         self, app, seed_user, seed_periods,
     ):
+        """A bill paid at a typed ``$150.00`` reads back as ``$150.00``, written by a person."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn, submitted=typed(Decimal("150.00")))
@@ -644,6 +679,7 @@ class TestTheRecordTakesTheSourceOffTheMovement:
     def test_a_derived_zero_record_is_a_close_of_nothing(
         self, app, seed_user, seed_periods,
     ):
+        """A ``$0.00`` bill ticked paid holds no movement, and its record states no figure."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0], "0.00")
             _settle(txn)
@@ -657,6 +693,7 @@ class TestTheRecordTakesTheSourceOffTheMovement:
     def test_a_purchases_record_reads_no_source(
         self, app, seed_user, seed_periods,
     ):
+        """An envelope paid from its ``$12.79`` purchase has a record that states no figure."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             entry_service.create_entry(

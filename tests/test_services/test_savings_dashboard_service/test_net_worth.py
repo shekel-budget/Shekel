@@ -8,7 +8,10 @@ R-BAL301).
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
+from app.extensions import db
 from app.models.ref import AccountType
 from app.services import savings_dashboard_service
 from app.services import account_service
@@ -31,9 +34,8 @@ class TestNetWorthHero:
     liabilities by arithmetic -- and liquid is the liquid-account balance sum.
     """
 
-    def test_assets_minus_liabilities(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_assets_minus_liabilities(self, app, seed_user):
         """Net worth is total assets minus what the liabilities owe.
 
         Checking ($1,000) + Savings ($4,000) are assets; a $240,000
@@ -63,9 +65,8 @@ class TestNetWorthHero:
             # 5000.00 - 240000.00 = -235000.00
             assert nw.today.net_worth == Decimal("-235000.00")
 
-    def test_total_liabilities_is_positive_magnitude(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_total_liabilities_is_positive_magnitude(self, app, seed_user):
         """A liability contributes a POSITIVE total_liabilities, not negative."""
         with app.app_context():
             _add_mortgage_account(
@@ -79,9 +80,8 @@ class TestNetWorthHero:
             assert nw.today.total_liabilities == Decimal("240000.00")
             assert nw.today.total_liabilities > Decimal("0.00")
 
-    def test_a_negative_balance_liability_still_adds_its_magnitude(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_negative_balance_liability_still_adds_its_magnitude(self, app, seed_user):
         """A liability that HOLDS a negative balance adds what it owes.
 
         The reduction is ``total_liabilities += ad.owed`` --
@@ -130,9 +130,8 @@ class TestNetWorthHero:
             # 1000.00 - 500.00 = 500.00 (NOT 1500.00, the held-balance answer).
             assert nw.today.net_worth == Decimal("500.00")
 
-    def test_liquid_excludes_non_liquid(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_liquid_excludes_non_liquid(self, app, seed_user):
         """Liquid sums only is_liquid accounts; a mortgage is excluded.
 
         Checking ($1,000, liquid) + Savings ($4,000, liquid) count; the
@@ -162,14 +161,13 @@ class TestNetWorthSeries:
     """Tests for the cockpit's forward net-worth trend series."""
 
     def test_default_series_spans_history_tail_and_forward(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Series leads with the honest history tail, then the forward run.
 
         ``seed_periods_today`` places today in period index 4 of a
-        10-period window and anchors the seed Checking account at period
-        index 0.  Checking is a PLAIN (cash) account, so the honest history
-        reaches back to its anchor (index 0): the tail is the 4 elapsed
+        10-period window.  The seed Checking account is a PLAIN (cash) one,
+        which shortens no history: the tail is the 4 elapsed
         periods (indices 0-3, fewer than the 6-period cap) and the forward
         run is indices 4-9, so the series spans all 10 periods and
         ``current_index`` -- the count of leading history points, the
@@ -209,9 +207,8 @@ class TestNetWorthSeries:
                 seed_periods_today[4],
             )
 
-    def test_net_equals_assets_minus_liabilities_each_point(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_net_equals_assets_minus_liabilities_each_point(self, app, seed_user):
         """series net[i] == sum(asset bands)[i] - liability band[i], every point.
 
         Holds even with a mortgage whose amortization drives the
@@ -249,9 +246,8 @@ class TestNetWorthSeries:
                     - series.composition["liability"][i]
                 )
 
-    def test_series_liability_band_holds_a_negative_balance_magnitude(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_series_liability_band_holds_a_negative_balance_magnitude(self, app, seed_user):
         """A negatively-held liability adds what it OWES to the series band.
 
         The composition reduction (``_sum_composition_at``, which the Horizon
@@ -300,9 +296,8 @@ class TestNetWorthSeries:
                 # Seed Checking 1000.00 - 500.00 = 500.00 (NOT 1500.00).
                 assert series.net[i] == Decimal("500.00")
 
-    def test_current_period_point_equals_hero_for_liquid_only(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_current_period_point_equals_hero_for_liquid_only(self, app, seed_user):
         """For a CHECKING/SAVINGS-only fixture, the current-period series
         point equals the today hero.
 
@@ -331,9 +326,8 @@ class TestNetWorthSeries:
             # Flat liquid-only: every trend point (history tail + forward).
             assert all(v == Decimal("5000.00") for v in nw.series.net)
 
-    def test_current_period_point_agrees_with_hero_for_amortizing_loan(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_current_period_point_agrees_with_hero_for_amortizing_loan(self, app, seed_user):
         """For a loan, the current-period series point EQUALS the hero.
 
         This test used to assert the opposite -- that the two figures
@@ -562,9 +556,7 @@ class TestNetWorthComposition:
     construction, and each band reads the same balance the grid renders.
     """
 
-    def test_bands_reconcile_to_totals_each_point(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_bands_reconcile_to_totals_each_point(self, app, seed_user, seed_periods_today):
         """Composition bands sum to assets / liabilities / net at every point.
 
         With Checking ($1,000) + Savings ($4,000) as assets, a 401(k) as the
@@ -604,9 +596,7 @@ class TestNetWorthComposition:
                     asset_side - comp["liability"][i]
                 )
 
-    def test_bands_place_each_account_in_its_category(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_bands_place_each_account_in_its_category(self, app, seed_user, seed_periods_today):
         """The 401(k) lands in the retirement band, not the asset band.
 
         A reconciliation test alone cannot catch a mis-banding (a 401(k) in

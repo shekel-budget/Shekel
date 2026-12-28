@@ -212,7 +212,7 @@ def payroll_basis(profile, periods, cadence_days=14, history_opens_on=None):
     not.
 
     The default matches the suite's fixtures and
-    ``BaseConfig.DEFAULT_PAY_CADENCE_DAYS``, so a test that does not care about
+    ``app.config.DEFAULT_PAY_CADENCE_DAYS``, so a test that does not care about
     the rhythm says nothing and gets 26 paychecks a year.  A test that DOES
     care states its cadence and gets the count that follows -- 7 gives 52, 15
     gives 24, 365 gives 1.
@@ -541,8 +541,9 @@ def dashboard_section(user_id, as_of=None):
         ``None`` when the owner has no resolvable grid account -- the same
         ``None`` the route passes straight through to the producers.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dependency
+    # Pylint: ``import-outside-toplevel`` -- same circular-dependency
     # avoidance as the factories in ``_accounts.py`` and ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.services import dashboard_service
     from app.services.balance_at import BalanceContext
 

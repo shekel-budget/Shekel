@@ -48,8 +48,8 @@ from decimal import Decimal
 import pytest
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services import balance_at
-from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
 from tests._events import bought
 from tests._test_helpers import (
@@ -66,7 +66,7 @@ _APR_FIRST = date(2026, 4, 1)
 _APR_LAST = date(2026, 4, 30)
 
 
-def _seed_april(db, seed_user, seed_periods):
+def _seed_april(seed_user, seed_periods):
     """Seed the April scenario described in the module docstring."""
     p6, p7, p8 = seed_periods[6], seed_periods[7], seed_periods[8]
     add_txn(db.session, seed_user, p6, "Rent", "500.00", due_date=date(2026, 4, 5))
@@ -88,7 +88,6 @@ def _april_series(seed_user, as_of=None):
 
     Read on *as_of*, or today where the caller names no day.
     """
-    scenario = get_baseline_scenario(seed_user["user"].id)
     bctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
     return balance_at.cash_daily_balance_series(
         seed_user["account"], bctx, _APR_FIRST, _APR_LAST,
@@ -98,22 +97,20 @@ def _april_series(seed_user, as_of=None):
 class TestDailySeriesRunningBalance:
     """The day-textured running balance steps on each day's flows."""
 
-    def test_covers_every_day_ascending(self, app, seed_user, seed_periods, db):
+    def test_covers_every_day_ascending(self, app, seed_user, seed_periods):
         """The map has one ascending key per calendar day in the range."""
         with app.app_context():
-            _seed_april(db, seed_user, seed_periods)
+            _seed_april(seed_user, seed_periods)
             series = _april_series(seed_user)
         expected_days = [
             _APR_FIRST + timedelta(days=i) for i in range(30)
         ]
         assert list(series.keys()) == expected_days
 
-    def test_hand_computed_daily_balances(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_hand_computed_daily_balances(self, app, seed_user, seed_periods):
         """Each key day equals its hand-computed running balance."""
         with app.app_context():
-            _seed_april(db, seed_user, seed_periods)
+            _seed_april(seed_user, seed_periods)
             series = _april_series(seed_user)
         # Nothing lands before the first April flow, so the line opens at the
         # $1000 anchor carried forward from the January assertion.
@@ -130,9 +127,7 @@ class TestDailySeriesRunningBalance:
         assert series[date(2026, 4, 24)] == Decimal("3400.00")  # Groceries -300
         assert series[date(2026, 4, 30)] == Decimal("3400.00")  # carries fwd
 
-    def test_reconciles_with_seam_scalar_at_period_ends(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_reconciles_with_seam_scalar_at_period_ends(self, app, seed_user, seed_periods):
         """series[P.end] == cash_balance_at(P.end) for each period in range.
 
         THE invariant: the day-textured line lands exactly on the period-flat
@@ -140,8 +135,7 @@ class TestDailySeriesRunningBalance:
         with the grid.
         """
         with app.app_context():
-            _seed_april(db, seed_user, seed_periods)
-            scenario = get_baseline_scenario(seed_user["user"].id)
+            _seed_april(seed_user, seed_periods)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx, _APR_FIRST, _APR_LAST,
@@ -153,12 +147,10 @@ class TestDailySeriesRunningBalance:
                     )
                     assert series[last_covered_day(period)] == scalar
 
-    def test_daily_step_equals_that_days_net(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_daily_step_equals_that_days_net(self, app, seed_user, seed_periods):
         """balance(D) - balance(D-1) equals the projected flow landing on D."""
         with app.app_context():
-            _seed_april(db, seed_user, seed_periods)
+            _seed_april(seed_user, seed_periods)
             series = _april_series(seed_user)
         # Rent day: -500 step.
         assert (
@@ -176,12 +168,10 @@ class TestDailySeriesRunningBalance:
             == Decimal("0.00")
         )
 
-    def test_continuous_across_period_boundary(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_continuous_across_period_boundary(self, app, seed_user, seed_periods):
         """The line does not jump between a period's end and the next start."""
         with app.app_context():
-            _seed_april(db, seed_user, seed_periods)
+            _seed_april(seed_user, seed_periods)
             series = _april_series(seed_user)
         assert series[date(2026, 4, 10)] == series[date(2026, 4, 9)]
 
@@ -189,17 +179,14 @@ class TestDailySeriesRunningBalance:
 class TestDailySeriesEdges:
     """Pre-anchor, settled-only, clamping, and empty-range edges."""
 
-    def test_pre_anchor_month_is_flat_anchor(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_pre_anchor_month_is_flat_anchor(self, app, seed_user, seed_periods):
         """A month entirely before the anchor is flat at the anchor balance.
 
         December 2025 precedes period 0 (the anchor), so the projection never
         walks backward: every day reads the $1000 anchor.
         """
         with app.app_context():
-            _seed_april(db, seed_user, seed_periods)
-            scenario = get_baseline_scenario(seed_user["user"].id)
+            _seed_april(seed_user, seed_periods)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx,
@@ -209,7 +196,7 @@ class TestDailySeriesEdges:
         assert set(series.values()) == {Decimal("1000.00")}
 
     def test_a_settled_row_moves_the_line_from_the_day_it_moved(
-        self, app, seed_user, seed_periods, db, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A settled post-anchor row LOWERS the line (finding cash D1 closed).
 
@@ -233,7 +220,7 @@ class TestDailySeriesEdges:
         read_on = date(2026, 3, 20)
         freeze_today(monkeypatch, date(2026, 4, 10))
         with app.app_context():
-            _seed_april(db, seed_user, seed_periods)
+            _seed_april(seed_user, seed_periods)
             add_txn(
                 db.session, seed_user, seed_periods[7], "Paid bill", "150.00",
                 due_date=date(2026, 4, 21), status_enum=StatusEnum.DONE, settled_amount="150.00",
@@ -247,9 +234,7 @@ class TestDailySeriesEdges:
         # And it stays out of the balance for good: 3700 - 150.
         assert series[date(2026, 4, 23)] == Decimal("3550.00")
 
-    def test_reconciliation_holds_with_within_period_entries(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_reconciliation_holds_with_within_period_entries(self, app, seed_user, seed_periods):
         """The entry-aware reservation drives the line and still reconciles.
 
         Period 6 (carrying the $1,000 Checking holds): a projected $500 grocery
@@ -296,7 +281,6 @@ class TestDailySeriesEdges:
             )
             mark_purchase_settled(db.session, account, purchase)
             db.session.commit()
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx, _APR_FIRST, _APR_LAST,
@@ -310,9 +294,7 @@ class TestDailySeriesEdges:
                 seed_user["account"], bctx, p6_end,
             )
 
-    def test_out_of_period_due_date_clamps_into_its_period(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_out_of_period_due_date_clamps_into_its_period(self, app, seed_user, seed_periods):
         """A due_date past its period end lands the flow on the period end.
 
         A period-6 expense dated 2026-04-20 (inside period 7's span) clamps to
@@ -325,7 +307,6 @@ class TestDailySeriesEdges:
                 due_date=date(2026, 4, 20),
             )
             db.session.commit()
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx, _APR_FIRST, _APR_LAST,
@@ -341,33 +322,28 @@ class TestDailySeriesEdges:
             assert series[date(2026, 4, 9)] == Decimal("900.00")
             assert series[date(2026, 4, 10)] == Decimal("900.00")
 
-    def test_inverted_range_returns_empty(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_inverted_range_returns_empty(self, app, seed_user):
         """last_day < first_day yields an empty map, not an error."""
         with app.app_context():
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx, _APR_LAST, _APR_FIRST,
             )
         assert series == {}
 
-    def test_non_date_argument_raises_type_error(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_non_date_argument_raises_type_error(self, app, seed_user):
         """A datetime/None argument fails loudly rather than silently."""
         with app.app_context():
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             with pytest.raises(TypeError):
                 balance_at.cash_daily_balance_series(
                     seed_user["account"], bctx, "2026-01-01", _APR_LAST,
                 )
 
-    def test_scenario_none_raises_value_error(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_scenario_none_raises_value_error(self, app, seed_user):
         """The seam's None-scenario guard fires before any producer work."""
         with app.app_context():
             with pytest.raises(ValueError):

@@ -106,7 +106,6 @@ def _due_date_repeat(schedule, starts_at_place):
     )
 
 
-@pytest.mark.usefixtures("app")
 class TestEachUnitNumbersItsLine:
     """Every unit numbers the dates it names from the line's starting place."""
 
@@ -241,7 +240,6 @@ class TestEachUnitNumbersItsLine:
         ]
 
 
-@pytest.mark.usefixtures("app")
 class TestThePlaceIsGivenOnce:
     """Places are given after the ceiling and before the bounds and the books."""
 
@@ -329,7 +327,6 @@ class TestThePlaceIsGivenOnce:
         ) == (date(2026, 6, 15), 8)
 
 
-@pytest.mark.usefixtures("app")
 class TestTheStartingPlace:
     """Where a line's current dates start, as the resolved value carries it."""
 

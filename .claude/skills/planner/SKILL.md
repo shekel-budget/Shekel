@@ -172,9 +172,10 @@ quill goal step#N --to L --why "..." --goals-version V    # L, a sub-goal's numb
 
 **Then repeats and drops.** Just before each, run the `diff` of section 1 on the card again, and
 judge again one that has changed. A drop can be taken back, by Josh on the card's page or by a
-session (`quill put-back step#N --why "..."`), with what was dropped with it. What you moved to
-another step first stays there, so move only what this section names, and let the drop's reason name
-the step it went to.
+session (`quill put-back step#N --why "..."`), with what was dropped with it. One dropped on Josh's
+word comes back, or is filed again, only once he says so (`--josh`). What you moved to another step
+first stays there, so move only what this section names, and let the drop's reason name the step it
+went to.
 
 Gather the repeats of all the batches first, into groups, those the evidence names in other batches
 among them: one no reader held both cards of goes to a reader who does. A finished step leaves its

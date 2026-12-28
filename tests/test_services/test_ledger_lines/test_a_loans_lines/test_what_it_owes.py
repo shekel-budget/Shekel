@@ -8,12 +8,14 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountKindEnum
+from app.extensions import db
 from app.models.scenario import Scenario
 from tests._ledger_reads import posted_loan_balance_at, posted_loan_balance_map
 from tests._test_helpers import (
     create_loan_account,
     freeze_today,
     last_covered_day,
+    LoanSpec,
 )
 
 from ._helpers import (
@@ -80,9 +82,7 @@ class TestPostedLoanBalanceSums:
         """
         freeze_today(monkeypatch, _FROZEN_TODAY)
 
-    def test_opening_only_loan_reads_the_original_principal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_opening_only_loan_reads_the_original_principal(self, app, seed_user, seed_periods):
         """An origination-only loan reads back its opening balance.
 
         A $250,000 loan with only its origination anchor (no true-up, no
@@ -94,8 +94,11 @@ class TestPostedLoanBalanceSums:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(
-                seed_user, db.session, principal=_ORIGINATION_PRINCIPAL,
-                rate=_RATE, origination_date=_ORIGINATION_DATE,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             db.session.commit()
 
@@ -109,7 +112,7 @@ class TestPostedLoanBalanceSums:
             assert set(result.values()) == {Decimal("250000.00")}
 
     def test_reads_the_balance_after_a_single_confirmed_payment(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """One $1,000 payment drops the balance by its real principal.
 
@@ -131,9 +134,7 @@ class TestPostedLoanBalanceSums:
                 loan.id, scenario_id, _AS_OF,
             ) == Decimal("99500.00")
 
-    def test_extra_payment_is_captured_without_a_trueup(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_extra_payment_is_captured_without_a_trueup(self, app, seed_user, seed_periods):
         """An off-schedule extra payment lowers the read balance -- no true-up.
 
         A $1,500 payment on the $100,000 balance splits to interest
@@ -161,9 +162,7 @@ class TestPostedLoanBalanceSums:
                 loan.id, scenario_id, _AS_OF,
             ) == Decimal("99000.00")
 
-    def test_paid_off_loan_reads_zero_not_none(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_paid_off_loan_reads_zero_not_none(self, app, seed_user, seed_periods):
         """A fully-paid-off loan reads 0.00, distinct from an unconfigured None.
 
         One $100,500 payment on the $100,000 verified balance splits to interest
@@ -191,7 +190,7 @@ class TestPostedLoanBalanceSums:
             assert not result.is_signed()
 
     def test_payoff_overpayment_reads_zero_with_excess_on_the_refund_ledger(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An overpayment closes the loan at 0.00; the excess is not on the linked ledger.
 
@@ -220,9 +219,7 @@ class TestPostedLoanBalanceSums:
                 LedgerAccountKindEnum.LOAN_REFUND, loan, scenario_id,
             ) == Decimal("49500.00")
 
-    def test_as_of_bounds_the_sum_by_settled_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_as_of_bounds_the_sum_by_settled_date(self, app, seed_user, seed_periods):
         """A historical as_of counts only the payments SETTLED by then (step C2).
 
         Over the SAME fully-posted ledger (three $1,000 payments in periods 1/3/5,
@@ -268,9 +265,7 @@ class TestPostedLoanBalanceSums:
             assert read(seed_periods[_P3].start_date) == Decimal("98492.49")
             assert read(_AS_OF) == Decimal("98492.49")
 
-    def test_a_future_as_of_carries_the_confirmed_sum_flat(
-        self, app, db, seed_user,
-    ):
+    def test_a_future_as_of_carries_the_confirmed_sum_flat(self, app, seed_user):
         """Past today the sum is unchanged -- there is nothing later to add.
 
         Every line is dated today or earlier, so ``entry_date <= as_of``
@@ -300,9 +295,7 @@ class TestPostedLoanBalanceSums:
                 loan.id, scenario_id, date(2027, 1, 2),
             ) == Decimal("100000.00")
 
-    def test_window_is_scenario_scoped(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_window_is_scenario_scoped(self, app, seed_user, seed_periods):
         """The window isolates scenarios; a scenario with no payment reads its anchor.
 
         A $1,000 payment settled in the baseline is the baseline's alone: the
@@ -334,9 +327,7 @@ class TestPostedLoanBalanceSums:
                 loan.id, whatif.id, _AS_OF,
             ) == Decimal("100000.00")
 
-    def test_per_period_map_runs_the_balance_and_carries_flat(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_per_period_map_runs_the_balance_and_carries_flat(self, app, seed_user, seed_periods):
         """The map gives each period the cumulative balance, flat between payments.
 
         Three $1,000 payments land in periods 1 / 3 / 5 (the opening + true-up in
@@ -401,9 +392,7 @@ class TestPostedLoanBalanceFuturePeriods:
         """
         freeze_today(monkeypatch, date(2026, 2, 20))
 
-    def test_map_carries_flat_for_future_periods(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_map_carries_flat_for_future_periods(self, app, seed_user, seed_periods):
         """Post-today periods carry the confirmed sum flat, scalar and map alike.
 
         A payment-less trued-up loan (opening -250000 + true-up +150000 =
@@ -455,9 +444,7 @@ class TestPrePeriodAnchor:
     correctly with no special case, which is what these pin.
     """
 
-    def test_anchor_older_than_every_pay_period_is_still_owed(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_anchor_older_than_every_pay_period_is_still_owed(self, app, seed_user, seed_periods):
         """A loan originated BEFORE the user's first pay period still owes it all.
 
         ``seed_periods`` begins 2026-01-02.  This loan is originated 2025-06-01, so
@@ -482,9 +469,11 @@ class TestPrePeriodAnchor:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(
-                seed_user, db.session, name="Old Loan",
-                principal=Decimal("250000.00"), rate=_RATE, term=360,
-                origination_date=date(2025, 6, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Old Loan", principal=Decimal("250000.00"), rate=_RATE, term=360,
+                    origination_date=date(2025, 6, 1),
+                ),
             )
 
             # A date inside the gap: after origination, before any pay period.

@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.cash_ledger import earliest_matched_line_day, earliest_recorded_movement_day
@@ -74,9 +75,7 @@ class TestTheThreeDoorsRefuseIt:
     kills that these seven do not.
     """
 
-    def test_the_CREATE_door_refuses_and_MINTS_NO_ENVELOPE(
-        self, app, db, seed_user,
-    ):
+    def test_the_CREATE_door_refuses_and_MINTS_NO_ENVELOPE(self, seed_user):
         """FIRING CONTROL for the PLACEMENT of the refusal, not its existence.
 
         ``create_entry``'s settle verb refuses this day too -- but only after
@@ -85,7 +84,7 @@ class TestTheThreeDoorsRefuseIt:
         fires before anything is written, and the savepoint that would
         otherwise cover it belongs to the batch rather than to this door.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         line = a_bank_line(seed_user, an_import(seed_user), posted_on=day)
         scope = a_scope(seed_user)
 
@@ -108,9 +107,7 @@ class TestTheThreeDoorsRefuseIt:
             Transaction.name == "Lowe's",
         ).count() == 0
 
-    def test_the_CREATE_door_ACCEPTS_a_swipe_made_before_the_books(
-        self, app, db, seed_user,
-    ):
+    def test_the_CREATE_door_ACCEPTS_a_swipe_made_before_the_books(self, seed_user):
         """FIRING CONTROL for the RULED posting-day reading, at the door.
 
         ``reject_line_before_books_open`` rules it: "the POSTING day and never
@@ -132,7 +129,7 @@ class TestTheThreeDoorsRefuseIt:
         # unrelated reason and the case would grade the calendar, not the
         # books.
         account, opened_on = _an_account_opening_inside_the_calendar(
-            db, seed_user, days_in=10,
+            seed_user, days_in=10,
         )
         line = a_bank_line(
             seed_user, an_import(seed_user, account=account),
@@ -157,9 +154,7 @@ class TestTheThreeDoorsRefuseIt:
             Transaction.name == "Swiped Early",
         ).count() == 1
 
-    def test_the_CREATE_door_refuses_an_EXISTING_destination_and_STAGES_NOTHING(
-        self, app, db, seed_user,
-    ):
+    def test_the_CREATE_door_refuses_an_EXISTING_destination_and_STAGES_NOTHING(self, seed_user):
         """The EXISTING-destination path, which the two cases above do not reach.
 
         Added by ``pay_calendar:C4-a-4`` after this class merged with it
@@ -188,7 +183,7 @@ class TestTheThreeDoorsRefuseIt:
         fail sets; the table is stated once, there.
         """
         account, opened_on = _an_account_opening_inside_the_calendar(
-            db, seed_user, days_in=10,
+            seed_user, days_in=10,
         )
         envelope = a_transaction(
             seed_user, name="Groceries", amount="500.00", is_envelope=True,
@@ -213,9 +208,7 @@ class TestTheThreeDoorsRefuseIt:
         db.session.flush()
         assert not events_of(envelope)
 
-    def test_that_SAME_envelope_takes_a_line_the_books_DO_hold(
-        self, app, db, seed_user,
-    ):
+    def test_that_SAME_envelope_takes_a_line_the_books_DO_hold(self, seed_user):
         """The firing control, and it is also the OVER-refusal check.
 
         Without it the case above passes for an envelope
@@ -227,7 +220,7 @@ class TestTheThreeDoorsRefuseIt:
         lands.
         """
         account, opened_on = _an_account_opening_inside_the_calendar(
-            db, seed_user, days_in=10,
+            seed_user, days_in=10,
         )
         envelope = a_transaction(
             seed_user, name="Groceries", amount="500.00", is_envelope=True,
@@ -247,9 +240,7 @@ class TestTheThreeDoorsRefuseIt:
         db.session.flush()
         assert recorded.transaction_id == envelope.id
         assert len(events_of(envelope)) == 1
-    def test_a_STANDING_RULE_cannot_auto_file_a_deposit_before_the_books(
-        self, app, db, seed_user,
-    ):
+    def test_a_STANDING_RULE_cannot_auto_file_a_deposit_before_the_books(self, seed_user):
         """The no-press path, and WHICH of two mechanisms holds it.
 
         **Two independent things guard this today and that is not redundancy
@@ -273,7 +264,7 @@ class TestTheThreeDoorsRefuseIt:
             seed_user, "Dividend Earned",
             income_category_id=seed_user["categories"]["Salary"].id,
         )
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
         a_bank_line(
             seed_user, statement, amount="0.15", posted_on=day,
@@ -297,9 +288,7 @@ class TestTheThreeDoorsRefuseIt:
         assert filing.withheld == ()
         assert tuple(filing.outcome.refused) == ()
 
-    def test_the_INCOME_door_refuses_and_WRITES_NO_ROW(
-        self, app, db, seed_user,
-    ):
+    def test_the_INCOME_door_refuses_and_WRITES_NO_ROW(self, seed_user):
         """The `$2,573.42` payroll deposit's door, graded on PLACEMENT.
 
         ``mint_uncategorized`` writes the row and THEN settles it, so deleting
@@ -315,7 +304,7 @@ class TestTheThreeDoorsRefuseIt:
         on 2026-08-31.  A refusal case that cannot tell which tier refused is
         not testing the tier it names.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="2573.42", posted_on=day,
             description="ACH DEPOSIT TOWN OF CLAYTON PAYROLL",
@@ -330,9 +319,7 @@ class TestTheThreeDoorsRefuseIt:
             Transaction.name.like("ACH DEPOSIT TOWN OF CLAYTON%"),
         ).count() == 0
 
-    def test_a_GROUP_whose_EARLIEST_line_predates_the_books_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_GROUP_whose_EARLIEST_line_predates_the_books_is_refused(self, seed_user):
         """THE MONEY CASE, and the one no settle verb would have caught.
 
         Every member settles on the LATEST of the match's bank days, so this
@@ -344,7 +331,7 @@ class TestTheThreeDoorsRefuseIt:
         (`-$15.96`) and 2026-08-17 (`-$64.04`) against one `$80.00` envelope
         were ACCEPTED and settled it on 2026-08-17, booking `$15.96` twice.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
         early = a_bank_line(
             seed_user, statement, amount="-15.96", posted_on=day,
@@ -379,9 +366,7 @@ class TestTheThreeDoorsRefuseIt:
 
         assert not row.status.is_settled
 
-    def test_a_group_entirely_AFTER_the_books_is_still_accepted(
-        self, app, db, seed_user,
-    ):
+    def test_a_group_entirely_AFTER_the_books_is_still_accepted(self, seed_user):
         """The refusal is a BOUND and not a blanket.
 
         Without this the case above passes against a match door that refuses
@@ -389,7 +374,7 @@ class TestTheThreeDoorsRefuseIt:
         The assertion on ``posts_on`` also states the mechanism the case above
         turns on: the members settle on the LATEST bank day.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
         first = a_bank_line(
             seed_user, statement, amount="-15.96",
@@ -435,9 +420,7 @@ class TestTheBoundAgainstAMatchADOORMade:
     Named by adversarial test-quality review 2026-08-31.
     """
 
-    def test_the_books_cannot_be_restated_into_a_REAL_matches_gap(
-        self, app, db, seed_user,
-    ):
+    def test_the_books_cannot_be_restated_into_a_REAL_matches_gap(self, seed_user):
         """The mechanism and the bound, joined in ONE case.
 
         Two lines a month apart, matched through the real door against one
@@ -447,7 +430,7 @@ class TestTheBoundAgainstAMatchADOORMade:
         is refused by this one -- which is the whole claim of the arm,
         measured end to end rather than in two halves that never meet.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
         early = day + timedelta(days=1)
         late = early + timedelta(days=30)

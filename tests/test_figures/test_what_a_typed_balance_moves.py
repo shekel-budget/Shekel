@@ -22,6 +22,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatementSourceEnum
+from app.extensions import db
 from app.models.statement_import import StatementImport
 from app.models.user import UserSettings
 from tests._events import bought, entered_at, event_of
@@ -49,7 +50,7 @@ _TYPED = _noon(date(2026, 2, 2))
 
 
 @pytest.fixture(name="checking")
-def _checking(db, seed_user, seed_periods):
+def _checking(seed_user, seed_periods):
     """Checking as the module describes it, but for the 25.00: its row, and that purchase's."""
     checking = seed_user["account"]
     db.session.query(UserSettings).filter_by(user_id=seed_user["user"].id).update(
@@ -65,7 +66,7 @@ def _checking(db, seed_user, seed_periods):
     return checking
 
 
-def _buys(db, seed_user, period, moment):
+def _buys(seed_user, period, moment):
     """25.00 bought on Feb 2 and entered at *moment*, which the bank has not posted."""
     envelope = create_envelope_txn(
         seed_user, db.session, period, "Groceries", Decimal("300.00"))
@@ -312,10 +313,10 @@ def _moved(account, cell, compared):
     }
 
 
-def _asked(db, tmp_path, account):
+def _asked(tmp_path, account):
     """The reading before, less what the ledger booked a balance typed as, and what it becomes."""
     before = _before(account.id, governing_opening_row(db.session, account).opened_on)
-    done, written = expect(db, tmp_path, _CHECKS.read_text(encoding="utf-8"), before)
+    done, written = expect(tmp_path, _CHECKS.read_text(encoding="utf-8"), before)
     assert done.returncode == 0, done.stderr
     stays = {
         name: value for name, value in before.items()
@@ -326,16 +327,16 @@ def _asked(db, tmp_path, account):
 
 
 def test_what_was_bought_before_the_balance_was_typed_is_what_it_missed(
-    db, seed_user, seed_periods, tmp_path, checking,
+    seed_user, seed_periods, tmp_path, checking,
 ):
     """860.00 typed at noon over 860.00 posted, less the 25.00 he entered at 11: 25.00 apart.
 
     The bank should show 835.00, so the grid opens with it, 25.00 more at the bank and 25.00 not
     posted yet, and the dashboard says the first of the two.
     """
-    _buys(db, seed_user, seed_periods[2], _TYPED - _AN_HOUR)
+    _buys(seed_user, seed_periods[2], _TYPED - _AN_HOUR)
 
-    stays, said = _asked(db, tmp_path, checking)
+    stays, said = _asked(tmp_path, checking)
 
     assert said == {
         **stays, **_moved(checking.id, "835.00, 835.00, 25.00, 25.00",
@@ -345,13 +346,11 @@ def test_what_was_bought_before_the_balance_was_typed_is_what_it_missed(
     }
 
 
-def test_what_was_bought_after_the_two_matched_is_new(
-    db, seed_user, seed_periods, tmp_path, checking,
-):
+def test_what_was_bought_after_the_two_matched_is_new(seed_user, seed_periods, tmp_path, checking):
     """Entered at 1 PM, the 25.00 came after 860.00 had matched: the check stays matched."""
-    _buys(db, seed_user, seed_periods[2], _TYPED + _AN_HOUR)
+    _buys(seed_user, seed_periods[2], _TYPED + _AN_HOUR)
 
-    stays, said = _asked(db, tmp_path, checking)
+    stays, said = _asked(tmp_path, checking)
 
     assert said == {
         **stays,
@@ -359,11 +358,9 @@ def test_what_was_bought_after_the_two_matched_is_new(
     }
 
 
-def test_a_bank_file_imported_since_ends_the_question(
-    db, seed_user, seed_periods, tmp_path, checking,
-):
+def test_a_bank_file_imported_since_ends_the_question(seed_user, seed_periods, tmp_path, checking):
     """A file covering Feb 2, imported after the 860.00 was typed, answers it: nothing is apart."""
-    _buys(db, seed_user, seed_periods[2], _TYPED - _AN_HOUR)
+    _buys(seed_user, seed_periods[2], _TYPED - _AN_HOUR)
     db.session.add(StatementImport(
         account_id=checking.id, user_id=seed_user["user"].id, file_name="february.csv",
         source_id=ref_cache.statement_source_id(StatementSourceEnum.SECU_CHECKING_CSV),
@@ -371,6 +368,6 @@ def test_a_bank_file_imported_since_ends_the_question(
     ))
     db.session.commit()
 
-    stays, said = _asked(db, tmp_path, checking)
+    stays, said = _asked(tmp_path, checking)
 
     assert said == {**stays, **_moved(checking.id, "835.00, 835.00, 25.00", "no amount")}

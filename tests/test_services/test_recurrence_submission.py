@@ -18,6 +18,7 @@ from datetime import date
 import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+from app.extensions import db
 from app.models.ref import RecurrenceUnit
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
@@ -59,7 +60,7 @@ _EVERY_PAYCHECK = SubmittedCadence(
 )
 
 
-def _stored_monthly_rule(db, seed_user, *, weekday_reading=WeekdayReading.FROM_START):
+def _stored_monthly_rule(seed_user, *, weekday_reading=WeekdayReading.FROM_START):
     """Author and flush a monthly rule read by its WEEKDAY, with a stop.
 
     "The second Tuesday of every month from 2026-02-10 until 2026-12-31" --
@@ -67,7 +68,6 @@ def _stored_monthly_rule(db, seed_user, *, weekday_reading=WeekdayReading.FROM_S
     what any case below states, so each case can tell kept from replaced.
 
     Args:
-        db: The session fixture.
         seed_user: The owner fixture.
         weekday_reading: The stored reading; ``None`` reads the date by its
             day of the month, which a case re-pointing the row's unit onto
@@ -95,11 +95,10 @@ def _stored_monthly_rule(db, seed_user, *, weekday_reading=WeekdayReading.FROM_S
     return rule
 
 
-def _stored_capped_paycheck_rule(db, seed_user):
+def _stored_capped_paycheck_rule(seed_user):
     """Author and flush "every paycheck, at most 2 a month".
 
     Args:
-        db: The session fixture.
         seed_user: The owner fixture.
 
     Returns:
@@ -127,16 +126,14 @@ def _stored_capped_paycheck_rule(db, seed_user):
 class TestAnUnmentionedFieldRidesThrough:
     """A field the form did not mention keeps the value the rule stores."""
 
-    def test_a_cadence_alone_restates_the_rule_exactly(
-        self, seed_user, db,
-    ):
+    def test_a_cadence_alone_restates_the_rule_exactly(self, seed_user):
         """Restating the stored cadence and nothing else changes nothing.
 
         The amount-only edit's shape on a form that posts the cadence row: the
         start, its reading and the stop are all unmentioned, so the spec the
         rule re-authors is the one it already authors -- every field of it.
         """
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
 
         applied = RecurrenceSubmission(cadence=_MONTHLY).applied_to(rule)
 
@@ -145,16 +142,14 @@ class TestAnUnmentionedFieldRidesThrough:
         assert applied.weekday_reading is WeekdayReading.FROM_START
         assert applied.end_bound == _STORED_STOP
 
-    def test_a_reading_with_no_start_is_not_applied(
-        self, seed_user, db,
-    ):
+    def test_a_reading_with_no_start_is_not_applied(self, seed_user):
         """"Repeating on" rides on the date, so alone it moves nothing.
 
         It still counts as a stated bound -- the set a loan's standing payment
         may not state -- because a reading states the start as surely as the
         date does.
         """
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
         submission = RecurrenceSubmission(
             cadence=_MONTHLY, reading=MonthReading(),
         )
@@ -170,15 +165,13 @@ class TestAnUnmentionedFieldRidesThrough:
 class TestAStatedFieldReplacesTheStoredOne:
     """A field the form stated replaces the stored value, whatever it was."""
 
-    def test_a_stated_start_is_read_by_its_own_day_by_default(
-        self, seed_user, db,
-    ):
+    def test_a_stated_start_is_read_by_its_own_day_by_default(self, seed_user):
         """A new date with no reading drops the stored weekday reading.
 
         The date and its reading are one statement: a stored "second Tuesday"
         surviving beside a new date would read a weekday nobody chose for it.
         """
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
 
         applied = RecurrenceSubmission(
             cadence=_MONTHLY, starts_on=date(2026, 3, 5),
@@ -189,11 +182,9 @@ class TestAStatedFieldReplacesTheStoredOne:
         assert applied.nominal_day is None
         assert applied.end_bound == _STORED_STOP
 
-    def test_a_stated_start_carries_its_stated_reading(
-        self, seed_user, db,
-    ):
+    def test_a_stated_start_carries_its_stated_reading(self, seed_user):
         """Thursday 2026-03-05 read as "the first Thursday" is stored so."""
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
 
         applied = RecurrenceSubmission(
             cadence=_MONTHLY,
@@ -208,11 +199,9 @@ class TestAStatedFieldReplacesTheStoredOne:
         "stated",
         [NEVER_ENDS, EndsAfterOccurrences(count=3), EndsOnDate(on=date(2026, 6, 30))],
     )
-    def test_a_stated_stop_replaces_the_stored_one(
-        self, seed_user, db, stated,
-    ):
+    def test_a_stated_stop_replaces_the_stored_one(self, seed_user, stated):
         """"Never" is a stated stop too: it clears the stored date."""
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
 
         applied = RecurrenceSubmission(
             cadence=_MONTHLY, end_bound=stated,
@@ -221,11 +210,9 @@ class TestAStatedFieldReplacesTheStoredOne:
         assert applied.end_bound == stated
         assert applied.starts_on == _STORED_START
 
-    def test_the_stated_cadence_replaces_the_stored_one(
-        self, seed_user, db,
-    ):
+    def test_the_stated_cadence_replaces_the_stored_one(self, seed_user):
         """Every 3 months, funded from the paycheck starting on or after the date."""
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
         quarterly = SubmittedCadence(
             unit=RecurrenceUnitEnum.MONTH,
             interval_n=3,
@@ -251,9 +238,9 @@ class TestAStartStatedOverPaychecks:
         placement=PeriodPlacementEnum.CONTAINING_DATE,
     )
 
-    def test_a_settled_one_is_the_day_itself(self, db, seed_user):
+    def test_a_settled_one_is_the_day_itself(self, seed_user):
         """With the place that takes it, it is stored as typed and read back as the day."""
-        rule = _stored_capped_paycheck_rule(db, seed_user)
+        rule = _stored_capped_paycheck_rule(seed_user)
         applied = RecurrenceSubmission(
             cadence=self._PAYCHECK, starts_on=self._FEB_4,
             places=SettledPlaces(starts_at=3),
@@ -264,9 +251,9 @@ class TestAStartStatedOverPaychecks:
         assert (rule.newest.starts_on, rule.newest.from_place) == (self._FEB_4, 3)
         assert recurrence_spec(rule) == applied
 
-    def test_one_not_settled_names_its_paycheck(self, db, seed_user):
+    def test_one_not_settled_names_its_paycheck(self, seed_user):
         """No place takes it yet, so it is the payday of the paycheck it falls in."""
-        rule = _stored_capped_paycheck_rule(db, seed_user)
+        rule = _stored_capped_paycheck_rule(seed_user)
         applied = RecurrenceSubmission(
             cadence=self._PAYCHECK, starts_on=self._FEB_4,
         ).applied_to(rule)
@@ -275,9 +262,9 @@ class TestAStartStatedOverPaychecks:
         reauthor_rule(rule, applied, calendar_for(rule.user_id))
         assert rule.newest.starts_on == date(2026, 1, 30)
 
-    def test_a_date_stored_by_a_monthly_rule_names_its_paycheck(self, db, seed_user):
+    def test_a_date_stored_by_a_monthly_rule_names_its_paycheck(self, seed_user):
         """Made every paycheck with no date stated, 2026-02-10 is a day of 01-30's paycheck."""
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
 
         applied = RecurrenceSubmission(cadence=self._PAYCHECK).applied_to(rule)
 
@@ -295,11 +282,9 @@ class TestThePerMonthCeiling:
         [(UNSET, 2), (None, None), (1, 1)],
         ids=["not-mentioned-keeps", "cleared-clears", "stated-replaces"],
     )
-    def test_each_state_of_the_box(
-        self, seed_user, db, stated, expected,
-    ):
+    def test_each_state_of_the_box(self, seed_user, stated, expected):
         """The stored ceiling is 2; the box decides what the rule carries."""
-        rule = _stored_capped_paycheck_rule(db, seed_user)
+        rule = _stored_capped_paycheck_rule(seed_user)
 
         applied = RecurrenceSubmission(
             cadence=replace(_EVERY_PAYCHECK, max_per_month=stated),
@@ -307,16 +292,14 @@ class TestThePerMonthCeiling:
 
         assert applied.max_per_month == expected
 
-    def test_an_unmentioned_ceiling_is_dropped_under_a_monthly_cadence(
-        self, seed_user, db,
-    ):
+    def test_an_unmentioned_ceiling_is_dropped_under_a_monthly_cadence(self, seed_user):
         """A monthly cadence fires once a month, so a stored 2 cannot ride.
 
         The form disables the box beside a monthly unit, so switching a capped
         paycheck line to monthly posts no ceiling at all; the stored one is
         dropped rather than carried into the pair ``RecurrenceSpec`` refuses.
         """
-        rule = _stored_capped_paycheck_rule(db, seed_user)
+        rule = _stored_capped_paycheck_rule(seed_user)
 
         applied = RecurrenceSubmission(
             cadence=_MONTHLY, starts_on=date(2026, 3, 5),
@@ -329,16 +312,14 @@ class TestThePerMonthCeiling:
 class TestTheMergeReadsNoStoredCadence:
     """An unreadable stored cadence still reaches its repair save."""
 
-    def test_a_rule_whose_unit_is_unmodelled_is_re_pointed(
-        self, seed_user, db,
-    ):
+    def test_a_rule_whose_unit_is_unmodelled_is_re_pointed(self, seed_user):
         """The form tells the user to choose a cadence; choosing one works.
 
         The stored unit is a real ``ref.recurrence_units`` row no enum member
         names -- a seed the enums diverged from -- so reading the rule's own
         cadence raises.  The merge reads with the STATED one and does not.
         """
-        rule = _stored_monthly_rule(db, seed_user, weekday_reading=None)
+        rule = _stored_monthly_rule(seed_user, weekday_reading=None)
         surplus = RecurrenceUnit(name="Blue Moon")
         db.session.add(surplus)
         db.session.flush()
@@ -359,11 +340,9 @@ class TestOnlyANamedCadenceIsApplied:
     """A submission naming no cadence re-authors nothing."""
 
     @pytest.mark.parametrize("cadence", [None, UNSET], ids=["cleared", "unmentioned"])
-    def test_applying_one_is_a_callers_broken_invariant(
-        self, seed_user, db, cadence,
-    ):
+    def test_applying_one_is_a_callers_broken_invariant(self, seed_user, cadence):
         """Raised, naming the state, rather than authoring a guessed cadence."""
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
 
         with pytest.raises(ValueError, match="only a submission that names a cadence"):
             RecurrenceSubmission(cadence=cadence).applied_to(rule)
@@ -379,23 +358,23 @@ class TestWhereTheEndStopsFrom:
         (EndsAfterOccurrences(count=11), 1),
         (NEVER_ENDS, 1),
     ])
-    def test_against_the_stored_end(self, db, seed_user, end, stops_from):
+    def test_against_the_stored_end(self, seed_user, end, stops_from):
         """The form posts the stored end back on every save, which keeps the place it had.
 
         Another reaches the whole line: only a payroll line's is left unsettled, and it has no
         bill already due.  A count of 11 stops where the stored date does, Dec 10, and is
         another end all the same.
         """
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
         rule.end_from_place = 4
 
         applied = RecurrenceSubmission(cadence=_MONTHLY, end_bound=end).applied_to(rule)
 
         assert applied.end_from_place == stops_from
 
-    def test_a_settled_one_is_kept(self, db, seed_user):
+    def test_a_settled_one_is_kept(self, seed_user):
         """Where the line said which bills an end may stop, that is what is stored."""
-        rule = _stored_monthly_rule(db, seed_user)
+        rule = _stored_monthly_rule(seed_user)
 
         applied = RecurrenceSubmission(
             cadence=_MONTHLY, end_bound=EndsOnDate(on=date(2026, 12, 30)),

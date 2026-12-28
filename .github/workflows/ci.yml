@@ -1,7 +1,7 @@
 # Shekel Budget App -- Continuous Integration
 #
-# Seven jobs grade a pull request, and an eighth -- lint-and-test -- answers
-# for the six it needs (polyglot-lint is a required check of its own).
+# Eight jobs grade a pull request, and a ninth -- lint-and-test -- answers
+# for the seven it needs (polyglot-lint is a required check of its own).
 # Every pull request runs every one of them: ruling balance:R-BAL399 deleted
 # the scope that let a change set touching only planning documents skip lint
 # and the shards.
@@ -13,6 +13,7 @@
 #   tax-law        refuses from December 1 until next year's tax law is in
 #                  the app (step 4c).
 #   lint           every pylint floor and the checker tests (steps 5-5c).
+#   tests-lint     refuses a lint fault a change adds to tests/ (step 5d).
 #   test           the suite in six shards, each on its own runner through
 #                  ``scripts/test.sh`` (steps 5c2-7b), and the rehearsal kit's
 #                  cluster tests on one of them (step 7c).
@@ -22,7 +23,7 @@
 #                  commit, and by a restore (step 8).
 #   polyglot-lint  the non-Python linters (its own check).
 #   lint-and-test  the check the ``dev`` and ``main`` rulesets require.  It
-#                  NEEDS the first six and runs ``if: always()``, because a
+#                  NEEDS the first seven and runs ``if: always()``, because a
 #                  SKIPPED required check counts as passing and a job that
 #                  merely depended on a failed shard would be skipped --
 #                  green.  tools/ci/ci_verdict.py judges every result.
@@ -265,8 +266,7 @@ jobs:
       # ruling balance:R-BAL170), ``tools/ci`` (this workflow's verdict, the
       # archive banner and the arc list the tools read; step X-cx's L4),
       # ``tools/release`` (what a release carries; step X-cx's L9a),
-      # ``tools/split`` (the proved test-file split; step balance:X-er, ruling
-      # R-BAL301), ``tools/rehearsal`` (the release rehearsal kit; step X-cx's
+      # ``tools/rehearsal`` (the release rehearsal kit; step X-cx's
       # K1, rulings R-BAL314 and R-BAL315) and ``tools/update`` (the weekly
       # dependency update: the Monday lock refresh, its publish, the daily
       # queue and the daily issue saying a release is due, which updates.yml
@@ -299,8 +299,6 @@ jobs:
           pytest tools/ci -c /dev/null -q
           pylint tools/release/ --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest tools/release -c /dev/null -q
-          pylint tools/split/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/split -c /dev/null -q
           pylint tools/rehearsal/ --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest tools/rehearsal -c /dev/null -q -m "not cluster"
           pylint tools/update/ --fail-under=10 --fail-on=E,F --output-format=colorized
@@ -355,7 +353,7 @@ jobs:
       # page and the weekly tax-law.yml run give the month's warning before
       # either refuses.
       - name: Is next year's tax law in? (refuses from December 1)
-        run: python scripts/check_tax_law.py refuse
+        run: python -m scripts.check_tax_law refuse
 
   lint:
     runs-on: ubuntu-26.04
@@ -408,53 +406,40 @@ jobs:
       - name: Lint scripts with pylint
         run: pylint scripts/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
-      # ── 5a2. Lint the pylint checker package ─────────────────────
-      # The custom checkers ARE the enforcement machinery, so they hold the
-      # same 10.00/10 floor they impose on app/ and scripts/.  This gate is
-      # what stops a checker edit from silently regressing the plugin: the R3
-      # status-fence extension had left it at 9.54 until the R10 package split
-      # (docs/audits/balance_architecture/).  Scoped to the shekel_checkers/
-      # package only -- the tests/ subtree is out of general pylint scope
-      # (ratified decision #1) and is covered by the pytest run in step 5b.
-      - name: Lint checker package with pylint
-        run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
-
-      # ── 5a3. Lint the manual verification harnesses (E/F only) ───
-      # `tests/manual/` holds the proof instruments every cutover in the
-      # planning arcs is verified with -- run by hand against a production
-      # CLONE, before and after, and diffed.  Nothing held them to the code
-      # they measure: pytest does not collect the directory, and every probe
-      # wraps itself in a `_guard` that records a raise AS DATA, so a
-      # signature change turns a harness into a file that dumps
-      # {"RAISED": ...} where a figure belongs -- and a before/after diff of
-      # two such runs reads BYTE-IDENTICAL over a region never measured.
-      # Measured 2026-08-18 (ledger row P66): FOUR call sites were already
-      # dead, one of them since plan step C2-f2d-3, whose own baseline
-      # harness had been reporting a TypeError where the retirement figures
-      # belong.
-      #
-      # E/F ONLY, deliberately, and NOT the 10.00/10 floor the three trees
-      # above hold: these are hand-run scripts that legitimately duplicate
-      # each other (R0801) and legitimately branch wide (R0911).  What this
-      # gate catches is exactly the class that rotted them -- a call to a
-      # function that no longer exists, or no longer takes those arguments.
-      # A both-sides harness that must name a HEAD-only API carries a scoped
-      # disable with a `Pylint:` rationale (verify_retirement_render.py).
-      - name: Lint verification harnesses with pylint
-        run: pylint tests/manual/ --fail-on=E,F --disable=all --enable=E,F --output-format=colorized
-
-      # ── 5b. Custom-checker unit tests + tests/ Decimal scan ──────
-      # The checkers themselves are unit-tested (every "flags" case paired with a
-      # "must-not-flag" case). tests/ are out of general pylint scope, but a
-      # float-sourced Decimal in a hand-computed assertion is a real bug, so the
-      # one monetary-precision checker is applied there too. unknown/bad-option-value
-      # are disabled explicitly (--disable=all does not cover option-validity
-      # meta-messages) so the test files' "disable=X -- explanation" inline
-      # comments do not derail this targeted scan.
-      - name: Test and apply custom pylint checkers
+      # ── 5a2. Lint the checkers, and the files in no package ──────
+      # The custom checkers ARE the enforcement machinery, so they and their
+      # tests hold the floor they impose on app/ and scripts/: the R3
+      # status-fence extension had left them at 9.54 until the R10 package split
+      # (docs/audits/balance_architecture/).  Beside them, what no folder's
+      # command reads; tools/pylint/tests/test_every_file_is_linted.py refuses a
+      # Python file nothing here does.  Gunicorn's file has a line of its own,
+      # since gunicorn chose the names of its settings.
+      - name: Lint the checkers and the files in no package with pylint
         run: |
-          pytest tools/pylint/tests -c /dev/null -q
-          pylint tests/ --disable=all --enable=shekel-decimal-from-float --disable=unknown-option-value,bad-option-value --output-format=colorized
+          pylint tools/pylint/shekel_checkers/ tools/pylint/*.py tools/pylint/tests/ tools/*.py tools/playwright/ run.py --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+          pylint gunicorn.conf.py --good-names=accesslog,errorlog,proc_name,limit_request_line,limit_request_fields,limit_request_field_size --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+
+      # ── 5a2b. Lint migrations/ ───────────────────────────────────
+      # The program's docstring says why each alone, and why any message fails.
+      - name: Lint each migration by itself
+        run: python -m tools.pylint.lint_migrations
+
+      # ── 5a3. Lint the hand-run checks and the root conftest ──────
+      # `tests/manual/` holds the checks run by hand on a copy of production,
+      # before a change and after it, and diffed.  pytest does not collect the
+      # folder, and each probe records a raise AS DATA, so a call to a function
+      # that is gone writes {"RAISED": ...} where a figure belongs, and two such
+      # runs compare equal over a region never measured.  Measured 2026-08-18
+      # (ledger row P66): FOUR calls were already dead.  So the folder holds the
+      # 10.00/10 floor app/ and scripts/ hold (task#7277), and tests_lint.py,
+      # which judges the rest of tests/ by its new faults, leaves it out.
+      - name: Lint verification harnesses with pylint
+        run: pylint tests/manual/ conftest.py --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+
+      # ── 5b. Custom-checker unit tests ────────────────────────────
+      # Every "flags" case is paired with a "must-not-flag" case.
+      - name: Test the custom pylint checkers
+        run: pytest tools/pylint/tests -c /dev/null -q
 
       # ── 5c. Cross-tree duplicate-code (app/ + scripts/ combined) ─
       # R0801 is computed over the linted set, so the per-tree runs in
@@ -467,6 +452,25 @@ jobs:
       # to pass on the consolidated tree.
       - name: Cross-tree duplicate-code (pylint app/ + scripts/)
         run: pylint app/ scripts/ --disable=all --enable=duplicate-code --disable=unknown-option-value,bad-option-value --output-format=colorized
+
+  # ── 5d. No new lint fault in tests/ ───────────────────────────────
+  # tests/ holds thousands of old faults, so it is linted beside the newest dev
+  # commit the change holds and only what it adds is refused, until none is left
+  # and step 5's command takes over (tools/ci/tests_lint.py; step#2000).
+  tests-lint:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20  # longest: 7.10 min (GitHub)
+    steps:
+      - name: Checkout code
+        uses: $/.github/actions/checkout
+
+      - name: Install the lock
+        uses: $/.github/actions/install-lock
+        with:
+          install: all
+
+      - name: Refuse a new lint fault in tests/
+        run: python -m tools.ci.tests_lint
 
   test:
     runs-on: ubuntu-26.04
@@ -870,7 +874,7 @@ jobs:
               --released "${MAIN_IMAGE}" --released-revision "${MAIN_COMMIT}"
 
   lint-and-test:
-    needs: [landing, tools, tax-law, lint, test, image]
+    needs: [landing, tools, tax-law, lint, tests-lint, test, image]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5  # longest: 1.32 min (GitHub), 0.18 (the copy)
@@ -974,7 +978,7 @@ jobs:
         run: djlint app/templates/ --lint
 
       - name: jinja2 template parse check
-        run: python scripts/check_template_syntax.py
+        run: python -m scripts.check_template_syntax
 
       - name: rumdl (Markdown lint + format check)
         run: rumdl check

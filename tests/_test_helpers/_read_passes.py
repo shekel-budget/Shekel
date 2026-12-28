@@ -5,6 +5,8 @@ test reads off the pay calendar.
 
 from contextlib import contextmanager
 
+from app.extensions import db
+
 from ._prices_and_rules import priced_alone
 from ._users_and_eras import eras_of
 
@@ -50,9 +52,9 @@ def current_pay_period(user_id, as_of=None):
         when no SAVED period covers *as_of* -- which is a real answer and the
         one three routes still branch on.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dependency
+    # Pylint: ``import-outside-toplevel`` -- same circular-dependency
     # avoidance as the factories in ``_accounts.py`` and ``_loans.py``.
-    from app.extensions import db as _db
+    # pylint: disable=import-outside-toplevel
     from app.models.pay_period import PayPeriod as _PayPeriod
     from app.services.pay_calendar import calendar_for
     from app.utils.dates import display_today
@@ -62,7 +64,7 @@ def current_pay_period(user_id, as_of=None):
     )
     if period is None:
         return None
-    return _db.session.get(_PayPeriod, period.period_id)
+    return db.session.get(_PayPeriod, period.period_id)
 
 
 def read_pass_over_paydays(
@@ -337,17 +339,18 @@ def counting_read_passes():
     from app.services.balance_at import BalanceContext
 
     counter = {"n": 0}
-    real = BalanceContext.build.__func__
+    real = vars(BalanceContext)["build"]
 
     def counting(cls, user_id, as_of=None):
+        """Count the call, then build as the class does."""
         counter["n"] += 1
-        return real(cls, user_id, as_of)
+        return real.__func__(cls, user_id, as_of)
 
     BalanceContext.build = classmethod(counting)
     try:
         yield counter
     finally:
-        BalanceContext.build = classmethod(real)
+        BalanceContext.build = real
 
 
 class PlantedPricing:
@@ -571,7 +574,6 @@ def all_periods(user_id):
         The owner's :class:`~app.models.pay_period.PayPeriod` rows, earliest
         payday first.  Empty for an owner with no schedule.
     """
-    from app.extensions import db  # pylint: disable=import-outside-toplevel
     from app.models.pay_period import (  # pylint: disable=import-outside-toplevel
         PayPeriod,
     )

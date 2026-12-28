@@ -163,14 +163,13 @@ class Transaction(
     __table_args__ = transaction_table_args
 
     @declared_attr
-    def __mapper_args__(cls):  # pylint: disable=no-self-argument
+    @classmethod
+    def __mapper_args__(cls):
         """Lock on the version, and leave ``needs_settled`` a column of the table alone.
 
         The database works that column out and only its own key reads it
         (:mod:`app.models._transaction_table_args`).  The version's entry is
         :class:`~app.models.mixins.OptimisticLockMixin`'s, merged here as it asks.
-
-        Pylint: ``no-self-argument`` -- ``declared_attr`` passes the mapped CLASS.
         """
         return {"version_id_col": cls.version_id, "exclude_properties": ["needs_settled"]}
 

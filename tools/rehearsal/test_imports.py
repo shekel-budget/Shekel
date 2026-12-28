@@ -3,10 +3,10 @@ ruling, item 1).
 
 The orchestrator (every module but ``side/``) imports the standard library, ``psycopg``,
 ``tools.ci`` and this package, never ``side/``; the side probe (``side/``) imports the standard
-library, ``flask``, ``time_machine`` and ``app``'s two public names.  Why each is so is the
-package docstring.  A test module or ``conftest.py`` in either half may import ``pytest`` too.
-Which of ``tools.ci``'s modules are public is ``shekel-private-module-import``'s to say (pylint,
-in the same CI step), not this test's.
+library, ``sqlalchemy`` and ``time_machine``, and nothing of ``app``: it runs the side's own files.
+Why each is so is the package docstring.  A test module or ``conftest.py`` in either half may
+import ``pytest`` too.  Which of ``tools.ci``'s modules are public is
+``shekel-private-module-import``'s to say (pylint, in the same CI step), not this test's.
 
 An AST rule over every import statement, so a test rather than a reviewer's memory.  Each
 rule is also shown refusing planted modules, so the side probe's rule is graded before
@@ -23,9 +23,6 @@ import pytest
 
 PACKAGE = Path(__file__).resolve().parent
 SIDE = PACKAGE / "side"
-
-#: The whole of ``app`` the side probe may name: the factory and the database extension.
-SIDE_APP_NAMES = frozenset({"app.create_app", "app.extensions.db"})
 
 
 def _imported(source: str) -> Iterator[tuple[int, str]]:
@@ -54,7 +51,7 @@ def _allowed(path: Path, name: str) -> bool:
     if (path.match("test_*.py") or path.match("conftest.py")) and _within(name, "pytest"):
         return True
     if SIDE in path.parents:
-        return _within(name, "flask", "time_machine") or name in SIDE_APP_NAMES
+        return _within(name, "sqlalchemy", "time_machine")
     return (_within(name, "psycopg", "tools.ci", "tools.rehearsal")
             and not _within(name, "tools.rehearsal.side"))
 
@@ -104,8 +101,9 @@ SIDE_TEST = SIDE / "test_planted.py"
     (SIDE_MODULE, "from tools.ci import gitcmd", "tools.ci.gitcmd"),
     (SIDE_MODULE, "import tools.rehearsal", "tools.rehearsal"),
     (SIDE_MODULE, "import app", "app"),
-    (SIDE_MODULE, "import app.extensions", "app.extensions"),
-    (SIDE_MODULE, "from app import models", "app.models"),
+    (SIDE_MODULE, "from app import create_app", "app.create_app"),
+    (SIDE_MODULE, "from app.extensions import db", "app.extensions.db"),
+    (SIDE_MODULE, "import flask", "flask"),
     (SIDE_MODULE, "from app.models import Account", "app.models.Account"),
     (SIDE_MODULE, "import psycopg", "psycopg"),
     (SIDE_MODULE, "import pytest", "pytest"),
@@ -114,7 +112,7 @@ SIDE_TEST = SIDE / "test_planted.py"
 ])
 def test_a_planted_import_outside_its_half_is_refused(path, source, name):
     """Each rule fires: the orchestrator never reaches ``app``, ``scripts``, another tools
-    package or ``side/``, and the side probe never reaches ``tools`` or more of ``app``."""
+    package or ``side/``, and the side probe never reaches ``tools`` or ``app``."""
     assert _refused(path, f'"""A planted module."""\n{source}\n') == [f"2: {name}"]
 
 
@@ -129,11 +127,9 @@ def test_a_planted_import_outside_its_half_is_refused(path, source, name):
     (ORCHESTRATOR, "from tools.rehearsal import bench"),
     (ORCHESTRATOR_TEST, "import pytest"),
     (SIDE_MODULE, "import os"),
-    (SIDE_MODULE, "import flask"),
-    (SIDE_MODULE, "from flask import Flask"),
+    (SIDE_MODULE, "import sqlalchemy"),
+    (SIDE_MODULE, "from sqlalchemy import text"),
     (SIDE_MODULE, "import time_machine"),
-    (SIDE_MODULE, "from app import create_app"),
-    (SIDE_MODULE, "from app.extensions import db"),
     (SIDE_TEST, "import pytest"),
 ])
 def test_a_planted_import_inside_its_half_is_allowed(path, source):

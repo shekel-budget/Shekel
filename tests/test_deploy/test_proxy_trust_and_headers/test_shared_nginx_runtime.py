@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_deploy import _echo_upstream
 from tests.test_deploy._compose import NGINX_TEST_IMAGE
 from tests.test_deploy._dockerfile import python_base_image
 
-from ._echo_upstream import SAW_FORWARDED_FOR
 from ._helpers import (
     SECURITY_HEADERS,
     run_captured,
@@ -27,7 +27,7 @@ from ._helpers import (
 
 
 # The stub upstream's script, mounted into its container.
-_ECHO_UPSTREAM = Path(__file__).with_name("_echo_upstream.py")
+_UPSTREAM_SCRIPT = Path(_echo_upstream.__file__)
 
 # What the client claims in X-Forwarded-For on the 200 capture, from RFC 5737
 # TEST-NET-3: nginx must pass on the address it saw instead.
@@ -179,7 +179,7 @@ class TestSharedNginxRuntimeHeaders:
                 "--name", stub_name,
                 "--network", net_name,
                 "--network-alias", stub_alias,
-                "-v", f"{_ECHO_UPSTREAM}:/upstream.py:ro",
+                "-v", f"{_UPSTREAM_SCRIPT}:/upstream.py:ro",
                 python_base_image(),
                 "sh", "-c",
                 "python /upstream.py & "
@@ -277,7 +277,7 @@ class TestSharedNginxRuntimeHeaders:
 
     @pytest.fixture(scope="class")
     @classmethod
-    def headers_502(cls, running_stack, headers_200) -> dict[str, str]:  # pylint: disable=unused-argument
+    def headers_502(cls, request, running_stack) -> dict[str, str]:
         """Kill the upstream stub's HTTP listener in place, then
         capture the 5xx response headers.  This is the real-world
         failure mode of a gunicorn process that dies while its
@@ -302,15 +302,16 @@ class TestSharedNginxRuntimeHeaders:
         ``33197999790`` (2026-08-28) and ``33376022611`` attempt 1
         (2026-08-31), each **one** error -- ``12065 passed ... 1
         error`` -- on ``test_server_header_does_not_leak_version_
-        on_200``, with the other nine cases passing.  Naming this
-        dependency puts the real constraint in the fixture graph,
-        where pytest enforces it, instead of leaving it to the
-        scheduler.  ``running_stack``'s readiness poll cannot help:
-        the stack IS ready, and the upstream is dead on purpose.
+        on_200``, with the other nine cases passing.  Asking for
+        it first in the body has pytest build it before the kill,
+        whatever order the scheduler hands the cases out in.
+        ``running_stack``'s readiness poll cannot help: the stack
+        IS ready, and the upstream is dead on purpose.
 
-        Pylint: ``unused-argument`` -- ``headers_200`` is asked for so
-        pytest builds it first, as above; its value is never read.
+        ``headers_200`` is asked for so pytest builds it first, as above; its
+        value is never read.
         """
+        request.getfixturevalue("headers_200")
         host_port, stub_name = running_stack
         # Kill only the recorded server PID; the container (PID 1 is
         # ``tail -f /dev/null``) and its ``shekel-prod-app`` alias
@@ -383,7 +384,7 @@ class TestSharedNginxRuntimeHeaders:
         reach the app as ``_FORGED_CLIENT, <peer>``, and the forged
         entry was the one Flask-Login's session check read.
         """
-        saw = headers_200.get(SAW_FORWARDED_FOR.lower(), "")
+        saw = headers_200.get(_echo_upstream.SAW_FORWARDED_FOR.lower(), "")
         assert _FORGED_CLIENT not in saw, (
             f"nginx passed on the client's own X-Forwarded-For: {saw!r}"
         )

@@ -9,6 +9,7 @@ from shekel_checkers import (
     _FENCED_MODULE_RULINGS,
     _LEDGER_LINES_MODULES,
     _SEAM_PRIVATE_CONTEXT_MODULES,
+    _TYPED_BALANCES_MODULES,
     _KIND_CLASSIFIER_MODULES,
     _RECURRING_DEFINITION_MODULES,
     _MONEY_MOVED_MODULES,
@@ -155,9 +156,9 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
         package split does not drag its entries into the cluster scope.
         """
         node = self._function_def(
-            "def liability_owed_at_dates(liabilities, scenario, dates, current):\n"
+            "def forward_balances(held_today, ctx, sample_dates, levers=None):\n"
             "    return {}\n",
-            "app.services.balance_at._liability",
+            "app.services.balance_at._forward",
         )
         with self.assertNoMessages():
             self.checker.visit_functiondef(node)
@@ -245,7 +246,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
         with self.assertNoMessages():
             self.checker.visit_functiondef(node)
 
-    def test_flags_public_method_of_a_NESTED_public_class(self) -> None:
+    def test_flags_public_method_of_a_nested_public_class(self) -> None:
         """A method of a public class nested in a public class is still reachable.
 
         ``Outer.Inner().balance_right_now()`` is nameable from a consumer, so it is
@@ -319,6 +320,8 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
           ``owned_contribution``)
         * ``_MONEY_MOVED_MODULES`` (``money_moved``, step#6231 -- the loads
           of money that moved, taken BELOW ``cash_ledger`` for the same reason)
+        * ``_TYPED_BALANCES_MODULES`` (``typed_balances``, step#7250 -- the balances an
+          owner typed, taken BELOW ``money_moved``, which works a card's day out from them)
         * ``_PLANNED_AND_SPENT_MODULES`` (``planned_and_spent``, step#6232 --
           what one plan has left, taken out of ``cash_ledger``)
         * ``_KIND_CLASSIFIER_MODULES`` (``account_projection``, D1b)
@@ -354,6 +357,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
             "app.services.account_projection",
             "app.services.cash_ledger",
             "app.services.money_moved",
+            "app.services.typed_balances",
             "app.services.planned_and_spent",
             "app.services.row_valuation",
             "app.services.loan_ledger",
@@ -455,6 +459,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
             | _KIND_CLASSIFIER_MODULES
             | _ROW_VALUATION_MODULES
             | _MONEY_MOVED_MODULES
+            | _TYPED_BALANCES_MODULES
             | _PLANNED_AND_SPENT_MODULES
             | _RECURRING_DEFINITION_MODULES
             | _LEDGER_LINES_MODULES

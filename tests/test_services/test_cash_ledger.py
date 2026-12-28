@@ -98,9 +98,7 @@ class TestResolveAnchor:
 
     # ── C4-1 -----------------------------------------------------------
 
-    def test_resolve_anchor_from_latest_history(
-        self, app, db, seed_user,  # pylint: disable=unused-argument,redefined-outer-name
-    ):
+    def test_resolve_anchor_from_latest_history(self, app, seed_user):
         """C4-1: with two history rows, the resolver returns the newest.
 
         Setup: seed_user gives one origination row (anchor 1000.00, observed
@@ -135,9 +133,7 @@ class TestResolveAnchor:
 
     # ── C4-2 -----------------------------------------------------------
 
-    def test_the_latest_assertion_is_the_latest_BUSINESS_day(
-        self, app, db, seed_user,  # pylint: disable=unused-argument,redefined-outer-name
-    ):
+    def test_the_latest_assertion_is_the_latest_BUSINESS_day(self, app, seed_user):
         """C4-2: an assertion observed EARLIER but RECORDED later is NOT current.
 
         The rule the whole anchor/settle partition turns on, and which nothing
@@ -159,7 +155,6 @@ class TestResolveAnchor:
         """
         with app.app_context():
             account = seed_user["account"]
-            period_id = seed_user["bootstrap_period"].id
             today = display_today()
 
             current = _make_anchor_history(
@@ -186,9 +181,7 @@ class TestResolveAnchor:
 
     # ── C4-3 -----------------------------------------------------------
 
-    def test_resolve_anchor_never_none(
-        self, app, db, seed_user,  # pylint: disable=unused-argument,redefined-outer-name
-    ):
+    def test_resolve_anchor_never_none(self, app, seed_user):
         """C4-3: a freshly factory-built account resolves to an
         ``AnchorPoint``, never ``None``.
 
@@ -208,9 +201,7 @@ class TestResolveAnchor:
 
     # ── C4-4 -----------------------------------------------------------
 
-    def test_resolve_anchor_agrees_with_reconciled_through(
-        self, app, db, seed_user,  # pylint: disable=unused-argument,redefined-outer-name
-    ):
+    def test_resolve_anchor_agrees_with_reconciled_through(self, app, seed_user):
         """C4-4: the resolver's day IS ``reconciled_through``'s day.
 
         Two statements of "when was this balance last asserted": the resolver
@@ -233,15 +224,14 @@ class TestResolveAnchor:
         """
         with app.app_context():
             account = seed_user["account"]
-            period_id = seed_user["bootstrap_period"].id
             today = display_today()
 
-            newer = _make_anchor_history(
+            _make_anchor_history(
                 account_id=account.id,
                 anchor_balance=Decimal("2500.00"),
                 observed_on=today,
             )
-            older = _make_anchor_history(
+            _make_anchor_history(
                 account_id=account.id,
                 anchor_balance=Decimal("4444.44"),
                 observed_on=today - timedelta(days=7),
@@ -257,9 +247,7 @@ class TestResolveAnchor:
 
     # ── C4-5 -----------------------------------------------------------
 
-    def test_resolve_anchor_decimal_type(
-        self, app, db, seed_user,  # pylint: disable=unused-argument,redefined-outer-name
-    ):
+    def test_resolve_anchor_decimal_type(self, app, seed_user):
         """C4-5: ``AnchorPoint.balance`` is a ``Decimal`` quantized to
         two decimal places.
 
@@ -279,9 +267,7 @@ class TestResolveAnchor:
 
     # ── C4-6 -----------------------------------------------------------
 
-    def test_resolve_anchor_zero_balance_is_value(
-        self, app, db, seed_user,  # pylint: disable=unused-argument,redefined-outer-name
-    ):
+    def test_resolve_anchor_zero_balance_is_value(self, app, seed_user):
         """C4-6: an anchor of ``Decimal("0.00")`` is honored as a
         value, not coerced to a default or treated as "missing".
 
@@ -295,7 +281,6 @@ class TestResolveAnchor:
         """
         with app.app_context():
             account = seed_user["account"]
-            bootstrap_period_id = seed_user["bootstrap_period"].id
 
             _make_anchor_history(
                 account_id=account.id,
@@ -324,9 +309,7 @@ class TestResolveAnchorMissingHistory:
     regression.
     """
 
-    def test_runtime_error_when_no_history_exists(
-        self, app, db, seed_user,  # pylint: disable=unused-argument,redefined-outer-name
-    ):
+    def test_runtime_error_when_no_history_exists(self, app, seed_user):
         """Resolver raises ``RuntimeError`` (not silently None) when
         zero history rows exist.
 

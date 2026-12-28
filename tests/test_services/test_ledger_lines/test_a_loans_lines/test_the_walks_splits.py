@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import AcctTypeEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
 from app.services import loan_ledger, transfer_service
 from tests._ledger_reads import account_net
@@ -17,6 +17,7 @@ from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
     freeze_today,
+    LoanSpec,
 )
 
 from ._helpers import (
@@ -34,7 +35,7 @@ from ._helpers import (
 class TestComputeLoanPaymentSplits:
     """The real split is computed from the actual cash, hand-computed literals."""
 
-    def test_on_schedule_single_payment(self, app, db, seed_user, seed_periods):
+    def test_on_schedule_single_payment(self, app, seed_user, seed_periods):
         """One $1,000 payment: interest 500.00, principal 500.00, no escrow.
 
         Arithmetic: interest = round(100000 * 0.06 / 12) = 500.00; principal =
@@ -59,9 +60,7 @@ class TestComputeLoanPaymentSplits:
             assert split.principal == Decimal("500.00")
             assert split.excess == Decimal("0.00")
 
-    def test_running_balance_across_payments(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_running_balance_across_payments(self, app, seed_user, seed_periods):
         """Three $1,000 payments accrue interest on the shrinking real balance.
 
         Arithmetic (6%/12 = 0.5% monthly):
@@ -87,9 +86,7 @@ class TestComputeLoanPaymentSplits:
                 (Decimal("494.99"), Decimal("505.01")),
             ]
 
-    def test_extra_principal_lands_in_principal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_extra_principal_lands_in_principal(self, app, seed_user, seed_periods):
         """A $1,500 payment pays $1,000 principal -- the extra is captured.
 
         Arithmetic: interest 500.00; principal = 1500 - 500 - 0 = 1000.00, the
@@ -110,9 +107,7 @@ class TestComputeLoanPaymentSplits:
             assert splits[0].principal == Decimal("1000.00")
             assert splits[0].excess == Decimal("0.00")
 
-    def test_short_payment_gives_negative_principal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_short_payment_gives_negative_principal(self, app, seed_user, seed_periods):
         """A $400 payment under-covers interest: principal -100.00, balance rises.
 
         Arithmetic: interest 500.00; principal = 400 - 500 - 0 = -100.00
@@ -133,9 +128,7 @@ class TestComputeLoanPaymentSplits:
             assert splits[0].principal == Decimal("-100.00")
             assert splits[0].excess == Decimal("0.00")
 
-    def test_configured_escrow_is_subtracted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_configured_escrow_is_subtracted(self, app, seed_user, seed_periods):
         """A $1,200/yr escrow component subtracts $100.00/mo from principal.
 
         Arithmetic: monthly escrow = round(1200 / 12) = 100.00; interest 500.00;
@@ -154,9 +147,7 @@ class TestComputeLoanPaymentSplits:
             assert splits[0].escrow == Decimal("100.00")
             assert splits[0].principal == Decimal("400.00")
 
-    def test_escrow_change_is_effective_dated_not_retroactive(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_escrow_change_is_effective_dated_not_retroactive(self, app, seed_user, seed_periods):
         """Each payment's escrow is the version in effect ON its date, and a
         LATER escrow change never re-splits an already-past payment.
 
@@ -221,9 +212,7 @@ class TestComputeLoanPaymentSplits:
                 Decimal("100.00"), Decimal("200.00"),
             ]
 
-    def test_payoff_overpayment_routes_excess_to_refund(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_payoff_overpayment_routes_excess_to_refund(self, app, seed_user, seed_periods):
         """Overpaying a $300 balance caps principal and refunds the rest.
 
         Arithmetic (anchor balance 300.00 @ 6%): interest round(300*0.005)=1.50;
@@ -244,9 +233,7 @@ class TestComputeLoanPaymentSplits:
             assert splits[0].principal == Decimal("300.00")
             assert splits[0].excess == Decimal("698.50")
 
-    def test_payment_after_payoff_is_all_refund(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_payment_after_payoff_is_all_refund(self, app, seed_user, seed_periods):
         """A payment on an already-closed loan is entirely a refund.
 
         Arithmetic: P1 (anchor 300 @ 6%) closes the loan (balance 0); P2's
@@ -272,9 +259,7 @@ class TestComputeLoanPaymentSplits:
             assert splits[1].principal == Decimal("0.00")
             assert splits[1].excess == Decimal("500.00")
 
-    def test_arm_rate_step_changes_interest(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_arm_rate_step_changes_interest(self, app, seed_user, seed_periods):
         """A mid-history rate step to 12% changes the later payment's interest.
 
         Arithmetic: P1 (due 2026-02-01, governed by the 6% origination rate)
@@ -307,7 +292,7 @@ class TestComputeLoanPaymentSplits:
             ]
 
     def test_a_payment_due_on_the_change_day_is_split_at_the_old_rate(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A rate step to 12% effective 2026-03-01 leaves P2, due that day, at 6%.
 
@@ -338,9 +323,7 @@ class TestComputeLoanPaymentSplits:
                 (Decimal("497.50"), Decimal("502.50"), Decimal("0.06000")),
             ]
 
-    def test_actual_amount_drives_the_split(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_actual_amount_drives_the_split(self, app, seed_user, seed_periods):
         """The split uses effective (actual) cash -- the adversarial non-vacuity proof.
 
         Settling with a $1,300 ACTUAL over a $1,000 estimate must move principal
@@ -361,9 +344,7 @@ class TestComputeLoanPaymentSplits:
             )
             assert splits[0].principal == Decimal("800.00")
 
-    def test_pre_trueup_payment_is_split_from_origination(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_pre_trueup_payment_is_split_from_origination(self, app, seed_user, seed_periods):
         """A payment due before the trueup is split from the ORIGINATION reset.
 
         Genesis walks EVERY confirmed payment from origination and applies each
@@ -400,9 +381,7 @@ class TestComputeLoanPaymentSplits:
             assert splits[0].interest == Decimal("1250.00")
             assert splits[0].principal == Decimal("-250.00")
 
-    def test_mid_life_loan_resets_at_trueup(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_mid_life_loan_resets_at_trueup(self, app, seed_user, seed_periods):
         """A payment before the trueup splits from origination; one after, from the trueup.
 
         The genesis reset proven with a payment on each side of a trueup dated
@@ -432,9 +411,7 @@ class TestComputeLoanPaymentSplits:
                 (Decimal("500.00"), Decimal("500.00")),
             ]
 
-    def test_projected_payment_is_excluded(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_projected_payment_is_excluded(self, app, seed_user, seed_periods):
         """An unsettled (Projected) payment is a future commitment, not history.
 
         Un-settled through the transfer's own revert door.  *Re-expressed under
@@ -501,15 +478,15 @@ class TestWalkReadsNoClock:
     def _upcoming_mortgage(self, seed_user):
         """Create the mortgage that has not closed yet."""
         return create_loan_account(
-            seed_user, _db.session, name="Closing In April",
-            principal=self.PRINCIPAL, rate=Decimal("0.05000"),
-            term=360, origination_date=self.ORIGINATION, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Closing In April", principal=self.PRINCIPAL, rate=Decimal("0.05000"),
+                term=360, origination_date=self.ORIGINATION, payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
 
-    def test_the_read_is_identical_at_two_different_clocks(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_read_is_identical_at_two_different_clocks(self, app, seed_user, monkeypatch):
         """Reading before vs after origination gives the SAME opening.
 
         The property A3 exists to establish, stated directly: the walk's output is
@@ -537,7 +514,7 @@ class TestWalkReadsNoClock:
             scenario_id = seed_user["scenario"].id
 
             # Read as of 2026-03-20 -- before origination.
-            linked_after_first = account_net(_db.session, loan.id, scenario_id)
+            linked_after_first = account_net(db.session, loan.id, scenario_id)
             # The -200,000.00 opening alone, read 26 days before the loan even
             # closes.
             assert linked_after_first == Decimal("-200000.00")
@@ -545,4 +522,4 @@ class TestWalkReadsNoClock:
             # The clock crosses origination; the same read re-runs.
             freeze_today(monkeypatch, date(2026, 5, 7))
 
-            assert account_net(_db.session, loan.id, scenario_id) == linked_after_first
+            assert account_net(db.session, loan.id, scenario_id) == linked_after_first

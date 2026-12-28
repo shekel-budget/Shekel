@@ -15,6 +15,7 @@ import re
 
 import pytest
 
+from app.extensions import db
 from app.services.pay_calendar import PayCalendarError, calendar_for
 from tests._test_helpers import strip_owner_schedule
 
@@ -28,9 +29,7 @@ _ROW = re.compile(
 class TestAnOwnerWithNoPayScheduleGetsTheirSheet:
     """The finding's owner, rendered through the route the Statements pill loads."""
 
-    def test_the_sheet_renders_the_opening_and_ties_out(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_the_sheet_renders_the_opening_and_ties_out(self, app, auth_client, seed_user):
         """Checking opened at $1,000.00, no pay schedule: the sheet, not the recovery page.
 
         The seed owner's Checking opens at ``$1,000.00`` on a 2024 day, so an

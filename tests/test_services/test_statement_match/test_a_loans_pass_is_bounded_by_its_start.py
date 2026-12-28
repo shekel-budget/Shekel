@@ -27,6 +27,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services.cash_ledger import account_opening_fact
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, review_set
@@ -48,11 +49,10 @@ _BETWEEN = date(2026, 3, 13)
 _PRINCIPAL = Decimal("5000.00")
 
 
-def _a_loan_with_two_lines(db, seed_user):
+def _a_loan_with_two_lines(seed_user):
     """Return a loan with a bank line on its origination and one inside the window.
 
     Args:
-        db: The ``db`` fixture.
         seed_user: The seeded user bundle.
 
     Returns:
@@ -79,16 +79,14 @@ def _a_loan_with_two_lines(db, seed_user):
 class TestTheSplitJudgesALoanByItsStart:
     """The screen's half: which lines the pass holds back, and the badge's count."""
 
-    def test_only_the_line_on_the_origination_is_held(
-        self, app, db, seed_user,
-    ):
+    def test_only_the_line_on_the_origination_is_held(self, app, seed_user):
         """The bound is the loan's start, owing its principal; the window's line is work.
 
         Read off the record, the bound would name 2026-03-20 holding $0.00 and
         hold both lines.
         """
         with app.app_context():
-            loan, held, work = _a_loan_with_two_lines(db, seed_user)
+            loan, held, work = _a_loan_with_two_lines(seed_user)
 
             review = review_set(a_scope(seed_user, account=loan))
             bound = review.bounds.books
@@ -102,9 +100,7 @@ class TestTheSplitJudgesALoanByItsStart:
             assert "$5,000.00" in bound.said
             assert [line.line_id for line in review.unmatched] == [work.id]
 
-    def test_the_grid_badge_counts_the_windows_line(
-        self, app, db, seed_user,
-    ):
+    def test_the_grid_badge_counts_the_windows_line(self, app, seed_user):
         """``awaiting_review_count`` reads the start too: 1 line of work, not 0.
 
         The badge asks the producer itself rather than off a pass, so it is
@@ -112,7 +108,7 @@ class TestTheSplitJudgesALoanByItsStart:
         it.
         """
         with app.app_context():
-            loan, _held, _work = _a_loan_with_two_lines(db, seed_user)
+            loan, _held, _work = _a_loan_with_two_lines(seed_user)
 
             assert awaiting_review_count(
                 loan.id, calendar_for(seed_user["user"].id),
@@ -122,13 +118,11 @@ class TestTheSplitJudgesALoanByItsStart:
 class TestTheDoorsRefuseALoanLineByItsStart:
     """The doors' half: the pass's own refusal, which every door asks."""
 
-    def test_a_line_on_the_origination_is_refused_naming_the_start(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_on_the_origination_is_refused_naming_the_start(self, app, seed_user):
         """FIRING CONTROL: the start day is inside the loan's full amount
         (ruling#4040), and the refusal names that day and that amount."""
         with app.app_context():
-            loan, _held, _work = _a_loan_with_two_lines(db, seed_user)
+            loan, _held, _work = _a_loan_with_two_lines(seed_user)
             scope = a_scope(seed_user, account=loan)
 
             with pytest.raises(ValidationError) as refused:
@@ -139,12 +133,10 @@ class TestTheDoorsRefuseALoanLineByItsStart:
                 "books open on 2026-01-01 with $5,000.00"
             ) in str(refused.value)
 
-    def test_a_line_after_the_origination_and_before_the_record_is_accepted(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_after_the_origination_and_before_the_record_is_accepted(self, app, seed_user):
         """The record would refuse 2026-03-13; the loan's start does not."""
         with app.app_context():
-            loan, _held, _work = _a_loan_with_two_lines(db, seed_user)
+            loan, _held, _work = _a_loan_with_two_lines(seed_user)
             scope = a_scope(seed_user, account=loan)
 
             scope.reject_line_before_books_open(_BETWEEN, "this match")

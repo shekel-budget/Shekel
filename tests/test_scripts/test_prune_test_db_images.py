@@ -191,7 +191,7 @@ class TestTheKeepSet:
 
         asked = [(command, cwd) for command, cwd in host.calls if command[-1] == "--print-tag"]
         assert asked == [
-            ([sys.executable, f"{tree}/scripts/build_test_db_image.py", "--print-tag"],
+            ([sys.executable, "-m", "scripts.build_test_db_image", "--print-tag"],
              Path(tree))
             for tree in ("/wt/main", "/wt/twin", "/wt/lane")
         ]

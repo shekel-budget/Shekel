@@ -129,9 +129,9 @@ class TestASaveStartsOnItsOwnDay:
 
 
 @pytest.fixture(name="card")
-def _the_card(app, seed_user, seed_periods):
+def _the_card(request, app, seed_user):
     """Today is Jan 22, and the card owed $100.00 on Jan 20."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
     with app.app_context(), _held_at(_JAN_22):
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa",

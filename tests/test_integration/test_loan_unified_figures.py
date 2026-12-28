@@ -36,7 +36,8 @@ import re
 import subprocess
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
+
+import pytest
 
 from app.enums import AcctTypeEnum
 from app.extensions import db
@@ -50,6 +51,7 @@ from app.utils.dates import add_months, months_between
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     bind_rule_to_loan,
     contract_forward_references,
@@ -57,6 +59,7 @@ from tests._test_helpers import (
     first_zero_balance_due,
     last_covered_day,
     loan_params_for,
+    LoanSpec,
     make_cadence_rule,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -105,7 +108,7 @@ ARM_STARTS_MONTHS_AGO = 6
 # ── Fixture helpers ───────────────────────────────────────────────
 
 
-def _create_fixed_loan(seed_user, period, *, name="C17 Mortgage"):
+def _create_fixed_loan(seed_user, *, name="C17 Mortgage"):
     """Materialise the canonical $300k fixed-rate mortgage.
 
     Mirrors ``test_loan_resolver_single_source._create_fixed_loan``
@@ -117,18 +120,19 @@ def _create_fixed_loan(seed_user, period, *, name="C17 Mortgage"):
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
-        period: The :class:`PayPeriod` to anchor the account to.
         name: The account name.
     """
     account = create_loan_account(
-        seed_user, db.session, name=name, principal=FIXED_PRINCIPAL,
-        rate=FIXED_RATE, term=FIXED_TERM, origination_date=FIXED_ORIGINATION,
-        payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
+            origination_date=FIXED_ORIGINATION, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     return account, loan_params_for(db.session, account.id)
 
 
-def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
+def _create_arm_loan(seed_user, *, name="C17 ARM"):
     """Materialise the canonical 5/5 ARM in its fixed-rate window.
 
     The shared factory carries no ARM knobs, so the ARM columns are set the way
@@ -143,17 +147,16 @@ def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
-        period: The :class:`PayPeriod` to anchor the account to.
         name: The account name.
     """
     today = date.today()
     account = create_loan_account(
-        seed_user, db.session, name=name, principal=ARM_PRINCIPAL,
-        rate=ARM_RATE, term=ARM_TERM,
-        origination_date=add_months(
-            date(today.year, today.month, 1), -ARM_STARTS_MONTHS_AGO,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=ARM_PRINCIPAL, rate=ARM_RATE, term=ARM_TERM,
+            origination_date=add_months(date(today.year, today.month, 1), -ARM_STARTS_MONTHS_AGO),
+            payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
         ),
-        payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
     )
     loan_params = loan_params_for(db.session, account.id)
     loan_params.is_arm = True
@@ -297,10 +300,12 @@ def test_months_saved_single_quantity(
         as_of = current_period.start_date
         payment_day = (as_of.day % 28) + 1
         account = create_loan_account(
-            seed_user, db.session, name="C17-4 Mortgage",
-            principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
-            origination_date=as_of, payment_day=payment_day,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="C17-4 Mortgage", principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
+                origination_date=as_of, payment_day=payment_day,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
         figures = balance_at.loan_figures(account, ctx)
@@ -344,9 +349,8 @@ def test_months_saved_single_quantity(
 # ── C17-5: ARM payoff_date consistent across all surfaces ─────────
 
 
-def test_arm_payoff_date_consistent_across_surfaces(
-    app, auth_client, seed_user, seed_periods,
-):
+@pytest.mark.usefixtures("auth_client", "seed_periods")
+def test_arm_payoff_date_consistent_across_surfaces(app, auth_client, seed_user):
     """C17-5 / HIGH-08 / F-023: an ARM loan's payoff is identical across
     surfaces -- each surface compared against the producer it now reads.
 
@@ -382,7 +386,7 @@ def test_arm_payoff_date_consistent_across_surfaces(
     """
     with app.app_context():
         account, _params = _create_arm_loan(
-            seed_user, seed_periods[0],
+            seed_user,
         )
         _add_recurring_payment_with_extra(seed_user, account, Decimal("500.00"))
 
@@ -479,9 +483,8 @@ def _add_recurring_payment_with_extra(seed_user, loan_account, extra):
     db.session.commit()
 
 
-def test_standing_extra_lives_in_the_fold_not_the_resolver_schedule(
-    app, seed_user, seed_periods,
-):
+@pytest.mark.usefixtures("seed_periods")
+def test_standing_extra_lives_in_the_fold_not_the_resolver_schedule(app, seed_user):
     """R7d-g-3: the resolver's schedule is the CONTRACT; the FOLD carries the extra.
 
     Until plan step R7d-g-3 this test pinned step 8's seam fix the other way
@@ -517,7 +520,7 @@ def test_standing_extra_lives_in_the_fold_not_the_resolver_schedule(
     """
     with app.app_context():
         account, _params = _create_fixed_loan(
-            seed_user, seed_periods[0],
+            seed_user,
         )
         extra = Decimal("500.00")
         _add_recurring_payment_with_extra(seed_user, account, extra)
@@ -578,10 +581,12 @@ def test_a_generated_rows_extra_is_paid_once_in_the_plan(
         as_of = current_period.start_date
         payment_day = (as_of.day % 28) + 1
         account = create_loan_account(
-            seed_user, db.session, name="R-R88 Mortgage",
-            principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
-            origination_date=as_of, payment_day=payment_day,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="R-R88 Mortgage", principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
+                origination_date=as_of, payment_day=payment_day,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         extra = Decimal("100.00")
         _add_recurring_payment_with_extra(seed_user, account, extra)
@@ -696,10 +701,12 @@ def test_standing_extra_folds_past_the_materialized_horizon(
         as_of = current_period.start_date
         payment_day = (as_of.day % 28) + 1
         account = create_loan_account(
-            seed_user, db.session, name="C8a Mortgage",
-            principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
-            origination_date=as_of, payment_day=payment_day,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="C8a Mortgage", principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
+                origination_date=as_of, payment_day=payment_day,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         loan_params = loan_params_for(db.session, account.id)
         extra = Decimal("500.00")
@@ -795,7 +802,7 @@ def test_standing_extra_folds_past_the_materialized_horizon(
 # ── C17-6: no bare .quantize in loan single-source paths ──────────
 
 
-_APP_DIR = Path(__file__).resolve().parents[2] / "app"
+_APP_DIR = REPO_ROOT / "app"
 
 _LOAN_SINGLE_SOURCE_FILES = (
     "services/debt_strategy_service.py",

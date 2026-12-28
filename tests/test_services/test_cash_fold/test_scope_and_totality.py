@@ -5,6 +5,10 @@ no account.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+from app.extensions import db
+from tests._settle_days import display_instant
+
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
@@ -12,15 +16,13 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
 )
 
-from ._helpers import _instant, _fold, _BOOKS_OPEN_ON, _opened_at
+from ._helpers import _fold, _BOOKS_OPEN_ON, _opened_at
 
 
 class TestScope:
     """The fold sees this account's rows in this scenario, and nothing else."""
 
-    def test_another_scenarios_planned_rows_do_not_enter_the_fold(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_another_scenarios_planned_rows_do_not_enter_the_fold(self, seed_user, seed_periods):
         """A what-if scenario's plan must not move the baseline.
 
         Assertions are per-ACCOUNT and replay in every scenario; only the
@@ -32,7 +34,7 @@ class TestScope:
         from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
 
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         other = Scenario(
             user_id=seed_user["user"].id, name="What if", is_baseline=False,
         )
@@ -50,16 +52,14 @@ class TestScope:
         what_if = _fold(account, other, [date(2026, 4, 8)], as_of=as_of)
         assert what_if[date(2026, 4, 8)] == Decimal("600.00")
 
-    def test_another_accounts_planned_rows_do_not_enter_the_fold(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_another_accounts_planned_rows_do_not_enter_the_fold(self, seed_user, seed_periods):
         """A sibling account's plan is not this account's plan.
 
         Hand-computed: a $250.00 planned expense on a Savings account leaves
         Checking's fold at $1,000.00 on 04-08.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("50.00"),
         )
@@ -82,9 +82,7 @@ class TestTotality:
     the others.  A total function has nothing to compose with.
     """
 
-    def test_a_date_before_every_event_reads_the_seed(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_date_before_every_event_reads_the_seed(self, seed_user, seed_periods):
         """A date before every event reads the STORED seed, whatever its distance.
 
         With a $1,000.00 opening equity and the $500.00 record on 2026-01-15,
@@ -97,7 +95,7 @@ class TestTotality:
         became the figure ``budget.account_openings`` holds.*
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
+        _opened_at(account, display_instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("500.00"),
             settled_on=date(2026, 1, 15), name="between-books-and-assertion",
@@ -109,9 +107,8 @@ class TestTotality:
         ])
         assert set(folded.values()) == {Decimal("1000.00")}
 
-    def test_an_account_with_no_assertion_history_folds_from_its_opening(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_with_no_assertion_history_folds_from_its_opening(self, seed_user):
         """Production-unreachable, and honestly its OPENING rather than zero.
 
         Migration ``cfb15e782f86`` plus the account factory guarantee an
@@ -145,26 +142,23 @@ class TestTotality:
         assert folded[date(2026, 1, 1)] == Decimal("1000.00")
         assert folded[date(2026, 6, 1)] == Decimal("1000.00")
 
-    def test_an_empty_dates_list_is_an_empty_map(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_empty_dates_list_is_an_empty_map(self, seed_user):
         """Asking about no dates answers about no dates."""
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         db.session.commit()
 
         assert _fold(account, scenario, []) == {}
 
-    def test_a_far_future_date_holds_the_last_step_flat(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_far_future_date_holds_the_last_step_flat(self, seed_user, seed_periods):
         """Beyond every event the running total simply stops moving.
 
         Hand-computed: a $1,000.00 opening with a -$250.00 planned bill due
         2026-04-08 reads $750.00 on 04-08 and still $750.00 in 2040.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         add_txn(
             db.session, seed_user, seed_periods[6], "bill", "250.00",
             due_date=date(2026, 4, 8),
@@ -178,8 +172,8 @@ class TestTotality:
         assert folded[date(2040, 1, 1)] == Decimal("750.00")
 
     def test_a_liability_accounts_negative_anchor_folds_ledger_native(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The fold never branches on account class (ruling R-J, kind-blind).
 
         A Credit Card carries an owed-as-NEGATIVE anchor, and a direct charge on
@@ -194,7 +188,7 @@ class TestTotality:
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa", Decimal("-300.00"),
         )
-        _opened_at(card, _instant(2026, 1, 1))
+        _opened_at(card, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[4], Decimal("75.00"),
             account=card, settled_on=date(2026, 3, 1), name="charge",

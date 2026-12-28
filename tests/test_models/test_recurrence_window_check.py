@@ -46,6 +46,7 @@ from app.utils.dates import display_today
 from tests._test_helpers import (
     create_loan_account,
     load_migration_module,
+    LoanSpec,
     make_cadence_rule,
     make_loan_payment_template,
     put_the_terms_back_on_the_rule,
@@ -128,9 +129,11 @@ def _loan_with_three_definitions(seed_user):
     active).  Built bare enough that the names are unique per owner.
     """
     loan = create_loan_account(
-        seed_user, db.session, name="Predicate Loan",
-        principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-        origination_date=date(2026, 1, 1),
+        seed_user, db.session,
+        LoanSpec(
+            name="Predicate Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=date(2026, 1, 1),
+        ),
     )
     standing = make_loan_payment_template(db.session, seed_user, loan)
     standing.name = "Standing payment"
@@ -161,8 +164,9 @@ def _loan_with_three_definitions(seed_user):
 class TestTheMigrationRoundTrips:
     """``bf50951a3599``'s two steps, driven over this test's own clone."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_upgrade_nulls_the_ruled_set_and_binds_and_the_downgrade_drops_only_the_check(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user,
     ):
         """Down, plant one row per R-R80 class, up, and grade what each holds.
 
@@ -181,9 +185,11 @@ class TestTheMigrationRoundTrips:
             # A second loan whose standing payment carries a COUNT: not a
             # cache (the writers never wrote one), so it stays.
             counted_loan = create_loan_account(
-                seed_user, db.session, name="Counted Loan",
-                principal=Decimal("6000.00"), rate=Decimal("0.05000"), term=12,
-                origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Counted Loan", principal=Decimal("6000.00"), rate=Decimal("0.05000"),
+                    term=12, origination_date=date(2026, 1, 1),
+                ),
             )
             counted = make_loan_payment_template(
                 db.session, seed_user, counted_loan,
@@ -227,9 +233,8 @@ class TestTheMigrationRoundTrips:
             db.session.commit()
             assert _constraint_is_bound()
 
-    def test_the_upgrade_refuses_a_pair_its_first_step_does_not_clear(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_upgrade_refuses_a_pair_its_first_step_does_not_clear(self, app, seed_user):
         """A second transfer's inverted pair fails the ALTER TABLE whole.
 
         Planted with the CHECK down, on the one class step 1 leaves alone.

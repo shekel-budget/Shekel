@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import transfer_service
 from tests._ledger_reads import account_net, linked_key_of, linked_net_by_date
 from tests._test_helpers import an_entered_day, on_both_sides
@@ -37,9 +37,7 @@ class TestARevertedOrDeletedPayment:
     its absence afterwards cannot pass on a payment that never booked.
     """
 
-    def test_revert_and_move_leaves_neither_period_a_split(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_revert_and_move_leaves_neither_period_a_split(self, app, seed_user, seed_periods):
         """A reverted-and-moved payment's split is in neither its old period nor its new.
 
         The loan twin of the R2 attribution rule (the 2026-07-02 review's H1
@@ -82,9 +80,7 @@ class TestARevertedOrDeletedPayment:
             ) == {}
             assert _interest_net(loan, scenario_id) == Decimal("0.00")
 
-    def test_a_hard_deleted_payment_leaves_its_key_no_split(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_hard_deleted_payment_leaves_its_key_no_split(self, app, seed_user, seed_periods):
         """A hard-deleted payment's split and cash go; the loan returns to its anchors.
 
         The walk no longer prices the payment, so its key ``(P1, the settle
@@ -117,7 +113,7 @@ class TestARevertedOrDeletedPayment:
 
             assert _split_lines_at(loan, scenario_id, period_id, day) == {}
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
             assert _interest_net(loan, scenario_id) == Decimal("0")
 
@@ -134,9 +130,7 @@ class TestASettleDayEditReDatesTheLines:
     pass until step#2914 deleted the store.
     """
 
-    def test_settle_day_edit_redates_the_lines(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_settle_day_edit_redates_the_lines(self, app, seed_user, seed_periods):
         """A settled settle-day edit moves every line to the new settle date.
 
         The N-13 regression.  P1's $1,000.00 payment settles 2026-01-20:
@@ -155,8 +149,8 @@ class TestASettleDayEditReDatesTheLines:
                 settled_on=date(2026, 1, 20),
             )
             db.session.commit()
-            linked = linked_key_of(_db.session, loan.id)
-            assert linked_net_by_date(_db.session, linked, scenario_id)[
+            linked = linked_key_of(db.session, loan.id)
+            assert linked_net_by_date(db.session, linked, scenario_id)[
                 date(2026, 1, 20)
             ] == Decimal("500.00")
 
@@ -170,15 +164,13 @@ class TestASettleDayEditReDatesTheLines:
             )
             db.session.commit()
 
-            by_date = linked_net_by_date(_db.session, linked, scenario_id)
+            by_date = linked_net_by_date(db.session, linked, scenario_id)
             # Old date: nothing left there, the read holding no $0.00 line.
             assert date(2026, 1, 20) not in by_date
             # New date: the full effect -- cash +1000.00, split -500.00.
             assert by_date[date(2026, 2, 5)] == Decimal("500.00")
 
-    def test_a_backward_settle_day_move_redates_the_lines(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_backward_settle_day_move_redates_the_lines(self, app, seed_user, seed_periods):
         """Moving the settle day EARLIER re-dates the lines too.
 
         The churn control of the stored reconcile, kept on the read: the
@@ -193,8 +185,8 @@ class TestASettleDayEditReDatesTheLines:
                 settled_on=date(2026, 2, 5),
             )
             db.session.commit()
-            linked = linked_key_of(_db.session, loan.id)
-            assert linked_net_by_date(_db.session, linked, scenario_id)[
+            linked = linked_key_of(db.session, loan.id)
+            assert linked_net_by_date(db.session, linked, scenario_id)[
                 date(2026, 2, 5)
             ] == Decimal("500.00"), "CONTROL: the payment's lines before the move"
 
@@ -207,6 +199,6 @@ class TestASettleDayEditReDatesTheLines:
             )
             db.session.commit()
 
-            by_date = linked_net_by_date(_db.session, linked, scenario_id)
+            by_date = linked_net_by_date(db.session, linked, scenario_id)
             assert date(2026, 2, 5) not in by_date
             assert by_date[date(2026, 1, 20)] == Decimal("500.00")

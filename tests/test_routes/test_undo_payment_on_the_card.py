@@ -36,8 +36,7 @@ from app.utils.log_events import EVT_CREDIT_UNMARKED
 from tests._cards import add_card, add_card_by_its_door
 from tests._events import events_of, matched as matched_to, payment_of
 from tests._explained import lines_explained_on
-from tests._test_helpers import add_txn, an_entered_day, derived_span, on_both_sides
-from tests.test_services.test_service_log_events import _LogCapture
+from tests._test_helpers import add_txn, an_entered_day, derived_span, LogCapture, on_both_sides
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _TODAY_PERIOD,
@@ -45,6 +44,7 @@ from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _popover,
     _the_save,
 )
+from tests.test_routes.test_cc5_4a3_captions import _bank_lines_said
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
 # line, a scope and an accepted act as the app does (``test_statement_reconcile``'s).
@@ -178,11 +178,7 @@ class TestTheButtonSaysWhatItDoes:
     def test_a_matched_card_line_is_named_and_posted_back(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The question and the caption name the Visa's line; the button posts its id.
-
-        No $0.00 beside "Another account": on a row put on the card it is refused
-        (task#5095).
-        """
+        """The question and the caption name the Visa's line; the button posts its id."""
         card, row = _on_the_card(seed_user, seed_periods_today)
         line = _matched_on_the_card(seed_user, card, row)
         day = display_today()
@@ -193,10 +189,10 @@ class TestTheButtonSaysWhatItDoes:
         assert button.words == "Undo payment"
         assert button.question == _question() + _frees()
         assert button.values["shown_lines"] == str(line.id)
-        assert _under(html, f"matched-to-{row.id}") == (
-            f"Matched to the bank's {day.month}/{day.day} $800.00 line. Another account "
-            "unmatches it."
-        )
+        assert _bank_lines_said(html) == [
+            f"From the bank's {day.month}/{day.day} $800.00 line. To change these, undo the "
+            "match first. Another account unmatches it."
+        ]
 
     def test_nothing_matched_names_no_line(
         self, auth_client, seed_user, seed_periods_today,
@@ -209,7 +205,7 @@ class TestTheButtonSaysWhatItDoes:
 
         assert button.question == _question()
         assert button.values["shown_lines"] == ""
-        assert _under(html, f"matched-to-{row.id}") is None
+        assert not _bank_lines_said(html)
 
     def test_a_bill_that_lives_on_the_card_is_undone_the_same_way(
         self, auth_client, seed_user, seed_periods_today,
@@ -223,9 +219,8 @@ class TestTheButtonSaysWhatItDoes:
 
         assert button.question == _question() + _frees()
         assert button.values["shown_lines"] == str(line.id)
-        assert _under(html, f"matched-to-{row.id}").endswith(
-            "Another account, or $0.00, unmatches it.",
-        )
+        (caption,) = _bank_lines_said(html)
+        assert caption.endswith("Another account unmatches it.")
         assert button.press(auth_client).status_code == 200
         after = _fresh(row.id)
         assert not events_of(after)
@@ -444,7 +439,7 @@ class TestTheUndoPress:
         release_match(act.match_id, seed_user["user"].id, card.id)
         db.session.commit()
 
-        with _LogCapture("app.services.status_seam._covering") as cap:
+        with LogCapture("app.services.status_seam._covering") as cap:
             response = stale.press(auth_client)
 
         assert "Nothing was saved" in response.get_data(as_text=True)

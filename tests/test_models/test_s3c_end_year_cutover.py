@@ -13,7 +13,7 @@ that an ``execute`` happened and nothing about what it did.  So
 :class:`TestTheBackfillCarriesEachOwnersHorizon` restores the dropped column
 into the test's own database, seeds the shapes the statement discriminates
 between, RUNS the migration module's own ``_BACKFILL`` text, and reads the
-rows back.  DDL is safe to do here because ``conftest``'s ``db`` fixture
+rows back.  DDL is safe to do here because ``conftest``'s ``own_database`` fixture
 clones a database per test and drops it afterwards, so the ``ACCESS
 EXCLUSIVE`` lock this takes is on a database nothing else can see.  *Plan step
 salary:S3-b's own migration class states the opposite rule and is still right

@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 
@@ -44,7 +45,7 @@ class TestNetWorthHorizon:
     published key.
     """
 
-    def test_none_without_periods(self, app, db, bare_user_with_cadence):
+    def test_none_without_periods(self, app, bare_user_with_cadence):
         """No pay periods -> the horizon producer returns None (no axis).
 
         **``bare_user_with_cadence`` rather than ``bare_user`` since plan step
@@ -81,9 +82,7 @@ class TestNetWorthHorizon:
             )
             assert build_horizon(core, []) is None
 
-    def test_the_narrow_producers_do_not_need_a_cadence_they_never_use(
-        self, app, db, bare_user,
-    ):
+    def test_the_narrow_producers_do_not_need_a_cadence_they_never_use(self, app, bare_user):
         """An owner with NO pay cadence still gets the budget dashboard.
 
         The regression control for a defect plan step R7a-2a introduced and
@@ -132,9 +131,8 @@ class TestNetWorthHorizon:
     # by ``test_c4b2_pay_period_schedule_key.py``, neither of which needs a
     # doctored column to say it.
 
-    def test_publishes_only_the_keys_the_page_reads(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_publishes_only_the_keys_the_page_reads(self, app, seed_user):
         """Every published key is one the route's serializer consumes (N-100).
 
         The producer's side of the contract plan step X-q2 established; the
@@ -155,9 +153,8 @@ class TestNetWorthHorizon:
                 "dates", "current_index", "composition", "net", "milestones",
             }
 
-    def test_loan_free_uses_fixed_decade_window(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_loan_free_uses_fixed_decade_window(self, app, seed_user):
         """A user with no loans gets the fixed 10-year forward window.
 
         The domain end is December 31 of ``today.year + 10``; index 0 is today
@@ -174,9 +171,7 @@ class TestNetWorthHorizon:
             assert horizon["dates"][-1] == date(date.today().year + 10, 12, 31)
             assert horizon["current_index"] == 0
 
-    def test_today_point_equals_net_worth_hero(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_today_point_equals_net_worth_hero(self, app, seed_user, seed_periods_today):
         """The horizon's index-0 figures equal the page's net-worth hero.
 
         Checking ($1,000) + Savings ($4,000) + a 401(k) as assets and a
@@ -215,7 +210,7 @@ class TestNetWorthHorizon:
             )
 
     def test_every_sample_past_the_saved_schedule_is_its_own_paycheck(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Ledger row **P21**: the projected tail must not read as one paycheck.
 
@@ -291,9 +286,8 @@ class TestNetWorthHorizon:
             )
             assert frame.valuation_dates[2] >= next_year_end
 
-    def test_group_subtotal_equals_horizon_band_at_today(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_group_subtotal_equals_horizon_band_at_today(self, app, seed_user):
         """The legend matches its chart band per category on the default view.
 
         The stream's legend renders ``group_subtotals[band]`` (summed from
@@ -331,9 +325,8 @@ class TestNetWorthHorizon:
             for band, subtotal in subtotals.items():
                 assert horizon["composition"][band][0] == subtotal, band
 
-    def test_non_amortizing_liability_stays_in_the_band(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_non_amortizing_liability_stays_in_the_band(self, app, seed_user):
         """A revolving Credit Card debt appears in the liability band at its fold.
 
         A liability with no amortization schedule (Credit Card, no
@@ -388,9 +381,7 @@ class TestNetWorthHorizon:
             # loan-free decade -- the card neither sets nor poisons it.
             assert horizon["dates"][-1] == date(date.today().year + 10, 12, 31)
 
-    def test_composition_reconciles_to_net_each_point(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_composition_reconciles_to_net_each_point(self, app, seed_user, seed_periods_today):
         """net[k] == sum(asset bands) - liability band at every horizon point."""
         with app.app_context():
             # pylint: disable=import-outside-toplevel
@@ -414,7 +405,7 @@ class TestNetWorthHorizon:
                 assert horizon["net"][k] == asset_side - comp["liability"][k]
 
     def test_retirement_band_equals_the_retirement_page_at_horizon(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The final retirement band equals the /retirement projection (oracle).
 
@@ -434,7 +425,7 @@ class TestNetWorthHorizon:
         with app.app_context():
             # pylint: disable=import-outside-toplevel
             from tests._test_helpers import make_investment_account
-            from app.services import pay_period_service, retirement_projection
+            from app.services import retirement_projection
             periods = seed_periods_today
             make_investment_account(
                 seed_user, db.session, periods[0], Decimal("50000.00"),
@@ -465,7 +456,7 @@ class TestNetWorthHorizon:
             assert horizon["composition"]["retirement"][-1] == expected
 
     def test_investment_band_equals_the_retirement_page_at_horizon(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """An Investment-category account reads /retirement's projection as well.
 
@@ -508,9 +499,8 @@ class TestNetWorthHorizon:
             # The money is in the Investment band and nowhere else.
             assert horizon["composition"]["retirement"][-1] == Decimal("0.00")
 
-    def test_liability_amortizes_toward_zero_and_sets_domain(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_liability_amortizes_toward_zero_and_sets_domain(self, app, seed_user):
         """A mortgage sets the domain to payoff + 1 year and amortizes to zero.
 
         The liability band starts at the loan's current balance ($240,000) and
@@ -543,9 +533,8 @@ class TestNetWorthHorizon:
             assert liability[-1] == Decimal("0.00")
             assert liability[-1] < liability[0]
 
-    def test_debt_free_milestone_at_payoff(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_debt_free_milestone_at_payoff(self, app, seed_user):
         """A loan yields exactly one payoff-complete flag at that date.
 
         The label reads "All loans paid off" as of plan step X-q3 (developer
@@ -605,9 +594,7 @@ class TestNetWorthHorizon:
             for milestone in horizon["milestones"]:
                 assert set(milestone) == {"date", "label"}
 
-    def test_net_crossing_milestone(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_net_crossing_milestone(self, app, seed_user, seed_periods_today):
         """A net trajectory crossing $500k yields a 'Net $500k' flag.
 
         A $300,000 401(k) at 7% over the decade window grows the net worth
@@ -674,9 +661,8 @@ class TestAMilestoneLabelCanCollide:
     here.
     """
 
-    def test_an_account_named_all_loans_yields_two_identical_labels(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_account_named_all_loans_yields_two_identical_labels(self, app, seed_user):
         """The colliding account's flag and the debt-free flag BOTH survive.
 
         A 24-month loan literally named "All loans" pays off years before a
@@ -750,7 +736,7 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
     """
 
     def test_the_one_year_tile_reads_the_owners_own_year(
-        self, app, db, seed_user, seed_schedule_at_cadence,
+        self, app, seed_user, seed_schedule_at_cadence,
     ):
         """A weekly owner's chips read 13 / 26 / 52 periods out, not 6 / 13 / 26.
 
@@ -797,9 +783,7 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
                 "1 year": Decimal("400.00"),
             }
 
-    def test_an_owner_with_no_paydays_is_answered_rather_than_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_no_paydays_is_answered_rather_than_refused(self, app, seed_user):
         """No PAYDAYS: the narrow per-account producer still answers.
 
         **The state that makes ``_build_projection_context``'s guard
@@ -823,7 +807,6 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
         # test convention.
         from app.models.pay_period import PayPeriod  # pylint: disable=import-outside-toplevel
         from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-            PayCalendarError,
             calendar_for,
         )
         with app.app_context():
@@ -855,9 +838,7 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
 
             assert cell.projected == {}
 
-    def test_an_owner_with_NO_SCHEDULE_ROW_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_NO_SCHEDULE_ROW_is_refused(self, app, seed_user):
         """The other half of "no paydays", and it is a refusal (plan step C4-d).
 
         The owner above states a rhythm and has recorded no payday under it.

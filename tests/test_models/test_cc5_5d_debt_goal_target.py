@@ -19,7 +19,9 @@ from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 from tests._test_helpers import (
     constraint_name_from,
+    create_loan_account,
     load_migration_module,
+    LoanSpec,
     run_migration_callable,
 )
 
@@ -61,9 +63,7 @@ def _goal(seed_user, target, name="Goal"):
 class TestTheTargetCheck:
     """The table holds the bound every goal shares: never negative."""
 
-    def test_zero_is_stored_and_a_negative_target_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_zero_is_stored_and_a_negative_target_is_refused(self, app, seed_user):
         """``$0.00`` stores; ``-$0.01`` raises on the renamed CHECK."""
         with app.app_context():
             assert _goal(seed_user, Decimal("0.00")).target_amount == Decimal("0.00")
@@ -85,9 +85,7 @@ class TestTheTargetCheck:
 class TestTheDowngrade:
     """Restores ``> 0`` exactly, and only when no goal targets ``$0.00``."""
 
-    def test_it_refuses_while_a_zero_goal_exists_and_restores_without(
-        self, app, db, seed_user,
-    ):
+    def test_it_refuses_while_a_zero_goal_exists_and_restores_without(self, app, seed_user):
         """Refused naming the goal; after it goes, down and up round-trip."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -118,7 +116,7 @@ class TestTheUpgrade:
 
     @pytest.mark.parametrize("type_name", ["Credit Card", "Auto Loan"])
     def test_an_active_card_goal_without_a_start_refuses_the_upgrade(
-        self, app, db, seed_user, type_name,
+        self, app, seed_user, type_name,
     ):
         """Downgraded, a goal is put on a card (or a loan type with no terms,
         R-CC93); the upgrade names it and writes nothing."""
@@ -152,7 +150,7 @@ class TestTheUpgrade:
         ("Fixed", None, False),
     ])
     def test_a_configured_loans_goal_is_judged_by_its_shape(
-        self, app, db, seed_user, mode_name, contribution, refused,
+        self, app, seed_user, mode_name, contribution, refused,
     ):
         """On a CONFIGURED loan the upgrade refuses only a goal no save could clear.
 
@@ -161,12 +159,13 @@ class TestTheUpgrade:
         """
         # pylint: disable=import-outside-toplevel
         from datetime import date
-        from tests._test_helpers import create_loan_account
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.00000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.00000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             db.session.commit()
             migration = load_migration_module(_MIGRATION)
@@ -182,7 +181,7 @@ class TestTheUpgrade:
                 run_migration_callable(migration.upgrade, db.session)
                 assert _start_owed_column_exists()
 
-    def test_a_savings_goal_of_any_shape_is_admitted(self, app, db, seed_user):
+    def test_a_savings_goal_of_any_shape_is_admitted(self, app, seed_user):
         """The shape clauses bind to DEBT goals only (the parentheses)."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)

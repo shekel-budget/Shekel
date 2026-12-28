@@ -20,7 +20,7 @@ from app.enums import (
     AcctTypeEnum,
     StatementSourceEnum,
 )
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.loan_params import LoanParams
 from app.models.statement_import import StatementImport
@@ -35,6 +35,8 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
     create_transfer,
+    LoanSpec,
+    StatedBalance,
 )
 
 
@@ -55,8 +57,8 @@ def _assert_deleted(response, account_id):
     assert response.status_code == 200
     assert b"cannot be permanently deleted" not in response.data
     assert b"permanently deleted" in response.data
-    _db.session.expire_all()
-    assert _db.session.get(Account, account_id) is None
+    db.session.expire_all()
+    assert db.session.get(Account, account_id) is None
 
 
 class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
@@ -73,7 +75,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
         """
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Savings", "Plain Savings",
+                seed_user, db.session, "Savings", "Plain Savings",
                 anchor_balance=Decimal("350.00"),
                 observed_on=display_today() - timedelta(days=3),
             )
@@ -81,7 +83,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
                 account=account, new_balance=Decimal("400.00"),
                 observed_on=display_today() - timedelta(days=1),
             )
-            _db.session.commit()
+            db.session.commit()
             account_id = account.id
             before = _sheet(seed_user)
             assert before.assets.total == Decimal("1350.00")
@@ -92,7 +94,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
             )
 
             _assert_deleted(response, account_id)
-            assert _db.session.query(AccountAnchorHistory).filter_by(
+            assert db.session.query(AccountAnchorHistory).filter_by(
                 account_id=account_id,
             ).count() == 0
             after = _sheet(seed_user)
@@ -112,7 +114,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
         """
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Roth IRA", "Roth",
+                seed_user, db.session, "Roth IRA", "Roth",
                 anchor_balance=Decimal("1000.00"),
                 observed_on=display_today() - timedelta(days=3),
             )
@@ -120,7 +122,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
                 account=account, new_balance=Decimal("1200.00"),
                 observed_on=display_today(),
             )
-            _db.session.commit()
+            db.session.commit()
             account_id = account.id
             owner_id = seed_user["user"].id
 
@@ -151,17 +153,19 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
         """
         with app.app_context():
             home = create_account_of_type(
-                seed_user, _db.session, "Property", "Home",
+                seed_user, db.session, "Property", "Home",
                 anchor_balance=Decimal("350000.00"),
             )
             loan = create_loan_account(
-                seed_user, _db.session, name="Mortgage",
-                principal=Decimal("250000.00"), rate=Decimal("0.06500"),
-                term=360, origination_date=date(2023, 1, 1), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06500"),
+                    term=360, origination_date=date(2023, 1, 1), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             loan.collateral_account_id = home.id
-            _db.session.commit()
+            db.session.commit()
             home_id, loan_id = home.id, loan.id
 
             response = auth_client.post(
@@ -169,7 +173,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
             )
 
             _assert_deleted(response, home_id)
-            assert _db.session.get(Account, loan_id).collateral_account_id is None
+            assert db.session.get(Account, loan_id).collateral_account_id is None
             after = _sheet(seed_user)
             assert _labels(after.assets) == ["Checking"]
             assert after.liabilities.total == Decimal("250000.00")
@@ -185,7 +189,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
         """
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Savings", "Imported Savings",
+                seed_user, db.session, "Savings", "Imported Savings",
                 anchor_balance=Decimal("100.00"),
                 observed_on=date(2026, 3, 1),
             )
@@ -202,15 +206,15 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
                 stated_balance=Decimal("125.00"),
                 stated_balance_on=date(2026, 3, 3),
             )
-            _db.session.add(statement)
-            _db.session.flush()
-            _db.session.add(AccountAnchorHistory(
+            db.session.add(statement)
+            db.session.flush()
+            db.session.add(AccountAnchorHistory(
                 account_id=account.id,
                 anchor_balance=Decimal("125.00"),
                 observed_on=date(2026, 3, 3),
                 statement_import_id=statement.id,
             ))
-            _db.session.commit()
+            db.session.commit()
             account_id, statement_id = account.id, statement.id
 
             response = auth_client.post(
@@ -218,7 +222,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
             )
 
             _assert_deleted(response, account_id)
-            assert _db.session.get(StatementImport, statement_id) is None
+            assert db.session.get(StatementImport, statement_id) is None
             assert _sheet(seed_user).tie_out.in_balance is True
 
 
@@ -240,14 +244,13 @@ class TestItDeletesALoan:
         """
         with app.app_context():
             loan = create_loan_with_trueup(
-                seed_user, _db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
-                anchor_date=display_today() - timedelta(days=1),
-                rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), name="Trued Loan",
+                seed_user, db.session,
+                LoanSpec(
+                    name="Trued Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2025, 1, 1),
+                ), StatedBalance(Decimal("100000.00"), display_today() - timedelta(days=1)),
             )
-            _db.session.commit()
+            db.session.commit()
             loan_id = loan.id
             assert _sheet(seed_user).liabilities.total == Decimal("100000.00")
 
@@ -256,7 +259,7 @@ class TestItDeletesALoan:
             )
 
             _assert_deleted(response, loan_id)
-            assert _db.session.query(LoanParams).filter_by(
+            assert db.session.query(LoanParams).filter_by(
                 account_id=loan_id,
             ).count() == 0
             after = _sheet(seed_user)
@@ -274,18 +277,20 @@ class TestItDeletesALoan:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, _db.session, name="Hidden Payment Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05000"),
-                term=60, origination_date=date(2023, 1, 1), payment_day=1,
-                account_type=AcctTypeEnum.AUTO_LOAN,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Hidden Payment Loan", principal=Decimal("20000.00"),
+                    rate=Decimal("0.05000"), term=60, origination_date=date(2023, 1, 1),
+                    payment_day=1, account_type=AcctTypeEnum.AUTO_LOAN,
+                ),
             )
             transfer = create_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_user["bootstrap_period"], Decimal("400.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             transfer_service.hide_transfer(transfer.id, seed_user["user"].id)
-            _db.session.commit()
+            db.session.commit()
             loan_id, transfer_id = loan.id, transfer.id
 
             response = auth_client.post(
@@ -293,7 +298,7 @@ class TestItDeletesALoan:
             )
 
             _assert_deleted(response, loan_id)
-            assert _db.session.get(Transfer, transfer_id) is None
+            assert db.session.get(Transfer, transfer_id) is None
             assert _labels(_sheet(seed_user).assets) == ["Checking"]
             assert _sheet(seed_user).assets.total == Decimal("1000.00")
             assert _sheet(seed_user).tie_out.in_balance is True
@@ -313,21 +318,21 @@ class TestASourceWhoseTransferWasDeleted:
         """
         with app.app_context():
             source = create_account_of_type(
-                seed_user, _db.session, "Checking", "Cascade Source",
+                seed_user, db.session, "Checking", "Cascade Source",
                 anchor_balance=Decimal("200.00"),
             )
             dest = create_account_of_type(
-                seed_user, _db.session, "Savings", "Cascade Dest",
+                seed_user, db.session, "Savings", "Cascade Dest",
                 anchor_balance=Decimal("300.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             transfer = create_settled_transfer(
-                seed_user, _db.session, source, dest,
+                seed_user, source, dest,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             transfer_service.delete_transfer(transfer.id, seed_user["user"].id)
-            _db.session.commit()
+            db.session.commit()
             source_id = source.id
             assert _sheet(seed_user).assets.total == Decimal("1500.00")
 

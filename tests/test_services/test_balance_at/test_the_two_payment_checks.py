@@ -18,6 +18,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._plan import memoized_plan
@@ -28,6 +29,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
     insert_trueup_event,
+    LoanSpec,
     make_loan_payment_template,
 )
 
@@ -41,16 +43,18 @@ _CLEARED_ON = date(2026, 3, 15)
 def _loan(seed_user, db_session):
     """The loan every case reads: $1,000.00 at 5% over 24 months, from 2026-01-01, due the 1st."""
     return create_loan_account(
-        seed_user, db_session, name="Checked Loan",
-        principal=Decimal("1000.00"), rate=Decimal("0.05000"), term=24,
-        origination_date=date(2026, 1, 1), payment_day=1,
+        seed_user, db_session,
+        LoanSpec(
+            name="Checked Loan", principal=Decimal("1000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=date(2026, 1, 1), payment_day=1,
+        ),
     )
 
 
-def _settle_a_payment(seed_user, db_session, loan, periods):
+def _settle_a_payment(seed_user, loan, periods):
     """A $100.00 payment for the 2026-03-01 installment, settled 2026-02-13 (period 3)."""
     create_settled_transfer(
-        seed_user, db_session, seed_user["account"], loan, periods[3],
+        seed_user, seed_user["account"], loan, periods[3],
         amount=Decimal("100.00"), settled_on=date(2026, 2, 13),
         due_date=date(2026, 3, 1),
     )
@@ -95,11 +99,11 @@ class TestIsPaidOffReadsTheRecord:
     payment guard is the one thing graded.
     """
 
-    def test_a_settled_payment_is_paid_off(self, app, db, seed_user, seed_periods):
+    def test_a_settled_payment_is_paid_off(self, app, seed_user, seed_periods):
         """A payment settled 2026-02-13 is in the record: retired and paid off."""
         with app.app_context():
             loan = _loan(seed_user, db.session)
-            _settle_a_payment(seed_user, db.session, loan, seed_periods)
+            _settle_a_payment(seed_user, loan, seed_periods)
             insert_trueup_event(loan.loan_params, Decimal("0.00"), _CLEARED_ON)
             db.session.commit()
 
@@ -109,9 +113,7 @@ class TestIsPaidOffReadsTheRecord:
             assert figures.is_retired is True
             assert figures.is_paid_off is True
 
-    def test_a_projected_row_only_is_not_paid_off(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_projected_row_only_is_not_paid_off(self, app, seed_user, seed_periods):
         """A row due 2026-05-01 that has not settled is no payment in the record."""
         with app.app_context():
             loan = _loan(seed_user, db.session)
@@ -128,7 +130,7 @@ class TestIsPaidOffReadsTheRecord:
             assert figures.is_paid_off is False
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_definition_only_is_not_paid_off(self, app, db, seed_user):
+    def test_a_definition_only_is_not_paid_off(self, app, seed_user):
         """A recurring payment with no row generated is no payment in the record."""
         with app.app_context():
             loan = _loan(seed_user, db.session)
@@ -143,7 +145,7 @@ class TestIsPaidOffReadsTheRecord:
             assert figures.is_paid_off is False
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_nothing_behind_it_is_not_paid_off(self, app, db, seed_user):
+    def test_nothing_behind_it_is_not_paid_off(self, app, seed_user):
         """A loan trued to $0.00 with nothing paid into it is retired, never paid off.
 
         The degenerate case the guard exists for: a ``$0`` assertion with no payment
@@ -170,11 +172,11 @@ class TestHasOwnPlan:
     compares with the contract.
     """
 
-    def test_a_settled_payment_is_a_plan(self, app, db, seed_user, seed_periods):
+    def test_a_settled_payment_is_a_plan(self, app, seed_user, seed_periods):
         """The record's payment answers alone: no definition and no planned row."""
         with app.app_context():
             loan = _loan(seed_user, db.session)
-            _settle_a_payment(seed_user, db.session, loan, seed_periods)
+            _settle_a_payment(seed_user, loan, seed_periods)
             db.session.commit()
 
             figures, recorded, definitions, planned = _read(seed_user, loan)
@@ -182,7 +184,7 @@ class TestHasOwnPlan:
             assert (recorded, definitions, planned) == (1, 0, [])
             assert figures.has_own_plan is True
 
-    def test_a_projected_row_only_is_a_plan(self, app, db, seed_user, seed_periods):
+    def test_a_projected_row_only_is_a_plan(self, app, seed_user, seed_periods):
         """A row due 2026-05-01, after the loan's only assertion (its 2026-01-01
         opening), is a payment the forward plan folds: the plan's arm answers."""
         with app.app_context():
@@ -198,7 +200,7 @@ class TestHasOwnPlan:
             assert figures.has_own_plan is True
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_definition_only_is_a_plan(self, app, db, seed_user):
+    def test_a_definition_only_is_a_plan(self, app, seed_user):
         """A recurring payment with no row generated: the definitions' arm answers."""
         with app.app_context():
             loan = _loan(seed_user, db.session)
@@ -211,7 +213,7 @@ class TestHasOwnPlan:
             assert figures.has_own_plan is True
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_nothing_behind_it_is_no_plan(self, app, db, seed_user):
+    def test_nothing_behind_it_is_no_plan(self, app, seed_user):
         """With none of the three, the plan is the contract's own installments."""
         with app.app_context():
             loan = _loan(seed_user, db.session)
@@ -222,7 +224,7 @@ class TestHasOwnPlan:
             assert (recorded, definitions, planned) == (0, 0, [])
             assert figures.has_own_plan is False
 
-    def test_a_row_its_true_up_covers_is_no_plan(self, app, db, seed_user, seed_periods):
+    def test_a_row_its_true_up_covers_is_no_plan(self, app, seed_user, seed_periods):
         """A row due 2026-02-01, inside a $950.00 true-up dated 2026-02-15, is no plan.
 
         The one case where the record reads differently from the payment list it

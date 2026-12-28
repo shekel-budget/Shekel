@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import add_txn
@@ -22,9 +23,7 @@ class TestTheEntryAwareReservation:
     balance walk.
     """
 
-    def test_no_entries_holds_the_full_estimate(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_no_entries_holds_the_full_estimate(self, app, seed_user, seed_periods):
         """Scenario 1: a tracked expense with no entries holds its estimate.
 
         est=500, debit=0, credit=0 -> the empty-entries short circuit returns
@@ -36,9 +35,7 @@ class TestTheEntryAwareReservation:
 
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("500.00")
 
-    def test_debit_under_budget_holds_the_full_reservation(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_debit_under_budget_holds_the_full_reservation(self, app, seed_user, seed_periods):
         """Scenario 2: an uncleared debit under budget does not reduce it.
 
         est=500, uncleared_debit=200, credit=0.
@@ -54,9 +51,7 @@ class TestTheEntryAwareReservation:
                 Decimal("300.00"), Decimal("200.00"), Decimal("500.00"),
             )
 
-    def test_a_credit_entry_reduces_the_reservation(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_credit_entry_reduces_the_reservation(self, app, seed_user, seed_periods):
         """Scenario 3: mixed debit + credit under budget -- credit reduces.
 
         est=500, uncleared_debit=300, credit=100.
@@ -72,9 +67,7 @@ class TestTheEntryAwareReservation:
                 Decimal("100.00"), Decimal("300.00"), Decimal("400.00"),
             )
 
-    def test_all_credit_leaves_only_the_uncovered_portion(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_all_credit_leaves_only_the_uncovered_portion(self, app, seed_user, seed_periods):
         """Scenario 4: all-credit entries -- only the uncovered part hits cash.
 
         est=500, debit=0, credit=400.
@@ -89,7 +82,7 @@ class TestTheEntryAwareReservation:
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("100.00")
 
     def test_debit_overspend_raises_the_reservation_to_the_debits(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Scenario 5: overspend -- the uncleared debit total is the floor.
 
@@ -107,7 +100,7 @@ class TestTheEntryAwareReservation:
             )
 
     def test_mixed_overspend_takes_the_debit_floor_over_the_reduction(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Scenario 6: the debit floor beats the credit-reduced reservation.
 
@@ -124,9 +117,7 @@ class TestTheEntryAwareReservation:
                 Decimal("0.00"), Decimal("400.00"), Decimal("400.00"),
             )
 
-    def test_zero_estimate_with_a_debit_reserves_the_debit(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_zero_estimate_with_a_debit_reserves_the_debit(self, app, seed_user, seed_periods):
         """A zero-budget envelope still holds back what was actually spent.
 
         est=0, uncleared_debit=50, credit=0.
@@ -143,7 +134,7 @@ class TestTheEntryAwareReservation:
             )
 
     def test_credit_exceeding_the_estimate_floors_at_the_debits(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Credit beyond the budget cannot drive the reservation negative.
 
@@ -160,9 +151,7 @@ class TestTheEntryAwareReservation:
                 Decimal("0.00"), Decimal("100.00"), Decimal("100.00"),
             )
 
-    def test_one_cent_debit_does_not_disturb_the_reservation(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_one_cent_debit_does_not_disturb_the_reservation(self, app, seed_user, seed_periods):
         """The smallest representable entry: a one-cent uncleared debit.
 
         est=500, uncleared_debit=0.01, credit=0.
@@ -178,9 +167,7 @@ class TestTheEntryAwareReservation:
                 Decimal("499.99"), Decimal("0.01"), Decimal("500.00"),
             )
 
-    def test_values_near_the_column_limit_do_not_overflow(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_values_near_the_column_limit_do_not_overflow(self, app, seed_user, seed_periods):
         """Values at the ``Numeric(12,2)`` ceiling survive the ``max()``.
 
         est=9999999999.99, uncleared_debit=9999999999.99, credit=0.
@@ -199,7 +186,7 @@ class TestTheEntryAwareReservation:
             )
 
     def test_a_row_with_no_template_is_worth_its_effective_amount(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A plain (non-envelope) expense carries no entries, so no reduction.
 
@@ -230,9 +217,7 @@ class TestTheEntriesRelationshipIsNotASeam:
     query plan.
     """
 
-    def test_an_expired_instance_still_reduces(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_expired_instance_still_reduces(self, app, seed_user, seed_periods):
         """Entries NOT resident on the instance -- the descriptor loads them.
 
         est=500, uncleared_debit=0, credit=300.

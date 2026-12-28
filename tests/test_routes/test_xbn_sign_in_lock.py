@@ -21,10 +21,10 @@ proves it fires:
 * **R-CC122** ("Refusals first"): a request the form-token check or the
   app-wide rate limit refuses never takes the lock.  The registration ORDER is
   pinned by the exact hook list in ``tests/test_routes/test_auth_required.py``,
-  the only arm that sees the rate-limit half (``TestConfig`` switches the
-  limiter off); this module grades the form-token half's behaviour, with the
-  control that the same request takes the owner's key once the check lets it
-  through.
+  the only arm that sees the rate-limit half (the suite's configuration
+  switches the limiter off); this module grades the form-token half's
+  behaviour, with the control that the same request takes the owner's key once
+  the check lets it through.
 * **R-CC123**: a request's transaction -- and the lock riding it -- ends where
   the request ends, as production's app-context teardown ends it.  Graded on a
   correct password on an account that still owes its code, which commits

@@ -1,15 +1,16 @@
-"""Configuration tests: the settings each configuration class carries outside production's refusals
--- the upload ceiling, DevConfig, TestConfig, the login manager's session protection, and the
-driver arguments every configuration connects with.
+"""Configuration tests: the settings each configuration carries outside production's refusals
+-- the upload ceiling, development's, the suite's, the login manager's session protection, and
+the driver arguments every configuration connects with.
 """
 
 import pytest
 from flask import request
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from app.config import BaseConfig, DevConfig, DevContainerConfig, ProdConfig
-from app.config import TestConfig as _TestConfig
-from app.extensions import login_manager
+from app.config import configuration
+from app.extensions import db, login_manager
+
+from ._helpers import built, in_every_configuration
 
 
 class TestTheUploadCeiling:
@@ -46,11 +47,13 @@ class TestTheUploadCeiling:
         ):
             return len(request.form["a"])
 
-    def test_the_ceiling_is_set_at_all(self):
+    @in_every_configuration
+    def test_the_ceiling_is_set_at_all(self, monkeypatch, name):
         """Unset means unlimited, which is what this exists to stop."""
-        assert BaseConfig.MAX_CONTENT_LENGTH
+        assert built(monkeypatch, name)["MAX_CONTENT_LENGTH"]
 
-    def test_the_ceiling_is_proportionate_to_the_real_need(self):
+    @in_every_configuration
+    def test_the_ceiling_is_proportionate_to_the_real_need(self, monkeypatch, name):
         """512 KB against a measured 59 KB largest real statement.
 
         Asserted as a RANGE, and beside the exact pin below rather than
@@ -61,9 +64,11 @@ class TestTheUploadCeiling:
         Today the pin implies it; a ruling that moved the pin into megabytes
         would still have to change this test too and read why.
         """
-        assert 128 * 1024 <= BaseConfig.MAX_CONTENT_LENGTH <= 1024 * 1024
+        ceiling = built(monkeypatch, name)["MAX_CONTENT_LENGTH"]
+        assert 128 * 1024 <= ceiling <= 1024 * 1024
 
-    def test_the_ceiling_is_the_ruled_value(self):
+    @in_every_configuration
+    def test_the_ceiling_is_the_ruled_value(self, monkeypatch, name):
         """512 KB exactly, as ruling R-BAL218 picked it.
 
         The range above allows anything up to 1 MB, and the notes that state
@@ -73,12 +78,7 @@ class TestTheUploadCeiling:
         two price a crafted body at the 23,830 ticks it carries.  A change to
         the value has to come here and re-measure them.
         """
-        assert BaseConfig.MAX_CONTENT_LENGTH == 512 * 1024
-
-    def test_every_config_inherits_it(self):
-        """Dev, test and prod all bound their bodies."""
-        assert DevConfig.MAX_CONTENT_LENGTH == BaseConfig.MAX_CONTENT_LENGTH
-        assert _TestConfig.MAX_CONTENT_LENGTH == BaseConfig.MAX_CONTENT_LENGTH
+        assert built(monkeypatch, name)["MAX_CONTENT_LENGTH"] == 512 * 1024
 
     def test_a_form_body_at_the_ceiling_parses(self, app):
         """Nothing smaller than the ceiling bounds an ordinary form.
@@ -101,76 +101,63 @@ class TestTheUploadCeiling:
             self._parse_form_body(app, ceiling + 1)
 
 
-class TestDevConfig:
-    """Tests for DevConfig defaults and fallbacks."""
+class TestDevelopment:
+    """Tests for the development configuration's defaults and fallbacks."""
 
-    def test_database_uri_is_not_none(self):
-        """DevConfig.SQLALCHEMY_DATABASE_URI is never None.
+    @pytest.mark.parametrize("given", [None, "postgresql://shekel_user:p@db:5432/shekel"])
+    def test_database_uri_is_not_none(self, monkeypatch, given):
+        """The database address is never None.
 
-        With the fallback default, this attribute is always a valid
-        connection string, either from DATABASE_URL in the environment
-        or from the hardcoded peer-auth default.
+        With the fallback default it is always a valid connection
+        string, either from DATABASE_URL in the environment or from the
+        hardcoded peer-auth default.
         """
-        assert DevConfig.SQLALCHEMY_DATABASE_URI is not None
-        assert DevConfig.SQLALCHEMY_DATABASE_URI != ""
+        config = built(monkeypatch, "development", DATABASE_URL=given)
+        assert config["SQLALCHEMY_DATABASE_URI"] == (given or "postgresql:///shekel")
 
-    def test_database_uri_is_valid_postgresql_uri(self):
-        """The URI is a valid PostgreSQL connection string."""
-        uri = DevConfig.SQLALCHEMY_DATABASE_URI
-        assert uri.startswith("postgresql")
+    def test_debug_enabled(self, monkeypatch):
+        """DEBUG=True for development."""
+        assert built(monkeypatch, "development")["DEBUG"] is True
 
-    def test_debug_enabled(self):
-        """DevConfig has DEBUG=True for development."""
-        assert DevConfig.DEBUG is True
+    def test_it_loads_without_a_secret_key(self, monkeypatch):
+        """No SECRET_KEY fallback default stands in for a missing one (F-016).
 
-    def test_devconfig_loads_without_default(self, monkeypatch):
-        """DevConfig has no SECRET_KEY fallback default (F-016).
-
-        BaseConfig used to provide ``"dev-only-change-me-in-production"``
-        as a fallback default, which silently leaked the public default
-        into any environment that forgot to set ``SECRET_KEY``.  The
-        post-remediation behavior is to inherit ``None`` from BaseConfig
-        when the env var is unset, and rely on the developer's .env (or
-        conftest.py for tests) to populate it.  DevConfig itself does
-        not validate, so instantiation must succeed even when the value
-        is None.
+        ``"dev-only-change-me-in-production"`` was once a fallback
+        default, which silently leaked the public default into any
+        environment that forgot to set ``SECRET_KEY``.  Development does
+        not validate the key, so it must build, holding ``None``, and
+        rely on the developer's .env to name one.
         """
-        monkeypatch.setattr(BaseConfig, "SECRET_KEY", None)
-        config = DevConfig()
-        assert config.SECRET_KEY is None
+        config = built(monkeypatch, "development", SECRET_KEY=None)
+        assert config["SECRET_KEY"] is None
 
 
-class TestTestConfig:
-    """Tests for TestConfig defaults and fallbacks."""
+class TestTheSuite:
+    """Tests for the suite's configuration's defaults and fallbacks."""
 
-    def test_database_uri_is_not_none(self):
-        """TestConfig.SQLALCHEMY_DATABASE_URI is never None."""
-        assert _TestConfig.SQLALCHEMY_DATABASE_URI is not None
-        assert _TestConfig.SQLALCHEMY_DATABASE_URI != ""
-
-    def test_database_uri_is_valid_postgresql_uri(self):
-        """The test URI is a valid PostgreSQL connection string."""
-        uri = _TestConfig.SQLALCHEMY_DATABASE_URI
-        assert uri.startswith("postgresql")
+    @pytest.mark.parametrize("given", [None, "postgresql://shekel_user:p@db:5432/one_test"])
+    def test_database_uri_is_not_none(self, monkeypatch, given):
+        """The database address is never None: TEST_DATABASE_URL, or the peer-auth default."""
+        config = built(monkeypatch, "testing", TEST_DATABASE_URL=given)
+        assert config["SQLALCHEMY_DATABASE_URI"] == (given or "postgresql:///shekel_test")
 
     def test_csrf_disabled(self):
-        """TestConfig disables CSRF for test convenience."""
-        assert _TestConfig.WTF_CSRF_ENABLED is False
+        """The suite disables CSRF for test convenience."""
+        assert configuration("testing")["WTF_CSRF_ENABLED"] is False
 
     def test_testing_flag(self):
-        """TestConfig has TESTING=True."""
-        assert _TestConfig.TESTING is True
+        """TESTING=True."""
+        assert configuration("testing")["TESTING"] is True
 
-    def test_testconfig_loads_without_default(self, monkeypatch):
-        """TestConfig has no SECRET_KEY fallback default (F-016).
+    def test_it_loads_without_a_secret_key(self, monkeypatch):
+        """No SECRET_KEY fallback default (F-016).
 
-        Same rationale as ``test_devconfig_loads_without_default``.
-        TestConfig must load with ``SECRET_KEY=None`` so unit tests
-        that explicitly clear the value do not see a hidden fallback.
+        Same rationale as development's: it must build with
+        ``SECRET_KEY=None`` so tests that explicitly clear the value do
+        not see a hidden fallback.
         """
-        monkeypatch.setattr(BaseConfig, "SECRET_KEY", None)
-        config = _TestConfig()
-        assert config.SECRET_KEY is None
+        config = built(monkeypatch, "testing", SECRET_KEY=None)
+        assert config["SECRET_KEY"] is None
 
 
 class TestLoginManagerConfig:
@@ -205,7 +192,7 @@ class TestLoginManagerConfig:
 
 
 class TestEveryConfigConnectsTheSameWay:
-    """One set of driver arguments for Dev, Test and Prod (plan step balance:X-dj).
+    """One set of driver arguments for every configuration (plan step balance:X-dj).
 
     ``prepare_threshold=None`` keeps psycopg 3 from preparing statements on
     the server, which psycopg2 never did and which production's long-lived
@@ -213,17 +200,16 @@ class TestEveryConfigConnectsTheSameWay:
     would not (``app.config._DRIVER_CONNECT_ARGS`` gives the argument).
     """
 
-    @pytest.mark.parametrize(
-        "config", [DevConfig, DevContainerConfig, _TestConfig, ProdConfig]
-    )
-    def test_each_config_carries_the_driver_arguments(self, config):
+    @in_every_configuration
+    def test_each_config_carries_the_driver_arguments(self, monkeypatch, name):
         """A five-second connect timeout and no server-side preparing."""
-        assert config.SQLALCHEMY_ENGINE_OPTIONS["connect_args"] == {
+        options = built(monkeypatch, name)["SQLALCHEMY_ENGINE_OPTIONS"]
+        assert options["connect_args"] == {
             "connect_timeout": 5,
             "prepare_threshold": None,
         }
 
-    def test_a_repeated_statement_is_never_prepared(self, app, db):
+    def test_a_repeated_statement_is_never_prepared(self, app):
         """Six runs on one connection leave nothing in ``pg_prepared_statements``.
 
         Paired with the control below, so the zero is a measurement and not a
@@ -243,8 +229,7 @@ class TestEveryConfigConnectsTheSameWay:
             ).scalar()
         assert prepared == 0
 
-    @pytest.mark.usefixtures("app")
-    def test_the_control_sees_the_default_threshold_prepare(self, db):
+    def test_the_control_sees_the_default_threshold_prepare(self):
         """Under psycopg's default threshold the same six runs DO prepare one."""
         # Pylint: ``import-outside-toplevel`` -- the driver itself, for this
         # control alone, as the case above imports its one name.

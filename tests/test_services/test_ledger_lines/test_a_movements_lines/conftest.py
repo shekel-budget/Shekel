@@ -4,21 +4,21 @@ from __future__ import annotations
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._test_helpers import create_account_of_type
 
 
 @pytest.fixture()
-def savings(app, db, seed_user):  # pylint: disable=unused-argument
+def savings(seed_user):
     """A second (Savings) account so a transfer has a destination.
 
-    Created in the ``db`` fixture's app context (no nested context) so the
+    Created in the ``own_database`` fixture's app context (no nested context) so the
     returned account stays bound to the live session, the same pattern
     ``seed_user`` uses.  Its opening is the ``$100.00`` every case's Savings
     net starts from.
     """
     acct = create_account_of_type(
-        seed_user, _db.session, "Savings", "Posting Savings",
+        seed_user, db.session, "Savings", "Posting Savings",
     )
-    _db.session.commit()
+    db.session.commit()
     return acct

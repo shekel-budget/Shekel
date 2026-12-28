@@ -24,7 +24,6 @@ loaded members agree with the table.
 
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -32,7 +31,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.exceptions import PageOutOfDate
+from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
@@ -61,6 +60,7 @@ from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
     create_transfer,
+    LogCapture,
     transfer_side_record,
     typed,
 )
@@ -92,6 +92,7 @@ def _settled(seed_user, name, amount):
 
 
 def _line(seed_user, amount, description):
+    """One bank line of *amount* on checking, as an import saved it."""
     line = a_bank_line(
         seed_user, an_import(seed_user), amount=amount,
         posted_on=_day(seed_user), description=description,
@@ -149,35 +150,8 @@ def _undo(txn, shown):
 
 
 def _claimed_lines(seed_user):
+    """The bank lines of checking that something recorded explains."""
     return lines_explained_on(seed_user["account"].id)
-
-
-class _Events(logging.Handler):
-    """Collect the withdrawal module's structured events for one block."""
-
-    def __init__(self):
-        super().__init__(logging.INFO)
-        self.records = []
-        self._logger = logging.getLogger("app.services.money_writer._freeing")
-        self._prior_level = self._logger.level
-
-    def emit(self, record):
-        self.records.append(record)
-
-    def __enter__(self):
-        self._logger.addHandler(self)
-        self._logger.setLevel(logging.INFO)
-        return self
-
-    def __exit__(self, *exc):
-        self._logger.removeHandler(self)
-        self._logger.setLevel(self._prior_level)
-
-    def withdrawn(self):
-        return [
-            record for record in self.records
-            if getattr(record, "event", None) == EVT_STATEMENT_MATCH_WITHDRAWN
-        ]
 
 
 class TestAZeroFigureTakesThePaymentOutOfItsMatch:
@@ -221,10 +195,10 @@ class TestAZeroFigureTakesThePaymentOutOfItsMatch:
             _match(line, hotel)
 
             payment_ref = payment_of(hotel).ref
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 _record_zero(hotel)
 
-            (record,) = events.withdrawn()
+            (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.RE_RECORDED
             assert record.match_count == 1
             assert record.freed_line_count == 1
@@ -234,33 +208,26 @@ class TestAZeroFigureTakesThePaymentOutOfItsMatch:
             assert record.transaction_entry_ids == [payment_ref]
             assert record.freed_line_ids == [line.id]
 
-    def test_a_group_act_keeps_standing_and_loses_only_that_member(
+    def test_a_payment_that_shares_its_line_is_not_made_nothing(
         self, app, seed_user,
     ):
         """One -$120 line against Hotel $70 + Parking $50; Hotel re-recorded at $0.00.
 
-        The act keeps Parking's payment, so it is NOT withdrawn -- it reads
-        amber on the register -- and only Hotel's member goes.  A REGRESSION
-        pin rather than a firing control: the old seam reached the same end
-        state through the member key's cascade, which the act now does by
-        hand so that plan step ``credit_card:CC-5-4a-4`` can stop the key
-        cascading (ruling **R-CC54**) without this door changing.
+        Parking's $50 alone is not the $120, so it is refused and both stand
+        (ruling#563).  Hotel's payment left and Parking's match stood until step#7250.
         """
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "70.00")
             parking = _settled(seed_user, "Parking", "50.00")
             line = _line(seed_user, "-120.00", "HOTEL AND PARKING")
-            _match(line, hotel, parking)
-            parking_payment_ref = payment_of(parking).ref
+            match = _match(line, hotel, parking)
 
-            _record_zero(hotel)
+            with pytest.raises(ValidationError, match="with 1 other item[.]"):
+                _record_zero(hotel)
+            db.session.rollback()
 
-            db.session.expire_all()
-            (act,) = matches()
-            assert (act.line_ids, act.event_refs, act.transfer_ids) == (
-                {line.id}, {parking_payment_ref}, set(),
-            )
-            assert line.id in _claimed_lines(seed_user)
+            assert matches() == (match,)
+            assert payment_of(hotel).amount == Decimal("70.00")
 
 
 class TestAnUndoTakesThePaymentOutOfItsMatch:
@@ -286,7 +253,7 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             _match(line, hotel)
             payment_ref = payment_of(hotel).ref
 
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 _undo(hotel, _what_its_page_names(hotel))
 
             db.session.expire_all()
@@ -295,7 +262,7 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             assert not events_of(hotel)
             assert not matches()
             assert line.id not in _claimed_lines(seed_user)
-            (record,) = events.withdrawn()
+            (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.UNDONE
             assert record.transaction_ids == [hotel.id]
             assert record.transaction_entry_ids == [payment_ref]
@@ -335,23 +302,23 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             )
             assert line.id in _claimed_lines(seed_user)
 
-    def test_a_group_act_keeps_the_other_rows_payment(self, app, seed_user):
-        """One -$120 line against Hotel $70 + Parking $50, Hotel undone: Parking's match stands."""
+    def test_a_payment_that_shares_its_line_is_not_undone(self, app, seed_user):
+        """One -$120 line against Hotel $70 + Parking $50: Hotel's undo is refused, both stand.
+
+        Hotel was undone and Parking's match stood until step#7250 (ruling#563).
+        """
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "70.00")
             parking = _settled(seed_user, "Parking", "50.00")
             line = _line(seed_user, "-120.00", "HOTEL AND PARKING")
-            _match(line, hotel, parking)
-            parking_payment_ref = payment_of(parking).ref
+            match = _match(line, hotel, parking)
 
-            _undo(hotel, _what_its_page_names(hotel))
+            with pytest.raises(ValidationError, match="with 1 other item[.]"):
+                _undo(hotel, _what_its_page_names(hotel))
+            db.session.rollback()
 
-            db.session.expire_all()
-            (act,) = matches()
-            assert (act.line_ids, act.event_refs, act.transfer_ids) == (
-                {line.id}, {parking_payment_ref}, set(),
-            )
-            assert not events_of(hotel)
+            assert matches() == (match,)
+            assert payment_of(hotel).amount == Decimal("70.00")
 
     def test_a_transfers_undo_frees_the_line_its_page_named(self, app, seed_user):
         """$200 to Savings, its checking side matched: undone, both records and the figure go.
@@ -400,17 +367,13 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
 class TestTheActWithdrawsWhatItsReadPrinted:
     """The disclosure and the press are one derivation."""
 
-    def test_a_surviving_act_loses_the_member_from_its_loaded_collection(
+    def test_a_refused_removal_leaves_the_loaded_match_whole(
         self, app, seed_user,
     ):
-        """The session and the table agree with no re-read in between.
+        """Refused before anything is written, so nothing waits for the door's rollback.
 
-        ``money_writer.release`` takes a surviving act's member out of the
-        collection the act was loaded with, so a reader later in the SAME
-        request -- nothing is committed or expired here -- does not see a
-        member the table no longer holds.  The re-point spelled this as a
-        bulk ``DELETE`` with ``synchronize_session=False`` until this step,
-        which leaves that collection holding the stale member.
+        Nothing is committed, rolled back or expired here: the match in the session
+        still holds its line and both payments, and neither payment is on its way out.
         """
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "70.00")
@@ -421,16 +384,15 @@ class TestTheActWithdrawsWhatItsReadPrinted:
             assert len(act.members) == 3
             payment = hotel.covering_movements[0]
 
-            money_writer.remove(
-                [payment.id], seed_user["user"].id,
-                because=money_writer.RE_RECORDED,
-                press=None,
-            )
+            with pytest.raises(ValidationError, match="with 1 other item[.]"):
+                money_writer.remove(
+                    [payment.id], seed_user["user"].id,
+                    because=money_writer.RE_RECORDED,
+                    press=None,
+                )
 
-            assert len(act.members) == 2
-            assert payment.id not in {
-                member.transaction_entry_id for member in act.members
-            }
+            assert len(act.members) == 3
+            assert not db.session.deleted and not db.session.dirty
 
     def test_the_read_and_the_act_agree_on_a_matched_payment(
         self, app, seed_user,
@@ -573,7 +535,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
         with app.app_context():
             xfer, match = self._a_matched_transfer(seed_user)
 
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 with match_press.Press(match_press.Shown(match.line_ids)) as press:
                     transfer_service.update_transfer(
                         xfer.id, seed_user["user"].id,
@@ -582,7 +544,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
                     )
                 db.session.commit()
 
-            (record,) = events.withdrawn()
+            (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.RE_RECORDED
             assert record.transfer_ids == [xfer.id]
             assert record.transaction_ids == [], (
@@ -604,7 +566,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
         with app.app_context():
             xfer, match = self._a_matched_transfer(seed_user)
 
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 with match_press.Press(match_press.Shown(match.line_ids)) as press:
                     transfer_service.delete_transfer(
                         xfer.id, seed_user["user"].id,
@@ -612,7 +574,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
                     )
                 db.session.commit()
 
-            (record,) = events.withdrawn()
+            (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.LEFT_THE_BOOKS
             assert record.transfer_ids == [xfer.id]
             assert record.transaction_ids == []

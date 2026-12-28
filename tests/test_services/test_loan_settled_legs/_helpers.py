@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import loan_loaders
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec
 
 
 #: The loan's origination and contractual due day.
@@ -32,9 +32,11 @@ _CLOSED_ON = date(2026, 3, 5)
 def _loan(seed_user):
     """A $100,000.00 loan at 6% from 2026-02-01, due on the 1st."""
     loan = create_loan_account(
-        seed_user, db.session, name="Settled Leg Loan",
-        principal=Decimal("100000.00"), rate=Decimal("0.06000"), term=360,
-        origination_date=_ORIGINATION, payment_day=_PAYMENT_DAY,
+        seed_user, db.session,
+        LoanSpec(
+            name="Settled Leg Loan", principal=Decimal("100000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=_ORIGINATION, payment_day=_PAYMENT_DAY,
+        ),
     )
     db.session.commit()
     return loan

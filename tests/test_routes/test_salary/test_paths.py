@@ -8,6 +8,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
@@ -17,6 +19,7 @@ from app.models.transaction import Transaction
 from app.models.ref import CalcMethod, PaycheckLineKind, FilingStatus, RaiseType
 from app.enums import WithholdingKindEnum
 
+from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 
@@ -33,14 +36,14 @@ from app.services.obligations_aggregator import todays_price
 class TestSalaryNegativePaths:
     """Negative-path tests: nonexistent IDs, IDOR on raises/deductions/views."""
 
-    def test_edit_nonexistent_profile(self, app, auth_client, seed_user):
+    def test_edit_nonexistent_profile(self, app, auth_client):
         """GET /salary/999999/edit for a nonexistent profile returns 404 (security)."""
         with app.app_context():
             resp = auth_client.get("/salary/999999/edit", follow_redirects=True)
 
             assert resp.status_code == 404
 
-    def test_update_nonexistent_profile(self, app, auth_client, seed_user):
+    def test_update_nonexistent_profile(self, app, auth_client):
         """POST /salary/999999 for a nonexistent profile returns 404 (security)."""
         with app.app_context():
             filing_status = db.session.query(FilingStatus).filter_by(name="single").one()
@@ -53,7 +56,7 @@ class TestSalaryNegativePaths:
 
             assert resp.status_code == 404
 
-    def test_delete_nonexistent_profile(self, app, auth_client, seed_user):
+    def test_delete_nonexistent_profile(self, app, auth_client):
         """POST /salary/999999/delete for a nonexistent profile returns 404 (security)."""
         with app.app_context():
             resp = auth_client.post(
@@ -62,9 +65,7 @@ class TestSalaryNegativePaths:
 
             assert resp.status_code == 404
 
-    def test_add_raise_to_other_users_profile_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_add_raise_to_other_users_profile_idor(self, app, auth_client, second_user):
         """POST /salary/<id>/raises for another user's profile is blocked."""
         with app.app_context():
             other_profile = _create_second_user_salary_profile(second_user)
@@ -88,9 +89,7 @@ class TestSalaryNegativePaths:
             ).count()
             assert raise_count == 0
 
-    def test_add_deduction_to_other_users_profile_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_add_deduction_to_other_users_profile_idor(self, app, auth_client, second_user):
         """POST /salary/<id>/lines for another user's profile is blocked."""
         with app.app_context():
             other_profile = _create_second_user_salary_profile(second_user)
@@ -116,9 +115,7 @@ class TestSalaryNegativePaths:
             ).count()
             assert ded_count == 0
 
-    def test_delete_raise_from_other_users_profile_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_delete_raise_from_other_users_profile_idor(self, app, auth_client, second_user):
         """POST /salary/raises/<id>/delete for another user's raise is blocked."""
         with app.app_context():
             other_profile = _create_second_user_salary_profile(second_user)
@@ -146,9 +143,7 @@ class TestSalaryNegativePaths:
             refreshed = db.session.get(SalaryRaise, raise_id)
             assert refreshed is not None
 
-    def test_delete_deduction_from_other_users_profile_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_delete_deduction_from_other_users_profile_idor(self, app, auth_client, second_user):
         """POST /salary/lines/<id>/delete for another user's deduction is blocked."""
         with app.app_context():
             other_profile = _create_second_user_salary_profile(second_user)
@@ -178,9 +173,8 @@ class TestSalaryNegativePaths:
             refreshed = db.session.get(PaycheckLine, ded_id)
             assert refreshed is not None
 
-    def test_view_other_users_breakdown_idor(
-        self, app, auth_client, seed_user, seed_periods, second_user
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_view_other_users_breakdown_idor(self, app, auth_client, second_user):
         """GET /salary/<id>/breakdown for another user's profile is blocked."""
         with app.app_context():
             other_profile = _create_second_user_salary_profile(second_user)
@@ -194,9 +188,8 @@ class TestSalaryNegativePaths:
             # No sensitive data from the other user's profile should leak.
             assert b"Other Job" not in resp.data
 
-    def test_view_other_users_projection_idor(
-        self, app, auth_client, seed_user, seed_periods, second_user
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_view_other_users_projection_idor(self, app, auth_client, second_user):
         """GET /salary/<id>/projection for another user's profile is blocked."""
         with app.app_context():
             other_profile = _create_second_user_salary_profile(second_user)
@@ -222,8 +215,9 @@ class TestNetBiweeklyMismatchFixes:
     which left the tax law nothing in the app can edit.
     """
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_created_profiles_figure_is_the_net_paycheck(
-        self, app, auth_client, seed_user, seed_periods, tax_law
+        self, app, auth_client, seed_user, tax_law,
     ):
         """A created salary profile's definition shows the NET paycheck.
 
@@ -270,8 +264,9 @@ class TestNetBiweeklyMismatchFixes:
                 f"gross biweekly ({gross_biweekly}) when taxes are configured"
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_create_profile_without_tax_configs_uses_gross_as_fallback(
-        self, app, auth_client, seed_user, seed_periods, tax_law
+        self, app, auth_client, seed_user, tax_law,
     ):
         """Without tax configs, the definition's figure equals GROSS (no taxes to subtract).
 
@@ -318,9 +313,8 @@ class TestNetBiweeklyMismatchFixes:
                 f"should equal gross biweekly ({expected})"
             )
 
-    def test_future_year_transactions_use_current_year_tax_configs(
-        self, app, auth_client, seed_user, seed_periods_52, tax_law
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_52")
+    def test_future_year_transactions_use_current_year_tax_configs(self, app, seed_user, tax_law):
         """Future-year salary rows fall back to current-year tax configs.
 
         When tax configs exist only for 2026, periods in 2027 must use the 2026
@@ -342,7 +336,6 @@ class TestNetBiweeklyMismatchFixes:
 
             # Regenerate transactions via the recurrence engine so that
             # future-year periods get amounts from the calculator.
-            from app.services import recurrence_engine, pay_period_service
             periods = all_periods(user.id)
             recurrence_engine.regenerate_for_template(
                 profile.template, GenerationSchedule.for_period_ids(
@@ -451,12 +444,13 @@ class TestStubPricingOnTheScreens:
         """The response's HTML with every run of whitespace collapsed to one space."""
         return " ".join(response.data.decode().split())
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_without_a_stub_every_paycheck_names_the_tax_formulas(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """No stub: the caption and the card say the formulas; the strip links the stubs."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            _create_profile(seed_user)
 
             html = self._text(auth_client.get("/salary"))
 
@@ -474,9 +468,8 @@ class TestStubPricingOnTheScreens:
             assert "one with the same lines first" not in html
             assert "calibrat" not in html.lower()
 
-    def test_the_strip_names_the_card_by_its_own_heading(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_strip_names_the_card_by_its_own_heading(self, app, auth_client, seed_user):
         """The card the strip names (R-SAL126) is the heading the same page renders.
 
         The title is spelled in two templates, the card's heading and the
@@ -495,9 +488,8 @@ class TestStubPricingOnTheScreens:
 
             assert f"The '{heading}' card shows which stub each paycheck uses." in strip
 
-    def test_the_strip_links_the_pay_stubs_list(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_strip_links_the_pay_stubs_list(self, app, auth_client, seed_user):
         """The Pay stubs button's URL routes to the profile page's stubs card.
 
         A link whose door moved would still render, so the URL is followed:
@@ -580,9 +572,8 @@ class TestStubPricingOnTheScreens:
             ) in before
             assert f"Taxes from your {named} pay stub" in on_it
 
-    def test_the_profile_page_has_no_calibration_card(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_profile_page_has_no_calibration_card(self, app, auth_client, seed_user):
         """The calibration card is gone; the empty stubs card says stubs price taxes."""
         with app.app_context():
             profile = _create_profile(seed_user)

@@ -10,7 +10,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import AmountUnresolvable
-from app.models.transfer_template import TransferTemplate
+from app.extensions import db
 from app.services import pay_list_service, template_amount_service
 from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import (
@@ -19,21 +19,19 @@ from app.services.cash_ledger import (
     amounts_by_key,
 )
 from app.services.cash_ledger import transfer_amount_rule
+from app.services.balance_at import BalanceContext
+from app.services.row_valuation import settled_contribution
+from tests._definition_price import newest_price
 from tests._events import transferred
 from tests._test_helpers import NO_TAX_LAW
 from tests._test_helpers import (
     add_txn,
-    create_savings_account,
-    create_transfer,
     generate_transfer_of,
     make_every_period_rule,
     priced_alone,
     rebuild_calendar,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from app.services.balance_at import BalanceContext
-from app.services.row_valuation import settled_contribution
-from tests._definition_price import newest_price
 
 from ._helpers import (
     _OLD_PRICE,
@@ -48,6 +46,8 @@ from ._helpers import (
     _resolve,
     _priced_template,
     _seriesless_template,
+    _adhoc_transfer,
+    _unpriced_transfer_template,
     _salary_template,
     _template_row,
     _legs_of,
@@ -62,16 +62,12 @@ from ._helpers import (
 class TestWhatEachRuleAnswers:
     """The figure each rule produces, hand-computed."""
 
-    def test_an_own_row_answers_its_stored_estimate(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_own_row_answers_its_stored_estimate(self, seed_user, seed_periods):
         """The OWN rule reads the column and nothing else."""
         txn = add_txn(db.session, seed_user, seed_periods[0], "Haircut", "35.00")
         assert _resolve(seed_user, txn) == Decimal("35.00")
 
-    def test_an_own_row_answers_the_ESTIMATE_not_an_entered_actual(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_own_row_answers_the_ESTIMATE_not_an_entered_actual(self, seed_user, seed_periods):
         """The resolver answers the estimate half; a typed actual is a separate fact.
 
         ``effective_amount`` is ``actual ?? estimated``, and returning THAT here
@@ -86,9 +82,7 @@ class TestWhatEachRuleAnswers:
         assert settled_contribution(txn) == Decimal("462.34")
         assert _resolve(seed_user, txn) == Decimal("500.00")
 
-    def test_an_excluded_row_answers_its_amount_not_zero(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_excluded_row_answers_its_amount_not_zero(self, seed_user, seed_periods):
         """A Cancelled row contributes nothing and still HAS an amount.
 
         ``effective_amount`` answers ``0`` for it; the amount column does not,
@@ -103,7 +97,7 @@ class TestWhatEachRuleAnswers:
         assert _resolve(seed_user, txn) == Decimal("40.00")
 
     def test_a_template_row_answers_the_price_in_effect_on_its_due_date(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The series is resolved on the ROW's own due date, not on today.
 
@@ -120,7 +114,7 @@ class TestWhatEachRuleAnswers:
         assert _resolve(seed_user, txn) == _OLD_PRICE
 
     def test_a_later_row_of_the_same_template_answers_the_later_price(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """One definition, two rows, two prices -- which is what a series is for.
 
@@ -144,9 +138,7 @@ class TestWhatEachRuleAnswers:
         assert txn.pay_period.start_date < _PRICE_FELL_ON <= txn.due_date
         assert _resolve(seed_user, txn) == _NEW_PRICE
 
-    def test_a_row_older_than_every_change_reads_the_first_price(
-        self, app, db, seed_user,
-    ):
+    def test_a_row_older_than_every_change_reads_the_first_price(self, seed_user):
         """The first price has no date, so a row in a historical period reads it.
 
         The row's paycheck comes from a calendar rebuilt to open in 2025, over a
@@ -162,7 +154,7 @@ class TestWhatEachRuleAnswers:
         assert _resolve(seed_user, txn) == _OLD_PRICE
 
     def test_a_salary_row_answers_its_PROFILE_and_stores_no_figure(
-        self, app, db, seed_user, seed_periods, tax_law,
+        self, seed_user, seed_periods, tax_law,
     ):
         """The SALARY rule routes to the profile, and the row holds nothing.
 
@@ -217,9 +209,7 @@ class TestWhatEachRuleAnswers:
             f"rule reading anything else would still answer {before}"
         )
 
-    def test_a_transfer_leg_answers_its_parents_RULE_not_its_column(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_leg_answers_its_parents_RULE_not_its_column(self, seed_user, seed_periods):
         """A leg answers its transfer's RULE: one row holds what both sides read.
 
         Neither column can hold a rival figure any more -- the declaration empties
@@ -244,9 +234,7 @@ class TestWhatEachRuleAnswers:
             expense_leg.cell_key: _OLD_PRICE,
         }
 
-    def test_both_legs_of_one_transfer_answer_the_same_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_both_legs_of_one_transfer_answer_the_same_figure(self, seed_user, seed_periods):
         """Both legs of one transfer answer their parent, not themselves.
 
         The two legs used to be stored at DIFFERENT figures so a resolver reading
@@ -269,7 +257,7 @@ class TestWhatEachRuleAnswers:
         }
 
     def test_a_leg_of_an_adhoc_transfer_answers_the_parents_own_figure(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """An ad-hoc parent owns its amount, and the leg follows it there.
 
@@ -283,13 +271,7 @@ class TestWhatEachRuleAnswers:
         ``amounts_by_key``, where the expense shadow was declared derived
         and resolved.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer = create_transfer(
-            seed_user, seed_user["account"], savings,
-            seed_periods[0], amount=Decimal("75.00"),
-        )
+        xfer = _adhoc_transfer(seed_user, seed_periods[0])
         expense_leg, _income_leg = _legs_of(xfer)
         assert xfer.amount_source_id is None
         assert amounts_by_key([expense_leg], _basis_for(seed_user)) == {
@@ -300,22 +282,12 @@ class TestWhatEachRuleAnswers:
 class TestTheTransferRule:
     """``_resolve_transfer_amount``: the second column ruling R-FI's CHECK covers."""
 
-    def test_an_adhoc_transfer_owns_its_amount(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_adhoc_transfer_owns_its_amount(self, seed_user, seed_periods):
         """Nobody generated it, so no definition states its price."""
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer = create_transfer(
-            seed_user, seed_user["account"], savings,
-            seed_periods[0], amount=Decimal("75.00"),
-        )
+        xfer = _adhoc_transfer(seed_user, seed_periods[0])
         assert _resolve(seed_user, xfer) == Decimal("75.00")
 
-    def test_a_generated_transfer_answers_its_definitions_series(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_generated_transfer_answers_its_definitions_series(self, seed_user, seed_periods):
         """There is no stored column to bypass: the series is asked on the due date."""
         template = _priced_transfer_template(seed_user)
         xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
@@ -323,7 +295,7 @@ class TestTheTransferRule:
         assert _resolve(seed_user, xfer) == _OLD_PRICE
 
     def test_a_later_transfer_of_the_same_template_answers_the_later_price(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The transfer arm resolves on the TRANSFER's own due date.
 
@@ -348,9 +320,7 @@ class TestTheTransferRule:
         assert xfer.pay_period.start_date < _PRICE_FELL_ON <= xfer.due_date
         assert _resolve(seed_user, xfer) == _NEW_PRICE
 
-    def test_a_generated_transfer_that_carries_a_figure_owns_it(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_generated_transfer_that_carries_a_figure_owns_it(self, seed_user, seed_periods):
         """A definition behind it does not make a transfer derived: the column does.
 
         The transfer twin of ``test_which_rule_prices_a_row.py``'s
@@ -372,7 +342,7 @@ class TestTheTransferRule:
         StatusEnum.DONE, StatusEnum.CANCELLED,
     ])
     def test_a_transfers_status_does_not_decide_which_rule_prices_it(
-        self, app, db, seed_user, seed_periods, status,
+        self, seed_user, seed_periods, status,
     ):
         """Leaving Projected does not take a declared transfer's relation back.
 
@@ -395,9 +365,7 @@ class TestTheTransferRule:
 class TestEveryRefusalFires:
     """Each guard, reached and shown to raise.  None of them fires on production."""
 
-    def test_a_template_row_whose_series_is_empty_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_template_row_whose_series_is_empty_is_refused(self, seed_user, seed_periods):
         """Nobody ever stated a price, so no scalar copy is an answer.
 
         The scalar carries no time dimension, which is why the refusal is a
@@ -409,9 +377,7 @@ class TestEveryRefusalFires:
         with pytest.raises(AmountUnresolvable, match="holds NO FIRST PRICE"):
             _resolve(seed_user, txn)
 
-    def test_a_row_whose_template_was_deleted_in_session_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_whose_template_was_deleted_in_session_is_refused(self, seed_user, seed_periods):
         """A row still naming a definition that is gone gets the arc's refusal.
 
         The FK is ``ON DELETE SET NULL``, so the database cannot hold this
@@ -433,9 +399,7 @@ class TestEveryRefusalFires:
         with pytest.raises(AmountUnresolvable, match="could not be loaded"):
             priced_alone(amounts_by_key, txn, basis)
 
-    def test_an_expense_row_on_a_salary_template_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_expense_row_on_a_salary_template_is_refused(self, seed_user, seed_periods):
         """The classifier and its producer disagree, so no rule answers.
 
         A REAL data state rather than a hand-emptied basis: the classifier calls
@@ -453,31 +417,17 @@ class TestEveryRefusalFires:
         with pytest.raises(AmountUnresolvable, match="live recompute answered nothing"):
             _resolve(seed_user, txn)
 
-    def test_a_generated_transfer_with_no_stated_price_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_generated_transfer_with_no_stated_price_is_refused(self, seed_user, seed_periods):
         """The transfer-level twin of the empty-series refusal."""
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        template = TransferTemplate(
-            user_id=seed_user["user"].id,
-            newest_from_account_id=seed_user["account"].id,
-            newest_to_account_id=savings.id,
-            name="Unstated Contribution",
-        )
-        db.session.add(template)
-        db.session.flush()
+        template = _unpriced_transfer_template(seed_user)
         # A cadence and no price: the engine's transfer is derived and dated,
         # and nothing can then answer for it.
-        make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
         xfer = generate_transfer_of(template, seed_periods[0])
         with pytest.raises(AmountUnresolvable, match="holds NO FIRST PRICE"):
             _resolve(seed_user, xfer)
 
-    def test_an_own_row_carrying_no_figure_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_own_row_carrying_no_figure_is_refused(self, seed_user, seed_periods):
         """The resolver's own totality contract: it answers a Decimal or raises.
 
         Unreachable through the database: ``ck_transactions_amount_ownership``
@@ -502,17 +452,9 @@ class TestEveryRefusalFires:
                 priced_alone(amounts_by_key, txn, basis)
             state_own_amount(txn, Decimal("35.00"))
 
-    def test_a_transfer_carrying_no_figure_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_carrying_no_figure_is_refused(self, seed_user, seed_periods):
         """The same totality contract on the second column the model covers."""
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer = create_transfer(
-            seed_user, seed_user["account"], savings,
-            seed_periods[0], amount=Decimal("75.00"),
-        )
+        xfer = _adhoc_transfer(seed_user, seed_periods[0])
         with db.session.no_autoflush:
             # The FOURTH shape, on the transfer side: ownership stated as
             # neither a figure nor a relation.  See the transaction twin above
@@ -528,9 +470,8 @@ class TestEveryRefusalFires:
 class TestTheLoanPaymentRule:
     """The one rule the production oracle never prices: a loan payment is a TRANSFER."""
 
-    def test_a_derive_mode_payment_answers_the_loans_own_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_derive_mode_payment_answers_the_loans_own_figure(self, seed_user):
         """P&I + the escrow in effect on the installment's due date.
 
         Loan $200,000 / 6% / 360mo, escrow $3,600/yr:
@@ -553,9 +494,8 @@ class TestTheLoanPaymentRule:
         basis = _basis_for(seed_user)
         assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
 
-    def test_a_manual_payment_with_no_extra_answers_its_stated_base(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_manual_payment_with_no_extra_answers_its_stated_base(self, seed_user):
         """Manual mode's base is a STATED amount, so its DEFINITION holds it.
 
         The definition states ``$1,300.00``.  A review found the earlier
@@ -574,9 +514,8 @@ class TestTheLoanPaymentRule:
         assert transfer_amount_rule(xfer) is AmountRule.LOAN_PAYMENT
         assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1300.00")
 
-    def test_a_manual_payment_answers_the_same_base_with_and_without_an_extra(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_manual_payment_answers_the_same_base_with_and_without_an_extra(self, seed_user):
         """One mode, one expression: the extra is added, never a different base.
 
         The defect this test exists for, reproduced by an adversarial review:
@@ -626,9 +565,8 @@ class TestTheLoanPaymentRule:
         assert xfer.amount is None
         assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1450.00")
 
-    def test_a_derive_mode_payment_whose_loan_will_not_resolve_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_derive_mode_payment_whose_loan_will_not_resolve_is_refused(self, seed_user):
         """No loan behind it, so its P&I has no answer and nothing substitutes.
 
         The destination is an ordinary savings account, so the loan calendar

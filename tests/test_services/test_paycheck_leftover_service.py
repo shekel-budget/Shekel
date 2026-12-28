@@ -408,7 +408,6 @@ def _repeating(seed_user, cadence, starts_on, periods):
     return template
 
 
-@pytest.mark.usefixtures("app")
 class TestARebuildKeepsWhatWasChosen:
     """A choice goes with its bill to the paycheck a rebuild puts it in (step#5216's Decision).
 

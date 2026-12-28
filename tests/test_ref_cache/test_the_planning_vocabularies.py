@@ -4,7 +4,7 @@ two-axis recurrence vocabulary.
 
 import pytest
 
-from app import ref_cache
+from app import ref_cache, ref_loader
 from app.enums import (
     BusinessDayShiftEnum,
     GoalModeEnum,
@@ -12,13 +12,14 @@ from app.enums import (
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
 )
+from app.extensions import db
 from app.models.ref import BusinessDayShift, GoalMode, IncomeUnit, PeriodPlacement, RecurrenceUnit
 
 
 class TestGoalModeRefCache:
     """Tests for ref_cache goal mode ID resolution."""
 
-    def test_goal_mode_ref_cache(self, app, db):
+    def test_goal_mode_ref_cache(self, app):
         """ref_cache.goal_mode_id() returns distinct positive integers
         for both GoalModeEnum members (FIXED and INCOME_RELATIVE).
         """
@@ -40,7 +41,7 @@ class TestGoalModeRefCache:
                 f"FIXED and INCOME_RELATIVE should have different IDs, both are {fixed_id}"
             )
 
-    def test_goal_mode_enum_matches_db(self, app, db):
+    def test_goal_mode_enum_matches_db(self, app):
         """Every GoalModeEnum member has a corresponding database row,
         and every database row has a corresponding enum member.
         No extra rows, no missing rows.
@@ -63,7 +64,7 @@ class TestGoalModeRefCache:
 class TestIncomeUnitRefCache:
     """Tests for ref_cache income unit ID resolution."""
 
-    def test_income_unit_ref_cache(self, app, db):
+    def test_income_unit_ref_cache(self, app):
         """ref_cache.income_unit_id() returns distinct positive integers
         for both IncomeUnitEnum members (PAYCHECKS and MONTHS).
         """
@@ -83,7 +84,7 @@ class TestIncomeUnitRefCache:
                 f"PAYCHECKS and MONTHS should have different IDs, both are {paychecks_id}"
             )
 
-    def test_income_unit_enum_matches_db(self, app, db):
+    def test_income_unit_enum_matches_db(self, app):
         """Every IncomeUnitEnum member has a corresponding database row,
         and every database row has a corresponding enum member.
         No extra rows, no missing rows.
@@ -120,7 +121,7 @@ class TestTwoAxisRecurrenceRefCache:
     table but absent from the enum is a value no reader can ever resolve.
     """
 
-    def test_recurrence_unit_ids_are_distinct_and_positive(self, app, db):
+    def test_recurrence_unit_ids_are_distinct_and_positive(self, app):
         """Every RecurrenceUnitEnum member resolves to its own positive ID.
 
         A collision here would silently collapse two cadences onto one row --
@@ -141,7 +142,7 @@ class TestTwoAxisRecurrenceRefCache:
                 f"RecurrenceUnitEnum members must have distinct IDs; got {ids}"
             )
 
-    def test_period_placement_ids_are_distinct_and_positive(self, app, db):
+    def test_period_placement_ids_are_distinct_and_positive(self, app):
         """Every PeriodPlacementEnum member resolves to its own positive ID.
 
         The two placements are the ONLY difference between today's Monthly and
@@ -162,7 +163,7 @@ class TestTwoAxisRecurrenceRefCache:
                 f"PeriodPlacementEnum members must have distinct IDs; got {ids}"
             )
 
-    def test_business_day_shift_ids_are_distinct_and_positive(self, app, db):
+    def test_business_day_shift_ids_are_distinct_and_positive(self, app):
         """Every BusinessDayShiftEnum member resolves to its own positive ID.
 
         ``none`` colliding with ``prior`` or ``next`` would move a bill's cash
@@ -183,7 +184,7 @@ class TestTwoAxisRecurrenceRefCache:
                 f"got {ids}"
             )
 
-    def test_recurrence_unit_enum_matches_db(self, app, db):
+    def test_recurrence_unit_enum_matches_db(self, app):
         """``ref.recurrence_units`` holds exactly the enum's values."""
         with app.app_context():
             db_names = {row.name for row in db.session.query(RecurrenceUnit).all()}
@@ -193,7 +194,7 @@ class TestTwoAxisRecurrenceRefCache:
                 f"RecurrenceUnitEnum values {sorted(enum_values)}"
             )
 
-    def test_period_placement_enum_matches_db(self, app, db):
+    def test_period_placement_enum_matches_db(self, app):
         """``ref.period_placements`` holds exactly the enum's values."""
         with app.app_context():
             db_names = {row.name for row in db.session.query(PeriodPlacement).all()}
@@ -203,7 +204,7 @@ class TestTwoAxisRecurrenceRefCache:
                 f"PeriodPlacementEnum values {sorted(enum_values)}"
             )
 
-    def test_business_day_shift_enum_matches_db(self, app, db):
+    def test_business_day_shift_enum_matches_db(self, app):
         """``ref.business_day_shifts`` holds exactly the enum's values."""
         with app.app_context():
             db_names = {
@@ -215,8 +216,8 @@ class TestTwoAxisRecurrenceRefCache:
                 f"BusinessDayShiftEnum values {sorted(enum_values)}"
             )
 
-    def test_ref_cache_fails_on_missing_recurrence_unit(self, app, db):
-        """``ref_cache.init()`` raises when a recurrence-unit row is missing.
+    def test_ref_cache_fails_on_missing_recurrence_unit(self, app):
+        """``ref_loader.load()`` raises when a recurrence-unit row is missing.
 
         Proves the enum<->seed parity gate fires for the new vocabulary
         exactly as it does for the long-standing Status table: deleting the
@@ -232,8 +233,8 @@ class TestTwoAxisRecurrenceRefCache:
             db.session.flush()
 
             with pytest.raises(RuntimeError, match="MONTH"):
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
 
             # Roll back so other tests aren't affected, then re-init clean.
             db.session.rollback()
-            ref_cache.init(db.session)
+            ref_loader.load(db.session)

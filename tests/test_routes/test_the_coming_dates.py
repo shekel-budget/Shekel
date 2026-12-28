@@ -230,11 +230,9 @@ class TestABillMovedOntoACard:
     """
 
     @pytest.mark.parametrize("ended", [False, True], ids=["its row there", "none yet"])
-    def test_the_paycheck_in_progress_is_listed(
-        self, seed_user, seed_periods, request, ended,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_paycheck_in_progress_is_listed(self, seed_user, request, ended):
         """*ended*: it stopped on Jan 10, and the move starts it again."""
-        del seed_periods
         with _held_at(date(2026, 1, 22)):
             client = request.getfixturevalue("auth_client")
             card = _card_opened(seed_user, date(2026, 1, 20))

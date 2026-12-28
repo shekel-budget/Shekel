@@ -5,6 +5,7 @@ closed one whose plan the amount model derives.
 from datetime import timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.utils.dates import display_today
 from app.services.cash_ledger import derived_amount_basis
 from app.services.transfer_legs import leg_of
@@ -30,7 +31,7 @@ from ._helpers import _txn, _pp_window
 class TestSurprises:
     """Estimate surprises: differs vs equals vs no-actual, cap + net."""
 
-    def test_surprises_signed_delta_and_net(self, app, seed_user, seed_periods, db):
+    def test_surprises_signed_delta_and_net(self, app, seed_user, seed_periods):
         """Only rows whose actual differs surface; net sums their deltas.
 
         Rent est 1200 actual 1250 (+50); Car est 300 actual 280 (-20);
@@ -39,13 +40,13 @@ class TestSurprises:
         Sorted by |delta| desc: Rent(+50) then Car(-20).  Net = +30.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "Rent", "Rent", "1200.00",
+            _txn(seed_user, seed_periods[0], "Rent", "Rent", "1200.00",
                  actual="1250.00")
-            _txn(db, seed_user, seed_periods[0], "Car", "Car Payment", "300.00",
+            _txn(seed_user, seed_periods[0], "Car", "Car Payment", "300.00",
                  actual="280.00")
-            _txn(db, seed_user, seed_periods[0], "Food", "Groceries", "400.00",
+            _txn(seed_user, seed_periods[0], "Food", "Groceries", "400.00",
                  actual="400.00")
-            _txn(db, seed_user, seed_periods[0], "Util", "Rent", "100.00",
+            _txn(seed_user, seed_periods[0], "Util", "Rent", "100.00",
                  actual=None)
             db.session.commit()
 
@@ -62,7 +63,7 @@ class TestSurprises:
             # Net = +50 + (-20) = +30.
             assert report.surprises.net == Decimal("30.00")
 
-    def test_surprises_capped_but_net_is_full(self, app, seed_user, seed_periods, db):
+    def test_surprises_capped_but_net_is_full(self, app, seed_user, seed_periods):
         """The list caps at _MAX_SURPRISES; the net sums ALL surprises.
 
         Six surprises of +10..+60; the list keeps the 5 largest (+60..+20)
@@ -71,7 +72,7 @@ class TestSurprises:
         with app.app_context():
             for i in range(1, 7):
                 est = Decimal("100.00")
-                _txn(db, seed_user, seed_periods[0], f"S{i}", "Rent",
+                _txn(seed_user, seed_periods[0], f"S{i}", "Rent",
                      est, actual=est + Decimal(str(i * 10)))
             db.session.commit()
 
@@ -94,9 +95,7 @@ class TestAnOpenPlanIsNoSurprise:
     now, for where the money went, so what keeps them off this list is graded through it.
     """
 
-    def test_an_open_envelope_priced_by_its_definition(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_open_envelope_priced_by_its_definition(self, app, seed_user, seed_periods):
         """Planned at $321.00 with $40.00 bought: $40.00 spent, and no surprise until closed.
 
         Closed, it is 40 - 321 = -$281.00.  Its definition states TWO prices: $321.00, the
@@ -145,7 +144,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
     """A settled row carrying no figure of its OWN still has a plan."""
 
     def test_a_settled_transfer_leg_is_priced_from_its_parent_not_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The estimate is the PARENT's figure, and the delta is real.
 
@@ -189,7 +188,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
                 Decimal("1000.00"),
             )
             xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0],
                 amount=Decimal("321.00"), settled_amount=Decimal("400.00"),
             )
@@ -216,9 +215,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
             assert row.delta == Decimal("79.00")
             assert surprises.net == Decimal("79.00")
 
-    def test_the_whole_report_renders_it_rather_than_500ing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_whole_report_renders_it_rather_than_500ing(self, app, seed_user, seed_periods):
         """Through ``compute_spending_report``, which is the door that 500'd.
 
         The sibling above pins the reducer; this pins the WIRING.  The
@@ -233,7 +230,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
                 seed_user, db.session, "E2E Savings", Decimal("1000.00"),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0],
                 amount=Decimal("321.00"), settled_amount=Decimal("400.00"),
             )
@@ -256,7 +253,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
             assert leg_rows[0].estimated == Decimal("321.00")
 
     def test_a_template_priced_row_reads_the_version_for_its_own_due_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The rule that prices 59 of production's 78 affected rows.
 

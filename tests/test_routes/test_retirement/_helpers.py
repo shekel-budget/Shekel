@@ -9,10 +9,8 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
 from app.extensions import db
-from app.models.account import Account
 from app.models.category import Category
 from app.models.pension_profile import PensionProfile
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER, RETARGET_HEADER
@@ -70,7 +68,7 @@ def _create_salary_profile(seed_user, db_session, name="Main Job"):
     db_session.add(template)
     db_session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db_session, template)
+    make_every_period_rule(template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -214,7 +212,7 @@ class _TestTheRailProbesARaisesEndYearMembers:
     """
 
     @staticmethod
-    def _seed_forever_raise(seed_user, db):
+    def _seed_forever_raise(seed_user):
         """An underfunded owner with one recurring 5% January raise, no end year.
 
         Effective NEXT year so the probe can end it after its first year --
@@ -291,9 +289,7 @@ class _TestTheRailSavesARaisesEndYearMembers:
     """The rail-save helpers ``test_the_rails_lost_race.py`` reads as well."""
 
     @staticmethod
-    def _seed_saveable_raise(
-        seed_user, db, periods, *, terminal_year=None, effective_month=1,
-    ):
+    def _seed_saveable_raise(seed_user, periods, *, terminal_year=None, effective_month=1):
         """An owner with a template-backed profile and one recurring 5% raise.
 
         Effective the year BEFORE the current payday's (R-SAL21's fixture),
@@ -344,7 +340,7 @@ class _TestTheRailSavesARaisesEndYearMembers:
         )
 
     @staticmethod
-    def _stored(db, raise_id):
+    def _stored(raise_id):
         """The row's ``(terminal_year, version_id)`` as the database holds it."""
         db.session.expire_all()
         row = db.session.get(SalaryRaise, raise_id)

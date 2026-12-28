@@ -51,6 +51,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
+from app.extensions import db
 from app.models.pay_stub import PayStubOneOff
 from app.services import paycheck_calculator
 from app.services.balance_at import BalanceContext
@@ -84,7 +85,7 @@ _PRINTED_WITHOUT_IT = {
 }
 
 
-def _profile(db, seed_user, pay="3000.00", *, with_line=True, line="5.00"):
+def _profile(seed_user, pay="3000.00", *, with_line=True, line="5.00"):
     """The module docstring's owner, committed: ``{"profile", "life"}``.
 
     ``life`` is the "Group Life" line of the kind, *line* (the module
@@ -126,7 +127,7 @@ def _one_off(stub, name, amount):
 class TestTheFormulasChargeEveryTaxOnIt:
     """No stub: the formulas price the taxed gross, and the deposit is the money paid less tax."""
 
-    def test_a_paycheck_with_the_line_is_taxed_on_it_and_never_paid_it(self, db, seed_user):
+    def test_a_paycheck_with_the_line_is_taxed_on_it_and_never_paid_it(self, seed_user):
         """The 01-16 paycheck: the four taxes on 3,005.00, the gross and the deposit on 3,000.00.
 
         The module docstring's "with the line" column: federal 321.48, state
@@ -141,7 +142,7 @@ class TestTheFormulasChargeEveryTaxOnIt:
         The line is priced and listed, and is in neither the taxable earnings
         the gross holds nor the deductions.
         """
-        owner = _profile(db, seed_user)
+        owner = _profile(seed_user)
         breakdown = _priced(owner, date(2026, 1, 16))
         assert breakdown.taxes.stub_payday is None
         assert _four(breakdown) == (
@@ -158,7 +159,7 @@ class TestTheFormulasChargeEveryTaxOnIt:
         assert breakdown.deductions.pre_tax == []
         assert breakdown.deductions.post_tax == []
 
-    def test_each_tax_counts_it_as_the_kind_table_says(self, db, seed_user, monkeypatch):
+    def test_each_tax_counts_it_as_the_kind_table_says(self, seed_user, monkeypatch):
         """The table's Social Security and Medicare entry for the kind 1 -> 0: those two leave it.
 
         task#5450, the change task#5280's kit made to the table (trial
@@ -174,7 +175,7 @@ class TestTheFormulasChargeEveryTaxOnIt:
         Medicare at 186.31 and 43.57.
         """
         change_kind_entry(monkeypatch, _KIND, fica_wages=0)
-        owner = _profile(db, seed_user)
+        owner = _profile(seed_user)
         breakdown = _priced(owner, date(2026, 1, 16))
         assert _four(breakdown) == (
             Decimal("321.48"), Decimal("103.00"), Decimal("186.00"), Decimal("43.50"),
@@ -191,9 +192,7 @@ class TestNorthCarolinaWithholdsOnIt:
     table's income-tax column, so a change to it moves the two together.
     """
 
-    def test_an_amount_that_crosses_a_dollar_moves_the_state_line(
-        self, db, seed_user, monkeypatch,
-    ):
+    def test_an_amount_that_crosses_a_dollar_moves_the_state_line(self, seed_user, monkeypatch):
         """A 25.00 line: state 104.00 on 3,025.00; with the table's income-tax entry 0, 103.00.
 
         The module docstring's 5.00 moves the state by 0.20, inside one
@@ -218,7 +217,7 @@ class TestNorthCarolinaWithholdsOnIt:
         that column taken off the table when it loaded, so it stayed at 325.88
         while the state wage left the 25.00 out.
         """
-        owner = _profile(db, seed_user, line="25.00")
+        owner = _profile(seed_user, line="25.00")
         before = _priced(owner, date(2026, 1, 16))
         assert (before.taxes.federal, before.taxes.state, before.earnings.taxable_income) == (
             Decimal("325.88"), Decimal("104.00"), Decimal("3025.00"),
@@ -236,7 +235,7 @@ class TestTheYearToDateCountsIt:
     """The Social Security wage base and the Medicare surtax threshold count the amount."""
 
     def test_the_wage_base_and_the_surtax_threshold_are_reached_on_the_taxed_wages(
-        self, db, seed_user,
+        self, seed_user,
     ):
         """At 10,000.00 a paycheck and 5.00 of the line, each paycheck's FICA wages are 10,005.00.
 
@@ -259,7 +258,7 @@ class TestTheYearToDateCountsIt:
         09-25 surtax ``(190,000.00 + 10,005.00 - 200,000.00) x 0.9% = 0.045 ->
         0.05``, Medicare 145.12.
         """
-        owner = _profile(db, seed_user, pay="10000.00")
+        owner = _profile(seed_user, pay="10000.00")
         breakdowns = [
             _priced(owner, day)
             for day in (date(2026, 8, 28), date(2026, 9, 11), date(2026, 9, 25))
@@ -277,7 +276,7 @@ class TestThroughAPayStub:
     """A stub prices a paycheck by the formulas' difference, each side counting the amount."""
 
     def test_a_stub_that_records_it_prices_a_paycheck_with_it_and_a_third_without_it(
-        self, db, seed_user,
+        self, seed_user,
     ):
         """The line twice a month; the 01-16 stub records it; 02-13 has it, 01-30 does not.
 
@@ -303,8 +302,8 @@ class TestThroughAPayStub:
 
         net ``3,000.00 - 628.73 = 2,371.27``.
         """
-        owner = _profile(db, seed_user)
-        make_line_cadence_rule(db.session, owner["life"], 24)
+        owner = _profile(seed_user)
+        make_line_cadence_rule(owner["life"], 24)
         add_test_pay_stub(
             owner["profile"], date(2026, 1, 16), "3000.00", _PRINTED_WITH_THE_LINE,
             lines=((owner["life"], "5.00"),),
@@ -327,7 +326,7 @@ class TestThroughAPayStub:
         )
         assert third.earnings.net_pay == Decimal("2371.27")
 
-    def test_a_stub_that_does_not_record_it_counts_its_tax_twice(self, db, seed_user):
+    def test_a_stub_that_does_not_record_it_counts_its_tax_twice(self, seed_user):
         """The card's stated cost: a stub transcribed without the amount double-counts its tax.
 
         The 01-16 stub records no line, though the employer's figures it
@@ -345,7 +344,7 @@ class TestThroughAPayStub:
         amount on the stub is the fix, so the owner adds the line and corrects
         the stubs in one sitting.
         """
-        owner = _profile(db, seed_user)
+        owner = _profile(seed_user)
         add_test_pay_stub(
             owner["profile"], date(2026, 1, 16), "3000.00", _PRINTED_WITH_THE_LINE,
         )
@@ -363,7 +362,7 @@ class TestThroughAPayStub:
 class TestAOneOffOfTheKind:
     """A one-off of the kind is taxed: it changes the stub's taxes, and its side counts it."""
 
-    def test_the_picker_passes_over_a_stub_with_a_one_off_of_the_kind(self, db, seed_user):
+    def test_the_picker_passes_over_a_stub_with_a_one_off_of_the_kind(self, seed_user):
         """R-SAL123: the kind changes taxes, so a stub with such a one-off is one of other lines.
 
         The owner has no line of the kind.  The 01-16 stub records nothing
@@ -375,7 +374,7 @@ class TestAOneOffOfTheKind:
         read as changing no tax, the later 01-30 stub would price it, federal
         ``300.10``.
         """
-        owner = _profile(db, seed_user, with_line=False)
+        owner = _profile(seed_user, with_line=False)
         add_test_pay_stub(owner["profile"], date(2026, 1, 16), "3000.00", _PRINTED_WITHOUT_IT)
         later = add_test_pay_stub(
             owner["profile"], date(2026, 1, 30), "3000.00",
@@ -391,7 +390,7 @@ class TestAOneOffOfTheKind:
             Decimal("299.00"), Decimal("100.13"), Decimal("186.00"), Decimal("43.50"),
         )
 
-    def test_a_stubs_side_counts_its_one_off_of_the_kind(self, db, seed_user):
+    def test_a_stubs_side_counts_its_one_off_of_the_kind(self, seed_user):
         """The 01-30 stub alone prices 02-13, and the formulas take its one-off's tax back out.
 
         The stub's side is priced on 3,000.00 plus the 5.00 one-off, the
@@ -406,7 +405,7 @@ class TestAOneOffOfTheKind:
         whole dollar hides 5.00 here, would be the stub's printed figure, the
         tax on 5.00 that 02-13 never earns.
         """
-        owner = _profile(db, seed_user, with_line=False)
+        owner = _profile(seed_user, with_line=False)
         stub = add_test_pay_stub(
             owner["profile"], date(2026, 1, 30), "3000.00",
             {**_PRINTED_WITH_THE_LINE, WithholdingKindEnum.FEDERAL_INCOME: "300.10"},

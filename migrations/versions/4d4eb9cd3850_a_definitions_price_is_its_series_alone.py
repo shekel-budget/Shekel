@@ -186,7 +186,7 @@ _TRANSFER_REASON = (
 )
 
 
-def restore_copies(bind) -> None:
+def restore_copies(bind: sa.Connection) -> None:
     """Put each definition's copy back on its re-added, nullable column.
 
     ruling#2695's two restores: the newest version of a definition that
@@ -206,7 +206,7 @@ def restore_copies(bind) -> None:
     )))
 
 
-def unrestored(bind) -> list:
+def unrestored(bind: sa.Connection) -> list:
     """Return the definitions :func:`restore_copies` left without a valid copy.
 
     Args:
@@ -248,7 +248,7 @@ def upgrade():
         op.drop_column(table, _COLUMN, schema='budget')
 
 
-def _figure(value: str, check_sql: str, bind) -> Decimal | None:
+def _figure(value: str, check_sql: str, bind: sa.Connection) -> Decimal | None:
     """Return *value* as a copy its table can hold, or ``None`` when it cannot.
 
     A figure of whole cents that fits the column, and that the table's CHECK
@@ -280,7 +280,7 @@ def _figure(value: str, check_sql: str, bind) -> Decimal | None:
     return figure if admitted else None
 
 
-def _stated_copies(bind, refused) -> dict:
+def _stated_copies(bind: sa.Connection, refused: list[sa.Row]) -> dict:
     """Return each copy the operator stated with ``-x <table>.<id>=<figure>``.
 
     ruling#2749: a copy no stored fact gives back comes in on the
@@ -324,7 +324,7 @@ def _stated_copies(bind, refused) -> dict:
     return stated
 
 
-def _refusal(refused, stated, left) -> str:
+def _refusal(refused: list[sa.Row], stated: dict, left: list[sa.Row]) -> str:
     """The refusal: what is left without a copy, and the command that finishes.
 
     Args:

@@ -66,7 +66,7 @@ class PayStubSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -125,7 +125,7 @@ class PayStubOneOffSchema(PayStubFigureSchema):
     paycheck_line_kind_id = RowId(required=True)
 
     @pre_load
-    def trim_name(self, data, **kwargs):
+    def trim_name(self, data, **_kwargs):
         """Trim the name's outer spaces, so an all-space name is a missing one."""
         data = dict(data)
         if isinstance(data.get("name"), str):

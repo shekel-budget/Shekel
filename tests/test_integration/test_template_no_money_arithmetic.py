@@ -72,6 +72,7 @@ _TEMPLATE_MONEY_ANTIPATTERNS = (
 
 
 def _iter_files(root: Path, suffix: str) -> list[Path]:
+    """Every file under *root* whose name ends in *suffix*, in order."""
     return sorted(p for p in root.rglob(f"*{suffix}") if p.is_file())
 
 

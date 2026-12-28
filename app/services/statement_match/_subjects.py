@@ -289,8 +289,8 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
 
         A match SETTLES a row where this is ``False`` and CORRECTS one where it
         is ``True``, and which of the two a proposal would do is the one thing a
-        reviewer most needs told.  A payment always holds a bank day
-        (``ck_transaction_entries_payment_record_is_dated``, step#6229), so it
+        reviewer most needs told.  A payment always has a bank day, given or worked out
+        (``money_moved.Side.bank_day``), so it
         is ``False`` for a plan, and for a purchase still on its way.
         """
         return self.bank_day is not None

@@ -234,7 +234,7 @@ class RegistrationSpec:
     **No field carries a default, deliberately.**  ``first_payday`` has no
     defensible one, and giving the other two a default here would put a second
     copy of the app's biweekly premise below the one place that states it
-    (``BaseConfig.DEFAULT_PAY_CADENCE_DAYS`` / ``DEFAULT_PAY_PERIOD_HORIZON``,
+    (``app.config``'s ``DEFAULT_PAY_CADENCE_DAYS`` and ``DEFAULT_PAY_PERIOD_HORIZON``,
     applied by the Marshmallow layer and by ``scripts/seed_user.py``).  This
     module reads no Flask config by design -- see the module docstring.
     **That holds for ``history_opens_on`` too, and it is the field where the

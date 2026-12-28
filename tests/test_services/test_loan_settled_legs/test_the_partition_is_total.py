@@ -49,6 +49,7 @@ from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
     generate_transfer_of,
+    LoanSpec,
     make_transfer_template,
     on_both_sides,
 )
@@ -59,9 +60,11 @@ from ._helpers import _halves
 def _make_loan(seed_user):
     """Build a mortgage whose payments are due on the 1st."""
     return create_loan_account(
-        seed_user, db.session, name="Installment Mortgage",
-        principal=Decimal("250000.00"), rate=Decimal("0.06000"), term=360,
-        origination_date=date(2024, 1, 1),
+        seed_user, db.session,
+        LoanSpec(
+            name="Installment Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=date(2024, 1, 1),
+        ),
     )
 
 
@@ -211,7 +214,7 @@ def _statements_issued():
     """
     seen = []
 
-    def _record(conn, cursor, statement, params, context, executemany):  # noqa: ARG001
+    def _record(_conn, _cursor, statement, _params, _context, _executemany):
         seen.append(" ".join(statement.split()))
 
     event.listen(Engine, "before_cursor_execute", _record)
@@ -225,7 +228,7 @@ class TestEveryStatusLandsOnce:
     """The two halves together are every live, non-excluded transfer into the loan."""
 
     def test_the_two_halves_partition_the_transfers_into_the_loan(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The partition answers EVERY live, non-excluded transfer into the loan, ONCE.
 
@@ -364,9 +367,7 @@ class TestThePartitionReadsNoPricingTable:
     (finding#4542).
     """
 
-    def test_the_partition_reads_no_pricing_table(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_partition_reads_no_pricing_table(self, app, seed_user, seed_periods):
         """The two halves price nothing.
 
         The whole point of the seam: a caller that reads no figure must not
@@ -415,9 +416,7 @@ class TestThePartitionReadsNoPricingTable:
 class TestThePartitionIsTotal:
     """A shadow the partition cannot place RAISES rather than vanishing."""
 
-    def test_an_unplaceable_status_is_refused(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    def test_an_unplaceable_status_is_refused(self, app, seed_user, seed_periods, monkeypatch):
         """A settled row stops being settled: the producer refuses it by name.
 
         The arm that keeps "settled or Projected, nothing else" from being a

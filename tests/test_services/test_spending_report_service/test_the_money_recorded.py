@@ -37,9 +37,8 @@ from ._helpers import _pp_window
 
 
 @pytest.fixture(name="plan")
-def _plan(app, seed_user):
+def _plan(seed_user):
     """Make an open plan on checking, in a category of its own named after it."""
-    del app
     categories = {}
 
     def _make(period, name, amount, *, is_envelope=True, due_date=None):

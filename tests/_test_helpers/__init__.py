@@ -10,6 +10,25 @@ define but the four globals the database clock rebinds as it runs, so
 ``from tests._test_helpers import X`` reads each helper where it always did.
 """
 
+from tests._settle_days import (
+    settle_instant_on,
+    default_settle_day,
+    typed,
+    observed,
+    settled_day_basis_id,
+    an_entered_day,
+    on_both_sides,
+    an_asserted_day,
+    an_observed_day,
+    settle_day_columns,
+    figure_source_columns,
+    transfer_side_record,
+    side_records_by_key,
+    press_undo,
+    undo_payment,
+    press_paid_on_transfer,
+)
+
 from ._html_and_paths import APP_PACKAGE_DIR, select_option_values, field_is_disabled
 from ._clock import (
     freeze_today,
@@ -31,6 +50,8 @@ from ._clock import (
 from ._loans import (
     _SplitLoan,
     SPLIT_LOAN,
+    LoanSpec,
+    StatedBalance,
     first_zero_balance_due,
     insert_origination_rate,
     insert_trueup_event,
@@ -80,6 +101,10 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
+    load_init_database_module,
+)
+from ._sides_with_no_day import plant_sides_with_no_day
+from ._step_downs import (
     let_a_due_date_be_empty,
     give_the_bill_row_its_day_back,
     with_the_bill_rows_day_back,
@@ -87,7 +112,7 @@ from ._migrations import (
     step_down_through_the_old_credit_drop,
     step_down_through_the_payment_rule,
     step_down_through_the_transfer_column_drop,
-    load_init_database_module,
+    store_a_day_on_each_side,
 )
 from ._users_and_eras import (
     enable_mfa,
@@ -111,7 +136,6 @@ from ._transfers import (
     seam_cash_balance_at,
     create_transfer,
     create_settled_transfer,
-    press_paid_on_transfer,
     create_settled_cash_transaction,
     set_default_grid_account,
 )
@@ -122,25 +146,7 @@ from ._salary_and_entries import (
     make_recurring_raise,
     mark_purchase_settled,
 )
-from ._settle_days_and_sides import (
-    settle_instant_on,
-    default_settle_day,
-    typed,
-    observed,
-    settlement_if_settling,
-    settled_day_basis_id,
-    an_entered_day,
-    on_both_sides,
-    an_asserted_day,
-    an_observed_day,
-    settle_day_columns,
-    figure_source_columns,
-    transfer_side_record,
-    side_records_by_key,
-    press_undo,
-    undo_payment,
-    leave_a_kept_payment,
-)
+from ._settlements import settlement_if_settling, leave_a_kept_payment, spoil_what_is_stored
 from ._rows import (
     add_txn,
     cancelled_by_hand,
@@ -242,6 +248,8 @@ from ._tax_law import (
     state_and_fica_law,
     made_up_law,
 )
+from ._tax_year import make_tax_profile, make_full_year_periods, saved_paydays
+from ._logs import LogCapture
 from ._payloads_and_windows import (
     validated_cadence,
     end_bound_payload,
@@ -272,6 +280,7 @@ from ._read_passes import (
     last_covered_day,
 )
 from ._calendar import (
+    paycheck_holding,
     open_owner_calendar,
     record_paydays_across_a_hole,
     rebuild_calendar,
@@ -279,13 +288,17 @@ from ._calendar import (
     rebuild_calendar_from_spans,
     pay_periods_hydrated,
 )
+from ._matches import (
+    _A_MATCHED_GROUP,
+    a_match_of,
+    a_match_of_one_purchase,
+    match_two_lines,
+)
 from ._amount_bases_and_stubs import (
     rendered_transfer_amount,
     rendered_due_date,
     amount_basis_for,
     count_amount_bases,
-    _A_MATCHED_GROUP,
-    match_two_lines,
     write_past_the_amount_seam,
     _figure_column_of,
     make_flat_paycheck_line,

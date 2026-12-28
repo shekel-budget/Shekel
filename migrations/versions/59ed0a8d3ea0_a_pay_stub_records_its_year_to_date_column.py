@@ -87,7 +87,7 @@ _RECORDED_COUNT_SQL = (
 )
 
 
-def _refuse_while_a_figure_is_recorded(bind) -> None:
+def _refuse_while_a_figure_is_recorded(bind: sa.Connection) -> None:
     """Stop the downgrade before it writes anything if any stub records a year-to-date figure.
 
     Args:

@@ -32,8 +32,9 @@ Why AST, not grep: the names appear in prose, this docstring among them.
 import ast
 from pathlib import Path
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_THE_RUNNER = _REPO_ROOT / "app" / "migration_runner.py"
+from tests._repo_root import REPO_ROOT
+
+_THE_RUNNER = REPO_ROOT / "app" / "migration_runner.py"
 _RUNNER_MODULES = frozenset({"alembic.command", "alembic.config"})
 
 
@@ -72,7 +73,7 @@ def _scanned_modules() -> list[Path]:
     return sorted(
         path
         for top in ("app", "scripts")
-        for path in (_REPO_ROOT / top).rglob("*.py")
+        for path in (REPO_ROOT / top).rglob("*.py")
         if "__pycache__" not in path.parts
     )
 
@@ -83,8 +84,8 @@ class TestTheMigrationRunnerHasOneHome:
     def test_the_scan_reaches_both_callers_and_the_runner(self) -> None:
         """A scan over the wrong files is green for nothing; pin its reach."""
         scanned = _scanned_modules()
-        assert _REPO_ROOT / "scripts" / "init_database.py" in scanned
-        assert _REPO_ROOT / "scripts" / "build_test_template.py" in scanned
+        assert REPO_ROOT / "scripts" / "init_database.py" in scanned
+        assert REPO_ROOT / "scripts" / "build_test_template.py" in scanned
         assert _THE_RUNNER in scanned
 
     def test_the_runner_is_the_only_module_that_imports_alembic_commands(

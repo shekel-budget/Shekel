@@ -9,7 +9,7 @@ the marker's rule 3 would refuse.  A release and a resync carrying the file are 
 they carry the task files beside it (``test_landing_tasks.py``, whose cards begin each task as
 ``quill start`` does).  Every history is built and judged by the builders the landing tests
 share (:mod:`tools.quill._histories`), the plan tracker's door a stand-in, asked only where the
-change records a card (:class:`_histories.Door`): card 7, with task 12; card 8, with task 13;
+change records a card (:func:`_histories.answering`): card 7, with task 12; card 8, with task 13;
 and card 9.  Each refusal's sentence is held word for word once.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill._git import doing_file
-from tools.quill._histories import TUE, Door, built, claim, judging, merge, never, sent, start
+from tools.quill._histories import TUE, answering, built, claim, judging, merge, never, sent, start
 from tools.quill._histories import undone, verdict
 
 
@@ -67,7 +67,7 @@ def test_a_claim_lands_its_own_file_naming_its_task_in_progress(check, code):
     its own card's file, so it lands: the file is git's alone to judge, so the door is asked
     about the card and the task, as ``test_landing_tasks.py`` grades, and never about it."""
     root, base = code
-    assert check(base, built(root, base, 7, 12), "card/7", door=Door())[:2] == (
+    assert check(base, built(root, base, 7, 12), "card/7", door=answering([]))[:2] == (
         0, verdict("card/7", 1, 0, tasks=1) + "\n")
 
 
@@ -79,7 +79,7 @@ def test_a_re_claim_writes_the_very_line_its_first_claim_did(check, code):
     root, base = code
     reverted = undone(root, merge(root, base, built(root, base, 7, 12), "Merge card/7"), 7, 12)
     again = built(root, reverted, 7, 12, when=TUE)
-    assert check(reverted, again, "card/7", door=Door())[:2] == (
+    assert check(reverted, again, "card/7", door=answering([]))[:2] == (
         0, verdict("card/7", 1, 0, tasks=1) + "\n")
 
 
@@ -110,7 +110,7 @@ def test_a_claim_writing_another_cards_file_is_refused(check, code):
     root, base = code
     written = commit_files(root, claim(root, base, 9)[1], "begin card 7's task",
                            {doing_file(7): "plan#12\n"})
-    status, out, _ = check(base, written, "card/9", door=Door())
+    status, out, _ = check(base, written, "card/9", door=answering([]))
     assert (status, out.splitlines()) == (1, [_not_own(7, "card/9"), verdict("card/9", 1, 1)])
 
 
@@ -149,10 +149,11 @@ def test_a_claim_that_merged_main_in_carries_a_hotfixs_file(check, code):
     root, base = code
     point_main(root, hotfix := merge(root, base, built(root, base, 8, 13), "Merge card/8"))
     own = built(root, base, 7, 12)
-    door = Door()
+    asked = []
+    door = answering(asked)
     status, out, _ = check(base, merge(root, own, hotfix, "merge main in"), "card/7", door=door)
     assert (status, out) == (0, verdict("card/7", 2, 0, tasks=2) + "\n")
-    assert door.asked == [sent("card/7", {7}, tasks={12}, done={12, 13}, shipped={7, 8})]
+    assert asked == [sent("card/7", {7}, tasks={12}, done={12, 13}, shipped={7, 8})]
 
 
 def test_a_copy_of_the_file_dev_took_in_is_refused(check, code):
@@ -201,7 +202,7 @@ def test_a_file_naming_no_task_is_refused_from_its_own_claim(check, code, line):
     root, base = code
     tip = built(root, base, 7, 12)
     written = commit_files(root, tip, "a hand-written line", {doing_file(7): line})
-    status, out, _ = check(base, written, "card/7", door=Door())
+    status, out, _ = check(base, written, "card/7", door=answering([]))
     assert (status, out.splitlines()) == (1, [
         "REFUSED -- plan/doing/7: what this change writes there names no task, which reads as "
         "nothing in progress on card/7, silently: the file is one line, plan#<task number>, as "

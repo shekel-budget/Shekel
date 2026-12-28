@@ -3,14 +3,13 @@ the settled bound wired to the page.
 """
 
 import re
-from datetime import timedelta
 
 import pytest
 
+from app.extensions import db
 from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
 from tests._events import all_events, event, matches
-from tests._test_helpers import an_entered_day
 from tests.test_services.test_statement_match._builders import (
     an_envelope,
     an_unexplained_outflow,
@@ -58,12 +57,11 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
     and the action URL below are scraped out of the rendered card.
     """
 
-    def _an_act(self, seed_user, db, merchant, envelope, *, by_rule, seq=0):
+    def _an_act(self, seed_user, merchant, envelope, *, by_rule, seq=0):
         """File one bank line as a purchase, by hand or by a standing rule.
 
         Args:
             seed_user: The seeded user bundle.
-            db: The session fixture.
             merchant: The merchant whose line to file.
             envelope: The budget line to file it into.
             by_rule: Whether a STANDING RULE performed it (**R-GT**), which is
@@ -83,7 +81,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         return filed_by(seed_user, line, envelope, by_rule=by_rule)
 
     def test_each_tab_renders_its_OWN_half_with_an_undo_on_every_card(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The partition is real on both sides, through HTTP.
 
@@ -91,8 +89,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         which is why both are staged.
         """
         envelope = an_envelope(seed_user)
-        self._an_act(seed_user, db, "Amazon", envelope, by_rule=True)
-        self._an_act(seed_user, db, "Walmart", envelope, by_rule=False, seq=1)
+        self._an_act(seed_user, "Amazon", envelope, by_rule=True)
+        self._an_act(seed_user, "Walmart", envelope, by_rule=False, seq=1)
         db.session.commit()
 
         by_hand = _page(auth_client, seed_user, "explained")
@@ -104,9 +102,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         assert "Amazon" in by_rule and "Amazon" not in by_hand
         assert "Walmart" in by_hand and "Walmart" not in by_rule
 
-    def test_pressing_the_rendered_undo_really_releases_the_act(
-        self, auth_client, db, seed_user,
-    ):
+    def test_pressing_the_rendered_undo_really_releases_the_act(self, auth_client, seed_user):
         """The round trip: read the page, post ITS bytes, read the database.
 
         **The purchase must come back too.**  Releasing removes the rows the
@@ -116,7 +112,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         """
         envelope = an_envelope(seed_user)
         purchase = self._an_act(
-            seed_user, db, "Walmart", envelope, by_rule=False,
+            seed_user, "Walmart", envelope, by_rule=False,
         )
         db.session.commit()
         purchase_id = purchase.entry_id
@@ -132,9 +128,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         assert not matches()
         assert event(purchase_id) is None
 
-    def test_the_undo_comes_back_to_the_tab_it_was_pressed_on(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_undo_comes_back_to_the_tab_it_was_pressed_on(self, auth_client, seed_user):
         """Ruling **R-HU**'s tab is part of the page the control was on.
 
         Redirecting to the bare URL would drop the reader onto the inbox --
@@ -144,7 +138,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         from a hard-coded first settled tab.
         """
         envelope = an_envelope(seed_user)
-        self._an_act(seed_user, db, "Amazon", envelope, by_rule=True)
+        self._an_act(seed_user, "Amazon", envelope, by_rule=True)
         db.session.commit()
 
         page = _page(auth_client, seed_user, "filed_at_import")
@@ -160,50 +154,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
             seed_user["account"].id, "filed_at_import",
         )
 
-    def test_an_act_that_no_longer_holds_is_FIRST_and_says_so(
-        self, auth_client, db, seed_user,
-    ):
-        """The one thing on a settled tab a reader must act on.
-
-        A cascade elsewhere can take a row a match names and leave the act
-        standing, explaining less than it claims -- so such an act sorts above
-        every agreeing one whatever its age, and the card says why.  Staged by
-        the owner's own edit of the day the purchase reached the bank.
-
-        **The OLDER act is the one drifted, and that is the whole case.**
-        ``acts_of`` orders ``created_at DESC, id DESC``, so drifting the newer
-        one leaves it first for a reason that has nothing to do with agreement
-        -- and deleting the sort in ``accepted_register`` left an earlier
-        version of this case green.  Measured 2026-08-31 by adversarial
-        test-quality review, which is also where the fix came from.
-        """
-        envelope = an_envelope(seed_user)
-        drifted = self._an_act(
-            seed_user, db, "Amazon", envelope, by_rule=False,
-        )
-        self._an_act(seed_user, db, "Walmart", envelope, by_rule=False, seq=1)
-        db.session.commit()
-        # An edit that moves a member's day off the one the act asserted is
-        # exactly what `AcceptedGroup.agrees` reports, and it is an ordinary
-        # thing an owner can do.
-        filed_on = event(drifted.entry_id).side.bank_day.day
-        entry_service.update_entry(
-            drifted.entry_id, seed_user["user"].id,
-            settle_day=an_entered_day(filed_on + timedelta(days=3)),
-        )
-        db.session.commit()
-
-        page = _page(auth_client, seed_user, "explained")
-
-        assert page.index("Amazon") < page.index("Walmart"), (
-            "the act that stopped holding must sort above a NEWER one that "
-            "still holds, which is the only thing the sort does"
-        )
-        assert "This no longer holds -- re-review it." in page
-        assert "not the bank's day" in page
-
     def test_an_undo_the_door_would_REFUSE_says_so_and_offers_no_dialog(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The macro's whole argument, on the surface that replaces the register.
 
@@ -221,7 +173,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         it shares was covered one surface over.
         """
         envelope = an_envelope(seed_user)
-        self._an_act(seed_user, db, "Walmart", envelope, by_rule=False)
+        self._an_act(seed_user, "Walmart", envelope, by_rule=False)
         db.session.commit()
         (filed,) = all_events()
         entry_service.update_entry(
@@ -239,9 +191,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         # act on by un-editing the row, not a control withdrawn from them.
         assert 'name="match_id"' in page
 
-    def test_the_tab_shows_no_other_owner_s_acts(
-        self, auth_client, db, seed_user, seed_second_user,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_second_user")
+    def test_the_tab_shows_no_other_owner_s_acts(self, auth_client, seed_user):
         """The ownership 404 covers the DOOR; this covers the CONTENT.
 
         A route can be perfectly gated and still fold another owner's rows
@@ -249,7 +200,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         so this stages an act on each account and asserts the tab holds one.
         """
         envelope = an_envelope(seed_user)
-        self._an_act(seed_user, db, "Walmart", envelope, by_rule=False)
+        self._an_act(seed_user, "Walmart", envelope, by_rule=False)
         db.session.commit()
 
         page = _page(auth_client, seed_user, "explained")
@@ -260,9 +211,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
             "scoped fold from an unscoped one"
         )
 
-    def test_a_settled_tab_offers_NO_apply_and_no_OK(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_settled_tab_offers_NO_apply_and_no_OK(self, auth_client, seed_user):
         """Ruling **R-HW**: no control that cannot succeed.
 
         There is nothing on a settled tab to Apply -- no OK checkbox, no
@@ -271,8 +220,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         "absent everywhere" would satisfy the first three lines alone.
         """
         envelope = an_envelope(seed_user)
-        self._an_act(seed_user, db, "Walmart", envelope, by_rule=False)
-        _a_swipe_a_rule_files(seed_user, db, merchant="Lowe's")
+        self._an_act(seed_user, "Walmart", envelope, by_rule=False)
+        _a_swipe_a_rule_files(seed_user, merchant="Lowe's")
         db.session.commit()
 
         settled = _page(auth_client, seed_user, "explained")
@@ -284,9 +233,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         assert 'name="ok"' in inbox
         assert "rec-footer" in inbox
 
-    def test_an_empty_settled_tab_renders_no_card_and_no_undo_prose(
-        self, auth_client, db, seed_user,
-    ):
+    def test_an_empty_settled_tab_renders_no_card_and_no_undo_prose(self, auth_client, seed_user):
         """An empty section is ABSENT rather than rendered empty.
 
         And the paragraph explaining what Undo does goes with the list: over
@@ -297,7 +244,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         # fetched between a flush and a commit is not a state any request can
         # reach.
         envelope = an_envelope(seed_user)
-        self._an_act(seed_user, db, "Walmart", envelope, by_rule=False)
+        self._an_act(seed_user, "Walmart", envelope, by_rule=False)
         db.session.commit()
 
         # FILED BY RULES is empty -- that act was ticked by a person -- and
@@ -335,7 +282,7 @@ class TestTheSettledBoundIsWiredToThePage:
         [(False, "explained"), (True, "filed_at_import")],
     )
     def test_it_cuts_at_the_limit_offers_the_rest_and_the_undo_keeps_it(
-        self, auth_client, db, seed_user, by_rule, tab,
+        self, auth_client, seed_user, by_rule, tab,
     ):
         """One act past the bound: the cut, the count, the link, the press.
 

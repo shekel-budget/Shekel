@@ -4,7 +4,16 @@ page renders instead of the pulse: no projectable account, and no pay period cov
 
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.utils.dates import add_months, display_today
+from tests._test_helpers import (
+    create_loan_account,
+    insert_trueup_event,
+    LoanSpec,
+    start_test_pay_list,
+)
 
 
 # ── Position tracks ──────────────────────────────────────────────────
@@ -13,9 +22,8 @@ from app.utils.dates import add_months, display_today
 class TestDashboardTracks:
     """The page-load-only position tracks (savings goals + debt)."""
 
-    def test_savings_goal_track_renders(
-        self, app, auth_client, seed_full_user_data_today, db,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_full_user_data_today")
+    def test_savings_goal_track_renders(self, app, auth_client):
         """An active savings goal renders its name, target, and rail marker.
 
         seed_full_user_data_today seeds an 'Emergency Fund' goal ($10,000
@@ -37,9 +45,8 @@ class TestDashboardTracks:
             # The rail marker positions from the goal's progress percent.
             assert "data-rail-pct=" in html
 
-    def test_goal_pace_pill_renders_when_target_date_set(
-        self, app, auth_client, seed_user, seed_periods_today, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_goal_pace_pill_renders_when_target_date_set(self, app, auth_client, seed_user):
         """A goal with a target_date renders a pace verdict pill.
 
         pace is None without a target_date (so the pill is absent for the
@@ -80,9 +87,8 @@ class TestDashboardTracks:
             # A pace verdict pill renders (one of Ahead / On track / Behind).
             assert "verdict-pill" in html
 
-    def test_debt_track_renders_marker_and_debt_free(
-        self, app, auth_client, seed_user, seed_periods_today, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_debt_track_renders_marker_and_debt_free(self, app, auth_client, seed_user):
         """A loan renders the D10 debt track: hero figure, caption, percent rail.
 
         The D10 ruling (2026-07-09) INVERTED the track's presentation:
@@ -102,11 +108,8 @@ class TestDashboardTracks:
         making the rail label read "0% paid".  seed_user has no savings
         goals, so the debt hero is the page's only ``track__pos-num``.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_loan_account
-
         with app.app_context():
-            create_loan_account(seed_user, db.session, name="Auto Loan")
+            create_loan_account(seed_user, db.session, LoanSpec(name="Auto Loan"))
             db.session.commit()
 
             resp = auth_client.get("/dashboard")
@@ -127,9 +130,8 @@ class TestDashboardTracks:
             # the rail marker's data attribute.
             assert "data-rail-pct=" in html
 
-    def test_debt_rail_renders_the_percent_not_the_raw_fraction(
-        self, app, auth_client, seed_user, seed_periods_today, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_debt_rail_renders_the_percent_not_the_raw_fraction(self, app, auth_client, seed_user):
         """The rail renders 60%, not 0.6 -- the scaled value, not the field.
 
         Plan step X-u made ``principal_paid_fraction`` a ``DebtSummary`` field,
@@ -146,13 +148,8 @@ class TestDashboardTracks:
         **60% paid** where a template reading the raw field would read "1% paid"
         (``"{:.0f}".format(0.6)``) and position the marker at 0.6% of the rail.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_loan_account, insert_trueup_event
-
         with app.app_context():
-            acct = create_loan_account(
-                seed_user, db.session, name="Trued Auto Loan",
-            )
+            acct = create_loan_account(seed_user, db.session, LoanSpec(name="Trued Auto Loan"))
             insert_trueup_event(acct.loan_params, Decimal("400.00"))
             db.session.commit()
 
@@ -168,9 +165,8 @@ class TestDashboardTracks:
             assert "1% paid" not in html
             assert 'data-rail-pct="0.6"' not in html
 
-    def test_debt_track_renders_its_dti_badge_and_tooltip(
-        self, app, auth_client, seed_user, seed_periods_today, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_debt_track_renders_its_dti_badge_and_tooltip(self, app, auth_client, seed_user):
         """The debt track's DTI badge and tooltip reach the page.
 
         Plan step X-s3 re-pointed both from ``tracks.debt.dti_ratio`` /
@@ -189,13 +185,14 @@ class TestDashboardTracks:
         # pylint: disable=import-outside-toplevel
         from app.models.ref import FilingStatus
         from app.models.salary_profile import SalaryProfile
-        from tests._test_helpers import create_loan_account, start_test_pay_list
 
         with app.app_context():
             create_loan_account(
-                seed_user, db.session, name="Auto Loan",
-                principal=Decimal("1000.00"), rate=Decimal("0.05000"),
-                term=24,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Auto Loan", principal=Decimal("1000.00"), rate=Decimal("0.05000"),
+                    term=24,
+                ),
             )
             profile = SalaryProfile(
                 period_end_days_before_payday=6,
@@ -218,9 +215,8 @@ class TestDashboardTracks:
             # The band badge, from the label property derived off that ratio.
             assert "Healthy" in html
 
-    def test_no_goals_no_debt_tracks_absent(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_no_goals_no_debt_tracks_absent(self, app, auth_client):
         """No goals and no debt -> the tracks section is not rendered.
 
         The page guards the include on ``tracks.goals or tracks.debt``;
@@ -238,7 +234,7 @@ class TestDashboardTracks:
 class TestDashboardDegraded:
     """The two degraded states the page renders instead of the pulse."""
 
-    def test_no_account_neutral_empty_state(self, app, auth_client, seed_user, db):
+    def test_no_account_neutral_empty_state(self, app, auth_client, seed_user):
         """No projectable account -> the setup copy, and no pulse region.
 
         Deactivate the only account; the page must render the empty state
@@ -262,9 +258,8 @@ class TestDashboardDegraded:
             assert "Add a spending account to see your dashboard" in html
             assert "End of this period" not in html
 
-    def test_a_loan_only_owner_still_sees_their_debt_position(
-        self, app, auth_client, seed_user, seed_periods_today, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_loan_only_owner_still_sees_their_debt_position(self, app, auth_client, seed_user):
         """One mortgage, no spending account -> the setup card AND the tracks.
 
         **Ledger row P65, ruled 2026-08-18 (developer)**, and measured on both
@@ -283,12 +278,11 @@ class TestDashboardDegraded:
         """
         # pylint: disable=import-outside-toplevel
         from app.models.account import Account
-        from tests._test_helpers import create_loan_account
 
         with app.app_context():
             create_loan_account(
-                seed_user, db.session, name="Only Mortgage",
-                principal=Decimal("200000.00"),
+                seed_user, db.session,
+                LoanSpec(name="Only Mortgage", principal=Decimal("200000.00")),
             )
             account = db.session.get(Account, seed_user["account"].id)
             account.is_active = False
@@ -303,7 +297,7 @@ class TestDashboardDegraded:
             # And the position the owner HAS entered is on the page.
             assert "$200,000.00" in html
 
-    def test_account_no_current_period_generate_cta(self, app, auth_client, seed_user):
+    def test_account_no_current_period_generate_cta(self, app, auth_client):
         """Account but no pay period covers today -> the generate CTA.
 
         seed_user (no seed_periods_today) has only the 2024 bootstrap

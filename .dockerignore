@@ -185,8 +185,7 @@ deploy/
 # /etc/cloudflared/config.yml; it is not used by the app container.
 cloudflared/
 
-# ── Host-only diagnostics & monitoring ─────────────────────────────
-diagnostics/
+# ── Host-only monitoring ───────────────────────────────────────────
 monitoring/
 
 # ── The code host and its CI (forge/*/README.md) ───────────────────

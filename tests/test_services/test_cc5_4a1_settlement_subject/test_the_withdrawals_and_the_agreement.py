@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import (
     bank_agreement,
@@ -27,7 +30,6 @@ from tests._test_helpers import an_entered_day, generate_row_of, make_expense_te
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_transaction,
-    accepted_acts,
     an_import,
 )
 
@@ -83,10 +85,13 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             assert on_savings.kind is RowKind.SETTLEMENT
             assert _offered_for(seed_user, checking, txn) == []
 
-    def test_a_group_act_keeps_standing_without_the_moved_member(
+    def test_a_payment_that_shares_its_line_moves_to_no_other_account(
         self, app, seed_user,
     ):
-        """The narrowest condition: an act keeping another row stays, flagged."""
+        """One -$200 line for Hotel $120 and Parking $80: refused, and both stand (ruling#563).
+
+        Hotel's payment moved to Savings and Parking's match stood, flagged, until step#7250.
+        """
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -116,14 +121,12 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             pending = status_seam.pending_payment_withdrawal(hotel)
             assert pending.matches == 0 and pending.lines == ()
 
-            _correct_tender(hotel, savings.id)
+            with pytest.raises(ValidationError, match="with 1 other item[.]"):
+                _correct_tender(hotel, savings.id)
+            db.session.rollback()
 
-            assert len(matches()) == 1
-            match = match_on(line.id)
-            assert match.line_ids == {line.id}
-            assert match.event_refs == {_payment(other).ref}
-            (group,) = accepted_acts(seed_user, checking)
-            assert group.agrees is False
+            assert matches() == (match,)
+            assert _payment(hotel).side.account_id == checking.id
             assert lines_explained_on(checking.id) == {line.id}
 
     def test_an_unmatched_payments_re_point_withdraws_nothing(
@@ -190,6 +193,7 @@ class TestTheBankAgreementReadsAPaymentsClaimThroughTheMovement:
     def test_a_matched_payment_reads_as_matched_on_the_cards_day(
         self, app, seed_user,
     ):
+        """A ``$120.00`` payment on the card reads matched once its line is accepted."""
         with app.app_context():
             card = _card(seed_user)
             bank_day = _first_day(seed_user)

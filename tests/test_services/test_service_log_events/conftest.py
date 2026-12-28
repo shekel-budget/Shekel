@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.ref import Status
 from app.models.transaction_template import TransactionTemplate
 from app.services import account_service
@@ -24,7 +25,7 @@ from tests._test_helpers import (
 
 
 @pytest.fixture
-def _transfer_setup(app, db, seed_user, seed_periods):
+def _transfer_setup(seed_user, seed_periods):
     """Build the minimum state needed for a transfer.
 
     seed_user has a Checking account; the transfer needs a second
@@ -68,13 +69,8 @@ def _transfer_setup(app, db, seed_user, seed_periods):
 
 
 @pytest.fixture
-def _projected_expense(app, db, seed_user, seed_periods):
+def _projected_expense(seed_user, seed_periods):
     """Build a Projected expense in the first seeded period."""
-    expense = db.session.query(
-        # The TransactionType import lives in app.models.ref; lookup
-        # by name is cheaper than another import.
-        Status.__table__.metadata.tables["ref.transaction_types"]
-    )  # noqa: pylint=unused-variable
     from app.models.ref import TransactionType  # noqa: WPS433
     expense_type = db.session.query(
         TransactionType,
@@ -99,7 +95,7 @@ def _projected_expense(app, db, seed_user, seed_periods):
 
 
 @pytest.fixture
-def _envelope_transaction(app, db, seed_user, seed_periods):
+def _envelope_transaction(seed_user, seed_periods):
     """Build a Projected envelope-tracked expense for entry tests.
 
     The engine's own row of a priced, every-paycheck envelope definition
@@ -119,8 +115,9 @@ def _envelope_transaction(app, db, seed_user, seed_periods):
 
 
 @pytest.fixture
-def _recurrence_setup(app, db, seed_user, seed_periods):
+def _recurrence_setup(request, seed_user):
     """Build a template + every-period rule to drive the recurrence engine."""
+    request.getfixturevalue("seed_periods")
     from app.models.ref import TransactionType  # noqa: WPS433
     expense_type = db.session.query(
         TransactionType,
@@ -141,5 +138,5 @@ def _recurrence_setup(app, db, seed_user, seed_periods):
     db.session.add(template)
     db.session.commit()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return template

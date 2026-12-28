@@ -5,6 +5,8 @@ its opening bound, its validation and its ownership refusals.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.ref import TransactionType
@@ -14,6 +16,7 @@ from tests._test_helpers import (
     cadence_payload,
     create_loan_account,
     leftover_answer_for,
+    LoanSpec,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
@@ -38,7 +41,7 @@ class TestTemplateList:
             assert resp.status_code == 200
             assert b"Car Payment" in resp.data
 
-    def test_list_templates_empty(self, app, auth_client, seed_user):
+    def test_list_templates_empty(self, app, auth_client):
         """GET /templates renders correctly when user has no definitions."""
         with app.app_context():
             resp = auth_client.get("/templates")
@@ -53,7 +56,8 @@ class TestTemplateList:
 class TestTemplateCreate:
     """Tests for GET /templates/new and POST /templates."""
 
-    def test_new_template_form(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_new_template_form(self, app, auth_client):
         """GET /templates/new renders the creation form."""
         with app.app_context():
             resp = auth_client.get("/templates/new")
@@ -68,8 +72,9 @@ class TestTemplateCreate:
             assert b'name="interval_n"' in resp.data
             assert b'name="recurrence_placement"' in resp.data
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_create_with_no_cadence_is_refused_with_the_payload_a_browser_posts(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """An empty cadence is REFUSED, not read as "does not repeat" (R-BAL23).
 
@@ -204,9 +209,8 @@ class TestTemplateCreate:
                 (starts_on, starts_on),
             ]
 
-    def test_create_template_with_no_unit_at_all_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_template_with_no_unit_at_all_is_refused(self, app, auth_client, seed_user):
         """An ABSENT unit is refused on a create exactly as an empty one is.
 
         A create states a whole definition, so there is no stored cadence for
@@ -285,7 +289,7 @@ class TestTemplateCreate:
                 for period in seed_periods_today[:_TODAYS_PERIOD_INDEX]
             })
 
-    def test_create_template_validation_error(self, app, auth_client, seed_user):
+    def test_create_template_validation_error(self, app, auth_client):
         """POST /templates with missing required fields shows validation error."""
         with app.app_context():
             resp = auth_client.post("/templates", data={
@@ -338,9 +342,8 @@ class TestTemplateCreate:
             assert resp.status_code == 200
             assert b"Invalid category" in resp.data
 
-    def test_create_template_on_loan_account_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_template_on_loan_account_is_refused(self, app, auth_client, seed_user):
         """POST /templates targeting a loan account is refused; no template made.
 
         A template on a loan would have the recurrence engine generate raw
@@ -354,8 +357,10 @@ class TestTemplateCreate:
         with app.app_context():
             loan = create_loan_account(
                 seed_user, db.session,
-                principal=Decimal("200000.00"), rate=Decimal("0.06"),
-                origination_date=date(2026, 1, 1), name="Loan Template Target",
+                LoanSpec(
+                    name="Loan Template Target", principal=Decimal("200000.00"),
+                    rate=Decimal("0.06"), origination_date=date(2026, 1, 1),
+                ),
             )
             db.session.commit()
             txn_type = db.session.query(TransactionType).filter_by(

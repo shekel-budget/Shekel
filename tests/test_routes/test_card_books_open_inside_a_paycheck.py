@@ -101,9 +101,11 @@ def _card_opened(seed_user, day, name="Visa"):
 
 
 @pytest.fixture(name="the_card")
-def _the_card(on_jan_22, seed_user, seed_periods):
+def _the_card(request):
     """The Visa, its books opening Jan 20, four days into Jan 16's paycheck."""
-    del on_jan_22, seed_periods
+    request.getfixturevalue("on_jan_22")
+    seed_user = request.getfixturevalue("seed_user")
+    request.getfixturevalue("seed_periods")
     return _card_opened(seed_user, _JAN_20)
 
 
@@ -199,11 +201,9 @@ class TestABillOnTheCard:
 
         assert _dates(bill)[:2] == [(_JAN_22, _JAN_22), (_JAN_30, _JAN_22)]
 
-    def test_the_books_opening_on_the_payday_itself_are_no_different(
-        self, on_jan_22, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("on_jan_22", "seed_periods")
+    def test_the_books_opening_on_the_payday_itself_are_no_different(self, auth_client, seed_user):
         """Opened Jan 16, the day the repeat names: the row due Jan 22 outlives an edit."""
-        del on_jan_22, seed_periods
         card = _card_opened(seed_user, _JAN_16)
         bill = _set_up(auth_client, seed_user, card, _EVERY_PAYCHECK)
         assert _dates(bill)[0] == (_JAN_22, _JAN_22)
@@ -244,11 +244,9 @@ class TestABillOnTheCard:
 
         assert _dates(bill)[:2] == [(_JAN_22, _JAN_22), (_JAN_30, _JAN_22)]
 
-    def test_a_bill_still_on_checking_is_unchanged(
-        self, the_card, auth_client, seed_user,
-    ):
+    @pytest.mark.usefixtures("the_card")
+    def test_a_bill_still_on_checking_is_unchanged(self, auth_client, seed_user):
         """Off the card the row keeps its repeat's day and saves none."""
-        del the_card
         bill = _set_up(auth_client, seed_user, seed_user["account"], _EVERY_PAYCHECK)
 
         assert _dates(bill)[:2] == [(_JAN_16, None), (_JAN_30, None)]
@@ -380,9 +378,11 @@ class TestTheBooksOpenToday:
     """ruling#4879: the day the books open stays inside them."""
 
     @pytest.fixture(name="opened_today")
-    def _opened_today(self, on_jan_22, seed_user, seed_periods):
+    def _opened_today(self, request):
         """The Visa, its books opening Jan 22, which is today."""
-        del on_jan_22, seed_periods
+        request.getfixturevalue("on_jan_22")
+        seed_user = request.getfixturevalue("seed_user")
+        request.getfixturevalue("seed_periods")
         return _card_opened(seed_user, _JAN_22)
 
     def test_a_bill_set_up_starts_with_the_next_paycheck(
@@ -432,11 +432,9 @@ class TestTheBooksOpenToday:
         assert "due 2026-01-22" in refusal
         assert refusal.endswith(_OR_TOMORROW + ".")
 
-    def test_a_refusal_tomorrow_would_not_lift_says_nothing_of_it(
-        self, opened_today, auth_client, seed_user,
-    ):
+    @pytest.mark.usefixtures("opened_today")
+    def test_a_refusal_tomorrow_would_not_lift_says_nothing_of_it(self, auth_client, seed_user):
         """Moved to a savings account opened today, the row is due Jan 16 on any day."""
-        del opened_today
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("500.00"), observed_on=_JAN_22,
         )
@@ -487,9 +485,10 @@ class TestTheBooksOpenToday:
         assert "due 2026-01-22" in refusal
         assert _OR_TOMORROW not in refusal
 
+    @pytest.mark.usefixtures("on_jan_22", "seed_periods")
     def test_an_envelope_moved_on_its_paychecks_last_day_is_not_promised_tomorrow(
-        self, on_jan_22, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
+    ):
         """Jan 29, when the card opens and Jan 16's paycheck ends: refused, no other day.
 
         Books compare an envelope by its paycheck's last day, Jan 29 today and Jan 29
@@ -530,15 +529,15 @@ class TestTheOpeningIsRestated:
         assert stranded is not None
         assert stranded.compared.day == _JAN_22
 
+    @pytest.mark.usefixtures("on_jan_22", "seed_periods")
     def test_the_door_takes_jan_21_and_refuses_jan_22_by_the_rows_own_day(
-        self, on_jan_22, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """Through the card's own form.  Its balance was first typed Jan 22.
 
         Books may not open after the first balance typed, so a card typed on the day
         they open could take neither day and would not reach the rule under test.
         """
-        del on_jan_22, seed_periods
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa",
             anchor_balance=Decimal("0.00"), observed_on=_JAN_22,
@@ -722,11 +721,11 @@ class TestAStandingTransferIntoTheCard:
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
         assert row.due_date == _JAN_22
 
+    @pytest.mark.usefixtures("on_jan_22", "seed_periods")
     def test_sent_there_the_day_the_books_open_it_is_refused_until_tomorrow(
-        self, on_jan_22, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """ruling#4879, at the transfer door."""
-        del on_jan_22, seed_periods
         card = _card_opened(seed_user, _JAN_22)
         extra = _send(auth_client, seed_user, _savings(seed_user), _EVERY_PAYCHECK)
 

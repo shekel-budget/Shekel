@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from tools.quill.door import LOCK, GitHub
+from tools.quill.stand_in_session import answered, untouched
 from tools.update import folder, publish
 from tools.update.app import DEVELOPER
 from tools.update.folder import WEEK, Change
@@ -28,22 +29,6 @@ _BASE, _BASE_TREE = "b" * 40, "t" * 40
 #: The login a pull request closed by deleting its branch names as its closer: the App's, as
 #: GraphQL names a bot, by its slug.
 _APP = "shekel-updates"
-
-
-class _Response:
-    """The slice of ``requests.Response`` quill's client reads."""
-
-    def __init__(self, status_code, body=None):
-        """One answer: its status and JSON body (none for a 204)."""
-        self.status_code = status_code
-        self.content = b"" if body is None else json.dumps(body).encode()
-        self.text = self.content.decode()
-        self.headers = {}
-        self._body = body
-
-    def json(self):
-        """The body."""
-        return self._body
 
 
 def _hash(*parts):
@@ -85,7 +70,7 @@ class _GitHub:
         if method != "GET" and path != "/graphql":
             self.writes.append((method, path, body))
         if self.refuse(method, path, body):
-            return _Response(422, {"message": "Validation Failed"})
+            return answered(422, {"message": "Validation Failed"})
         return getattr(self, f"_{method.lower()}")(path, parse_qs(parts.query), body)
 
     def close(self, number, by=DEVELOPER, merged=False, fork=False):
@@ -101,24 +86,24 @@ class _GitHub:
             base, _, into = path.removeprefix("/compare/").partition("...")
             assert into == "dev"
             if base not in self.commits:
-                return _Response(404, {"message": "Not Found"})
-            return _Response(200, {"status": self.status})
+                return answered(404, {"message": "Not Found"})
+            return answered(200, {"status": self.status})
         if path.startswith("/git/commits/"):
             sha = path.removeprefix("/git/commits/")
             commit = self.commits[sha]
-            return _Response(200, {"sha": sha, "tree": {"sha": commit["tree"]},
-                                   "parents": [{"sha": p} for p in commit["parents"]]})
+            return answered(200, {"sha": sha, "tree": {"sha": commit["tree"]},
+                                  "parents": [{"sha": p} for p in commit["parents"]]})
         if path == f"/git/matching-refs/heads/{folder.PREFIX}":
-            return _Response(200, [{"ref": f"refs/heads/{name}", "object": {"sha": sha}}
-                                   for name, sha in sorted(self.branches.items())
-                                   if name.startswith(folder.PREFIX)])
+            return answered(200, [{"ref": f"refs/heads/{name}", "object": {"sha": sha}}
+                                  for name, sha in sorted(self.branches.items())
+                                  if name.startswith(folder.PREFIX)])
         if (answer := self._closed(path)) is not None:
             return answer
         assert path == "/pulls"
         owner, _, head = query["head"][0].partition(":")
         assert (owner, query["base"], query["state"]) == ("owner", ["dev"], ["open"])
-        return _Response(200, [{"number": number} for number, pull in sorted(self.pulls.items())
-                               if pull["head"] == head and pull["state"] == "open"])
+        return answered(200, [{"number": number} for number, pull in sorted(self.pulls.items())
+                              if pull["head"] == head and pull["state"] == "open"])
 
     def _closed(self, path):
         """A read of what a closed pull request left: a commit's changed files, each with
@@ -126,14 +111,14 @@ class _GitHub:
         None for any other path."""
         if path.startswith("/commits/"):
             commit = self.commits[path.removeprefix("/commits/")]
-            return _Response(200, {"files": [
+            return answered(200, {"files": [
                 {"filename": name, "status": "modified", "sha": _hash("blob", text)}
                 for name, (_, text) in self.trees[commit["tree"]].items()]})
         if path.startswith("/git/blobs/"):
             (text,) = {text for files in self.trees.values() for _, text in files.values()
                        if _hash("blob", text) == path.removeprefix("/git/blobs/")}
-            return _Response(200, {"content": base64.b64encode(text.encode()).decode(),
-                                   "encoding": "base64"})
+            return answered(200, {"content": base64.b64encode(text.encode()).decode(),
+                                  "encoding": "base64"})
         return None
 
     def _post(self, path, _query, body):
@@ -143,7 +128,7 @@ class _GitHub:
         read as none."""
         if path == "/graphql":
             assert body["variables"]["after"] is None
-            return _Response(200, {"data": {"repository": {"pullRequests": {
+            return answered(200, {"data": {"repository": {"pullRequests": {
                 "nodes": [{"number": number, "isCrossRepository": pull["fork"],
                            "headRefOid": pull["sha"], "timelineItems": {"nodes": [
                                {"actor": None if pull["closed_by"] is None
@@ -157,31 +142,31 @@ class _GitHub:
             files |= {entry["path"]: (entry["mode"], entry["content"]) for entry in body["tree"]}
             tree = _hash(body["base_tree"], files)
             self.trees[tree] = files
-            return _Response(201, {"sha": tree})
+            return answered(201, {"sha": tree})
         if path == "/git/commits":
             sha = _hash("commit", body["tree"], *body["parents"])
             self.commits[sha] = {"tree": body["tree"], "parents": body["parents"]}
-            return _Response(201, {"sha": sha})
+            return answered(201, {"sha": sha})
         if path == "/git/refs":
             name = body["ref"].removeprefix("refs/heads/")
             assert name not in self.branches
             self.branches[name] = body["sha"]
-            return _Response(201, {"ref": body["ref"]})
+            return answered(201, {"ref": body["ref"]})
         assert path == "/pulls"
         number = 100 + len(self.pulls)
         self.pulls[number] = {"head": body["head"], "base": body["base"], "title": body["title"],
                               "body": body["body"], "state": "open"}
-        return _Response(201, {"number": number})
+        return answered(201, {"number": number})
 
     def _patch(self, path, _query, body):
         """A write moving a branch, or refreshing a pull request."""
         if path.startswith("/git/refs/heads/"):
             assert body["force"] is True
             self.branches[path.removeprefix("/git/refs/heads/")] = body["sha"]
-            return _Response(200, {"object": {"sha": body["sha"]}})
+            return answered(200, {"object": {"sha": body["sha"]}})
         number = int(path.removeprefix("/pulls/"))
         self.pulls[number] |= {"title": body["title"], "body": body["body"]}
-        return _Response(200, {"number": number})
+        return answered(200, {"number": number})
 
     def _delete(self, path, _query, _body):
         """A branch deleted, which closes each pull request open from it, the App its
@@ -192,7 +177,7 @@ class _GitHub:
             if pull["head"] == name and pull["state"] == "open":
                 pull |= {"state": "closed", "closed_by": _APP, "merged": False, "fork": False,
                          "sha": sha}
-        return _Response(204)
+        return answered(204)
 
     def files(self, branch):
         """What ``branch``'s commit holds over ``dev``'s tree, each file's text."""
@@ -322,18 +307,7 @@ def test_a_folder_outside_its_layout_publishes_nothing_and_reads_nothing(tmp_pat
     """The folder is refused before GitHub is read or written."""
     out = _folder(tmp_path, _WEEK)
     (out / folder.SUMMARY).unlink()
-
-    class _Untouched:  # pylint: disable=too-few-public-methods
-        """A session no request may reach.
-
-        Pylint: too-few-public-methods (1/2) -- **one because a session is one method**.
-        """
-
-        def request(self, method, url, **_kwargs):
-            """Fail the test."""
-            raise AssertionError(f"{method} {url}")
-
-    assert publish.run(GitHub("token", session=_Untouched()), _REPOSITORY, out, _BASE) == 1
+    assert publish.run(GitHub("token", session=untouched()), _REPOSITORY, out, _BASE) == 1
     assert "nothing was published: " in capsys.readouterr().err
 
 

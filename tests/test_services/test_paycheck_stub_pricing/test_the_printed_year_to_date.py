@@ -40,6 +40,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.paycheck_calculator import records_year_to_date, year_to_date_stubs
 from app.services.salary_paydays import paycheck_on
@@ -76,12 +77,12 @@ def _the_cards_law():
 
 
 @pytest.fixture(name="plain")
-def _plain(app, db, seed_user, seed_periods, tax_law):  # pylint: disable=unused-argument
+def _plain(request, seed_user, tax_law):
     """The module docstring's owner on the card's law: its salary profile, committed.
 
-    Pylint: ``unused-argument`` -- ``app`` and ``seed_periods`` are asked for
-    their side effects, the app context and the owner's 2026 paydays.
+    ``seed_periods`` is asked for its side effect, the owner's 2026 paydays.
     """
+    request.getfixturevalue("seed_periods")
     tax_law(_the_cards_law())
     profile = make_salary_profile(
         seed_user, db.session, name="Plain Job", pay=Decimal("3000.00"),
@@ -132,9 +133,7 @@ _THE_SECOND_WORKED_YEAR = _dollars((24, "186.00"), (1, "93.00"), (1, "0.00"))
 class TestTheCardsThreeWorkedStubs:
     """The spec's table, each stub's year and the January after it."""
 
-    def test_a_stub_printing_nothing_at_the_limit_charges_nothing_until_january(
-        self, plain, db,
-    ):
+    def test_a_stub_printing_nothing_at_the_limit_charges_nothing_until_january(self, plain):
         """2026-10-23 prints 0.00, year to date 11,439.00: 0.00 to December, January 186.00.
 
         Hand calculation::
@@ -158,9 +157,7 @@ class TestTheCardsThreeWorkedStubs:
         )
         assert _social_security(plain, (_JANUARY,)) == [Decimal("186.00")]
 
-    def test_a_stub_on_the_rule_with_more_withheld_reaches_the_limit_in_december(
-        self, plain, db,
-    ):
+    def test_a_stub_on_the_rule_with_more_withheld_reaches_the_limit_in_december(self, plain):
         """2026-06-19 prints 186.00, year to date 9,300.00: eleven at 186.00, 93.00, then 0.00.
 
         Hand calculation::
@@ -183,7 +180,7 @@ class TestTheCardsThreeWorkedStubs:
         assert _social_security(plain, _PAYDAYS_OF_2026) == _THE_SECOND_WORKED_YEAR
         assert _social_security(plain, (_JANUARY,)) == [Decimal("186.00")]
 
-    def test_a_stub_fifty_cents_over_ends_the_employers_year_at_the_limit(self, plain, db):
+    def test_a_stub_fifty_cents_over_ends_the_employers_year_at_the_limit(self, plain):
         """2026-10-23 prints 186.50, year to date 11,000.00: 186.50, 186.50, 66.00, then 0.00.
 
         Hand calculation (``e = 186.50 - 186.00 = 0.50``)::
@@ -214,7 +211,7 @@ class TestTheCardsThreeWorkedStubs:
 class TestWhereTheCountStarts:
     """Which stub's printed year to date the count starts from, and from what figure."""
 
-    def test_the_stubs_own_paycheck_starts_from_its_figure_less_its_own(self, plain, db):
+    def test_the_stubs_own_paycheck_starts_from_its_figure_less_its_own(self, plain):
         """2026-10-23 prints 93.00, year to date 11,439.00: its own paycheck is 93.00.
 
         Hand calculation::
@@ -234,9 +231,7 @@ class TestWhereTheCountStarts:
             _dollars((1, "93.00"), (4, "0.00"))
         )
 
-    def test_a_stub_whose_payday_left_the_pay_record_still_starts_the_count(
-        self, plain, db,
-    ):
+    def test_a_stub_whose_payday_left_the_pay_record_still_starts_the_count(self, plain):
         """A 2026-11-13 stub, no payday of the owner's (ruling R-SAL53), year to date 11,253.00.
 
         Hand calculation::
@@ -257,7 +252,7 @@ class TestWhereTheCountStarts:
             _dollars((24, "186.00"), (2, "0.00"))
         )
 
-    def test_a_switched_off_stub_is_not_a_start(self, plain, db):
+    def test_a_switched_off_stub_is_not_a_start(self, plain):
         """Worked stub 2 on 06-19, and a SWITCHED-OFF 10-23 stub at the limit: stub 2's year.
 
         The 10-23 stub prints 186.00 with a year to date of 11,439.00; read,
@@ -272,9 +267,7 @@ class TestWhereTheCountStarts:
         db.session.commit()
         assert _social_security(plain, _PAYDAYS_OF_2026) == _THE_SECOND_WORKED_YEAR
 
-    def test_a_later_stub_without_its_figures_leaves_the_count_to_the_earlier(
-        self, plain, db,
-    ):
+    def test_a_later_stub_without_its_figures_leaves_the_count_to_the_earlier(self, plain):
         """Worked stub 2 on 06-19, and a 10-23 stub recording no year to date: stub 2's year.
 
         The 10-23 stub prices the paychecks after it (it is the latest), but
@@ -286,9 +279,7 @@ class TestWhereTheCountStarts:
         db.session.commit()
         assert _social_security(plain, _PAYDAYS_OF_2026) == _THE_SECOND_WORKED_YEAR
 
-    def test_a_year_whose_stub_has_no_figures_counts_from_its_first_paycheck(
-        self, plain, db,
-    ):
+    def test_a_year_whose_stub_has_no_figures_counts_from_its_first_paycheck(self, plain):
         """Worked stub 2 recording no year to date: the app's count, 186.00 all year.
 
         The app's own count reaches ``25 x 186.00 = 4,650.00`` before 12-18,

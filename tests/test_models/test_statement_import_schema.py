@@ -39,6 +39,7 @@ import sqlalchemy.exc
 
 from app import ref_cache
 from app.enums import StatementSourceEnum
+from app.extensions import db
 from app.models.statement_import import (
     AccountExternalIdentity,
     BankStatementLine,
@@ -48,12 +49,12 @@ from app.models.statement_import import (
 from app.models.account import Account
 from app.models.ref import AccountType, StatementSource
 from app.services import account_service
-from tests._test_helpers import load_migration_module
+from tests._test_helpers import a_match_of_one_purchase, load_migration_module
 
 _MIGRATION = load_migration_module("3f408018a71c_the_bank_says_what_happened.py")
 
 
-def _another_account(db, seed_user, name="Other Checking"):
+def _another_account(seed_user, name="Other Checking"):
     """Create a second cash account for the same owner.
 
     Anchored on the seeded bootstrap period's own day: ``create_account``
@@ -62,7 +63,6 @@ def _another_account(db, seed_user, name="Other Checking"):
     calling test happens to use.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
         name: The new account's name (unique per user).
 
@@ -85,7 +85,7 @@ def _another_account(db, seed_user, name="Other Checking"):
     return account
 
 
-def _an_import(db, seed_user, **overrides):
+def _an_import(seed_user, **overrides):
     """Stage and return one statement import for the seeded checking account."""
     fields = {
         "account_id": seed_user["account"].id,
@@ -105,7 +105,7 @@ def _an_import(db, seed_user, **overrides):
     return row
 
 
-def _a_line(db, statement, **overrides):
+def _a_line(statement, **overrides):
     """Stage and return one recorded line, sighted by *statement*."""
     fields = {
         "account_id": statement.account_id,
@@ -117,18 +117,18 @@ def _a_line(db, statement, **overrides):
     row = BankStatementLine(**fields)
     db.session.add(row)
     db.session.flush()
-    _a_sighting(db, statement, row)
+    _a_sighting(statement, row)
     return row
 
 
-def _line_exists(db, line_id):
+def _line_exists(line_id):
     """Return whether the DATABASE still holds *line_id* -- not the identity map."""
     return bool(
         db.session.query(BankStatementLine.id).filter_by(id=line_id).count()
     )
 
 
-def _a_sighting(db, statement, line, **overrides):
+def _a_sighting(statement, line, **overrides):
     """Stage and return *statement*'s sighting of *line*."""
     fields = {
         "account_id": line.account_id,
@@ -147,59 +147,57 @@ def _a_sighting(db, statement, line, **overrides):
 class TestALineIsUniqueByItsIdentity:
     """``uq_bank_statement_lines_identity`` -- the anti-duplicate key."""
 
-    def test_the_same_identity_twice_is_refused(self, app, db, seed_user):
+    def test_the_same_identity_twice_is_refused(self, seed_user):
         """Re-recording one bank line is double-counted money downstream."""
-        statement = _an_import(db, seed_user)
-        _a_line(db, statement)
+        statement = _an_import(seed_user)
+        _a_line(statement)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_line(db, statement)
+            _a_line(statement)
 
         assert "uq_bank_statement_lines_identity" in str(caught.value)
 
-    def test_a_different_ORDINAL_is_accepted(self, app, db, seed_user):
+    def test_a_different_ORDINAL_is_accepted(self, seed_user):
         """Two genuinely distinct charges sharing a day and an amount.
 
         The key must admit this: refusing it would silently drop real money,
         which is a worse failure than the duplicate the key exists to stop.
         """
-        statement = _an_import(db, seed_user)
-        _a_line(db, statement, sequence_in_group=0)
+        statement = _an_import(seed_user)
+        _a_line(statement, sequence_in_group=0)
 
-        _a_line(db, statement, sequence_in_group=1)
+        _a_line(statement, sequence_in_group=1)
 
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_different_DAY_is_accepted(self, app, db, seed_user):
+    def test_a_different_DAY_is_accepted(self, seed_user):
         """Same amount, different day, ordinal 0 on both."""
-        statement = _an_import(db, seed_user)
-        _a_line(db, statement, posted_on=date(2026, 3, 2))
+        statement = _an_import(seed_user)
+        _a_line(statement, posted_on=date(2026, 3, 2))
 
-        _a_line(db, statement, posted_on=date(2026, 3, 3))
+        _a_line(statement, posted_on=date(2026, 3, 3))
 
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_different_AMOUNT_is_accepted(self, app, db, seed_user):
+    def test_a_different_AMOUNT_is_accepted(self, seed_user):
         """Same day, different amount."""
-        statement = _an_import(db, seed_user)
-        _a_line(db, statement, amount=Decimal("-25.00"))
+        statement = _an_import(seed_user)
+        _a_line(statement, amount=Decimal("-25.00"))
 
-        _a_line(db, statement, amount=Decimal("-26.00"))
+        _a_line(statement, amount=Decimal("-26.00"))
 
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_the_same_identity_under_ANOTHER_account_is_accepted(
-        self, app, db, seed_user,
-    ):
+    def test_the_same_identity_under_ANOTHER_account_is_accepted(self, seed_user):
         """Two accounts may each show a $25 debit on one day.
 
         The key is per account, and a key that was not would make one
         account's statement refuse another's ordinary line.
         """
-        other = _another_account(db, seed_user)
-        _a_line(db, _an_import(db, seed_user))
+        other = _another_account(seed_user)
+        _a_line(_an_import(seed_user))
 
-        _a_line(db, _an_import(db, seed_user, account_id=other.id))
+        _a_line(_an_import(seed_user, account_id=other.id))
 
         assert db.session.query(BankStatementLine).count() == 2
 
@@ -207,27 +205,23 @@ class TestALineIsUniqueByItsIdentity:
 class TestASightingIsOnePerImportPerLine:
     """``uq_statement_line_sightings_line_import``."""
 
-    def test_one_import_sighting_one_line_twice_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_one_import_sighting_one_line_twice_is_refused(self, seed_user):
         """A re-import records ONE sighting per line it shows."""
-        statement = _an_import(db, seed_user)
-        line = _a_line(db, statement)
+        statement = _an_import(seed_user)
+        line = _a_line(statement)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_sighting(db, statement, line)
+            _a_sighting(statement, line)
 
         assert "uq_statement_line_sightings_line_import" in str(caught.value)
 
-    def test_two_imports_sighting_one_line_are_accepted(
-        self, app, db, seed_user,
-    ):
+    def test_two_imports_sighting_one_line_are_accepted(self, seed_user):
         """The relation's whole point: a line two imports showed, held by both."""
-        first = _an_import(db, seed_user)
-        line = _a_line(db, first)
-        again = _an_import(db, seed_user, file_digest="b" * 64)
+        first = _an_import(seed_user)
+        line = _a_line(first)
+        again = _an_import(seed_user, file_digest="b" * 64)
 
-        _a_sighting(db, again, line, description="THE SAME LINE, REWORDED")
+        _a_sighting(again, line, description="THE SAME LINE, REWORDED")
 
         db.session.expire_all()
         held = db.session.query(BankStatementLine).one()
@@ -239,43 +233,39 @@ class TestASightingIsOnePerImportPerLine:
 class TestASightingsAccountIsItsLinesAndItsImports:
     """The two composite keys -- agreement, not a copy."""
 
-    def test_an_account_disagreeing_with_the_lines_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_disagreeing_with_the_lines_is_refused(self, seed_user):
         """``fk_statement_line_sightings_line_account``."""
-        statement = _an_import(db, seed_user)
-        line = _a_line(db, statement)
-        other = _another_account(db, seed_user)
+        statement = _an_import(seed_user)
+        line = _a_line(statement)
+        other = _another_account(seed_user)
         elsewhere = _an_import(
-            db, seed_user, account_id=other.id, file_digest="b" * 64,
+            seed_user, account_id=other.id, file_digest="b" * 64,
         )
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             # The import agrees with the stated account; the line does not.
-            _a_sighting(db, elsewhere, line, account_id=other.id)
+            _a_sighting(elsewhere, line, account_id=other.id)
 
         assert "fk_statement_line_sightings_line_account" in str(caught.value)
 
-    def test_an_account_disagreeing_with_the_imports_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_disagreeing_with_the_imports_is_refused(self, seed_user):
         """``fk_statement_line_sightings_import_account``."""
-        statement = _an_import(db, seed_user)
-        other = _another_account(db, seed_user)
+        statement = _an_import(seed_user)
+        other = _another_account(seed_user)
         elsewhere = _an_import(
-            db, seed_user, account_id=other.id, file_digest="b" * 64,
+            seed_user, account_id=other.id, file_digest="b" * 64,
         )
-        line = _a_line(db, elsewhere, account_id=other.id)
+        line = _a_line(elsewhere, account_id=other.id)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             # The line agrees with the stated account; the import does not.
-            _a_sighting(db, statement, line, account_id=other.id)
+            _a_sighting(statement, line, account_id=other.id)
 
         assert "fk_statement_line_sightings_import_account" in str(
             caught.value,
         )
 
-    def test_a_line_on_no_account_is_refused(self, app, db, seed_user):
+    def test_a_line_on_no_account_is_refused(self, seed_user):
         """``bank_statement_lines_account_id_fkey`` -- the line's own key.
 
         A line reached its account through its import's composite key while
@@ -285,7 +275,7 @@ class TestASightingsAccountIsItsLinesAndItsImports:
         every sibling per-account table's is (``statement_imports_account_id_
         fkey``).
         """
-        statement = _an_import(db, seed_user)
+        statement = _an_import(seed_user)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             db.session.add(BankStatementLine(
@@ -298,9 +288,7 @@ class TestASightingsAccountIsItsLinesAndItsImports:
         assert "bank_statement_lines_account_id_fkey" in str(caught.value)
         assert statement is not None
 
-    def test_deleting_the_account_takes_its_imports_lines_and_sightings(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_the_account_takes_its_imports_lines_and_sightings(self, seed_user):
         """The CASCADE chains: accounts -> imports -> sightings, and
         accounts -> lines.
 
@@ -311,10 +299,10 @@ class TestASightingsAccountIsItsLinesAndItsImports:
         gone.  Without the chains, hard-deleting an account would be refused
         by a statement line nobody could reach to remove.
         """
-        first = _an_import(db, seed_user)
-        line = _a_line(db, first)
-        again = _an_import(db, seed_user, file_digest="b" * 64)
-        _a_sighting(db, again, line)
+        first = _an_import(seed_user)
+        line = _a_line(first)
+        again = _an_import(seed_user, file_digest="b" * 64)
+        _a_sighting(again, line)
         db.session.flush()
 
         db.session.execute(
@@ -330,9 +318,7 @@ class TestASightingsAccountIsItsLinesAndItsImports:
 class TestALineGoesWithItsLastSighting:
     """``budget.remove_line_left_unsighted`` -- ``AFTER DELETE`` on a sighting."""
 
-    def test_deleting_an_import_removes_only_the_lines_it_alone_sighted(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_an_import_removes_only_the_lines_it_alone_sighted(self, seed_user):
         """The mutation control for the whole relation.
 
         Two lines: one the first import alone showed, one a re-import showed
@@ -340,11 +326,11 @@ class TestALineGoesWithItsLastSighting:
         second standing with the re-import's sighting -- under the old
         schema both went, because an import owned its lines.
         """
-        first = _an_import(db, seed_user)
-        alone = _a_line(db, first, sequence_in_group=0)
-        shared = _a_line(db, first, sequence_in_group=1)
-        again = _an_import(db, seed_user, file_digest="b" * 64)
-        _a_sighting(db, again, shared)
+        first = _an_import(seed_user)
+        alone = _a_line(first, sequence_in_group=0)
+        shared = _a_line(first, sequence_in_group=1)
+        again = _an_import(seed_user, file_digest="b" * 64)
+        _a_sighting(again, shared)
         db.session.flush()
 
         alone_id, shared_id = alone.id, shared.id
@@ -354,19 +340,17 @@ class TestALineGoesWithItsLastSighting:
         )
         db.session.expunge_all()
 
-        assert _line_exists(db, alone_id) is False
+        assert _line_exists(alone_id) is False
         survivor = db.session.get(BankStatementLine, shared_id)
         assert survivor is not None
         assert [sighting.import_id for sighting in survivor.sightings] == [
             again.id,
         ]
 
-    def test_deleting_a_sighting_directly_takes_a_line_left_with_none(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_a_sighting_directly_takes_a_line_left_with_none(self, seed_user):
         """The rule fires whoever removed the sighting, not only the cascade."""
-        statement = _an_import(db, seed_user)
-        line_id = _a_line(db, statement).id
+        statement = _an_import(seed_user)
+        line_id = _a_line(statement).id
         db.session.flush()
 
         db.session.execute(
@@ -377,28 +361,25 @@ class TestALineGoesWithItsLastSighting:
         )
         db.session.expunge_all()
 
-        assert _line_exists(db, line_id) is False
+        assert _line_exists(line_id) is False
 
-    def test_a_line_an_accepted_match_names_refuses_to_go(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_an_accepted_match_names_refuses_to_go(self, seed_user):
         """``fk_statement_match_members_line_account`` stands in the trigger's way.
 
         The delete door releases such matches first
         (``statement_import.delete_import``); a writer that does not is
         refused by the key rather than stranding a match with no line.
         """
-        statement = _an_import(db, seed_user)
-        line = _a_line(db, statement)
+        statement = _an_import(seed_user)
+        line = _a_line(statement)
         db.session.execute(sqlalchemy.text(
-            "WITH act AS ("
-            "  INSERT INTO budget.statement_matches "
-            "  (account_id, user_id, filed_at_import) "
-            "  VALUES (:a, :u, false) RETURNING id) "
             "INSERT INTO budget.statement_match_members "
             "  (match_id, account_id, bank_statement_line_id) "
-            "SELECT id, :a, :l FROM act"
-        ), {"a": line.account_id, "u": seed_user["user"].id, "l": line.id})
+            "VALUES (:m, :a, :l)"
+        ), {
+            "m": a_match_of_one_purchase(seed_user).id, "a": line.account_id,
+            "l": line.id,
+        })
         db.session.flush()
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
@@ -415,22 +396,18 @@ class TestALineGoesWithItsLastSighting:
 class TestTheImportsOwnCheckConstraints:
     """Each encodes a sentence the door also states in Python."""
 
-    def test_a_window_ending_before_it_starts_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_window_ending_before_it_starts_is_refused(self, seed_user):
         """A declared window cannot run backwards."""
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _an_import(
-                db, seed_user,
+                seed_user,
                 declared_start=date(2026, 3, 31),
                 declared_end=date(2026, 3, 1),
             )
 
         assert "ck_statement_imports_declared_ordered" in str(caught.value)
 
-    def test_an_import_that_sighted_no_line_is_ACCEPTED(
-        self, app, db, seed_user,
-    ):
+    def test_an_import_that_sighted_no_line_is_ACCEPTED(self, seed_user):
         """A zero-line window is an observation (ruling **R-BAL71**).
 
         *``ck_statement_imports_line_count_positive`` refused this until
@@ -438,17 +415,17 @@ class TestTheImportsOwnCheckConstraints:
         deleted as derivable: a file showing no line still declares its
         window.
         """
-        row = _an_import(db, seed_user)
+        row = _an_import(seed_user)
 
         assert row.id is not None
         assert db.session.query(StatementLineSighting).count() == 0
 
-    def test_a_negative_sequence_is_refused(self, app, db, seed_user):
+    def test_a_negative_sequence_is_refused(self, seed_user):
         """The ordinal counts from zero."""
-        statement = _an_import(db, seed_user)
+        statement = _an_import(seed_user)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_line(db, statement, sequence_in_group=-1)
+            _a_line(statement, sequence_in_group=-1)
 
         assert "ck_bank_statement_lines_sequence_non_negative" in str(
             caught.value,
@@ -458,16 +435,16 @@ class TestTheImportsOwnCheckConstraints:
 class TestALineMustMoveMoney:
     """``ck_bank_statement_lines_amount_real_nonzero``, which also blocks NaN."""
 
-    def test_a_zero_amount_is_refused(self, app, db, seed_user):
+    def test_a_zero_amount_is_refused(self, seed_user):
         """A line that moves nothing is not a movement."""
-        statement = _an_import(db, seed_user)
+        statement = _an_import(seed_user)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_line(db, statement, amount=Decimal("0.00"))
+            _a_line(statement, amount=Decimal("0.00"))
 
         assert "ck_bank_statement_lines_amount_real_nonzero" in str(caught.value)
 
-    def test_a_NaN_amount_is_refused_by_the_DATABASE(self, app, db, seed_user):
+    def test_a_NaN_amount_is_refused_by_the_DATABASE(self, seed_user):
         """The second barrier behind the parser's finiteness check.
 
         PostgreSQL's ``numeric`` accepts ``NaN`` happily and orders it ABOVE
@@ -477,10 +454,10 @@ class TestALineMustMoveMoney:
         is invisible to every equality-based matcher and makes the account's
         page unrenderable.
         """
-        statement = _an_import(db, seed_user)
+        statement = _an_import(seed_user)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_line(db, statement, amount=Decimal("NaN"))
+            _a_line(statement, amount=Decimal("NaN"))
 
         assert "ck_bank_statement_lines_amount_real_nonzero" in str(caught.value)
 
@@ -488,7 +465,7 @@ class TestALineMustMoveMoney:
 class TestTheAccountMappingIsUniqueBothWays:
     """Two constraints, and each refuses a different real mistake."""
 
-    def _identity(self, db, account_id, external, user_id=None, **overrides):
+    def _identity(self, account_id, external, user_id=None, **overrides):
         """Stage one external identity."""
         fields = {
             "account_id": account_id,
@@ -504,24 +481,20 @@ class TestTheAccountMappingIsUniqueBothWays:
         db.session.flush()
         return row
 
-    def test_one_external_account_maps_to_one_of_an_owners_accounts(
-        self, app, db, seed_user,
-    ):
+    def test_one_external_account_maps_to_one_of_an_owners_accounts(self, seed_user):
         """Importing one bank statement under two accounts is refused."""
         owner = seed_user["user"].id
-        other = _another_account(db, seed_user)
-        self._identity(db, seed_user["account"].id, "******3820", owner)
+        other = _another_account(seed_user)
+        self._identity(seed_user["account"].id, "******3820", owner)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            self._identity(db, other.id, "******3820", owner)
+            self._identity(other.id, "******3820", owner)
 
         assert "uq_account_external_identities_owner_source_account" in str(
             caught.value
         )
 
-    def test_ANOTHER_OWNER_may_hold_the_same_masked_number(
-        self, app, db, seed_user,
-    ):
+    def test_ANOTHER_OWNER_may_hold_the_same_masked_number(self, seed_user):
         """The scope is per owner, and a global key would be a lockout.
 
         This adapter's identifier is SECU's MASK, a 10,000-value space, so two
@@ -548,18 +521,16 @@ class TestTheAccountMappingIsUniqueBothWays:
         db.session.add(their_account)
         db.session.flush()
         self._identity(
-            db, seed_user["account"].id, "******3820", seed_user["user"].id,
+            seed_user["account"].id, "******3820", seed_user["user"].id,
         )
 
         self._identity(
-            db, their_account.id, "******3820", stranger.id,
+            their_account.id, "******3820", stranger.id,
         )
 
         assert db.session.query(AccountExternalIdentity).count() == 2
 
-    def test_an_identity_whose_owner_is_not_its_accounts_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_identity_whose_owner_is_not_its_accounts_is_refused(self, seed_user):
         """``fk_account_external_identities_owner`` -- agreement, not a copy.
 
         Without it, ``user_id`` would be a column a writer could set wrong, and
@@ -578,20 +549,18 @@ class TestTheAccountMappingIsUniqueBothWays:
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             self._identity(
-                db, seed_user["account"].id, "******3820", stranger.id,
+                seed_user["account"].id, "******3820", stranger.id,
             )
 
         assert "fk_account_external_identities_owner" in str(caught.value)
 
-    def test_one_account_has_one_identity_per_source(
-        self, app, db, seed_user,
-    ):
+    def test_one_account_has_one_identity_per_source(self, seed_user):
         """"What does this source call this account" has ONE answer."""
         owner = seed_user["user"].id
-        self._identity(db, seed_user["account"].id, "******3820", owner)
+        self._identity(seed_user["account"].id, "******3820", owner)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            self._identity(db, seed_user["account"].id, "******9999", owner)
+            self._identity(seed_user["account"].id, "******9999", owner)
 
         assert "uq_account_external_identities_account_source" in str(
             caught.value
@@ -615,7 +584,7 @@ class TestTheSeededAdapterCatalogue:
             in _MIGRATION.SEED_SOURCES_SQL
         )
 
-    def test_the_seeded_row_exists_and_is_labelled(self, app, db):
+    def test_the_seeded_row_exists_and_is_labelled(self):
         """A source with no label cannot be offered on the upload form."""
         row = (
             db.session.query(StatementSource)
@@ -626,7 +595,7 @@ class TestTheSeededAdapterCatalogue:
         assert row.name == StatementSourceEnum.SECU_CHECKING_CSV.value
         assert row.display_name
 
-    def test_every_enum_member_resolves_through_the_cache(self, app, db):
+    def test_every_enum_member_resolves_through_the_cache(self):
         """IDs for logic, strings for display -- the project-wide invariant."""
         for member in StatementSourceEnum:
             assert isinstance(ref_cache.statement_source_id(member), int)

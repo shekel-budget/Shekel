@@ -22,7 +22,6 @@ schema names the head objects.
 """
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -175,7 +174,7 @@ def _set_old_counts(session, counts):
 class TestTheRoundTrip:
     """The template carries the arm and not the column; down then up restores exactly that."""
 
-    def test_the_upgrade_left_the_arm_and_took_the_column(self, app, db):
+    def test_the_upgrade_left_the_arm_and_took_the_column(self, app):
         """Every object the migration adds is present, and the column is gone."""
         with app.app_context():
             assert _HEAD_ARM in _columns(db.session, "budget", "recurrence_rules")
@@ -188,7 +187,7 @@ class TestTheRoundTrip:
             for name in _constraints(db.session, "salary", _HEAD_LINES):
                 assert "per_year" not in name, name
 
-    def test_down_then_up_restores_exactly_the_objects(self, app, db):
+    def test_down_then_up_restores_exactly_the_objects(self, app):
         """With no deduction rule the downgrade rebuilds the old shape and the upgrade the new."""
         with app.app_context():
             _rewind(db.session)
@@ -220,7 +219,7 @@ class TestTheRoundTrip:
 class TestTheUpgradeRewritesEachLine:
     """26 -> no rule; 24 -> at most 2 a month from the opening payday; 12 -> monthly, first paycheck."""
 
-    def test_the_three_values_become_the_two_shapes_and_nothing(self, app, db, seed_user):
+    def test_the_three_values_become_the_two_shapes_and_nothing(self, app, seed_user):
         """Each stored count is re-expressed exactly as the migration's docstring spells."""
         with app.app_context():
             _profile, ids = _seed_lines(seed_user, ["every", "twenty_four", "twelve"])
@@ -251,7 +250,7 @@ class TestTheUpgradeRewritesEachLine:
             _replay(db.session)
 
     def test_the_migrated_rules_admit_exactly_the_paydays_the_ordinal_rule_did(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """The engine's membership under the rule equals the retired ordinal rule, payday by payday.
 
@@ -291,7 +290,7 @@ class TestTheUpgradeRewritesEachLine:
             ordinals = {len(paydays_in_month_through(calendar, p)) for p in paydays}
             assert {1, 2, 3} <= ordinals, ordinals
 
-    def test_a_value_the_vocabulary_cannot_say_refuses_by_name(self, app, db, seed_user):
+    def test_a_value_the_vocabulary_cannot_say_refuses_by_name(self, app, seed_user):
         """52 is neither 26, 24 nor 12: the upgrade names the row and stops."""
         with app.app_context():
             _profile, ids = _seed_lines(seed_user, ["weekly"])
@@ -315,7 +314,7 @@ class TestTheUpgradeRewritesEachLine:
             _run(_M_R15B.upgrade, db.session)
             _replay(db.session)
 
-    def test_a_line_whose_owner_has_no_payday_refuses_by_name(self, app, db, seed_user):
+    def test_a_line_whose_owner_has_no_payday_refuses_by_name(self, app, seed_user):
         """No opening payday, no rule to start (R-SAL30): the upgrade names the line and stops."""
         with app.app_context():
             _profile, ids = _seed_lines(seed_user, ["orphan"])
@@ -344,13 +343,13 @@ class TestTheUpgradeRewritesEachLine:
 class TestTheDowngradeRebuildsTheColumnAndRefusesWhatItCannotSay:
     """The two shapes go back to 24 / 12 and their rules are deleted; any other shape refuses."""
 
-    def test_the_two_shapes_rebuild_their_counts(self, app, db, seed_user):
+    def test_the_two_shapes_rebuild_their_counts(self, app, seed_user):
         """Down: 24 and 12 are written from the shapes, the rules deleted, 26 for the rest."""
         with app.app_context():
             _profile, ids = _seed_lines(seed_user, ["every", "twenty_four", "twelve"])
             for name, per_year in (("twenty_four", 24), ("twelve", 12)):
                 make_line_cadence_rule(
-                    db.session, db.session.get(PaycheckLine, ids[name]), per_year,
+                    db.session.get(PaycheckLine, ids[name]), per_year,
                 )
             db.session.commit()
 
@@ -368,9 +367,7 @@ class TestTheDowngradeRebuildsTheColumnAndRefusesWhatItCannotSay:
             _run(_M_R15B.upgrade, db.session)
             _replay(db.session)
 
-    def test_a_monthly_rule_from_a_day_other_than_the_first_is_not_a_twelve(
-        self, app, db, seed_user,
-    ):
+    def test_a_monthly_rule_from_a_day_other_than_the_first_is_not_a_twelve(self, app, seed_user):
         """Monthly on the first paycheck on or after the 26th is NOT the column's 12.
 
         The 12 shape's ``starts_on`` is a 1st; a monthly rule from the opening
@@ -407,7 +404,7 @@ class TestTheDowngradeRebuildsTheColumnAndRefusesWhatItCannotSay:
             assert f"rule {rule_id} on deduction {ids['late']} (every 1 month" in str(excinfo.value)
             assert _ARM in _columns(db.session, "budget", "recurrence_rules")
 
-    def test_a_shape_the_column_cannot_say_refuses_by_name(self, app, db, seed_user):
+    def test_a_shape_the_column_cannot_say_refuses_by_name(self, app, seed_user):
         """A quarterly line (every 3 months) has no count; the downgrade names it and stops."""
         with app.app_context():
             _profile, ids = _seed_lines(seed_user, ["quarterly"])

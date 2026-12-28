@@ -47,6 +47,18 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # The day each payment into a card was sent, off its matched bank line
     # (step#6768): days, and no figure.
     "days_payments_were_made",
+    # The day of a transfer's side nobody gave one (step#7250), as the transfer is recorded
+    # and as a save would leave it: a day off what the two sides and a card's typed
+    # balances say, and no figure.  ``first_day_worked_out_on`` is the first such day on one
+    # account, which bounds where its opening may stand.
+    "as_recorded",
+    "days_nobody_said",
+    "days_of",
+    "first_day_worked_out_on",
+    "keeps",
+    "over",
+    "own_date_on_a_card",
+    "worked_out_day",
     # The first day a typed balance has one side's money (step#6768): a day off the
     # side's own facts, and no figure.
     "in_balances_from",

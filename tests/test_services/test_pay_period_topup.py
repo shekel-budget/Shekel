@@ -35,6 +35,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.routes._period_population import populate_new_periods
@@ -175,7 +176,7 @@ class TestTopUpFastPaths:
     paths took no lock.*
     """
 
-    def test_no_schedule_row_returns_zero_no_lock(self, app, db, seed_user):
+    def test_no_schedule_row_returns_zero_no_lock(self, app, seed_user):
         """A user with no schedule row is a no-op, and the service takes no lock."""
         with app.app_context():
             _future_periods(db.session, seed_user, count=3)
@@ -189,7 +190,7 @@ class TestTopUpFastPaths:
             assert not took_advisory_lock(statements)
             assert _count_periods(db.session, seed_user["user"].id) == before
 
-    def test_disabled_returns_zero_no_lock(self, app, db, seed_user):
+    def test_disabled_returns_zero_no_lock(self, app, seed_user):
         """Rolling disabled -> 0, no write, and the service takes no lock."""
         user_id = seed_user["user"].id
         with app.app_context():
@@ -205,7 +206,7 @@ class TestTopUpFastPaths:
             assert not took_advisory_lock(statements)
             assert _count_periods(db.session, user_id) == before
 
-    def test_full_window_returns_zero_no_lock(self, app, db, seed_user):
+    def test_full_window_returns_zero_no_lock(self, app, seed_user):
         """future_count >= target returns 0; nothing created, no lock taken here."""
         user_id = seed_user["user"].id
         with app.app_context():
@@ -219,7 +220,7 @@ class TestTopUpFastPaths:
             assert not took_advisory_lock(statements)
             assert _count_periods(db.session, user_id) == before
 
-    def test_current_period_counts_toward_target(self, app, db, seed_user):
+    def test_current_period_counts_toward_target(self, app, seed_user):
         """The period containing today counts as one of the N kept ahead.
 
         With exactly one period spanning the frozen today (so
@@ -244,9 +245,7 @@ class TestTopUpFastPaths:
 class TestTopUpDeficitPath:
     """The deficit path creates exactly the shortfall, idempotently."""
 
-    def test_deficit_creates_exactly_deficit_and_takes_no_lock_itself(
-        self, app, db, seed_user,
-    ):
+    def test_deficit_creates_exactly_deficit_and_takes_no_lock_itself(self, app, seed_user):
         """A deficit of D creates exactly D periods, and the service takes no lock.
 
         Since plan step ``balance:X-bn`` (ruling **R-CC115**) the lock is the
@@ -277,7 +276,7 @@ class TestTopUpDeficitPath:
             assert all(r.passed for r in check_referential_integrity(db.session))
 
     def test_a_grid_deficit_is_counted_and_appended_under_the_owner_s_lock(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """Through ``GET /grid``: the block's lock precedes the count and the append.
 
@@ -330,7 +329,7 @@ class TestTopUpDeficitPath:
         with app.app_context():
             assert _future_count(user_id) == 5
 
-    def test_second_call_is_idempotent_noop(self, app, db, seed_user):
+    def test_second_call_is_idempotent_noop(self, app, seed_user):
         """Once the window is full, a second top-up creates nothing."""
         user_id = seed_user["user"].id
         with app.app_context():
@@ -345,9 +344,7 @@ class TestTopUpDeficitPath:
             assert _future_count(user_id) == 5
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_the_topped_up_paydays_extend_the_owners_own_rhythm(
-        self, app, db, seed_user,
-    ):
+    def test_the_topped_up_paydays_extend_the_owners_own_rhythm(self, app, seed_user):
         """The appended paydays continue the schedule at its stored cadence.
 
         **This asserted a contiguous ``period_index`` sequence until plan step
@@ -379,9 +376,7 @@ class TestTopUpDeficitPath:
                 f"stored cadence is {SEED_USER_CADENCE_DAYS}"
             )
 
-    def test_the_top_up_leaves_the_new_periods_EMPTY(
-        self, app, db, seed_user,
-    ):
+    def test_the_top_up_leaves_the_new_periods_EMPTY(self, app, seed_user):
         """The top-up appends and generates nothing into what it appended.
 
         The door's half of ruling **R-R38**.  The case below runs both halves
@@ -407,7 +402,7 @@ class TestTopUpDeficitPath:
                     "read pass one is resolved in is opened by the route"
                 )
 
-    def test_new_periods_get_recurring_rows(self, app, db, seed_user):
+    def test_new_periods_get_recurring_rows(self, app, seed_user):
         """Top-up + populate fills the appended periods from the templates."""
         user_id = seed_user["user"].id
         with app.app_context():
@@ -427,7 +422,7 @@ class TestTopUpDeficitPath:
                 assert len(txns) == 1
                 assert resolved_amount(txns[0]) == Decimal("1200.00")
 
-    def test_balances_correct_after_topup(self, app, db, seed_user):
+    def test_balances_correct_after_topup(self, app, seed_user):
         """Discipline 2: as-of balances continue correctly into the new window.
 
         Anchor $1000 at index 0 (no expense).  A $1200 every-period expense
@@ -494,9 +489,7 @@ class TestTheTopUpCountsOnTheOwnersDay:
     one paycheck longer and the top-up appends one fewer.
     """
 
-    def test_the_default_as_of_is_the_display_clock(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_default_as_of_is_the_display_clock(self, app, seed_user, monkeypatch):
         """The clocks are pinned APART and the count follows the display one.
 
         The schedule is built so exactly one period sits BETWEEN the two clocks:
@@ -598,9 +591,7 @@ class TestTheCadenceThreadedIsTheOWNERSStoredOne:
         db_session.commit()
         return user_id
 
-    def test_the_count_moves_with_the_cadence_it_is_given(
-        self, app, db, seed_user,
-    ):
+    def test_the_count_moves_with_the_cadence_it_is_given(self, app, seed_user):
         """Same owner, same day, two cadences, two answers -- 0 and 1.
 
         The FIRING CONTROL for the door case below: it shows the probe day
@@ -626,9 +617,7 @@ class TestTheCadenceThreadedIsTheOWNERSStoredOne:
                 self._PROBE_DAY,
             ) == 1
 
-    def test_the_door_threads_the_STORED_cadence(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_door_threads_the_STORED_cadence(self, app, seed_user, monkeypatch):
         """Target 1: the stored cadence 3 is one short, so exactly one is added.
 
         With the owner's own cadence the window holds ZERO current-and-future

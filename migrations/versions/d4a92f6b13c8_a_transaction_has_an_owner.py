@@ -187,8 +187,9 @@ parent's delete check cheap, and every key reading this column leads with one
 that is already indexed: ``idx_transactions_account`` serves the account key
 and ``idx_transactions_period_scenario`` serves the pay-period key.  What is
 left is ``fk_transactions_user_id``'s own check on a user delete, which this
-revision makes the FIRST refusal rather than a later one.  ``budget.transaction_entries`` and ``budget.statement_matches``
-carry the same column with no index of its own.
+revision makes the FIRST refusal rather than a later one.
+``budget.transaction_entries`` and ``budget.statement_matches`` carry the same column
+with no index of its own.
 
 **The downgrade is value-lossless and its inverse is CONDITIONAL, which it
 says rather than pretending otherwise.**  It drops the three keys, the column

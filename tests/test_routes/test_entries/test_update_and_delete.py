@@ -20,10 +20,7 @@ from ._helpers import _PURCHASED_ON, _ASSERTED_ON, _POSTED_AFTER_THE_STATEMENT, 
 class TestUpdateEntry:
     """Tests for PATCH /transactions/<txn_id>/entries/<entry_id>."""
 
-    def test_update_amount(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_update_amount(self, app, auth_client, seed_entry_template):
         """PATCH with new amount updates the entry, other fields unchanged."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -40,10 +37,7 @@ class TestUpdateEntry:
             assert updated.amount == Decimal("75.00")
             assert updated.description == "Kroger"
 
-    def test_update_description(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_update_description(self, app, auth_client, seed_entry_template):
         """PATCH with new description updates only that field."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -60,10 +54,7 @@ class TestUpdateEntry:
             assert updated.description == "Walmart"
             assert updated.amount == Decimal("50.00")
 
-    def test_update_toggle_credit_on(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_update_toggle_credit_on(self, app, auth_client, seed_user, seed_entry_template):
         """PATCH with is_credit=true moves a checking purchase onto the owner's card.
 
         task#3142, ruling#2888: the tick says where the money
@@ -84,10 +75,7 @@ class TestUpdateEntry:
             db.session.expire_all()
             assert event(entry.ref).side.account_id == visa.id
 
-    def test_update_validation_error_zero_amount(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_update_validation_error_zero_amount(self, app, auth_client, seed_entry_template):
         """PATCH with amount=0 returns 422 validation error.
 
         **It posts the DIRECTION too, and without it this case stopped
@@ -107,10 +95,7 @@ class TestUpdateEntry:
             assert resp.status_code == 422
             assert event(entry.ref).amount == Decimal("50.00")
 
-    def test_hx_trigger_balance_changed(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_hx_trigger_balance_changed(self, app, auth_client, seed_entry_template):
         """PATCH returns HX-Trigger: balanceChanged header."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -123,10 +108,7 @@ class TestUpdateEntry:
             assert resp.status_code == 200
             assert resp.headers.get("HX-Trigger") == "balanceChanged"
 
-    def test_nonexistent_entry_returns_404(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_nonexistent_entry_returns_404(self, app, auth_client, seed_entry_template):
         """PATCH for nonexistent entry returns 404."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -142,10 +124,7 @@ class TestUpdateEntry:
 class TestDeleteEntry:
     """Tests for DELETE /transactions/<txn_id>/entries/<entry_id>."""
 
-    def test_delete_removes_from_database(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_delete_removes_from_database(self, app, auth_client, seed_entry_template):
         """DELETE removes the entry from the database."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -159,10 +138,7 @@ class TestDeleteEntry:
             db.session.expire_all()
             assert event(entry.ref) is None
 
-    def test_delete_returns_updated_list(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_delete_returns_updated_list(self, app, auth_client, seed_entry_template):
         """DELETE response contains updated list without the deleted entry."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -176,10 +152,7 @@ class TestDeleteEntry:
             assert b"Kroger" not in resp.data
             assert b"Target" in resp.data
 
-    def test_nonexistent_entry_returns_404(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_nonexistent_entry_returns_404(self, app, auth_client, seed_entry_template):
         """DELETE for nonexistent entry returns 404."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -188,10 +161,7 @@ class TestDeleteEntry:
             )
             assert resp.status_code == 404
 
-    def test_hx_trigger_balance_changed(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_hx_trigger_balance_changed(self, app, auth_client, seed_entry_template):
         """DELETE returns HX-Trigger: balanceChanged header."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -203,10 +173,7 @@ class TestDeleteEntry:
             assert resp.status_code == 200
             assert resp.headers.get("HX-Trigger") == "balanceChanged"
 
-    def test_delete_last_entry_shows_empty_state(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_delete_last_entry_shows_empty_state(self, app, auth_client, seed_entry_template):
         """Deleting the last entry shows the empty state message."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -253,8 +220,7 @@ class TestTheDerivedPostedIndicator:
         return resp.data
 
     def test_a_purchase_with_a_posting_day_reads_posted(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """A recorded posting day -> the money has left, and the row says so.
 
@@ -280,8 +246,7 @@ class TestTheDerivedPostedIndicator:
         assert self._OUTSTANDING not in body
 
     def test_a_purchase_with_no_posting_day_reads_outstanding(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """A NULL settled_on is "not observed to have posted" -- outstanding.
 
@@ -304,8 +269,7 @@ class TestTheDerivedPostedIndicator:
         assert self._INSIDE not in body
 
     def test_a_purchase_posted_after_the_statement_reads_posted_TOO(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """settled_on AFTER the asserted day -> posted, exactly the same.
 
@@ -339,10 +303,7 @@ class TestTheDerivedPostedIndicator:
         assert self._INSIDE in body
         assert self._OUTSTANDING not in body
 
-    def test_the_cleared_toggle_route_is_gone(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_the_cleared_toggle_route_is_gone(self, app, auth_client, seed_entry_template):
         """The deleted endpoint answers 404 -- no half-live write door.
 
         A route left routed after its service function is deleted is how a
@@ -403,8 +364,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
         return entry
 
     def test_re_submitting_the_stored_day_keeps_the_asserted_basis(
-        self, app, db, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """The defect itself, through the real PATCH the popover sends."""
         with app.app_context():
@@ -423,8 +383,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             ), "an untouched save laundered a BOUND into the owner's own day"
 
     def test_the_window_the_matcher_bounds_by_still_spans(
-        self, app, db, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """What the basis is FOR, asserted at the reader rather than the column.
 
@@ -448,8 +407,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             )
 
     def test_a_day_the_owner_really_MOVED_is_their_own(
-        self, app, db, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """The firing half: a genuine correction still records ``entered``.
 

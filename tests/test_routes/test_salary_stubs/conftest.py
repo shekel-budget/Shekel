@@ -28,12 +28,13 @@ def _freeze_today(monkeypatch):
 
 
 @pytest.fixture(name="world")
-def _world(seed_user, seed_periods):  # pylint: disable=unused-argument
+def _world(request, seed_user):
     """The worked example's profile and lines, committed; ids only.
 
-    Pylint: ``unused-argument`` -- ``seed_periods`` is requested for the pay
-    schedule it writes, which the Dental line's rule and every payday need.
+    ``seed_periods`` is requested for the pay schedule it writes, which the
+    Dental line's rule and every payday need.
     """
+    request.getfixturevalue("seed_periods")
     profile, lines = build_pay_stub_world(seed_user)
     return {
         "profile_id": profile.id,

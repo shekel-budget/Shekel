@@ -140,7 +140,7 @@ ORDER BY r.id
 """
 
 
-def refuse_written_weekday_anchors(bind) -> None:
+def refuse_written_weekday_anchors(bind: sa.Connection) -> None:
     """Raise when ``budget.recurrence_weekday_anchors`` holds any row.
 
     Args:
@@ -168,7 +168,7 @@ def refuse_written_weekday_anchors(bind) -> None:
     )
 
 
-def refuse_weekday_readings(bind) -> None:
+def refuse_weekday_readings(bind: sa.Connection) -> None:
     """Raise when any rule is read by its weekday.
 
     Args:

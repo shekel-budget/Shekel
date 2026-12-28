@@ -55,20 +55,19 @@ narrower copy was removed rather than left to duplicate it.
 """
 from __future__ import annotations
 
-import pathlib
 
 from sqlalchemy import text
 
 from app.audit_infrastructure import AUDITED_TABLES
+from app.extensions import db
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
 
 _MIGRATION_FILENAME = "e7a4d95c2b18_add_two_axis_recurrence_ref_tables.py"
 _MIGRATION = load_migration_module(_MIGRATION_FILENAME)
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS_DIR = REPO_ROOT / "migrations" / "versions"
 _MIGRATION_SOURCE = (_MIGRATIONS_DIR / _MIGRATION_FILENAME).read_text()
 
 #: The three tables the migration creates, with the declared ``name`` length.
@@ -102,7 +101,7 @@ class TestMigrationRevisionPair:
 class TestMigratedTableShape:
     """Each table exists at HEAD with an integer PK and a unique NOT NULL name."""
 
-    def test_tables_exist_in_ref_schema(self, app, db):
+    def test_tables_exist_in_ref_schema(self, app):
         """All three tables are present in the ``ref`` schema at HEAD."""
         with app.app_context():
             for table, _ in _TABLES:
@@ -112,7 +111,7 @@ class TestMigratedTableShape:
                 ), {"t": table}).scalar()
                 assert found == 1, f"ref.{table} missing at HEAD"
 
-    def test_name_column_is_not_null_varchar_of_declared_length(self, app, db):
+    def test_name_column_is_not_null_varchar_of_declared_length(self, app):
         """``name`` is a NOT NULL varchar of the model's declared length.
 
         The length is asserted per table because ``period_placements`` needs
@@ -137,7 +136,7 @@ class TestMigratedTableShape:
                     f"varchar({length})"
                 )
 
-    def test_id_is_the_primary_key(self, app, db):
+    def test_id_is_the_primary_key(self, app):
         """``id`` is the sole primary-key column of each table."""
         with app.app_context():
             for table, _ in _TABLES:
@@ -153,7 +152,7 @@ class TestMigratedTableShape:
                     f"ref.{table} primary key is {cols}, expected ['id']"
                 )
 
-    def test_name_is_unique(self, app, db):
+    def test_name_is_unique(self, app):
         """``name`` carries a UNIQUE constraint on each table.
 
         The dual-seed pattern's idempotency depends on it: the migration's
@@ -205,7 +204,7 @@ class TestInlineSeedIdempotent:
     makes this a test of the shipped statement.
     """
 
-    def test_reexecuting_each_seed_inserts_no_rows(self, app, db):
+    def test_reexecuting_each_seed_inserts_no_rows(self, app):
         """Each seed statement reports zero rows inserted on a seeded DB."""
         with app.app_context():
             for statement in _SEED_SQL:
@@ -257,7 +256,7 @@ class TestNotAudited:
                 f"audited (it would also change EXPECTED_TRIGGER_COUNT)."
             )
 
-    def test_no_audit_trigger_is_attached(self, app, db):
+    def test_no_audit_trigger_is_attached(self, app):
         """No ``audit_*`` trigger exists on any of the three tables."""
         with app.app_context():
             for table, _ in _TABLES:

@@ -19,6 +19,7 @@ from sqlalchemy import text
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.enums import RecurrenceUnitEnum
+from app.extensions import db
 from tests._test_helpers import (
     bare_expense_template,
     load_migration_module,
@@ -63,7 +64,7 @@ def _constraints(session) -> set[str]:
     }
 
 
-def _ceilinged_rule(db, seed_user):
+def _ceilinged_rule(seed_user):
     """Author one every-paycheck rule ceilinged at 2 a month, its terms put back on the rule.
 
     Returns:
@@ -90,16 +91,14 @@ def _ceilinged_rule(db, seed_user):
 class TestTheRoundTrip:
     """Down then up restores exactly the column and the CHECK, on an empty ceiling set."""
 
-    def test_the_upgrade_left_the_column_and_its_floor(self, app, db):
+    def test_the_upgrade_left_the_column_and_its_floor(self, app):
         """The rule carries both objects, its terms put back on it (step#5218 moved them)."""
         with app.app_context():
             put_the_terms_back_on_the_rule(db.session)
             assert _COLUMN in _columns(db.session)
             assert _CHECK in _constraints(db.session)
 
-    def test_down_then_up_removes_and_restores_exactly_the_two_objects(
-        self, app, db,
-    ):
+    def test_down_then_up_removes_and_restores_exactly_the_two_objects(self, app):
         """With no ceilinged row the downgrade drops both, and the upgrade puts both back.
 
         step#2302's unit CHECK names the column, and PostgreSQL drops a CHECK with
@@ -131,11 +130,9 @@ class TestTheRoundTrip:
 class TestTheDowngradeRefusesWhileACeilingExists:
     """A rollback that silently widened a cadence would move money; it refuses instead."""
 
-    def test_a_ceilinged_rule_makes_the_downgrade_refuse_by_name(
-        self, app, db, seed_user,
-    ):
+    def test_a_ceilinged_rule_makes_the_downgrade_refuse_by_name(self, app, seed_user):
         """The refusal names the rule, its owning arm and the ceiling, plus the repair."""
-        rule_id, template_id = _ceilinged_rule(db, seed_user)
+        rule_id, template_id = _ceilinged_rule(seed_user)
 
         with app.app_context():
             with pytest.raises(RuntimeError) as excinfo:
@@ -147,11 +144,9 @@ class TestTheDowngradeRefusesWhileACeilingExists:
         assert "at most 2 a month" in message
         assert "UPDATE budget.recurrence_rules SET max_per_month = NULL" in message
 
-    def test_the_refused_downgrade_leaves_both_objects_in_place(
-        self, app, db, seed_user,
-    ):
+    def test_the_refused_downgrade_leaves_both_objects_in_place(self, app, seed_user):
         """Refused means untouched: the column and the CHECK survive the attempt."""
-        _ceilinged_rule(db, seed_user)
+        _ceilinged_rule(seed_user)
 
         with app.app_context():
             with pytest.raises(RuntimeError):

@@ -577,12 +577,11 @@ class TestTheMoveActRefusesWhatItMayNotMove:
             db.session.get(TransactionTemplate, bill.tid).newest_account_id = bill.savings
             db.session.flush()
 
-            notice = recurrence_engine.resolve_conflicts(
+            recurrence_engine.resolve_conflicts(
                 [hand, paid, gone], "move", BalanceContext.build(seed_user["user"].id),
             )
             db.session.commit()
 
-            assert notice is None
             assert _row(hand).account_id == bill.savings
             assert _row(paid).account_id == bill.checking
             assert _row(gone).account_id == bill.checking

@@ -11,11 +11,14 @@ which table answered and step#6237 changes the tables behind it alone.
   one plan, holding the :class:`Side` it moved through.
 * :mod:`._days` -- the two days, each with one function: the day the bank took
   a side's money, and the day the event happened.
+* :mod:`._worked_out` -- the day of a transfer's side nobody gave one: as it is recorded,
+  and as a save would leave it (:class:`WorkingOut`, asked of a :class:`SaidOfATransfer`).
 * :mod:`._made` -- the day a payment into a card was sent, off its bank line.
 * :mod:`._figure` -- how much, and which way.
 * :mod:`._read` -- the loads: :func:`moved_on` one account, :func:`moved_for_owner`
   over every account of one owner, :func:`reached_by_transfer` the payments
   into an account, :func:`on_its_way` what the bank has not been seen to take,
+  :func:`first_day_worked_out_on` the first day worked out on an account,
   :func:`recorded_on` both of those, :func:`transferred_on` its transfers' part
   of them, :func:`shares_of` a few read again by id, :func:`share_owned_by` one by
   its id and its owner, and :func:`shares_in_hand` movements already in hand, :func:`share_of` one.
@@ -32,8 +35,9 @@ The answer lived in :mod:`app.services.cash_ledger` until step#6231, which
 imports the loan packages, so the loan loaders could not ask it and picked
 their payments by the transfer's status instead: a second rule for one fact.
 This package imports :mod:`app.services.transfer_legs`,
-:mod:`app.services.settle_day` and two leaves, :mod:`app.services.account_projection` and
-:mod:`app.services.bank_line_days`, and nothing higher.
+:mod:`app.services.settle_day`, :mod:`app.services.typed_balances` and two leaves,
+:mod:`app.services.account_projection` and :mod:`app.services.bank_line_days`, and nothing
+higher.
 
 **It asks nothing of a plan's state** (step#6230): money the bank took moved,
 whatever became of the bill or envelope it was recorded for.  It does ask the
@@ -60,6 +64,7 @@ from ._plan import (
 )
 from ._read import (
     by_account,
+    first_day_worked_out_on,
     moved_for_owner,
     moved_on,
     on_its_way,
@@ -73,15 +78,25 @@ from ._read import (
     transferred_on,
 )
 from ._share import DayKnown, HappenedDay, Share, Side
+from ._worked_out import (
+    PairMoved,
+    SaidOfATransfer,
+    WorkingOut,
+    own_date_on_a_card,
+)
 
 __all__ = [
     "DayKnown",
     "HappenedDay",
+    "PairMoved",
     "RECORDED_KEY",
+    "SaidOfATransfer",
     "Share",
     "Side",
+    "WorkingOut",
     "by_account",
     "explained",
+    "first_day_worked_out_on",
     "holds_money",
     "lines_explaining_money_on",
     "moved_for_owner",
@@ -90,6 +105,7 @@ __all__ = [
     "movement_figure_for",
     "on_its_way",
     "other_sides_explained",
+    "own_date_on_a_card",
     "payment_of",
     "purchases_of",
     "reached_by_transfer",

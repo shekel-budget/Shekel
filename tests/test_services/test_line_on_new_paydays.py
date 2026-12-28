@@ -14,6 +14,7 @@ from datetime import date
 import pytest
 
 from app.enums import BusinessDayShiftEnum, PaycheckLineKindEnum, RecurrenceUnitEnum
+from app.extensions import db
 from app.services import pay_period_admin
 from app.services.line_on_new_paydays import EnvelopesMoved, restated
 from app.services.pay_calendar import PayCalendar
@@ -65,11 +66,12 @@ def _calendar(spec, paydays, *eras, started=None):
 
 
 @pytest.fixture(name="every_paycheck")
-def _every_paycheck(app, db, seed_user, seed_periods):  # pylint: disable=unused-argument
+def _every_paycheck(request, app, seed_user):
     """The stored spec of an every-paycheck bill, for a case to date as it needs.
 
-    Pylint: ``unused-argument`` -- *seed_periods* is asked for only so the paychecks exist.
+    *seed_periods* is asked for only so the paychecks exist.
     """
+    request.getfixturevalue("seed_periods")
     with app.app_context():
         return recurrence_spec(
             make_expense_template(db.session, seed_user).recurrence_rule,
@@ -667,9 +669,7 @@ class TestAnEndWhereTheRhythmChanges:
 
 
 @pytest.mark.usefixtures("seed_periods")
-def test_a_payroll_line_starts_on_the_payday_that_replaced_its_own(
-    app, db, seed_user, monkeypatch,
-):
+def test_a_payroll_line_starts_on_the_payday_that_replaced_its_own(app, seed_user, monkeypatch):
     """A deduction every second paycheck from Jan 30 has no row, only its rule.
 
     Rebuilt from Feb 2 it is taken Feb 2, Mar 2, Mar 30.  Left at Jan 30 it would start in

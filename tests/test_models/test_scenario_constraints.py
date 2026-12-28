@@ -20,7 +20,6 @@ defective caller that bypasses the route.
 Audit reference: H-2 of
 shekel-audits/security-2026-04-15/model-migration-drift.md.
 """
-# pylint: disable=redefined-outer-name  -- pytest fixture pattern
 from __future__ import annotations
 
 import pytest
@@ -33,7 +32,7 @@ from app.models.scenario import Scenario
 class TestScenarioBaselineUniqueness:
     """uq_scenarios_one_baseline rejects a second baseline per user."""
 
-    def test_second_baseline_for_same_user_rejected(self, app, db, seed_user):
+    def test_second_baseline_for_same_user_rejected(self, app, seed_user):
         """Inserting a second baseline Scenario for the same user raises IntegrityError.
 
         ``seed_user`` creates the user's canonical baseline.  Adding
@@ -51,9 +50,7 @@ class TestScenarioBaselineUniqueness:
             assert "uq_scenarios_one_baseline" in str(exc_info.value)
             db.session.rollback()
 
-    def test_non_baseline_scenarios_allowed_alongside_baseline(
-        self, app, db, seed_user
-    ):
+    def test_non_baseline_scenarios_allowed_alongside_baseline(self, app, seed_user):
         """A user may have many non-baseline scenarios alongside the baseline.
 
         The partial WHERE clause (``is_baseline = true``) scopes the
@@ -81,9 +78,7 @@ class TestScenarioBaselineUniqueness:
             assert non_baseline_count == 3
             db.session.rollback()
 
-    def test_separate_users_each_have_own_baseline(
-        self, app, db, seed_user, second_user
-    ):
+    def test_separate_users_each_have_own_baseline(self, app, seed_user, second_user):
         """Two users may each carry one baseline scenario simultaneously.
 
         The partial unique index is keyed on ``user_id``, so the

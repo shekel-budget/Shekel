@@ -7,10 +7,10 @@ grades the SURFACE that writes it and the surfaces that read it:
 * the add-purchase form's **account picker** renders from the door's own
   tuple (:func:`app.services.movement_account.paid_from_accounts`,
   ruling#3227: the row's own account, then every cash account of the owner's,
-  never a card other than the row's own) on every surface that draws an
-  envelope's entry list -- the grid's inline mobile card, the HTMX refresh,
-  the companion page and the mobile-card fragment -- and only when there is
-  a choice (ruling **R-CC34**);
+  never a card other than the row's own) in the popup, and only when there is
+  a choice (ruling **R-CC34**); and a phone's form, on every surface that draws
+  a card, offers the same accounts and the owner's cards as one group of
+  **"Paid with" buttons** (step#7082's Decision, ruling#7345);
 * the entry list **names the account** a purchase moved through when it is
   not the row's own (ruling **R-CC15**);
 * that name's account read costs **no query** for a movement on a member of
@@ -30,11 +30,16 @@ import ast
 import re
 from decimal import Decimal
 from pathlib import Path
+from typing import NamedTuple
 
 from app.extensions import db
 from app.models.account import Account
 from app.services import entry_service
-from app.services.movement_account import owner_accounts, paid_from_accounts
+from app.services.movement_account import (
+    owner_accounts,
+    paid_from_accounts,
+    purchase_accounts,
+)
 from app.utils.dates import display_today
 from tests._events import Plan, event, events_of
 from tests._test_helpers import (
@@ -50,6 +55,7 @@ _PICKER = '<select name="account_id" aria-label="Paid from"'
 
 
 def _card(seed_user, name="Rewards Card"):
+    """A credit card that owes ``$500.00``."""
     return create_account_of_type(
         seed_user, db.session, "Credit Card", name,
         anchor_balance=Decimal("-500.00"),
@@ -74,6 +80,25 @@ def _envelope(
     row = generate_row_of(template, period)
     db.session.commit()
     return row
+
+
+class _Scene(NamedTuple):
+    """The ids of an envelope and the three accounts its owner may pay from."""
+
+    checking: int
+    card: int
+    savings: int
+    row: int
+
+
+def _checking_a_card_and_savings(seed_user, period, *, on_savings=False):
+    """An envelope in *period* whose owner has checking, a Rewards Card and Rainy Day.
+
+    Returns ids, since its callers read them outside the app context these are made in.
+    """
+    card, savings = _card(seed_user), _savings(seed_user)
+    row = _envelope(seed_user, period, account=savings if on_savings else None)
+    return _Scene(seed_user["account"].id, card.id, savings.id, row.id)
 
 
 def _swipe(
@@ -123,6 +148,21 @@ def _picker(block):
     return None if match is None else match.group(0)
 
 
+def _buttons(block):
+    """``[(account id, picked, label), ...]`` of a phone form's "Paid with", in order.
+
+    Those behind the form's link are among them, last.
+    """
+    return [
+        (int(value), bool(picked), label.strip())
+        for value, picked, label in re.findall(
+            r'<input type="radio" class="btn-check" autocomplete="off" name="account_id" '
+            r'value="(\d+)"\s+id="[^"]*"( checked)?>\s*<label [^>]*><i [^>]*></i>([^<]*)</label>',
+            block,
+        )
+    ]
+
+
 def _options(select):
     """``[(value, selected, label), ...]`` of one ``<select>``, in order."""
     return [
@@ -163,11 +203,8 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
                 card.id, checking.id, savings.id,
             ]
 
-    def test_only_an_active_account_that_holds_cash_or_is_a_card_is_offered(
-        self, app, seed_user,
-    ):
+    def test_only_an_active_account_that_holds_cash_or_is_a_card_is_offered(self, seed_user):
         """An archived one, a loan and a 401(k) are held, to name a purchase by, and never offered."""
-        del app
         checking = seed_user["account"]
         kinds = {
             name: create_account_of_type(seed_user, db.session, kind, name)
@@ -251,6 +288,11 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
         already recorded may name a card and a purchase may not.  Two gates
         over one membership test (``_admitted``), each handed the tuple its
         own picker draws.
+
+        **And at step#7082**, whose Decision gives a phone's form one group of
+        buttons for the cash and the cards, the purchase's list became
+        ``purchase_accounts``: the two tuples the forms draw, put together there
+        and nowhere else.
         """
         services = Path(app.root_path) / "services"
         module = (services / "movement_account.py").read_text(encoding="utf-8")
@@ -262,13 +304,18 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
         assert bodies["_admitted"].count(
             "listed(txn, owner_accounts(txn.user_id))",
         ) == 1
-        assert "_admitted(txn, account_id, paid_from_accounts," in (
+        assert "_admitted(txn, account_id, purchase_accounts," in (
             bodies["admitted_purchase_account_id"]
+        )
+        assert (
+            "return (*paid_from_accounts(txn, owner), *credit_cards(txn, owner))"
+            in bodies["purchase_accounts"]
         )
         assert "_admitted(txn, account_id, payment_accounts," in (
             bodies["admitted_payment_account_id"]
         )
         assert "paid_from_accounts(txn, owner)" in bodies["purchase_choices"]
+        assert "credit_cards(txn, owner)" in bodies["purchase_choices"]
         forms = (
             Path(app.root_path) / "routes/transactions/forms.py"
         ).read_text(encoding="utf-8")
@@ -296,16 +343,17 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
         """Every member of the tuple is writable; the door reads the same function.
 
         The parity is graded by WRITING through the door with each account the
-        tuple names, on a row on Savings with Checking and an HYSA beside it,
-        so "the row's own" and "the other cash" are three accounts.
+        tuple names, on a row on Savings with Checking, an HYSA and a card
+        beside it, so "the row's own", "the other cash" and "the cards" are four
+        accounts.
         """
         with app.app_context():
             _card(seed_user)
             savings = _savings(seed_user)
             create_account_of_type(seed_user, db.session, "HYSA", "High Yield")
             row = _envelope(seed_user, seed_periods_today[4], account=savings)
-            offered = paid_from_accounts(row, owner_accounts(seed_user["user"].id))
-            assert len(offered) == 3
+            offered = purchase_accounts(row, owner_accounts(seed_user["user"].id))
+            assert len(offered) == 4
             for account in offered:
                 written = _swipe(row, seed_user["user"].id, account_id=account.id)
                 assert written.side.account_id == account.id
@@ -316,43 +364,61 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
 
 
 class TestThePickerRendersOnEverySurface:
-    """The ``<select name="account_id">`` on the four surfaces, and its absence."""
+    """The popup's ``<select name="account_id">``, and a phone card's buttons."""
 
-    def test_the_grids_inline_form_offers_the_cash_with_the_rows_account_selected(
+    def test_the_grids_phone_form_offers_checking_the_card_and_the_other_cash(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Checking selected, then Rainy Day; the Rewards Card is not offered."""
+        """Checking picked, the one card as "Credit card", then Rainy Day behind the link.
+
+        The select listed Checking and Rainy Day beside a CC tick until step#7082.
+        """
+        with app.app_context():
+            ids = _checking_a_card_and_savings(seed_user, seed_periods_today[4])
+            response = auth_client.get("/grid?periods=1&offset=0")
+        assert response.status_code == 200
+        form = _inline_list(response.get_data(as_text=True), ids.row)
+        assert _picker(form) is None and 'name="is_credit"' not in form
+        shown, behind_the_link = form.split('<div class="collapse"')
+        assert _buttons(shown) == [
+            (ids.checking, True, "Checking"), (ids.card, False, "Credit card"),
+        ]
+        assert _buttons(behind_the_link) == [(ids.savings, False, "Rainy Day")]
+
+    def test_the_popups_form_offers_the_cash_with_the_rows_account_selected(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """Checking selected, then Rainy Day; the Rewards Card is the CC tick's, not offered."""
         with app.app_context():
             checking = seed_user["account"]
             _card(seed_user)
             savings = _savings(seed_user)
             row = _envelope(seed_user, seed_periods_today[4])
             ids = (checking.id, savings.id, row.id)
-            response = auth_client.get("/grid?periods=1&offset=0")
-        checking_id, savings_id, row_id = ids
-        assert response.status_code == 200
-        select = _picker(_inline_list(response.get_data(as_text=True), row_id))
-        assert select is not None
-        assert _options(select) == [
+            popup = auth_client.get(f"/transactions/{ids[2]}/entries")
+        checking_id, savings_id, _ = ids
+        body = popup.get_data(as_text=True)
+        assert _options(_picker(body)) == [
             (checking_id, True, "Checking"),
             (savings_id, False, "Rainy Day"),
         ]
+        assert 'name="is_credit"' in body and not _buttons(body)
 
     def test_without_another_cash_account_the_form_carries_no_account_control(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Ruling R-CC34: one choice, no control -- the door's ``None`` arm files it.
 
-        Checking and a card: the card is not "Paid from"'s (ruling#3227),
-        so the one choice is checking.  Graded on the whole inline partial and
-        on the HTMX refresh, so an owner with one cash account renders the
-        form it always did, card or no card.
+        The popup, with checking and a card: the card is not "Paid from"'s
+        (ruling#3227), so the one choice is checking.  A phone's form, whose
+        "Paid with" names the card too (step#7082), with checking alone.
         """
         with app.app_context():
-            _card(seed_user)
             row = _envelope(seed_user, seed_periods_today[4])
             row_id = row.id
             page = auth_client.get("/grid?periods=1&offset=0")
+            _card(seed_user)
+            db.session.commit()
             refresh = auth_client.get(f"/transactions/{row_id}/entries")
         assert page.status_code == 200 and refresh.status_code == 200
         inline = _inline_list(page.get_data(as_text=True), row_id)
@@ -360,51 +426,50 @@ class TestThePickerRendersOnEverySurface:
         assert 'name="account_id"' not in inline
         assert 'name="account_id"' not in refresh.get_data(as_text=True)
 
-    def test_the_htmx_refresh_carries_the_same_select_the_page_does(
+    def test_the_htmx_refresh_carries_the_same_buttons_the_page_does(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """``GET /transactions/<id>/entries`` -- what replaces the list after every act."""
+        """``GET /transactions/<id>/entries?host=tp`` -- what replaces a card's list."""
         with app.app_context():
             _card(seed_user)
             _savings(seed_user)
             row = _envelope(seed_user, seed_periods_today[4])
             row_id = row.id
             page = auth_client.get("/grid?periods=1&offset=0")
-            refresh = auth_client.get(f"/transactions/{row_id}/entries")
+            refresh = auth_client.get(f"/transactions/{row_id}/entries?host=tp")
         assert refresh.status_code == 200
-        on_page = _picker(_inline_list(page.get_data(as_text=True), row_id))
-        on_refresh = _picker(refresh.get_data(as_text=True))
-        assert on_page is not None
-        assert on_refresh == on_page
+        on_page = _buttons(_inline_list(page.get_data(as_text=True), row_id))
+        assert len(on_page) == 3
+        assert _buttons(refresh.get_data(as_text=True)) == on_page
 
-    def test_the_companion_page_carries_the_owners_picker(
+    def test_the_companion_page_offers_the_owners_checking_and_card(
         self, app, seed_user, seed_periods_today, companion_client,
     ):
-        """A companion records the OWNER's purchase (R-CC11): the owner's savings is offered.
+        """A companion records the OWNER's purchase (R-CC11), on the owner's accounts.
 
-        The companion owns no account, so a picker resolved for the requester
+        The companion owns no account, so a form resolved for the requester
         would be empty and the control would vanish; it is resolved for the
-        row's owner.
+        row's owner.  Rainy Day is the owner's alone to pick (step#7082, Josh's
+        words of 2026-12-27: "She and I only pay from Checking or Credit Card").
         """
         with app.app_context():
             checking = seed_user["account"]
-            _card(seed_user)
-            savings = _savings(seed_user)
+            card = _card(seed_user)
+            _savings(seed_user)
             row = _envelope(
                 seed_user, seed_periods_today[4], companion_visible=True,
             )
-            ids = (checking.id, savings.id, row.id, seed_periods_today[4].id)
+            ids = (checking.id, card.id, row.id, seed_periods_today[4].id)
             response = companion_client.get(f"/companion/period/{ids[3]}")
-        checking_id, savings_id, row_id, _ = ids
+        checking_id, card_id, row_id, _ = ids
         assert response.status_code == 200
         html = response.get_data(as_text=True)
-        select = _picker(_inline_list(html, row_id))
-        assert select is not None
-        assert _options(select) == [
-            (checking_id, True, "Checking"),
-            (savings_id, False, "Rainy Day"),
+        form = _inline_list(html, row_id)
+        assert _buttons(form) == [
+            (checking_id, True, "Checking"), (card_id, False, "Credit card"),
         ]
-        # The card's header names no account (ruling#6211); its picker does.
+        assert "Rainy Day" not in form
+        # The card's header names no account (ruling#6211); its form does.
         assert _CHIP not in _card_header(html, row_id)
 
     def test_the_companions_refresh_carries_the_owners_picker_too(
@@ -437,66 +502,55 @@ class TestThePickerRendersOnEverySurface:
     def test_on_an_outside_overrides_grid_the_picker_is_still_the_owners(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """``?account_id=<savings>``: the view collapses to Savings; the picker does not.
+        """``?account_id=<savings>``: the view collapses to Savings; the form does not.
 
         The page shows Savings' rows behind Savings' balance line, and its
-        ``cash_flow`` is the one-account view.  A Savings envelope's picker
-        still offers both, A to Z with its own selected, because what a purchase may name is
+        ``cash_flow`` is the one-account view.  A Savings envelope's form
+        still offers all three, its own picked, because what a purchase may name is
         read from the OWNER's accounts and the door admits exactly that --
         ``owner_accounts``, beside the view.  Rendered from the view instead,
         the control would vanish on this page and appear on the refresh.
         """
         with app.app_context():
-            checking = seed_user["account"]
-            _card(seed_user)
-            savings = _savings(seed_user)
-            row = _envelope(seed_user, seed_periods_today[4], account=savings)
-            ids = (checking.id, savings.id, row.id)
-            response = auth_client.get(
-                f"/grid?periods=1&offset=0&account_id={ids[1]}",
+            ids = _checking_a_card_and_savings(
+                seed_user, seed_periods_today[4], on_savings=True,
             )
-        checking_id, savings_id, row_id = ids
+            response = auth_client.get(
+                f"/grid?periods=1&offset=0&account_id={ids.savings}",
+            )
         assert response.status_code == 200
         html = response.get_data(as_text=True)
-        select = _picker(_inline_list(html, row_id))
-        assert select is not None
-        assert _options(select) == [
-            (checking_id, False, "Checking"),
-            (savings_id, True, "Rainy Day"),
+        assert _buttons(_inline_list(html, ids.row)) == [
+            (ids.savings, True, "Rainy Day"),
+            (ids.card, False, "Credit card"),
+            (ids.checking, False, "Checking"),
         ]
 
-    def test_the_mobile_card_fragment_carries_the_picker(
+    def test_the_mobile_card_fragment_carries_the_buttons(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A card-targeted refusal re-renders the still-projected card with its form.
 
         ``settled_amount=-1`` is refused at the schema tier (422) and the
         response is the card itself (``render=mobile_card``), add form
-        included -- the one path ``render_mobile_card`` draws a picker on,
-        since a SETTLED card withdraws the form.
+        included.
         """
         with app.app_context():
-            checking = seed_user["account"]
-            _card(seed_user)
-            savings = _savings(seed_user)
-            row = _envelope(seed_user, seed_periods_today[4])
-            ids = (checking.id, savings.id, row.id)
+            ids = _checking_a_card_and_savings(seed_user, seed_periods_today[4])
             response = auth_client.post(
-                f"/transactions/{ids[2]}/mark-done",
+                f"/transactions/{ids.row}/mark-done",
                 data={
                     "render": "mobile_card", "card_prefix": "tp",
                     "can_edit": "1", "settled_amount": "-1",
                 },
             )
-        checking_id, savings_id, row_id = ids
         assert response.status_code == 422
         body = response.get_data(as_text=True)
-        assert f'id="card-tp-{row_id}"' in body
-        select = _picker(_inline_list(body, row_id))
-        assert select is not None
-        assert _options(select) == [
-            (checking_id, True, "Checking"),
-            (savings_id, False, "Rainy Day"),
+        assert f'id="card-tp-{ids.row}"' in body
+        assert _buttons(_inline_list(body, ids.row)) == [
+            (ids.checking, True, "Checking"),
+            (ids.card, False, "Credit card"),
+            (ids.savings, False, "Rainy Day"),
         ]
 
     def test_a_purchase_posted_through_the_picker_lands_on_savings_and_is_named(
@@ -572,6 +626,7 @@ class TestTheNamesAccountReadCostsNoQuery:
 
     @staticmethod
     def _statements_for_grid(auth_client, url="/grid?periods=1&offset=0"):
+        """The SQL statements one read of the grid runs."""
         response, statements = capture_sql_statements(lambda: auth_client.get(url))
         assert response.status_code == 200
         return statements

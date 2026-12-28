@@ -1,53 +1,53 @@
 """Shared definitions for the band rule: a payment record exists only under a paid item.
 
-**A payment record sits only under a settled transfer or a settled row, and
-always has a day** (step#6229's first Decision, ruling#2030: undoing a payment
+**A payment record sits only under a settled transfer or a settled row**
+(step#6229's first Decision, ruling#2030: undoing a payment
 removes it, so nothing un-paid holds one).  Three pieces hold it:
 
-* ``ck_transaction_entries_payment_record_is_dated``, a CHECK on the record
-  itself: a payment record states a day.  A purchase may still have none;
-* the transfer arms below, :data:`BAND_ARM` and :data:`FIGURE_ARM`;
+* ``ck_transaction_entries_row_payment_is_dated``, a CHECK on the record
+  itself: a bill's payment states a day.  A purchase may have none, and so may a
+  transfer's side, whose day is worked out as it is read (step#7250);
+* the transfer arms below, :data:`PAIR_ARM` and :data:`FIGURE_ARM`;
 * the row arm, :data:`ROW_ARM`.
 
-**The transfer arms: a transfer's two side records are dated exactly while the
-transfer is settled** (plan step ``balance:X-bi-6-4d-2``, design D8; the drift the
+**The transfer arms: a transfer holds its two side records exactly while it is
+settled** (plan step ``balance:X-bi-6-4d-2``, design D8; the drift the
 balance arc's specification says is "made unrepresentable here").  A
 transfer's status is ONE column on ``budget.transfers``, and each side's
-payment record (``transaction_entries.expense_transfer_id`` /
-``income_transfer_id``) carries that side's day.  The transfer writer moves
+payment record hangs off it (``transaction_entries.expense_transfer_id`` /
+``income_transfer_id``).  The transfer writer moves
 both together (``transfer_service._status.apply_status_to_all_three``), so
 every state a door writes is one of three:
 
-* **settled, both sides recorded** -- each side holds one DATED record;
+* **settled, both sides recorded** -- each side holds one record;
 * **settled, neither side recorded** -- a ``$0.00`` close (rulings
   **R-BAL82**, **R-BAL90**, **R-BAL141**: a close of nothing stores no record,
   no day and no link);
 * **not settled** -- neither side recorded, and no settled figure.
 
-Two states no door writes are what this rule refuses: a DATED record under a
+Two states no door writes are what this rule refuses: a record under a
 transfer that is not settled (ruling **R-BAL79**'s "counted once" case, and
-ruling **R-BAL140**'s reverse), and a settled transfer with an UN-dated
-record, or a record on one side only (ruling **R-BAL147**, which had the
-readers refuse it).  Until this rule the readers carried branches for
+ruling **R-BAL140**'s reverse), and a settled transfer with a record on one side
+only (ruling **R-BAL147**, which had the readers refuse it).  :data:`BAND_ARM`,
+which :data:`PAIR_ARM` took the place of (``c5e08d3f6a41``), refused an UN-dated
+record under a settled transfer too.  Until this rule the readers carried branches for
 both, and the transfer service carried their repairs (``drifted_sides_only``
 with ledger row **BAL-578**, the restore's status repair); the repairs went
 with this rule, and the readers' branches with plan step ``X-bi-6-5``'s
 third leaf.  The rule grades a transaction only at COMMIT, and one act
 stages each state before it commits: the transfer writer
 (``transfer_service._status.apply_status_to_all_three``) writes both
-records, then the status, so a settle holds dated records under a transfer
+records, then the status, so a settle holds records under a transfer
 not yet settled, and an undo takes the records off under one still settled,
 for the span between.  No reader those branches sat in runs in that span --
 it reads each record's books and, for a close at zero, reverses what the
 records posted, and walks no plan, no loan settled half and no loan.
 
-**No arm was added for a transfer that is not settled when the CHECK came**
-(migration ``a3e58c0d7b16``), because the two arms already refuse every such
-state once a record cannot be un-dated.  A record under one is dated, which the
-band refuses, and a figure above zero with no records is refused by the figure
-arm, as ``0.00`` is.  Both arms still count un-dated records: their text is what
-older revisions installed, over data that held them (a revert kept a transfer's
-records un-dated until step#6229), and the count is always zero at head.
+**A transfer that is not settled needs no arm of its own**: a record under one the pair
+arm refuses, and a figure above zero with no records is refused by the figure
+arm, as ``0.00`` is.  The two count dated and un-dated records apart because the band
+arm did, whose text is what older revisions installed, over data that held un-dated ones
+(a revert kept a transfer's records un-dated until step#6229).
 
 **The figure arm** (:data:`FIGURE_ARM`; plan step ``balance:X-bi-6-4d-2``'s
 4d-4 half, rulings **R-BAL365**, **R-BAL366**) ties the transfer's ONE settled
@@ -108,7 +108,7 @@ IMMEDIATE``, and the one ``test_dc02_detects_self_transfer``
 (``tests/test_scripts/test_integrity_check/test_the_consistency_checks.py``)
 runs.
 
-**The arms are a LITERAL per revision** (:data:`BAND_ARM`,
+**The arms are a LITERAL per revision** (:data:`BAND_ARM`, :data:`PAIR_ARM`,
 :data:`FIGURE_ARM`, :data:`ALL_ARMS`), the precedent ``opening_infrastructure``
 and ``deleted_row_infrastructure`` set: a migration imports the LIVE module,
 and a chain replay of an old revision must install what that revision
@@ -121,7 +121,7 @@ censused; the two scripts that materialise a HEAD database pass
 **Three callers must produce identical infrastructure**, the contract
 :mod:`app.append_only_infrastructure` states: the Alembic revisions that
 install it (``e616adf7fe22`` the band, ``b7d2e4f19a63`` the figure arm,
-``a3e58c0d7b16`` the row arm),
+``a3e58c0d7b16`` the row arm, ``c5e08d3f6a41`` the pair arm for the band),
 ``scripts/init_database.py`` and ``scripts/build_test_template.py``.  The
 test image's check counts :data:`SIDE_BAND_TRIGGERS` on the baked template,
 so a template missing an attachment is rebuilt rather than trusted.
@@ -141,9 +141,18 @@ from app.deleted_row_infrastructure import ROW_WRITE_LOCK
 #: declared.
 BAND_ARM = "band"
 
+#: The arm that takes the first one's place (``c5e08d3f6a41``, step#7250): a settled
+#: transfer holds a record on each side or on neither, and one that is not settled holds
+#: none, whether or not a record states a day.  It answers the same events, so it has the
+#: band's attachments; the one that watches a side's day has nothing to find in it.
+PAIR_ARM = "pair"
+
+#: What says how many records a transfer holds: every arm set names exactly one.
+_COUNTS = (BAND_ARM, PAIR_ARM)
+
 #: The second arm (``b7d2e4f19a63``): the transfer's settled figure agrees
-#: with its records and its status.  It reads the band's record counts, so it
-#: extends the band arm and means nothing without it.
+#: with its records and its status.  It reads the record counts the band arm, or the
+#: pair arm, takes, so it extends whichever stands and means nothing without one.
 FIGURE_ARM = "figure"
 
 #: The third arm (``a3e58c0d7b16``, step#6229): a row that is not settled
@@ -151,9 +160,8 @@ FIGURE_ARM = "figure"
 #: neither of the transfer arms' text.
 ROW_ARM = "row"
 
-#: Every arm this module builds, in the order they were added: the tuple a
-#: HEAD database is made of.
-ALL_ARMS: tuple[str, ...] = (BAND_ARM, FIGURE_ARM, ROW_ARM)
+#: The tuple a HEAD database is made of: every arm but the one another took the place of.
+ALL_ARMS: tuple[str, ...] = (PAIR_ARM, FIGURE_ARM, ROW_ARM)
 
 #: The check, asked of one transfer.
 _CHECK_FUNCTION = "budget.refuse_a_side_record_off_its_band_for"
@@ -164,8 +172,8 @@ _TRIGGER_FUNCTION = "budget.refuse_a_side_record_off_its_band"
 #: The trigger function the row arm's two attachments run.
 _ROW_FUNCTION = "budget.refuse_a_payment_under_an_unpaid_row"
 
-#: ``(trigger name, schema-qualified table)`` for every attachment, the band
-#: arm's first.  Exported so the image check can count them and a lift can
+#: ``(trigger name, schema-qualified table)`` for every attachment, the band's
+#: (and the pair arm's) first.  Exported so the image check can count them and a lift can
 #: name them.
 SIDE_BAND_TRIGGERS: tuple[tuple[str, str], ...] = (
     ("ck_side_record_band_on_insert", "budget.transaction_entries"),
@@ -195,8 +203,9 @@ DECLARE
 #: The figure arm's one variable, declared only when the arm is installed.
 _FIGURE_DECLARATION_SQL = "    v_figure numeric(12, 2);\n"
 
-#: The band arm's clauses, byte for byte what ``e616adf7fe22`` installed.
-_BAND_BODY_SQL = f"""BEGIN
+#: The transfer's status and its records, counted: what the band arm and the pair arm
+#: each judge.
+_COUNT_BODY_SQL = """BEGIN
     IF p_transfer_id IS NULL THEN
         RETURN;
     END IF;
@@ -213,7 +222,11 @@ _BAND_BODY_SQL = f"""BEGIN
     FROM budget.transaction_entries e
     WHERE e.expense_transfer_id = p_transfer_id
        OR e.income_transfer_id = p_transfer_id;
-    IF v_settled AND (v_undated > 0 OR v_dated NOT IN (0, 2)) THEN
+"""
+
+#: The band arm's clauses: with the count before them, byte for byte what
+#: ``e616adf7fe22`` installed.
+_BAND_BODY_SQL = f"""    IF v_settled AND (v_undated > 0 OR v_dated NOT IN (0, 2)) THEN
         RAISE EXCEPTION
             'transfer % is settled but its sides hold % dated and % '
             'un-dated payment record(s): a settled transfer records each '
@@ -230,8 +243,25 @@ _BAND_BODY_SQL = f"""BEGIN
     END IF;
 """
 
-#: The figure arm's clauses, after the band's: a state both arms refuse is
-#: worded by the band.  The record count is the band's (``v_dated +
+#: The pair arm's clauses, over the same count.
+_PAIR_BODY_SQL = f"""    IF v_settled AND v_dated + v_undated NOT IN (0, 2) THEN
+        RAISE EXCEPTION
+            'transfer % is settled but holds % payment record(s): a settled '
+            'transfer records each side, or neither when it closed at zero (rule '
+            '{_TRIGGER_FUNCTION})',
+            p_transfer_id, v_dated + v_undated;
+    END IF;
+    IF NOT v_settled AND v_dated + v_undated > 0 THEN
+        RAISE EXCEPTION
+            'transfer % is not settled but holds % payment record(s): undoing a '
+            'payment removes them, and only a settled transfer records one (rule '
+            '{_TRIGGER_FUNCTION})',
+            p_transfer_id, v_dated + v_undated;
+    END IF;
+"""
+
+#: The figure arm's clauses, after the band's or the pair's: a state both arms refuse is
+#: worded by the first.  The record count is the band's (``v_dated +
 #: v_undated``): two records when the figure is above zero, none otherwise,
 #: so ONE record is refused whatever the figure.  No ``CASE`` in an ``IF``:
 #: PL/pgSQL ends an ``IF``'s condition at its first ``THEN``.
@@ -330,7 +360,7 @@ $$ LANGUAGE plpgsql
 #: adds -- with attachments on columns that revision creates -- is never
 #: installed by a replay of ``e616adf7fe22``, whose literal ``(BAND_ARM,)``
 #: predates those columns (the per-arm shape of
-#: ``deleted_row_infrastructure._arms_rows``).
+#: ``deleted_row_infrastructure._arms_rows``).  The band's are the pair arm's too.
 _ARM_OF = {
     "ck_side_record_band_on_insert": BAND_ARM,
     "ck_side_record_band_on_update": BAND_ARM,
@@ -395,7 +425,7 @@ _FIRING = {
 
 
 def _check_function_sql(arms: tuple[str, ...]) -> str:
-    """Return the check function's ``CREATE`` for *arms*: the band's, then each later arm's.
+    """Return the check function's ``CREATE`` for *arms*: the count's, then each arm's.
 
     Composed rather than one literal so a revision's arm tuple decides the
     text: ``(BAND_ARM,)`` yields exactly what ``e616adf7fe22`` installed, a
@@ -405,7 +435,8 @@ def _check_function_sql(arms: tuple[str, ...]) -> str:
     return (
         _CHECK_HEAD_SQL
         + (_FIGURE_DECLARATION_SQL if figure else "")
-        + _BAND_BODY_SQL
+        + _COUNT_BODY_SQL
+        + (_PAIR_BODY_SQL if PAIR_ARM in arms else _BAND_BODY_SQL)
         + (_FIGURE_BODY_SQL if figure else "")
         + _CHECK_TAIL_SQL
     )
@@ -416,21 +447,23 @@ def _reject_unknown_arms(arms: tuple[str, ...]) -> None:
 
     Raises:
         ValueError: When *arms* names an arm this module does not build, or
-            omits :data:`BAND_ARM` -- which every arm set needs: the figure
-            arm reads the band's record counts and attaches nothing that
+            does not name exactly one of :data:`BAND_ARM` and :data:`PAIR_ARM` -- which
+            every arm set needs: the figure
+            arm reads the record counts and attaches nothing that
             grades a record on its own, and no revision holds the row arm
-            without the band.
+            without one.
     """
-    unknown = tuple(arm for arm in arms if arm not in ALL_ARMS)
+    builds = (*_COUNTS, FIGURE_ARM, ROW_ARM)
+    unknown = tuple(arm for arm in arms if arm not in builds)
     if unknown:
         raise ValueError(
             f"apply_side_band_infrastructure: unknown arm(s) {unknown}; this "
-            f"module builds {ALL_ARMS}."
+            f"module builds {builds}."
         )
-    if BAND_ARM not in arms:
+    if sum(arm in arms for arm in _COUNTS) != 1:
         raise ValueError(
-            f"apply_side_band_infrastructure: {arms} omits {BAND_ARM!r}, which "
-            "every arm set extends; a database with no band rule is "
+            f"apply_side_band_infrastructure: {arms} must name exactly one of {_COUNTS}, "
+            "which every other arm extends; a database with no band rule is "
             "remove_side_band_infrastructure."
         )
 
@@ -469,7 +502,7 @@ def apply_side_band_infrastructure(
     for name, table in SIDE_BAND_TRIGGERS:
         executor(f"DROP TRIGGER IF EXISTS {name} ON {table}")
         arm = _ARM_OF[name]
-        if arm in arms:
+        if arm in arms or (arm == BAND_ARM and PAIR_ARM in arms):
             function = _ROW_FUNCTION if arm == ROW_ARM else _TRIGGER_FUNCTION
             executor(
                 f"CREATE CONSTRAINT TRIGGER {name} "

@@ -27,7 +27,7 @@ class TestPeriodHeaderDateFormat:
     Non-current-year periods include 2-digit year (e.g., '3/26/27').
     """
 
-    def _make_periods(self, db, seed_user, start_date, num_periods=6):
+    def _make_periods(self, seed_user, start_date, num_periods=6):
         """Helper: generate pay periods and set anchor to the first one."""
         periods = record_paydays_across_a_hole(
             user_id=seed_user["user"].id,
@@ -49,7 +49,7 @@ class TestPeriodHeaderDateFormat:
         with app.app_context():
             today = date.today()
             start = today - timedelta(days=28)
-            self._make_periods(db, seed_user, start)
+            self._make_periods(seed_user, start)
 
             # The grid starts at the current period -- find it.
             current = current_pay_period(
@@ -108,7 +108,7 @@ class TestPeriodHeaderDateFormat:
             target = date(today.year + 1, 1, 15)
             num_periods = ((target - start).days // 14) + 2
             periods = self._make_periods(
-                db, seed_user, start, num_periods=num_periods,
+                seed_user, start, num_periods=num_periods,
             )
 
             # Find a period whose start_date is in the next year.
@@ -139,7 +139,7 @@ class TestPeriodHeaderDateFormat:
             past_start = date(today.year - 1, 6, 1)
             days_to_today = (today - past_start).days
             num = (days_to_today // 14) + 4
-            periods = self._make_periods(db, seed_user, past_start, num_periods=num)
+            periods = self._make_periods(seed_user, past_start, num_periods=num)
 
             current_period = current_pay_period(
                 seed_user["user"].id
@@ -159,7 +159,7 @@ class TestPeriodHeaderDateFormat:
             start = today - timedelta(days=28)
             days_to_next_year = (date(today.year + 1, 2, 1) - start).days
             num = (days_to_next_year // 14) + 2
-            periods = self._make_periods(db, seed_user, start, num_periods=num)
+            periods = self._make_periods(seed_user, start, num_periods=num)
 
             future_period = None
             for p in periods:
@@ -187,7 +187,7 @@ class TestPeriodHeaderDateFormat:
             start = today - timedelta(days=28)
             days_to_next_year = (date(today.year + 1, 2, 1) - start).days
             num = (days_to_next_year // 14) + 2
-            periods = self._make_periods(db, seed_user, start, num_periods=num)
+            periods = self._make_periods(seed_user, start, num_periods=num)
 
             # Find the last current-year period and first next-year period.
             last_current = None
@@ -224,7 +224,7 @@ class TestPeriodHeaderDateFormat:
         with app.app_context():
             today = date.today()
             start = today - timedelta(days=56)
-            periods = self._make_periods(db, seed_user, start)
+            periods = self._make_periods(seed_user, start)
 
             expense_type = (
                 db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -263,7 +263,7 @@ class TestPeriodHeaderDateFormat:
         with app.app_context():
             today = date.today()
             start = today - timedelta(days=14)
-            self._make_periods(db, seed_user, start)
+            self._make_periods(seed_user, start)
 
             resp = auth_client.get("/grid")
             assert resp.status_code == 200
@@ -279,7 +279,7 @@ class TestPeriodHeaderDateFormat:
         with app.app_context():
             today = date.today()
             start = today - timedelta(days=14)
-            self._make_periods(db, seed_user, start)
+            self._make_periods(seed_user, start)
 
             assert 'id="grid-summary"' in table_read(auth_client)
 
@@ -290,7 +290,7 @@ class TestPeriodHeaderDateFormat:
             jan1 = date(today.year, 1, 1)
             days_to_today = (today - jan1).days
             num = max((days_to_today // 14) + 4, 6)
-            periods = self._make_periods(db, seed_user, jan1, num_periods=num)
+            periods = self._make_periods(seed_user, jan1, num_periods=num)
 
             current_period = current_pay_period(
                 seed_user["user"].id
@@ -311,7 +311,7 @@ class TestPeriodHeaderDateFormat:
             start = today - timedelta(days=14)
             days_to_dec18 = (dec18 - start).days
             num = (days_to_dec18 // 14) + 4
-            periods = self._make_periods(db, seed_user, start, num_periods=num)
+            periods = self._make_periods(seed_user, start, num_periods=num)
 
             # Find the last period starting in the current year.
             dec_period = None
@@ -371,9 +371,8 @@ class TestTooltipContent:
             r'<span class="txn-open"[^>]*title="([^"]*)"', html,
         )
 
-    def test_tooltip_contains_full_amount_with_cents(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_contains_full_amount_with_cents(self, app, auth_client, seed_user):
         """Tooltip shows the full dollar amount with two decimal places,
         including comma-separated thousands (e.g. $1,234.56).
         """
@@ -404,9 +403,8 @@ class TestTooltipContent:
                 t.startswith("$1,235 ") or t == "$1,235" for t in titles
             ), "Tooltip should show cents, not rounded amount"
 
-    def test_tooltip_shows_actual_vs_estimated_when_different(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_shows_actual_vs_estimated_when_different(self, app, auth_client, seed_user):
         """When actual_amount differs from estimated_amount, the tooltip shows
         both: '$487.32 (est: $500.00)'.
         """
@@ -434,9 +432,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "$487.32" in t and "(est: $500.00)" in t]
             assert matching, f"Expected '$487.32 (est: $500.00)', got: {titles}"
 
-    def test_tooltip_hides_estimate_when_amounts_equal(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_hides_estimate_when_amounts_equal(self, app, auth_client, seed_user):
         """When actual_amount equals estimated_amount, the tooltip shows only
         the amount without the '(est: ...)' comparison.
         """
@@ -467,9 +464,8 @@ class TestTooltipContent:
                 "Tooltip should not show '(est:' when amounts are equal"
             )
 
-    def test_tooltip_includes_paid_status(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_includes_paid_status(self, app, auth_client, seed_user):
         """Tooltip includes '-- Paid' for transactions with Paid status."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -495,9 +491,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "-- Paid" in t]
             assert matching, f"Expected tooltip with '-- Paid', got: {titles}"
 
-    def test_tooltip_includes_projected_status(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_includes_projected_status(self, app, auth_client, seed_user):
         """Tooltip includes '-- Projected' for projected transactions."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -522,9 +517,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "-- Projected" in t]
             assert matching, f"Expected tooltip with '-- Projected', got: {titles}"
 
-    def test_tooltip_includes_notes(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_includes_notes(self, app, auth_client, seed_user):
         """Tooltip includes notes when present on the transaction."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -550,9 +544,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "-- Auto-pay on the 15th" in t]
             assert matching, f"Expected notes in tooltip, got: {titles}"
 
-    def test_tooltip_no_trailing_separator_when_no_notes(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_no_trailing_separator_when_no_notes(self, app, auth_client, seed_user):
         """When notes are empty/None, the tooltip does not have a trailing
         '-- ' separator with nothing after it.
         """
@@ -586,9 +579,8 @@ class TestTooltipContent:
                     f"Tooltip has trailing separator: '{title}'"
                 )
 
-    def test_tooltip_handles_zero_amount(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_handles_zero_amount(self, app, auth_client, seed_user):
         """Tooltip renders $0.00 correctly for a zero-amount transaction."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -613,9 +605,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "$0.00" in t]
             assert matching, f"Expected tooltip with $0.00, got: {titles}"
 
-    def test_tooltip_handles_large_amount(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_handles_large_amount(self, app, auth_client, seed_user):
         """Tooltip formats large amounts with comma-separated thousands."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -640,9 +631,8 @@ class TestTooltipContent:
             matching = [t for t in titles if "$12,345.67" in t]
             assert matching, f"Expected tooltip with $12,345.67, got: {titles}"
 
-    def test_tooltip_survives_htmx_cell_update(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_survives_htmx_cell_update(self, app, auth_client, seed_user):
         """After a PATCH update via quick edit, the re-rendered cell includes
         a title attribute with the updated amount (server-side rendering).
         """
@@ -678,9 +668,8 @@ class TestTooltipContent:
                 f"Expected $95.50 in PATCH response title, got: {html[:500]}"
             )
 
-    def test_tooltip_no_redundant_name(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_tooltip_no_redundant_name(self, app, auth_client, seed_user):
         """The tooltip does NOT contain the transaction name (it moved to
         the row header in Commit #15).
         """

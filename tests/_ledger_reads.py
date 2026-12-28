@@ -111,6 +111,26 @@ def records_corrections(account_id, scenario_id):
     return account_corrections(walk, assertion_corrections(walk, None))
 
 
+def keep_only(monkeypatch, keeps):
+    """Make every read of this module answer only the lines *keeps* accepts.
+
+    A wrong read, for a test proving that an assertion built on these reads
+    fails when the ledger's own read loses lines.
+
+    Args:
+        monkeypatch: The test's, which puts the true read back.
+        keeps: Called with each :class:`~app.services.ledger_lines.LedgerLine`;
+            true for one to keep.
+    """
+    true_read = worked_out_lines
+
+    def wrong_read(ctx):
+        """The true read's lines, less those *keeps* refuses."""
+        return [line for line in true_read(ctx) if keeps(line)]
+
+    monkeypatch.setattr(f"{__name__}.worked_out_lines", wrong_read)
+
+
 def scenario_lines(db_session, scenario_id):
     """Return every worked-out line of *scenario_id*'s owner in that scenario.
 

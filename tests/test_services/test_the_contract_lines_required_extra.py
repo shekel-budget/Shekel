@@ -28,6 +28,7 @@ from typing import NamedTuple
 
 import pytest
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.amortization_engine import calculate_monthly_payment
 from app.services.balance_at import BalanceContext
@@ -50,7 +51,7 @@ from app.services.loan_ledger import (
     with_contract_charges,
 )
 from app.services.loan_loaders import LoanAnchorFact
-from tests._test_helpers import create_loan_account, first_zero_balance_due
+from tests._test_helpers import create_loan_account, first_zero_balance_due, LoanSpec
 from tests.oracles.loan_monthly_composition import rate_period
 
 _ZERO = Decimal("0.00")
@@ -492,9 +493,7 @@ class TestTheSearchStartsAfterAMissedInstallment:
 class TestTheSeamsReader:
     """``balance_at.loan_contract_required_extra`` over a stored loan, off the pass."""
 
-    def test_it_searches_the_stored_loans_contract_line_on_the_read_day(
-        self, app, db, seed_user,
-    ):
+    def test_it_searches_the_stored_loans_contract_line_on_the_read_day(self, app, seed_user):
         """The $200,000 / 6.5% / 360 loan stored from Jan 1, 2026, read that day: $478.08.
 
         The search over the hand-stated loan above, reached through the
@@ -503,9 +502,11 @@ class TestTheSeamsReader:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Thirty Years",
-                principal=Decimal("200000.00"), rate=Decimal("0.06500"),
-                term=360, origination_date=date(2026, 1, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Thirty Years", principal=Decimal("200000.00"), rate=Decimal("0.06500"),
+                    term=360, origination_date=date(2026, 1, 1), payment_day=1,
+                ),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id, date(2026, 1, 1))

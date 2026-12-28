@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from filler import run_pass
 from stand_in import DEBIAN, INPUTS, PYTHON_LAYERS, RELEASE, Filling, layer_of
 from stock import Stock
 from store import Store
@@ -62,7 +63,7 @@ class TestWhatIsStored:
         self, filling: Filling, debian: dict[str, str],
     ) -> None:
         """Over plain HTTP, as the Dockerfile's apt asks, though the filler asked over TLS."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert _served(filling, debian) == _published(filling, debian)
         assert len(debian) == 6 and "/g%2b%2b_14-1_amd64.deb" in debian["g++"]
         assert not any(address.startswith("http:") for address, _ in filling.site.asked)
@@ -71,7 +72,7 @@ class TestWhatIsStored:
     def test_a_package_no_step_installs_is_not_stored(self, filling: Filling) -> None:
         """Debian has tens of thousands."""
         served = filling.site.debian(NEWER | {"unwanted": "1-1"})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert [name for name, content in _served(filling, served).items()
                 if content is None] == ["unwanted"]
 
@@ -82,7 +83,7 @@ class TestWhatIsStored:
         of lists.
         """
         debian = filling.site.debian(NEWER | {"openssl": "3.5-1", "zlib1g": "1-1"})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         _asked(filling)
         filling.git("switch", "--quiet", "--create", "more")
         image = filling.site.image(f"{HUB}/library/python", *PYTHON_LAYERS,
@@ -90,10 +91,10 @@ class TestWhatIsStored:
         filling.push({"Dockerfile": filling.site.real(SMALL["Dockerfile"])
                       .replace(filling.site.digests["b"], image)
                       .replace("libpq-dev g++", "libpq-dev zlib1g")})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert _asked(filling) == [RELEASE, debian["zlib1g"].rpartition("/debian/")[2]]
         assert _served(filling, debian) == _published(filling, debian)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert _asked(filling) == []
 
 
@@ -103,14 +104,14 @@ class TestEachDay:
     @pytest.mark.usefixtures("debian")
     def test_a_days_old_copy_is_fetched_anew_and_not_before(self, filling: Filling) -> None:
         """Only what changed is downloaded, and a job sees the new list and package."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         _asked(filling)
         newer = filling.site.debian(NEWER)
         _made_ago(filling, 0.99)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert _asked(filling) == []
         _made_ago(filling, 1.01)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         changed = [newer[name].rpartition("/debian/")[2]
                    for name in ("release", "list", "openssl")]
         assert sorted(_asked(filling)) == sorted(changed)
@@ -120,12 +121,12 @@ class TestEachDay:
         self, filling: Filling, debian: dict[str, str],
     ) -> None:
         """Its list and its packages, for one refresh more; then they go, and their files too."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         before = _published(filling, debian) | {"release": None}
         for day in range(2):
             newer = filling.site.debian(NEWER | {"openssl": f"3.5-{day + 2}"})
             _made_ago(filling, 1.01)
-            filling.filler.run_pass()
+            run_pass(filling.filler)
             served = _served(filling, debian)
             assert served["release"] == _published(filling, newer)["release"]
             kept = before if day == 0 else before | {"list": None, "openssl": None}
@@ -155,7 +156,7 @@ class TestWhenItCannotBeFetched:
         """A job is answered as before the fault, and then with the newest."""
         monkeypatch.setattr("filler._RETRY_SECONDS", 0)
         older = filling.site.debian(NEWER | {"openssl": "3.5-1"})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         before = _published(filling, older)
         newer = filling.site.debian(NEWER, "altered" if "signed" in fault else "signed")
         if "signed" not in fault:
@@ -165,7 +166,7 @@ class TestWhenItCannotBeFetched:
         _made_ago(filling, 1.01)
         capsys.readouterr()
 
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert _served(filling, older) == before
         said, = (line for line in capsys.readouterr().out.splitlines()
                  if line.startswith("Debian"))
@@ -173,14 +174,14 @@ class TestWhenItCannotBeFetched:
         assert why in said
 
         newer = filling.site.debian(NEWER)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert _served(filling, newer) == _published(filling, newer)
 
     def test_debian_is_not_asked_again_at_once(self, filling: Filling) -> None:
         """One request, for the list it does not have, and none in the next pass."""
         filling.site.serve(f"{DEBIAN}{RELEASE}", b"", 404)
-        filling.filler.run_pass()
-        filling.filler.run_pass()
+        run_pass(filling.filler)
+        run_pass(filling.filler)
         assert _asked(filling) == [RELEASE]
 
     def test_a_step_apt_refuses_is_left_out_and_stops_no_other(
@@ -190,8 +191,8 @@ class TestWhenItCannotBeFetched:
         filling.git("switch", "--quiet", "--create", "wrong")
         filling.push({"Dockerfile": filling.site.real(SMALL["Dockerfile"])
                       .replace("install -y libpq5", "install -y nosuch")})
-        filling.filler.run_pass()
-        filling.filler.run_pass()
+        run_pass(filling.filler)
+        run_pass(filling.filler)
         assert _served(filling, debian) == _published(filling, debian)
         said = capsys.readouterr().out
         assert said.count("apt-get install -y nosuch: E: Unable to locate package nosuch") == 1
@@ -204,13 +205,13 @@ class TestWhenItCannotBeFetched:
         address = filling.site.pin_at(f"{HUB}/library/python").address
         answer = filling.site.served[address]
         filling.site.serve(address, b"", 404)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert _asked(filling) == [] and not (filling.store / "maps" / "debian.json").exists()
         filling.site.served[address] = answer
         filling.git("switch", "--quiet", "--create", "waits")
         filling.push({"Dockerfile": filling.site.real(SMALL["Dockerfile"])
                       .replace(filling.site.digests["b"], "f" * 64)})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert _served(filling, debian) == _published(filling, debian), "the other branch's steps"
 
     @pytest.mark.parametrize("program, why", [
@@ -229,50 +230,46 @@ class TestWhenItCannotBeFetched:
             monkeypatch.setattr("debian.SANDBOX", (str(bwrap),))
         else:
             bwrap.write_text(program, encoding="utf-8")
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert why in capsys.readouterr().out
         in_git = sum(pin.kind in ("git", "tag") for pin in INPUTS)
         assert len(filling.held()) == len(list(filling.store.glob("maps/*"))) + in_git
 
 
-class TestTheImage:
-    """The files apt runs among: the image's own, as Docker would lay them."""
-
-    @pytest.mark.parametrize("layer, why", [
-        (layer_of({"../.wh.victim": b""}), "deletes a file outside itself: ../.wh.victim"),
-        (layer_of({"../victim": b"gone"}), "does not unpack: '../victim' would be extracted to"),
-        (b"no archive", "does not unpack: "),
-    ], ids=["deletes", "writes", "no archive"])
-    def test_an_image_that_reaches_outside_itself_or_does_not_unpack_is_refused(
-        self, filling: Filling, capsys: pytest.CaptureFixture[str], layer: bytes, why: str,
-    ) -> None:
-        """Nothing of this computer's is touched, and the filler goes on."""
-        victim = filling.store / "parts" / "victim"
-        victim.write_text("here", encoding="utf-8")
-        digest = filling.site.image(f"{HUB}/library/python", layer)
-        filling.push({"Dockerfile": filling.site.real(SMALL["Dockerfile"])
-                      .replace(filling.site.digests["b"], digest)})
-        filling.filler.run_pass()
-        assert f"the image {why}" in capsys.readouterr().out
-        assert victim.read_text(encoding="utf-8") == "here"
+@pytest.mark.parametrize("layer, why", [
+    (layer_of({"../.wh.victim": b""}), "deletes a file outside itself: ../.wh.victim"),
+    (layer_of({"../victim": b"gone"}), "does not unpack: '../victim' would be extracted to"),
+    (b"no archive", "does not unpack: "),
+], ids=["deletes", "writes", "no archive"])
+def test_an_image_that_reaches_outside_itself_or_does_not_unpack_is_refused(
+    filling: Filling, capsys: pytest.CaptureFixture[str], layer: bytes, why: str,
+) -> None:
+    """The files apt runs among are the image's own, as Docker would lay them: nothing of this
+    computer's is touched, and the filler goes on."""
+    victim = filling.store / "parts" / "victim"
+    victim.write_text("here", encoding="utf-8")
+    digest = filling.site.image(f"{HUB}/library/python", layer)
+    filling.push({"Dockerfile": filling.site.real(SMALL["Dockerfile"])
+                  .replace(filling.site.digests["b"], digest)})
+    run_pass(filling.filler)
+    assert f"the image {why}" in capsys.readouterr().out
+    assert victim.read_text(encoding="utf-8") == "here"
 
 
-class TestTheirAge:
-    """``debian.py STORE``, whose failure is what tells Josh."""
-
-    @pytest.mark.parametrize("days, status, said", [
-        (None, 1, "Debian's packages have never been fetched.  The app image"),
-        (1.9, 0, "Debian's packages were last fetched 1.9 days ago"),
-        (2.1, 1, "Debian's packages were last fetched 2.1 days ago.  The app image"),
-    ])
-    def test_over_two_days_is_a_failure(
-        self, filling: Filling, days: float | None, status: int, said: str,
-    ) -> None:
-        """By the Python and the flags its unit runs it with."""
-        if days is not None:
-            filling.filler.run_pass()
-            _made_ago(filling, days)
-        ran = subprocess.run([sys.executable, "-EsB", HERE / "debian.py", filling.store],
-                             check=False, capture_output=True, text=True, timeout=60)
-        assert ran.returncode == status
-        assert (ran.stderr if status else ran.stdout).startswith(said)
+@pytest.mark.parametrize("days, status, said", [
+    (None, 1, "Debian's packages have never been fetched.  The app image"),
+    (1.9, 0, "Debian's packages were last fetched 1.9 days ago"),
+    (2.1, 1, "Debian's packages were last fetched 2.1 days ago.  The app image"),
+])
+def test_packages_over_two_days_old_are_a_failure(
+    filling: Filling, days: float | None, status: int, said: str,
+) -> None:
+    """``debian.py STORE``, whose failure is what tells Josh, by the Python and the flags its
+    unit runs it with."""
+    if days is not None:
+        run_pass(filling.filler)
+        _made_ago(filling, days)
+    ran = subprocess.run([sys.executable, "-EsB", HERE / "debian.py", filling.store],
+                         check=False, capture_output=True, text=True, timeout=60)
+    assert ran.returncode == status
+    assert (ran.stderr if status else ran.stdout).startswith(said)

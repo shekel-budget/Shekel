@@ -157,7 +157,7 @@ def _a_profile_with_the_line_twice_a_month(seed_user):
     line = make_flat_paycheck_line(
         profile, "Imputed Income", "4.14", PaycheckLineKindEnum.IMPUTED_INCOME,
     )
-    make_line_cadence_rule(db.session, line, 24)
+    make_line_cadence_rule(line, 24)
     db.session.commit()
     return profile
 

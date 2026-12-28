@@ -36,18 +36,15 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from app.services.outstanding_difference import StretchKind
+from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
 from tests._test_helpers import (
     account_never_asserted,
     create_account_of_type,
     freeze_today,
-)
-from tests.test_services.test_outstanding_difference import (
-    _assert_balance,
-    _opened_on,
-    _settle,
 )
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
@@ -120,7 +117,7 @@ class TestTheRulingsWorkedExample:
         """
         freeze_today(monkeypatch, date(2026, 4, 1))
 
-    def _build(self, seed_user, seed_periods, db, *, reconciled=False):
+    def _build(self, seed_user, seed_periods, *, reconciled=False):
         """Books open 2026-02-01; a statement whose lines run Jan 1 - Mar 31.
 
         **The two edge lines are the ruling's "statement Jan 1 - Mar 31" as
@@ -141,9 +138,9 @@ class TestTheRulingsWorkedExample:
         the paybacks, and the bill on the day the bank paid it.  The balance
         declared on Mar 31 is what the books then produce.
         """
-        account = _opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
+        account = an_account_opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
         _seed_import(
-            db, account,
+            account,
             lines=[(date(2026, 1, 1), "-10.00"),
                    (date(2026, 2, 10), "-400.00"),
                    (date(2026, 3, 7), "-120.00"),
@@ -158,21 +155,19 @@ class TestTheRulingsWorkedExample:
             rows.append((seed_periods[4], "120.00", date(2026, 3, 5)))
         rows.append((seed_periods[6], "5.00", date(2026, 3, 31)))
         for period, amount, day in rows:
-            _settle(seed_user, period, amount, day, account=account)
-        _assert_balance(
-            seed_user, db, "475.00" if reconciled else "480.00",
+            a_row_settled_on(seed_user, period, amount, day, account=account)
+        a_balance_typed_on(
+            seed_user, "475.00" if reconciled else "480.00",
             date(2026, 3, 31), account=account,
         )
         db.session.commit()
         return account
 
-    def test_the_stretches_are_the_ones_the_ruling_names(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_stretches_are_the_ones_the_ruling_names(self, app, seed_user, seed_periods):
         """Feb 10-11 one stretch; Mar 5 and Mar 7 two; 58 days in all."""
         with app.app_context():
             listing = _listed(
-                seed_user, self._build(seed_user, seed_periods, db),
+                seed_user, self._build(seed_user, seed_periods),
             )
 
             assert _shape(listing) == [
@@ -196,7 +191,7 @@ class TestTheRulingsWorkedExample:
             _assert_partition(listing)
 
     def test_a_statement_that_DECLARES_its_days_needs_no_edge_lines(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The ruling's example from a card's file: the same stretches, quiet edges.
 
@@ -208,9 +203,9 @@ class TestTheRulingsWorkedExample:
         reconcile.*  Books: ``1000.00 - 395.00 - 120.00 = 485.00``.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
+            account = an_account_opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
             _seed_import(
-                db, account, period=(date(2026, 1, 1), date(2026, 3, 31)),
+                account, period=(date(2026, 1, 1), date(2026, 3, 31)),
                 lines=[(date(2026, 2, 10), "-400.00"),
                        (date(2026, 3, 7), "-120.00")],
             )
@@ -220,9 +215,9 @@ class TestTheRulingsWorkedExample:
                 (seed_periods[2], "150.00", date(2026, 2, 11)),
                 (seed_periods[4], "120.00", date(2026, 3, 5)),
             ):
-                _settle(seed_user, period, amount, day, account=account)
-            _assert_balance(
-                seed_user, db, "485.00", date(2026, 3, 31), account=account,
+                a_row_settled_on(seed_user, period, amount, day, account=account)
+            a_balance_typed_on(
+                seed_user, "485.00", date(2026, 3, 31), account=account,
             )
             db.session.commit()
 
@@ -241,9 +236,7 @@ class TestTheRulingsWorkedExample:
             assert (listing.books.day_count, listing.books.compared) == (58, 58)
             _assert_partition(listing)
 
-    def test_each_disagreeing_day_names_what_differs(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_each_disagreeing_day_names_what_differs(self, app, seed_user, seed_periods):
         """The lines and rows on each day, and the residue they leave.
 
         Positive residue is the app moving MORE into the account than the
@@ -252,7 +245,7 @@ class TestTheRulingsWorkedExample:
         """
         with app.app_context():
             listing = _listed(
-                seed_user, self._build(seed_user, seed_periods, db),
+                seed_user, self._build(seed_user, seed_periods),
             )
             listed = {
                 day.comparison.day: day
@@ -282,13 +275,11 @@ class TestTheRulingsWorkedExample:
                 "120.00",
             )
 
-    def test_only_a_DISAGREEING_stretch_carries_days_here(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_only_a_DISAGREEING_stretch_carries_days_here(self, app, seed_user, seed_periods):
         """Every day of a disagreeing stretch is named; no agreeing day is."""
         with app.app_context():
             listing = _listed(
-                seed_user, self._build(seed_user, seed_periods, db),
+                seed_user, self._build(seed_user, seed_periods),
             )
 
             for stretch in listing.stretches:
@@ -298,7 +289,7 @@ class TestTheRulingsWorkedExample:
                     assert stretch.days == ()
 
     def test_after_the_reconcile_s_acts_the_books_span_RECONCILES(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The completion test is reachable: one agreeing stretch, 58 days.
 
@@ -308,7 +299,7 @@ class TestTheRulingsWorkedExample:
         with app.app_context():
             listing = _listed(
                 seed_user,
-                self._build(seed_user, seed_periods, db, reconciled=True),
+                self._build(seed_user, seed_periods, reconciled=True),
             )
 
             assert _shape(listing) == [
@@ -319,9 +310,7 @@ class TestTheRulingsWorkedExample:
             assert listing.books.reconciles is True
             _assert_partition(listing)
 
-    def test_the_days_before_the_books_are_set_apart(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_days_before_the_books_are_set_apart(self, app, seed_user, seed_periods):
         """Jan 1 - Feb 1: 32 imported days, outside the span and its counts.
 
         Feb 1 is the day the books OPEN -- its close is the opening level
@@ -329,7 +318,7 @@ class TestTheRulingsWorkedExample:
         """
         with app.app_context():
             listing = _listed(
-                seed_user, self._build(seed_user, seed_periods, db),
+                seed_user, self._build(seed_user, seed_periods),
             )
 
             before = listing.before_books
@@ -345,11 +334,11 @@ class TestTheRulingsWorkedExample:
             assert listing.after_books is None
 
     def test_the_whole_span_is_the_verdict_the_card_already_carries(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """One grader, one span: the list's verdict IS the card's."""
         with app.app_context():
-            account = self._build(seed_user, seed_periods, db)
+            account = self._build(seed_user, seed_periods)
             ctx = BalanceContext.build(seed_user["user"].id)
 
             assert service.disagreement_list(account, ctx).books == (
@@ -360,9 +349,7 @@ class TestTheRulingsWorkedExample:
 class TestDaysNoStatementCovers:
     """A gap between two imports, and the tail after the last one."""
 
-    def test_a_GAP_and_a_TAIL_are_no_statement_yet(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_GAP_and_a_TAIL_are_no_statement_yet(self, app, seed_user, seed_periods):
         """Books open 2026-02-28; the latest balance is dated 2026-03-08.
 
         One import's lines run Mar 1-2 and the next's Mar 5-6, each with a
@@ -381,15 +368,15 @@ class TestDaysNoStatementCovers:
         compared / 1 disagreeing.*
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 2, 28))
+            account = an_account_opened_on(seed_user, date(2026, 2, 28))
             _seed_import(
-                db, account,
+                account,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
             )
             _seed_import(
-                db, account,
+                account,
                 lines=[(date(2026, 3, 5), "-25.00"),
                        (date(2026, 3, 6), "-10.00")],
                 file_name="second.csv",
@@ -399,12 +386,12 @@ class TestDaysNoStatementCovers:
                 (date(2026, 3, 3), "7.00"),
                 (date(2026, 3, 5), "25.00"), (date(2026, 3, 6), "10.00"),
             ):
-                _settle(
+                a_row_settled_on(
                     seed_user, seed_periods[4], amount, day,
                     account=account,
                 )
-            _assert_balance(
-                seed_user, db, "388.00", date(2026, 3, 8), account=account,
+            a_balance_typed_on(
+                seed_user, "388.00", date(2026, 3, 8), account=account,
             )
             db.session.commit()
 
@@ -446,7 +433,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
     """
 
     def test_a_books_day_before_the_first_entry_DISAGREES_rather_than_going_unread(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Books open 2026-01-01; nothing is recorded until Mar 19.
 
@@ -467,12 +454,12 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
                 anchor_balance=Decimal("500.00"),
             )
             _seed_import(
-                db, late,
+                late,
                 period=(date(2026, 1, 2), date(2026, 3, 19)),
                 lines=[(date(2026, 1, 2), "-40.00"),
                        (date(2026, 3, 19), "-15.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[5], "15.00", date(2026, 3, 19),
                 account=late,
             )
@@ -498,7 +485,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
             _assert_partition(listing)
 
     def test_QUIET_books_days_before_the_first_entry_let_the_span_RECONCILE(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A statement starting BEFORE the books, and nothing moving Jan 2-9.
 
@@ -520,16 +507,16 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
                 anchor_balance=Decimal("500.00"),
             )
             _seed_import(
-                db, late,
+                late,
                 lines=[(date(2025, 12, 31), "-10.00"),
                        (date(2026, 1, 10), "-40.00"),
                        (date(2026, 3, 19), "-15.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[0], "40.00", date(2026, 1, 10),
                 account=late,
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[5], "15.00", date(2026, 3, 19),
                 account=late,
             )
@@ -555,7 +542,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
             _assert_partition(listing)
 
     def test_a_line_ON_the_opening_day_is_set_apart_and_never_disagrees(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Books open 2026-02-02 and the bank posts ``-25.00`` that day.
 
@@ -567,18 +554,18 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
         the balance declared on Feb 5 is what the books then produce.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 2, 2))
+            account = an_account_opened_on(seed_user, date(2026, 2, 2))
             _seed_import(
-                db, account,
+                account,
                 lines=[(date(2026, 2, 2), "-25.00"),
                        (date(2026, 2, 4), "-40.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[2], "40.00", date(2026, 2, 4),
                 account=account,
             )
-            _assert_balance(
-                seed_user, db, "460.00", date(2026, 2, 5), account=account,
+            a_balance_typed_on(
+                seed_user, "460.00", date(2026, 2, 5), account=account,
             )
             db.session.commit()
 
@@ -605,7 +592,7 @@ class TestDaysTheComparisonCannotTake:
     """Imported days that were never compared, and why each was not."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_days_past_the_TWO_YEAR_drawing_bound_are_cut_at_a_window(self, app, seed_user, db):
+    def test_days_past_the_TWO_YEAR_drawing_bound_are_cut_at_a_window(self, app, seed_user):
         """The seeded account: books from 2024-01-05, a 789-day span.
 
         One import's lines run 2024-02-01 to 2026-03-03, so the comparison
@@ -621,9 +608,9 @@ class TestDaysTheComparisonCannotTake:
         opening year from costing a list of every day since.
         """
         with app.app_context():
-            _assert_balance(seed_user, db, "1000.00", date(2026, 3, 3))
+            a_balance_typed_on(seed_user, "1000.00", date(2026, 3, 3))
             _seed_import(
-                db, seed_user["account"],
+                seed_user["account"],
                 lines=[(date(2024, 2, 1), "-5.00"),
                        (date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
@@ -650,9 +637,7 @@ class TestDaysTheComparisonCannotTake:
 
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_old_window_ENDING_among_undrawn_days_is_cut_on_its_last_day(
-        self, app, seed_user, db,
-    ):
+    def test_an_old_window_ENDING_among_undrawn_days_is_cut_on_its_last_day(self, app, seed_user):
         """A firing control on the window's END edge -- found by review.
 
         The seeded account's books run from 2024-01-05.  An old statement's
@@ -664,15 +649,15 @@ class TestDaysTheComparisonCannotTake:
         among undrawn days.
         """
         with app.app_context():
-            _assert_balance(seed_user, db, "1000.00", date(2026, 3, 3))
+            a_balance_typed_on(seed_user, "1000.00", date(2026, 3, 3))
             _seed_import(
-                db, seed_user["account"],
+                seed_user["account"],
                 lines=[(date(2024, 1, 10), "-5.00"),
                        (date(2024, 1, 20), "-6.00")],
                 file_name="old.csv",
             )
             _seed_import(
-                db, seed_user["account"],
+                seed_user["account"],
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
                 file_name="new.csv",
@@ -694,7 +679,7 @@ class TestTheDaysAfterTheLatestBalance:
     """Imported days past the books span are graded, and kept out of it."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_EMPTY_span_lists_nothing_and_sets_the_statement_apart(self, app, seed_user, db):
+    def test_an_EMPTY_span_lists_nothing_and_sets_the_statement_apart(self, app, seed_user):
         """A brand-new account: books and its only balance on one day.
 
         The books open 2026-03-01 and the statement's lines run Mar 2-4 with
@@ -703,9 +688,9 @@ class TestTheDaysAfterTheLatestBalance:
         the span the reconcile is done against.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 1))
+            account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
-                db, account,
+                account,
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
@@ -730,19 +715,17 @@ class TestTheDaysAfterTheLatestBalance:
 class TestNoListWhereThereIsNoVerdict:
     """Each ``None`` the card answers, the list answers too."""
 
-    def test_an_account_with_NO_statement_has_NO_list(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_an_account_with_NO_statement_has_NO_list(self, app, seed_user, seed_periods):
         """Nobody imported a statement: an absence, not an empty list."""
         with app.app_context():
-            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
-            _assert_balance(seed_user, db, "1000.00", date(2026, 3, 3))
+            a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
+            a_balance_typed_on(seed_user, "1000.00", date(2026, 3, 3))
             db.session.commit()
 
             assert _listed(seed_user) is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_MODELLED_account_has_NO_list(self, app, seed_user, db):
+    def test_a_MODELLED_account_has_NO_list(self, app, seed_user):
         """Ruling R-FO: an HYSA's balance is not a check against cash."""
         with app.app_context():
             hysa = create_account_of_type(
@@ -754,7 +737,7 @@ class TestNoListWhereThereIsNoVerdict:
             assert _listed(seed_user, hysa) is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_account_that_has_ASSERTED_NOTHING_has_NO_list(self, app, seed_user, db):
+    def test_an_account_that_has_ASSERTED_NOTHING_has_NO_list(self, app, seed_user):
         """No declaration, so no span to list."""
         with app.app_context():
             orphan = account_never_asserted(

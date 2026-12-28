@@ -16,6 +16,7 @@ import pytest
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.exceptions import BaselineMissingError
+from app.extensions import db
 from app.services import balance_at
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
@@ -48,9 +49,8 @@ class TestForwardBalances:
     forward-only domain.
     """
 
-    def test_amortizing_loan_amortizes_across_future_dates(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_amortizing_loan_amortizes_across_future_dates(self, app, seed_user):
         """A mortgage's held balance strictly rises toward zero across future dates.
 
         A mortgage originated a year ago whose $200,000 balance is stated
@@ -67,9 +67,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365), tracked_from=date.today(),
             )
             today = date.today()
@@ -95,9 +94,8 @@ class TestForwardBalances:
             assert series[1] > series[0]
             assert series[2] > series[1]
 
-    def test_today_point_is_the_callers_confirmed_balance(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_today_point_is_the_callers_confirmed_balance(self, app, seed_user):
         """The today point comes from *held_today*, never a schedule walk.
 
         Load-bearing: the caller's current balance is the ledger-confirmed figure
@@ -114,9 +112,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             sentinel = Decimal("123456.78")
@@ -127,9 +124,8 @@ class TestForwardBalances:
 
             assert held[acct.id] == [-sentinel]
 
-    def test_a_card_with_no_rows_reads_its_opening_flat(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_with_no_rows_reads_its_opening_flat(self, app, seed_user):
         """A revolving Credit Card with nothing planned reads its fold: the opening, flat.
 
         The CONTROL for the case below.  Since plan step credit_card:CC-1
@@ -163,7 +159,7 @@ class TestForwardBalances:
             assert held[card.id] == [Decimal("-500.00")] * 3
 
     def test_a_cards_planned_rows_move_it_across_the_horizon(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A card's projected purchase and payment move its held balance by date.
 
@@ -240,9 +236,7 @@ class TestForwardBalances:
             for sample, held_on in zip(samples[1:], held[card.id][1:]):
                 assert held_on == balance_at.balance_at(card, bctx, sample)
 
-    def test_an_asset_reads_what_it_holds(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_an_asset_reads_what_it_holds(self, app, seed_user, seed_periods_today):
         """A checking account's planned expense moves its held balance by date.
 
         The view is kind-blind and sign-blind since task#4146
@@ -289,7 +283,7 @@ class TestForwardBalances:
             )
 
     def test_no_baseline_refuses_a_card_with_planned_rows(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """With no baseline scenario the view refuses, even for a card with rows planned.
 
@@ -327,9 +321,8 @@ class TestForwardBalances:
                     {card: Decimal("-500.00")}, no_baseline, samples,
                 )
 
-    def test_each_account_is_folded_once_per_pass(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_each_account_is_folded_once_per_pass(self, app, seed_user, monkeypatch):
         """The view reads each account's producer ONCE over the whole future axis.
 
         Plan step credit_card:CC-1's condition on its own shape: the view hands
@@ -342,9 +335,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             mortgage, params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             insert_trueup_event(
@@ -397,9 +389,8 @@ class TestForwardBalances:
             assert fold_calls == [future], fold_calls
             assert len(held[mortgage.id]) == len(held[card.id]) == 4
 
-    def test_the_feeds_load_once_for_the_account_set(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_feeds_load_once_for_the_account_set(self, app, seed_user, monkeypatch):
         """Every account's contribution feed loads in ONE batch, and answers as the scalar does.
 
         task#4146: the view loads the whole set's modelled-contribution
@@ -430,7 +421,7 @@ class TestForwardBalances:
                 name="401k B",
             )
             mortgage, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365), tracked_from=date.today(),
             )
             card = create_account_of_type(
@@ -481,9 +472,8 @@ class TestForwardBalances:
                         account, bctx, sample,
                     )
 
-    def test_no_baseline_scenario_refuses_every_account(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_no_baseline_scenario_refuses_every_account(self, app, seed_user):
         """``scenario=None`` is refused, an amortizing mortgage included.
 
         ruling#4136: with no baseline no loan is resolvable and no plan can
@@ -495,9 +485,8 @@ class TestForwardBalances:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             today = date.today()
@@ -510,9 +499,8 @@ class TestForwardBalances:
                     samples,
                 )
 
-    def test_no_baseline_refuses_even_a_read_with_nothing_ahead(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_no_baseline_refuses_even_a_read_with_nothing_ahead(self, app, seed_user):
         """A no-baseline read of today alone is refused too: the view's own guard.
 
         The two cases above would raise without the view's guard, from the
@@ -537,9 +525,8 @@ class TestForwardBalances:
                     [no_baseline.as_of],
                 )
 
-    def test_past_sample_date_raises(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_past_sample_date_raises(self, app, seed_user):
         """A past date is a LEDGER read, not a projection -- the seam refuses it.
 
         The forward-only domain is a runtime invariant, not a docstring note.  A
@@ -550,9 +537,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             yesterday = date.today() - timedelta(days=1)
@@ -565,9 +551,8 @@ class TestForwardBalances:
                     [yesterday, date.today()],
                 )
 
-    def test_projection_is_joined_by_date_not_by_position(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_projection_is_joined_by_date_not_by_position(self, app, seed_user):
         """Sample dates are joined BY DATE, so their ORDER cannot mis-value the view.
 
         The dispatch's returned values must never be consumed positionally.  If
@@ -583,9 +568,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             today = date.today()
@@ -609,9 +593,8 @@ class TestForwardBalances:
                 "projection was joined by POSITION, not by date"
             )
 
-    def test_mixed_account_set_in_one_call(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_mixed_account_set_in_one_call(self, app, seed_user):
         """A loan and a card in ONE call: both arms of the read coexist in one result.
 
         The batch shape the sole caller actually passes.  The amortizing account
@@ -623,9 +606,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365), tracked_from=date.today(),
             )
             card = create_account_of_type(
@@ -650,9 +632,8 @@ class TestForwardBalances:
             assert held[acct.id][1] > held[acct.id][0]
             assert held[card.id] == [Decimal("-500.00"), Decimal("-500.00")]
 
-    def test_forward_held_credits_only_future_installments_not_overdue_ones(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_forward_held_credits_only_future_installments_not_overdue_ones(self, app, seed_user):
         """The view's forward point folds the PLAN, not the contractual schedule (B-9).
 
         A mortgage originated a year ago with NO payment records carries a year of
@@ -692,8 +673,7 @@ class TestForwardBalances:
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
             acct, _params = _make_mortgage(
-                db, seed_user,
-                all_periods(user_id)[0],
+                seed_user,
                 Decimal("200000.00"), date.today() - timedelta(days=365),
             )
             make_loan_payment_template(
@@ -736,9 +716,8 @@ class TestForwardBalances:
             # holds less (owes more) than today's balance.
             assert held[acct.id][1] < held[acct.id][0]
 
-    def test_today_point_ignores_overdue_rows_that_would_understate_the_debt(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_today_point_ignores_overdue_rows_that_would_understate_the_debt(self, app, seed_user):
         """An OVERDUE unpaid payment must not shrink the today point.
 
         This fixture is the real hazard, not a contrived one: the mortgage was
@@ -757,9 +736,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             today = date.today()

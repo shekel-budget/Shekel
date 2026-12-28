@@ -4,6 +4,7 @@ period's due-soon rows it is drawn from.
 
 from datetime import date, timedelta
 
+from app.extensions import db
 from app.services import dashboard_service
 from tests._test_helpers import add_txn, dashboard_section, last_covered_day
 
@@ -47,7 +48,7 @@ class TestTheStreet:
         assert [box["day"] for box in boxes if box["is_today"]] == [date(2026, 3, 20)]
         assert _held(boxes) == {}
 
-    def test_each_bill_is_in_the_box_of_its_due_date(self, seed_user, seed_periods, db):
+    def test_each_bill_is_in_the_box_of_its_due_date(self, seed_user, seed_periods):
         """The first day, one between, and the last, each in its own box."""
         for name, day in (
             ("On the last", 26), ("Between", 22), ("On the first", 13),
@@ -64,7 +65,7 @@ class TestTheStreet:
             date(2026, 3, 26): [["On the last"]],
         }
 
-    def test_every_bill_of_a_day_is_in_its_box(self, seed_user, seed_periods, db):
+    def test_every_bill_of_a_day_is_in_its_box(self, seed_user, seed_periods):
         """Seven bills due the payday: all seven, by name, and none folded into a count.
 
         The most his plan puts on one day.  Three were drawn, and "+4 more".
@@ -80,7 +81,7 @@ class TestTheStreet:
         assert _held(_boxes(seed_user)) == {date(2026, 3, 13): [sorted(names)]}
 
     def test_a_bill_dated_outside_the_period_is_in_its_first_or_last_box(
-        self, seed_user, seed_periods, db,
+        self, seed_user, seed_periods,
     ):
         """A late bill due Mar 2 beside one due Mar 13; one due Apr 1 in Mar 26's box.
 
@@ -101,7 +102,7 @@ class TestTheStreet:
             date(2026, 3, 26): [["Early"]],
         }
 
-    def test_a_transfer_with_no_due_date_is_in_no_box(self, seed_user, seed_periods, db):
+    def test_a_transfer_with_no_due_date_is_in_no_box(self, seed_user, seed_periods):
         """It is on the flat list, which the "anytime this period" shelf is drawn from."""
         add_txn(
             db.session, seed_user, seed_periods[_CURRENT_IDX], "Dated", "10.00",
@@ -127,9 +128,7 @@ class TestTheStreet:
 class TestPulseDueSoon:
     """The current period's due-soon rows, which the street is drawn from."""
 
-    def test_due_soon_only_current_period(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_due_soon_only_current_period(self, app, seed_user, seed_periods):
         """Only the current period's unpaid rows appear (next period excluded).
 
         A bill in period 5 (current) and a bill in period 6 (next): only
@@ -152,9 +151,7 @@ class TestPulseDueSoon:
             names = [b["name"] for b in result["due_soon"]]
             assert names == ["Current bill"]
 
-    def test_an_undated_row_sorts_after_the_dated(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_an_undated_row_sorts_after_the_dated(self, app, seed_user, seed_periods):
         """A bill due Mar 22, two days from Mar 20, then an undated transfer out."""
         with app.app_context():
             add_txn(
@@ -180,9 +177,7 @@ class TestPulseDueSoon:
                 (date(2026, 3, 22), 2), (None, None),
             ]
 
-    def test_due_soon_sorted_by_due_date(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_due_soon_sorted_by_due_date(self, app, seed_user, seed_periods):
         """Dated due-soon rows sort by due_date ascending."""
         with app.app_context():
             add_txn(

@@ -39,7 +39,7 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app.deleted_row_infrastructure import DELETED_ROW_TRIGGERS
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction import Transaction
 from app.services import transaction_service
@@ -86,8 +86,8 @@ def _holding(seed_user, name):
     """A one-off envelope holding a $25.00 purchase; returns ``(row, entry)``."""
     row = a_one_off_envelope(seed_user, name=name)
     bought(row, Decimal("25.00"), _day(seed_user))
-    _db.session.commit()
-    entry = _db.session.query(TransactionEntry).filter_by(
+    db.session.commit()
+    entry = db.session.query(TransactionEntry).filter_by(
         transaction_id=row.id,
     ).one()
     return row, entry
@@ -95,7 +95,7 @@ def _holding(seed_user, name):
 
 def _hide(row_id):
     """Stage ``UPDATE ... SET is_deleted`` on *row_id*; the caller commits."""
-    _db.session.execute(
+    db.session.execute(
         text("UPDATE budget.transactions SET is_deleted = TRUE WHERE id = :id"),
         {"id": row_id},
     )
@@ -104,14 +104,14 @@ def _hide(row_id):
 def _paid_transfer(seed_user):
     """A settled $100.00 transfer, committed; returns it."""
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "R-CC89 Savings",
+        seed_user, db.session, "Savings", "R-CC89 Savings",
     )
-    _db.session.commit()
+    db.session.commit()
     transfer = create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], savings,
+        seed_user, seed_user["account"], savings,
         seed_user["bootstrap_period"], amount=Decimal("100.00"),
     )
-    _db.session.commit()
+    db.session.commit()
     return transfer
 
 
@@ -129,11 +129,11 @@ def _hiding_a_paid_transfer(seed_user):
     ``(transfer id, its expense side's record id)``.
     """
     transfer = _paid_transfer(seed_user)
-    _db.session.execute(
+    db.session.execute(
         text("UPDATE budget.transfers SET is_deleted = TRUE WHERE id = :t"),
         {"t": transfer.id},
     )
-    record_id = _db.session.execute(
+    record_id = db.session.execute(
         text("SELECT id FROM budget.transaction_entries "
              "WHERE expense_transfer_id = :t"),
         {"t": transfer.id},
@@ -143,7 +143,7 @@ def _hiding_a_paid_transfer(seed_user):
 
 def _held_by_transfer(transfer_id):
     """How many records transfer *transfer_id*'s sides hold, read from the database."""
-    return _db.session.execute(
+    return db.session.execute(
         text("SELECT count(*) FROM budget.transaction_entries "
              "WHERE expense_transfer_id = :t OR income_transfer_id = :t"),
         {"t": transfer_id},
@@ -152,7 +152,7 @@ def _held_by_transfer(transfer_id):
 
 def _copy_under(entry_id, row_id):
     """``INSERT`` a copy of movement *entry_id* under row *row_id*, in raw SQL."""
-    _db.session.execute(
+    db.session.execute(
         text(
             f"INSERT INTO budget.transaction_entries (transaction_id, {_COPIED}) "
             f"SELECT :row, {_COPIED} FROM budget.transaction_entries "
@@ -164,7 +164,7 @@ def _copy_under(entry_id, row_id):
 
 def _re_point(entry_id, row_id):
     """``UPDATE`` movement *entry_id* to sit under row *row_id*, in raw SQL."""
-    _db.session.execute(
+    db.session.execute(
         text("UPDATE budget.transaction_entries SET transaction_id = :row "
              "WHERE id = :entry"),
         {"row": row_id, "entry": entry_id},
@@ -173,7 +173,7 @@ def _re_point(entry_id, row_id):
 
 def _held_by(row_id):
     """How many movements row *row_id* holds, read from the database."""
-    return _db.session.execute(
+    return db.session.execute(
         text("SELECT count(*) FROM budget.transaction_entries "
              "WHERE transaction_id = :row"),
         {"row": row_id},
@@ -182,7 +182,7 @@ def _held_by(row_id):
 
 def _is_hidden(row_id):
     """Whether row *row_id* is soft-deleted, read from the database."""
-    return _db.session.execute(
+    return db.session.execute(
         text("SELECT is_deleted FROM budget.transactions WHERE id = :row"),
         {"row": row_id},
     ).scalar()
@@ -191,7 +191,7 @@ def _is_hidden(row_id):
 class TestAMovementCannotArriveUnderADeletedRow:
     """INSERT and a re-pointing UPDATE are refused under a deleted row, not a live one."""
 
-    def test_an_insert_under_a_deleted_row_is_refused(self, app, db, seed_user):
+    def test_an_insert_under_a_deleted_row_is_refused(self, app, seed_user):
         """The writer nobody enumerated: a raw INSERT under a hidden envelope."""
         with app.app_context():
             _row, entry = _holding(seed_user, "Home Improvement")
@@ -204,7 +204,7 @@ class TestAMovementCannotArriveUnderADeletedRow:
             db.session.rollback()
             assert _held_by(hidden.id) == 0
 
-    def test_the_same_insert_under_a_live_row_lands(self, app, db, seed_user):
+    def test_the_same_insert_under_a_live_row_lands(self, app, seed_user):
         """The control: the same statement under a visible envelope."""
         with app.app_context():
             _row, entry = _holding(seed_user, "Home Improvement")
@@ -213,7 +213,7 @@ class TestAMovementCannotArriveUnderADeletedRow:
             db.session.commit()
             assert _held_by(live.id) == 1
 
-    def test_the_orm_write_is_refused_too(self, app, db, seed_user):
+    def test_the_orm_write_is_refused_too(self, app, seed_user):
         """A door writing through the ORM meets the same rule at its flush."""
         with app.app_context():
             hidden = a_one_off_envelope(seed_user, name="Garage Sale")
@@ -228,9 +228,7 @@ class TestAMovementCannotArriveUnderADeletedRow:
             db.session.rollback()
             assert _held_by(hidden.id) == 0
 
-    def test_re_pointing_a_movement_onto_a_deleted_row_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_re_pointing_a_movement_onto_a_deleted_row_is_refused(self, app, seed_user):
         """An UPDATE that moves a movement under a hidden row is an arrival."""
         with app.app_context():
             row, entry = _holding(seed_user, "Home Improvement")
@@ -242,7 +240,7 @@ class TestAMovementCannotArriveUnderADeletedRow:
             db.session.rollback()
             assert (_held_by(row.id), _held_by(hidden.id)) == (1, 0)
 
-    def test_re_pointing_onto_a_live_row_lands(self, app, db, seed_user):
+    def test_re_pointing_onto_a_live_row_lands(self, app, seed_user):
         """The control: the same UPDATE onto a visible envelope."""
         with app.app_context():
             row, entry = _holding(seed_user, "Home Improvement")
@@ -255,9 +253,7 @@ class TestAMovementCannotArriveUnderADeletedRow:
 class TestARowCannotBeHiddenHoldingMoney:
     """Hiding a non-transfer row that holds a movement is refused when the change is saved."""
 
-    def test_hiding_a_row_holding_a_purchase_is_refused_at_commit(
-        self, app, db, seed_user,
-    ):
+    def test_hiding_a_row_holding_a_purchase_is_refused_at_commit(self, app, seed_user):
         """The statement passes; the COMMIT refuses, and nothing is hidden."""
         with app.app_context():
             row, _entry = _holding(seed_user, "Home Improvement")
@@ -268,9 +264,7 @@ class TestARowCannotBeHiddenHoldingMoney:
             db.session.rollback()
             assert (_is_hidden(row.id), _held_by(row.id)) == (False, 1)
 
-    def test_hiding_a_row_holding_its_payment_record_is_refused_at_commit(
-        self, app, db, seed_user,
-    ):
+    def test_hiding_a_row_holding_its_payment_record_is_refused_at_commit(self, app, seed_user):
         """The PAYMENT half: a Paid $40.00 row's covering record, not a purchase.
 
         The account door's archive arm for a hidden row holding a payment or
@@ -293,7 +287,7 @@ class TestARowCannotBeHiddenHoldingMoney:
             db.session.rollback()
             assert (_is_hidden(row.id), _held_by(row.id)) == (False, 1)
 
-    def test_an_empty_row_hides(self, app, db, seed_user):
+    def test_an_empty_row_hides(self, app, seed_user):
         """The control: the same UPDATE on a row holding nothing commits."""
         with app.app_context():
             empty = a_one_off_envelope(seed_user, name="Garage Sale")
@@ -301,9 +295,7 @@ class TestARowCannotBeHiddenHoldingMoney:
             db.session.commit()
             assert _is_hidden(empty.id) is True
 
-    def test_the_money_off_and_the_row_hidden_in_one_save_commits(
-        self, app, db, seed_user,
-    ):
+    def test_the_money_off_and_the_row_hidden_in_one_save_commits(self, app, seed_user):
         """The money off and the row hidden in one save, written row FIRST, commits.
 
         The order an immediate check would refuse (measured: made immediate,
@@ -322,9 +314,7 @@ class TestARowCannotBeHiddenHoldingMoney:
             db.session.commit()
             assert (_is_hidden(row.id), _held_by(row.id)) == (True, 0)
 
-    def test_the_delete_door_takes_the_purchase_and_the_row(
-        self, app, db, seed_user,
-    ):
+    def test_the_delete_door_takes_the_purchase_and_the_row(self, app, seed_user):
         """End to end: a recurring $300 Groceries occurrence holding a $40 purchase, deleted.
 
         ``transaction_service.delete_transaction`` takes the purchase off
@@ -358,7 +348,7 @@ class TestARowCannotBeHiddenHoldingMoney:
             assert len(template.deleted_occurrences) == 1
 
     def test_hiding_a_transfer_holding_its_payment_records_is_refused_at_commit(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """BAL-532's state is REFUSED at commit since plan step ``balance:X-bi-6-4d-2``.
 
@@ -403,9 +393,7 @@ class TestWhatIsNeitherPasses:
     that save, and neither arm may stand in its way.
     """
 
-    def test_an_in_place_write_and_a_same_row_save_pass(
-        self, app, db, seed_user,
-    ):
+    def test_an_in_place_write_and_a_same_row_save_pass(self, app, seed_user):
         """Neither moves a movement anywhere, so neither is refused."""
         with app.app_context():
             _transfer_id, entry_id = _hiding_a_paid_transfer(seed_user)
@@ -425,7 +413,7 @@ class TestWhatIsNeitherPasses:
             # are still on); the arrival arm let the write through.
             db.session.rollback()
 
-    def test_taking_it_off_passes(self, app, db, seed_user):
+    def test_taking_it_off_passes(self, app, seed_user):
         """A DELETE is a departure, never an arrival."""
         with app.app_context():
             transfer_id, _entry_id = _hiding_a_paid_transfer(seed_user)
@@ -452,7 +440,7 @@ class TestWhatIsNeitherPasses:
 class TestTheRuleIsInstalledAtHead:
     """The suite's template is built at head, so both attachments are there."""
 
-    def test_each_trigger_is_attached_once(self, app, db):
+    def test_each_trigger_is_attached_once(self, app):
         """``DELETED_ROW_TRIGGERS`` names every attachment the database carries."""
         with app.app_context():
             found = db.session.execute(

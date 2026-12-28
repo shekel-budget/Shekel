@@ -4,6 +4,7 @@
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.cash_ledger import derived_amount_basis
@@ -22,7 +23,7 @@ from ._helpers import _txn, _pp_window, _group
 class TestDeltas:
     """Item, group, and By-change deltas on the D7 change basis."""
 
-    def test_item_and_group_deltas(self, app, seed_user, seed_periods, db):
+    def test_item_and_group_deltas(self, app, seed_user, seed_periods):
         """Items and groups carry current minus prior; new categories flag.
 
         period[0] (prior): Rent 1000, Groceries 400.
@@ -32,10 +33,10 @@ class TestDeltas:
         Groceries has no viewed row, so Family is absent from the breakdown.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "Rent0", "Rent", "1000.00")
-            _txn(db, seed_user, seed_periods[0], "Food0", "Groceries", "400.00")
-            _txn(db, seed_user, seed_periods[1], "Rent1", "Rent", "900.00")
-            _txn(db, seed_user, seed_periods[1], "Car1", "Car Payment", "250.00")
+            _txn(seed_user, seed_periods[0], "Rent0", "Rent", "1000.00")
+            _txn(seed_user, seed_periods[0], "Food0", "Groceries", "400.00")
+            _txn(seed_user, seed_periods[1], "Rent1", "Rent", "900.00")
+            _txn(seed_user, seed_periods[1], "Car1", "Car Payment", "250.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -53,8 +54,7 @@ class TestDeltas:
             assert auto.is_new is True
             assert auto.items[0].is_new is True
 
-    def test_group_delta_includes_stopped_categories(self, app, seed_user,
-                                                     seed_periods, db):
+    def test_group_delta_includes_stopped_categories(self, app, seed_user, seed_periods):
         """A group's prior side sums categories with no current spend.
 
         Home has two categories: Rent and Electricity (created here).
@@ -72,10 +72,10 @@ class TestDeltas:
             db.session.flush()
             seed_user["categories"]["Electricity"] = electricity
 
-            _txn(db, seed_user, seed_periods[0], "Rent0", "Rent", "1000.00")
-            _txn(db, seed_user, seed_periods[0], "Elec0", "Electricity",
+            _txn(seed_user, seed_periods[0], "Rent0", "Rent", "1000.00")
+            _txn(seed_user, seed_periods[0], "Elec0", "Electricity",
                  "200.00")
-            _txn(db, seed_user, seed_periods[1], "Elec1", "Electricity",
+            _txn(seed_user, seed_periods[1], "Elec1", "Electricity",
                  "150.00")
             db.session.commit()
 
@@ -88,8 +88,7 @@ class TestDeltas:
             assert home.delta == Decimal("-1050.00")  # 150 - (1000 + 200)
             assert home.items[0].delta == Decimal("-50.00")  # 150 - 200
 
-    def test_changes_include_zero_current_rows_sorted(self, app, seed_user,
-                                                      seed_periods, db):
+    def test_changes_include_zero_current_rows_sorted(self, app, seed_user, seed_periods):
         """Changes span both windows; stopped categories appear at $0.
 
         period[0] (prior): Rent 1000, Groceries 400.
@@ -99,10 +98,10 @@ class TestDeltas:
         (460 - 400 = +60).
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "Rent0", "Rent", "1000.00")
-            _txn(db, seed_user, seed_periods[0], "Food0", "Groceries", "400.00")
-            _txn(db, seed_user, seed_periods[1], "Food1", "Groceries", "460.00")
-            _txn(db, seed_user, seed_periods[1], "Car1", "Car Payment", "250.00")
+            _txn(seed_user, seed_periods[0], "Rent0", "Rent", "1000.00")
+            _txn(seed_user, seed_periods[0], "Food0", "Groceries", "400.00")
+            _txn(seed_user, seed_periods[1], "Food1", "Groceries", "460.00")
+            _txn(seed_user, seed_periods[1], "Car1", "Car Payment", "250.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -123,8 +122,7 @@ class TestDeltas:
             assert groceries.delta == Decimal("60.00")
             assert groceries.is_new is False
 
-    def test_changes_tie_breaks_on_current_then_name(self, app, seed_user,
-                                                     seed_periods, db):
+    def test_changes_tie_breaks_on_current_then_name(self, app, seed_user, seed_periods):
         """Equal |delta| rows order by current spend, then item name.
 
         period[0]: Rent 100 (stops -> delta -100).  period[1]: Car Payment
@@ -132,8 +130,8 @@ class TestDeltas:
         higher current spend (100 > 0) so it sorts first.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "Rent0", "Rent", "100.00")
-            _txn(db, seed_user, seed_periods[1], "Car1", "Car Payment", "100.00")
+            _txn(seed_user, seed_periods[0], "Rent0", "Rent", "100.00")
+            _txn(seed_user, seed_periods[1], "Car1", "Car Payment", "100.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -144,9 +142,7 @@ class TestDeltas:
                 "Car Payment", "Rent",
             ]
 
-    def test_tied_groups_order_by_name_not_by_the_query_plan(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_tied_groups_order_by_name_not_by_the_query_plan(self, app, seed_user, seed_periods):
         """Two groups that spent the SAME are ordered by the data (**P74**).
 
         Neither settled-expense query carries an ``ORDER BY``; the per-category
@@ -159,8 +155,8 @@ class TestDeltas:
         because ``A`` precedes ``H``, not because of anything the planner did.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "R", "Rent", "100.00")
-            _txn(db, seed_user, seed_periods[0], "C", "Car Payment", "100.00")
+            _txn(seed_user, seed_periods[0], "R", "Rent", "100.00")
+            _txn(seed_user, seed_periods[0], "C", "Car Payment", "100.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -176,7 +172,7 @@ class TestDeltas:
             )
 
     def test_tied_surprises_order_by_id_so_the_CAP_is_deterministic(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The five shown surprises are chosen by the data, not the plan (**P74**).
 
@@ -197,7 +193,7 @@ class TestDeltas:
         with app.app_context():
             for n in range(6):
                 _txn(
-                    db, seed_user, seed_periods[0], f"S{n}", "Groceries",
+                    seed_user, seed_periods[0], f"S{n}", "Groceries",
                     "50.00", actual="60.00",
                 )
             db.session.commit()

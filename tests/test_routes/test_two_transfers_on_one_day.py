@@ -78,11 +78,12 @@ def _line(paying):
 
 
 @pytest.fixture(name="paying")
-def _pair(auth_client, seed_user, seed_periods):  # pylint: disable=unused-argument
+def _pair(request, auth_client, seed_user):
     """The transfer above, two of its payments on Mar 25: one paid, one owed.
 
-    Pylint: ``unused-argument`` -- ``seed_periods`` saves the paychecks the rows land in.
+    ``seed_periods`` saves the paychecks the rows land in.
     """
+    request.getfixturevalue("seed_periods")
     paying = _monthly(seed_user, "transfer", _JAN_25)
     _delete(auth_client, _row_of(paying, _FEB_25))
     _pay(auth_client, _row_of(paying, _MAR_25))

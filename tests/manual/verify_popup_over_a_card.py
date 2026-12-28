@@ -24,36 +24,36 @@ Preconditions: Playwright's Chromium for the pinned version (``playwright instal
 
 from collections.abc import Iterator
 from decimal import Decimal
-from urllib.parse import urlsplit
 
 import pytest
 from flask.testing import FlaskClient
 from playwright.sync_api import Page, Route, sync_playwright
-from werkzeug.test import TestResponse
 
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.routes._refused_press import CHANGED_ELSEWHERE_MSG, POPUP_OVER_CARD_HEADER
 from app.utils.dates import display_today
+from tests.manual._app_window import COMPUTER, ORIGIN, SETTLED_MS, answer, ask
 from tests._cards import add_card, add_savings
 from tests._events import bought, paid
 from tests._form_controls import press
 from tests._popups import bills_popup
 from tests._test_helpers import add_txn, create_envelope_txn, create_transfer
 
-#: The origin the page is served from; every request to it is intercepted.
-ORIGIN = "http://shekel.test"
+#: The header ``grid_edit.js`` sends on a press in a popup a card opened, as the browser names it.
+OVER_A_CARD = "shekel-popup-over-card"
 
-#: A phone upright and on its side, and a computer's window.
+#: What a press says when the row was changed elsewhere since its popup opened.
+CHANGED_ELSEWHERE = (
+    "This was changed somewhere else after you opened it, so nothing was saved. "
+    "Close this and open it again."
+)
+
+#: A phone upright and on its side.
 PHONE, PHONE_ON_ITS_SIDE = {"width": 390, "height": 844}, {"width": 844, "height": 390}
-COMPUTER = {"width": 1280, "height": 900}
 
 #: This paycheck in ``seed_periods_today``.
 _NOW = 4
-
-#: Longer than an answer's swap, the reads it sets off and a page read take here.
-SETTLED_MS = 1200
 
 #: What each place says of the money, and of the popup.  ``""`` where it is not drawn.
 #: A reason is seen when it and the popup's X are what a tap at their middle would touch.
@@ -98,6 +98,7 @@ class Grid:
     """
 
     def __init__(self, page: Page, client: FlaskClient) -> None:
+        """Answer every request *page* makes with *client*, from now on."""
         self.page = page
         self.marked: list[bool] = []
         self.reads = 0
@@ -112,7 +113,7 @@ class Grid:
         if request.is_navigation_request():
             self.reads += 1
         if request.method != "GET":
-            self.marked.append(POPUP_OVER_CARD_HEADER.lower() in request.headers)
+            self.marked.append(OVER_A_CARD in request.headers)
             if self.holding:
                 self._held.append(route)
                 return
@@ -120,27 +121,7 @@ class Grid:
 
     def _answer(self, route: Route) -> None:
         """Give *route* the app's answer."""
-        response = self._ask_the_app(route)
-        route.fulfill(
-            status=response.status_code, headers=dict(response.headers),
-            body=response.get_data(),
-        )
-
-    def _ask_the_app(self, route: Route) -> TestResponse:
-        """Send what *route* holds to the app, and return its response."""
-        request = route.request
-        parts = urlsplit(request.url)
-        headers = {
-            name: value for name, value in request.headers.items()
-            if name.lower().startswith(("hx-", "shekel-"))
-        }
-        if "content-type" in request.headers:
-            headers["Content-Type"] = request.headers["content-type"]
-        return self._client.open(
-            parts.path + (f"?{parts.query}" if parts.query else ""),
-            method=request.method, headers=headers,
-            data=request.post_data_buffer, follow_redirects=True,
-        )
+        answer(route, ask(self._client, route.request))
 
     def answer_the_held(self) -> None:
         """Answer every held press in turn, letting what follows each happen."""
@@ -160,7 +141,7 @@ class Grid:
         while self._held:
             route = self._held.pop(0)
             if stored:
-                self._ask_the_app(route)
+                ask(self._client, route.request)
             route.abort()
         self.settle()
 
@@ -209,6 +190,7 @@ class Grid:
         self._wait_for_the_popup()
 
     def _wait_for_the_popup(self) -> None:
+        """Wait for the popup's form, and for what draws it to end."""
         self.page.wait_for_selector("#txn-popover form[hx-patch]")
         self.page.wait_for_timeout(300)
 
@@ -230,6 +212,17 @@ class Grid:
         """Press the popup's X."""
         self.page.locator('#txn-popover [data-action="close-popover"]').first.click()
         self.settle()
+
+    def drag(self, down: int) -> None:
+        """Take the popup by its handle, move it *down* so many pixels and let go."""
+        self.page.evaluate("""(down) => {
+            const handle = document.querySelector('.bottom-sheet-handle');
+            const at = (y) => ({ bubbles: true, touches: y === null ? [] : [
+                new Touch({ identifier: 1, target: handle, clientX: 195, clientY: y })] });
+            handle.dispatchEvent(new TouchEvent('touchstart', at(200)));
+            handle.dispatchEvent(new TouchEvent('touchmove', at(200 + down)));
+            handle.dispatchEvent(new TouchEvent('touchend', at(null)));
+        }""", down)
 
     def buy(self, item: Transaction, amount: str) -> None:
         """Add a purchase of *amount* in the open popup's own list."""
@@ -351,14 +344,10 @@ class TestOpenedFromACard:
     @pytest.mark.parametrize("button, card_says", [
         ("Credit", "Water CC $50"), ("Cancel this", "Water Cancelled"), ("Delete", ""),
     ])
-    def test_a_press_that_read_the_page_already_reads_it_once(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def test_a_press_that_read_the_page_already_reads_it_once(
         self, phone, bill, seed_user, button, card_says,
     ):
-        """Credit, Cancel and Delete are answered with a page read, and closing asks for none.
-
-        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (6/5) -- two
-        fixtures of what is pressed, the owner a card is added for, and the case.
-        """
+        """Credit, Cancel and Delete are answered with a page read, and closing asks for none."""
         add_card(seed_user)
         db.session.commit()
         phone.visit()
@@ -406,6 +395,20 @@ class TestOpenedFromACard:
         phone.close()
         assert (phone.reads, phone.says()["open"], phone.marked) == (0, False, [])
 
+    def test_dragged_down_it_closes_and_a_short_drag_puts_it_back(self, phone, bill):
+        """It closes past 30% of its own height (``grid_edit.js``), and at a tenth it stays."""
+        phone.visit()
+        phone.open_from_card(bill)
+        height = phone.page.locator("#txn-popover").bounding_box()["height"]
+
+        phone.drag(round(height * 0.1))
+        now = phone.says()
+        assert (now["open"], now["slid"]) == (True, "translateY(0px)")
+
+        phone.drag(round(height * 0.4))
+        now = phone.says()
+        assert (now["open"], now["slid"], phone.reads) == (False, "", 0)
+
     def test_a_bill_changed_elsewhere_is_said_and_the_typing_kept(
         self, phone, bill, auth_client,
     ):
@@ -417,7 +420,7 @@ class TestOpenedFromACard:
         phone.press("Paid")
 
         now = phone.says()
-        assert now["open"] and now["reason"] == CHANGED_ELSEWHERE_MSG and now["reasonSeen"]
+        assert now["open"] and now["reason"] == CHANGED_ELSEWHERE and now["reasonSeen"]
         assert phone.page.input_value('#txn-popover [name="estimated_amount"]') == "64.12"
         assert phone.reads == 0
 
@@ -435,7 +438,7 @@ class TestOpenedFromACard:
         phone.press("Paid")
 
         now = phone.says()
-        assert now["open"] and now["reason"] == CHANGED_ELSEWHERE_MSG and now["reasonSeen"]
+        assert now["open"] and now["reason"] == CHANGED_ELSEWHERE and now["reasonSeen"]
         assert phone.page.input_value('#txn-popover [name="amount"]') == "64.12"
         assert phone.reads == 0
 
@@ -464,14 +467,7 @@ class TestOpenedFromACard:
         assert phone.says()["open"]
         phone.page.touchscreen.tap(195, 20)
         assert phone.says()["open"]
-        phone.page.evaluate("""() => {
-            const handle = document.querySelector('.bottom-sheet-handle');
-            const at = (y) => ({ bubbles: true, touches: y === null ? [] : [
-                new Touch({ identifier: 1, target: handle, clientX: 195, clientY: y })] });
-            handle.dispatchEvent(new TouchEvent('touchstart', at(200)));
-            handle.dispatchEvent(new TouchEvent('touchmove', at(800)));
-            handle.dispatchEvent(new TouchEvent('touchend', at(null)));
-        }""")
+        phone.drag(600)
         now = phone.says()
         assert (now["open"], now["slid"], phone.reads) == (True, "", 0)
 
@@ -551,7 +547,7 @@ class TestOpenedFromACard:
 
         phone.answer_the_held()
         now = phone.says()
-        assert (phone.reads, now["open"], now["reason"]) == (0, True, CHANGED_ELSEWHERE_MSG)
+        assert (phone.reads, now["open"], now["reason"]) == (0, True, CHANGED_ELSEWHERE)
         phone.close()
         assert (phone.reads, phone.says()["open"]) == (1, False)
         assert "Cancelled" in phone.says()["cards"]

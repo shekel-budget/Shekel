@@ -43,9 +43,7 @@ class TestTheCopyTheUserActuallyReads:
     design catches an ABSENT label; nothing caught a wrong one.
     """
 
-    def test_the_unit_options_read_as_plurals(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_the_unit_options_read_as_plurals(self, auth_client, seed_periods_today):
         """The unit select is worded for "Repeats <unit>", so plural.
 
         **The first entry is a PLACEHOLDER on the transaction form since plan
@@ -63,9 +61,7 @@ class TestTheCopyTheUserActuallyReads:
             "Choose how it repeats", "months", "paychecks", "weeks", "years",
         ]
 
-    def test_the_transfer_form_still_offers_does_not_repeat(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_the_transfer_form_still_offers_does_not_repeat(self, auth_client, seed_periods_today):
         """The transfer form IS the one-time transfer's door until its own step decides."""
         assert seed_periods_today
         body = auth_client.get("/transfers/new").data.decode()
@@ -85,9 +81,7 @@ class TestTheCopyTheUserActuallyReads:
     # plan step R8's controls will need them; nothing renders the singular
     # today, which is why nothing pins it.
 
-    def test_the_placement_options_are_worded_over_the_date(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_the_placement_options_are_worded_over_the_date(self, auth_client, seed_periods_today):
         """Generic over the occurrence DATE rather than per unit.
 
         The old picker's "Monthly (first paycheck of month)" fused a unit, an
@@ -107,9 +101,7 @@ class TestTheCopyTheUserActuallyReads:
             selected for _, selected in _options(body, "recurrence_placement")
         ] == [False, True]
 
-    def test_both_forms_word_every_cadence_identically(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_both_forms_word_every_cadence_identically(self, auth_client, seed_periods_today):
         """A user meets one vocabulary whichever kind they are creating.
 
         Every CADENCE reads the same on both forms.  The one entry that differs
@@ -197,7 +189,6 @@ class TestADeliberateClearIsRefusedOnATransactionTemplate:
             )
 
 
-@pytest.mark.usefixtures("app")
 class TestTheEndBoundOfferSet:
     """What the "Ends" control offers, derived from the shape set (R7b-3).
 

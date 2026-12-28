@@ -50,9 +50,8 @@ def _change(**columns):
     db.session.execute(text(f"UPDATE budget.statement_match_creations SET {sets}"), columns)
 
 
-def test_a_purchase_and_the_envelope_made_to_hold_it(app, seed_user):
+def test_a_purchase_and_the_envelope_made_to_hold_it(seed_user):
     """Two records, the purchase's by its ref and the envelope's by its row."""
-    del app
     line, _ = a_purchase_in_a_minted_envelope(seed_user)
     db.session.commit()
     envelope = db.session.query(Transaction).one()
@@ -69,9 +68,8 @@ def test_a_purchase_and_the_envelope_made_to_hold_it(app, seed_user):
     assert all_made() == made_by(line.id)
 
 
-def test_a_transfer(app, seed_user):
+def test_a_transfer(seed_user):
     """Named as a transfer, with its own counter and its definition's."""
-    del app
     _, line, _, transfer = _pressed(seed_user)
 
     assert made_by(line.id) == (Made(
@@ -87,9 +85,8 @@ def test_a_transfer(app, seed_user):
     ("definition_version", "created_definition_version_id"),
     ("handed_on", "inherited"),
 ])
-def test_a_change_to_one_column_changes_that_fact_alone(app, seed_user, fact, column):
+def test_a_change_to_one_column_changes_that_fact_alone(seed_user, fact, column):
     """No fact is read off another's column."""
-    del app
     _, line, _, _ = _pressed(seed_user)
     [before] = made_by(line.id)
     after = True if fact == "handed_on" else 71
@@ -100,9 +97,8 @@ def test_a_change_to_one_column_changes_that_fact_alone(app, seed_user, fact, co
     assert made_by(line.id) == (replace(before, **{fact: after}),)
 
 
-def test_a_record_handed_on_is_found_by_the_line_that_has_it(app, seed_user):
+def test_a_record_handed_on_is_found_by_the_line_that_has_it(seed_user):
     """Checking's match made the transfer; undone, its record is on savings' line."""
-    del app
     savings, line, act, transfer = _pressed(seed_user)
     theirs = a_line(seed_user, account=savings, amount="500.00", posted_on=day_of(seed_user, 7))
     matched(theirs, transfer)
@@ -119,9 +115,8 @@ def test_a_record_handed_on_is_found_by_the_line_that_has_it(app, seed_user):
     ),)
 
 
-def test_a_match_of_two_lines_answers_for_each(app, seed_user):
+def test_a_match_of_two_lines_answers_for_each(seed_user):
     """Bills of $70.00 and $50.00, lines of $80.00 and $45.00: a row was made for the $5.00."""
-    del app
     bills = [
         a_plan(seed_user, "Electric", Decimal("70.00")),
         a_plan(seed_user, "Water", Decimal("50.00")),
@@ -143,9 +138,8 @@ def test_a_match_of_two_lines_answers_for_each(app, seed_user):
     assert made_by(second.id) == (made,)
 
 
-def test_every_record_is_told_oldest_first(app, seed_user):
+def test_every_record_is_told_oldest_first(seed_user):
     """Two transfers made one after the other, the later on the earlier day."""
-    del app
     savings, line, _, _ = _pressed(seed_user)
     later = a_line(seed_user, amount="-75.00", posted_on=day_of(seed_user, 1))
     make(seed_user, later, savings)
@@ -154,9 +148,8 @@ def test_every_record_is_told_oldest_first(app, seed_user):
     assert all_made() == made_by(line.id) + made_by(later.id)
 
 
-def test_a_match_of_what_was_there_made_nothing(app, seed_user):
+def test_a_match_of_what_was_there_made_nothing(seed_user):
     """A bill the owner planned, matched to its line."""
-    del app
     line = a_bank_line(
         seed_user, an_import(seed_user), amount="-120.00", posted_on=day_of(seed_user, 2),
     )

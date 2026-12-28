@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
+from app.extensions import db
 from app.utils.db_errors import (
     UNDEFINED_COLUMN,
     UNDEFINED_TABLE,
@@ -20,11 +21,10 @@ from app.utils.db_errors import (
 from tests._test_helpers import RAISE_EXCEPTION_SQLSTATE, refused_by_database_rule
 
 
-def _refusal_of(db, statement):
+def _refusal_of(statement):
     """Run *statement*, which must be refused, and return SQLAlchemy's error.
 
     Args:
-        db: The Flask-SQLAlchemy extension (the ``db`` fixture).
         statement: SQL the test database refuses.
 
     Returns:
@@ -40,19 +40,19 @@ def _refusal_of(db, statement):
 class TestASchemaBehindTheCodeIsReadOffTheCode:
     """``is_schema_behind_code`` answers yes to 42P01 and 42703, and to nothing else."""
 
-    def test_a_missing_table_is_a_schema_behind(self, db):
+    def test_a_missing_table_is_a_schema_behind(self):
         """A pending migration that creates a table."""
-        refusal = _refusal_of(db, "SELECT 1 FROM ref.no_such_table_x_dj")
+        refusal = _refusal_of("SELECT 1 FROM ref.no_such_table_x_dj")
         assert sqlstate_of(refusal) == UNDEFINED_TABLE
         assert is_schema_behind_code(refusal) is True
 
-    def test_a_missing_column_is_a_schema_behind(self, db):
+    def test_a_missing_column_is_a_schema_behind(self):
         """A pending migration that adds a column to a table that exists."""
-        refusal = _refusal_of(db, "SELECT no_such_column_x_dj FROM ref.account_types")
+        refusal = _refusal_of("SELECT no_such_column_x_dj FROM ref.account_types")
         assert sqlstate_of(refusal) == UNDEFINED_COLUMN
         assert is_schema_behind_code(refusal) is True
 
-    def test_a_trigger_refusal_shares_the_class_and_is_not_a_missing_table(self, db):
+    def test_a_trigger_refusal_shares_the_class_and_is_not_a_missing_table(self):
         """The case the narrowing exists for.
 
         Under psycopg 3 a PL/pgSQL ``RAISE`` arrives as the SAME
@@ -61,14 +61,14 @@ class TestASchemaBehindTheCodeIsReadOffTheCode:
         them apart.
         """
         refusal = _refusal_of(
-            db, "DO $$ BEGIN RAISE EXCEPTION 'refused by a rule'; END $$",
+            "DO $$ BEGIN RAISE EXCEPTION 'refused by a rule'; END $$",
         )
         assert sqlstate_of(refusal) == RAISE_EXCEPTION_SQLSTATE
         assert is_schema_behind_code(refusal) is False
 
-    def test_a_malformed_statement_is_not_a_missing_table(self, db):
+    def test_a_malformed_statement_is_not_a_missing_table(self):
         """``syntax_error`` (42601) is a ``ProgrammingError`` under both drivers."""
-        refusal = _refusal_of(db, "SELEC 1")
+        refusal = _refusal_of("SELEC 1")
         assert sqlstate_of(refusal) == "42601"
         assert is_schema_behind_code(refusal) is False
 
@@ -82,7 +82,7 @@ class TestASchemaBehindTheCodeIsReadOffTheCode:
 class TestTheTwoBootstrapTolerancesReadTheCode:
     """Both consumers absorb a schema behind the code and let every other refusal through.
 
-    ``app._seed_ref_tables`` and ``app.ref_cache._state._load_rows`` each
+    ``app._seed_ref_tables`` and ``app.ref_loader._load_rows`` each
     caught ``ProgrammingError`` whole until plan step balance:X-dj, which under
     psycopg 3 also holds a trigger's ``RAISE``.  Each case below makes the
     consumer meet a REAL refusal of the named kind.
@@ -103,7 +103,7 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
             session.execute(text(statement))
         return _seed
 
-    def test_the_seed_skips_a_missing_table(self, app, db, monkeypatch):
+    def test_the_seed_skips_a_missing_table(self, app, monkeypatch):
         """42P01 is the boot-time race the seed tolerance exists for."""
         # pylint: disable=import-outside-toplevel
         import app as app_package
@@ -116,7 +116,7 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
         with app.app_context():
             app_package._seed_ref_tables()  # pylint: disable=protected-access
 
-    def test_the_seed_lets_a_malformed_statement_through(self, app, db, monkeypatch):
+    def test_the_seed_lets_a_malformed_statement_through(self, app, monkeypatch):
         """Anything but a schema behind its code is a real failure, and now surfaces."""
         # pylint: disable=import-outside-toplevel
         import app as app_package
@@ -130,17 +130,17 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
                 app_package._seed_ref_tables()  # pylint: disable=protected-access
         assert sqlstate_of(excinfo.value) == "42601"
 
-    def test_the_ref_cache_lets_a_refused_query_through(self, app, db, monkeypatch):
-        """``ref_cache.init`` records a MISSING table; it does not swallow a refusal.
+    def test_the_ref_cache_lets_a_refused_query_through(self, app, monkeypatch):
+        """``ref_loader.load`` records a MISSING table; it does not swallow a refusal.
 
         The ``loan_anchor_sources`` read is made to meet a trigger-style
         ``RAISE`` -- the class the narrowing exists to keep out of the
-        tolerance -- and ``init`` must raise rather than report the table
+        tolerance -- and ``load`` must raise rather than report the table
         unavailable.  The cache is rebuilt whole afterwards so later tests are
         unaffected.
         """
         # pylint: disable=import-outside-toplevel
-        from app import ref_cache
+        from app import ref_loader
 
         with app.app_context():
             real_query = type(db.session).query
@@ -156,14 +156,14 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
             monkeypatch.setattr(type(db.session), "query", fake_query)
             try:
                 with pytest.raises(ProgrammingError) as excinfo:
-                    ref_cache.init(db.session)
+                    ref_loader.load(db.session)
                 assert sqlstate_of(excinfo.value) == RAISE_EXCEPTION_SQLSTATE
             finally:
                 monkeypatch.undo()
                 db.session.rollback()
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
 
-    def test_the_seed_tolerates_a_column_a_pending_migration_adds(self, app, db):
+    def test_the_seed_tolerates_a_column_a_pending_migration_adds(self, app):
         """The development entrypoint's case: a model names a column the schema lacks.
 
         ``scripts/init_database.py`` builds the app -- and so runs this seed
@@ -182,20 +182,20 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
             ))
             app_package._seed_ref_tables()  # pylint: disable=protected-access
 
-    def test_the_ref_cache_records_a_table_behind_its_model_unavailable(self, app, db):
+    def test_the_ref_cache_records_a_table_behind_its_model_unavailable(self, app):
         """The same column gone: the cache reports the table, and does not raise."""
         # pylint: disable=import-outside-toplevel
-        from app import ref_cache
+        from app import ref_loader
 
         with app.app_context():
             try:
                 db.session.execute(text(
                     "ALTER TABLE ref.account_types DROP COLUMN has_revolving_credit"
                 ))
-                assert "account_types" in ref_cache.init(db.session)
+                assert "account_types" in ref_loader.load(db.session)
             finally:
                 db.session.rollback()
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
 
 
 class TestTheSuitesRefusalHelperReadsTheCode:
@@ -208,7 +208,7 @@ class TestTheSuitesRefusalHelperReadsTheCode:
     project wrote, so it is graded here with a REAL refusal on each side.
     """
 
-    def test_a_rules_refusal_satisfies_it(self, db):
+    def test_a_rules_refusal_satisfies_it(self):
         """``RAISE EXCEPTION`` with no ``ERRCODE`` is P0001: a rule's refusal."""
         with refused_by_database_rule("refused by a rule"):
             db.session.execute(text(
@@ -216,7 +216,7 @@ class TestTheSuitesRefusalHelperReadsTheCode:
             ))
         db.session.rollback()
 
-    def test_a_matching_message_under_another_code_fails_it(self, db):
+    def test_a_matching_message_under_another_code_fails_it(self):
         """The same words under P0002 (``no_data_found``) are not a rule's refusal.
 
         Same driver class, same message -- only the code differs, so only

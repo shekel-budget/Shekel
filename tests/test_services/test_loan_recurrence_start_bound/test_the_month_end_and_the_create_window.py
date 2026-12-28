@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+from app.extensions import db
 from app.models.category import Category
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -18,7 +19,9 @@ from app.services.recurrence import (
     end_bound_before_start_message,
     resolve,
 )
-from tests._test_helpers import cadence_payload, create_loan_account, make_loan_payment_template
+from tests._test_helpers import (
+    cadence_payload, create_loan_account, LoanSpec, make_loan_payment_template,
+)
 
 from ._helpers import ORIGINATION, PRINCIPAL
 
@@ -38,12 +41,14 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
     an ANCHOR FAMILY router until plan step R8-a, which deleted it).  The two agree everywhere except ``Monthly First``, whose
     occurrences ARE days of the month even though its anchor is a paycheck --
     so under that placement the producer recorded no nominal day and the reader
-    then answered the CLAMPED day.
+    then answered the CLAMPED day.  It is asked the unit alone since, so a
+    placement cannot reach it.
     """
 
     #: ``(label, placement)``: both placements a MONTH-unit loan payment can
-    #: carry.  Swept rather than sampled because the defect was visible on
-    #: exactly one of them, and a case fixed on the wrong one passes.
+    #: carry, for the READER, which is handed one.  Swept rather than sampled
+    #: because the defect was visible on exactly one of them, and a case fixed
+    #: on the wrong one passes.
     _PLACEMENTS = (
         ("the paycheck covering the date", PeriodPlacementEnum.CONTAINING_DATE),
         (
@@ -52,10 +57,7 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
         ),
     )
 
-    @pytest.mark.parametrize("label,placement", _PLACEMENTS)
-    def test_a_day_31_payment_records_its_nominal_day(
-        self, app, seed_user, db, label, placement,  # pylint: disable=unused-argument
-    ):
+    def test_a_day_31_payment_records_its_nominal_day(self):
         """Originate 2026-03-10 with ``payment_day`` 31: April clamps it to 30.
 
         ``first_installment_date`` answers the ``payment_day`` of the month
@@ -68,23 +70,22 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
         PAYCHECK a period early in every month whose schedule puts a payday on
         the 30th, on a mortgage-sized debit, for the life of the loan.
         """
-        with app.app_context():
-            params = SimpleNamespace(
-                origination_date=date(2026, 3, 10),
-                payment_day=31,
-                account_id=1,
-            )
+        params = SimpleNamespace(
+            origination_date=date(2026, 3, 10),
+            payment_day=31,
+            account_id=1,
+        )
 
-            start = loan_recurrence_sync.loan_cadence_start(
-                RecurrenceUnitEnum.MONTH, params,
-            )
+        start = loan_recurrence_sync.loan_cadence_start(
+            RecurrenceUnitEnum.MONTH, params,
+        )
 
-            assert start.starts_on == date(2026, 4, 30), label
-            assert start.nominal_day == 31, label
+        assert start.starts_on == date(2026, 4, 30)
+        assert start.nominal_day == 31
 
     @pytest.mark.parametrize("label,placement", _PLACEMENTS)
     def test_the_reader_then_answers_the_day_the_contract_names(
-        self, app, seed_user, db, label, placement,  # pylint: disable=unused-argument
+        self, app, seed_user, label, placement,
     ):
         """The half that makes the pair matter: what the walk reads back.
 
@@ -116,9 +117,8 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
 
             assert resolved.newest.day_of_month == 31, label
 
-    def test_a_paycheck_cadence_records_NO_nominal_day(
-        self, app, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_paycheck_cadence_records_NO_nominal_day(self, app):
         """The control: the drop is conditional on the unit, not general.
 
         A loan payment that bills by PAYCHECK has no day-of-month coordinate at
@@ -141,9 +141,8 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
 
             assert start.nominal_day is None
 
-    def test_a_day_the_installment_month_HELD_records_nothing(
-        self, app, seed_user, db,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_day_the_installment_month_HELD_records_nothing(self, app):
         """The second control: a day no month clamped is not a nominal day.
 
         ``payment_day`` 15 originating 2026-03-10 first bills 2026-04-15, which
@@ -185,19 +184,18 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
     the TYPED start and the stop is stored beside it.
     """
 
-    def _paid_loan(self, seed_user, db):
+    def _paid_loan(self, seed_user):
         """Return a COMMITTED loan already holding its standing payment.
 
         Args:
             seed_user: The owner fixture.
-            db: The session fixture.
 
         Returns:
             The loan :class:`~app.models.account.Account`.
         """
         loan = create_loan_account(
-            seed_user, db.session, origination_date=ORIGINATION,
-            principal=PRINCIPAL, payment_day=1,
+            seed_user, db.session,
+            LoanSpec(principal=PRINCIPAL, origination_date=ORIGINATION, payment_day=1),
         )
         make_loan_payment_template(db.session, seed_user, loan)
         db.session.commit()
@@ -208,15 +206,12 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
     #: nothing but the window rule can refuse the pair.
     _TYPED_START = date(2026, 5, 15)
 
-    def _post_a_bounded_monthly_transfer(
-        self, auth_client, seed_user, db, to_account, ends_on,
-    ):
+    def _post_a_bounded_monthly_transfer(self, auth_client, seed_user, to_account, ends_on):
         """POST /transfers with a MONTHLY cadence, the typed start, and *ends_on*.
 
         Args:
             auth_client: The signed-in test client.
             seed_user: The owner fixture.
-            db: The session fixture.
             to_account: The destination :class:`Account`.
             ends_on: The closing date to state.
 
@@ -245,9 +240,8 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
             **monthly,
         })
 
-    def test_an_end_before_the_typed_start_is_refused(
-        self, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_end_before_the_typed_start_is_refused(self, auth_client, seed_user):
         """A past "Ends on" beside the owner's start, refused by the schema.
 
         An end of 2026-01-01 is before the typed 2026-05-15; the rule such a
@@ -256,7 +250,7 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
         (2026-05-01): a loan create has more than one refusal that redirects
         to the same place, and only this one names the window.
         """
-        loan = self._paid_loan(seed_user, db)
+        loan = self._paid_loan(seed_user)
         rows_before = (
             db.session.query(Transfer)
             .filter(Transfer.to_account_id == loan.id)
@@ -264,7 +258,7 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
         )
 
         resp = self._post_a_bounded_monthly_transfer(
-            auth_client, seed_user, db, loan, date(2026, 1, 1),
+            auth_client, seed_user, loan, date(2026, 1, 1),
         )
 
         assert resp.status_code == 302
@@ -282,9 +276,8 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
             "a submission stating an impossible window must persist nothing"
         )
 
-    def test_an_end_AFTER_it_still_saves(
-        self, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_end_AFTER_it_still_saves(self, auth_client, seed_user):
         """The control, and it is what stops the door refusing every loan create.
 
         Without this arm a comparison inverted the wrong way -- or one that
@@ -293,10 +286,10 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
         The stored bound is read back: a redirect alone cannot tell a saved
         stop from a dropped one.
         """
-        loan = self._paid_loan(seed_user, db)
+        loan = self._paid_loan(seed_user)
 
         resp = self._post_a_bounded_monthly_transfer(
-            auth_client, seed_user, db, loan, date(2030, 1, 1),
+            auth_client, seed_user, loan, date(2030, 1, 1),
         )
 
         assert resp.status_code == 302

@@ -139,9 +139,24 @@ def _flash_backup_codes_left(mfa_config: MfaConfig) -> None:
     )
 
 
+class _BackToThePassword(Exception):
+    """This sign-in cannot go on: :func:`mfa_verify` forgets it and goes back to ``/login``."""
+
+    def __init__(self, message: str | None = None, category: str = "danger") -> None:
+        """Hold what the login page says of it.
+
+        Args:
+            message: What the person is told, or ``None`` for nothing.
+            category: The message's flash category.
+        """
+        super().__init__(message)
+        self.message = message
+        self.category = category
+
+
 @auth_bp.route("/mfa/verify", methods=["GET", "POST"])
 @limiter.limit("5 per 15 minutes", methods=["POST"])
-def mfa_verify():  # pylint: disable=too-many-return-statements
+def mfa_verify():
     """Display the MFA verification form and handle code submission.
 
     Requires a pending MFA user_id in the session (set by the login
@@ -173,35 +188,44 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
     one with no live pending sign-in, a form the schema rejects, a pending
     user gone or without two-factor, and a stranger the lock refuses.
 
-    Pylint: ``too-many-return-statements`` (9/6) -- each early return is a
-    distinct semantic exit (no pending state, stale state, GET render,
-    malformed form, missing user-or-config, locked, key failure, invalid code,
-    success), each with its own clear/flash/redirect side effects, so
-    they cannot be collapsed without merging distinct security messaging.
-    The explicit returns are the readable form.  (``too-many-branches`` is
-    no longer suppressed -- the TOTP/backup-code branching was extracted to
-    :func:`_check_mfa_code`.)
+    A sign-in that cannot go on leaves by :class:`_BackToThePassword`, caught
+    here alone, so no way out can forget to clear the pending state.
+    """
+    try:
+        return _answer_the_code_form()
+    except _BackToThePassword as back:
+        _clear_mfa_pending_state()
+        if back.message is not None:
+            flash(back.message, back.category)
+        return redirect(url_for("auth.login"))
+
+
+def _answer_the_code_form():
+    """Show the code form, or judge the code it posts: the body of :func:`mfa_verify`.
+
+    Returns:
+        The form, drawn again when the code is wrong, or the finished sign-in's
+        redirect.
+
+    Raises:
+        _BackToThePassword: When the sign-in cannot go on.
     """
     pending_user_id = flask_session.get(_MFA_PENDING_USER_ID_KEY)
     if not pending_user_id:
-        # No pending state at all -- silently redirect.  This is the
-        # normal case for a user who navigated directly to /mfa/verify
-        # without completing the password step; no flash required.
-        return redirect(url_for("auth.login"))
+        # No pending state at all.  This is the normal case for a user who
+        # navigated directly to /mfa/verify without completing the password
+        # step; no flash required.
+        raise _BackToThePassword
 
     if not _mfa_pending_is_fresh():
         # Pending state exists but is stale, malformed, or future-dated
-        # (see _mfa_pending_is_fresh for the full failure list).  Clear
-        # every pending key so a fresh /login starts from a clean slate
-        # and surface a user-visible reason for the bounce -- without
-        # the flash, a user who paused on the verify page for >5 min
+        # (see _mfa_pending_is_fresh for the full failure list).  Without
+        # the message, a user who paused on the verify page for >5 min
         # would see only an unexplained redirect to /login.  F-002.
-        _clear_mfa_pending_state()
-        flash(
+        raise _BackToThePassword(
             "Two-factor authentication timed out. Please log in again.",
             "warning",
         )
-        return redirect(url_for("auth.login"))
 
     if request.method == "GET":
         return _render_verify_form()
@@ -244,13 +268,11 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
         # Either the user was deleted between login steps or their
         # two-factor was reset out from under the pending session
         # (scripts/reset_mfa.py, or the owner's Reset of a companion).
-        # Both are race conditions that resolve the same way: clear
-        # pending state and silently bounce to /login.  No flash because
-        # a fresh password entry will explain itself (invalid credentials
-        # if the user is gone, the hold at two-factor setup if it was
-        # reset).
-        _clear_mfa_pending_state()
-        return redirect(url_for("auth.login"))
+        # Both are race conditions that resolve the same way.  No flash
+        # because a fresh password entry will explain itself (invalid
+        # credentials if the user is gone, the hold at two-factor setup if
+        # it was reset).
+        raise _BackToThePassword
 
     # Read once, under the owner's lock taken above: whether the lock refuses
     # this attempt, and what a finished sign-in clears if the record still
@@ -267,9 +289,7 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
             "Login failed: account locked at the code form",
             user_id=pending_user_id, ip=request.remote_addr,
         )
-        _clear_mfa_pending_state()
-        flash(auth_service.LOCKED_OUT_MESSAGE, "danger")
-        return redirect(url_for("auth.login"))
+        raise _BackToThePassword(auth_service.LOCKED_OUT_MESSAGE)
 
     # A code is about to be checked: spend one of this browser's tries, its
     # own when it is known (ruling#3023).  Past the limit this raises,
@@ -289,14 +309,11 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
         valid, used_backup_code = _check_mfa_code(
             mfa_config, user.id, totp_code, backup_code,
         )
-    except (RuntimeError, InvalidToken):
-        _clear_mfa_pending_state()
-        flash(
+    except (RuntimeError, InvalidToken) as exc:
+        raise _BackToThePassword(
             "MFA verification failed. The encryption key may have been "
             "changed or removed. Contact your administrator.",
-            "danger",
-        )
-        return redirect(url_for("auth.login"))
+        ) from exc
 
     if not valid:
         auth_service.record_failed_attempt(user, device=device)

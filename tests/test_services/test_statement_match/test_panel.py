@@ -9,14 +9,13 @@ these cases are about which act a verb performs for a line, which tab opens,
 and which of the account's rows a line may be paired against.
 """
 
-from decimal import Decimal
-
-from app.exceptions import ValidationError
-
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 
+from app.exceptions import ValidationError
+from app.extensions import db
 
 # Pylint: ``shekel-private-module-import`` -- a test of a service's
 # INTERNALS reaches for them by name, which is the convention this package's
@@ -90,9 +89,7 @@ class TestASectionRendersNewestFirst:
     remember, at the bottom of a 27-card list on their own data.
     """
 
-    def test_the_most_recent_bank_day_is_the_first_card(
-        self, app, db, seed_user,
-    ):
+    def test_the_most_recent_bank_day_is_the_first_card(self, seed_user):
         """Three swipes on three days, newest at the top."""
         an_envelope(seed_user)
         statement = an_import(seed_user)
@@ -123,9 +120,7 @@ class TestTheADDVerbSaysWHICHActItPerforms:
     spelling of ``_recordable_inflows``' own partition.
     """
 
-    def test_an_outflow_the_create_door_would_take_records_a_PURCHASE(
-        self, app, db, seed_user,
-    ):
+    def test_an_outflow_the_create_door_would_take_records_a_PURCHASE(self, seed_user):
         """The ordinary swipe."""
         an_envelope(seed_user)
         an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
@@ -137,7 +132,7 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         assert card.panel.add.records_a_purchase
         assert not card.panel.add.records_income
 
-    def test_an_unmatched_deposit_records_INCOME(self, app, db, seed_user):
+    def test_an_unmatched_deposit_records_INCOME(self, seed_user):
         """Ruling **bank_import:R-GW**'s other direction."""
         statement = an_import(seed_user)
         a_bank_line(
@@ -176,9 +171,7 @@ class TestTheADDVerbSaysWHICHActItPerforms:
             tab.redeems_cash_back, tab.takes_back_cash_back,
         ].count(True) == 1
 
-    def test_a_line_ruling_R_GJ_bars_has_no_ADD_ACT_AT_ALL(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_ruling_R_GJ_bars_has_no_ADD_ACT_AT_ALL(self, seed_user):
         """A bar is not a shortage of destinations.
 
         No answer lifts it (**R-GJ**), so there is nothing for the tab to
@@ -195,8 +188,6 @@ class TestTheADDVerbSaysWHICHActItPerforms:
 
         scope = a_scope(seed_user)
         review = review_set(scope)
-        # pylint: disable-next=shekel-private-module-import
-        from app.services.statement_match._cards import parked_card
         card = parked_card(review, review.parked[0])
 
         assert card.panel.add is None
@@ -211,7 +202,7 @@ class TestEveryOpenVerbHasSomethingToOfferAndEveryCardOpensOnOne:
     and no control -- the silent gap this pins.
     """
 
-    def _a_mixed_inbox(self, seed_user, db):
+    def _a_mixed_inbox(self, seed_user):
         """Stage one outflow, one deposit and one barred payment."""
         an_envelope(seed_user)
         an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
@@ -227,11 +218,9 @@ class TestEveryOpenVerbHasSomethingToOfferAndEveryCardOpensOnOne:
         )
         db.session.commit()
 
-    def test_an_OPEN_add_always_carries_the_tab_that_serves_it(
-        self, app, db, seed_user,
-    ):
+    def test_an_OPEN_add_always_carries_the_tab_that_serves_it(self, seed_user):
         """The invariant the ADD pane's two arms rest on."""
-        self._a_mixed_inbox(seed_user, db)
+        self._a_mixed_inbox(seed_user)
 
         for card in _cards(seed_user)[0]:
             if card.panel.offer_for(Verb.ADD).is_open:
@@ -240,18 +229,16 @@ class TestEveryOpenVerbHasSomethingToOfferAndEveryCardOpensOnOne:
                     f"about what ADD would do"
                 )
 
-    def test_a_card_opens_on_a_verb_the_panel_actually_renders(
-        self, app, db, seed_user,
-    ):
+    def test_a_card_opens_on_a_verb_the_panel_actually_renders(self, seed_user):
         """``opens_on`` is total over the four, whatever the pass found."""
-        self._a_mixed_inbox(seed_user, db)
+        self._a_mixed_inbox(seed_user)
 
         for card in _cards(seed_user)[0]:
             assert card.opens_on in {
                 offer.verb for offer in card.panel.offers
             }
 
-    def test_a_suggestion_opens_on_ITS_OWN_verb(self, app, db, seed_user):
+    def test_a_suggestion_opens_on_ITS_OWN_verb(self, seed_user):
         """Ruling **R-HS**'s pre-fill, read at the grain of the tab."""
         an_envelope(seed_user)
         an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
@@ -268,9 +255,7 @@ class TestEveryOpenVerbHasSomethingToOfferAndEveryCardOpensOnOne:
         assert card.suggested is Verb.ADD
         assert card.opens_on is Verb.ADD
 
-    def test_a_card_with_NO_suggestion_opens_on_its_own_ADD_act(
-        self, app, db, seed_user,
-    ):
+    def test_a_card_with_NO_suggestion_opens_on_its_own_ADD_act(self, seed_user):
         """Ruling **R-HX** leaves most inbox cards with no suggestion.
 
         Measured 2026-08-29 on the developer's own account: 16 of his 18
@@ -290,9 +275,7 @@ class TestEveryOpenVerbHasSomethingToOfferAndEveryCardOpensOnOne:
         assert card.suggested is None
         assert card.opens_on is Verb.ADD
 
-    def test_a_parked_line_opens_on_the_verb_that_EXPLAINS_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_parked_line_opens_on_the_verb_that_EXPLAINS_it(self, seed_user):
         """A shut tab carrying its reason is a disclosure, not a control."""
         an_envelope(seed_user)
         an_unexplained_outflow(
@@ -303,8 +286,6 @@ class TestEveryOpenVerbHasSomethingToOfferAndEveryCardOpensOnOne:
 
         scope = a_scope(seed_user)
         review = review_set(scope)
-        # pylint: disable-next=shekel-private-module-import
-        from app.services.statement_match._cards import parked_card
         card = parked_card(review, review.parked[0])
 
         assert card.opens_on is Verb.TRANSFER
@@ -322,7 +303,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
     payments had CC Payback rows (until step#1034) their own period did NOT hold.
     """
 
-    def _a_deposit_and_two_rows(self, seed_user, db):
+    def _a_deposit_and_two_rows(self, seed_user):
         """Stage a payroll deposit beside the two rows that explain it."""
         statement = an_import(seed_user)
         line = a_bank_line(
@@ -340,9 +321,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         db.session.commit()
         return line
 
-    def test_the_lines_own_period_holds_the_rows_that_explain_it(
-        self, app, db, seed_user,
-    ):
+    def test_the_lines_own_period_holds_the_rows_that_explain_it(self, seed_user):
         """Finding **salary:N-391**'s own case, reachable in one click.
 
         Measured 2026-08-30 on the developer's own account: the 2026-03-26
@@ -357,7 +336,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         fragment asks :class:`MatchCandidates` for itself -- so the field went
         and this asks the producer that still answers the question.
         """
-        line = self._a_deposit_and_two_rows(seed_user, db)
+        line = self._a_deposit_and_two_rows(seed_user)
 
         cards, candidates = _cards(seed_user)
         labels = {
@@ -371,9 +350,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         assert "Data Manager" in labels
         assert "Health Insurance Allowance" in labels
 
-    def test_the_search_reaches_a_row_the_period_does_not_hold(
-        self, app, db, seed_user,
-    ):
+    def test_the_search_reaches_a_row_the_period_does_not_hold(self, seed_user):
         """The half that keeps a card payment groupable.
 
         A row budgeted in a LATER period is outside the line's own window and
@@ -390,7 +367,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         the line would have been asserting against that bound instead of
         against this one.
         """
-        self._a_deposit_and_two_rows(seed_user, db)
+        self._a_deposit_and_two_rows(seed_user)
         later = a_later_period(seed_user)
         # **A figure NO tier can pair with the row**, deliberately: an
         # exact-amount line would be PROPOSED against it, and a proposal
@@ -422,11 +399,9 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         assert "Rogue Equipment Payback" not in on_the_card
         assert "Rogue Equipment Payback" in found
 
-    def test_the_search_matches_a_FIGURE_as_readily_as_a_name(
-        self, app, db, seed_user,
-    ):
+    def test_the_search_matches_a_FIGURE_as_readily_as_a_name(self, seed_user):
         """An owner knows a row by its money as often as by its name."""
-        self._a_deposit_and_two_rows(seed_user, db)
+        self._a_deposit_and_two_rows(seed_user)
 
         cards, candidates = _cards(seed_user)
         offered = candidates(cards[0].line)
@@ -435,9 +410,9 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
             "Data Manager",
         }
 
-    def test_an_EMPTY_search_matches_nothing(self, app, db, seed_user):
+    def test_an_EMPTY_search_matches_nothing(self, seed_user):
         """An empty search is not a search; the caller renders the period."""
-        self._a_deposit_and_two_rows(seed_user, db)
+        self._a_deposit_and_two_rows(seed_user)
 
         cards, candidates = _cards(seed_user)
         offered = candidates(cards[0].line)
@@ -445,9 +420,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         assert offered.matching("") == ()
         assert offered.matching("   ") == ()
 
-    def test_the_index_answers_for_EVERY_line_the_page_cards(
-        self, app, db, seed_user,
-    ):
+    def test_the_index_answers_for_EVERY_line_the_page_cards(self, seed_user):
         """No card may be one the pane cannot price.
 
         **This asked a different question until plan step
@@ -465,7 +438,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         """
         an_envelope(seed_user)
         an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
-        self._a_deposit_and_two_rows(seed_user, db)
+        self._a_deposit_and_two_rows(seed_user)
 
         cards, candidates = _cards(seed_user)
 
@@ -483,9 +456,7 @@ class TestARuleNamesTheDestinationTheCardChose:
     than withheld on some.
     """
 
-    def test_a_TEMPLATE_generated_row_is_named_by_its_template(
-        self, app, db, seed_user,
-    ):
+    def test_a_TEMPLATE_generated_row_is_named_by_its_template(self, seed_user):
         """The identity across pay periods ruling **R-GA** says a rule needs."""
         envelope = an_envelope(seed_user)
         db.session.commit()
@@ -503,9 +474,7 @@ class TestARuleNamesTheDestinationTheCardChose:
         assert rule.answer is RuleAnswer.TEMPLATE
         assert rule.template_id == destination.template_id
 
-    def test_a_ONE_OFFS_envelope_is_named_by_its_DEFINITION(
-        self, app, db, seed_user,
-    ):
+    def test_a_ONE_OFFS_envelope_is_named_by_its_DEFINITION(self, seed_user):
         """Leaf 7b-3 of balance:X-bi-7b (ruling R-BAL24): TEMPLATE, naming the definition.
 
         An envelope the owner made at the grid carries a RULE-LESS definition
@@ -535,9 +504,7 @@ class TestARuleNamesTheDestinationTheCardChose:
         assert rule.template_id == destination.template_id
         assert rule.envelope_name is None
 
-    def test_the_rule_RESOLVES_BACK_to_the_row_it_was_read_from(
-        self, app, db, seed_user,
-    ):
+    def test_the_rule_RESOLVES_BACK_to_the_row_it_was_read_from(self, seed_user):
         """The round trip, which is what makes the mapping exact.
 
         A rule that named a DIFFERENT row than the purchase it was stated
@@ -622,9 +589,7 @@ class TestTheSKIPVerbIsLitAndShutWhereTheDoorWouldRefuse:
         card = next(one for one in cards if one.line.line_id == line_id)
         return card.panel.offer_for(Verb.SKIP)
 
-    def test_an_ordinary_unexplained_line_offers_SKIP(
-        self, app, db, seed_user,
-    ):
+    def test_an_ordinary_unexplained_line_offers_SKIP(self, seed_user):
         """FIRING CONTROL: the verb is lit, so an ordinary line may end on it.
 
         Without this the two cases below would pass against a build that shut
@@ -641,9 +606,7 @@ class TestTheSKIPVerbIsLitAndShutWhereTheDoorWouldRefuse:
         assert offer.is_open
         assert offer.waiting_for is None
 
-    def test_a_PARKED_card_payment_line_renders_SKIP_shut(
-        self, app, db, seed_user,
-    ):
+    def test_a_PARKED_card_payment_line_renders_SKIP_shut(self, seed_user):
         """Ruling **R-JI**, on a line the pass PARKS.
 
         **Its card is built from ``review.parked`` and not from the inbox**,
@@ -669,9 +632,7 @@ class TestTheSKIPVerbIsLitAndShutWhereTheDoorWouldRefuse:
         assert not offer.is_open
         assert "another account you hold" in offer.waiting_for
 
-    def test_a_card_payment_line_is_never_PROPOSED_at_all(
-        self, app, db, seed_user,
-    ):
+    def test_a_card_payment_line_is_never_PROPOSED_at_all(self, seed_user):
         """Ruling **R-HQ** made structural, plan step ``bank_import:X-gm``.
 
         **The fixture is the one that used to produce a proposal**: an

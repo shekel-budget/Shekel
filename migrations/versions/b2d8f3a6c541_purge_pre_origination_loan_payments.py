@@ -125,7 +125,7 @@ _SNAPSHOT_ABSENT = sa.text(
 )
 
 
-def _monthly_due_date(reference, payment_day):
+def _monthly_due_date(reference: datetime.date, payment_day: int):
     """Return the first ``payment_day`` on or after ``reference``.
 
     A migration-local copy of
@@ -155,7 +155,7 @@ def _monthly_due_date(reference, payment_day):
     return datetime.date(year, month, min(payment_day, last_day))
 
 
-def _installment_of(row):
+def _installment_of(row: sa.RowMapping):
     """Return the installment a candidate row satisfies.
 
     ``COALESCE(due_date, monthly_due_date(period start, payment_day))`` -- the

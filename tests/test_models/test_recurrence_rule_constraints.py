@@ -53,7 +53,6 @@ rather than dying on a null.
 Audit reference: H-3 of
 shekel-audits/security-2026-04-15/model-migration-drift.md.
 """
-# pylint: disable=redefined-outer-name  -- pytest fixture pattern
 from __future__ import annotations
 
 from datetime import date
@@ -162,7 +161,7 @@ class TestRecurrenceRuleRangeConstraints:
     """A rule's plain columns at flush time (the day bounds left with their
     columns; see the module docstring)."""
 
-    def test_interval_n_defaults_non_null(self, app, db, seed_user):
+    def test_interval_n_defaults_non_null(self, app, seed_user):
         """A rule created without ``interval_n`` persists 1, never NULL.
 
         The column is NOT NULL with a server_default of 1 plus the model's
@@ -196,7 +195,7 @@ class TestTheNominalDayIsOnlyEverAClamp:
     deleted once the schema could say the whole rule.
     """
 
-    def test_the_clamped_pair_is_admitted(self, app, db, seed_user):
+    def test_the_clamped_pair_is_admitted(self, app, seed_user):
         """The one shape the column exists for: April 30 meaning the 31st.
 
         The positive control.  Without it every refusal below would also pass
@@ -216,7 +215,7 @@ class TestTheNominalDayIsOnlyEverAClamp:
             assert rule.id is not None
             db.session.rollback()
 
-    def test_a_day_the_month_could_hold_is_refused(self, app, db, seed_user):
+    def test_a_day_the_month_could_hold_is_refused(self, app, seed_user):
         """(2026-04-15, 30): a nominal day beside a date that never clamped.
 
         **The conjunct plan step R7c-b added, and the reason it is worth a
@@ -234,9 +233,7 @@ class TestTheNominalDayIsOnlyEverAClamp:
                 starts_on=date(2026, 4, 15), nominal_day=30,
             )
 
-    def test_a_day_at_or_below_the_dates_own_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_day_at_or_below_the_dates_own_is_refused(self, app, seed_user):
         """(2026-01-31, 31) restates the day the date already carries.
 
         January HAS a 31st, so this pair says one thing twice -- the two
@@ -249,7 +246,7 @@ class TestTheNominalDayIsOnlyEverAClamp:
                 starts_on=date(2026, 1, 31), nominal_day=31,
             )
 
-    def test_a_day_below_29_is_refused(self, app, db, seed_user):
+    def test_a_day_below_29_is_refused(self, app, seed_user):
         """(2026-02-27, 28) names a day no month is ever too short to hold.
 
         The domain conjunct.  Every month holds its first 28 days, so a value
@@ -288,9 +285,7 @@ class TestTheWeekdayReadingIsHeldToItsDate:
             ("from the end on Feb 23, 2028", date(2028, 2, 23), "from_end"),
         ],
     )
-    def test_each_value_at_its_edge_is_admitted(
-        self, app, db, seed_user, label, starts_on, reading,
-    ):
+    def test_each_value_at_its_edge_is_admitted(self, app, seed_user, label, starts_on, reading):
         """The positive controls: each value on the last date it fits."""
         with app.app_context():
             rule = bare_rule(
@@ -316,7 +311,7 @@ class TestTheWeekdayReadingIsHeldToItsDate:
         ],
     )
     def test_a_value_the_date_does_not_fit_is_refused(
-        self, app, db, seed_user, label, starts_on, reading,
+        self, app, seed_user, label, starts_on, reading,
     ):
         """Each value one day past its edge, and a value outside the two."""
         with app.app_context():
@@ -325,7 +320,7 @@ class TestTheWeekdayReadingIsHeldToItsDate:
                 label=label, starts_on=starts_on, weekday_reading=reading,
             )
 
-    def test_a_reading_beside_a_nominal_day_is_refused(self, app, db, seed_user):
+    def test_a_reading_beside_a_nominal_day_is_refused(self, app, seed_user):
         """(2026-04-30, 31, 'from_end'): one date read two ways.
 
         Each half alone is a stored shape -- Apr 30 meaning the 31st is the
@@ -350,9 +345,7 @@ class TestTheStartFallsInsideTheCalendar:
             ("above the window", date(2101, 1, 1)),
         ],
     )
-    def test_a_start_outside_the_window_is_refused(
-        self, app, db, seed_user, label, starts_on,
-    ):
+    def test_a_start_outside_the_window_is_refused(self, app, seed_user, label, starts_on):
         """2000-01-01..2100-12-31 is how far this application's calendar reaches.
 
         It backs a MEASURED 500 rather than tidiness: past the saved horizon
@@ -377,9 +370,7 @@ class TestTheStartFallsInsideTheCalendar:
             ("the last day", date(2100, 12, 31)),
         ],
     )
-    def test_the_windows_own_edges_are_admitted(
-        self, app, db, seed_user, label, starts_on,
-    ):
+    def test_the_windows_own_edges_are_admitted(self, app, seed_user, label, starts_on):
         """BETWEEN is inclusive, and both endpoints are real dates.
 
         The positive control for the case above: an off-by-one that excluded

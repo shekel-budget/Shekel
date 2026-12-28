@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services import balance_at
@@ -121,7 +122,7 @@ class TestLedgerLines:
         assert lines[f"linked-Liability-{opened}"] == "-12000.00"
         assert lines[f"equity_opening-Equity-{opened}"] == "12000.00"
 
-    def test_lines_in_one_place_are_each_counted(self, read, world, db, seed_user, periods):
+    def test_lines_in_one_place_are_each_counted(self, read, world, seed_user, periods):
         """Two alike beside the 40.00, on its account, day and paycheck: all three are read."""
         for _ in range(2):
             create_settled_cash_transaction(
@@ -204,7 +205,7 @@ class TestBalanceSheets:
             "tie_out/ledger_net": "0.00", "tie_out/in_balance": "True",
         }
 
-    def test_a_renamed_account_moves_its_names_alone(self, read, world, db):
+    def test_a_renamed_account_moves_its_names_alone(self, read, world):
         """Its own line and its opening's, on every day it is on the books; no amount and no line
         of another account."""
         before = read("sheet")
@@ -285,7 +286,7 @@ class TestPlans:
             "spent": "50.00", "spent-on-cards": "0.00", "left": "90.00",
         }
 
-    def test_a_deleted_plan_is_not_read(self, read, world, db):
+    def test_a_deleted_plan_is_not_read(self, read, world):
         """The rent goes; the other plans stay."""
         db.session.get(Transaction, world.rent).is_deleted = True
         db.session.commit()
@@ -335,7 +336,7 @@ class TestSpending:
     """``spending/<window>/<part>/...``."""
 
     @pytest.fixture(name="spent")
-    def _spent(self, read, world, db, seed_user, periods):
+    def _spent(self, read, world, seed_user, periods):
         """The second paycheck's report, once 60.00 is paid in it on a plan of 50.00.
 
         Paid on its payday, when it was due.  The 40.00 was due that day too and paid two days
@@ -426,7 +427,7 @@ class TestSpending:
             "window_label": _paycheck_called(world.paydays[1]),
         }
 
-    def test_an_owner_with_no_account_for_it_has_no_report(self, read, world, db):
+    def test_an_owner_with_no_account_for_it_has_no_report(self, read, world):
         """Every account the grid can show is archived, so the family finds nothing, and ends."""
         for account_id in (world.checking, world.savings):
             db.session.get(Account, account_id).is_active = False

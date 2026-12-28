@@ -336,7 +336,7 @@ def _create_pay_stub_one_offs() -> None:
     )
 
 
-def _refuse_while_stubs_exist(bind) -> None:
+def _refuse_while_stubs_exist(bind: sa.Connection) -> None:
     """Stop the downgrade before it writes anything if any stub exists.
 
     Ruling **R-SAL47**: a transcribed stub is the owner's record of a real

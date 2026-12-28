@@ -23,12 +23,16 @@ class TestThePeriodsAreDerivedAndCannotBeSuppliedOrChanged:
 
         The whole tiling argument rests on the periods coming from the
         derivation.  If they could be passed in, every invariant this package
-        asserts would be a claim about a well-behaved caller.
+        asserts would be a claim about a well-behaved caller.  Every other
+        argument is given as the constructor takes it, so ``periods`` is what
+        is refused.
         """
-        with pytest.raises(TypeError):
-            PayCalendar(
-                user_id=1, paydays=(), cadence_days=14, periods=(),
-            )
+        stated = {
+            "user_id": 1, "paydays": (), "eras": eras_of(BIWEEKLY, 14),
+            "history_opens_on": None,
+        }
+        assert PayCalendar(**stated).periods == ()
+        pytest.raises(TypeError, PayCalendar, **stated, periods=()).match("'periods'")
 
     def test_the_value_is_frozen(self):
         """A derived value that could be reassigned would need a reconciler."""
@@ -169,8 +173,9 @@ class TestTheHistoryBoundIsAFactOfTheCALENDAR:
         trusted, because the whole point is that forgetting it must not be
         possible.
         """
-        with pytest.raises(TypeError):
-            PayCalendar.from_paydays(BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1)
+        pytest.raises(
+            TypeError, PayCalendar.from_paydays, BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1,
+        ).match("'history_opens_on'")
 
 
 class TestTheDerivedPeriodContract:

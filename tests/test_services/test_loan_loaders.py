@@ -23,7 +23,7 @@ from itertools import permutations
 
 from app import ref_cache
 from app.enums import LoanAnchorSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.services import loan_ledger, loan_loaders
@@ -33,6 +33,7 @@ from tests._test_helpers import (
     create_loan_account,
     insert_tracking_start_event,
     insert_trueup_event,
+    LoanSpec,
 )
 
 _PRINCIPAL = Decimal("250000.00")
@@ -41,15 +42,13 @@ _ORIGINATION = date(2025, 1, 1)
 
 def _params(loan):
     """Return the loan account's :class:`LoanParams` row."""
-    return _db.session.query(LoanParams).filter_by(account_id=loan.id).one()
+    return db.session.query(LoanParams).filter_by(account_id=loan.id).one()
 
 
 class TestLoadLoanAnchorFacts:
     """The anchor facts: synthesized origination + stored true-ups, one loader."""
 
-    def test_origination_fact_is_synthesized_from_params(
-        self, app, db, seed_user,
-    ):
+    def test_origination_fact_is_synthesized_from_params(self, app, seed_user):
         """The opening fact mirrors the immutable params, never a stored row.
 
         A fresh loan's fact list is exactly one OPENING fact carrying the
@@ -60,8 +59,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             facts = loan_loaders.load_loan_anchor_facts(_params(loan))
 
@@ -71,7 +72,7 @@ class TestLoadLoanAnchorFacts:
             assert opening.anchor_balance == _PRINCIPAL
             assert opening.created_at.tzinfo is timezone.utc
 
-    def test_legacy_origination_rows_are_ignored(self, app, db, seed_user):
+    def test_legacy_origination_rows_are_ignored(self, app, seed_user):
         """A stored origination event never becomes a second opening fact.
 
         Real production data still carries the pre-retirement origination
@@ -85,8 +86,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             # Seed a legacy ORIGINATION-source row (the retired write), as the
             # real loans still carry; the loader must not read it.
@@ -110,7 +113,7 @@ class TestLoadLoanAnchorFacts:
             assert facts[0].is_opening is True
             assert facts[0].is_tracking_start is False
 
-    def test_trueup_events_become_non_opening_facts(self, app, db, seed_user):
+    def test_trueup_events_become_non_opening_facts(self, app, seed_user):
         """Each stored user true-up loads as a non-opening fact with its values.
 
         A $200,000 true-up on 2026-02-15 loads beside the synthesized
@@ -120,8 +123,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("200000.00"), date(2026, 2, 15),
@@ -134,7 +139,7 @@ class TestLoadLoanAnchorFacts:
             assert trueup.anchor_date == date(2026, 2, 15)
             assert trueup.anchor_balance == Decimal("200000.00")
 
-    def test_tracking_start_is_a_non_opening_assertion(self, app, db, seed_user):
+    def test_tracking_start_is_a_non_opening_assertion(self, app, seed_user):
         """A ``tracking_start`` loads as an assertion, NOT the opening (step C1).
 
         For a mid-life-imported loan the opening stays the synthesized
@@ -148,8 +153,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_tracking_start_event(
                 _params(loan), Decimal("180000.00"), date(2025, 6, 1),
@@ -168,9 +175,7 @@ class TestLoadLoanAnchorFacts:
             assert tracking.is_opening is False
             assert tracking.is_tracking_start is True
 
-    def test_same_day_tracking_start_correction_latest_created_governs(
-        self, app, db, seed_user,
-    ):
+    def test_same_day_tracking_start_correction_latest_created_governs(self, app, seed_user):
         """Two same-day tracking-starts (a correction): latest created governs.
 
         The table is append-only, so a correction is another ``tracking_start``
@@ -192,8 +197,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_tracking_start_event(
                 _params(loan), Decimal("185000.00"), date(2025, 5, 1),
@@ -216,9 +223,7 @@ class TestLoadLoanAnchorFacts:
             assert latest.anchor_balance == Decimal("180000.00")
             assert latest.anchor_date == date(2025, 5, 1)
 
-    def test_same_day_trueup_outranks_the_synthesized_opening(
-        self, app, db, seed_user,
-    ):
+    def test_same_day_trueup_outranks_the_synthesized_opening(self, app, seed_user):
         """A true-up dated ON the origination date is the latest anchor.
 
         The governing anchor is the greatest by
@@ -234,8 +239,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("240000.00"), _ORIGINATION,
@@ -264,9 +271,7 @@ class TestTheOneAnchorChronology:
     task#4165 with its last reader.
     """
 
-    def test_facts_come_back_in_the_canonical_chronology(
-        self, app, db, seed_user,
-    ):
+    def test_facts_come_back_in_the_canonical_chronology(self, app, seed_user):
         """The loader returns ascending ``(anchor_date, created_at, event_id)``.
 
         Two assertions are written in an order that is NOT their chronology (a
@@ -277,8 +282,10 @@ class TestTheOneAnchorChronology:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("180000.00"), date(2025, 9, 1),
@@ -301,9 +308,7 @@ class TestTheOneAnchorChronology:
                 ),
             )
 
-    def test_the_last_fact_the_loader_returns_is_the_greatest_by_the_key(
-        self, app, db, seed_user,
-    ):
+    def test_the_last_fact_the_loader_returns_is_the_greatest_by_the_key(self, app, seed_user):
         """The loader's LAST fact and the key's ``max()`` are the same row.
 
         Both read :func:`app.utils.dates.anchor_chronology_key`, so this is one
@@ -321,8 +326,10 @@ class TestTheOneAnchorChronology:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("175000.00"), date(2025, 8, 1),
@@ -340,9 +347,7 @@ class TestTheOneAnchorChronology:
             assert facts[-1].anchor_date == date(2025, 8, 1)
             assert facts[-1].anchor_balance == Decimal("175000.00")
 
-    def test_a_full_tie_is_named_the_same_row_by_the_walk_and_the_key(
-        self, app, db, seed_user,
-    ):
+    def test_a_full_tie_is_named_the_same_row_by_the_walk_and_the_key(self, app, seed_user):
         """THE FIRING CONTROL: a real tie, and both sides name ONE row.
 
         Two ``user_trueup`` events for ONE date carrying DIFFERENT balances and
@@ -372,8 +377,10 @@ class TestTheOneAnchorChronology:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             tie_day = date(2025, 6, 1)
             shared_instant = datetime(
@@ -383,7 +390,7 @@ class TestTheOneAnchorChronology:
                 LoanAnchorSourceEnum.USER_TRUEUP,
             )
             for balance in (Decimal("150000.00"), Decimal("140000.00")):
-                _db.session.add(LoanAnchorEvent(
+                db.session.add(LoanAnchorEvent(
                     account_id=loan.id,
                     anchor_date=tie_day,
                     anchor_balance=balance,
@@ -453,9 +460,7 @@ class TestTheOneAnchorChronology:
                 loan.id, seed_user["scenario"].id, tie_day,
             )
 
-    def test_the_merge_defers_to_the_loaders_order_and_does_not_re_sort(
-        self, app, db, seed_user,
-    ):
+    def test_the_merge_defers_to_the_loaders_order_and_does_not_re_sort(self, app, seed_user):
         """The walk's replay adds NO ordering rule of its own within a kind.
 
         Handed two same-date anchors in an order the loader would never
@@ -473,8 +478,10 @@ class TestTheOneAnchorChronology:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             tie_day = date(2025, 7, 1)
             insert_trueup_event(_params(loan), Decimal("160000.00"), tie_day)
@@ -578,9 +585,7 @@ class TestTheChronologyKeyItself:
             self._fact(date(2025, 5, 1), late, 99),
         ) > anchor_chronology_key(self._fact(date(2025, 5, 1), late, 98))
 
-    def test_the_synthesized_origination_sorts_below_a_same_day_assertion(
-        self, app, db, seed_user,
-    ):
+    def test_the_synthesized_origination_sorts_below_a_same_day_assertion(self, app, seed_user):
         """The sentinels do their job: origination first, on its own date.
 
         The synthesized origination carries the earliest possible instant and an
@@ -590,8 +595,10 @@ class TestTheChronologyKeyItself:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("240000.00"), _ORIGINATION,
@@ -623,12 +630,10 @@ class TestLoadLoanAccountIdsForUser:
         owner-scoped, not global.
         """
         with app.app_context():
-            loan_a = create_loan_account(seed_user, _db.session, name="Loan A")
-            loan_b = create_loan_account(seed_user, _db.session, name="Loan B")
-            loan_c = create_loan_account(
-                seed_second_user, _db.session, name="Loan C",
-            )
-            _db.session.commit()
+            loan_a = create_loan_account(seed_user, db.session, LoanSpec(name="Loan A"))
+            loan_b = create_loan_account(seed_user, db.session, LoanSpec(name="Loan B"))
+            loan_c = create_loan_account(seed_second_user, db.session, LoanSpec(name="Loan C"))
+            db.session.commit()
 
             assert loan_loaders.load_loan_account_ids_for_user(
                 seed_user["user"].id,

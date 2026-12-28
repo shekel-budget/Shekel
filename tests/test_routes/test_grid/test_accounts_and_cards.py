@@ -6,6 +6,8 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -435,6 +437,7 @@ class TestTheCreateFormsOfferTheSet:
 
     @staticmethod
     def _full_create(client, seed_user, paycheck, account_id):
+        """The full create form for an expense in *paycheck*, opened on *account_id*."""
         return client.get(
             "/transactions/new/full",
             query_string={
@@ -586,9 +589,8 @@ class TestTheCreateFormsOfferTheSet:
         assert f'{self._HIDDEN} value="{checking}"' in html
         assert self._SELECT not in html
 
-    def test_the_add_transaction_modal_offers_the_set(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_add_transaction_modal_offers_the_set(self, app, auth_client, seed_user):
         """``/grid``'s modal: the picker with a card, the hidden input without."""
         with app.app_context():
             checking = seed_user["account"].id

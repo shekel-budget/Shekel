@@ -5,10 +5,12 @@ from datetime import date
 from decimal import Decimal
 
 from flask import template_rendered
+import pytest
 
+from app.extensions import db
 from app.services.loan_loaders import load_loan_params
 from app.utils.dates import add_months
-from tests._test_helpers import create_loan_account, insert_tracking_start_event
+from tests._test_helpers import create_loan_account, insert_tracking_start_event, LoanSpec
 
 from ._helpers import _make_property
 
@@ -26,7 +28,7 @@ class TestPropertyDetailChartContext:
         """Return the context ``property_detail`` handed ``render_template``."""
         recorded = []
 
-        def _record(sender, template, context, **extra):
+        def _record(_sender, template, context, **_extra):
             recorded.append((template, context))
 
         template_rendered.connect(_record, app)
@@ -43,18 +45,19 @@ class TestPropertyDetailChartContext:
         assert matches, "property_detail.html did not render"
         return matches[0]
 
-    def test_context_carries_serialized_equity_chart(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_context_carries_serialized_equity_chart(self, app, auth_client, seed_user):
         """A property with a secured loan exposes the standard chart contract."""
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Mtg",
-                principal=Decimal("2400.00"), term=24,
-                origination_date=date.today(),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mtg", principal=Decimal("2400.00"), term=24,
+                    origination_date=date.today(),
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -76,8 +79,9 @@ class TestPropertyDetailChartContext:
         # The value line anchors at the $400,000 market value at today.
         assert chart["value"][chart["today_index"]] == 400000.0
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_context_flags_estimated_debt_for_tracking_start_loan(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A mid-life-imported loan sets ``has_estimated_debt`` True end to end.
 
@@ -90,12 +94,14 @@ class TestPropertyDetailChartContext:
         with app.app_context():
             today = date.today()
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Imported",
-                principal=Decimal("300000.00"), term=360,
-                origination_date=add_months(today, -60), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Imported", principal=Decimal("300000.00"), term=360,
+                    origination_date=add_months(today, -60), payment_day=1,
+                ),
             )
             loan.collateral_account_id = prop.id
             params = load_loan_params(loan.id)
@@ -112,9 +118,8 @@ class TestPropertyDetailChartContext:
         chart = json.loads(context["chart_json"])
         assert "estimated" in chart["debt_tier"]
 
-    def test_resolves_each_secured_loan_once(
-        self, app, auth_client, db, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_resolves_each_secured_loan_once(self, app, auth_client, seed_user, monkeypatch):
         """Each secured loan is resolved exactly once per GET (D1: no double resolve).
 
         The equity hero, the LTV, and the debt chart all read the request's ONE
@@ -129,12 +134,14 @@ class TestPropertyDetailChartContext:
         """
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Mtg",
-                principal=Decimal("2400.00"), term=24,
-                origination_date=date.today(),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mtg", principal=Decimal("2400.00"), term=24,
+                    origination_date=date.today(),
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -160,13 +167,12 @@ class TestPropertyDetailChartContext:
         assert response.status_code == 200
         assert calls.count(loan_id) == 1
 
-    def test_context_hides_chart_when_no_market_value(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_context_hides_chart_when_no_market_value(self, app, auth_client, seed_user):
         """A property with no market value set exposes the empty-state flag."""
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, rate=Decimal("0.03000"),
                 anchor_balance=Decimal("0.00"),
             )
             prop_id = prop.id

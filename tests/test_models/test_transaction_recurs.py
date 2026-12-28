@@ -12,6 +12,7 @@ that neither class-level name can key a query (a plain property compares
 ``False`` to everything, so ``filter_by(recurs=True)`` would return no rows
 with no error -- the silent shape ``_derived_flag`` exists to refuse).
 """
+import operator
 from decimal import Decimal
 
 import pytest
@@ -54,7 +55,7 @@ def _placed(seed_user, period):
 class TestTheDefinitionAnswers:
     """``TransactionTemplate.recurs`` is the rule's presence, nothing else."""
 
-    def test_a_definition_with_a_rule_recurs(self, app, db, seed_user):
+    def test_a_definition_with_a_rule_recurs(self, app, seed_user):
         """The every-paycheck builder's definition answers True."""
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
@@ -62,14 +63,14 @@ class TestTheDefinitionAnswers:
             assert template.recurrence_rule is not None
             assert template.recurs is True
 
-    def test_a_definition_with_no_rule_does_not(self, app, db, seed_user):
+    def test_a_definition_with_no_rule_does_not(self, app, seed_user):
         """A definition born without a cadence answers False."""
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
             db.session.commit()
             assert template.recurs is False
 
-    def test_clearing_the_rule_flips_the_answer(self, app, db, seed_user):
+    def test_clearing_the_rule_flips_the_answer(self, app, seed_user):
         """A cleared schedule (``clear_the_schedule``) is read live.
 
         A definition's rule can go after the definition was read, so the
@@ -85,14 +86,12 @@ class TestTheDefinitionAnswers:
             db.session.expire_all()
             assert db.session.get(TransactionTemplate, template.id).recurs is False
 
-    def test_authoring_a_rule_onto_a_bare_definition_flips_it_back(
-        self, app, db, seed_user,
-    ):
+    def test_authoring_a_rule_onto_a_bare_definition_flips_it_back(self, app, seed_user):
         """*Make this repeat* is the other direction, and it reads the same."""
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
             assert template.recurs is False
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             db.session.commit()
             assert template.recurs is True
 
@@ -100,9 +99,7 @@ class TestTheDefinitionAnswers:
 class TestTheRowDelegates:
     """``Transaction.recurs`` reads the DEFINITION's answer, not the link."""
 
-    def test_a_generated_row_recurs(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_generated_row_recurs(self, app, seed_user, seed_periods_today):
         """The engine's row of a recurring definition answers True."""
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
@@ -111,9 +108,7 @@ class TestTheRowDelegates:
             assert row.template_id == template.id
             assert row.recurs is True
 
-    def test_a_rule_less_definitions_row_does_not(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_rule_less_definitions_row_does_not(self, app, seed_user, seed_periods_today):
         """THE row this step exists for: linked, and no cadence.
 
         ``template_id`` is still set -- the link is not what the accessor
@@ -131,9 +126,7 @@ class TestTheRowDelegates:
             assert row.template_id == template.id
             assert row.recurs is False
 
-    def test_the_row_refuses_assignment(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_row_refuses_assignment(self, app, seed_user, seed_periods_today):
         """A derivation with no setter; a write would shadow the descriptor."""
         with app.app_context():
             row = _placed(seed_user, seed_periods_today[0])
@@ -160,7 +153,7 @@ class TestNeitherNameKeysAQuery:
             with pytest.raises(TypeError, match="cannot key a query"):
                 db.session.query(model).filter_by(recurs=True)
             with pytest.raises(TypeError, match="cannot key a query"):
-                model.recurs == True  # noqa: E712  # pylint: disable=singleton-comparison,expression-not-assigned
+                operator.eq(model.recurs, True)
             with pytest.raises(TypeError, match="cannot key a query"):
                 model.recurs.is_(True)
             with pytest.raises(TypeError, match="cannot key a query"):

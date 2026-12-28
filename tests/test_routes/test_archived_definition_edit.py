@@ -226,6 +226,7 @@ def _rows_as_stored(model, template_key, template_id):
 
 
 def _reload(model, template_id):
+    """The template as the database holds it now."""
     db.session.expire_all()
     return db.session.get(model, template_id)
 
@@ -263,6 +264,7 @@ class TestDefinitionRecurs:
     """:func:`definition_recurs`: active AND ruled, nothing else."""
 
     def test_an_active_ruled_definition_recurs(self, app, seed_user):
+        """A transfer definition with a rule, not archived, recurs."""
         with app.app_context():
             template = _transfer_template_with_rows(
                 seed_user, _savings_account(seed_user),
@@ -270,6 +272,7 @@ class TestDefinitionRecurs:
             assert definition_recurs(template) is True
 
     def test_an_archived_definition_does_not(self, app, seed_user):
+        """The same definition does not once it is archived."""
         with app.app_context():
             template = _transfer_template_with_rows(
                 seed_user, _savings_account(seed_user),
@@ -279,6 +282,7 @@ class TestDefinitionRecurs:
             assert definition_recurs(template) is False
 
     def test_a_rule_less_definition_does_not(self, app, seed_user):
+        """A definition with no rule does not."""
         with app.app_context():
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
@@ -461,6 +465,7 @@ class TestAnArchivedTransactionTemplatesEdit:
     """POST /templates/<id> on an archived template writes the definition, no rows."""
 
     def test_a_rename_revives_no_row(self, app, auth_client, seed_user):
+        """Renamed while archived, it keeps the new name, stays archived and has no live row."""
         with app.app_context():
             template = _archived_transaction_never_generated(seed_user)
             assert _live_transactions(template.id) == []
@@ -482,6 +487,7 @@ class TestAnArchivedTransactionTemplatesEdit:
     def test_negative_control_the_rename_revives_rows_without_the_archived_arm(
         self, app, auth_client, seed_user, monkeypatch,
     ):
+        """With the archived arm taken out, the same rename brings its rows back."""
         with app.app_context():
             template = _archived_transaction_never_generated(seed_user)
             _disarm_the_archived_arm(monkeypatch)

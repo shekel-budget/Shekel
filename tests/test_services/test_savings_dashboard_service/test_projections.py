@@ -12,6 +12,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import AcctCategoryEnum
+from app.extensions import db
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.services.savings_dashboard_service._types import AccountProjection
@@ -99,12 +100,10 @@ class TestTheProjectionShape:
             )
             with pytest.raises(FrozenInstanceError):
                 projection.current_balance = Decimal("2.00")
-            with pytest.raises(AttributeError):
-                _ = projection.loan_figures
+            assert not hasattr(projection, "loan_figures")
 
-    def test_the_liability_flag_is_derived_not_stored(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_liability_flag_is_derived_not_stored(self, app, seed_user):
         """``is_liability`` IS the classifier, for a loan and for cash.
 
         It was a STORED key, and the page asked the same rule two ways over one
@@ -128,9 +127,8 @@ class TestTheProjectionShape:
             for ad in data["account_data"]:
                 assert ad.is_liability == is_liability_account(ad.account)
 
-    def test_every_kind_carries_its_dense_period_map_including_a_loan(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_every_kind_carries_its_dense_period_map_including_a_loan(self, app, seed_user):
         """``balances`` is TOTAL over the pay periods, for cash AND for a loan.
 
         Plan step X-w, ruling R-CG, finding N-114.  The projection carried no
@@ -250,7 +248,6 @@ class TestTheDenseMapIsTotalAndSaysSo:
         one point re-positions every other point on that card.
         """
         # pylint: disable=import-outside-toplevel
-        from types import SimpleNamespace
         from app.services.savings_dashboard_service._net_worth import (
             compute_sparklines,
         )

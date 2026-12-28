@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import BaselineMissingError
+from app.extensions import db
 from app.services import balance_at, template_amount_service
 from app.models.transfer import Transfer
 from app.services import pay_period_write, transfer_recurrence, transfer_service
@@ -20,6 +21,7 @@ from app.services.loan_recurrence_sync import loan_payment_window
 from app.services.loan_loaders import load_loan_params
 from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     create_account_of_type,
     create_loan_account,
@@ -72,14 +74,15 @@ class TestLoanPaymentWindowResolver:
     def _current_loan(self, seed_user, db_session):
         """A 24-month $12,000 loan originating TODAY -- nothing overdue yet."""
         return create_loan_account(
-            seed_user, db_session, name="Window Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-            origination_date=date(2026, 7, 1),
+            seed_user, db_session,
+            LoanSpec(
+                name="Window Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=date(2026, 7, 1),
+            ),
         )
 
-    def test_a_live_loan_closes_on_its_DERIVED_payoff(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_live_loan_closes_on_its_DERIVED_payoff(self, app, seed_user):
         """The resolver answers the date the BALANCE folds to zero.
 
         The same $12,000 / 24-month / 5% loan the sync tests use, whose level
@@ -102,9 +105,7 @@ class TestLoanPaymentWindowResolver:
                 on=date(2028, 7, 1),
             )
 
-    def test_unpaid_overdue_installments_push_the_payoff_out(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_unpaid_overdue_installments_push_the_payoff_out(self, app, seed_user, seed_periods):
         """A loan whose past installments were never PAID pays off later (B-9).
 
         This 24-month loan originated 2025-01-01 and is read on 2026-07-01 with
@@ -152,9 +153,11 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Recurring Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2025, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Recurring Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2025, 1, 1),
+                ),
             )
             tpl = make_loan_payment_template(db.session, seed_user, loan)
             db.session.commit()
@@ -207,9 +210,8 @@ class TestLoanPaymentWindowResolver:
                 "the resolver's answer reached the column: a writer survived R7d-g"
             )
 
-    def test_a_STATED_price_at_the_contractual_figure_closes_identically(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_STATED_price_at_the_contractual_figure_closes_identically(self, app, seed_user):
         """A payment that STATES the contract's figure closes where DERIVE does.
 
         **The arm production is actually in.**  ``budget.loan_payment_settings``
@@ -245,9 +247,8 @@ class TestLoanPaymentWindowResolver:
                 on=date(2028, 7, 1),
             )
 
-    def test_a_SECOND_recurring_transfer_into_one_loan_gets_the_SAME_window(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_SECOND_recurring_transfer_into_one_loan_gets_the_SAME_window(self, app, seed_user):
         """The property that DISSOLVES plan ledger row **D47** for the bound.
 
         Nothing states which recurring transfer into a loan is "the" payment,
@@ -302,7 +303,7 @@ class TestLoanPaymentWindowResolver:
             # (plan step R16-b-2) and refuses a series nobody stated.
             state_template_price(sweep, Decimal("50.00"))
             # The definition first, then the cadence onto it (plan step R-F6).
-            make_every_period_rule(db.session, sweep)
+            make_every_period_rule(sweep)
             payment = make_loan_payment_template(db.session, seed_user, loan)
             db.session.commit()
             assert sweep.id < payment.id, (
@@ -320,9 +321,8 @@ class TestLoanPaymentWindowResolver:
                 "asked -- the identity question R-R35 deletes"
             )
 
-    def test_a_loan_that_never_pays_off_is_INDEFINITE(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_that_never_pays_off_is_INDEFINITE(self, app, seed_user):
         """The shape that must not be spelled as a date.
 
         A $240,000 / 30-year contract at 6% trued up to $900,000: the
@@ -338,9 +338,11 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Never Clears",
-                principal=Decimal("240000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Never Clears", principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2026, 1, 1),
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("900000.00"),
@@ -358,9 +360,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, ctx) == INDEFINITE
 
-    def test_a_RETIRED_loan_closes_on_the_day_it_BECAME_closed(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_RETIRED_loan_closes_on_the_day_it_BECAME_closed(self, app, seed_user):
         """A finished loan whose payment HAS already fired closes, not empties.
 
         The CONTROL for the EMPTY case below, and the pair is what proves the
@@ -387,9 +388,11 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Retired Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 5, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Retired Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 5, 1), payment_day=1,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),
@@ -423,9 +426,8 @@ class TestLoanPaymentWindowResolver:
                 on=date(2026, 6, 15),
             )
 
-    def test_a_loan_RETIRED_before_its_payment_first_fires_is_EMPTY(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_RETIRED_before_its_payment_first_fires_is_EMPTY(self, app, seed_user):
         """Plan ledger row **D35**'s own measurement, resolved.
 
         A loan originated 2026-06-20 with a ``payment_day`` of 15 owes its
@@ -456,9 +458,12 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Retired Before It Fires",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 6, 20), payment_day=15,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Retired Before It Fires", principal=Decimal("12000.00"),
+                    rate=Decimal("0.05000"), term=24, origination_date=date(2026, 6, 20),
+                    payment_day=15,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),
@@ -487,9 +492,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, ctx) == EMPTY
 
-    def test_a_loan_RETIRING_ON_the_day_it_first_fires_is_NOT_empty(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_RETIRING_ON_the_day_it_first_fires_is_NOT_empty(self, app, seed_user):
         """The boundary between the two shapes above: ``[D, D]`` is ONE occurrence.
 
         A loan originated 2026-06-01 with a ``payment_day`` of 1 owes its first
@@ -517,9 +521,12 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Retired On The Day",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 6, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Retired On The Day", principal=Decimal("12000.00"),
+                    rate=Decimal("0.05000"), term=24, origination_date=date(2026, 6, 1),
+                    payment_day=1,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),
@@ -551,9 +558,7 @@ class TestLoanPaymentWindowResolver:
             assert window == ClosesOn(on=date(2026, 7, 1))
             assert window.admits(date(2026, 7, 1)) is True
 
-    def test_a_loan_closed_before_its_first_payday_has_no_payment(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_loan_closed_before_its_first_payday_has_no_payment(self, seed_user, seed_periods):
         """The first payment is read off the schedule, and never the stored start.
 
         The two differ for one kind of rule: a repeat by paycheck stored before the
@@ -565,9 +570,12 @@ class TestLoanPaymentWindowResolver:
         """
         assert seed_periods[0].start_date == date(2026, 1, 2)
         loan = create_loan_account(
-            seed_user, db.session, name="Paycheck-Cadence Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-            term=24, origination_date=date(2025, 12, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="Paycheck-Cadence Loan", principal=Decimal("12000.00"),
+                rate=Decimal("0.05000"), term=24, origination_date=date(2025, 12, 1),
+                payment_day=1,
+            ),
         )
         insert_trueup_event(
             loan_params_for(db.session, loan.id), Decimal("0.00"), date(2025, 12, 31),
@@ -585,9 +593,8 @@ class TestLoanPaymentWindowResolver:
 
         assert _window(payment, ctx) == EMPTY
 
-    def test_a_transfer_into_a_NON_loan_has_no_derived_window(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_transfer_into_a_NON_loan_has_no_derived_window(self, app, seed_user):
         """``None`` is "no loan bounds this", never a fourth window shape.
 
         A savings contribution has no contractual installment and no payoff, so
@@ -603,9 +610,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, self._ctx(seed_user)) is None
 
-    def test_an_amortizing_account_without_params_has_no_derived_window(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_amortizing_account_without_params_has_no_derived_window(self, app, seed_user):
         """A MORTGAGE-typed account whose loan details were never filled in.
 
         Reachable rather than hypothetical: an account classifies as amortizing
@@ -626,9 +632,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, self._ctx(seed_user)) is None
 
-    def test_a_transaction_template_has_no_derived_window(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_transaction_template_has_no_derived_window(self, app, seed_user):
         """A kind with no destination account answers ``None``, not raises.
 
         The readers plan steps R7d-d through R7d-f move over are kind-agnostic
@@ -642,9 +647,8 @@ class TestLoanPaymentWindowResolver:
 
             assert _window(tpl, self._ctx(seed_user)) is None
 
-    def test_resolving_a_SECOND_definition_on_one_pass_costs_NO_queries(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_resolving_a_SECOND_definition_on_one_pass_costs_NO_queries(self, app, seed_user):
         """The cost property plan step R7d-c rests on: the pass answers once.
 
         Generation walks every recurring definition an owner has, so the
@@ -688,7 +692,7 @@ class TestLoanPaymentWindowResolver:
                 db.session.add(extra)
                 db.session.flush()
                 state_template_price(extra, Decimal("50.00"))
-                make_every_period_rule(db.session, extra)
+                make_every_period_rule(extra)
             db.session.commit()
 
             ctx = self._ctx(seed_user)
@@ -737,9 +741,11 @@ class TestLoanPaymentWindowResolver:
 
             # The OTHER axis: a SECOND loan is a second subject, so it costs.
             other_loan = create_loan_account(
-                seed_user, db.session, name="Second Window Loan",
-                principal=Decimal("8000.00"), rate=Decimal("0.04000"),
-                term=24, origination_date=date(2026, 7, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Second Window Loan", principal=Decimal("8000.00"),
+                    rate=Decimal("0.04000"), term=24, origination_date=date(2026, 7, 1),
+                ),
             )
             other_tpl = make_loan_payment_template(
                 db.session, seed_user, other_loan,
@@ -757,9 +763,8 @@ class TestLoanPaymentWindowResolver:
                 "many loans a generation pass walked"
             )
 
-    def test_a_configured_loan_REFUSES_without_a_baseline_scenario(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_configured_loan_REFUSES_without_a_baseline_scenario(self, app, seed_user):
         """Ruling **R-R30**: a producer needing a scenario refuses, never guesses.
 
         The early return this replaces left the last-written bound standing --
@@ -780,9 +785,8 @@ class TestLoanPaymentWindowResolver:
             with pytest.raises(BaselineMissingError):
                 _window(tpl, ctx)
 
-    def test_a_NON_loan_still_resolves_without_a_baseline_scenario(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_NON_loan_still_resolves_without_a_baseline_scenario(self, app, seed_user):
         """The not-a-loan answer is reached BEFORE the scenario guard.
 
         The other half of R-R30, and it is what keeps a savings or investment

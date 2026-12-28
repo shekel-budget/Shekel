@@ -3,7 +3,7 @@
 Importing this module runs :func:`_bootstrap_worker_database`, which clones this worker's
 database from ``shekel_test_template`` and points ``TEST_DATABASE_URL`` at it, so it must be
 imported before any ``app`` module is: ``tests/conftest.py`` imports it right after the
-profile harness, and it imports nothing from ``app``.  The ``db`` fixture
+profile harness, and it imports nothing from ``app``.  The ``own_database`` fixture
 (:mod:`tests._app_fixtures`) clones the database for every test with
 :func:`_clone_worker_database` and drops it with :func:`_drop_worker_database` when the test
 ends, so a test's database lives exactly as long as the test (ruling#3870).
@@ -14,7 +14,7 @@ test runs.  libpq reads its settings from the environment (``PGHOSTADDR``, ``PGS
 ``PGOPTIONS`` and dozens more) only when a connection opens, and a test sets them with
 ``monkeypatch`` on purpose to test code that reads them
 (``tests/test_scripts/test_dev_two_factor.py``).  pytest-flask's autouse fixtures take the
-shared ``monkeypatch`` before ``db``, so it is undone only after ``db``'s teardown: a
+shared ``monkeypatch`` before ``own_database``, so it is undone only after that one's teardown: a
 connection opened there would read the test's settings, and a drop sent to the wrong server
 leaves the database standing for every later clone on the worker to refuse.  A connection
 opened before any test reads none of them.  It is never reopened, since a reopen would read
@@ -152,7 +152,7 @@ def _bootstrap_worker_database():
         The bootstrap fails fast with an actionable
         ``RuntimeError`` if ``shekel_test_template`` does not
         exist.  The fix is documented in the error message:
-        ``python scripts/build_test_template.py``, on a cluster
+        ``python -m scripts.build_test_template``, on a cluster
         that already holds the ``shekel_app`` role.
 
     Clone verification:
@@ -164,16 +164,15 @@ def _bootstrap_worker_database():
 
     Side effects:
         Sets ``os.environ["TEST_DATABASE_URL"]`` to the per-
-        session DSN.  ``app.config.TestConfig`` reads this at
-        class-body evaluation time during the next ``from app
-        import ...``; the env var write must precede that import.
+        session DSN, which the suite's configuration reads when a
+        fixture builds the app.
         The database it clones serves no test: ``setup_database``
         (:mod:`tests._app_fixtures`) drops it once the ref cache has
         read it, so the first test's clone finds the name free.
 
     Returns:
         ``None`` when bootstrap is skipped (xdist master).
-        ``(db_name, admin_url)`` otherwise: the ``db`` fixture
+        ``(db_name, admin_url)`` otherwise: the ``own_database`` fixture
         clones and drops each test's database under ``db_name``, and
         ``pytest_sessionfinish`` drops it if a session ended with one
         standing.
@@ -287,7 +286,7 @@ def _bootstrap_worker_database():
                     "verified before pytest starts -- so something else "
                     "supplied this cluster.  On a cluster you control, "
                     f"{_HOLD_THE_APP_ROLE_FIRST}: "
-                    "python scripts/build_test_template.py"
+                    "python -m scripts.build_test_template"
                 )
 
             # STRATEGY WAL_LOG, not FILE_COPY -- see the measurement
@@ -325,16 +324,15 @@ def _bootstrap_worker_database():
                     "verified before pytest starts, so reaching this means "
                     "the image is stale in a way its own verification missed "
                     "-- rebuild it with "
-                    "'python scripts/build_test_db_image.py --force'.  On a "
+                    "'python -m scripts.build_test_db_image --force'.  On a "
                     f"cluster you supplied, {_HOLD_THE_APP_ROLE_FIRST}: "
-                    "python scripts/build_test_template.py"
+                    "python -m scripts.build_test_template"
                 )
     finally:
         verify_conn.close()
 
-    # Point the app's TestConfig at the per-session DB.  Must
-    # precede the first ``from app import ...``, which
-    # ``tests/conftest.py`` makes only after importing this module.
+    # Point the suite's configuration at the per-session DB, before any
+    # fixture builds the app.
     os.environ["TEST_DATABASE_URL"] = per_session_url
 
     return (db_name, admin_url)
@@ -347,7 +345,7 @@ _BOOTSTRAP_RESULT = _bootstrap_worker_database()
 
 
 # Pull the worker DB name and admin DSN into module-level constants so
-# the per-test ``db`` fixture (Phase 3b) can clone and drop without
+# the per-test ``own_database`` fixture (Phase 3b) can clone and drop without
 # unpacking ``_BOOTSTRAP_RESULT`` on every call, and open the worker's
 # one admin connection (the module docstring says why it is one, and
 # why now).  ``_WORKER_ADMIN_URL`` stays for a DSN a test builds to
@@ -388,7 +386,7 @@ def database_exists(name):
 def _drop_worker_database(db_name):
     """Drop the per-worker test database on the worker's admin connection.
 
-    Phase 3b helper.  The ``db`` fixture calls it as each test ends,
+    Phase 3b helper.  The ``own_database`` fixture calls it as each test ends,
     ``setup_database`` for the bootstrap's start-up database, a world's
     build for its scratch database, :func:`built_worlds`
     (:mod:`tests._seeded_start_states`) for each snapshot, and
@@ -400,7 +398,7 @@ def _drop_worker_database(db_name):
     there (ruling#3870).
 
     ``WITH (FORCE)`` (PostgreSQL 13+) terminates any backend that
-    escaped this test's ``_db.engine.dispose()``, such as one a test
+    escaped this test's ``db.engine.dispose()``, such as one a test
     opened itself; without it a stuck transaction would block the drop.  Identifier
     interpolation goes through :mod:`psycopg.sql` so the
     ``shekel_test_*`` name stays safely quoted even though it comes
@@ -423,7 +421,7 @@ def _drop_worker_database(db_name):
 def _clone_worker_database(db_name, template=None):
     """Create the per-worker test DB by cloning ``shekel_test_template``.
 
-    Phase 3b helper.  Called once per test by the ``db`` fixture, under
+    Phase 3b helper.  Called once per test by the ``own_database`` fixture, under
     the name the previous test's teardown dropped, to give every test
     the same start state the prior TRUNCATE+reseed cycle provided:
     empty ``system.audit_log``, no rows in ``budget.*`` / ``auth.*`` /

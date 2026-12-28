@@ -56,8 +56,7 @@ together (:meth:`~app.services.cash_ledger.StatementCoverage.anchor_holding`).
 
 **A paid payment is asked about while the balance could have it**, and while one does have
 it whatever its days say (:func:`_could_be_in`), so an answer given before the bank's line
-was matched can still be changed.  A day the app guessed is worked out here afresh, and can
-part from the one stored until step#6237 stores none (finding#6793).  Undoing the payment
+was matched can still be changed.  Undoing the payment
 takes its records and figure away (step#6229) and leaves this key: it says what a balance
 the owner typed held, which the undo does not change.
 
@@ -373,7 +372,7 @@ def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
     side = on_the_card(transfer)
     if side is None:
         return False
-    first_day = min(days_by_date(legs).income.day, side.in_balances_from)
+    first_day = min(days_by_date(legs).arriving.civil, side.in_balances_from)
     return first_day <= balance.observed_on.civil or a_balance_has(side)
 
 

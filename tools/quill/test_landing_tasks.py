@@ -20,7 +20,7 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill._git import marker, task_file
-from tools.quill._histories import MON, TUE, Door, built, claim, judging, merge, never, piece
+from tools.quill._histories import MON, TUE, answering, built, claim, judging, merge, never, piece
 from tools.quill._histories import sent, start, undone, verdict
 
 
@@ -53,10 +53,11 @@ def test_a_claim_sends_the_done_file_it_writes_as_its_tasks_and_as_done(check, c
     is sent task 12 as a done file the change writes, which it judges is under card 7, and as
     one M holds, so card 7 owes it nothing; it lands when the door answers no refusal."""
     root, base = code
-    door = Door()
+    asked = []
+    door = answering(asked)
     status, out, _ = check(base, built(root, base, 7, 12), "card/7", door=door)
     assert (status, out) == (0, verdict("card/7", 1, 0, tasks=1) + "\n")
-    assert door.asked == [sent("card/7", {7}, tasks={12}, done={12})]
+    assert asked == [sent("card/7", {7}, tasks={12}, done={12})]
 
 
 def test_a_done_file_landed_before_is_sent_as_done_and_not_as_written(check, code):
@@ -66,10 +67,11 @@ def test_a_done_file_landed_before_is_sent_as_done_and_not_as_written(check, cod
     judges card 9 owing it nothing."""
     root, base = code
     point_dev(root, landed := merge(root, base, built(root, base, 7, 12), "Merge card/7"))
-    door = Door()
+    asked = []
+    door = answering(asked)
     status, out, _ = check(landed, claim(root, landed, 9)[1], "card/9", door=door)
     assert (status, out) == (0, verdict("card/9", 1, 0) + "\n")
-    assert door.asked == [sent("card/9", {9}, done={12}, shipped={7, 9})]
+    assert asked == [sent("card/9", {9}, done={12}, shipped={7, 9})]
 
 
 @pytest.mark.parametrize("head", ["feat/x", None], ids=["a branch of no card", "a fork's"])
@@ -192,7 +194,8 @@ def test_a_task_undone_is_done_again_only_from_a_fresh_done_file(check, code):
     landed = merge(root, base, built(root, base, 7, 12), "Merge card/7")
     reverted = undone(root, landed, 7, 12)
     again = claim(root, reverted, 7, TUE)[1]
-    door = Door()
+    asked = []
+    door = answering(asked)
     status, out, _ = check(reverted, piece(root, again, 12), "card/7", door=door)
     assert (status, out.splitlines()) == (1, [
         "REFUSED -- plan/tasks/12: origin/dev held this very line once and undid it, so it "
@@ -201,8 +204,8 @@ def test_a_task_undone_is_done_again_only_from_a_fresh_done_file(check, code):
         verdict("card/7", 1, 1, tasks=1)])
     assert check(reverted, piece(root, again, 12, TUE), "card/7", door=door)[:2] == (
         0, verdict("card/7", 1, 0, tasks=1) + "\n")
-    assert door.asked == [sent("card/7", {7}, done={12}),
-                          sent("card/7", {7}, tasks={12}, done={12})]
+    assert asked == [sent("card/7", {7}, done={12}),
+                     sent("card/7", {7}, tasks={12}, done={12})]
 
 
 # ------------------------------------------------ rule 8: a done file left as it was, changed

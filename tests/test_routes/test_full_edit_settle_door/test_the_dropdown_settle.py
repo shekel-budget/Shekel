@@ -5,6 +5,8 @@ refuses a settled status that contradicts the row's type.
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
@@ -457,8 +459,9 @@ class TestASettledStatusMustMatchTheRowsType:
             )
             assert status_seam.recorded_settlement(reloaded) is None
 
+    @pytest.mark.usefixtures("auth_client")
     def test_the_narrowing_removes_EXACTLY_the_type_mismatch(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The offer set is the state machine's answer minus ONE status.
 
@@ -503,8 +506,9 @@ class TestASettledStatusMustMatchTheRowsType:
                 ref_cache.status_id(StatusEnum.RECEIVED),
             }, shown
 
+    @pytest.mark.usefixtures("auth_client")
     def test_the_dropdown_does_not_offer_the_mismatched_status(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The pre-hint disables what the refusal would reject.
 

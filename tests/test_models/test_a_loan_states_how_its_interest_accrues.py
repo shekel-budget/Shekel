@@ -19,12 +19,14 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
+from app.extensions import db
 from app.models.loan_params import LoanParams
 from app.models.ref import AccountType, InterestAccrualConvention
 from app.services import account_service
 from tests._test_helpers import (
     create_loan_account,
     load_migration_module,
+    LoanSpec,
     run_migration_callable,
 )
 
@@ -45,7 +47,7 @@ def _monthly_id() -> int:
 class TestTheList:
     """``ref.interest_accrual_conventions`` holds exactly the enum's members."""
 
-    def test_the_list_is_the_one_member(self, app, db):
+    def test_the_list_is_the_one_member(self, app):
         """One row, ``monthly_1_12``, and the cache names it both ways."""
         with app.app_context():
             rows = db.session.query(InterestAccrualConvention).all()
@@ -68,7 +70,7 @@ class TestTheLoanRow:
     """Every loan row names a convention, and the setup door states it."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_setup_door_states_monthly(self, auth_client, seed_user, db):
+    def test_the_setup_door_states_monthly(self, auth_client, seed_user):
         """A loan set up through the door holds ``monthly_1_12``, the one member."""
         loan_type = db.session.query(AccountType).filter_by(name="Auto Loan").one()
         account = account_service.create_account(
@@ -99,10 +101,10 @@ class TestTheLoanRow:
         params = db.session.query(LoanParams).filter_by(account_id=account.id).one()
         assert params.interest_accrual_convention_id == _monthly_id()
 
-    def test_a_row_naming_no_convention_is_refused(self, app, db, seed_user):
+    def test_a_row_naming_no_convention_is_refused(self, app, seed_user):
         """NOT NULL is the backstop: a writer that forgets the key cannot insert."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Refused Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Refused Loan"))
             params = db.session.query(LoanParams).filter_by(
                 account_id=loan.id,
             ).one()
@@ -120,7 +122,7 @@ class TestTheLoanRow:
             db.session.rollback()
 
 
-def _loan_params_state(db) -> tuple[dict, set]:
+def _loan_params_state() -> tuple[dict, set]:
     """Return ``loan_params``' columns (name -> nullability) and its constraint names."""
     columns = dict(db.session.execute(sqlalchemy.text(
         "SELECT column_name, is_nullable FROM information_schema.columns "
@@ -133,7 +135,7 @@ def _loan_params_state(db) -> tuple[dict, set]:
     return columns, constraints
 
 
-def _list_exists(db) -> bool:
+def _list_exists() -> bool:
     """Return whether ``ref.interest_accrual_conventions`` exists."""
     return db.session.execute(sqlalchemy.text(
         "SELECT to_regclass('ref.interest_accrual_conventions') IS NOT NULL"
@@ -143,41 +145,39 @@ def _list_exists(db) -> bool:
 class TestTheMigration:
     """``08fda2e0b18b`` over this test's own clone, in both directions."""
 
-    def test_down_removes_the_three_objects_and_up_restores_them(self, app, db):
+    def test_down_removes_the_three_objects_and_up_restores_them(self, app):
         """Down drops the key, the column and the list; up restores each, NOT NULL."""
         with app.app_context():
-            before_columns, before_constraints = _loan_params_state(db)
+            before_columns, before_constraints = _loan_params_state()
             assert before_columns["interest_accrual_convention_id"] == "NO"
             assert _KEY in before_constraints
 
             run_migration_callable(_MIGRATION.downgrade, db.session)
 
-            columns, constraints = _loan_params_state(db)
+            columns, constraints = _loan_params_state()
             assert "interest_accrual_convention_id" not in columns
             # PostgreSQL 18 records a column's NOT NULL as a constraint of its
             # own, named ``<table>_<column>_not_null``; it goes with the column.
             assert before_constraints - constraints == {
                 _KEY, "loan_params_interest_accrual_convention_id_not_null",
             }
-            assert not _list_exists(db)
+            assert not _list_exists()
 
             run_migration_callable(_MIGRATION.upgrade, db.session)
 
-            assert _loan_params_state(db) == (before_columns, before_constraints)
-            assert _list_exists(db)
+            assert _loan_params_state() == (before_columns, before_constraints)
+            assert _list_exists()
             names = db.session.execute(sqlalchemy.text(
                 "SELECT name FROM ref.interest_accrual_conventions"
             )).scalars().all()
             assert names == ["monthly_1_12"]
             db.session.rollback()
 
-    def test_the_backfill_gives_every_existing_loan_monthly(
-        self, app, db, seed_user,
-    ):
+    def test_the_backfill_gives_every_existing_loan_monthly(self, app, seed_user):
         """Two loans present before the revision both come out ``monthly_1_12``."""
         with app.app_context():
-            first = create_loan_account(seed_user, db.session, name="Mortgage A")
-            second = create_loan_account(seed_user, db.session, name="Van B")
+            first = create_loan_account(seed_user, db.session, LoanSpec(name="Mortgage A"))
+            second = create_loan_account(seed_user, db.session, LoanSpec(name="Van B"))
             account_ids = [first.id, second.id]
             run_migration_callable(_MIGRATION.downgrade, db.session)
 
@@ -194,9 +194,7 @@ class TestTheMigration:
             )
             db.session.rollback()
 
-    def test_a_loan_the_backfill_missed_stops_the_revision(
-        self, app, db, seed_user,
-    ):
+    def test_a_loan_the_backfill_missed_stops_the_revision(self, app, seed_user):
         """A NULL left after the backfill refuses the revision, naming the count and the SELECT.
 
         No real upgrade reaches the refusal: the backfill names the row the
@@ -206,7 +204,7 @@ class TestTheMigration:
         message is code that has run.
         """
         with app.app_context():
-            create_loan_account(seed_user, db.session, name="Missed Loan")
+            create_loan_account(seed_user, db.session, LoanSpec(name="Missed Loan"))
             run_migration_callable(_MIGRATION.downgrade, db.session)
             db.session.execute(sqlalchemy.text(
                 "ALTER TABLE budget.loan_params "

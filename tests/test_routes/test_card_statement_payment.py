@@ -569,9 +569,8 @@ class TestEachChoicePaysItInFull:
 class TestTwoPressesAtOnce:
     """Two presses at once are one after the other on the owner's write lock."""
 
-    def test_the_second_waits_and_plans_nothing(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_the_second_waits_and_plans_nothing(self, app, seed_user, seed_periods):
         """Two clients press the statement balance at once: one $800 payment.
 
         Each request's writing transaction takes the owner's write lock before
@@ -587,7 +586,7 @@ class TestTwoPressesAtOnce:
             pages = [_page(client, card) for client in (one, two)]
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: _post(one, card_id, _form(pages[0], card_id), "statement"),
                 lambda: _post(two, card_id, _form(pages[1], card_id), "statement"),
             )

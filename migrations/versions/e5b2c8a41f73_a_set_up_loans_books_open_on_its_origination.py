@@ -158,7 +158,7 @@ _LOAN_MOVEMENTS_TEXT = (
 )
 
 
-def _offending_accounts(connection) -> str | None:
+def _offending_accounts(connection: sa.Connection) -> str | None:
     """Return one line per account the installed books day refuses, or None.
 
     Args:
@@ -179,7 +179,7 @@ def _offending_accounts(connection) -> str | None:
     )
 
 
-def _reject_upgrade_over_violations(connection) -> None:
+def _reject_upgrade_over_violations(connection: sa.Connection) -> None:
     """Refuse the upgrade when a row sits on or before a loan's origination.
 
     Args:
@@ -216,7 +216,7 @@ def _reject_upgrade_over_violations(connection) -> None:
     )
 
 
-def _reject_downgrade_over_violations(connection) -> None:
+def _reject_downgrade_over_violations(connection: sa.Connection) -> None:
     """Refuse the downgrade when a loan holds a row its opening record refuses.
 
     **The state this revision admits and the one before it cannot hold**: a

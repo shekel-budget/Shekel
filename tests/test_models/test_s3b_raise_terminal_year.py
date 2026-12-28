@@ -270,7 +270,7 @@ class TestTheColumnStoresNothingByItself:
         ), {"column": column}).one()
         return row.attnotnull, row.server_default
 
-    def test_the_column_is_nullable_with_no_server_default(self, app, db):  # pylint: disable=unused-argument,redefined-outer-name
+    def test_the_column_is_nullable_with_no_server_default(self, app):
         """NOT NULL or a default would clamp every raise nobody answered for.
 
         Either one ends the identity this step rests on, and in the
@@ -457,7 +457,7 @@ class TestTheColumnIsLiveAndNullIsTheIdentity:
         """
         with app.app_context():
             profile = _make_profile(seed_user)
-            row = self._row(profile.id, 2031)
+            self._row(profile.id, 2031)
             basis = PayrollBasis(profile, calendar_for(profile.user_id))
             assert (
                 basis.base_pay_on(date(2040, 12, 1)).per_paycheck

@@ -1,34 +1,15 @@
-"""The helpers and constants every part of this package shares: the module-level helpers of
-``tests/test_config.py``, moved verbatim by ``tools/split``.
-"""
+"""The helpers and constants every part of this package shares."""
 
-from app.config import _DATABASE_URL_SENTINEL
+import pytest
 
-
-# A plausible SECRET_KEY shape for tests that expect ProdConfig to
-# accept the value: 64-character hex (256 bits).  Not a real secret;
-# tests that deploy this value would still fail because it is short
-# entropy and well-known.  Used only for unit tests of ProdConfig.
-_VALID_SECRET_KEY = "0123456789abcdef" * 4  # 64 chars
+from app.config import CONFIGURATION_NAMES, _DATABASE_URL_SENTINEL, configuration
+from tests._configurations import production_environment
 
 
-# A rate-limit store password for the tests that expect a configuration
-# beside Valkey (ProdConfig, DevContainerConfig) to build: from
-# ruling#2633 such a configuration refuses to build without one.
-_STORE_PASSWORD = "a-store-password"
-
-
-# Where those configurations name their store (ruling#2633), written
-# out here so a moved address fails a test rather than passing on its own
-# constant.
+# Where the configurations beside Valkey name their store (ruling#2633),
+# written out here so a moved address fails a test rather than passing on its
+# own constant.
 _STORE_SOCKET = "valkey+unix:///run/valkey/valkey.sock"
-
-
-# A passkey origin for the tests that expect ProdConfig to build: from
-# task#3488 it refuses to build without one, or with one no browser
-# writes.  Not TestConfig's own, so a test reading it back reads the
-# value it set.
-_PASSKEY_ORIGIN = "https://budget.example.com"
 
 
 # Helper URIs for the sentinel tests.  Constructed at module import so
@@ -53,3 +34,22 @@ _CLEAN_DATABASE_URL = (
 _CLEAN_TEST_DATABASE_URL = (
     "postgresql://shekel_user:real-password-not-the-sentinel@localhost:5433/shekel_test"
 )
+
+
+#: Every configuration, by name, for a test each must pass.
+in_every_configuration = pytest.mark.parametrize("name", sorted(CONFIGURATION_NAMES))
+
+
+def built(monkeypatch, name, **changes):
+    """Build the configuration *name* in an environment every configuration builds from.
+
+    Args:
+        monkeypatch: The test's ``monkeypatch``.
+        name: One of ``app.config.CONFIGURATION_NAMES``.
+        **changes: The variables that differ from it, ``None`` for unset.
+
+    Returns:
+        Its settings.
+    """
+    production_environment(monkeypatch, **changes)
+    return configuration(name)

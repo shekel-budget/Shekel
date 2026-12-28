@@ -1,5 +1,5 @@
-"""Amounts and pay stubs: a rendered transfer amount, a row's amount basis, matched bank lines, a
-write past the amount seam, and paycheck lines and pay stubs.
+"""Amounts and pay stubs: a rendered transfer amount, a row's amount basis, a write past the
+amount seam, and paycheck lines and pay stubs.
 """
 
 from decimal import Decimal
@@ -140,90 +140,6 @@ def count_amount_bases(monkeypatch):
     return built
 
 
-#: One import, two bank lines it sighted (plan step ``bank_import:X-f6b-1``:
-#: a line is held by its sightings, and the wording is the sighting's) and
-#: one match naming BOTH, in the shape ``statement_match._accept.record_match``
-#: leaves: the group's EARLIEST line posts before the row that explains it
-#: settles.
-#:
-#: **Raw SQL, and ONE copy of it.**  It lived in three test modules
-#: byte-identically until an adversarial test-quality review counted them --
-#: and the query has to agree with
-#: :data:`app.opening_infrastructure.MATCHED_LINE_DAYS_SQL`'s row set, so
-#: three copies were three places for that to drift silently.  That is this
-#: arc's own stated root cause, in its own test suite.
-#:
-#: It is raw because what the cases using it grade IS a database trigger and a
-#: raw-SQL reader; a case grading a DOOR should build its match through
-#: ``accept_match`` instead -- what the DOOR leaves is not what this
-#: builds, and a case grading a door has never seen the row shape a
-#: door produces if it uses this.
-_A_MATCHED_GROUP = """
-    WITH import_row AS (
-        INSERT INTO budget.statement_imports
-               (account_id, user_id, source_id, file_name, file_digest,
-                declared_start, declared_end)
-        SELECT :a, :u,
-               (SELECT id FROM ref.statement_sources ORDER BY id LIMIT 1),
-               'books-boundary-probe.csv', :digest, :early, :late
-        RETURNING id
-    ), line_rows AS (
-        INSERT INTO budget.bank_statement_lines
-               (account_id, posted_on, amount, sequence_in_group)
-        SELECT :a, day.posted_on, -15.96, 0
-          FROM (VALUES (:early), (:late)) AS day(posted_on)
-        RETURNING id
-    ), sighting_rows AS (
-        INSERT INTO budget.statement_line_sightings
-               (account_id, line_id, import_id, description)
-        SELECT :a, line_rows.id, import_row.id, 'PROBE'
-          FROM import_row, line_rows
-    ), match_row AS (
-        INSERT INTO budget.statement_matches
-               (account_id, user_id, filed_at_import)
-        VALUES (:a, :u, false)
-        RETURNING id
-    )
-    INSERT INTO budget.statement_match_members
-           (match_id, account_id, bank_statement_line_id)
-    SELECT match_row.id, :a, line_rows.id FROM match_row, line_rows
-"""
-
-
-def match_two_lines(db_session, account, owner_id, early, late):
-    """Match two bank lines on *account*, posted *early* and *late*.
-
-    The state plan step **balance:X-f3c-2b-2b**'s matched-line bound is about:
-    a group whose earliest line posts strictly before the row explaining it
-    settles, which is every multi-day match.
-
-    **No door makes a match that names no money.**  With a payment in it, the
-    older bound, on the payment's own day, would refuse first, and each case
-    here would pass with the line's bound deleted.  Step#6237's tables cannot
-    hold it: a line is matched there by the money that names it.
-
-    Args:
-        db_session: The test ``db.session``.
-        account: The :class:`~app.models.account.Account` to match on.
-        owner_id: Its owner.
-        early: The earlier line's posting day.
-        late: The later one's.
-    """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    import sqlalchemy as _sa
-
-    db_session.execute(_sa.text(_A_MATCHED_GROUP), {
-        "a": account.id,
-        "u": owner_id,
-        "digest": f"probe-{account.id}-{early}",
-        "early": early,
-        "late": late,
-    })
-    db_session.commit()
-
-
 def write_past_the_amount_seam(row, value):
     """Write *row*'s figure column DIRECTLY, bypassing ``amount_ownership``.
 
@@ -355,7 +271,7 @@ def build_pay_stub_world(owner):
             profile, "Phone Allowance", "60.00", PaycheckLineKindEnum.TAXABLE_EARNING,
         ),
     }
-    make_line_cadence_rule(db.session, lines["dental"], 12)
+    make_line_cadence_rule(lines["dental"], 12)
     db.session.commit()
     return profile, lines
 

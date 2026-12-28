@@ -3,6 +3,7 @@
 import astroid
 from pylint.testutils import CheckerTestCase, MessageTest
 
+from _repo_root import REPO_ROOT
 from shekel_checkers import ShekelMoneyChecker, ShekelRefNameChecker
 
 
@@ -206,6 +207,25 @@ class TestShekelRefNameChecker(CheckerTestCase):
         node = astroid.extract_node("status_id == 3")
         with self.assertNoMessages():
             self.checker.visit_compare(node)
+
+    def test_lets_a_migration_find_a_row_by_its_name(self) -> None:
+        """A migration writes the reference rows, so it has no cached id to compare."""
+        source = 'AccountType.name == "Mortgage"'
+        path = "migrations/versions/0123456789ab_a_change.py"
+        node = astroid.parse(source, path=str(REPO_ROOT / path)).body[0].value
+        with self.assertNoMessages():
+            self.checker.visit_compare(node)
+
+    def test_flags_a_file_that_only_has_migrations_in_its_path(self) -> None:
+        """The exemption is the checkout's own folder, not any folder of that name."""
+        source = 'AccountType.name == "Mortgage"'
+        for path in ("app/migrations/a.py", "migrations_of_old/a.py", "app/migrations.py"):
+            node = astroid.parse(source, path=str(REPO_ROOT / path)).body[0].value
+            with self.assertAddsMessages(
+                MessageTest("shekel-refname-compare", node=node),
+                ignore_position=True,
+            ):
+                self.checker.visit_compare(node)
 
     def test_allows_non_name_attribute(self) -> None:
         """request.method == \"POST\" reads .method, not the .name display column."""

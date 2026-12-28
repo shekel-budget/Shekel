@@ -5,12 +5,9 @@ onto a loan moves no figure of the fold, and the schedule's recorded half is the
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
 from app.models.loan_features import RateHistory
-# Pylint: ``shekel-private-module-import`` -- the loan page's composer is a
-# route helper, and the route package exports its blueprint alone; these
-# cases grade the rows the page reads through its one composer call.
-# pylint: disable-next=shekel-private-module-import
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from tests._ledger_reads import posted_loan_balance_at
@@ -48,7 +45,7 @@ class TestSplitInputsKeyOnTheDueDate:
     """
 
     def test_a_rate_change_inside_the_period_to_due_window_governs(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A 12% rate effective mid-window splits the payment at 12%, not 6%.
 
@@ -86,7 +83,7 @@ class TestSplitInputsKeyOnTheDueDate:
             assert row.remaining_balance == Decimal("100000.00")
 
     def test_an_escrow_change_inside_the_period_to_due_window_governs(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An escrow version effective mid-window is the escrow the split backs out.
 
@@ -133,7 +130,7 @@ class TestRawLoanTransactionIsInvisibleToTheWalk:
     """N-11: a raw transaction typed onto a loan moves the postings, not the fold."""
 
     def test_a_forced_raw_loan_transaction_diverges_the_two_derivations(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The posted balance moves $300; the confirmed rows and the fold do not.
 
@@ -175,9 +172,7 @@ class TestRawLoanTransactionIsInvisibleToTheWalk:
             assert abs(posted - folded) == Decimal("300.00")
 
 
-def test_the_confirmed_rows_are_the_schedules_recorded_half(
-    app, db, seed_user, seed_periods,
-):
+def test_the_confirmed_rows_are_the_schedules_recorded_half(app, seed_user, seed_periods):
     """The schedule page's confirmed rows ARE these, ahead of its planned ones.
 
     The table lists :func:`app.services.balance_at.loan_schedule_rows`; the

@@ -5,11 +5,10 @@
 
 from __future__ import annotations
 
-import importlib.util
 
 from sqlalchemy import text
 
-from tests._repo_root import REPO_ROOT
+from tests._test_helpers import load_migration_module
 
 
 # ---------------------------------------------------------------------------
@@ -17,26 +16,7 @@ from tests._repo_root import REPO_ROOT
 # ---------------------------------------------------------------------------
 
 
-_MIGRATIONS_DIR = REPO_ROOT / "migrations" / "versions"
-
-
-def _load_migration(filename: str):
-    """Load an Alembic migration file as a Python module via importlib.
-
-    The ``migrations/versions`` directory has no ``__init__.py`` so
-    standard ``import`` would fail; alembic itself loads scripts via
-    importlib at runtime.  We mirror that behaviour to access module-
-    level constants (``INDEX_SPECS``, ``FK_RENAME_SPECS``), helper
-    functions, and the ``upgrade`` / ``downgrade`` callables directly.
-    """
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_M_C42 = _load_migration(
+_M_C42 = load_migration_module(
     "c42b1d9a4e8f_c42_repair_salary_indexes_and_fk_naming.py"
 )
 

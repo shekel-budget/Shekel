@@ -58,7 +58,7 @@ def _asks_the_server(attributes):
 @pytest.mark.usefixtures("seed_periods_today")
 def test_the_retirement_what_ifs(auth_client, seed_user):
     """The return, the withdrawal rate, a raise's end and both steppers; a saved box is refilled."""
-    raise_id, _ = _TestTheRailProbesARaisesEndYearMembers._seed_forever_raise(seed_user, db)
+    raise_id, _ = _TestTheRailProbesARaisesEndYearMembers._seed_forever_raise(seed_user)
 
     controls = _read(auth_client.get("/retirement").get_data(as_text=True))
 

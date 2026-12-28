@@ -36,7 +36,6 @@ from tests.test_services.test_recurrence_resolution import build_calendar
 from ._helpers import _USER_ID, resolved_value, _empty_calendar
 
 
-@pytest.mark.usefixtures("app")
 class TestPlacement:
     """Carrying one occurrence DATE onto the pay period the row lives in."""
 
@@ -110,7 +109,6 @@ class TestPlacement:
         ) is None
 
 
-@pytest.mark.usefixtures("app")
 class TestProjectedPlacement:
     """:func:`~app.services.recurrence.projected_occurrence_placements`, plan step **R16-b-2**.
 
@@ -241,7 +239,6 @@ def _record(opening, shift=BusinessDayShiftEnum.NONE, count=6):
     )
 
 
-@pytest.mark.usefixtures("app")
 class TestTheFirstRecordedPaychecksEdge:
     """The first recorded paycheck funds the days after the payday before it (finding#1507).
 
@@ -357,7 +354,6 @@ class TestTheFirstRecordedPaychecksEdge:
         assert span_starting_on_or_after(calendar, day).period_index == 0
 
 
-@pytest.mark.usefixtures("app")
 class TestThePaydaysTaken:
     """:func:`~app.services.recurrence.paydays_taken`, a payroll line's question (step#1084).
 
@@ -443,7 +439,6 @@ class TestThePaydaysTaken:
             assert not list(paydays_taken(value, _empty_calendar())), unit
 
 
-@pytest.mark.usefixtures("app")
 class TestTheGenerationWindowAndTheHorizon:
     """What the default generation window means, and what lies past it.
 
@@ -504,7 +499,6 @@ class TestTheGenerationWindowAndTheHorizon:
         assert occurrence_placements(value, calendar) == ()
 
 
-@pytest.mark.usefixtures("app")
 class TestTheScheduleSearches:
     """The calendar surface the occurrence engine reads, and its tiling."""
 

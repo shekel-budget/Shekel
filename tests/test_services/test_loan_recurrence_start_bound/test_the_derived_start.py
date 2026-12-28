@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.scenario import Scenario
 from app.models.transfer import Transfer
 from app.services import (
@@ -32,7 +33,7 @@ from app.services.generation_schedule import GenerationSchedule
 # ``test_the_contract_line`` does.
 # pylint: disable-next=shekel-private-module-import
 from app.services.balance_at._loan_stream import origination_contract_line
-from tests._test_helpers import create_loan_account, make_transfer_template
+from tests._test_helpers import create_loan_account, LoanSpec, make_transfer_template
 
 from ._helpers import PRINCIPAL, _upcoming_mortgage
 
@@ -83,8 +84,9 @@ class TestFirstInstallmentDate:
         (date(2026, 12, 10), 5),
         (date(2026, 1, 20), 31),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_it_is_the_contracts_first_installment_from_origination(
-        self, app, db, seed_user, seed_periods, origination, payment_day,
+        self, app, seed_user, origination, payment_day,
     ):
         """The bound's derivation is the first installment the contract bills.
 
@@ -102,10 +104,12 @@ class TestFirstInstallmentDate:
         """
         with app.app_context():
             acct = create_loan_account(
-                seed_user, db.session, name=f"L{origination}{payment_day}",
-                principal=PRINCIPAL, rate=Decimal("0.05000"), term=360,
-                origination_date=origination, payment_day=payment_day,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name=f"L{origination}{payment_day}", principal=PRINCIPAL,
+                    rate=Decimal("0.05000"), term=360, origination_date=origination,
+                    payment_day=payment_day, account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             walk = origination_contract_line(
                 BalanceContext.build(acct.user_id).loan_walk(acct).stream,
@@ -120,15 +124,14 @@ class TestFirstInstallmentDate:
 class TestStartBoundIsSynced:
     """``sync_loan_payment_start`` writes the start bound from the loan."""
 
-    def test_creating_the_payment_bounds_the_rule(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_creating_the_payment_bounds_the_rule(self, auth_client, seed_user):
         """The create-transfer route leaves the rule's START bounded and its stop unwritten.
 
         Both ends were written here until plan step R7d-g; the closing bound
         is derived on every read now and the column stays NULL.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         checking = seed_user["account"]
         db.session.commit()
 
@@ -150,7 +153,7 @@ class TestStartBoundIsSynced:
         assert rule.max_occurrences is None
 
     def test_a_payment_day_edit_moves_the_bound_and_the_billing_day(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A ``payment_day`` edit moves the bound and the billing day AS ONE.
 
@@ -178,7 +181,7 @@ class TestStartBoundIsSynced:
         ``recurrence._authoring._author`` and the regenerated due-date list
         goes empty.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         checking = seed_user["account"]
         db.session.commit()
 
@@ -227,8 +230,9 @@ class TestStartBoundIsSynced:
         ]
         assert dues == [date(2026, 5, 20)]
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
     def test_a_re_pointed_rule_drops_a_weekday_reading_for_the_contract_day(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user,
     ):
         """The loan's coordinate is its contract day, whatever the rule read before.
 
@@ -242,7 +246,7 @@ class TestStartBoundIsSynced:
         ``loan_recurrence_sync.loan_cadence_spec`` and the row keeps
         ``'from_start'`` and schedules on no day of the month.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         db.session.commit()
         auth_client.post(
             f"/accounts/{acct.id}/loan/create-transfer",
@@ -277,9 +281,8 @@ class TestStartBoundIsSynced:
         assert rule.newest.weekday_reading is None
         assert scheduling_day_of_month(rule) == 20
 
-    def test_a_day_less_rule_keeps_its_pay_period_cadence(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_less_rule_keeps_its_pay_period_cadence(self, app, seed_user):
         """An every-paycheck loan payment is bounded but NOT re-dayed.
 
         A rule that bills by PAYCHECK has no day-of-month coordinate, so it has
@@ -297,7 +300,7 @@ class TestStartBoundIsSynced:
         first, so nothing about generation moved.
         """
         with app.app_context():
-            acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+            acct = _upcoming_mortgage(seed_user, db.session)
             template = make_transfer_template(
                 db.session, seed_user, to_account=acct,
             )
@@ -310,9 +313,8 @@ class TestStartBoundIsSynced:
             assert template.recurrence_rule.newest.nominal_day is None
             assert scheduling_day_of_month(template.recurrence_rule) is None
 
-    def test_the_start_bound_survives_a_missing_baseline_scenario(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_start_bound_survives_a_missing_baseline_scenario(self, app, seed_user):
         """C8e's lesson: the start bound is not scenario-scoped, so it must not
         sit behind the scenario guard.
 
@@ -333,7 +335,7 @@ class TestStartBoundIsSynced:
         control named the old symbol for a step after it stopped existing.)
         """
         with app.app_context():
-            acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+            acct = _upcoming_mortgage(seed_user, db.session)
             template = make_transfer_template(
                 db.session, seed_user, to_account=acct,
             )

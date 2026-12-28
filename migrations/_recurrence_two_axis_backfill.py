@@ -346,7 +346,7 @@ WHERE d.id = r.id
 """
 
 
-def refuse_underivable(bind) -> None:
+def refuse_underivable(bind: sa.Connection) -> None:
     """Raise when any rule has no derivable first occurrence.
 
     **A named function rather than an inline block, so a test can drive it.**
@@ -375,7 +375,7 @@ def refuse_underivable(bind) -> None:
     )
 
 
-def verify_backfilled(bind) -> None:
+def verify_backfilled(bind: sa.Connection) -> None:
     """Raise when the backfill left a NULL on any rule.
 
     The three-step's VERIFY half; see :data:`VERIFY_BACKFILL_SQL` for why the

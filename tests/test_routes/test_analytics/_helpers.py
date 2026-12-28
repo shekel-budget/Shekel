@@ -9,7 +9,7 @@ from html import unescape
 
 from app.enums import StatusEnum
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._test_helpers import add_txn, start_test_pay_list
 
 
@@ -57,8 +57,6 @@ def _extract_flow_strip_payload(page_html):
     decode path the browser's ``getAttribute`` performs.
     """
     import html as html_mod
-    import json
-    import re
 
     match = re.search(r"data-chart='([^']*)'", page_html)
     assert match is not None, "flow strip data-chart attribute missing"
@@ -68,7 +66,7 @@ def _extract_flow_strip_payload(page_html):
 # ── Taxes Tab Tests (slice-2 rebuild, T-P4) ──────────────────────────
 
 
-def _seed_taxes_profile(seed_user, db):
+def _seed_taxes_profile(seed_user):
     """Seed a 130k single/NC salary profile; it prices under the shipped law.
 
     The T-P4 route-test fixture: 130,000 / 26 = 5,000.00 gross per period
@@ -79,7 +77,7 @@ def _seed_taxes_profile(seed_user, db):
     from app.models.salary_profile import SalaryProfile
 
     filing_status = (
-        _db.session.query(FilingStatus).filter_by(name="single").one()
+        db.session.query(FilingStatus).filter_by(name="single").one()
     )
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -113,7 +111,7 @@ def _settled_spending_txn(seed_user, period, name, category_key,
         The flushed :class:`Transaction`.
     """
     return add_txn(
-        _db.session, seed_user, period, name, estimated, status_enum=StatusEnum.DONE,
+        db.session, seed_user, period, name, estimated, status_enum=StatusEnum.DONE,
         settled_amount=actual, category_key=category_key, due_date=due_date,
         settled_on=due_date or period.start_date,
     )

@@ -18,33 +18,13 @@ has no ``__init__.py``.
 """
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 
 import pytest
 
-
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+from tests._test_helpers import load_migration_module
 
 
-def _load_migration(filename: str):
-    """Load an Alembic migration file as a Python module via importlib.
-
-    The ``migrations/versions`` directory has no ``__init__.py`` so
-    standard ``import`` would fail; alembic itself loads scripts via
-    importlib at runtime.  We mirror that behaviour to call the
-    ``downgrade()`` function directly from tests.
-    """
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_M_TAX_YEAR = _load_migration(
+_M_TAX_YEAR = load_migration_module(
     "7abcbf372fff_add_tax_year_to_state_tax_configs.py"
 )
 

@@ -54,6 +54,7 @@ class _FakeHibpResponse:
     """
 
     def __init__(self, text, status_code=200):
+        """Answer *text* with *status_code*."""
         self.text = text
         self.status_code = status_code
 
@@ -212,7 +213,7 @@ class TestHibpCheck:
         password = "audit-this-call"
         captured = {}
 
-        def _capture(url, *args, **kwargs):
+        def _capture(url, *_args, **_kwargs):
             captured["url"] = url
             return _FakeHibpResponse("")
 
@@ -237,7 +238,7 @@ class TestHibpCheck:
         monkeypatch.setenv("HIBP_CHECK_ENABLED", "true")
         captured = {}
 
-        def _capture(_url, *args, **kwargs):
+        def _capture(_url, *_args, **kwargs):
             captured["headers"] = kwargs.get("headers", {})
             return _FakeHibpResponse("")
 

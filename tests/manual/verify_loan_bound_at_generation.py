@@ -27,7 +27,7 @@ MUST move there.
 
 * **DOOR 1 -- EXTEND past the payoff**, through
   ``pay_period_admin.extend_pay_periods`` and
-  ``routes/_period_population.populate_new_periods``: both engines, the batch
+  ``_generation_kit.fill``, the routes' own next act: both engines, the batch
   window, and the post-write pass.  Then the FIXED POINT: a fresh pass reads
   the payoff again, the maintain pass runs over the rows just written, and a
   whole-schedule generate runs a second time -- all three must report the
@@ -132,6 +132,8 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
+from _generation_kit import fill
+
 from app import create_app
 from app import ref_cache
 from app.enums import (
@@ -144,7 +146,6 @@ from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.routes._period_population import populate_new_periods
 from app.services import (
     pay_period_admin,
     recurrence_engine,
@@ -255,8 +256,7 @@ def extend_past_the_payoff():
     measure.
     """
     new_periods = pay_period_admin.extend_pay_periods(USER_ID, EXTEND_PERIODS)
-    populate_new_periods(USER_ID, new_periods)
-    db.session.flush()
+    fill(USER_ID, new_periods)
     return new_periods
 
 
@@ -277,19 +277,8 @@ def maintain(template, label):
     print(f"# {label} regenerate_for_template: {outcome}")
 
 
-app = create_app()
-with app.app_context():
-    print(
-        f"# side: resolve_generation_plan "
-        f"{'TAKES' if _TAKES_THE_DOOR else 'GOES ROUND'} the composed door"
-    )
-    scenario = get_baseline_scenario(USER_ID)
-    templates = [db.session.get(TransferTemplate, i) for i in LOAN_TEMPLATE_IDS]
-    print(f"# baseline scenario: {scenario.id}")
-    print(f"# horizon at start: {calendar_for(USER_ID).horizon()}")
-    windows("START", templates)
-
-    # --- DOOR 1: extend PAST the payoff, then the FIXED POINT ------------
+def _door_1_extend(templates):
+    """DOOR 1: extend PAST the payoff, then the FIXED POINT."""
     db.session.begin_nested()
     new_periods = extend_past_the_payoff()
     print(f"# DOOR 1 extend: {len(new_periods)} periods, "
@@ -312,7 +301,9 @@ with app.app_context():
     dump("D1-FIXED", LOAN_TEMPLATE_IDS)
     db.session.rollback()
 
-    # --- DOOR 2: regenerate the tail, and read the window IN THE HOLE ----
+
+def _door_2_regenerate(templates):
+    """DOOR 2: regenerate the tail, and read the window IN THE HOLE."""
     # Plan ledger row D46: the truncate deletes the not-yet-started tail and
     # the repopulate runs after it, so the pass that resolves the bound sees a
     # loan whose forward plan is missing the rows the same transaction is
@@ -337,15 +328,16 @@ with app.app_context():
     )
     db.session.flush()
     windows("D2-HOLE", templates)
-    populate_new_periods(USER_ID, regen)
-    db.session.flush()
+    fill(USER_ID, regen)
     print(f"# DOOR 2 regenerate: {len(regen)} periods, "
           f"horizon {calendar_for(USER_ID).horizon()}")
     windows("D2", templates)
     dump("D2", LOAN_TEMPLATE_IDS)
     db.session.rollback()
 
-    # --- DOOR 3: the maintain pass after the payoff moved EARLIER ---------
+
+def _door_3_payoff_moved_earlier(templates):
+    """DOOR 3: the maintain pass after the payoff moved EARLIER."""
     # A true-up appended the way the production door records one, minus the
     # chokepoint's column sync (it was also re-synced into the stored ledger
     # until task#3132, as the door did until task#3076):
@@ -356,7 +348,7 @@ with app.app_context():
     extend_past_the_payoff()
     van = db.session.get(TransferTemplate, VAN_TEMPLATE_ID)
     db.session.add(LoanAnchorEvent(
-        account_id=van.to_account_id,
+        account_id=van.newest_to_account_id,
         anchor_date=TRUEUP_DATE,
         anchor_balance=TRUEUP_BALANCE,
         source_id=ref_cache.loan_anchor_source_id(
@@ -372,7 +364,9 @@ with app.app_context():
     dump("D3", (VAN_TEMPLATE_ID,))
     db.session.rollback()
 
-    # --- DOOR 4: a SECOND definition into the loan, bound past the payoff -
+
+def _door_4_second_definition():
+    """DOOR 4: a SECOND definition into the loan, bound past the payoff."""
     # Reachable through POST /transfers (plan ledger row D50): the bound sync
     # re-bounds only the template ``active_recurring_transfer_template``
     # returns, so this one keeps the "Ends on" its form authored.
@@ -382,8 +376,8 @@ with app.app_context():
     second = TransferTemplate(
         user_id=USER_ID,
         name="Van extra principal (planted)",
-        newest_from_account_id=van.from_account_id,
-        newest_to_account_id=van.to_account_id,
+        newest_from_account_id=van.newest_from_account_id,
+        newest_to_account_id=van.newest_to_account_id,
     )
     db.session.add(second)
     db.session.flush()
@@ -403,7 +397,7 @@ with app.app_context():
         calendar_for(USER_ID),
         second,
     )
-    bind_rule_to_loan(rule, second.to_account_id)
+    bind_rule_to_loan(rule, second.newest_to_account_id)
     db.session.flush()
     ctx4 = BalanceContext.build(USER_ID)
     print(f"# DOOR 4 horizon={calendar_for(USER_ID).horizon()} "
@@ -435,7 +429,9 @@ with app.app_context():
     dump("D4-MAINTAINED", (second.id,), as_name="PLANTED")
     db.session.rollback()
 
-    # --- DOOR 5: the loan's OWN payment with its column planted STALE ----
+
+def _door_5_stale_column():
+    """DOOR 5: the loan's OWN payment with its column planted STALE."""
     # Plan ledger row D35's measured shape, re-authored through the write door
     # so the stored state is one the chokepoints could have left: a cache one
     # installment EARLIER than the derived payoff.  Planted BEFORE the extend
@@ -459,4 +455,27 @@ with app.app_context():
     dump("D5", (VAN_TEMPLATE_ID,))
     db.session.rollback()
 
-    print("# rolled back")
+
+def main():
+    """Run each door on the owner's data as it stands, each undone before the next."""
+    with create_app().app_context():
+        print(
+            f"# side: resolve_generation_plan "
+            f"{'TAKES' if _TAKES_THE_DOOR else 'GOES ROUND'} the composed door"
+        )
+        scenario = get_baseline_scenario(USER_ID)
+        templates = [db.session.get(TransferTemplate, i) for i in LOAN_TEMPLATE_IDS]
+        print(f"# baseline scenario: {scenario.id}")
+        print(f"# horizon at start: {calendar_for(USER_ID).horizon()}")
+        windows("START", templates)
+
+        _door_1_extend(templates)
+        _door_2_regenerate(templates)
+        _door_3_payoff_moved_earlier(templates)
+        _door_4_second_definition()
+        _door_5_stale_column()
+        print("# rolled back")
+
+
+if __name__ == "__main__":
+    main()

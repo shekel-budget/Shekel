@@ -6,6 +6,8 @@ cadence a definition owns.
 from datetime import date as _real_date
 from decimal import Decimal
 
+from tests._cadences import ShapeCadence
+
 
 def priced_alone(door, parent, basis):
     """Return what a set door answers for *parent* asked as a set of one.
@@ -315,7 +317,7 @@ def sole_rule_owned_by(user_id):
     return rules[0]
 
 
-def make_every_period_rule(db_session, owner):  # pylint: disable=unused-argument
+def make_every_period_rule(owner):
     """Author an every-paycheck recurrence ONTO *owner*, and flush it.
 
     The shared rule builder for every fixture that needs a template to repeat,
@@ -341,10 +343,6 @@ def make_every_period_rule(db_session, owner):  # pylint: disable=unused-argumen
     fixture built on this generates into the same periods it always did.
 
     Args:
-        db_session: The test session.  Unused since the door flushes into it
-            through ``app.extensions.db``; kept because every caller passes it
-            and a signature change would touch two dozen call sites for no
-            behaviour.
         owner: The ``TransactionTemplate`` or ``TransferTemplate`` the
             recurrence belongs to.  Mutated: its ``recurrence_rule`` is set.
 
@@ -370,7 +368,7 @@ def make_every_period_rule(db_session, owner):  # pylint: disable=unused-argumen
     )
 
 
-def make_line_cadence_rule(db_session, deduction, per_year):  # pylint: disable=unused-argument
+def make_line_cadence_rule(deduction, per_year):
     """Author the rule migration ``542c61e48ee8`` writes for a 24 / 12 line.
 
     **The shared cadence builder for every fixture that gave a deduction a
@@ -381,8 +379,6 @@ def make_line_cadence_rule(db_session, deduction, per_year):  # pylint: disable=
     paydays the migrated production line is.
 
     Args:
-        db_session: The test session; unused for the reason
-            :func:`make_every_period_rule` gives.
         deduction: A flushed ``PaycheckLine`` on a profile whose owner
             has pay periods.  Mutated: its ``recurrence_rule`` is set.
         per_year: ``24`` -- every paycheck, at most 2 a month, from the
@@ -550,7 +546,7 @@ def transient_cadence_rule(user_id, cadence, **kwargs):
             UNSAVED definition the rule is built on.  Stated rather than taken
             as an owner object because the caller does not want a definition;
             it wants a rule it can hand to a pure producer.
-        cadence: A :class:`~tests.oracles.recurrence_baseline.ShapeCadence`.
+        cadence: A :class:`~tests._cadences.ShapeCadence`.
         **kwargs: Every other argument :func:`_cadence_spec` takes.
 
     Returns:
@@ -618,7 +614,7 @@ def _cadence_spec(
 
     Args:
         user_id: Whose calendar the cadence resolves against.
-        cadence: The :class:`~tests.oracles.recurrence_baseline.ShapeCadence`
+        cadence: The :class:`~tests._cadences.ShapeCadence`
             to author.
         calendar: That owner's :class:`~app.services.pay_calendar.PayCalendar`,
             passed in because both callers already hold one.
@@ -641,7 +637,6 @@ def _cadence_spec(
         EndsOnDate,
         RecurrenceSpec,
     )
-    from tests.oracles.recurrence_baseline import ShapeCadence
 
     if starts_on is not None and fires_on_day is not None:
         raise ValueError(
@@ -659,7 +654,7 @@ def _cadence_spec(
             f"make_cadence_rule takes a ShapeCadence, not {cadence!r}.  Plan "
             f"step R9 retired the closed pattern set's display names with the "
             f"table they came from; state the two axes instead, as one of "
-            f"tests.oracles.recurrence_baseline's cadence constants.",
+            f"tests._cadences's constants.",
         )
     resolved_interval = (
         interval_n if cadence.interval_n is None else cadence.interval_n
@@ -742,7 +737,7 @@ def make_cadence_rule(owner, cadence, **kwargs):
     ``ref.recurrence_patterns`` and ``RecurrencePatternEnum``, and the table
     of names went with them rather than outliving both: a caller states the
     two axes the row actually holds, as a
-    :class:`~tests.oracles.recurrence_baseline.ShapeCadence` constant beside
+    :class:`~tests._cadences.ShapeCadence` constant beside
     the frozen shapes -- so a fixture asking for the quarterly cadence and a
     captured shape labelled ``quarterly`` still cannot come to mean different
     things, and a mistyped one is a ``NameError`` at import.
@@ -757,7 +752,7 @@ def make_cadence_rule(owner, cadence, **kwargs):
         owner: The ``TransactionTemplate`` or ``TransferTemplate`` the
             recurrence belongs to.  Mutated: its ``recurrence_rule`` is set.
             Its ``user_id`` is whose calendar the cadence resolves against.
-        cadence: The :class:`~tests.oracles.recurrence_baseline.ShapeCadence`
+        cadence: The :class:`~tests._cadences.ShapeCadence`
             to author -- one of that module's seven constants, or any other
             ``(interval_n, unit, placement)`` a test needs.
         starts_on: The rule's FIRST OCCURRENCE (ruling R-R16).  Defaults to

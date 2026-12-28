@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import RecurrenceConflict
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import recurrence_engine
 from app.services.amount_ownership import state_own_amount
@@ -26,7 +27,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
     """Refusals, conflicts, in-place maintenance; members on _TestRegenerateForTemplateMembers."""
 
     def test_a_cross_user_scenario_is_refused_and_retires_nothing(
-        self, app, db, seed_user, seed_periods, second_user
+        self, app, seed_user, seed_periods, second_user,
     ):
         """The ownership guard is load-bearing, and now it is tested.
 
@@ -66,7 +67,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
 
     def test_no_second_row_is_created_beside_an_overridden_or_hidden_one(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """The claim predicate is the maintain path's whole creation rule.
 
@@ -115,9 +116,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
                     "was created beside the owner's"
                 )
 
-    def test_the_two_conflict_lists_are_reported_together(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_the_two_conflict_lists_are_reported_together(self, app, seed_user, seed_periods):
         """One pass can retain and override at once.
 
         Each retention test asserts its own list and nothing about the other,
@@ -153,7 +152,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             assert raised.value.overridden == [overridden_id]
 
     def test_a_rule_row_survives_beside_a_carried_forward_override(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """A period holding BOTH rows keeps both, and that is a change.
 
@@ -221,9 +220,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
                 Transaction, carried_id,
             ).estimated_amount == Decimal("55.00")
 
-    def test_regenerate_maintains_unmodified_rows_in_place(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_regenerate_maintains_unmodified_rows_in_place(self, app, seed_user, seed_periods):
         """Regenerate with a changed amount re-prices the SAME rows.
 
         **RE-RULED at plan step R10-a** (ruling **R-R19**, finding **N-292**).

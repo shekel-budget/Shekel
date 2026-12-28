@@ -14,7 +14,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import cash_anchor_service, cash_ledger
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.utils.dates import display_today
@@ -53,9 +53,7 @@ from ._helpers import (
 class TestPreAnchorAbsorption:
     """A settle attributed before the opening is absorbed into the opening delta."""
 
-    def test_a_spend_dated_before_the_opening_is_absorbed_into_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_spend_dated_before_the_opening_is_absorbed_into_it(self, app, seed_user):
         """A 2024-dated spend is inside the 2026 opening.
 
         A $200.00 expense settled on the 2024 bootstrap period's start day --
@@ -87,7 +85,7 @@ class TestPreAnchorAbsorption:
             db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("500.00")
             # The OPENING books the account's opening equity ($500.00, the
             # stored fact) and the $200.00 the records moved books separately
@@ -119,7 +117,7 @@ class TestTwoSameDayTrueUps:
     """Two same-UTC-day true-ups book a line each, landing on the later value."""
 
     @pytest.mark.server_clock
-    def test_two_same_day_trueups_reconcile(self, app, db, seed_user):
+    def test_two_same_day_trueups_reconcile(self, app, seed_user):
         """$600 then $550 on one future UTC day book +100.00 and -50.00.
 
         Both assertions sit on one future UTC day (06:00 and 07:00, no midnight
@@ -144,7 +142,7 @@ class TestTwoSameDayTrueUps:
             db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("550.00")
             assert [
                 line.amount for line in trueup_lines(
@@ -163,7 +161,7 @@ class TestNegativelyAnchoredLiability:
     """A non-loan liability anchor posts ledger-native, with no sign branch."""
 
     @pytest.mark.server_clock
-    def test_credit_card_negative_anchor_reconciles(self, app, db, seed_user):
+    def test_credit_card_negative_anchor_reconciles(self, app, seed_user):
         """A Credit Card anchored -500.00, then a $120 charge, reconciles absolutely.
 
         The owed-as-negative convention: the opening books linked -500.00 /
@@ -189,7 +187,7 @@ class TestNegativelyAnchoredLiability:
             db.session.commit()
 
             assert account_net(
-                _db.session, card.id, scenario_id,
+                db.session, card.id, scenario_id,
             ) == Decimal("-620.00")
             assert ledger_net(
                 db.session,
@@ -207,9 +205,7 @@ class TestNegativelyAnchoredLiability:
 class TestZeroDeltaBooksNothing:
     """A $0-anchor account mints no correction and no equity twin, yet reconciles."""
 
-    def test_zero_anchor_books_nothing_and_reconciles(
-        self, app, db, seed_user,
-    ):
+    def test_zero_anchor_books_nothing_and_reconciles(self, app, seed_user):
         """A fresh $0.00 Savings posts no entry, no twin, and the sweep still ties.
 
         The opening delta is $0, so the read books nothing: no correction line
@@ -226,7 +222,7 @@ class TestZeroDeltaBooksNothing:
             db.session.commit()
 
             assert account_net(
-                _db.session, zero.id, scenario_id,
+                db.session, zero.id, scenario_id,
             ) == Decimal("0.00")
             # 0.00 asserted - 0.00 booked = a $0.00 delta, and the read holds
             # no $0.00 line, so the equity twin's key holds none at all.
@@ -272,9 +268,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
     the door is what the step changed.
     """
 
-    def test_a_mid_history_back_date_re_bases_and_reconciles(
-        self, app, db, seed_user,
-    ):
+    def test_a_mid_history_back_date_re_bases_and_reconciles(self, app, seed_user):
         """An assertion inserted between two others leaves the ledger exact.
 
         Opening $1,000.00 at O, a settled $200.00 expense at O+5, a true-up to
@@ -318,15 +312,13 @@ class TestBackDatedTrueUpReBasesTheLedger:
             # The ledger lands on the LATEST anchor, read off the records
             # rather than the service's own total.
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("900.00")
             # Ledger-wide self-check: nothing was double-booked or stranded.
-            assert trial_balance(_db.session) == Decimal("0.00")
+            assert trial_balance(db.session) == Decimal("0.00")
             _assert_account_anchors_reconcile(scenario_id)
 
-    def test_back_dating_below_the_opening_re_designates_it_and_reconciles(
-        self, app, db, seed_user,
-    ):
+    def test_back_dating_below_the_opening_re_designates_it_and_reconciles(self, app, seed_user):
         """An assertion before the opening BECOMES the opening, and ties exactly.
 
         **Developer ruling 2026-08-04**, taken at this step's adversarial
@@ -393,9 +385,9 @@ class TestBackDatedTrueUpReBasesTheLedger:
             # The ledger is unmoved by the re-designation: still the latest
             # anchor, still balanced, still reconciling across the scenario.
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("1000.00")
-            assert trial_balance(_db.session) == Decimal("0.00")
+            assert trial_balance(db.session) == Decimal("0.00")
             _assert_account_anchors_reconcile(scenario_id)
 
             # The OPENING stays where the books opened, carrying the stored

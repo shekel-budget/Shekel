@@ -5,6 +5,7 @@
 import logging
 
 from flask import Response
+import pytest
 
 from app.routes._commit_helpers import (
     STALE_ACTION_MESSAGE,
@@ -19,9 +20,8 @@ from app.routes._redirect_target import RedirectTarget
 class TestHandleStaleConflict:
     """Helper :func:`handle_stale_conflict` contract tests."""
 
-    def test_logs_flashes_and_redirects(
-        self, app, auth_client, seed_user,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_logs_flashes_and_redirects(self, app):
         """C2-6: rollback + log + flash + 302 redirect.
 
         Pins the canonical handler shape so a regression that drops
@@ -78,9 +78,8 @@ class TestHandleStaleFormConflict:
     site).
     """
 
-    def test_logs_both_counters_flashes_and_redirects(
-        self, app, auth_client, seed_user, caplog,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_logs_both_counters_flashes_and_redirects(self, app, caplog):
         """C3-1: log at INFO with submitted + current; flash; 302.
 
         Pins the canonical handler shape so a regression that drops

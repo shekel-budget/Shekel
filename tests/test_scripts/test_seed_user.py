@@ -24,11 +24,11 @@ import os
 import subprocess
 import sys
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 
-from app.config import CONFIG_MAP, BaseConfig
+from app.config import CONFIGURATION_NAMES, DEFAULT_PAY_CADENCE_DAYS
+from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
@@ -46,12 +46,12 @@ from scripts.seed_user import (
     _check_seed_password,
 )
 from scripts.seed_user import seed_user as run_seed_user
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     derived_span,
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 SEED_USER_SCRIPT = REPO_ROOT / "scripts" / "seed_user.py"
 
 
@@ -126,13 +126,15 @@ class TestSeedUserProductionGuard:
         as under ``python -c``, which is what the first probe used. Both plants
         PASSED against those two.
 
-        It stays cheap for the same reason it is the honest wiring case: a
-        rejected password exits AT the guard, so nothing is imported.
+        A rejected password exits AT the guard, so the app is imported and
+        never built: 1.3 seconds here (2026-12-27), under the budget the other
+        cases that import it have.
         """
         # ``check=False`` so we can assert on the non-zero exit code rather
         # than have subprocess raise CalledProcessError.
         result = subprocess.run(
-            [sys.executable, "scripts/seed_user.py"],
+            [sys.executable, "-m", "scripts.seed_user"],
+            cwd=REPO_ROOT,
             env=_safe_env(
                 FLASK_ENV="production",
                 SEED_USER_PASSWORD="ChangeMe!2026",
@@ -140,7 +142,7 @@ class TestSeedUserProductionGuard:
             ),
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=20,
             check=False,
         )
         assert result.returncode == 1
@@ -275,7 +277,7 @@ class TestSeedUserProductionGuard:
         nothing runs under, and refusing the host run it was meant to allow.
         """
         assert _DEFAULT_PASSWORD_ALLOWED_UNDER == {"development", "testing"}
-        assert _DEFAULT_PASSWORD_ALLOWED_UNDER <= CONFIG_MAP.keys()
+        assert _DEFAULT_PASSWORD_ALLOWED_UNDER <= CONFIGURATION_NAMES
 
     def test_the_seed_itself_asks_the_guard(self, monkeypatch, capsys):
         """``seed_user()`` refuses the default under ``deploy`` before any read.
@@ -468,7 +470,7 @@ class TestSeedUserCredentialScrub:
 
 
 class TestSeedUserSubprocessScrub:
-    """End-to-end: ``python scripts/seed_user.py`` removes the env vars.
+    """End-to-end: ``python -m scripts.seed_user`` removes the env vars.
 
     This complements the unit-style tests above by exercising the
     full ``__main__`` path: production guard, create_app, seed_user,
@@ -496,10 +498,8 @@ class TestSeedUserSubprocessScrub:
         env.update(overrides)
         return env
 
-    def test_subprocess_does_not_print_password_after_seed(
-        self, app, db,  # pylint: disable=unused-argument
-    ):
-        """``python scripts/seed_user.py`` does not echo the password.
+    def test_subprocess_does_not_print_password_after_seed(self):
+        """``python -m scripts.seed_user`` does not echo the password.
 
         The script's print/log statements were already redacted in
         Commit C-16 (PII / F-114).  This test re-asserts the
@@ -510,7 +510,8 @@ class TestSeedUserSubprocessScrub:
         sentinel_password = "c34-subprocess-scrub-pw-1234567"
         sentinel_email = "c34-subprocess-scrub@shekel.local"
         result = subprocess.run(
-            [sys.executable, str(SEED_USER_SCRIPT)],
+            [sys.executable, "-m", "scripts.seed_user"],
+            cwd=REPO_ROOT,
             env=self._safe_env_with_db(
                 SEED_USER_EMAIL=sentinel_email,
                 SEED_USER_PASSWORD=sentinel_password,
@@ -529,14 +530,12 @@ class TestSeedUserSubprocessScrub:
             f"seed_user.py leaked password into stderr: {result.stderr!r}"
         )
         # Cleanup -- delete the sentinel user the script created.
-        from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-        from app.models.user import User  # pylint: disable=import-outside-toplevel
-        existing = _db.session.query(User).filter_by(
+        existing = db.session.query(User).filter_by(
             email=sentinel_email,
         ).first()
         if existing is not None:
-            _db.session.delete(existing)
-            _db.session.commit()
+            db.session.delete(existing)
+            db.session.commit()
 
 
 class TestSeedUserProvisioning:
@@ -565,7 +564,7 @@ class TestSeedUserProvisioning:
         )
         monkeypatch.setenv("SEED_USER_NUM_PERIODS", "4")
 
-    def test_seed_creates_full_registration_shape(self, app, db, monkeypatch):
+    def test_seed_creates_full_registration_shape(self, app, monkeypatch):
         """One seed run provisions the complete /register shape.
 
         Tax configuration was the load-bearing assertion: the hand-copied
@@ -602,7 +601,7 @@ class TestSeedUserProvisioning:
             db.session.query(PaySchedule).filter_by(user_id=user.id).one()
             assert pay_schedule_service.resolve_cadence(
                 user.id,
-            ) == FixedDays(BaseConfig.DEFAULT_PAY_CADENCE_DAYS)
+            ) == FixedDays(DEFAULT_PAY_CADENCE_DAYS)
 
             account = (
                 db.session.query(Account).filter_by(user_id=user.id).one()
@@ -620,7 +619,7 @@ class TestSeedUserProvisioning:
                 == len(DEFAULT_CATEGORIES)
             )
 
-    def test_seed_rerun_is_idempotent_skip(self, app, db, monkeypatch, capsys):
+    def test_seed_rerun_is_idempotent_skip(self, app, monkeypatch, capsys):
         """A second run returns the existing user and creates nothing.
 
         Container restarts re-run the seed step; the already-exists
@@ -642,9 +641,7 @@ class TestSeedUserProvisioning:
                 .filter_by(email="seeded@shekel.local").count() == 1
             )
 
-    def test_missing_last_payday_refuses_and_creates_nothing(
-        self, app, db, monkeypatch, capsys,
-    ):
+    def test_missing_last_payday_refuses_and_creates_nothing(self, app, monkeypatch, capsys):
         """No SEED_USER_LAST_PAYDAY is a loud exit, not a guessed payday.
 
         Plan step X-ad-a, ruling R-DB.  Registration stopped inventing a pay
@@ -672,9 +669,7 @@ class TestSeedUserProvisioning:
             db.session.rollback()
             assert db.session.query(User).count() == before
 
-    def test_malformed_last_payday_refuses_with_the_expected_shape(
-        self, app, db, monkeypatch, capsys,
-    ):
+    def test_malformed_last_payday_refuses_with_the_expected_shape(self, app, monkeypatch, capsys):
         """A payday that is not an ISO date exits 1 instead of tracebacking.
 
         ``date.fromisoformat`` on operator input is a place a typo becomes a
@@ -693,9 +688,7 @@ class TestSeedUserProvisioning:
             assert "must be an ISO date (YYYY-MM-DD)" in captured
             assert "08/05/2026" in captured
 
-    def test_a_non_numeric_cadence_refuses_rather_than_tracebacks(
-        self, app, db, monkeypatch, capsys,
-    ):
+    def test_a_non_numeric_cadence_refuses_rather_than_tracebacks(self, app, monkeypatch, capsys):
         """SEED_USER_CADENCE_DAYS that is not a number exits 1.
 
         The cadence and horizon DO have defaults, so an unset value is fine;
@@ -712,9 +705,7 @@ class TestSeedUserProvisioning:
             assert exc.value.code == 1
             assert "whole number of days" in capsys.readouterr().err
 
-    def test_a_stale_last_payday_is_refused_by_the_service(
-        self, app, db, monkeypatch, capsys,
-    ):
+    def test_a_stale_last_payday_is_refused_by_the_service(self, app, monkeypatch, capsys):
         """A payday older than one cadence reaches the service's refusal.
 
         The script does not re-state the window rule -- ``register_user`` owns
@@ -740,9 +731,7 @@ class TestSeedUserProvisioning:
             assert "has already ended" in captured
             assert stale.isoformat() in captured
 
-    def test_a_rerun_skips_without_needing_a_payday(
-        self, app, db, monkeypatch, capsys,
-    ):
+    def test_a_rerun_skips_without_needing_a_payday(self, app, monkeypatch, capsys):
         """The idempotent re-run works with SEED_USER_LAST_PAYDAY unset.
 
         **The deploy contract, and it was broken for one revision of this
@@ -778,7 +767,7 @@ class TestSeedUserProvisioning:
             )
 
     def test_an_unmaterialisable_horizon_refuses_before_the_user_exists(
-        self, app, db, monkeypatch, capsys,
+        self, app, monkeypatch, capsys,
     ):
         """SEED_USER_NUM_PERIODS=0 refuses cleanly, creating no owner.
 

@@ -6,6 +6,7 @@ from dataclasses import fields
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.statement_match import DIRECTORY_LIMIT, DirectoryAsk, MerchantWanted
 from app.services.statement_match._directory import NOT_SAID
 
@@ -29,9 +30,7 @@ class TestWhatTheRowInheritsFromTheSharedProducer:
     ruling **R-GJ** exists.
     """
 
-    def test_a_merchant_that_pays_an_account_says_so_on_its_row(
-        self, app, db, seed_user,
-    ):
+    def test_a_merchant_that_pays_an_account_says_so_on_its_row(self, app, seed_user):
         """Ruling **R-GJ**, inherited rather than restated.
 
         A merchant a SOURCE files as a payment to an account the owner holds
@@ -55,9 +54,7 @@ class TestWhatTheRowInheritsFromTheSharedProducer:
 
             assert entry.summary.pays_an_account is True
 
-    def test_the_option_list_is_the_one_the_door_checks_against(
-        self, app, db, seed_user,
-    ):
+    def test_the_option_list_is_the_one_the_door_checks_against(self, app, seed_user):
         """The control cannot offer what :func:`state_rules` would refuse.
 
         An INCOME template is not a place spending can be filed, so it is not
@@ -88,9 +85,7 @@ class TestWhatTheDirectorySeesThatAPassCannot:
     this page reaches merchants no pass can.
     """
 
-    def test_a_merchant_the_pay_calendar_cannot_reach_is_still_listed(
-        self, app, db, seed_user,
-    ):
+    def test_a_merchant_the_pay_calendar_cannot_reach_is_still_listed(self, app, seed_user):
         """It builds on an account whose pay calendar reaches no line.
 
         **The firing control for the independence claim.**  ``review_set``
@@ -108,9 +103,7 @@ class TestWhatTheDirectorySeesThatAPassCannot:
 
             assert "Speedway" in _named(_directory(seed_user))
 
-    def test_a_render_after_a_WRITE_reflects_the_write(
-        self, app, db, seed_user,
-    ):
+    def test_a_render_after_a_WRITE_reflects_the_write(self, app, seed_user):
         """The derivation reads the state that survives, not a cached one.
 
         **This replaces `test_two_renders_of_one_state_agree`**, which compared
@@ -168,7 +161,7 @@ class TestTheAmountsItDoesNotState:
     merchant's BANK lines is not the sum of the owner's rows for it.
     """
 
-    def test_no_row_carries_a_money_figure(self, app, db, seed_user):
+    def test_no_row_carries_a_money_figure(self, app, seed_user):
         """The firing control: an amount added here fails this.
 
         **It reads the DATACLASS rather than a list of fields written here**,

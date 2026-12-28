@@ -42,7 +42,7 @@ from marshmallow import (
     validate,
 )
 
-from app.config import BaseConfig
+from app.config import DEFAULT_PAY_PERIOD_HORIZON
 from app.schemas.validation._helpers import (
     BaseSchema,
     RowId,
@@ -173,7 +173,7 @@ class PayPeriodGenerateSchema(DefaultedRhythmFields, BaseSchema):
 
     start_date = payday_field(required=True)
     num_periods = num_periods_field(
-        load_default=BaseConfig.DEFAULT_PAY_PERIOD_HORIZON,
+        load_default=DEFAULT_PAY_PERIOD_HORIZON,
     )
 
 
@@ -307,7 +307,7 @@ class PayHistorySchema(BaseSchema):
     history_opens_on = history_opens_on_field(load_default=None)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Map the cleared date input's ``""`` to an explicit ``None``."""
         return _normalize_empty_inputs(self, data)
 

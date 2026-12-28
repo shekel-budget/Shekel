@@ -9,9 +9,8 @@ and ``app/routes/transfers/`` precedent.  One ``templates_bp`` blueprint is
 shared across every sub-module; the declaration lives in
 :mod:`app.routes.templates._bp` (cycle-break).  Every URL and endpoint name is
 preserved verbatim from the pre-split file, so no ``url_for`` call site,
-template, or ``app/__init__.py`` import needed an edit (the factory continues to
-``importlib.import_module("app.routes.templates")`` and read ``templates_bp``
-off it, re-exported below).
+template, or ``app/__init__.py`` import needed an edit (the factory reads
+``templates_bp`` off this package, re-exported below).
 
 **The seam is not arbitrary.**  The Recurring SURFACE lists every recurring
 definition a user has -- income, expense AND transfer templates -- so it reads

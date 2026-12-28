@@ -4,8 +4,11 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.models.user import UserSettings
 from app.models.investment_params import InvestmentParams
 from app.services import account_service
@@ -24,9 +27,8 @@ from ._helpers import (
 class TestReturnRateClarity:
     """Tests for return rate slider tooltip and per-account rate display."""
 
-    def test_return_row_shows_blended_value_and_caption(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_return_row_shows_blended_value_and_caption(self, auth_client, seed_user):
         """The assumed-return row shows the blended rate and its provenance.
 
         Realigned (P3b): the slider tooltip retired; the assumptions
@@ -43,11 +45,10 @@ class TestReturnRateClarity:
         assert "7.00%" in html
         assert "per-account rates own this" in html
 
-    def test_per_account_rate_displayed_on_dashboard(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_per_account_rate_displayed_on_dashboard(self, auth_client, seed_user):
         """Each retirement account row shows its configured annual return rate."""
-        account, params = _create_retirement_account(seed_user, db.session)
+        _create_retirement_account(seed_user, db.session)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id
         ).first()
@@ -63,11 +64,10 @@ class TestReturnRateClarity:
         assert "7.0%" in html
         assert ">Return</th>" in html
 
-    def test_per_account_rate_accuracy_multiple_accounts(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_per_account_rate_accuracy_multiple_accounts(self, auth_client, seed_user):
         """Multiple accounts with different rates each show their own rate."""
-        acct1, params1 = _create_retirement_account(
+        _create_retirement_account(
             seed_user, db.session, type_name="401(k)",
         )
         # Create a second account with a different rate.
@@ -105,9 +105,8 @@ class TestReturnRateClarity:
         assert ">7.0%<" in html
         assert ">9.5%<" in html
 
-    def test_initial_dashboard_renders_no_oob(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_initial_dashboard_renders_no_oob(self, auth_client, seed_user):
         """The full page render carries no out-of-band swap attributes.
 
         Realigned (P3b): the gap card's OOB accounts container retired;
@@ -129,7 +128,8 @@ class TestReturnRateClarity:
         assert "hx-swap-oob" not in html
         assert 'id="income-panel"' in html
 
-    def test_whatif_controls_present(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_whatif_controls_present(self, auth_client, seed_user):
         """The direction-D what-if inputs replace the retired sliders.
 
         Realigned (P3b): the two sensitivity sliders retired into the
@@ -145,12 +145,10 @@ class TestReturnRateClarity:
         assert 'id="return_slider"' not in html
         assert 'id="swr_slider"' not in html
 
-    def test_gap_analysis_user_created_pretax_type(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_gap_analysis_user_created_pretax_type(self, app, seed_user):
         """A user-created Retirement type with is_pretax=True is flagged
         as traditional (pre-tax) in the gap analysis projections."""
-        from app import ref_cache
         from app.enums import AcctCategoryEnum
         from app.services.retirement_plan import (
             load_retirement_inputs,
@@ -202,11 +200,9 @@ class TestReturnRateClarity:
             )
             assert proj["is_traditional"] is True
 
-    def test_gap_analysis_posttax_type(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_gap_analysis_posttax_type(self, app, seed_user):
         """A Retirement type with is_pretax=False is NOT flagged as traditional."""
-        from app import ref_cache
         from app.enums import AcctCategoryEnum
         from app.services.retirement_plan import (
             load_retirement_inputs,
@@ -258,9 +254,8 @@ class TestReturnRateClarity:
             )
             assert proj["is_traditional"] is False
 
-    def test_gap_analysis_no_retirement_accounts(
-        self, app, auth_client, seed_user, db,
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_gap_analysis_no_retirement_accounts(self, app, seed_user):
         """Gap analysis returns empty projections when no retirement accounts exist."""
         from app.services.retirement_plan import (
             load_retirement_inputs,
@@ -301,7 +296,7 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
     """
 
     @staticmethod
-    def _seed_raise(seed_user, db, *, ends_after=None, effective_year=None):
+    def _seed_raise(seed_user, *, ends_after=None, effective_year=None):
         """Give the owner one recurring 2.5% January raise.
 
         *ends_after* is a number of years PAST the effective year, not a
@@ -362,19 +357,17 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
         )
         return raise_id
 
-    def test_the_dashboard_states_a_stored_end_year(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_dashboard_states_a_stored_end_year(self, auth_client, seed_user):
         """A raise with an end year pre-selects "ends after" and fills the year."""
-        ends = self._seed_raise(seed_user, db, ends_after=6)
+        ends = self._seed_raise(seed_user, ends_after=6)
 
         html = auth_client.get("/retirement").data.decode()
 
         self._assert_row_states(html, mode="year", year=ends)
 
-    def test_the_dashboard_states_a_raise_with_no_end_year(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_dashboard_states_a_raise_with_no_end_year(self, auth_client, seed_user):
         """``NULL`` is an ANSWER and the rail says so, rather than blank.
 
         "no end year" and an empty cell are different claims: the first says
@@ -384,15 +377,14 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
         pre-selects *no end year* and the year box is empty, which is the pair
         the salary form itself would show for the row.
         """
-        self._seed_raise(seed_user, db, ends_after=None)
+        self._seed_raise(seed_user, ends_after=None)
 
         html = auth_client.get("/retirement").data.decode()
 
         self._assert_row_states(html, mode="none", year="")
 
-    def test_an_owner_with_no_recurring_raises_reads_none_recorded(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_owner_with_no_recurring_raises_reads_none_recorded(self, auth_client, seed_user):
         """The empty state is STATED, not a silently missing row.
 
         The rail lost a row it always had; rendering nothing at all would read
@@ -406,9 +398,8 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
 
         assert "none recorded" in html
 
-    def test_a_one_time_raise_contributes_no_row(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_one_time_raise_contributes_no_row(self, auth_client, seed_user):
         """Only recurring raises carry the question at all.
 
         ``ck_salary_raises_terminal_year_only_on_a_recurring_raise`` forbids a
@@ -436,9 +427,8 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
 
         assert "none recorded" in html
 
-    def test_the_rail_keeps_the_rows_after_a_save(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_rail_keeps_the_rows_after_a_save(self, auth_client, seed_user):
         """The SECOND render site, which loads the profiles for itself.
 
         ``update_settings`` re-renders this fragment from its own queries
@@ -447,7 +437,7 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
         before you touched it and "none recorded" afterwards, on the same
         page, with no error anywhere.
         """
-        ends = self._seed_raise(seed_user, db, ends_after=6)
+        ends = self._seed_raise(seed_user, ends_after=6)
 
         resp = auth_client.post(
             "/retirement/settings",
@@ -468,9 +458,8 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
 class TestAssumptionSaves:
     """P3a per-field assumption saves through retirement.update_settings."""
 
-    def test_a_merit_horizon_post_is_dropped_not_stored(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_merit_horizon_post_is_dropped_not_stored(self, auth_client, seed_user):
         """The deleted setting has no save path left (plan step salary:S3-c).
 
         ``merit_raise_horizon_years`` was a saveable rail field until ruling
@@ -497,9 +486,8 @@ class TestAssumptionSaves:
             "the raise row"
         )
 
-    def test_htmx_save_returns_assumptions_fragment(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_htmx_save_returns_assumptions_fragment(self, auth_client, seed_user):
         """An HTMX save responds with the refreshed assumptions panel.
 
         Stored fraction 0.0350 renders back through to_percent as
@@ -521,9 +509,8 @@ class TestAssumptionSaves:
         # 3.5 / 100 = 0.035 (schema percent-to-fraction pre_load).
         assert settings.safe_withdrawal_rate == Decimal("0.0350")
 
-    def test_422_renders_assumptions_fragment_with_echo(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_422_renders_assumptions_fragment_with_echo(self, auth_client):
         """A validation failure is the assumptions fragment at 422.
 
         -5% converts to -0.05 and fails Range(min=0); the fragment echoes
@@ -540,9 +527,8 @@ class TestAssumptionSaves:
         assert "is-invalid" in html
         assert "invalid-feedback" in html
 
-    def test_non_htmx_success_redirects_to_retirement(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_non_htmx_success_redirects_to_retirement(self, auth_client):
         """The non-HTMX fallback lands on /retirement, not /settings.
 
         Gate A ruling 6: Settings > Retirement retired, so the redirect
@@ -555,9 +541,8 @@ class TestAssumptionSaves:
         assert "/retirement" in resp.headers["Location"]
         assert "/settings" not in resp.headers["Location"]
 
-    def test_assumed_return_has_no_save_path(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_assumed_return_has_no_save_path(self, auth_client, seed_user):
         """Return-rate-shaped fields are dropped, never persisted.
 
         There is deliberately no schema field for an assumed annual
@@ -589,9 +574,8 @@ class TestAssumptionSaves:
         ) == snapshot
 
 
-    def test_fragment_renders_pension_owned_date_row(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_fragment_renders_pension_owned_date_row(self, auth_client, seed_user):
         """The per-field save fragment renders the write-through date row.
 
         Acceptance r2 item 2: after any rail save, the re-rendered
@@ -613,9 +597,8 @@ class TestAssumptionSaves:
         assert 'id="assump-retirement-date"' in html
         assert 'value="2048-07-01"' in html
 
-    def test_pension_owned_date_save_writes_through_to_the_pension(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_pension_owned_date_save_writes_through_to_the_pension(self, auth_client, seed_user):
         """Saving the date row updates the OWNING pension, not settings.
 
         Acceptance r2 item 2 (developer ruling): the pension owns the
@@ -663,9 +646,8 @@ class TestAssumptionSaves:
         assert "Planned date 2050-06-01" in page
         assert 'value="2050-06-01"' in page
 
-    def test_pension_owned_date_save_enforces_after_hire_rule(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_pension_owned_date_save_enforces_after_hire_rule(self, auth_client, seed_user):
         """The write-through enforces the pension form's after-hire rule.
 
         A pension hired in the FUTURE (2049-01-01) makes the rule
@@ -702,9 +684,8 @@ class TestAssumptionSaves:
         stored = db.session.get(PensionProfile, pension.id)
         assert stored.planned_retirement_date == date(2060, 1, 1)
 
-    def test_pension_owned_date_save_enforces_earliest_date_rule(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_pension_owned_date_save_enforces_earliest_date_rule(self, auth_client, seed_user):
         """The write-through enforces the earliest-retirement-date rule.
 
         earliest 2045-01-01: a candidate 2040-01-01 is future and after
@@ -739,9 +720,8 @@ class TestAssumptionSaves:
         stored = db.session.get(PensionProfile, pension.id)
         assert stored.planned_retirement_date == date(2048, 7, 1)
 
-    def test_saved_zero_tax_rate_echoes_and_clears_the_flag(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_saved_zero_tax_rate_echoes_and_clears_the_flag(self, auth_client, seed_user):
         """Saving 0% persists Decimal("0.0000") and the panel shows it set.
 
         L1: 0 / 100 = 0.0000 through the percent pre_load; the refreshed
@@ -763,9 +743,8 @@ class TestAssumptionSaves:
         # 0 / 100 = 0.0000 (schema percent-to-fraction pre_load).
         assert settings.estimated_retirement_tax_rate == Decimal("0.0000")
 
-    def test_past_retirement_date_is_422(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_past_retirement_date_is_422(self, auth_client, seed_user):
         """A past planned retirement date is rejected with a field error.
 
         M1: mirrors the pension schemas' must-be-future rule.  The
@@ -783,9 +762,8 @@ class TestAssumptionSaves:
         ).one()
         assert settings.planned_retirement_date is None
 
-    def test_today_retirement_date_is_422(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_today_retirement_date_is_422(self, auth_client):
         """Today's date is rejected too (<= today, per the pension rule)."""
         resp = auth_client.post("/retirement/settings", data={
             "planned_retirement_date": date.today().isoformat(),

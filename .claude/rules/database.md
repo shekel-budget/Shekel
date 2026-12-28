@@ -44,6 +44,9 @@ is in `.claude/rules/coding.md`, which loads for every file under `app/`.
   `server_default` only if a static default fits every existing row.
 - Review auto-generated migrations: intended changes only, no phantom diffs, named
   constraints, correct downgrade.
+- **A migration is linted by itself, and any message fails, a note included** (gate:
+  `python -m tools.pylint.lint_migrations [FILE ...]`, at a commit and in CI): a misspelt `op.` call
+  is only a note. What Alembic writes past 99 columns is wrapped by hand.
 - **A migration's commit carries its own change and nothing else.** An unrelated fix riding in
   a schema migration is unreviewable there: it is a standalone commit of its own.
 

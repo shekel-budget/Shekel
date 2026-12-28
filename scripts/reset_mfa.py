@@ -40,20 +40,23 @@ answer to "is two-factor on?" holds for the whole of each save, and the
 doors behind the gate act on the row it read (ruling#3826).
 
 Usage:
-    python scripts/reset_mfa.py <user_email>
-    python scripts/reset_mfa.py --force <user_email>
+    python -m scripts.reset_mfa <user_email>
+    python -m scripts.reset_mfa --force <user_email>
 
 Example:
-    python scripts/reset_mfa.py admin@shekel.local
+    python -m scripts.reset_mfa admin@shekel.local
 """
 
 import argparse
 import logging
-import os
 import sys
 
-# Add project root to path.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from app import create_app
+from app.extensions import db
+from app.models.user import User
+from app.services import mfa_service
+from app.services.user_write_lock import lock_every_user_writes
+from app.utils.log_events import AUTH, EVT_MFA_RESET, log_event
 
 
 def reset_mfa(email: str | None) -> None:
@@ -84,19 +87,6 @@ def reset_mfa(email: str | None) -> None:
     Prints status messages to stdout.
     Exits with code 1 if the user is not found.
     """
-    # Pylint: import-outside-toplevel -- importing anything under
-    # ``app`` executes ``app.config``, which reads ``os.environ`` at
-    # import time; deferring to call time keeps this module import
-    # side-effect-free, so ``--help``, argparse errors, and the
-    # confirmation prompt never load or validate app config.
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.models.user import User
-    from app.services import mfa_service
-    from app.services.user_write_lock import lock_every_user_writes
-    from app.utils.log_events import AUTH, EVT_MFA_RESET, log_event
-    # pylint: enable=import-outside-toplevel
-
     # Every account's write lock first, before the account is read
     # (ruling#3823; the lock reads only the ids it takes): a signed-in save
     # holds its owner's from its transaction's start, and the login gate
@@ -153,7 +143,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Confirm the reset unless ``--force`` was given, then build the app and reset."""
     args = parse_args()
 
     if not args.force:
@@ -165,8 +156,9 @@ if __name__ == "__main__":
             print("Aborted.")
             sys.exit(0)
 
-    from app import create_app
-
-    app = create_app()
-    with app.app_context():
+    with create_app().app_context():
         reset_mfa(args.email)
+
+
+if __name__ == "__main__":
+    main()

@@ -48,7 +48,7 @@ def _utc(year, month, day, hour=0, minute=0, second=0):
 class TestRecordSecurityEvent:
     """Stamps the user row with the correct kind and timestamp."""
 
-    def test_writes_at_and_kind_with_explicit_now(self, app, db, seed_user):
+    def test_writes_at_and_kind_with_explicit_now(self, seed_user):
         """``now`` overrides the default and lands verbatim on the row."""
         user = seed_user["user"]
         when = _utc(2026, 5, 5, 12, 30)
@@ -64,7 +64,7 @@ class TestRecordSecurityEvent:
         assert user.last_security_event_at == when
         assert user.last_security_event_kind == "password_changed"
 
-    def test_writes_default_now_when_not_passed(self, app, db, seed_user):
+    def test_writes_default_now_when_not_passed(self, seed_user):
         """Without an explicit ``now`` the helper uses ``datetime.now(UTC)``."""
         user = seed_user["user"]
         before = datetime.now(timezone.utc)
@@ -77,7 +77,7 @@ class TestRecordSecurityEvent:
         assert user.last_security_event_kind == "mfa_enabled"
         assert before <= user.last_security_event_at <= after
 
-    def test_overwrites_prior_event(self, app, db, seed_user):
+    def test_overwrites_prior_event(self, seed_user):
         """A second event replaces the first; both fields update together."""
         user = seed_user["user"]
         first = _utc(2026, 5, 1, 10, 0)
@@ -96,7 +96,7 @@ class TestRecordSecurityEvent:
         assert user.last_security_event_at == second
         assert user.last_security_event_kind == "mfa_disabled"
 
-    def test_rejects_non_enum_kind(self, app, db, seed_user):
+    def test_rejects_non_enum_kind(self, seed_user):
         """A bare string raises ``TypeError`` so call-site typos surface."""
         user = seed_user["user"]
         with pytest.raises(TypeError):
@@ -118,9 +118,7 @@ class TestRecordSecurityEvent:
 class TestAcknowledgeSecurityEvent:
     """Records the dismissal moment without clearing the event itself."""
 
-    def test_acknowledged_at_set_event_state_preserved(
-        self, app, db, seed_user
-    ):
+    def test_acknowledged_at_set_event_state_preserved(self, seed_user):
         """Ack writes the timestamp; ``at`` and ``kind`` remain set."""
         user = seed_user["user"]
         event_at = _utc(2026, 5, 1, 10, 0)
@@ -139,7 +137,7 @@ class TestAcknowledgeSecurityEvent:
         assert user.last_security_event_at == event_at
         assert user.last_security_event_kind == "password_changed"
 
-    def test_idempotent_double_acknowledge(self, app, db, seed_user):
+    def test_idempotent_double_acknowledge(self, seed_user):
         """A second ack overwrites the first without raising."""
         user = seed_user["user"]
         record_security_event(
@@ -170,12 +168,12 @@ class TestAcknowledgeSecurityEvent:
 class TestBannerVisibility:
     """Banner appears when an unacknowledged event is more recent than dismiss."""
 
-    def test_no_event_no_banner(self, app, db, seed_user):
+    def test_no_event_no_banner(self, seed_user):
         """Fresh user (no event recorded) sees no banner."""
         user = seed_user["user"]
         assert banner_visible_for(user) is False
 
-    def test_event_no_acknowledgement_shows_banner(self, app, db, seed_user):
+    def test_event_no_acknowledgement_shows_banner(self, seed_user):
         """Recorded event with no dismissal renders the banner."""
         user = seed_user["user"]
         record_security_event(user, SecurityEventKind.PASSWORD_CHANGED)
@@ -183,7 +181,7 @@ class TestBannerVisibility:
 
         assert banner_visible_for(user) is True
 
-    def test_acknowledgement_after_event_hides_banner(self, app, db, seed_user):
+    def test_acknowledgement_after_event_hides_banner(self, seed_user):
         """Ack timestamp newer than event timestamp hides the banner."""
         user = seed_user["user"]
         event_at = _utc(2026, 5, 1, 10, 0)
@@ -197,9 +195,7 @@ class TestBannerVisibility:
 
         assert banner_visible_for(user) is False
 
-    def test_new_event_after_old_ack_shows_banner_again(
-        self, app, db, seed_user
-    ):
+    def test_new_event_after_old_ack_shows_banner_again(self, seed_user):
         """A second event after a prior ack re-shows the banner."""
         user = seed_user["user"]
         record_security_event(
@@ -217,7 +213,7 @@ class TestBannerVisibility:
 
         assert banner_visible_for(user) is True
 
-    def test_strict_less_than_comparison(self, app, db, seed_user):
+    def test_strict_less_than_comparison(self, seed_user):
         """Equal timestamps hide the banner -- comparison is strict <.
 
         ``acknowledged_at < event_at`` returns False when the two are
@@ -266,7 +262,7 @@ class TestKindDisplay:
 class TestDatabaseConstraints:
     """The two CHECK constraints on auth.users hold against bad writes."""
 
-    def test_unknown_kind_value_rejected(self, app, db, seed_user):
+    def test_unknown_kind_value_rejected(self, seed_user):
         """A kind not in the whitelist raises IntegrityError on commit."""
         user = seed_user["user"]
         # Bypass the helper's TypeError guard by writing the columns
@@ -279,7 +275,7 @@ class TestDatabaseConstraints:
             db.session.commit()
         db.session.rollback()
 
-    def test_at_set_kind_null_rejected(self, app, db, seed_user):
+    def test_at_set_kind_null_rejected(self, seed_user):
         """The pair CHECK rejects ``at`` set with ``kind`` NULL."""
         user = seed_user["user"]
         user.last_security_event_at = datetime.now(timezone.utc)
@@ -289,7 +285,7 @@ class TestDatabaseConstraints:
             db.session.commit()
         db.session.rollback()
 
-    def test_kind_set_at_null_rejected(self, app, db, seed_user):
+    def test_kind_set_at_null_rejected(self, seed_user):
         """The pair CHECK rejects ``kind`` set with ``at`` NULL."""
         user = seed_user["user"]
         user.last_security_event_at = None
@@ -299,7 +295,7 @@ class TestDatabaseConstraints:
             db.session.commit()
         db.session.rollback()
 
-    def test_both_null_accepted(self, app, db, seed_user):
+    def test_both_null_accepted(self, seed_user):
         """The default state (both NULL) satisfies both constraints."""
         user = seed_user["user"]
         user.last_security_event_at = None
@@ -310,7 +306,7 @@ class TestDatabaseConstraints:
         assert user.last_security_event_at is None
         assert user.last_security_event_kind is None
 
-    def test_both_set_to_valid_values_accepted(self, app, db, seed_user):
+    def test_both_set_to_valid_values_accepted(self, seed_user):
         """Both columns set with a whitelisted kind commits cleanly."""
         user = seed_user["user"]
         user.last_security_event_at = datetime.now(timezone.utc)
@@ -327,9 +323,7 @@ class TestDatabaseConstraints:
 class TestCrossUserIsolation:
     """Stamping one user does not affect another."""
 
-    def test_one_user_event_does_not_show_banner_for_other(
-        self, app, db, seed_user, second_user,
-    ):
+    def test_one_user_event_does_not_show_banner_for_other(self, seed_user, second_user):
         """Independent rows: the second user's banner stays hidden."""
         record_security_event(
             seed_user["user"], SecurityEventKind.PASSWORD_CHANGED,
@@ -339,9 +333,7 @@ class TestCrossUserIsolation:
         assert banner_visible_for(seed_user["user"]) is True
         assert banner_visible_for(second_user["user"]) is False
 
-    def test_acknowledgement_is_per_user(
-        self, app, db, seed_user, second_user,
-    ):
+    def test_acknowledgement_is_per_user(self, seed_user, second_user):
         """One user's dismissal does not clear another user's banner."""
         for owner in (seed_user["user"], second_user["user"]):
             record_security_event(
@@ -365,7 +357,7 @@ class TestCrossUserIsolation:
 class TestPersistence:
     """Reading the columns back via a fresh query matches the stamped values."""
 
-    def test_round_trip_via_fresh_query(self, app, db, seed_user):
+    def test_round_trip_via_fresh_query(self, seed_user):
         """Write through the helper, read back through ``db.session.get``."""
         user = seed_user["user"]
         when = _utc(2026, 5, 5, 9, 15)
@@ -395,9 +387,7 @@ class TestAuditTrailCapturesNewColumns:
     event change with no forensic record.
     """
 
-    def test_record_security_event_writes_audit_log_row(
-        self, app, db, seed_user,
-    ):
+    def test_record_security_event_writes_audit_log_row(self, seed_user):
         """An UPDATE that only touches the C-16 columns is captured."""
         user = seed_user["user"]
 

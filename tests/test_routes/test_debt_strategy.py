@@ -12,7 +12,10 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service, balance_at
 from app.services.balance_at import BalanceContext
@@ -22,6 +25,7 @@ from tests._test_helpers import (
     create_loan_account,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
 )
 
 
@@ -63,10 +67,11 @@ def _create_debt_account(user, db_session, account_type, name, principal,
     """
     original_principal = principal + Decimal("5000.00")
     account = create_loan_account(
-        {"user": user}, db_session, name=name,
-        principal=original_principal, rate=rate, term=term,
-        origination_date=orig_date, payment_day=payment_day,
-        account_type=account_type,
+        {"user": user}, db_session,
+        LoanSpec(
+            name=name, principal=original_principal, rate=rate, term=term,
+            origination_date=orig_date, payment_day=payment_day, account_type=account_type,
+        ),
         # The ACCOUNT anchor stays at ``principal`` while the loan's original
         # principal is $5,000 higher -- a deliberate decoy.  If a producer ever
         # fell through to the generic account-anchor path instead of the loan
@@ -132,7 +137,8 @@ def _comparison_row(html: str, label: str) -> dict[str, str]:
 class TestDebtStrategyDashboard:
     """Tests for the GET /debt-strategy page."""
 
-    def test_strategy_page_renders(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_strategy_page_renders(self, auth_client, seed_user):
         """GET with 2+ debt accounts returns 200, contains account names
         and the strategy form.
         """
@@ -149,7 +155,8 @@ class TestDebtStrategyDashboard:
         assert 'name="extra_monthly"' in html
         assert 'name="strategy"' in html
 
-    def test_strategy_page_empty_state(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_strategy_page_empty_state(self, auth_client):
         """GET with no debt accounts shows empty-state message and no form."""
         resp = auth_client.get("/debt-strategy")
         assert resp.status_code == 200
@@ -158,7 +165,8 @@ class TestDebtStrategyDashboard:
         assert "No Active Debt Accounts" in html
         assert 'name="extra_monthly"' not in html
 
-    def test_strategy_page_single_debt(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_strategy_page_single_debt(self, auth_client, seed_user):
         """GET with 1 debt account shows the form and a note about
         strategy comparison being most useful with multiple debts.
         """
@@ -177,7 +185,8 @@ class TestDebtStrategyDashboard:
         assert resp.status_code == 302
         assert "/login" in resp.headers.get("Location", "")
 
-    def test_accounts_without_params_skipped(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_accounts_without_params_skipped(self, auth_client, seed_user):
         """A debt account with has_amortization but no LoanParams does
         not crash the page.  The account is silently skipped.
         """
@@ -201,7 +210,8 @@ class TestDebtStrategyDashboard:
         # No params means it's filtered out; empty state shown.
         assert "No Active Debt Accounts" in html
 
-    def test_non_debt_accounts_excluded(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_non_debt_accounts_excluded(self, auth_client):
         """A savings account (has_amortization=False) is not included."""
         # seed_user already has a Checking account (not amortizing).
         # Verify it does not appear and we get the empty state.
@@ -210,7 +220,8 @@ class TestDebtStrategyDashboard:
         html = resp.data.decode()
         assert "No Active Debt Accounts" in html
 
-    def test_inactive_accounts_excluded(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_inactive_accounts_excluded(self, auth_client, seed_user):
         """An inactive debt account is excluded from the strategy page."""
         user = seed_user["user"]
         acct = _create_auto_loan(user, db.session)
@@ -229,7 +240,8 @@ class TestDebtStrategyDashboard:
 class TestDebtStrategyCalculate:
     """Tests for the POST /debt-strategy/calculate endpoint."""
 
-    def test_calculate_avalanche(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_calculate_avalanche(self, auth_client, seed_user):
         """POST with avalanche strategy returns comparison table with
         expected columns and avalanche interest <= snowball interest.
         """
@@ -250,7 +262,8 @@ class TestDebtStrategyCalculate:
         assert "Snowball" in html
         assert "Interest Saved" in html
 
-    def test_calculate_snowball(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_calculate_snowball(self, auth_client, seed_user):
         """POST with snowball strategy returns results with per-account
         timeline showing smallest balance debt first.
         """
@@ -268,7 +281,8 @@ class TestDebtStrategyCalculate:
         # The per-account timeline shows the selected strategy.
         assert "Payoff Timeline" in html
 
-    def test_calculate_custom(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_calculate_custom(self, auth_client, seed_user):
         """POST with custom strategy and valid order returns 4-column
         comparison table.
         """
@@ -285,7 +299,8 @@ class TestDebtStrategyCalculate:
         html = resp.data.decode()
         assert "Custom" in html
 
-    def test_calculate_zero_extra(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_calculate_zero_extra(self, auth_client, seed_user):
         """POST with extra=0 returns results.
 
         The strategies still save against As Billed here: each passes a
@@ -307,9 +322,8 @@ class TestDebtStrategyCalculate:
         assert saved["Avalanche"] not in ("", "--", "$0.00")
         assert saved["Snowball"] not in ("", "--", "$0.00")
 
-    def test_as_billed_is_the_loan_pages_contract(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_as_billed_is_the_loan_pages_contract(self, auth_client, seed_user):
         """The reference column is each loan's contract, as the loan pages state it.
 
         ruling#4932: its interest is the sum of what
@@ -341,9 +355,8 @@ class TestDebtStrategyCalculate:
             last.strftime("%b %Y")
         )
 
-    def test_a_loan_past_its_term_is_named_and_left_out(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_loan_past_its_term_is_named_and_left_out(self, auth_client, seed_user):
         """A loan still owing after its last scheduled payment is named on the page.
 
         Twelve months from three years back, with $900.00 stated as still
@@ -353,10 +366,11 @@ class TestDebtStrategyCalculate:
         user = seed_user["user"]
         made = display_today() - timedelta(days=3 * 365)
         spent = create_loan_account(
-            {"user": user}, db.session, name="Spent Loan",
-            principal=Decimal("5000.00"), rate=Decimal("0.05000"), term=12,
-            origination_date=made, payment_day=1,
-            account_type=AcctTypeEnum.PERSONAL_LOAN,
+            {"user": user}, db.session,
+            LoanSpec(
+                name="Spent Loan", principal=Decimal("5000.00"), rate=Decimal("0.05000"), term=12,
+                origination_date=made, payment_day=1, account_type=AcctTypeEnum.PERSONAL_LOAN,
+            ),
         )
         insert_trueup_event(
             loan_params_for(db.session, spent.id), Decimal("900.00"),
@@ -387,7 +401,8 @@ class TestDebtStrategyCalculate:
         assert resp.status_code == 302
         assert "/login" in resp.headers.get("Location", "")
 
-    def test_calculate_no_debts(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_calculate_no_debts(self, auth_client):
         """POST with no debt accounts returns an error message, not 500."""
         resp = auth_client.post("/debt-strategy/calculate", data={
             "extra_monthly": "200",
@@ -397,9 +412,8 @@ class TestDebtStrategyCalculate:
         html = resp.data.decode()
         assert "No active debt accounts" in html
 
-    def test_duplicate_custom_order_renders_error_banner(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_duplicate_custom_order_renders_error_banner(self, auth_client, seed_user):
         """A duplicated (owned) account ID in custom_order surfaces the
         service ValueError in the error banner at HTTP 200.
 
@@ -422,9 +436,8 @@ class TestDebtStrategyCalculate:
         html = resp.data.decode()
         assert "custom_order contains duplicate account_ids" in html
 
-    def test_incomplete_custom_order_renders_error_banner(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_incomplete_custom_order_renders_error_banner(self, auth_client, seed_user):
         """A custom_order missing one of the user's active debts surfaces
         the service ValueError in the error banner at HTTP 200.
 
@@ -467,7 +480,8 @@ class TestDebtStrategyValidation:
     text changed.
     """
 
-    def test_invalid_extra_negative(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_invalid_extra_negative(self, auth_client, seed_user):
         """Negative extra_monthly returns the schema's range error.
 
         The ``DebtStrategyCalculateSchema.extra_monthly`` field has
@@ -488,7 +502,8 @@ class TestDebtStrategyValidation:
         html = resp.data.decode()
         assert "Must be greater than or equal to 0" in html
 
-    def test_invalid_extra_above_cap(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_invalid_extra_above_cap(self, auth_client, seed_user):
         """Extra_monthly above the schema cap is rejected (commit C-27).
 
         The cap is set well above any realistic debt-payoff budget
@@ -508,7 +523,8 @@ class TestDebtStrategyValidation:
         html = resp.data.decode()
         assert "less than or equal to 1000000" in html
 
-    def test_invalid_extra_nonnumeric(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_invalid_extra_nonnumeric(self, auth_client, seed_user):
         """Non-numeric extra_monthly produces Marshmallow's coercion error.
 
         Pre-C-27 the route caught ``InvalidOperation`` and rendered
@@ -527,7 +543,8 @@ class TestDebtStrategyValidation:
         html = resp.data.decode()
         assert "Not a valid number" in html
 
-    def test_invalid_strategy(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_invalid_strategy(self, auth_client, seed_user):
         """Unknown strategy returns the schema's OneOf error message.
 
         Pre-C-27: ``"Invalid strategy: 'invalid_strategy'."`` (route).
@@ -550,7 +567,8 @@ class TestDebtStrategyValidation:
         assert "snowball" in html
         assert "custom" in html
 
-    def test_custom_missing_order(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_custom_missing_order(self, auth_client, seed_user):
         """Custom strategy without custom_order returns the schema rule.
 
         The cross-field ``validate_custom_requires_order`` enforces
@@ -570,9 +588,8 @@ class TestDebtStrategyValidation:
         html = resp.data.decode()
         assert "Custom strategy requires a priority order" in html
 
-    def test_custom_order_too_long_rejected(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_custom_order_too_long_rejected(self, auth_client, seed_user):
         """custom_order exceeding the 500-char cap is rejected (commit C-27).
 
         The schema's ``validate.Length(min=1, max=500)`` rejects a
@@ -597,7 +614,8 @@ class TestDebtStrategyValidation:
         # standard message when both bounds are set).
         assert "between 1 and 500" in html
 
-    def test_custom_invalid_order_format(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_custom_invalid_order_format(self, auth_client, seed_user):
         """Custom order with non-integer values returns the route's error.
 
         The schema validates only presence and length on
@@ -625,9 +643,8 @@ class TestDebtStrategyValidation:
 class TestDebtStrategyIDOR:
     """Tests for ownership checks on the calculate endpoint."""
 
-    def test_custom_order_other_users_account(
-        self, auth_client, seed_user, second_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods_today")
+    def test_custom_order_other_users_account(self, auth_client, seed_user, second_user):
         """Custom order containing another user's account ID returns 404.
 
         Creates a debt account for the second user and attempts to
@@ -643,9 +660,8 @@ class TestDebtStrategyIDOR:
         })
         assert resp.status_code == 404
 
-    def test_custom_order_nonexistent_account(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_custom_order_nonexistent_account(self, auth_client, seed_user):
         """Custom order with a nonexistent account ID returns 404."""
         my_acct = _create_auto_loan(seed_user["user"], db.session)
 
@@ -663,7 +679,8 @@ class TestDebtStrategyIDOR:
 class TestDebtStrategyMetrics:
     """Tests for the correctness of comparison metrics."""
 
-    def test_comparison_table_structure(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_comparison_table_structure(self, auth_client, seed_user):
         """POST returns a comparison table with all expected rows."""
         user = seed_user["user"]
         _create_auto_loan(user, db.session)
@@ -684,7 +701,8 @@ class TestDebtStrategyMetrics:
         assert "Interest Saved" in html
         assert "Months Saved" in html
 
-    def test_per_account_timeline_present(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_per_account_timeline_present(self, auth_client, seed_user):
         """POST includes a per-account payoff timeline table."""
         user = seed_user["user"]
         auto = _create_auto_loan(user, db.session)
@@ -701,7 +719,8 @@ class TestDebtStrategyMetrics:
         assert auto.name in html
         assert student.name in html
 
-    def test_arm_warning_shown(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_arm_warning_shown(self, auth_client, seed_user):
         """When an ARM loan is present, the R-5 warning is displayed."""
         user = seed_user["user"]
         # $200,000 current / $205,000 original, originated 2023-01-01 at 5.5%
@@ -734,7 +753,8 @@ class TestDebtStrategyMetrics:
 class TestDebtStrategyNavigation:
     """Tests for the navigation link on the accounts dashboard."""
 
-    def test_nav_link_on_accounts_dashboard(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_nav_link_on_accounts_dashboard(self, auth_client, seed_user):
         """The accounts dashboard with debt accounts contains a link
         to the debt strategy page.
         """
@@ -776,7 +796,8 @@ def _extract_chart_data(response_html):
 class TestDebtStrategyChart:
     """Tests for the balance-over-time chart data in POST responses."""
 
-    def test_chart_data_included_in_response(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_data_included_in_response(self, auth_client, seed_user):
         """POST with valid input includes a strategy-chart canvas with
         well-formed JSON chart data.
         """
@@ -801,7 +822,8 @@ class TestDebtStrategyChart:
         assert isinstance(chart["datasets"], list)
         assert len(chart["datasets"]) == 2  # auto + mortgage
 
-    def test_chart_not_included_when_no_debts(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_not_included_when_no_debts(self, auth_client):
         """POST with no debt accounts does not include the chart canvas."""
         resp = auth_client.post("/debt-strategy/calculate", data={
             "extra_monthly": "200",
@@ -811,7 +833,8 @@ class TestDebtStrategyChart:
         html = resp.data.decode()
         assert "strategy-chart" not in html
 
-    def test_chart_data_values_are_floats(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_data_values_are_floats(self, auth_client, seed_user):
         """Every value in each dataset's data array is a float or int,
         not a string representation of a Decimal.
         """
@@ -832,7 +855,8 @@ class TestDebtStrategyChart:
                     f"Expected int/float, got {type(val).__name__}: {val!r}"
                 )
 
-    def test_chart_labels_are_formatted_dates(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_labels_are_formatted_dates(self, auth_client, seed_user):
         """Chart labels are formatted as 'Mon YYYY' strings."""
         user = seed_user["user"]
         _create_auto_loan(user, db.session)
@@ -851,7 +875,8 @@ class TestDebtStrategyChart:
                 f"Label {label!r} does not match 'Mon YYYY' format"
             )
 
-    def test_chart_dataset_count_matches_accounts(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_dataset_count_matches_accounts(self, auth_client, seed_user):
         """Number of chart datasets equals the number of debt accounts."""
         user = seed_user["user"]
         _create_auto_loan(user, db.session)
@@ -866,9 +891,8 @@ class TestDebtStrategyChart:
         assert chart is not None
         assert len(chart["datasets"]) == 3
 
-    def test_chart_dataset_labels_match_account_names(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_dataset_labels_match_account_names(self, auth_client, seed_user):
         """Each dataset label matches one of the debt account names."""
         user = seed_user["user"]
         auto = _create_auto_loan(user, db.session)
@@ -885,7 +909,8 @@ class TestDebtStrategyChart:
         assert auto.name in ds_labels
         assert mortgage.name in ds_labels
 
-    def test_chart_timeline_starts_at_principal(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_timeline_starts_at_principal(self, auth_client, seed_user):
         """The first data point of each dataset is the starting principal.
 
         The auto loan has $25,000 current_principal.  The chart's first
@@ -909,7 +934,8 @@ class TestDebtStrategyChart:
         assert first_balance > 20000
         assert first_balance <= 30000
 
-    def test_chart_timeline_ends_at_zero(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_timeline_ends_at_zero(self, auth_client, seed_user):
         """Each dataset's balance reaches zero by the end of the timeline."""
         user = seed_user["user"]
         _create_auto_loan(user, db.session)
@@ -927,9 +953,8 @@ class TestDebtStrategyChart:
                 f"Dataset {ds['label']!r} ends at {last_balance}, expected ~0"
             )
 
-    def test_custom_selection_drives_chart_order(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_custom_selection_drives_chart_order(self, auth_client, seed_user):
         """The selected strategy's priority order drives the chart, so a
         custom order overrides avalanche's rate-based order.
 

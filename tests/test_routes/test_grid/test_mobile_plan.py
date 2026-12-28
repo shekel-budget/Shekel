@@ -4,6 +4,8 @@ owner's paycheck.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import balance_at
 from app.services.pay_calendar import DerivedPeriod
@@ -63,9 +65,8 @@ class TestMobilePlanTab:
         with app.test_request_context("/"):
             return template.render(**ctx)
 
-    def test_plan_window_anchored_at_current_period(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_plan_window_anchored_at_current_period(self, app, auth_client, seed_user):
         """The first Plan card's collapse id targets ``current_period.id``.
 
         Plan walks forward from ``current_period`` regardless of the
@@ -90,9 +91,8 @@ class TestMobilePlanTab:
             assert f'id="plan-period-{current.id}"' in pane
             assert f'data-bs-target="#plan-period-{current.id}"' in pane
 
-    def test_plan_window_decoupled_from_url_offset(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_plan_window_decoupled_from_url_offset(self, app, auth_client, seed_user):
         """Plan ignores ``?offset=N`` and stays anchored at current.
 
         The This Period arrow nav drives the URL to
@@ -120,9 +120,8 @@ class TestMobilePlanTab:
             # periods out.
             assert f'data-bs-target="#plan-period-{current.id}"' in pane
 
-    def test_plan_accordion_uses_data_bs_parent(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_plan_accordion_uses_data_bs_parent(self, app, auth_client):
         """Each Plan card collapse carries ``data-bs-parent="#plan-accordion"``.
 
         Bootstrap's accordion behaviour -- opening one card auto-
@@ -231,9 +230,8 @@ class TestMobilePlanTab:
             assert "balance-negative" not in ok_chunk
             assert "balance-low" not in ok_chunk
 
-    def test_plan_rows_have_no_card_expansion_or_action_bar(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_plan_rows_have_no_card_expansion_or_action_bar(self, app, auth_client, seed_user):
         """Inside the Plan accordion, no row carries the interactive
         affordances that the This Period rows have.
 
@@ -557,9 +555,8 @@ class TestMobileJumpToPeriod:
         ``#mobile-this-period`` scope guard.
     """
 
-    def test_jump_to_select_present(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_jump_to_select_present(self, app, auth_client):
         """C10-1: a single ``<select name="offset">`` lives inside the
         ``#mobile-this-period`` tab-pane.
 
@@ -585,9 +582,8 @@ class TestMobileJumpToPeriod:
             # GET form -- read-only navigation, no CSRF gate.
             assert 'method="get"' in pane
 
-    def test_jump_to_options_match_all_periods(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_jump_to_options_match_all_periods(self, app, auth_client, seed_user):
         """C10-2: option count equals ``len(all_periods)``.
 
         ``seed_periods_today`` provisions 10 biweekly periods
@@ -633,9 +629,8 @@ class TestMobileJumpToPeriod:
             # And the current option must exist at value="0".
             assert 'value="0"' in select_block
 
-    def test_jump_to_current_period_selected(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_jump_to_current_period_selected(self, app, auth_client):
         """C10-3: the option for the currently visible period carries
         ``selected``.
 
@@ -667,9 +662,8 @@ class TestMobileJumpToPeriod:
             opt_open = select_block[opt_tag_open:opt_tag_close]
             assert "selected" in opt_open
 
-    def test_jump_to_selected_follows_visible_period(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_jump_to_selected_follows_visible_period(self, app, auth_client):
         """C10-3 (extended): non-zero ``start_offset`` shifts the
         selected option to the currently visible period.
 
@@ -760,9 +754,9 @@ class TestTheMobileSummaryRefusesAnotherOwnersPaycheck:
     agree.
     """
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_another_owners_period_id_is_answered_204(
-        self, app, auth_client, seed_user, seed_periods_today,
-        seed_second_user, seed_second_periods,
+        self, app, auth_client, seed_user, seed_second_periods,
     ):
         """A real period id belonging to a DIFFERENT owner leaks nothing."""
         foreign = seed_second_periods[0]
@@ -781,9 +775,8 @@ class TestTheMobileSummaryRefusesAnotherOwnersPaycheck:
             "given, and that period belongs to another owner"
         )
 
-    def test_a_nonexistent_period_id_is_answered_the_same_way(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_nonexistent_period_id_is_answered_the_same_way(self, auth_client):
         """"Not found" and "not yours" are indistinguishable to the caller.
 
         The project's security response rule, on the one endpoint whose answer

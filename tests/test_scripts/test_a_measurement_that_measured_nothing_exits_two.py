@@ -3,7 +3,7 @@
 Exit 1 from any of these says figures part, a question for the developer; 2 says nothing was
 measured.  Python's own status for an uncaught exception is 1, so before
 ``tools/ci/exit_status.py`` a dump older than head's migrations, which raises in
-``ref_cache.init`` before a row is read, ran ``measure_worked_out_read.py`` to exit 1, a count
+``ref_loader.load`` before a row is read, ran ``measure_worked_out_read.py`` to exit 1, a count
 that moved (measured 2026-11-04, ``PRE_FICA_DEDUCTION``).
 
 **Each script runs as a child, under the production config**, because that is the only config in
@@ -13,17 +13,17 @@ database, as ``test_seed_ref_tables`` points its child.
 """
 from __future__ import annotations
 
-import pathlib
 import subprocess
 import sys
 
 import pytest
 from sqlalchemy import text
 
+from app.extensions import db
 from tests._production_child import production_env
+from tests._repo_root import REPO_ROOT
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-_MANUAL = _REPO_ROOT / "tests" / "manual"
+_MANUAL = REPO_ROOT / "tests" / "manual"
 _PROBE = _MANUAL / "measure_worked_out_read.py"
 # ``verify_worked_out_ledger.py`` read a copy too, and
 # ``run_worked_out_ledger_on_dump.py`` ran it, until task#3077 deleted
@@ -39,12 +39,12 @@ _NO_DATABASE = "postgresql://nowhere.invalid/none"
 def _run(argv, env):
     """Run *argv* as a child from the repository root; the finished process."""
     return subprocess.run(
-        argv, env=env, cwd=_REPO_ROOT, capture_output=True, text=True,
+        argv, env=env, cwd=REPO_ROOT, capture_output=True, text=True,
         timeout=25, check=False,
     )
 
 
-def _read_copy(script, db, report):
+def _read_copy(script, report):
     """Run *script* on this test's database, writing *report*; the finished process."""
     return _run(
         [sys.executable, str(script), "--report", str(report)],
@@ -61,8 +61,8 @@ class TestACopyThatCannotBeRead:
     """A copy the run cannot read is nothing measured, whichever way it fails."""
 
     @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)
-    def test_a_copy_missing_a_ref_row_cannot_start(self, script, db, tmp_path):
-        """The measured failure: ``ref_cache.init`` refuses, and it exits 2 saying which.
+    def test_a_copy_missing_a_ref_row_cannot_start(self, script, tmp_path):
+        """The measured failure: ``ref_loader.load`` refuses, and it exits 2 saying which.
 
         ``ref.statement_sources`` 'secu_checking_csv' stands in for the row a dump older than
         head's migrations lacks: it backs an enum member and nothing in a per-test database
@@ -74,14 +74,14 @@ class TestACopyThatCannotBeRead:
         db.session.commit()
         report = tmp_path / "report.txt"
 
-        result = _read_copy(script, db, report)
+        result = _read_copy(script, report)
 
         assert result.returncode == 2, result.stdout + result.stderr
         assert "StatementSource.SECU_CHECKING_CSV" in result.stderr
         assert not report.exists()
 
     @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)
-    def test_a_crash_part_way_exits_two(self, script, db, tmp_path):
+    def test_a_crash_part_way_exits_two(self, script, tmp_path):
         """A table gone once the app is up exits 2, with its report opened.
 
         ``create_app`` reads no scenario, so the run starts and its report opens, which is
@@ -93,7 +93,7 @@ class TestACopyThatCannotBeRead:
         db.session.commit()
         report = tmp_path / "report.txt"
 
-        result = _read_copy(script, db, report)
+        result = _read_copy(script, report)
 
         assert result.returncode == 2, result.stdout + result.stderr
         assert _A_CRASH in result.stderr
@@ -101,12 +101,12 @@ class TestACopyThatCannotBeRead:
         assert report.exists()
 
     @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)
-    def test_a_report_already_there_cannot_start(self, script, db, tmp_path):
+    def test_a_report_already_there_cannot_start(self, script, tmp_path):
         """A report that exists is refused with exit 2, and left as it was."""
         report = tmp_path / "report.txt"
         report.write_text("an earlier run's\n", encoding="utf-8")
 
-        result = _read_copy(script, db, report)
+        result = _read_copy(script, report)
 
         assert result.returncode == 2, result.stdout + result.stderr
         assert "FileExistsError" in result.stderr
@@ -116,11 +116,11 @@ class TestACopyThatCannotBeRead:
 class TestACopyThatCanBeRead:
     """The negative controls: the plants above are what ended those runs."""
 
-    def test_the_probe_on_a_copy_with_no_owner_exits_zero(self, db, tmp_path):
+    def test_the_probe_on_a_copy_with_no_owner_exits_zero(self, tmp_path):
         """With nothing planted it starts, reads every owner (none) and exits 0."""
         report = tmp_path / "report.txt"
 
-        result = _read_copy(_PROBE, db, report)
+        result = _read_copy(_PROBE, report)
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert _A_CRASH not in result.stderr
@@ -130,8 +130,8 @@ class TestACopyThatCanBeRead:
 class TestTheProbeIsArmedBeforeItsImports:
     """The probe exits 2 even when an import of its own is what fails.
 
-    The runner that compares two versions, ``tools/rehearsal/figures.py``, has this case beside
-    it (``tools/rehearsal/test_figures.py``).
+    The runner that compares two versions, ``tools/rehearsal/figures.py``, needs no arming: it
+    says 3 where figures differ, so Python's own 1 is no verdict of it (step#7298).
     """
 
     @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)

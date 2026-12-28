@@ -11,7 +11,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import LedgerAccountClassEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.account import AccountAnchorHistory
 from app.services import transaction_service
@@ -65,7 +65,7 @@ class TestRevertAndRecategorizeReconciles:
 
     @pytest.mark.server_clock
     def test_revert_recategorize_resettle_reconciles_full_sweep(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Settle in A, revert+recategorize to B in one PATCH, re-settle; sweep.
 
@@ -119,10 +119,10 @@ class TestRevertAndRecategorizeReconciles:
                 seed_user["categories"]["Groceries"].id, LedgerAccountClassEnum.EXPENSE,
             )
             assert ledger_net(
-                _db.session, rent_counter, scenario_id,
+                db.session, rent_counter, scenario_id,
             ) == Decimal("50.00")
             assert ledger_net(
-                _db.session, groceries_counter, scenario_id,
+                db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
             _assert_full_reconciliation(scenario_id)
 
@@ -132,7 +132,7 @@ class TestRevertAndMoveReconciles:
 
     @pytest.mark.server_clock
     def test_revert_move_resettle_attributes_per_period(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Settle in P, revert+move to F in one PATCH, re-settle; per-period ties.
 
@@ -200,8 +200,8 @@ def _period_ledger_nets(transaction_id, pay_period_id):
     Off the read, over the row's own scenario, in which no other row is settled.
     A period the row books nothing in returns ``{}``.
     """
-    scenario_id = _db.session.get(Transaction, transaction_id).scenario_id
-    return budgeted_nets_by_period(_db.session, scenario_id).get(pay_period_id, {})
+    scenario_id = db.session.get(Transaction, transaction_id).scenario_id
+    return budgeted_nets_by_period(db.session, scenario_id).get(pay_period_id, {})
 
 
 # ---------------------------------------------------------------------------
@@ -212,9 +212,7 @@ def _period_ledger_nets(transaction_id, pay_period_id):
 class TestRevertedTransactionReconcilesAtZero:
     """A settled-then-reverted cash transaction reconciles to zero both sides."""
 
-    def test_reverted_transaction_reconciles_at_zero(
-        self, app, db, seed_user,
-    ):
+    def test_reverted_transaction_reconciles_at_zero(self, app, seed_user):
         """Settle +50 expense, revert; the ledger nets to zero and ties.
 
         Arithmetic: a $50 Groceries expense books -50 / +50, then a revert to
@@ -236,7 +234,7 @@ class TestRevertedTransactionReconcilesAtZero:
                 seed_user["categories"]["Groceries"].id, LedgerAccountClassEnum.EXPENSE,
             )
             assert ledger_net(
-                _db.session, groceries_counter, scenario_id,
+                db.session, groceries_counter, scenario_id,
             ) == Decimal("50.00")
 
             # Revert to Projected.
@@ -244,10 +242,10 @@ class TestRevertedTransactionReconcilesAtZero:
             db.session.commit()
 
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
             assert ledger_net(
-                _db.session, groceries_counter, scenario_id,
+                db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
             assert not events_of(txn)
             _assert_full_reconciliation(scenario_id)
@@ -269,9 +267,7 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
     hard-delete branch would have called a failed reversal.
     """
 
-    def test_a_projected_envelopes_posted_purchase_reconciles_both_sweeps(
-        self, app, db, seed_user,
-    ):
+    def test_a_projected_envelopes_posted_purchase_reconciles_both_sweeps(self, app, seed_user):
         """A $40 purchase under a $100 Projected envelope, taken by the bank.
 
         Arithmetic: the envelope books nothing of its own (no row does since
@@ -298,8 +294,8 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
             # own correction would absorb the leg and the ledger would land on
             # the asserted balance instead -- true, and a different invariant
             # from the one these sweeps grade.
-            posted_on = _db.session.query(
-                _db.func.max(AccountAnchorHistory.observed_on),
+            posted_on = db.session.query(
+                db.func.max(AccountAnchorHistory.observed_on),
             ).filter(
                 AccountAnchorHistory.account_id == checking.id,
             ).scalar() + timedelta(days=1)
@@ -316,10 +312,10 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
                 seed_user["categories"]["Groceries"].id, LedgerAccountClassEnum.EXPENSE,
             )
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("960.00")
             assert ledger_net(
-                _db.session, groceries_counter, scenario_id,
+                db.session, groceries_counter, scenario_id,
             ) == Decimal("40.00")
             _assert_full_reconciliation(scenario_id)
 
@@ -341,7 +337,7 @@ class TestACancelledEnvelopesDatedPurchaseStillCounts:
     ledger, the SQL oracle, the per-row twin and the sweep must each stay put.
     """
 
-    def test_cancelling_the_parent_moves_neither_arm(self, app, db, seed_user):
+    def test_cancelling_the_parent_moves_neither_arm(self, app, seed_user):
         """A $40 dated purchase under a $100 envelope, then the envelope Cancelled.
 
         Arithmetic: the purchase posts ``Checking -40.00 / Groceries +40.00``
@@ -352,8 +348,8 @@ class TestACancelledEnvelopesDatedPurchaseStillCounts:
             scenario_id = seed_user["scenario"].id
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
-            posted_on = _db.session.query(
-                _db.func.max(AccountAnchorHistory.observed_on),
+            posted_on = db.session.query(
+                db.func.max(AccountAnchorHistory.observed_on),
             ).filter(
                 AccountAnchorHistory.account_id == checking.id,
             ).scalar() + timedelta(days=1)
@@ -365,7 +361,7 @@ class TestACancelledEnvelopesDatedPurchaseStillCounts:
             )
             db.session.commit()
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("960.00")
             assert _signed_cash_effect(txn) == Decimal("-40.00")
 
@@ -379,13 +375,13 @@ class TestACancelledEnvelopesDatedPurchaseStillCounts:
                 checking.id, scenario_id,
             ) == Decimal("-40.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("960.00")
             groceries_counter = category_key(
                 txn.category_id, LedgerAccountClassEnum.EXPENSE,
             )
             assert ledger_net(
-                _db.session, groceries_counter, scenario_id,
+                db.session, groceries_counter, scenario_id,
             ) == Decimal("40.00")
             _assert_full_reconciliation(scenario_id)
 
@@ -411,9 +407,7 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
     handed the pre-4a own-leg target for a settled row).
     """
 
-    def test_a_closed_envelopes_undated_purchase_reconciles_at_zero(
-        self, app, db, seed_user,
-    ):
+    def test_a_closed_envelopes_undated_purchase_reconciles_at_zero(self, app, seed_user):
         """A $200 envelope closed over one un-dated $65 purchase posts nothing.
 
         Arithmetic: the envelope's record is ``purchases`` ($65.00, the one
@@ -445,15 +439,15 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
                 checking.id, scenario_id,
             ) == Decimal("0.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
             groceries_counter = category_key(
                 txn.category_id, LedgerAccountClassEnum.EXPENSE,
             )
             assert ledger_net(
-                _db.session, groceries_counter, scenario_id,
+                db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
-            assert budgeted_nets_by_period(_db.session, scenario_id) == {}
+            assert budgeted_nets_by_period(db.session, scenario_id) == {}
 
 
 # ---------------------------------------------------------------------------
@@ -465,7 +459,7 @@ class TestHardDeletedTransactionReconcilesAtZero:
     """A hard-deleted settled cash transaction leaves nothing booked."""
 
     def test_hard_delete_settled_cash_leaves_nothing_booked(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Hard-deleting a Paid ad-hoc expense books nothing of it and stays balanced.
 
@@ -494,7 +488,7 @@ class TestHardDeletedTransactionReconcilesAtZero:
                 seed_user["categories"]["Groceries"].id, LedgerAccountClassEnum.EXPENSE,
             )
             assert ledger_net(
-                _db.session, groceries_counter, scenario_id,
+                db.session, groceries_counter, scenario_id,
             ) == Decimal("50.00")
 
             # Hard delete (ad-hoc row): the row goes, and its movement with it.
@@ -505,9 +499,9 @@ class TestHardDeletedTransactionReconcilesAtZero:
             # The row is gone with its movement, so nothing of it is booked.
             assert db.session.get(Transaction, txn_id) is None
             assert ledger_net(
-                _db.session, groceries_counter, scenario_id,
+                db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
             _assert_full_reconciliation(scenario_id)

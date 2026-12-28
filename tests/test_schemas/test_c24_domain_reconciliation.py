@@ -61,7 +61,6 @@ from app.schemas.validation import (
     LoanParamsUpdateSchema,
     RateChangeSchema,
     RefinanceSchema,
-    UserSettingsSchema,
 )
 
 

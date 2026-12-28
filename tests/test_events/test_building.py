@@ -77,9 +77,8 @@ def _line(seed_user, amount, posted_on, account=None):
 class TestAPurchase:
     """``bought`` records a purchase or a refund."""
 
-    def test_it_reads_back_as_asked(self, app, seed_user):
+    def test_it_reads_back_as_asked(self, seed_user):
         """Every argument lands: the account, both days, the amount and the name."""
-        del app
         savings = savings_of(seed_user)
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
 
@@ -97,9 +96,8 @@ class TestAPurchase:
         assert made.shares == (Share(Plan(envelope.id), Decimal("40.25"), WhoSaid.OWNER),)
         assert events_of(envelope) == (made,)
 
-    def test_a_refund_the_bank_has_not_shown(self, app, seed_user):
+    def test_a_refund_the_bank_has_not_shown(self, seed_user):
         """A negative amount is a refund, on the envelope's account, with no bank day."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
 
         made = bought(envelope, Decimal("-7.10"), day_of(seed_user, 2))
@@ -107,9 +105,8 @@ class TestAPurchase:
         assert made.amount == Decimal("-7.10")
         assert made.side == Side(seed_user["account"].id, None, None)
 
-    def test_on_a_card(self, app, seed_user):
+    def test_on_a_card(self, seed_user):
         """A card is ticked CC, so the purchase is on it and still for the envelope."""
-        del app
         card = add_card(seed_user)
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
 
@@ -118,9 +115,8 @@ class TestAPurchase:
         assert made.side == Side(card.id, None, None)
         assert made.shares == (Share(Plan(envelope.id), Decimal("40.25"), WhoSaid.OWNER),)
 
-    def test_recorded_by_a_companion(self, app, seed_user, seed_companion):
+    def test_recorded_by_a_companion(self, seed_user, seed_companion):
         """The companion recorded it and the money is still the owner's."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
 
         theirs = bought(
@@ -139,9 +135,8 @@ class TestAPurchase:
 class TestPaid:
     """``paid`` closes a bill, a paycheck or an envelope."""
 
-    def test_it_reads_back_as_asked(self, app, seed_user):
+    def test_it_reads_back_as_asked(self, seed_user):
         """The owner's day, amount and account, each beside what the plan said."""
-        del app
         savings = savings_of(seed_user)
         bill = a_plan(seed_user, "Electric", "120.00")
 
@@ -154,9 +149,8 @@ class TestPaid:
         assert made.shares == (Share(Plan(bill.id), Decimal("118.40"), WhoSaid.OWNER),)
         assert event_of(bill) == made
 
-    def test_with_nothing_said_it_is_the_plan_today(self, app, seed_user):
+    def test_with_nothing_said_it_is_the_plan_today(self, seed_user):
         """A paycheck Received with no figure: what was planned, on today."""
-        del app
         paycheck = a_plan(seed_user, "Salary", "2000.00", is_income=True)
 
         made = paid(paycheck)
@@ -165,18 +159,16 @@ class TestPaid:
         assert made.side.account_id == seed_user["account"].id
         assert made.shares == (Share(Plan(paycheck.id), Decimal("2000.00"), WhoSaid.PLAN),)
 
-    def test_closed_for_nothing_nothing_moved(self, app, seed_user):
+    def test_closed_for_nothing_nothing_moved(self, seed_user):
         """A bill closed at $0.00 has no event."""
-        del app
         bill = a_plan(seed_user, "Electric", "120.00")
 
         assert paid(bill, on=day_of(seed_user, 1), amount=Decimal("0.00")) is None
         assert bill.status.is_settled
         assert not events_of(bill)
 
-    def test_an_envelope_closes_at_its_purchases(self, app, seed_user):
+    def test_an_envelope_closes_at_its_purchases(self, seed_user):
         """Its purchases are what moved, so closing it adds no event."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         made = bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
 
@@ -185,9 +177,8 @@ class TestPaid:
         assert events_of(envelope) == (made,)
 
     @pytest.mark.parametrize("what", ["amount", "account"])
-    def test_what_an_envelope_with_purchases_drops_is_refused(self, app, seed_user, what):
+    def test_what_an_envelope_with_purchases_drops_is_refused(self, seed_user, what):
         """Its purchases are the amount and name their accounts, and its door does not say so."""
-        del app
         savings = savings_of(seed_user)
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
@@ -195,17 +186,15 @@ class TestPaid:
         with pytest.raises(AssertionError, match=f"did not close as asked: {what} "):
             paid(envelope, **{what: {"amount": Decimal("55.00"), "account": savings}[what]})
 
-    def test_the_account_of_a_bill_closed_for_nothing_is_refused(self, app, seed_user):
+    def test_the_account_of_a_bill_closed_for_nothing_is_refused(self, seed_user):
         """Money that did not move left no account."""
-        del app
         bill, savings = a_plan(seed_user, "Electric", "120.00"), savings_of(seed_user)
 
         with pytest.raises(AssertionError, match="did not close as asked: account "):
             paid(bill, amount=Decimal("0.00"), account=savings)
 
-    def test_a_plan_already_paid_is_refused(self, app, seed_user):
+    def test_a_plan_already_paid_is_refused(self, seed_user):
         """The app ignores a second Paid, so a test asking for one is told."""
-        del app
         bill = a_plan(seed_user, "Electric", "120.00")
         paid(bill, on=day_of(seed_user, 1))
 
@@ -216,9 +205,8 @@ class TestPaid:
 class TestTransferred:
     """``transferred`` presses Paid on a transfer."""
 
-    def test_it_reads_back_as_asked(self, app, seed_user):
+    def test_it_reads_back_as_asked(self, seed_user):
         """The day and the amount, and both sides worked out from that day."""
-        del app
         savings = savings_of(seed_user)
         transfer = _transfer(seed_user, savings)
 
@@ -234,9 +222,8 @@ class TestTransferred:
         )
         assert event_of(transfer) == made
 
-    def test_with_nothing_said_it_is_the_plan_today(self, app, seed_user):
+    def test_with_nothing_said_it_is_the_plan_today(self, seed_user):
         """What was planned, on today."""
-        del app
         transfer = _transfer(seed_user, savings_of(seed_user))
 
         made = transferred(transfer)
@@ -246,9 +233,8 @@ class TestTransferred:
             Share(Plan(transfer.id, is_transfer=True), Decimal("500.00"), WhoSaid.PLAN),
         )
 
-    def test_a_card_counts_it_from_its_due_date(self, app, seed_user):
+    def test_a_card_counts_it_from_its_due_date(self, seed_user):
         """Due day 1 and sent day 4: it happened on day 4, and the card's side says day 1."""
-        del app
         card = add_card(seed_user)
         transfer = _transfer(seed_user, card, due_date=day_of(seed_user, 1))
 
@@ -262,9 +248,8 @@ class TestTransferred:
             day_of(seed_user, 1), HowKnown.WORKED_OUT,
         )
 
-    def test_a_day_to_come_and_a_second_press_are_refused(self, app, seed_user):
+    def test_a_day_to_come_and_a_second_press_are_refused(self, seed_user):
         """Neither is a press the app would act on."""
-        del app
         transfer = _transfer(seed_user, savings_of(seed_user))
 
         with pytest.raises(AssertionError, match="nobody can press Paid"):
@@ -276,9 +261,8 @@ class TestTransferred:
             transferred(transfer, on=day_of(seed_user, 3))
 
 
-    def test_a_day_a_close_for_nothing_drops_is_refused(self, app, seed_user):
+    def test_a_day_a_close_for_nothing_drops_is_refused(self, seed_user):
         """A transfer of $0.00 happened on no day."""
-        del app
         transfer = _transfer(seed_user, savings_of(seed_user))
 
         with pytest.raises(AssertionError, match="did not close as asked: day "):
@@ -286,11 +270,10 @@ class TestTransferred:
 
     @pytest.mark.parametrize("asked", [date(2026, 1, 27), date(2026, 2, 2)])
     def test_one_repeating_on_a_cards_due_dates_happened_on_its_own(
-        self, app, monkeypatch, seed_user, seed_periods, asked,
+        self, monkeypatch, seed_user, seed_periods, asked,
     ):
         """$800.00 due Jan 27, today Feb 2: a press today records Jan 27, so asking for today
         is refused, and asking for Jan 27 makes the same payment."""
-        del app
         freeze_today(monkeypatch, date(2026, 2, 2))
         card = _card(seed_user)
         template = _works_out(
@@ -310,18 +293,16 @@ class TestTransferred:
 class TestReopened:
     """``reopened`` takes a paid plan's payment away and leaves the plan open."""
 
-    def test_an_open_plan_is_refused(self, app, seed_user):
+    def test_an_open_plan_is_refused(self, seed_user):
         """By the app itself: there is no payment to undo."""
-        del app
         for plan in (
             a_plan(seed_user, "Electric", "120.00"), _transfer(seed_user, savings_of(seed_user)),
         ):
             with pytest.raises(ValidationError, match="there is no payment to undo"):
                 reopened(plan)
 
-    def test_a_bill_keeps_nothing_of_its_payment(self, app, seed_user):
+    def test_a_bill_keeps_nothing_of_its_payment(self, seed_user):
         """Not the amount, the account or the day (step#6229)."""
-        del app
         bill = a_plan(seed_user, "Electric", "120.00")
         made = paid(bill, on=day_of(seed_user, 1), amount=Decimal("118.40"))
 
@@ -331,9 +312,8 @@ class TestReopened:
         assert not events_of(bill)
         assert event(made.ref) is None
 
-    def test_a_bank_line_it_was_matched_to_is_free_again(self, app, seed_user):
+    def test_a_bank_line_it_was_matched_to_is_free_again(self, seed_user):
         """The bank's -$120.00 waits to be matched once the payment it was is gone."""
-        del app
         bill = a_plan(seed_user, "Electric", "120.00")
         line = _line(seed_user, "-120.00", day_of(seed_user, 4))
         matched(line, paid(bill, on=day_of(seed_user, 2)))
@@ -343,9 +323,8 @@ class TestReopened:
         assert not events_of(bill)
         assert match_on(line.id) is None
 
-    def test_a_transfer_keeps_nothing_on_either_side(self, app, seed_user):
+    def test_a_transfer_keeps_nothing_on_either_side(self, seed_user):
         """One act, so both its sides go."""
-        del app
         transfer = _transfer(seed_user, savings_of(seed_user))
         transferred(transfer, on=day_of(seed_user, 2))
 
@@ -354,9 +333,8 @@ class TestReopened:
         assert not transfer.status.is_settled
         assert not events_of(transfer)
 
-    def test_an_envelope_keeps_its_purchases_alone(self, app, seed_user):
+    def test_an_envelope_keeps_its_purchases_alone(self, seed_user):
         """It never had a payment of its own."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         made = bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
         paid(envelope)
@@ -370,9 +348,8 @@ class TestReopened:
 class TestMatched:
     """``matched`` says a bank line is one thing or several."""
 
-    def test_a_purchase_and_a_payment_are_one_line(self, app, seed_user):
+    def test_a_purchase_and_a_payment_are_one_line(self, seed_user):
         """$40.25 and $120.00 are the bank's -$160.25, and both take its day."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         bill = a_plan(seed_user, "Electric", "120.00")
         purchase = bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
@@ -391,9 +368,8 @@ class TestMatched:
         assert event_of(envelope).happened_on == day_of(seed_user, 2)
         assert event_of(bill).side.bank_day == took
 
-    def test_an_open_bill_is_paid_by_its_line(self, app, seed_user):
+    def test_an_open_bill_is_paid_by_its_line(self, seed_user):
         """The page offers the bill itself, and the match closes it on the bank's day."""
-        del app
         bill = a_plan(seed_user, "Electric", "120.00")
         line = _line(seed_user, "-120.00", day_of(seed_user, 4))
 
@@ -404,9 +380,8 @@ class TestMatched:
         assert event_of(bill).side.bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
 
     @pytest.mark.parametrize("sent_first", [True, False])
-    def test_a_transfer_is_its_side_on_the_lines_account(self, app, seed_user, sent_first):
+    def test_a_transfer_is_its_side_on_the_lines_account(self, seed_user, sent_first):
         """Checking's line is checking's side, whether the transfer was paid before or not."""
-        del app
         savings = savings_of(seed_user)
         transfer = _transfer(seed_user, savings)
         what = transferred(transfer, on=day_of(seed_user, 2)) if sent_first else transfer
@@ -420,9 +395,8 @@ class TestMatched:
         )
         assert side_on(moved, savings).bank_day.known is HowKnown.WORKED_OUT
 
-    def test_a_transfer_is_its_side_on_the_account_it_reached(self, app, seed_user):
+    def test_a_transfer_is_its_side_on_the_account_it_reached(self, seed_user):
         """Savings' line is savings' side, and says nothing of when it left checking."""
-        del app
         savings = savings_of(seed_user)
         transfer = _transfer(seed_user, savings)
         what = transferred(transfer, on=day_of(seed_user, 2))
@@ -434,9 +408,8 @@ class TestMatched:
         assert side_on(moved, savings).bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
         assert side_on(moved, seed_user["account"]).bank_day.known is HowKnown.WORKED_OUT
 
-    def test_a_line_before_the_owners_day_moves_the_purchase(self, app, seed_user):
+    def test_a_line_before_the_owners_day_moves_the_purchase(self, seed_user):
         """The owner said day 5 and the bank posted it on day 3, so it was made by day 3."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         purchase = bought(envelope, Decimal("40.25"), day_of(seed_user, 5))
 
@@ -446,9 +419,8 @@ class TestMatched:
         assert event_of(envelope).side.bank_day == BankDay(day_of(seed_user, 3), HowKnown.BANK)
 
 
-    def test_a_difference_agreed_to_is_the_banks_amount(self, app, seed_user):
+    def test_a_difference_agreed_to_is_the_banks_amount(self, seed_user):
         """$40.25 recorded, -$40.29 at the bank: 4 cents more left, so the purchase is $40.29."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         purchase = bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
 
@@ -464,9 +436,8 @@ class TestMatched:
 class TestShown:
     """``shown`` makes the bank line and matches it in one."""
 
-    def test_a_purchase_on_the_account_it_was_paid_from(self, app, seed_user):
+    def test_a_purchase_on_the_account_it_was_paid_from(self, seed_user):
         """The line is on savings, which paid, and not on the envelope's checking."""
-        del app
         savings = savings_of(seed_user)
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         purchase = bought(
@@ -483,9 +454,8 @@ class TestShown:
         )
         assert event_of(envelope).side.bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
 
-    def test_an_open_bill_at_the_banks_amount(self, app, seed_user):
+    def test_an_open_bill_at_the_banks_amount(self, seed_user):
         """Planned at $120.00 and taken at $121.50: paid that day, at what the bank said."""
-        del app
         bill = a_plan(seed_user, "Electric", "120.00")
 
         shown(bill, Decimal("-121.50"), day_of(seed_user, 4), difference=Decimal("-1.50"))
@@ -495,9 +465,8 @@ class TestShown:
         assert (share.amount, share.said_by) == (Decimal("121.50"), WhoSaid.BANK)
         assert event_of(bill).side.bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
 
-    def test_a_transfer_on_the_account_named(self, app, seed_user):
+    def test_a_transfer_on_the_account_named(self, seed_user):
         """Savings' bank showed it, so checking's side is still worked out."""
-        del app
         savings = savings_of(seed_user)
         transfer = _transfer(seed_user, savings)
         transferred(transfer, on=day_of(seed_user, 2))
@@ -508,9 +477,8 @@ class TestShown:
         assert side_on(moved, savings).bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
         assert side_on(moved, seed_user["account"]).bank_day.known is HowKnown.WORKED_OUT
 
-    def test_a_transfer_with_no_account_named_fails(self, app, seed_user):
+    def test_a_transfer_with_no_account_named_fails(self, seed_user):
         """It has two, and only the test knows whose bank showed it."""
-        del app
         transfer = _transfer(seed_user, savings_of(seed_user))
 
         with pytest.raises(AssertionError, match="say which account's bank showed"):
@@ -520,9 +488,8 @@ class TestShown:
 class TestInBalance:
     """``in_balance`` ticks something on the list a typed balance opens."""
 
-    def test_a_purchase_was_in_it(self, app, seed_user):
+    def test_a_purchase_was_in_it(self, seed_user):
         """The purchase takes the balance's day and names it."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         purchase = bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
@@ -536,9 +503,8 @@ class TestInBalance:
             BankDay(day_of(seed_user, 5), HowKnown.BALANCE),
         )
 
-    def test_an_open_bill_is_paid_by_its_tick(self, app, seed_user):
+    def test_an_open_bill_is_paid_by_its_tick(self, seed_user):
         """The tick closes it, inside the balance."""
-        del app
         bill = a_plan(seed_user, "Electric", "120.00")
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
 
@@ -553,9 +519,8 @@ class TestInBalance:
             BankDay(day_of(seed_user, 5), HowKnown.BALANCE),
         )
 
-    def test_an_open_transfer_is_paid_on_that_side(self, app, seed_user):
+    def test_an_open_transfer_is_paid_on_that_side(self, seed_user):
         """Checking's balance says when checking's money left, and nothing of savings'."""
-        del app
         savings = savings_of(seed_user)
         transfer = _transfer(seed_user, savings)
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
@@ -572,10 +537,9 @@ class TestInBalance:
         )
 
     @pytest.mark.parametrize("what", ["a bill", "a purchase", "a payment into it"])
-    def test_on_a_card_it_keeps_its_own_day(self, app, seed_user, what):
+    def test_on_a_card_it_keeps_its_own_day(self, seed_user, what):
         """Dated day 2 and ticked on today's balance: the card had it on day 2, and the
         balance is how that is known.  The owner gave no day it was paid."""
-        del app
         card = add_card(seed_user)
         ticked = None
         if what == "a purchase":
@@ -599,9 +563,8 @@ class TestInBalance:
             with pytest.raises(WrongDay, match="ask the side's bank_day"):
                 _ = made.happened_on
 
-    def test_what_its_list_does_not_offer_is_refused(self, app, seed_user):
+    def test_what_its_list_does_not_offer_is_refused(self, seed_user):
         """A purchase the bank had taken, and any older balance's list."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         taken = bought(
             envelope, Decimal("40.25"), day_of(seed_user, 2), bank_day=day_of(seed_user, 3),
@@ -620,9 +583,8 @@ class TestInBalance:
 class TestPlanted:
     """``planted`` writes what no door makes, and nothing else."""
 
-    def test_a_purchase_on_a_paycheck_reads_back_as_asked(self, app, seed_user):
+    def test_a_purchase_on_a_paycheck_reads_back_as_asked(self, seed_user):
         """The door refuses it, and the tables hold it."""
-        del app
         savings = savings_of(seed_user)
         paycheck = a_plan(seed_user, "Salary", "2000.00", is_income=True)
         with pytest.raises(ValidationError):
@@ -644,17 +606,15 @@ class TestPlanted:
         assert made.shares == (Share(Plan(paycheck.id), Decimal("15.00"), WhoSaid.OWNER),)
         assert events_of(paycheck) == (made,), "and the plan's loaded list holds it"
 
-    def test_what_the_door_takes_is_refused(self, app, seed_user):
+    def test_what_the_door_takes_is_refused(self, seed_user):
         """A bare row the app could have written is sent to the app's door."""
-        del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
 
         with pytest.raises(AssertionError, match=r"record it with bought\(\)"):
             planted(envelope, Decimal("15.00"), day_of(seed_user, 2), reason="none")
 
-    def test_no_reason_is_refused(self, app, seed_user):
+    def test_no_reason_is_refused(self, seed_user):
         """An empty reason writes nothing."""
-        del app
         paycheck = a_plan(seed_user, "Salary", "2000.00", is_income=True)
 
         with pytest.raises(AssertionError, match="say why"):
@@ -662,13 +622,12 @@ class TestPlanted:
         assert not all_events()
 
 
-def test_no_act_commits(app, seed_user):
+def test_no_act_commits(seed_user):
     """What an act wrote goes with the transaction, so the test owns when it is kept.
 
     Four events: the purchase, the electric bill, the transfer and the planted one.  The rent's
     payment went with its undo.
     """
-    del app
     savings = savings_of(seed_user)
     envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
     bill, rent = a_plan(seed_user, "Electric", "120.00"), a_plan(seed_user, "Rent", "900.00")

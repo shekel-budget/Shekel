@@ -7,14 +7,15 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+import sqlalchemy as sa
 
+from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.models.scenario import Scenario
 from app.services import ledger_report_service
 from app.services.ledger_lines import linked_key, worked_out_lines
 from app.services.ledger_report_service import StatementWindow
-import sqlalchemy as sa
 
 from tests._test_helpers import (
     capture_sql_statements,
@@ -46,9 +47,7 @@ class TestDisplayLabels:
     the service suite (``test_ledger_report_service``'s ``TestDisplayLabels``).
     """
 
-    def test_a_rename_relabels_the_category_and_the_equity_twin(
-        self, app, db, seed_user,
-    ):
+    def test_a_rename_relabels_the_category_and_the_equity_twin(self, app, seed_user):
         """A category and an account renamed: every line reads the new names.
 
         A $100.00 Groceries expense books on the "Family: Groceries" category
@@ -111,7 +110,7 @@ class TestDisplayLabels:
 class TestScenarioAndOwnerIsolation:
     """Statements read the baseline only and never bleed across owners."""
 
-    def test_non_baseline_scenario_never_appears(self, app, db, seed_user):
+    def test_non_baseline_scenario_never_appears(self, app, seed_user):
         """A what-if expense is invisible to the baseline statements.
 
         A $70.00 Groceries expense settled in a NON-baseline what-if scenario
@@ -141,9 +140,7 @@ class TestScenarioAndOwnerIsolation:
             _checking_at_its_opening(user_id)
             _assert_ledger_self_consistent()
 
-    def test_owners_do_not_see_each_other(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_owners_do_not_see_each_other(self, app, seed_user, seed_second_user):
         """Neither owner's statements show the other's accounts or sources.
 
         Owner 1 (seeded Checking $1000.00) settles a $60.00 expense; owner 2
@@ -198,7 +195,7 @@ class TestScenarioAndOwnerIsolation:
             _assert_ledger_self_consistent()
 
     def test_a_line_under_another_owners_category_is_refused(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """A purchase moved under the other owner's category refuses, unlabelled.
 
@@ -232,9 +229,7 @@ class TestScenarioAndOwnerIsolation:
 class TestTheLabelsReadOneStatementPerTable:
     """The count does not grow with the accounts and categories the lines name."""
 
-    def test_more_accounts_and_categories_read_in_the_same_statements(
-        self, app, db, seed_user,
-    ):
+    def test_more_accounts_and_categories_read_in_the_same_statements(self, app, seed_user):
         """One account and category, then three of each more: one count, one load.
 
         Each read starts from an expired session, so it loads what it labels itself.
@@ -285,9 +280,7 @@ class TestTheLabelsReadOneStatementPerTable:
 class TestTieOutIsNotVacuous:
     """An unbalanced line turns the tie-out red."""
 
-    def test_an_unbalanced_line_flips_in_balance_false(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_an_unbalanced_line_flips_in_balance_false(self, app, seed_user, monkeypatch):
         """One +$50.00 line with no counter leg: ledger net $50.00, tie-out red.
 
         A balanced book has a green tie-out (ledger_net 0.00, in_balance

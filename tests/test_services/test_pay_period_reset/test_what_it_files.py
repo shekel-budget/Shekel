@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.services import pay_period_admin
 from app.services.ledger_lines import linked_key
@@ -18,6 +19,8 @@ from tests._ledger_reads import (
     unbudgeted_lines,
 )
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     rhythm_of,
     all_periods,
     assert_pay_period_invariants,
@@ -77,9 +80,7 @@ class TestAResetFilesTheLoanGenesis:
     repopulation left both re-syncs at their fixpoint, and went with them.*
     """
 
-    def test_the_genesis_files_anew_and_nets_the_same_after_a_reset(
-        self, app, db, seed_user,
-    ):
+    def test_the_genesis_files_anew_and_nets_the_same_after_a_reset(self, app, seed_user):
         """Genesis nets -(anchor) before AND after reset, re-attributed anew.
 
         Opening -250000 + true-up +150000 = -100000 == -(anchor 100000).  After
@@ -93,11 +94,10 @@ class TestAResetFilesTheLoanGenesis:
             _seed_old_schedule(db.session, seed_user)
             loan = create_loan_with_trueup(
                 seed_user, db.session,
-                origination_principal=_LOAN_ORIGINATION,
-                anchor_balance=_LOAN_ANCHOR_BALANCE,
-                anchor_date=_LOAN_ANCHOR_DATE,
-                rate=_LOAN_RATE,
-                origination_date=_LOAN_ORIGINATION_DATE,
+                LoanSpec(
+                    name="Split Loan", principal=_LOAN_ORIGINATION, rate=_LOAN_RATE, term=360,
+                    origination_date=_LOAN_ORIGINATION_DATE,
+                ), StatedBalance(_LOAN_ANCHOR_BALANCE, _LOAN_ANCHOR_DATE),
             )
             db.session.commit()
 
@@ -140,9 +140,7 @@ class TestAResetFilesTheAccountOpenings:
     this docstring named it until X-f1c3c.
     """
 
-    def test_the_openings_file_anew_and_net_the_same_after_a_reset(
-        self, app, db, seed_user,
-    ):
+    def test_the_openings_file_anew_and_net_the_same_after_a_reset(self, app, seed_user):
         """The Checking opening nets +1000 before AND after, re-attributed anew.
 
         The seed Checking's $1000.00 opening nets 1000.00 before the reset;

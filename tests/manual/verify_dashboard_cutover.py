@@ -10,15 +10,15 @@ this step showed firing on the merge base; this is the exhaustive regression
 check beside them.
 
 **Why none of the existing harnesses covers this.**
-``verify_period_window_cutover`` dumps ``compute_pulse_section`` and nothing
-else on this page -- not the tracks tier, not the hero fragment -- and it was
-written for C2-f1's next-paycheck question.  ``verify_savings_producers`` reads
-the ``/savings`` package (which the tracks tier delegates to, but through a
-reshaping this file is the only one that sees).  ``verify_anchor_surfaces``
-reads the anchor figures on both dashboard producers, so it overlaps the hero's
-``last_updated_date`` and nothing else.  ``verify_render_surfaces`` (deleted at
-task#6487) read status codes and body sizes, so it could tell that ``/`` still
-rendered and nothing about what it said.
+The harness of plan step C2-f1 (deleted at task#7277) dumped
+``compute_pulse_section`` and nothing else on this page -- not the tracks tier,
+not the hero fragment -- for that step's next-paycheck question.
+``verify_savings_producers`` reads the ``/savings`` package (which the tracks
+tier delegates to, but through a reshaping this file is the only one that sees).
+``verify_anchor_surfaces`` reads the anchor figures on both dashboard producers,
+so it overlaps the hero's ``last_updated_date`` and nothing else.
+``verify_render_surfaces`` (deleted at task#6487) read status codes and body
+sizes, so it could tell that ``/`` still rendered and nothing about what it said.
 
 **What it covers, and why each is here.**
 
@@ -53,13 +53,11 @@ paydays.  C4-c dropped both columns.  There is one answer now, the qualifier
 has no subject, and the probe is deleted rather than left reporting a constant
 zero.
 
-**It COMPILES AND RUNS ON BOTH SIDES**, which is what
-``docs/plans/lessons.md`` asks of a before/after harness and what the three
-producers' changed signatures would otherwise have prevented: before this step
-they took a ``user_id`` and lived in ``dashboard_pulse_service`` /
-``dashboard_service``; after it they take a read pass or a resolved section and
-live in the ``dashboard_service`` package.  :func:`_producers` resolves both
-spellings at import, so ONE file dumps both trees.
+**It runs on every tree whose** ``dashboard_service`` **has** ``resolve_section``
+(plan step C2-f2e, 2026-08-18), and names its producers, so the lint gate sees a
+call to one that is gone or takes something else.  The arm for the trees before
+it, which resolved two of them by a string no gate can follow, was deleted at
+task#7277.
 
 **Usage** (from the repository root, against a production CLONE)::
 
@@ -71,7 +69,7 @@ spellings at import, so ONE file dumps both trees.
     diff before.json after.json
 
 It serves no request, so it builds the deploy's configuration
-(:class:`app.config.DeployConfig`), which writes nothing at boot and asks for
+(:data:`app.config.DEPLOY`), which writes nothing at boot and asks for
 ``DATABASE_URL`` alone.  A tree from before a0ddd870d (2026-11-10) has no such
 configuration, so neither side can be one.
 
@@ -130,136 +128,39 @@ repository root, which the shell does not add for a script under
 ``tests/manual/``).
 """
 
-import importlib
 import json
 import sys
-from datetime import date
-from decimal import Decimal
+
+from _dump_kit import guard, plain
 
 from app import create_app
 from app.extensions import db
 from app.models.user import User
+from app.services import dashboard_service
 from app.services.balance_at import BalanceContext
 
 
-def _producers():
-    """Resolve the three dashboard producers on EITHER side of C2-f2e.
-
-    Before the step the pulse and tracks producers lived in
-    ``dashboard_pulse_service`` and took a ``user_id``; the hero fragment lived
-    in ``dashboard_service`` and took one too.  After it all three live in the
-    ``dashboard_service`` package, the tracks tier takes a
-    :class:`~app.services.balance_at.BalanceContext`, and the other two take a
-    resolved ``DashboardSection``.
-
-    Discriminated on ``resolve_section`` -- the function the step ADDS -- rather
-    than on a module name or an argument count: a name is what the step also
-    moved, and an argument count would not tell a section from a context.
-
-    Returns:
-        A ``{name: callable}`` dict of three one-argument callables, each
-        taking a ``user_id`` and returning the producer's output.
-    """
-    # Pylint: ``import-outside-toplevel`` -- deliberate: WHICH module carries
-    # these producers is exactly what this function is deciding, and deciding
-    # it at module scope would make the file fail to import on one side of the
-    # step it exists to measure.
-    from app.services import dashboard_service  # pylint: disable=import-outside-toplevel
-
-    if hasattr(dashboard_service, "resolve_section"):
-        def pulse(user_id):
-            return dashboard_service.compute_pulse_section(
-                dashboard_service.resolve_section(
-                    BalanceContext.build(user_id),
-                ),
-            )
-
-        def tracks(user_id):
-            return dashboard_service.compute_tracks_section(
-                BalanceContext.build(user_id),
-            )
-
-        def balance(user_id):
-            return dashboard_service.compute_balance_section(
-                dashboard_service.resolve_section(
-                    BalanceContext.build(user_id),
-                ),
-            )
-
-        return {"pulse": pulse, "tracks": tracks, "balance": balance}
-
-    # Resolved by NAME rather than imported: the pre-step module does not
-    # exist on the post-step tree, and a static import of it would make this
-    # file unimportable there -- which is the same failure, in the other
-    # direction, that the branch above avoids.
-    pre_step = importlib.import_module("app.services.dashboard_pulse_service")
-    return {
-        "pulse": pre_step.compute_pulse_section,
-        "tracks": pre_step.compute_tracks_section,
-        "balance": dashboard_service.compute_balance_section,
-    }
+def _pulse(user_id):
+    """The pulse region, from a section resolved on a pass of its own."""
+    return dashboard_service.compute_pulse_section(
+        dashboard_service.resolve_section(BalanceContext.build(user_id)),
+    )
 
 
-def _plain(value):
-    """Render *value* as JSON-comparable plain data, losslessly for money.
-
-    ``Decimal`` becomes its own string (never a float -- a float round-trip is
-    exactly the precision loss this project's money rules exist to prevent),
-    ``date`` its ISO form, and any dataclass or ORM-ish object its public
-    attribute map, so a producer that returns a value object dumps its fields
-    rather than a repr carrying a memory address.
-
-    Args:
-        value: Anything a producer returned.
-
-    Returns:
-        The plain-data equivalent.
-    """
-    if isinstance(value, Decimal):
-        return str(value)
-    if isinstance(value, date):
-        return value.isoformat()
-    if isinstance(value, dict):
-        return {str(k): _plain(v) for k, v in sorted(value.items(), key=str)}
-    if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
-    if hasattr(value, "__dict__") and not isinstance(value, type):
-        return {
-            name: _plain(getattr(value, name))
-            for name in sorted(vars(value))
-            if not name.startswith("_")
-        }
-    return value
+def _tracks(user_id):
+    """The position tier, from a pass of its own."""
+    return dashboard_service.compute_tracks_section(BalanceContext.build(user_id))
 
 
-def _guard(label, thunk):
-    """Run *thunk*, recording a raise as data rather than aborting the dump.
+def _balance(user_id):
+    """The anchor editor's revert fragment, from a section on a pass of its own."""
+    return dashboard_service.compute_balance_section(
+        dashboard_service.resolve_section(BalanceContext.build(user_id)),
+    )
 
-    A producer that RAISES for one owner is a finding, and a harness that dies
-    on it reports nothing about the other owners.  The exception's type and
-    message are dumped, so a raise that appears or disappears across the change
-    shows up in the diff like any other moved line.
 
-    Args:
-        label: What is being measured, for the error line.
-        thunk: A zero-argument callable.
-
-    Returns:
-        The thunk's plain-data result, or ``{"error": "..."}``.
-    """
-    try:
-        return thunk()
-    # Pylint: ``broad-exception-caught`` -- deliberate, and rule 4 is satisfied
-    # by REPORTING rather than swallowing: the raise lands in the dump, where a
-    # raise that appears or disappears across the change shows in the diff.  A
-    # narrower clause would need this harness to predict which exception each
-    # producer can throw, which is the thing under measurement.
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        return {
-            "RAISED": type(exc).__name__,
-            "message": str(exc)[:400],
-            "where": label,
-        }
+#: What is dumped for each user, by the name it is dumped under.
+_PRODUCERS = {"pulse": _pulse, "tracks": _tracks, "balance": _balance}
 
 
 # **``_derived_vs_stored`` was deleted at plan step ``pay_calendar:C4-c``.**
@@ -279,17 +180,16 @@ def main(out_path):
     """
     app = create_app("deploy")
     with app.app_context():
-        producers = _producers()
         users = db.session.query(User).order_by(User.id).all()
         dump = {
             str(user.id): {
                 "email": user.email,
                 **{
-                    name: _guard(
+                    name: guard(
                         f"{name} for user {user.id}",
-                        lambda fn=fn, uid=user.id: _plain(fn(uid)),
+                        lambda fn=fn, uid=user.id: plain(fn(uid)),
                     )
-                    for name, fn in producers.items()
+                    for name, fn in _PRODUCERS.items()
                 },
             }
             for user in users

@@ -1,6 +1,6 @@
 """What root accepts of a sealed machine's drive, and what it writes again (``image_archive.py``).
 
-Each refusal is of an image that is whole and right but for one thing (``stand_ins.Image``), whose
+Each refusal is of an image that is whole and right but for one thing (``stand_ins.image``), whose
 digests agree with what it holds, so that thing alone is refused.
 """
 
@@ -16,7 +16,7 @@ import pytest
 
 from image_archive import REVISION, rewrite
 from refusal import Refusal
-from stand_ins import Edit, Image, blob, saved
+from stand_ins import Edit, blob, image, saved
 
 NAME = "shekel.invalid/app:20261223T170000Z"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -47,9 +47,9 @@ def test_root_writes_the_one_image_again_and_nothing_else(
     """The archive root writes holds the image's every part as the machine left it, under a layout
     and an index root wrote itself, and Docker's older list of images is not carried over; the
     digest is the image's index's."""
-    image = Image(NAME, COMMIT)
+    built = image(NAME, COMMIT)
     written = tmp_path / "root.tar"
-    assert rewrite(write_drive(saved(image.files)), NAME, COMMIT, written) == image.digest
+    assert rewrite(write_drive(saved(built.files)), NAME, COMMIT, written) == built.digest
     with tarfile.open(written) as archive:
         members = archive.getmembers()
         held = {member.name: archive.extractfile(member).read() for member in members}
@@ -57,9 +57,9 @@ def test_root_writes_the_one_image_again_and_nothing_else(
     assert {(member.type, member.mode, member.uid, member.gid, member.mtime)
             for member in members} == {(tarfile.REGTYPE, 0o444, 0, 0, 0)}
     named = json.loads(held.pop("index.json"))
-    assert named == json.loads(image.files.pop("index.json"))
-    del image.files["manifest.json"]
-    assert held == image.files | {"oci-layout": b'{"imageLayoutVersion":"1.0.0"}'}
+    assert named == json.loads(built.files.pop("index.json"))
+    del built.files["manifest.json"]
+    assert held == built.files | {"oci-layout": b'{"imageLayoutVersion":"1.0.0"}'}
 
 
 def test_a_provenance_record_with_fewer_fields_is_an_image_too(
@@ -69,9 +69,9 @@ def test_a_provenance_record_with_fewer_fields_is_an_image_too(
     def older(record: dict[str, Any]) -> None:
         """Write the record as that BuildKit did."""
         del record["artifactType"], record["subject"]
-    image = Image(NAME, COMMIT, record=older)
-    assert rewrite(write_drive(saved(image.files)), NAME, COMMIT,
-                   tmp_path / "root.tar") == image.digest
+    built = image(NAME, COMMIT, record=older)
+    assert rewrite(write_drive(saved(built.files)), NAME, COMMIT,
+                   tmp_path / "root.tar") == built.digest
 
 
 def _second_image(named: dict[str, Any]) -> None:
@@ -121,7 +121,7 @@ def test_an_image_other_than_the_one_asked_for_is_refused(
         write_drive: WriteDrive, edits: dict[str, Edit], why: str) -> None:
     """A second image, another name, another commit's image, and a document that would have Docker
     do what root did not read are each refused, before Docker is asked for anything."""
-    _refused(write_drive(saved(Image(NAME, COMMIT, **edits).files)), why)
+    _refused(write_drive(saved(image(NAME, COMMIT, **edits).files)), why)
 
 
 def _without_a_layer(files: dict[str, bytes]) -> None:
@@ -167,14 +167,14 @@ def test_an_archive_that_is_not_the_one_image_whole_is_refused(
         write_drive: WriteDrive, change: Callable[[dict[str, bytes]], None], why: str) -> None:
     """Each part must be there, at its size and of the content its digest names, and nothing may be
     there that the image does not lead to."""
-    files = dict(Image(NAME, COMMIT).files)
+    files = dict(image(NAME, COMMIT).files)
     change(files)
     _refused(write_drive(saved(files)), why)
 
 
 def _with(member: tarfile.TarInfo, content: bytes = b"") -> bytes:
     """The archive of the image asked for, with ``member``, holding ``content``, after it."""
-    written = io.BytesIO(saved(Image(NAME, COMMIT).files))
+    written = io.BytesIO(saved(image(NAME, COMMIT).files))
     with tarfile.open(fileobj=written, mode="a") as archive:
         archive.addfile(member, io.BytesIO(content))
     return written.getvalue()
@@ -190,7 +190,7 @@ def _link() -> tarfile.TarInfo:
 def _sized(size: bytes) -> bytes:
     """The archive of the image asked for, its first file's header giving it ``size``, 12 bytes as
     a header holds them, with the header's own sum made right again."""
-    content = bytearray(saved(Image(NAME, COMMIT).files))
+    content = bytearray(saved(image(NAME, COMMIT).files))
     begins = 2 * tarfile.BLOCKSIZE  # past the two folders'
     header = content[begins:begins + tarfile.BLOCKSIZE]
     header[124:136], header[148:156] = size, b" " * 8
@@ -203,8 +203,8 @@ def _sized(size: bytes) -> bytes:
     (b"", "is blank: it wrote no image"),
     (b"not an archive" * 100, "holds no whole archive"),
     # Cut after its first part, and inside the header of its second.
-    (saved(Image(NAME, COMMIT).files)[:4 * tarfile.BLOCKSIZE], "holds no index.json"),
-    (saved(Image(NAME, COMMIT).files)[:4 * tarfile.BLOCKSIZE + 100],
+    (saved(image(NAME, COMMIT).files)[:4 * tarfile.BLOCKSIZE], "holds no index.json"),
+    (saved(image(NAME, COMMIT).files)[:4 * tarfile.BLOCKSIZE + 100],
      "no whole archive: bad checksum at byte 2048"),
     (_with(_link()), "which docker save does not write"),
     (_with(tarfile.TarInfo("index.json")), "holds index.json twice"),

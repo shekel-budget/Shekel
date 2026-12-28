@@ -602,7 +602,7 @@ class TestOneFormRecordsOneRedemption:
         card = _visa(seed_user, seed_periods_today)
         used = _form(auth_client, card, "5.00")
         auth_client.post(_door(card.id), data=used)
-        build_periods_today(db, seed_second_user)
+        build_periods_today(seed_second_user)
         other = _card(seed_second_user, threshold=None, opening="3.00")
         form = _form(second_auth_client, other, "2.00")
         form["form_key"] = used["form_key"]
@@ -668,7 +668,7 @@ class TestTwoPressesAtOnce:
             ]
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: one.post(_door(card_id), data=forms[0]),
                 lambda: two.post(_door(card_id), data=forms[1]),
             )
@@ -682,9 +682,8 @@ class TestTwoPressesAtOnce:
             assert [one.amount for one in _redemptions(card)] == [Decimal("-10.00")]
             assert _cash_back(card) == Decimal("8.00")
 
-    def test_the_second_waits_and_counts_the_first(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_the_second_waits_and_counts_the_first(self, app, seed_user, seed_periods_today):
         """Two clients press $10.00 today at once: the first leaves $8.00, the second -$2.00.
 
         The second waits for the first's commit, then walks the cash back with
@@ -704,7 +703,7 @@ class TestTwoPressesAtOnce:
                 form["amount"] = "10.00"
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: one.post(_door(card_id), data=forms[0]),
                 lambda: two.post(_door(card_id), data=forms[1]),
             )

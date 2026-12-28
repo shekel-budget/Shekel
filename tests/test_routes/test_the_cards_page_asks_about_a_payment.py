@@ -41,7 +41,6 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _stored,
     _window,
 )
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 # Pylint: ``unused-import`` -- a fixture is used by its name, which pylint does not follow.
 from tests.test_routes.test_one_window_after_a_cards_balance import (  # pylint: disable=unused-import
     _as_he_ticks,
@@ -84,20 +83,23 @@ _UNANSWERED = "Nothing was saved. Say whether each payment is already in this ba
 
 
 @pytest.fixture(name="typed")
-def _typed(card, payment, bought):  # pylint: disable=unused-argument
+def _typed(request, card):
     """$250.00 typed for Jan 28 with nothing ticked, which the save has nothing to ask about.
 
-    Pylint: ``unused-argument`` -- *payment* and *bought* are there before it, as in the example.
+    *payment* and *bought* are there before it, as in the example.
     """
+    request.getfixturevalue("payment")
+    request.getfixturevalue("bought")
     _true_up(card, "250.00", _JAN_28)
 
 
 @pytest.fixture(name="ticked")
-def _ticked(typed, card):  # pylint: disable=unused-argument
+def _ticked(request, card):
     """The two purchases ticked after that, so the $600.00 comes to light.
 
-    Pylint: ``unused-argument`` -- *typed* comes first.
+    *typed* comes first.
     """
+    request.getfixturevalue("typed")
     tick_the_purchases(card)
 
 
@@ -386,11 +388,12 @@ class TestAlreadyCounted:
         assert ends_at() == Decimal("150.00")
 
     @pytest.fixture(name="paid_too_little")
-    def _paid_too_little(self, seed_user, seed_periods, card, bought):  # pylint: disable=unused-argument
+    def _paid_too_little(self, request, seed_user, seed_periods, card):
         """A one-off marked Paid Jan 27 at the $350.00 it was planned at, $600.00 sent.
 
-        Pylint: ``unused-argument`` -- *bought* comes first, as in the example.
+        *bought* comes first, as in the example.
         """
+        request.getfixturevalue("bought")
         extra = _one_off(seed_user, card, seed_periods[1], "350.00", _JAN_27)
         transferred(extra, on=_JAN_27)
         db.session.commit()
@@ -416,13 +419,10 @@ class TestAlreadyCounted:
 
     @pytest.mark.usefixtures("ticked")
     @pytest.mark.parametrize("one_before", [False, True], ids=["none", "one_before"])
-    def test_one_those_balances_do_not_hold(  # pylint: disable=too-many-arguments
+    def test_one_those_balances_do_not_hold(
         self, client, seed_user, seed_periods, card, *, one_before,
     ):
-        """Nothing marked Paid, or $100.00 on Jan 12, which Jan 17's $200.00 already had.
-
-        Pylint: ``too-many-arguments`` -- the fixtures the payment is made with, and the case.
-        """
+        """Nothing marked Paid, or $100.00 on Jan 12, which Jan 17's $200.00 already had."""
         if one_before:
             before = _one_off(seed_user, card, seed_periods[0], "100.00", _JAN_12)
             transferred(before, on=_JAN_12)

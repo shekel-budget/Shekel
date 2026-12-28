@@ -54,7 +54,6 @@ def _has_column(table):
     ), {"table": table}).scalar()
 
 
-@pytest.mark.usefixtures("app")
 class TestTheDayARepeatFirstGaveItsRow:
     """Down to the shape without the column, up again over rows already there."""
 

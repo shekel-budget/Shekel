@@ -85,7 +85,6 @@ def _set(table, row_id, **columns):
     )
 
 
-@pytest.mark.usefixtures("app")
 class TestTheBackfill:
     """Each row takes the place its own date holds in its rule's line, or none."""
 
@@ -354,7 +353,6 @@ class TestTheBackfill:
         assert (rule.newest.starts_on, rule.newest.from_place) == (date(2026, 1, 2), 1)
 
 
-@pytest.mark.usefixtures("app")
 class TestTheDowngrade:
     """The downgrade restores the date key over every dated row, or refuses first."""
 
@@ -417,7 +415,6 @@ class TestTheDowngrade:
         assert _places("transfers", pair) == dict.fromkeys(pair)
 
 
-@pytest.mark.usefixtures("app")
 class TestTheKeysAndChecks:
     """What the place and date keys and the CHECKs refuse, each on the table it names."""
 

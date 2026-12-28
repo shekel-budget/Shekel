@@ -26,6 +26,7 @@ from sqlalchemy import text
 
 from app.audit_infrastructure import EXPECTED_TRIGGER_COUNT
 from app.enums import RecurrenceUnitEnum
+from app.extensions import db
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, WeekdayReading, author_rule
 from tests._test_helpers import (
@@ -44,6 +45,7 @@ class _StubResult:
     """What ``bind.execute(...)`` returns: rows through ``.all()``."""
 
     def __init__(self, rows):
+        """Hold the *rows* to answer."""
         self._rows = rows
 
     def all(self):
@@ -55,6 +57,7 @@ class _StubBind:
     """A bind that answers every statement with *rows* and records it."""
 
     def __init__(self, rows):
+        """Answer every statement with *rows*."""
         self._rows = rows
         self.statements = []
 
@@ -216,7 +219,7 @@ def _audit_trigger_count(session) -> int:
 class TestTheDDL:
     """The revision's own DDL, run: refuse, restore, refuse, drop."""
 
-    def test_the_rule_carries_the_column_and_its_checks_and_no_table(self, app, db):
+    def test_the_rule_carries_the_column_and_its_checks_and_no_table(self, app):
         """The upgrade is what the test database was built through."""
         with app.app_context():
             assert _audit_trigger_count(db.session) == EXPECTED_TRIGGER_COUNT
@@ -224,9 +227,7 @@ class TestTheDDL:
             assert _schema_objects(db.session) == _AT_THE_REVISION
             assert _audit_trigger_count(db.session) == _TRIGGERS
 
-    def test_each_direction_refuses_what_it_would_lose_then_runs(
-        self, app, db, seed_user,
-    ):
+    def test_each_direction_refuses_what_it_would_lose_then_runs(self, app, seed_user):
         """Down refuses a reading, restores the audited table; up refuses a row, drops it."""
         with app.app_context():
             user_id = seed_user["user"].id

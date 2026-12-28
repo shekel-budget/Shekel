@@ -25,15 +25,9 @@ from tests._test_helpers import (
 )
 
 from ._helpers import (
-    _occurrence,
-    _settle,
-    _popover_form,
-    _is_gone_and_locks_nothing,
-    _is_the_deleted_cell,
-    _is_the_banner_card,
-    _is_the_banner_list,
-    _card_mark_paid,
-    _a_purchase_form,
+    _a_purchase_form, _a_stale_checkmark_is_told_it_is_gone, _card_mark_paid, _delete, _deleted,
+    _is_gone_and_locks_nothing, _is_the_banner_card, _is_the_banner_list, _is_the_deleted_cell,
+    _occurrence, _popover_form, _the_groceries, _the_hotel, _the_paid_hotel_deleted_under_a_form,
 )
 
 
@@ -64,7 +58,7 @@ class TestAStaleTabIsToldTheRowIsGone:
     """R-CC104: a click on a row deleted minutes ago shows the sentence, not nothing."""
 
     def test_mark_paid_on_the_cell_shows_deleted(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The $120.00 Hotel is deleted, then a stale grid presses its checkmark.
 
@@ -73,70 +67,50 @@ class TestAStaleTabIsToldTheRowIsGone:
         """
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
+            row_id = _deleted(auth_client, _the_hotel(seed_user, period))
+
+            _a_stale_checkmark_is_told_it_is_gone(
+                auth_client, row_id, period, seed_user["user"].id,
             )
-            row_id, user_id = row.id, seed_user["user"].id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
-
-            response = auth_client.post(f"/transactions/{row_id}/mark-done")
-
-            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
 
     def test_mark_paid_on_the_card_shows_the_banner(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The same press from the phone card: the banner-only card, keyed to the card."""
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
-            )
-            row_id, user_id = row.id, seed_user["user"].id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            row_id = _deleted(auth_client, _the_hotel(seed_user, period))
 
             response = _card_mark_paid(auth_client, row_id)
 
             _is_the_banner_card(response, row_id, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
     def test_a_save_with_an_actual_says_the_change_cannot_be_saved(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Review 3's P1 case, the popover's own form, answered in words (R-CC105)."""
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
+            row_id, payload = _the_paid_hotel_deleted_under_a_form(
+                auth_client, seed_user, period,
             )
-            _settle(row, period.start_date)
-            row_id, user_id = row.id, seed_user["user"].id
-            payload = _popover_form(auth_client, row_id)
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
-            payload["settled_amount"] = "125.00"
 
             response = auth_client.patch(f"/transactions/{row_id}", data=payload)
 
             _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
     def test_a_save_on_an_unpaid_row_says_the_same(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """An unpaid Hotel's estimate typed from $120.00 to $130.00: one Save sentence."""
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
-            )
+            _template, row = _the_hotel(seed_user, period)
             row_id = row.id
             payload = _popover_form(auth_client, row_id)
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            _delete(auth_client, row_id)
             payload["estimated_amount"] = "130.00"
 
             response = auth_client.patch(f"/transactions/{row_id}", data=payload)
@@ -146,17 +120,12 @@ class TestAStaleTabIsToldTheRowIsGone:
 
     @pytest.mark.parametrize("host", ["", "tp"])
     def test_a_purchase_shows_the_banner_alone(
-        self, app, db, auth_client, seed_user, seed_periods_today, host,
+        self, app, auth_client, seed_user, seed_periods_today, host,
     ):
         """A $12.34 purchase on the deleted Groceries envelope, popover and phone list."""
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Groceries", amount="300.00",
-                is_envelope=True,
-            )
-            row_id, user_id = row.id, seed_user["user"].id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            row_id = _deleted(auth_client, _the_groceries(seed_user, period))
 
             response = auth_client.post(
                 f"/transactions/{row_id}/entries?host={host}",
@@ -165,11 +134,9 @@ class TestAStaleTabIsToldTheRowIsGone:
 
             root = f"entry-list-{host}-{row_id}" if host else f"entry-list-{row_id}"
             _is_the_banner_list(response, root, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
-    def test_an_erased_one_off_is_not_named(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_an_erased_one_off_is_not_named(self, app, auth_client, seed_user, seed_periods_today):
         """A one-off's delete takes its item with it: the same sentence, at both doors."""
         with app.app_context():
             period = seed_periods_today[3]
@@ -183,9 +150,7 @@ class TestAStaleTabIsToldTheRowIsGone:
             )
             bill_id, envelope_id = bill.id, envelope.id
             for row_id in (bill_id, envelope_id):
-                assert auth_client.delete(
-                    f"/transactions/{row_id}",
-                ).status_code == 200
+                _delete(auth_client, row_id)
             db.session.expire_all()
             assert db.session.get(Transaction, bill_id) is None
 
@@ -200,8 +165,7 @@ class TestAStaleTabIsToldTheRowIsGone:
             )
 
     def test_another_users_row_reads_the_same_words(
-        self, app, db, auth_client, seed_user, seed_second_user,
-        seed_periods_today,
+        self, app, auth_client, seed_user, seed_second_user, seed_periods_today,
     ):
         """Another user's row, an id that never existed, an erased one-off: one body.
 
@@ -223,9 +187,7 @@ class TestAStaleTabIsToldTheRowIsGone:
                 amount="45.00", is_envelope=False,
             )
             theirs_id, erased_id = theirs.id, erased.id
-            assert auth_client.delete(
-                f"/transactions/{erased_id}",
-            ).status_code == 200
+            _delete(auth_client, erased_id)
             never = max(theirs_id, erased_id) + 1000
 
             bodies = {
@@ -250,7 +212,7 @@ class TestTheOtherDoorsStillSayNotFound:
     """R-CC104 names three doors; every other door keeps R-CC89's bare answer."""
 
     def test_a_live_row_the_door_refuses_is_never_called_deleted(
-        self, app, db, companion_client, seed_user, seed_periods_today,
+        self, app, companion_client, seed_user, seed_periods_today,
     ):
         """A companion's malformed Mark Paid asking for the owner-only desktop cell.
 
@@ -276,9 +238,7 @@ class TestTheOtherDoorsStillSayNotFound:
                 404, b"Not found",
             )
 
-    def test_a_stale_cancel_is_not_found(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_a_stale_cancel_is_not_found(self, app, auth_client, seed_user, seed_periods_today):
         """Cancel on a deleted row: the ownership door's bare "Not found", unchanged.
 
         A PIN, not a grader (review 6, L6): Cancel's own door
@@ -288,12 +248,10 @@ class TestTheOtherDoorsStillSayNotFound:
         that would name the row at a door ruling R-CC104 does not.
         """
         with app.app_context():
-            _template, row = _occurrence(
+            row_id = _deleted(auth_client, _occurrence(
                 seed_user, seed_periods_today[3], name="Phone",
                 amount="80.00", is_envelope=False,
-            )
-            row_id = row.id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            ))
 
             response = auth_client.post(f"/transactions/{row_id}/cancel")
 

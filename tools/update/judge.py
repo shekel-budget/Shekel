@@ -73,27 +73,31 @@ REREAD_SECONDS = 10
 
 
 @dataclass(frozen=True)
-class Pull:  # pylint: disable=too-many-instance-attributes
-    """An open pull request as the decisions read it: its ``number``; its page's ``url`` and its
-    ``title``, which what is told of it names; its head ``branch``; whether it is a ``draft``, or
-    ``queued`` already; its ``base`` branch and ``head`` commit; ``checks``, the state of every
-    check at ``head`` in its host's word, None where none is reported there; and ``removed``, why
-    its host removed it from the merge queue at ``head``, None where it did not.
+class Standing:
+    """How far an open pull request has come: whether it is a ``draft``, or ``queued`` already;
+    ``checks``, the state of every check at its head in its host's word, None where none is
+    reported there; and ``removed``, why its host removed it from the merge queue at that head,
+    None where it did not."""
 
-    Pylint: too-many-instance-attributes (10/7) -- **ten because the decisions read ten facts of
-    a pull request**, one each, all read together.
-    """
+    draft: bool
+    queued: bool
+    checks: str | None
+    removed: str | None
+
+
+@dataclass(frozen=True)
+class Pull:
+    """An open pull request as the decisions read it: its ``number``; its page's ``url`` and its
+    ``title``, which what is told of it names; its head ``branch``; its ``base`` branch and
+    ``head`` commit; and its ``standing``."""
 
     number: int
     url: str
     title: str
     branch: str
-    draft: bool
-    queued: bool
     base: str
     head: str
-    checks: str | None
-    removed: str | None
+    standing: Standing
 
 
 @dataclass(frozen=True)
@@ -232,11 +236,11 @@ def _removed(judge: Judge, pull: Pull) -> str:
     host = judge.host
     said = _told(judge, pull, [f"removed {pull.head}"],
                  f"{host.name} removed this pull request from the merge queue at "
-                 f"{pull.head[:12]} ({pull.removed}). The daily update queue leaves it until "
-                 f"its commit changes ({host.moves}); {host.by_hand(pull)} puts it back by hand "
-                 "(ruling#2468).")
+                 f"{pull.head[:12]} ({pull.standing.removed}). The daily update queue leaves it "
+                 f"until its commit changes ({host.moves}); {host.by_hand(pull)} puts it back by "
+                 "hand (ruling#2468).")
     return (f"left: {host.name} removed it from the merge queue at {pull.head[:12]} "
-            f"({pull.removed}), so it waits for a new commit; {said}")
+            f"({pull.standing.removed}), so it waits for a new commit; {said}")
 
 
 def _waiting(judge: Judge, pull: Pull, reasons: Sequence[Reason]) -> str:
@@ -265,22 +269,22 @@ def _red(judge: Judge, pull: Pull) -> str:
     line's text."""
     said = _told(judge, pull, [f"red {pull.head}"],
                  f"This pull request moves pinned versions alone, but its checks at "
-                 f"{pull.head[:12]} are {pull.checks}. The daily update queue puts it in the "
-                 f"merge queue once every check at that commit passes, and judges it afresh at "
-                 f"a new one (ruling#2351).")
+                 f"{pull.head[:12]} are {pull.standing.checks}. The daily update queue puts it in "
+                 f"the merge queue once every check at that commit passes, and judges it afresh "
+                 f"at a new one (ruling#2351).")
     return (f"left: it moves pinned versions alone, but its checks at {pull.head[:12]} are "
-            f"{pull.checks}; {said}")
+            f"{pull.standing.checks}; {said}")
 
 
 def _checked(judge: Judge, pull: Pull) -> str | None:
     """What the run does with ``pull``, whose trial merge moves pinned versions alone, by its
     checks at its head: its line's text; None where it is ready to queue but for the host still
     trying its merge."""
-    if pull.checks in judge.host.failed:
+    if pull.standing.checks in judge.host.failed:
         return _red(judge, pull)
-    if pull.checks != judge.host.passed:
+    if pull.standing.checks != judge.host.passed:
         return (f"left: it moves pinned versions alone, but its checks at {pull.head[:12]} "
-                f"are {pull.checks or 'not reported'}")
+                f"are {pull.standing.checks or 'not reported'}")
     if judge.host.trying(pull):
         return None
     judge.host.enqueue(pull)
@@ -315,12 +319,12 @@ def queued(judge: Judge, pull: Pull) -> str | Pull:
     """
     if (said := judge.host.placed(pull)) is not None:
         return said
-    if pull.draft:
+    if pull.standing.draft:
         return "left: a draft"
     pull = judge.host.read(pull)
-    if pull.queued:
+    if pull.standing.queued:
         return "left: in the merge queue already"
-    if pull.removed is not None:
+    if pull.standing.removed is not None:
         return _removed(judge, pull)
     return _judged(judge, pull) or pull
 

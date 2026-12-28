@@ -153,9 +153,8 @@ class TestAnAbsentCadenceIsRefused:
     not read a cadence the active sections do.
     """
 
-    def test_the_archived_drawer_does_NOT_need_a_cadence(
-        self, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_archived_drawer_does_NOT_need_a_cadence(self, seed_user, monkeypatch):
         """The drawer has no money columns, so it must not read the cadence.
 
         **The asymmetry cannot be shown with a fixture, and an earlier draft of
@@ -205,9 +204,8 @@ _PRICE_TEN = TodaysPrice(amount=Decimal("10.00"))
 class TestTheValuesCannotDisagree:
     """The pairs are checked, not merely documented."""
 
-    def test_a_prepared_row_refuses_a_rule_without_its_reading(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_prepared_row_refuses_a_rule_without_its_reading(self, seed_user):
         """A docstring guarantee the generated ``__init__`` does not enforce
         is what ``OccurrencePlacement.__post_init__`` exists to stop repeating.
         """

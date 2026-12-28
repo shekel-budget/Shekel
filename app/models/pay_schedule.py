@@ -33,7 +33,7 @@ persisted somewhere.  What changed is that "somewhere" is one era row per
 rhythm rather than three columns here.
 """
 
-from app.config import BaseConfig
+from app.config import DEFAULT_PAY_PERIOD_HORIZON
 from app.extensions import db
 from app.models.mixins import CreatedAtMixin, UserScopedMixin
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
@@ -138,8 +138,8 @@ class PaySchedule(UserScopedMixin, CreatedAtMixin, db.Model):
     rolling_target_periods = db.Column(
         db.Integer,
         nullable=False,
-        default=BaseConfig.DEFAULT_PAY_PERIOD_HORIZON,
-        server_default=db.text(str(BaseConfig.DEFAULT_PAY_PERIOD_HORIZON)),
+        default=DEFAULT_PAY_PERIOD_HORIZON,
+        server_default=db.text(str(DEFAULT_PAY_PERIOD_HORIZON)),
     )
     # NULLABLE, and the null means NOT STATED -- an owner nobody has asked,
     # which is a different fact from an owner who has said "I have always been

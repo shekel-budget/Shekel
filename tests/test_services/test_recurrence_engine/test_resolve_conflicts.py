@@ -66,7 +66,7 @@ class TestResolveConflicts:
         db.session.refresh(template)
         return template
 
-    def test_resolve_keep_no_changes(self, app, db, seed_user, seed_periods):
+    def test_resolve_keep_no_changes(self, app, seed_user, seed_periods):
         """action='keep' leaves overridden transaction unchanged."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -97,7 +97,7 @@ class TestResolveConflicts:
             assert txn.estimated_amount == Decimal("999.99")
 
     def test_resolve_update_hands_the_row_back_to_its_definition(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """action='update' clears the flags and writes a DECLARATION, no figure.
 
@@ -149,7 +149,7 @@ class TestResolveConflicts:
             assert resolved_amount(txn) == Decimal("100.00")
 
     def test_resolve_update_prices_a_past_row_from_ITS_date_not_todays(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """A handed-back row takes the price in force on its OWN due date.
 
@@ -208,9 +208,7 @@ class TestResolveConflicts:
             # The price in force on the row's OWN due date, never the newest.
             assert resolved_amount(txn) == Decimal("100.00")
 
-    def test_cross_user_update_blocked(
-        self, app, db, seed_user, seed_periods, second_user
-    ):
+    def test_cross_user_update_blocked(self, app, seed_user, seed_periods, second_user):
         """update with wrong user_id silently skips the transaction."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -239,9 +237,7 @@ class TestResolveConflicts:
             assert txn.is_override is True
             assert txn.estimated_amount == Decimal("999.99")
 
-    def test_cross_user_keep_blocked(
-        self, app, db, seed_user, seed_periods, second_user
-    ):
+    def test_cross_user_keep_blocked(self, app, seed_user, seed_periods, second_user):
         """keep with wrong user_id leaves transaction unchanged."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -270,9 +266,7 @@ class TestResolveConflicts:
             assert txn.is_override is True
             assert txn.estimated_amount == Decimal("999.99")
 
-    def test_same_user_update_succeeds(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_same_user_update_succeeds(self, app, seed_user, seed_periods):
         """update with correct user_id modifies the transaction."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -305,9 +299,7 @@ class TestResolveConflicts:
             assert txn.estimated_amount is None
             assert resolved_amount(txn) == Decimal("100.00")
 
-    def test_mixed_ownership_list(
-        self, app, db, seed_user, seed_periods, second_user
-    ):
+    def test_mixed_ownership_list(self, app, seed_user, seed_periods, second_user):
         """Only owned transactions are modified in a mixed-ownership list."""
         with app.app_context():
             # Create template and transaction for user A.
@@ -394,7 +386,7 @@ class TestResolveConflictsHandsARegularRowBack:
     """
 
     def test_an_overridden_row_is_handed_back_to_its_definition(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An overridden regular row's update clears its flag and prices it by its definition.
 
@@ -423,7 +415,7 @@ class TestResolveConflictsHandsARegularRowBack:
             db.session.flush()
             state_template_price(template, Decimal("100.00"))
             # The definition first, then the cadence onto it (plan step R-F6).
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
 
             created = recurrence_engine.generate_for_template(
                 template, GenerationSchedule.for_period_ids(

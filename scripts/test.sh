@@ -259,19 +259,22 @@ fi
 # builder runs and checks the
 # cached image on EVERY invocation rather than trusting the tag, so a stale or
 # damaged image is rebuilt here instead of being cloned from for the whole run.
+#
+# The builder starts as a module, which finds ``scripts`` and ``app`` from the
+# repo root, whatever folder this wrapper was called from (``env -C``).
 if [ -n "${TEST_DB_IMAGE:-}" ]; then
     _image="$TEST_DB_IMAGE"
     echo "[test.sh] using the image given in TEST_DB_IMAGE ($_image);" \
         "it is NOT verified here, so whoever set it owns that" >&2
 else
-    _image="$("$_PYTHON" "${_REPO_ROOT}/scripts/build_test_db_image.py" \
+    _image="$(env -C "$_REPO_ROOT" "$_PYTHON" -m scripts.build_test_db_image \
         --print-tag 2>/dev/null || true)"
     if [ -z "$_image" ]; then
         echo "[test.sh] could not resolve the test-db image tag; run" \
-            "scripts/build_test_db_image.py by hand to see why." >&2
+            "'python -m scripts.build_test_db_image' by hand to see why." >&2
         exit 2
     fi
-    if ! "$_PYTHON" "${_REPO_ROOT}/scripts/build_test_db_image.py" >&2; then
+    if ! env -C "$_REPO_ROOT" "$_PYTHON" -m scripts.build_test_db_image >&2; then
         echo "[test.sh] could not prepare $_image" >&2
         exit 2
     fi

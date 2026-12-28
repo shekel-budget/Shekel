@@ -36,28 +36,30 @@ and the failures that decision produced; do not restore
 ``FILE_COPY`` without re-measuring against a durable cluster.
 """
 
-# Pylint: wrong-import-position, wrong-import-order -- SECRET_KEY and the
-# two-factor key must be set, and the per-worker database cloned, before any
-# ``app`` module is imported; the comment below says why.
+# Pylint: wrong-import-position, wrong-import-order -- SECRET_KEY must be set
+# before any ``app`` module is imported; the comment below says why.
 # pylint: disable=wrong-import-position,wrong-import-order
 # Imports below are intentionally ordered so the SECRET_KEY and
 # TOTP_ENCRYPTION_KEY env vars are set AND the per-pytest-worker
 # database is cloned from ``shekel_test_template`` BEFORE any ``app``
-# module is imported.  Three class-body reads at first-app-import time
-# depend on this:
+# module is imported.  Importing ``app`` loads the checkout's ``.env``
+# (``app/config.py``), which fills whatever the environment lacks, so a
+# SECRET_KEY set after it would find the developer's own key there and
+# keep it.  The configuration itself reads the environment when an app is
+# built, by a fixture, and takes from it:
 #
-# * ``app.config.TestConfig.SQLALCHEMY_DATABASE_URI`` reads
-#   ``TEST_DATABASE_URL`` -- ``_bootstrap_worker_database``, which
+# * ``TEST_DATABASE_URL`` -- ``_bootstrap_worker_database``, which
 #   runs when ``tests._worker_database`` is imported below, sets it to
 #   the per-session DSN.
-# * Production / ``_reject_sentinel`` defends read ``SECRET_KEY``
-#   with no fallback (audit finding F-016).
-# * ``app.config.BaseConfig.TOTP_ENCRYPTION_KEY`` reads the suite's
-#   one two-factor key (ruling#3890).
+# * ``SECRET_KEY``, which has no fallback (audit finding F-016).
+# * ``TOTP_ENCRYPTION_KEY``, the suite's one two-factor key
+#   (ruling#3890).
 #
-# Setting any of these env vars after the first ``from app import ...``
-# would leave the app pointed at a stale value.  So the two modules
-# imported first, ``tests._fixture_profile`` and
+# ``HIBP_CHECK_ENABLED``, which turns the breached-password check off, is set
+# here too: the app reads it at each call, and a session's first owner may be
+# built before any one test's fixtures run.
+#
+# So the two modules imported first, ``tests._fixture_profile`` and
 # ``tests._worker_database``, import nothing from ``app``, and every
 # fixture module after them may.
 
@@ -67,22 +69,20 @@ import os
 import pytest
 
 # IMPORTANT: SECRET_KEY must be set in the environment BEFORE the
-# ``app`` package is imported, because ``app/config.py`` reads it at
-# class-definition time via ``os.getenv("SECRET_KEY")``.  Production
-# config has no fallback default (audit finding F-016), so without
+# ``app`` package is imported, which loads ``.env``.  The
+# configuration has no fallback default (audit finding F-016), so without
 # this setdefault Flask sessions in the test suite would fail to
 # sign or verify.  ``setdefault`` so that a developer running pytest
 # with their own real key in the environment is not overridden.
 # The value is intentionally distinct from any placeholder rejected
-# by ProdConfig and is at least 32 characters.
+# in production and is at least 32 characters.
 os.environ.setdefault(
     "SECRET_KEY",
     "test-suite-fixed-key-not-used-in-production-do-not-deploy",
 )
 
-# The suite's ONE two-factor encryption key (ruling#3890), written here
-# for the reason SECRET_KEY is: ``app/config.py`` reads it at class-definition
-# time, as production's config does.  ``app.services.mfa_service`` reads the
+# The suite's ONE two-factor encryption key (ruling#3890), written here,
+# before any app is built.  ``app.services.mfa_service`` reads the
 # environment at each call, so every build, test, worker and run holds this one
 # key, and a seeded world's owner, whose secret is encrypted once when the
 # worker builds the world, decrypts in every test that clones it.  Written
@@ -94,6 +94,15 @@ os.environ.setdefault(
 os.environ["TOTP_ENCRYPTION_KEY"] = base64.urlsafe_b64encode(
     b"shekel-test-suite-two-factor-key",
 ).decode()
+
+# The online breached-password check (audit finding F-086, on by default in
+# production) is off for the whole run.  ``hash_password`` runs in every
+# owner's set-up, and asking the service each time would take the suite onto
+# the network, slow it by an order of magnitude, and turn an outage of that
+# service into test failures.  ``app.services.auth_service`` reads the variable
+# at each call, so a test of the check itself turns it on with ``monkeypatch``
+# after replacing ``requests.get``.
+os.environ["HIBP_CHECK_ENABLED"] = "false"
 
 from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
 from tests._worker_database import (
@@ -111,14 +120,13 @@ from tests._shard import SHARD_ENV, apply_shard, parse_shard
 from tests._app_fixtures import (
     _calendar_sweep,
     _seeded_snapshots,
-    app,
+    _app,
     below_the_old_credit_drop,
     below_the_transfer_column_drop,
-    client,
-    db,
-    disable_hibp_check,
+    _client,
     each_request_has_its_own_g,
     fast_bcrypt,
+    own_database,
     owner_client,
     seeded_world,
     setup_database,
@@ -128,14 +136,14 @@ from tests._seed_owner_fixtures import (
     auth_client,
     bare_auth_client,
     bare_periods,
-    bare_user,
+    _bare_user,
     bare_user_with_cadence,
     no_two_factor_client,
     seed_periods,
     seed_periods_52,
     seed_periods_today,
     seed_schedule_at_cadence,
-    seed_user,
+    _seed_user,
 )
 from tests._cross_page_fixtures import (
     cross_page_investment_ctx,
@@ -153,7 +161,7 @@ from tests._other_user_fixtures import (
     second_user,
     seed_companion,
     seed_second_periods,
-    seed_second_user,
+    _seed_second_user,
 )
 from tests._dataset_fixtures import (
     seed_entry_template,
@@ -260,7 +268,7 @@ def pytest_sessionfinish():
     """Drop the per-pytest-worker database if one stands, AND emit the profile summary.
 
     Pytest invokes this hook at the end of every session -- including
-    failed sessions.  The ``db`` fixture drops each test's database as
+    failed sessions.  The ``own_database`` fixture drops each test's database as
     the test ends and ``setup_database`` drops the bootstrap's, so on
     an ordinary session the name is already free and this drop finds
     nothing; it is there for a session that ended with a database
@@ -278,8 +286,8 @@ def pytest_sessionfinish():
         context would require either keeping the session-scoped app
         alive via module-level state or building a new app, both
         of which add complexity for the same end state.  The per-
-        test ``db`` fixture already calls ``_db.session.remove`` and
-        ``_db.engine.dispose`` inside its app context after every
+        test ``own_database`` fixture already calls ``db.session.remove`` and
+        ``db.engine.dispose`` inside its app context after every
         test, so by the time this hook runs there are no live
         SQLAlchemy connections to release -- and the
         ``WITH (FORCE)`` clause severs any backend that did

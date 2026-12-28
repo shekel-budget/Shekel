@@ -51,20 +51,19 @@ substring search.
 from __future__ import annotations
 
 import ast
-import pathlib
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import bare_expense_template, load_migration_module
 
 _MIGRATION_FILENAME = "c8f2b6a41d93_add_recurrence_anchor_subtypes.py"
 _MIGRATION = load_migration_module(_MIGRATION_FILENAME)
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS_DIR = REPO_ROOT / "migrations" / "versions"
 _MIGRATION_SOURCE = (_MIGRATIONS_DIR / _MIGRATION_FILENAME).read_text()
 
 #: The one column the migration adds, nullable and unwritten until step R8.
@@ -104,7 +103,7 @@ class TestMigrationRevisionPair:
 class TestNewColumnShape:
     """``max_occurrences`` exists at HEAD, nullable."""
 
-    def test_every_new_column_exists_and_is_nullable(self, app, db):
+    def test_every_new_column_exists_and_is_nullable(self, app):
         """Nullable because it is genuinely optional, not because it is staged.
 
         ``max_occurrences`` is one of the two mutually exclusive closing
@@ -136,7 +135,7 @@ class TestRuleCheckConstraintsReject:
     requires the database to refuse it.
     """
 
-    def test_both_end_bounds_at_once_is_refused(self, app, db, seed_user):
+    def test_both_end_bounds_at_once_is_refused(self, app, seed_user):
         """``end_date`` and ``max_occurrences`` together are rejected.
 
         Two answers to "when does this stop" is a question the engine would
@@ -150,7 +149,7 @@ class TestRuleCheckConstraintsReject:
                 )), {"u": bare_expense_template(db.session, seed_user).id})
             db.session.rollback()
 
-    def test_zero_max_occurrences_is_refused(self, app, db, seed_user):
+    def test_zero_max_occurrences_is_refused(self, app, seed_user):
         """A count bound of zero would mean "never", which NULL already means."""
         with app.app_context():
             with pytest.raises(IntegrityError, match="positive_max_occurrences"):

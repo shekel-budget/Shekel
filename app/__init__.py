@@ -2,31 +2,59 @@
 Shekel Budget App -- Application Factory
 
 Creates and configures the Flask application.  Call create_app()
-with an optional config_name (a key of ``app.config.CONFIG_MAP``)
+with an optional config_name (one of ``app.config.CONFIGURATION_NAMES``)
 to get a fully wired Flask instance.
 """
 
-import importlib
 import os
 from datetime import datetime, timedelta, timezone
 
 from flask import Flask, current_app, request, session as flask_session
+from flask_login import current_user
+from sqlalchemy.exc import ProgrammingError
 
-from app.config import CONFIG_MAP, DeployConfig, configuration_name
+from app import ref_loader, ref_seeds
+from app.config import DEPLOY, configuration, configuration_name
 from app.context_processors import register_context_processors
 from app.db_transaction import register_transaction_boundary
 from app.error_handlers import register_error_handlers
 from app.extensions import csrf, db, login_manager, migrate
 from app.jinja_filters import register_template_filters
+from app.jinja_globals import register_pay_calendar_bound_globals, register_ref_id_globals
 from app.login_gate import register_login_gate
+from app.models.user import User
 from app.rate_limits import limiter
-from app.routes.static_pass import static_file_version
+from app.routes.accounts import accounts_bp
+from app.routes.analytics import analytics_bp
+from app.routes.auth import auth_bp
+from app.routes.card import card_bp
+from app.routes.categories import categories_bp
+from app.routes.charts import charts_bp
+from app.routes.companion import companion_bp
+from app.routes.dashboard import dashboard_bp
+from app.routes.debt_strategy import debt_strategy_bp
+from app.routes.entries import entries_bp
+from app.routes.grid import grid_bp
+from app.routes.health import health_bp
+from app.routes.investment import investment_bp
+from app.routes.loan import loan_bp
+from app.routes.obligations import obligations_bp
+from app.routes.pay_periods import pay_periods_bp
+from app.routes.retirement import retirement_bp
+from app.routes.salary import salary_bp
+from app.routes.savings import savings_bp
+from app.routes.settings import settings_bp
+from app.routes.static_pass import static_pass_bp, static_file_version
+from app.routes.templates import templates_bp
+from app.routes.transactions import transactions_bp
+from app.routes.transfers import transfers_bp
 from app.session_interface import ShekelSessionInterface
 from app.url_converters import register_url_converters
 from app.utils.client_address import (
     believe_forwarded_address_from,
     parse_trusted_networks,
 )
+from app.utils.db_errors import is_schema_behind_code
 from app.utils.logging_config import setup_logging
 from app.utils.session_helpers import (
     SESSION_LAST_ACTIVITY_KEY,
@@ -35,13 +63,22 @@ from app.utils.session_helpers import (
 )
 
 
-def create_app(config_name=None, *, init_ref_cache=True):
+def create_app(
+    config_name: str | None = None,
+    *,
+    database_url: str | None = None,
+    init_ref_cache: bool = True,
+) -> Flask:
     """Build and return the configured Flask application.
 
     Args:
-        config_name: A key of ``app.config.CONFIG_MAP``.
+        config_name: One of ``app.config.CONFIGURATION_NAMES``.
                      Defaults to the FLASK_ENV environment variable
                      or 'development' if unset.
+        database_url: The database to connect to, whatever the
+                     environment names: for a script that must use one
+                     in particular.  ``None`` (the default) uses the
+                     one the configuration reads from the environment.
         init_ref_cache: When True (the default -- used by Gunicorn and the
                      dev/test server), eagerly populate ``ref_cache`` and
                      register the ref-id Jinja globals at app creation.  Set
@@ -50,7 +87,7 @@ def create_app(config_name=None, *, init_ref_cache=True):
                      which runs BEFORE the migrations and the seed that bring
                      new ref rows, and the manual repair seed
                      (``scripts/seed_ref_tables.py``, ruling R-BAL123).
-                     ``ref_cache.init`` treats a missing row in an existing
+                     ``ref_loader.load`` treats a missing row in an existing
                      ref table as fatal (a genuine seed/data drift), so
                      eager-initing it before the seed would raise -- exactly
                      the window both hosts must run through.
@@ -73,12 +110,7 @@ def create_app(config_name=None, *, init_ref_cache=True):
     # --- Configuration ---------------------------------------------------
     if config_name is None:
         config_name = configuration_name()
-    config_class = CONFIG_MAP.get(config_name)
-    if config_class is None:
-        raise ValueError(f"Unknown config_name: {config_name!r}")
-    # Built, not copied off the class: ``from_object`` instantiates nothing,
-    # so ProdConfig's refusals ran in no boot until finding#2652.
-    app.config.from_object(config_class())
+    app.config.from_mapping(configuration(config_name, database_url))
 
     # --- The client's real address ---------------------------------------
     # Parsed here so a malformed trusted list refuses start, before the
@@ -92,7 +124,7 @@ def create_app(config_name=None, *, init_ref_cache=True):
 
     # Not under the deploy's configuration: it serves no sign-in, so MFA is
     # not unavailable there, and it holds no web secret (ruling#3413).
-    if config_class is not DeployConfig and not app.config.get("TOTP_ENCRYPTION_KEY"):
+    if config_name != DEPLOY and not app.config.get("TOTP_ENCRYPTION_KEY"):
         app.logger.warning(
             "TOTP_ENCRYPTION_KEY is not set. Every account must set up "
             "two-factor, which needs it, so no one can sign in until this key "
@@ -103,13 +135,6 @@ def create_app(config_name=None, *, init_ref_cache=True):
     _bind_extensions(app)
 
     # Flask-Login user loader callback.
-    # Pylint: ``import-outside-toplevel`` -- app-factory pattern: importing a
-    # model eagerly loads the whole ``app.models`` graph (every model is
-    # registered there for Alembic discovery), so it is deferred into create_app
-    # rather than run at ``app``-package import time.  (Verified not a cycle:
-    # ``app.models.user`` imports cleanly on its own.)
-    from app.models.user import User  # pylint: disable=import-outside-toplevel
-
     @login_manager.user_loader
     def load_user(user_id):
         """Load a user by ID for Flask-Login session hydration.
@@ -224,13 +249,13 @@ def create_app(config_name=None, *, init_ref_cache=True):
     # Skipped entirely when ``init_ref_cache`` is False: the deploy
     # (``scripts/init_database.py``) and the manual ref seed
     # (``scripts/seed_ref_tables.py``) run BEFORE the rows they seed exist,
-    # and read the cache only after seeding, if at all.  ``ref_cache.init``
+    # and read the cache only after seeding, if at all.  ``ref_loader.load``
     # treats a missing row in an existing ref table as fatal, so
     # eager-initing it on a pre-migration database would raise and abort
     # the deploy (see the create_app docstring).  Gunicorn,
     # the dev server, and the test app always init (the default).
     #
-    # ``ref_cache.init`` is resilient to missing ref tables during the
+    # ``ref_loader.load`` is resilient to missing ref tables during the
     # bootstrap window (a pending migration that creates a new ref
     # table, run via ``flask db upgrade``).  It returns the list of
     # tables that were unavailable; when that list is non-empty we
@@ -243,24 +268,11 @@ def create_app(config_name=None, *, init_ref_cache=True):
     # the ref-cache branch below: they are module constants with no database
     # precondition, and the three forms that read them must render correctly
     # in the bootstrap window too.
-    # Pylint: ``import-outside-toplevel`` -- an app-factory deferral, matching
-    # the ref-cache registration below; the module imports cleanly on its own.
-    from app.jinja_globals import (  # pylint: disable=import-outside-toplevel
-        register_pay_calendar_bound_globals,
-    )
     register_pay_calendar_bound_globals(app)
 
     if init_ref_cache:
-        # Pylint: ``import-outside-toplevel`` -- imported here, after the seed and
-        # migration-check above and inside the app context below, so ``ref_cache.init``
-        # populates against ready ref tables (an app-factory timing deferral, not a
-        # cycle -- ``app.ref_cache`` imports cleanly on its own).
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        # Pylint: ``import-outside-toplevel`` -- registered at the same post-seed point
-        # as ref_cache above; the Jinja globals it adds read the populated cache.
-        from app.jinja_globals import register_ref_id_globals  # pylint: disable=import-outside-toplevel
         with app.app_context():
-            unavailable_ref_tables = ref_cache.init(db.session)
+            unavailable_ref_tables = ref_loader.load(db.session)
 
         if not unavailable_ref_tables:
             register_ref_id_globals(app)
@@ -354,8 +366,9 @@ def _bind_extensions(app):
     ``csrf.init_app``, or between it and ``limiter.init_app``, would undo that
     silently: the hook-order list in ``tests/test_routes/test_auth_required.py``
     fails on either move, and the form-token arm of
-    ``tests/test_routes/test_xbn_sign_in_lock.py`` on the first (``TestConfig``
-    switches the limiter off, so no behavioural arm reaches the second).
+    ``tests/test_routes/test_xbn_sign_in_lock.py`` on the first (the suite's
+    configuration switches the limiter off, so no behavioural arm reaches the
+    second).
 
     ``setup_logging``'s hook still RESOLVES the acting user and hands it to
     :func:`app.db_transaction.bind_request_actor`, which tells the transaction
@@ -375,32 +388,20 @@ def _bind_extensions(app):
     app.session_interface = ShekelSessionInterface()
 
 
-# Route modules registered (IN ORDER) by ``_register_blueprints``.  Each
-# exposes a ``<name>_bp`` Flask Blueprint.  They are imported lazily inside the
-# function (every route module imports ``app``, so a module-level import here
-# would cycle).  Registration order is significant -- URL-rule precedence and
-# error-handler resolution -- so this tuple IS the canonical order.  Adding a
-# route module is a one-line append here; a module that breaks the ``<name>_bp``
-# convention fails loud (``AttributeError`` at startup), never silently.
-_BLUEPRINT_MODULES = (
-    "auth", "grid", "transactions", "templates", "pay_periods", "accounts",
-    "categories", "settings", "salary", "transfers", "savings", "loan",
-    "card", "investment", "retirement", "charts", "analytics", "dashboard",
-    "debt_strategy", "obligations", "health", "entries", "companion",
-    "static_pass",
+#: Every blueprint, in the order it is registered, which decides the rule that wins where two
+#: match an address.
+_BLUEPRINTS = (
+    auth_bp, grid_bp, transactions_bp, templates_bp, pay_periods_bp, accounts_bp, categories_bp,
+    settings_bp, salary_bp, transfers_bp, savings_bp, loan_bp, card_bp, investment_bp,
+    retirement_bp, charts_bp, analytics_bp, dashboard_bp, debt_strategy_bp, obligations_bp,
+    health_bp, entries_bp, companion_bp, static_pass_bp,
 )
 
 
 def _register_blueprints(app):
-    """Import (lazily) and register every route blueprint.
-
-    Lazy per-module import avoids the blueprint<->``app`` cycle that a
-    module-level import would create.  See ``_BLUEPRINT_MODULES`` for the
-    canonical registration order and the ``<name>_bp`` naming convention.
-    """
-    for name in _BLUEPRINT_MODULES:
-        module = importlib.import_module(f"app.routes.{name}")
-        app.register_blueprint(getattr(module, f"{name}_bp"))
+    """Register every blueprint of :data:`_BLUEPRINTS` on *app*, in its order."""
+    for blueprint in _BLUEPRINTS:
+        app.register_blueprint(blueprint)
 
 
 def _idle_session_is_fresh():
@@ -495,11 +496,6 @@ def _register_session_activity_refresh(app):
     real activity is to write it on every request.  Cookie size
     impact is negligible (one ISO-8601 string).
     """
-    # Pylint: ``import-outside-toplevel`` -- imported inside this registration
-    # helper (app-factory pattern), kept out of ``app``-package import.
-    # pylint: disable=import-outside-toplevel
-    from flask_login import current_user
-
     @app.before_request
     def _refresh_last_activity():
         """Stamp ``_session_last_activity_at`` for the current request.
@@ -742,17 +738,8 @@ def _seed_ref_tables():
     trigger's refusal propagates instead of being skipped as a schema
     that is merely behind (plan step balance:X-dj).
     """
-    # Pylint: ``import-outside-toplevel`` -- ref_seeds (which imports the
-    # ``app.models`` graph) is loaded only on the dev/test bootstrap path, not at
-    # every ``app``-package import (app-factory deferral, not a cycle).
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy.exc import ProgrammingError
-
-    from app.ref_seeds import seed_reference_data
-    from app.utils.db_errors import is_schema_behind_code
-
     try:
-        seed_reference_data(db.session)
+        ref_seeds.seed_reference_data(db.session)
         db.session.commit()
     except ProgrammingError as exc:
         db.session.rollback()

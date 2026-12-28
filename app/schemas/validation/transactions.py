@@ -61,7 +61,7 @@ class TransactionUpdateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs, and what is typed over a payment being undone.
 
         An empty input on a nullable field is None.
@@ -69,7 +69,7 @@ class TransactionUpdateSchema(BaseSchema):
         return _without_the_undone_payment(_normalize_empty_inputs(self, data))
 
     @validates_schema
-    def reject_an_undo_that_names_no_version(self, data, **kwargs):
+    def reject_an_undo_that_names_no_version(self, data, **_kwargs):
         """Refuse an undo that does not say which version of the row it was drawn from."""
         reject_undo_without_its_version(data)
 
@@ -96,7 +96,7 @@ class TransactionUpdateSchema(BaseSchema):
     )
 
     @validates_schema
-    def reject_a_figure_that_does_not_say_what_was_rendered(self, data, **kwargs):
+    def reject_a_figure_that_does_not_say_what_was_rendered(self, data, **_kwargs):
         """Refuse an ``estimated_amount`` with no rendered companion (**R-JR**).
 
         See
@@ -107,7 +107,7 @@ class TransactionUpdateSchema(BaseSchema):
         reject_figure_without_its_rendered_companion(data, "estimated_amount")
 
     @validates_schema
-    def reject_a_day_that_does_not_say_what_was_rendered(self, data, **kwargs):
+    def reject_a_day_that_does_not_say_what_was_rendered(self, data, **_kwargs):
         """Refuse a ``credit_on`` with no rendered companion, by the same rule (step#5160).
 
         Alone it cannot be told from the day the popup drew, which says nothing
@@ -116,7 +116,7 @@ class TransactionUpdateSchema(BaseSchema):
         reject_figure_without_its_rendered_companion(data, "credit_on")
 
     @validates_schema
-    def reject_a_due_date_that_does_not_say_what_was_rendered(self, data, **kwargs):
+    def reject_a_due_date_that_does_not_say_what_was_rendered(self, data, **_kwargs):
         """Refuse a ``due_date`` with no rendered companion, by the same rule (step#6885).
 
         Alone it cannot be told from the day the box was drawn with.  A page drawn before
@@ -125,7 +125,7 @@ class TransactionUpdateSchema(BaseSchema):
         reject_figure_without_its_rendered_companion(data, "due_date")
 
     @validates_schema
-    def reject_an_answer_that_does_not_say_what_was_rendered(self, data, **kwargs):
+    def reject_an_answer_that_does_not_say_what_was_rendered(self, data, **_kwargs):
         """Refuse a paycheck's own answer with no rendered companion, by the same rule.
 
         Alone it cannot be told from the button the card drew pressed (step#6530).
@@ -332,7 +332,7 @@ class InlineTransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
     companion_visible = fields.Boolean(load_default=False)
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -388,7 +388,7 @@ class MarkDoneSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None.
 
         HTML forms always submit every <input> element, including
@@ -410,6 +410,35 @@ class MarkDoneSchema(BaseSchema):
     )
 
 
+class EnvelopeCloseSchema(BaseSchema):
+    """What a companion's "Close this envelope" posts: the figures its question named.
+
+    Both are compared with what is true now and nothing else is done with either
+    (``routes.transactions.companion_envelope.close_envelope``), so no range is asked
+    of them.  Both are required, as :class:`TransactionReopenSchema`'s version is:
+    the card is the one page that posts here (step#7082).
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **_kwargs):
+        """Read a blank *spent* as ``None``: nothing was bought, which is an answer."""
+        return _normalize_empty_inputs(self, data)
+
+    plan = fields.Decimal(required=True)
+    #: Blank where nothing was bought: the question is then whether to record it all.
+    spent = fields.Decimal(required=True, allow_none=True)
+
+
+class TransactionReopenSchema(BaseSchema):
+    """What a companion's Undo posts: the version of the row its card was drawn at.
+
+    Required, unlike the popup's: the card this door answers is the one page that
+    posts to it, so a request without one was not made by a page (step#7082).
+    """
+
+    version_id = RowId(required=True, validate=validate.Range(min=1))
+
+
 class TransactionDeleteSchema(BaseSchema):
     """What a row's delete dialog NAMED, sent back as the DELETE's query string.
 
@@ -422,7 +451,7 @@ class TransactionDeleteSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Map an empty field to ``None``: a dialog that named nothing."""
         return _normalize_empty_inputs(self, data)
 

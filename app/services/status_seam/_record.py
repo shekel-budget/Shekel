@@ -54,7 +54,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
-from app.services.money_moved import payment_of
+from app.services.money_moved import payment_of, spent_on
 from app.services.settle_day import (
     SettleDay,
     settle_day_of,
@@ -293,9 +293,8 @@ class Settlement:
 def _source_named(figure_source_id: int) -> MovementFigureSourceEnum:
     """Return WHO wrote a figure, decoded from its ``ref.movement_figure_sources`` id.
 
-    The one decoding, read for a row's covering movement
-    (:func:`_movement_settlement`) and a transfer's settled figure
-    (:func:`recorded_settlement`'s transfer arm).
+    The one decoding, read by :func:`recorded_settlement` for a row's covering
+    movement and for a transfer's settled figure.
 
     Raises:
         KeyError: When *figure_source_id* names no
@@ -320,12 +319,13 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     **A plan row's record is read off its COVERING MOVEMENT** (plan step
     ``balance:X-bi-4b-1``, ruling **R-BAL80**): the row stores no writer --
     it never did -- and the movement the seam wrote for the record is where
-    the figure and its source live (``amount``, ``figure_source_id``; the
-    row's own ``settled_amount`` / ``settled_basis_id`` were a stale cache of
-    it, read by nothing here since 4b-1 and deleted at ``X-bi-4b-2``).
+    the figure and its source live (the row's own ``settled_amount`` /
+    ``settled_basis_id`` were a stale cache of it, read by nothing here since
+    4b-1 and deleted at ``X-bi-4b-2``).
     Three answers, total over what a row can hold:
 
-    * a covering movement -- its figure and its source;
+    * a covering movement -- what was spent on the row, which is that one payment
+      (ruling **R-BAL78**), by its bank line where one is matched, and who wrote it;
     * none, and the row is SETTLED -- ``Settlement(None, None)``: the row's
       entries ARE its record (an envelope's purchases; a close of nothing,
       ruling **R-BAL82**);
@@ -367,25 +367,14 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
         if stored is None:
             return None
         return Settlement(
-            amount=stored.figure, source=_source_named(stored.source_id),
+            amount=parent.settled_figure, source=_source_named(stored.source_id),
         )
-    return _recorded(_payment_row(parent), parent.status_id)
-
-
-def _recorded(
-    movement: Optional[TransactionEntry], status_id: int,
-) -> Optional[Settlement]:
-    """Return the record a row holding *movement* in *status_id* states.
-
-    :func:`recorded_settlement`'s row arm: the covering movement's figure and
-    source when there is one; ``Settlement(None, None)`` for a SETTLED row
-    with none (its entries are its record, ruling **R-BAL82**); else
-    ``None``.  A transfer's record is its own column pair (the function's
-    other arm) since plan step ``balance:X-bi-6-4d-2``.
-    """
+    movement = _payment_row(parent)
     if movement is not None:
-        return _movement_settlement(movement)
-    if status_id in settled_status_ids():
+        return Settlement(
+            amount=spent_on(parent), source=_source_named(movement.figure_source_id),
+        )
+    if parent.status_id in settled_status_ids():
         return Settlement(amount=None, source=None)
     return None
 
@@ -601,31 +590,6 @@ def is_put_on_a_card(row: Transaction) -> bool:
     """
     card = card_paid_on(row)
     return card is not None and card.id != row.account_id
-
-
-def _movement_settlement(movement) -> Settlement:
-    """Return the :class:`Settlement` a row's covering movement states.
-
-    The leaf :func:`recorded_settlement`'s row arm reads through.  It was
-    published from leaf ``X-bi-6-1`` for a transfer's leg, whose recorded
-    figure was read off its side's record; a transfer's figure is its own
-    since plan step ``balance:X-bi-6-4d-2`` (:func:`recorded_settlement`'s
-    transfer arm), so the one reader left is the row's.
-
-    Args:
-        movement: A :class:`~app.models.transaction_entry.TransactionEntry`
-            with ``covers_settlement`` set.
-
-    Returns:
-        Its figure and who wrote it.
-
-    Raises:
-        KeyError: When the movement's ``figure_source_id`` names no member of
-            its enum (:func:`_source_named`).
-    """
-    return Settlement(
-        amount=movement.amount, source=_source_named(movement.figure_source_id),
-    )
 
 
 def correction_record(

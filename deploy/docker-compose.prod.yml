@@ -462,7 +462,7 @@ services:
       # the Cloudflare tunnel alike, so one passkey serves both roads.
       # The base file passes a bundled install's from ``.env``; this
       # value replaces it, and the app refuses to start without one, or
-      # with one no browser writes (app/config.py, ProdConfig).  The test
+      # with one no browser writes (app/config.py, _production).  The test
       # site's origin is its own, and so are its passkeys.
       PASSKEY_ORIGIN: https://shekel.saltyreformed.com
       # Shared mode: the in-stack ``backend`` bridge no longer carries

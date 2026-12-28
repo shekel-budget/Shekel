@@ -12,6 +12,7 @@ from itertools import islice
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import (
     pay_era_write,
     pay_period_admin,
@@ -85,9 +86,7 @@ class TestExtendMaterialisesThePlan:
             for era in schedule_for(user_id).eras
         ]
 
-    def test_it_records_the_covering_eras_paydays_then_the_later_eras_first(
-        self, app, db, bare_user,
-    ):
+    def test_it_records_the_covering_eras_paydays_then_the_later_eras_first(self, app, bare_user):
         """01-31 first; then 02-22 and 03-01 -- what the regenerate wrote, re-recorded.
 
         Two extends rather than one of three, because "the door continues
@@ -113,7 +112,7 @@ class TestExtendMaterialisesThePlan:
             assert calendar.periods[-1].end_date == date(2030, 3, 7)
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_it_mints_and_retires_NOTHING(self, app, db, bare_user):
+    def test_it_mints_and_retires_NOTHING(self, app, bare_user):
         """The eras describe the plan before and after: PC-509's mint-and-retire is gone.
 
         The old door recorded 02-01, minted a third era there and retired
@@ -130,9 +129,7 @@ class TestExtendMaterialisesThePlan:
 
             assert self._eras_of(user_id) == self._ERAS
 
-    def test_the_days_are_a_prefix_of_the_sequence_both_fences_read(
-        self, app, db, bare_user,
-    ):
+    def test_the_days_are_a_prefix_of_the_sequence_both_fences_read(self, app, bare_user):
         """The floor and the ceiling hold by IDENTITY, so neither is asked.
 
         The door's days are ``planned_paydays_after`` over the stored eras
@@ -171,7 +168,7 @@ class TestExtendMaterialisesThePlan:
             pay_period_batch.reject_skipped_paycheck(record, recorded, standing)
 
     def test_the_top_up_below_a_LONGER_cadence_era_no_longer_meets_the_ceiling(
-        self, app, db, bare_user,
+        self, app, bare_user,
     ):
         """Ruling R-PC76's transitional hazard, closed: no refusal on the read path.
 
@@ -223,9 +220,7 @@ class TestExtendMaterialisesThePlan:
                 (date(2030, 1, 4), 7), (date(2030, 2, 1), 30),
             ]
 
-    def test_the_event_names_the_era_COVERING_the_first_day_recorded(
-        self, app, db, bare_user, caplog,
-    ):
+    def test_the_event_names_the_era_COVERING_the_first_day_recorded(self, app, bare_user, caplog):
         """``cadence_days=14`` for an owner whose LATEST era is the 7-day one.
 
         The event's rhythm is the one the first recorded payday was planned

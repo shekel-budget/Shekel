@@ -196,7 +196,7 @@ _THREE_SUBJECTS = (
 )
 
 
-def refuse_unkeyable_row_members(bind) -> None:
+def refuse_unkeyable_row_members(bind: sa.Connection) -> None:
     """Refuse the upgrade while any row member has no payment to re-key onto.
 
     **Module-level so a test can DRIVE each refusal** (the chain's own

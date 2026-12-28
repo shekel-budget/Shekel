@@ -139,10 +139,9 @@ def _browser() -> Iterator[Browser]:
 
 
 @pytest.fixture(name="phone")
-def _phone(browser, auth_client, world) -> Iterator[Grid]:
-    """The owner's grid on a phone held upright."""
-    # Pylint: ``unused-argument`` -- the items must be there before the page is opened.
-    # pylint: disable=unused-argument
+def _phone(request, browser, auth_client) -> Iterator[Grid]:
+    """The owner's grid on a phone held upright, its items there before it is opened."""
+    request.getfixturevalue("world")
     window = browser.new_context(viewport=PHONE, has_touch=True, is_mobile=True)
     grid = Grid(window.new_page(), auth_client)
     grid.visit()
@@ -151,10 +150,9 @@ def _phone(browser, auth_client, world) -> Iterator[Grid]:
 
 
 @pytest.fixture(name="computer")
-def _computer(browser, auth_client, world) -> Iterator[Grid]:
-    """The owner's grid in a computer's window."""
-    # Pylint: ``unused-argument`` -- the items must be there before the page is opened.
-    # pylint: disable=unused-argument
+def _computer(request, browser, auth_client) -> Iterator[Grid]:
+    """The owner's grid in a computer's window, its items there before it is opened."""
+    request.getfixturevalue("world")
     window = browser.new_context(viewport=COMPUTER)
     grid = Grid(window.new_page(), auth_client)
     grid.visit()
@@ -192,7 +190,7 @@ def _buy(grid: Grid, envelope: Transaction, amount: str, *, on_the_card: bool = 
     grid.page.fill(f'{form} [name="amount"]', amount)
     grid.page.fill(f'{form} [name="description"]', "Store")
     if on_the_card:
-        grid.page.check(f'{form} [name="is_credit"]')
+        grid.tap(f'{form} label.btn:has-text("Credit card")')
     grid.tap(f"{form} button[type=submit]")
     grid.settle()
 

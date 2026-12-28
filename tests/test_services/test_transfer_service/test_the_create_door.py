@@ -18,10 +18,12 @@ from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.amount_ownership import derived_ownership
 from app.exceptions import NotFoundError, ValidationError
+from app.extensions import db
 from tests._events import events_of
 from tests._test_helpers import (
     create_loan_account,
     generate_transfer_of,
+    LoanSpec,
     record_paydays_across_a_hole,
     rhythm_of,
     transfer_amount,
@@ -170,7 +172,7 @@ class TestCreateTransfer:
 
             assert _reread(xfer.id).name == "Mortgage Payment"
 
-    def test_returns_transfer_object(self, app, db, transfer_data):
+    def test_returns_transfer_object(self, app, transfer_data):
         """create_transfer returns a Transfer with a valid ID."""
         with app.app_context():
             xfer = _create_basic_transfer(transfer_data)
@@ -201,7 +203,7 @@ class TestCreateTransfer:
 class TestCreateTransferValidation:
     """Tests for create_transfer input validation."""
 
-    def test_zero_amount_rejected(self, app, db, transfer_data):
+    def test_zero_amount_rejected(self, app, transfer_data):
         """Zero amount raises ValidationError."""
         with app.app_context():
             td = transfer_data
@@ -219,7 +221,7 @@ class TestCreateTransferValidation:
                     ),
                 )
 
-    def test_negative_amount_rejected(self, app, db, transfer_data):
+    def test_negative_amount_rejected(self, app, transfer_data):
         """Negative amount raises ValidationError."""
         with app.app_context():
             td = transfer_data
@@ -237,7 +239,7 @@ class TestCreateTransferValidation:
                     ),
                 )
 
-    def test_same_account_rejected(self, app, db, transfer_data):
+    def test_same_account_rejected(self, app, transfer_data):
         """Same from and to account raises ValidationError."""
         with app.app_context():
             td = transfer_data
@@ -255,7 +257,7 @@ class TestCreateTransferValidation:
                     ),
                 )
 
-    def test_transfer_out_of_a_loan_is_rejected(self, app, db, transfer_data):
+    def test_transfer_out_of_a_loan_is_rejected(self, app, transfer_data):
         """A transfer whose SOURCE is an amortizing loan raises ValidationError.
 
         Money cannot be transferred OUT of a loan (the loan as ``from_account``):
@@ -268,10 +270,11 @@ class TestCreateTransferValidation:
         with app.app_context():
             td = transfer_data
             loan = create_loan_account(
-                {"user": td["user"], "scenario": td["scenario"]},
-                db.session, name="Mortgage",
-                principal=Decimal("250000.00"), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), term=360,
+                {"user": td["user"], "scenario": td["scenario"]}, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2025, 1, 1),
+                ),
             )
             db.session.commit()
             transfers_before = db.session.query(Transfer).count()
@@ -292,7 +295,7 @@ class TestCreateTransferValidation:
             # The guard fired before any write: no transfer (and so no shadows).
             assert db.session.query(Transfer).count() == transfers_before
 
-    def test_wrong_user_account_rejected(self, app, db, transfer_data, second_user):
+    def test_wrong_user_account_rejected(self, app, transfer_data, second_user):
         """Account belonging to another user raises NotFoundError."""
         with app.app_context():
             td = transfer_data
@@ -310,7 +313,7 @@ class TestCreateTransferValidation:
                     ),
                 )
 
-    def test_nonexistent_account_rejected(self, app, db, transfer_data):
+    def test_nonexistent_account_rejected(self, app, transfer_data):
         """Non-existent account ID raises NotFoundError."""
         with app.app_context():
             td = transfer_data
@@ -328,7 +331,7 @@ class TestCreateTransferValidation:
                     ),
                 )
 
-    def test_wrong_user_period_rejected(self, app, db, transfer_data, second_user):
+    def test_wrong_user_period_rejected(self, app, transfer_data, second_user):
         """Period belonging to another user raises NotFoundError."""
         with app.app_context():
             td = transfer_data
@@ -355,7 +358,7 @@ class TestCreateTransferValidation:
                     ),
                 )
 
-    def test_wrong_user_category_rejected(self, app, db, transfer_data, second_user):
+    def test_wrong_user_category_rejected(self, app, transfer_data, second_user):
         """Category belonging to another user raises NotFoundError."""
         with app.app_context():
             td = transfer_data
@@ -378,7 +381,7 @@ class TestCreateTransferValidation:
     @pytest.mark.parametrize("priced_by", ["its_own_figure", "its_template"])
     @pytest.mark.parametrize("settled", [StatusEnum.DONE, StatusEnum.RECEIVED])
     def test_a_settled_status_is_refused_before_any_row_exists(
-        self, app, db, transfer_data, settled, priced_by,
+        self, app, transfer_data, settled, priced_by,
     ):
         """A transfer is created unsettled: a settled status writes no row.
 
@@ -435,9 +438,7 @@ class TestCreateTransferValidation:
                 )
             assert owned.count() == before
 
-    def test_a_status_no_row_carries_is_refused_by_its_foreign_key(
-        self, app, db, transfer_data,
-    ):
+    def test_a_status_no_row_carries_is_refused_by_its_foreign_key(self, app, transfer_data):
         """A status id no ``ref.statuses`` row carries meets the foreign key.
 
         The settled-status refusal reads the status row, and ``db.session.get``
@@ -466,7 +467,7 @@ class TestCreateTransferValidation:
                 )
             db.session.rollback()
 
-    def test_invalid_amount_string_rejected(self, app, db, transfer_data):
+    def test_invalid_amount_string_rejected(self, app, transfer_data):
         """Non-numeric amount raises ValidationError."""
         with app.app_context():
             td = transfer_data

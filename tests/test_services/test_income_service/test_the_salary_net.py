@@ -2,6 +2,9 @@
 
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
@@ -36,9 +39,8 @@ class TestSalaryNetFor:
     by the row's declaration rather than by ``is_override``.
     """
 
-    def test_recomputes_live_ignoring_stored_amount(
-        self, app, db, seed_user, seed_periods, tax_law,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_recomputes_live_ignoring_stored_amount(self, app, seed_user, tax_law):
         """A salary-linked income row maps to what its PROFILE pays.
 
         The row is the engine's, RE-PRICED by its owner to a deliberately
@@ -73,8 +75,9 @@ class TestSalaryNetFor:
             assert overrides == {txn.id: expected_net}
             assert overrides[txn.id] != Decimal("1.00")
 
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_a_period_this_owners_calendar_does_NOT_hold_is_refused(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user,
     ):
         """A ``pay_period_id`` off this owner's calendar answers ``None``.
 
@@ -114,9 +117,8 @@ class TestSalaryNetFor:
                 profile.template_id, foreign_period_id,
             ) is None
 
-    def test_prices_by_the_DEFINITION_and_never_by_the_rows_status(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_prices_by_the_DEFINITION_and_never_by_the_rows_status(self, app, seed_user):
         """What a paycheck is WORTH does not depend on whether it still counts.
 
         **This case asserted the opposite until plan step X-au-d**, and the
@@ -156,7 +158,7 @@ class TestSalaryNetFor:
             # The cadence the engine needs to write its row; no price, because
             # nothing here prices this row and an empty series is what refuses
             # a producer that tried.
-            make_every_period_rule(db.session, other_template)
+            make_every_period_rule(other_template)
             db.session.commit()
 
             periods = all_periods(user_id)
@@ -195,9 +197,8 @@ class TestSalaryNetFor:
                 "re-added inside a pricing rule (finding N-262)"
             )
 
-    def test_empty_when_no_salary_definition_prices_the_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_empty_when_no_salary_definition_prices_the_row(self, app, seed_user):
         """A row no salary profile's template names has no answer here."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -220,7 +221,7 @@ class TestSalaryNetFor:
             )
             db.session.add(unlinked)
             db.session.flush()
-            make_every_period_rule(db.session, unlinked)
+            make_every_period_rule(unlinked)
             db.session.commit()
             txn = _make_txn(
                 seed_user, all_periods(user_id)[3],
@@ -241,9 +242,8 @@ class TestLiveIncomeThroughBalanceResolver:
     one.  The class stays because the surfaces still have to reach that answer.
     """
 
-    def test_a_declared_salary_row_reaches_the_grid_and_the_BALANCE(
-        self, app, db, seed_user, seed_periods, tax_law,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_declared_salary_row_reaches_the_grid_and_the_BALANCE(self, app, seed_user, tax_law):
         """A declared salary income row contributes its profile's net to both.
 
         $104,000 profile, no deductions, no tax configs seeded -> net = gross =
@@ -312,9 +312,8 @@ class TestLiveIncomeThroughBalanceResolver:
                 f"{expected_net}, got {result[period.id] - prior}"
             )
 
-    def test_overridden_income_row_keeps_user_value(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_overridden_income_row_keeps_user_value(self, app, seed_user):
         """A salary income row that OWNS its figure is not recomputed.
 
         The non-vacuity partner for the case above, and the one whose REASON

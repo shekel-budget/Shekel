@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.settled_figure import SettledFigure
 from app.services import transfer_service
@@ -29,6 +29,8 @@ from ._helpers import (
     _parent_transfer_id,
     _stale_income_twin,
     _accounts,
+    _into_savings,
+    _by_side,
     _new_category,
     _set,
 )
@@ -59,19 +61,19 @@ def _plant_zero_close(xfer, day):
     arm requires of a settled transfer.  Run at the downgraded state.
     """
     paid = _status_id("Paid")
-    entered = _db.session.execute(text(
+    entered = db.session.execute(text(
         "SELECT id FROM ref.settled_day_bases WHERE name = 'entered'"
     )).scalar_one()
-    _db.session.execute(text(
+    db.session.execute(text(
         "UPDATE budget.transfers SET status_id = :p, settled_figure = 0.00, "
         "settled_figure_source_id = (SELECT id FROM "
         "ref.movement_figure_sources WHERE name = 'typed') WHERE id = :t"
     ), {"p": paid, "t": xfer.id})
-    _db.session.execute(text(
+    db.session.execute(text(
         "UPDATE budget.transactions SET status_id = :p, "
         "settled_on = :d, settled_day_basis_id = :b WHERE transfer_id = :t"
     ), {"p": paid, "d": day, "b": entered, "t": xfer.id})
-    _db.session.commit()
+    db.session.commit()
     return paid, entered
 
 
@@ -93,7 +95,7 @@ def _write(which, xfer, seed_user):
         )
     elif which == "restore":
         transfer_service.hide_transfer(xfer.id, user_id)
-        _db.session.commit()
+        db.session.commit()
         transfer_service.restore_transfer(xfer.id, user_id)
     elif which == "a_to_b_to_a":
         kept = _transfer(xfer.id)["category_id"]
@@ -101,11 +103,11 @@ def _write(which, xfer, seed_user):
             xfer.id, user_id,
             category_id=seed_user["categories"]["Groceries"].id,
         )
-        _db.session.commit()
+        db.session.commit()
         transfer_service.update_transfer(xfer.id, user_id, category_id=kept)
     else:
         transfer_service.update_transfer(xfer.id, user_id, notes="a note")
-    _db.session.commit()
+    db.session.commit()
 
 
 class TestATransferWrittenSince:
@@ -113,7 +115,7 @@ class TestATransferWrittenSince:
 
     @pytest.mark.parametrize("which", _WRITES)
     def test_its_twins_are_built_from_it_and_keep_their_identity(
-        self, app, db, seed_user, seed_periods, which,
+        self, app, seed_user, seed_periods, which,
     ):
         """Every written transfer's twins: the transfer's values, the kept id.
 
@@ -123,16 +125,10 @@ class TestATransferWrittenSince:
         counter are the kept ones.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0], amount=Decimal("90.00"),
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0], amount=Decimal("90.00"))[0]
             _downgrade()
             stale = _stale_income_twin(seed_user, xfer)
-            kept = {income: _twin_of(xfer.id, income=income)
-                    for income in (False, True)}
+            kept = _by_side(xfer)
             _upgrade()
             _write(which, xfer, seed_user)
             _downgrade()
@@ -152,7 +148,7 @@ class TestATransferWrittenSince:
             _upgrade()
 
     def test_a_save_that_changes_nothing_leaves_its_twins_as_kept(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A save restating every value writes no row, so the twins are exact.
 
@@ -163,12 +159,7 @@ class TestATransferWrittenSince:
         kept -- the one residue of the counter's test, and on a hidden row.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             _stale_income_twin(seed_user, xfer)
             kept = _twin_rows([xfer.id])
@@ -185,9 +176,7 @@ class TestATransferWrittenSince:
             assert _twin_rows([xfer.id]) == kept
             _upgrade()
 
-    def test_a_figure_typed_since_comes_back_derived(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_figure_typed_since_comes_back_derived(self, app, seed_user, seed_periods):
         """Kept legs owning 100.00, the parent re-typed to 400.00: both derive.
 
         The code below wrote a typed figure onto both legs, so kept legs can
@@ -228,17 +217,10 @@ class TestATransferWrittenSince:
                 assert _figures(xfer.id) == derived
             _upgrade()
 
-    def test_an_unwritten_owned_figure_comes_back_exactly(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_unwritten_owned_figure_comes_back_exactly(self, app, seed_user, seed_periods):
         """Kept legs owning 100.00 under an unwritten parent: kept, as owned."""
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0], amount=Decimal("100.00"),
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0], amount=Decimal("100.00"))[0]
             _downgrade()
             db.session.execute(text(
                 "UPDATE budget.transactions SET estimated_amount = 100.00, "
@@ -251,9 +233,7 @@ class TestATransferWrittenSince:
             assert _figures(xfer.id) == [(Decimal("100.00"), None)] * 2
             _upgrade()
 
-    def test_an_override_flag_set_since_is_on_both_twins(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_override_flag_set_since_is_on_both_twins(self, app, seed_user, seed_periods):
         """A transfer flagged ``is_override`` after the upgrade: both twins say so.
 
         The update below this revision mirrored the flag onto both twins, so
@@ -261,12 +241,7 @@ class TestATransferWrittenSince:
         unflagged birth.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0], amount=Decimal("20.00"),
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0], amount=Decimal("20.00"))[0]
             _downgrade()
             _upgrade()
             transfer_service.update_transfer(
@@ -281,17 +256,10 @@ class TestATransferWrittenSince:
             ]
             _upgrade()
 
-    def test_a_soft_delete_since_comes_back_hidden(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_soft_delete_since_comes_back_hidden(self, app, seed_user, seed_periods):
         """A transfer hidden after the upgrade gets hidden twins (cp1 review M-2)."""
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             _upgrade()
             transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
@@ -303,9 +271,7 @@ class TestATransferWrittenSince:
             ]
             _upgrade()
 
-    def test_a_zero_close_reverted_and_closed_again_has_no_day(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_zero_close_reverted_and_closed_again_has_no_day(self, app, seed_user, seed_periods):
         """A kept ``$0.00`` close re-closed since comes back dateless (cp1 review L-1).
 
         Its status is the kept one again, so a comparison of status alone
@@ -313,12 +279,7 @@ class TestATransferWrittenSince:
         day anywhere (ruling R-BAL230), and the counter sees the writes.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer, savings, _van = _into_savings(seed_user, seed_periods[0])
             _downgrade()
             paid, _entered = _plant_zero_close(xfer, seed_periods[0].start_date)
             _upgrade()
@@ -354,9 +315,7 @@ class TestATransferWrittenSince:
                 assert twin["settled_day_basis_id"] is None
             _upgrade()
 
-    def test_a_linked_zero_close_passes_the_revision_below(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_linked_zero_close_passes_the_revision_below(self, app, seed_user, seed_periods):
         """A kept ``$0.00`` close linked to a statement: e616's census lets it by.
 
         Below ``e616adf7fe22`` such a close's day, basis and link lived on its
@@ -365,12 +324,7 @@ class TestATransferWrittenSince:
         (``X-bi-6-4d-2``'s cp5 review L-3).
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer, savings, _van = _into_savings(seed_user, seed_periods[0])
             _downgrade()
             _plant_zero_close(xfer, seed_periods[0].start_date)
             for account in (seed_user["account"], savings):
@@ -394,17 +348,10 @@ class TestATransferWrittenSince:
             db.session.commit()
             _upgrade()
 
-    def test_an_endpoint_moved_away_and_back_is_renamed(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_endpoint_moved_away_and_back_is_renamed(self, app, seed_user, seed_periods):
         """A to B to A after a rename: the labels name the accounts now (L-2)."""
         with app.app_context():
-            savings, van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer, savings, van = _into_savings(seed_user, seed_periods[0])
             _downgrade()
             _upgrade()
             savings.name = "One Row Renamed"
@@ -426,21 +373,14 @@ class TestATransferWrittenSince:
 class TestAKeptValueThatNoLongerFits:
     """A kept value that no longer fits comes back as the transfer says (R-BAL261)."""
 
-    def test_a_category_the_screen_deleted(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    def test_a_category_the_screen_deleted(self, app, auth_client, seed_user, seed_periods):
         """The stale category, deleted on its screen: the transfer's comes back.
 
         Once the twins are gone nothing uses it, so the category screen
         deletes it outright (cp1 review H-1).  Every other kept column stays.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             incoming = _new_category(
                 seed_user["user"].id, "Transfers", "Incoming",
@@ -449,8 +389,7 @@ class TestAKeptValueThatNoLongerFits:
                 "UPDATE budget.transactions SET category_id = :c WHERE id = :t"
             ), {"c": incoming, "t": _twin_of(xfer.id, income=True)["id"]})
             db.session.commit()
-            kept = {income: _twin_of(xfer.id, income=income)
-                    for income in (False, True)}
+            kept = _by_side(xfer)
             _upgrade()
             response = auth_client.post(f"/categories/{incoming}/delete")
             assert response.status_code == 302
@@ -470,9 +409,7 @@ class TestAKeptValueThatNoLongerFits:
             assert _twin_of(xfer.id, income=False) == kept[False]
             _upgrade()
 
-    def test_a_day_the_books_now_open_after(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_day_the_books_now_open_after(self, app, seed_user, seed_periods):
         """A kept ``$0.00``-close day before a restated opening: no day, that side.
 
         The opening is restated past the kept day on the to-side's account only
@@ -480,12 +417,7 @@ class TestAKeptValueThatNoLongerFits:
         link, and the from-side keeps its day.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer, savings, _van = _into_savings(seed_user, seed_periods[0])
             _downgrade()
             day = seed_periods[0].start_date
             paid, entered = _plant_zero_close(xfer, day)
@@ -506,9 +438,7 @@ class TestAKeptValueThatNoLongerFits:
             )
             _upgrade()
 
-    def test_a_statement_link_whose_statement_is_gone(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_statement_link_whose_statement_is_gone(self, app, seed_user, seed_periods):
         """A kept link to a statement since gone comes back as none; one still there stays.
 
         A statement level goes with its bank import, and nothing holds it once
@@ -517,12 +447,7 @@ class TestAKeptValueThatNoLongerFits:
         its account's own.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer, savings, _van = _into_savings(seed_user, seed_periods[0])
             _downgrade()
             day = seed_periods[0].start_date
             _plant_zero_close(xfer, day)
@@ -564,7 +489,7 @@ class TestAKeptValueThatNoLongerFits:
             _upgrade()
 
     def test_a_category_that_is_not_its_owners(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """A transfer moved to another user by a statement: its owner's category comes back.
 
@@ -578,12 +503,7 @@ class TestAKeptValueThatNoLongerFits:
         scenario.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
                 category_id=seed_user["categories"]["Rent"].id,
@@ -619,7 +539,7 @@ class TestAKeptValueThatNoLongerFits:
             _upgrade()
 
     def test_a_transfer_moved_with_its_own_category_left_behind(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """The owner moved, the transfer's category did not: changed, not unfit.
 
@@ -637,20 +557,14 @@ class TestAKeptValueThatNoLongerFits:
         refusals with the owner unmoved.
         """
         with app.app_context():
-            savings = _accounts(seed_user)[0]
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             rent = seed_user["categories"]["Rent"].id
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, category_id=rent,
             )
             db.session.commit()
             _downgrade()
-            kept = {income: _twin_of(xfer.id, income=income)
-                    for income in (False, True)}
+            kept = _by_side(xfer)
             _upgrade()
             second_savings = create_account_of_type(
                 seed_second_user, db.session, "Savings", "Second Owner Savings",
@@ -698,7 +612,7 @@ class TestAKeptValueThatNoLongerFits:
             _upgrade()
 
     def test_the_transfers_own_category_given_to_another_user_since(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """The create door's shape, its one category given away: back exactly, refused next.
 
@@ -717,20 +631,14 @@ class TestAKeptValueThatNoLongerFits:
         after its create.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             shared = _new_category(seed_user["user"].id, "Housing", "Shared")
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, category_id=shared,
             )
             db.session.commit()
             _downgrade()
-            kept = {income: _twin_of(xfer.id, income=income)
-                    for income in (False, True)}
+            kept = _by_side(xfer)
             assert {row["category_id"] for row in kept.values()} == {shared}
             _upgrade()
             _set("categories", shared, {
@@ -761,7 +669,7 @@ class TestAKeptValueThatNoLongerFits:
             _upgrade()
 
     def test_a_kept_category_given_to_another_user_since(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """A kept category whose OWN owner moved since: the transfer's comes back.
 
@@ -778,12 +686,7 @@ class TestAKeptValueThatNoLongerFits:
         a raw statement: no door writes a category's owner after its create.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             rent = seed_user["categories"]["Rent"].id
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, category_id=rent,
@@ -796,8 +699,7 @@ class TestAKeptValueThatNoLongerFits:
             _set("transactions", _twin_of(xfer.id, income=True)["id"], {
                 "category_id": incoming,
             })
-            kept = {income: _twin_of(xfer.id, income=income)
-                    for income in (False, True)}
+            kept = _by_side(xfer)
             _upgrade()
             _set("categories", incoming, {
                 "user_id": seed_second_user["user"].id,

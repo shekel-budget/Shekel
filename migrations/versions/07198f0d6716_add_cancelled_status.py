@@ -5,7 +5,6 @@ Revises: 9dea99d4e33e
 Create Date: 2026-02-21
 """
 from alembic import op
-import sqlalchemy as sa
 
 
 # Revision identifiers, used by Alembic.
@@ -16,8 +15,10 @@ depends_on = None
 
 
 def upgrade():
+    """Add the ``cancelled`` status."""
     op.execute("INSERT INTO ref.statuses (name) VALUES ('cancelled')")
 
 
 def downgrade():
+    """Remove the ``cancelled`` status."""
     op.execute("DELETE FROM ref.statuses WHERE name = 'cancelled'")

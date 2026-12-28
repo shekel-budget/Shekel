@@ -21,13 +21,14 @@ from __future__ import annotations
 
 import re
 import textwrap
-from pathlib import Path
 
 import pytest
 import yaml
 
+from app.config import configuration
+from tests._configurations import production_environment
+from tests._repo_root import REPO_ROOT
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # ── Files under assertion ──────────────────────────────────────────
 DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
@@ -38,7 +39,6 @@ SEED_USER_SCRIPT = REPO_ROOT / "scripts" / "seed_user.py"
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 DOCKERIGNORE = REPO_ROOT / ".dockerignore"
 DOCKERFILE = REPO_ROOT / "Dockerfile"
-APP_CONFIG = REPO_ROOT / "app" / "config.py"
 #: The deploy's state volume, which holds the seed sentinel.
 STATE_VOLUME = "app-state-65520"
 
@@ -99,14 +99,14 @@ class TestDeploySeedSentinel:
         # Locate the seed_user.py invocation and the sentinel write
         # in source order.
         seed_match = re.search(
-            r"python\s+\"\$\{_scripts\}/seed_user\.py\"", deploy_text,
+            r"^\s*python -m scripts\.seed_user$", deploy_text, re.MULTILINE,
         )
         sentinel_write_match = re.search(
             r"(touch\s+\"\$\{SEED_SENTINEL\}\"|:\s*>\s*\"\$\{SEED_SENTINEL\}\")",
             deploy_text,
         )
         assert seed_match is not None, (
-            "scripts/deploy.sh no longer invokes scripts/seed_user.py"
+            "scripts/deploy.sh no longer invokes scripts.seed_user"
         )
         assert sentinel_write_match is not None, (
             "scripts/deploy.sh does not write the seed sentinel file; "
@@ -278,7 +278,7 @@ class TestRegistrationDisabledByDefault:
     """REGISTRATION_ENABLED defaults to false at every production layer.
 
     Defense-in-depth: docker-compose.yml's interpolation default and
-    ProdConfig's getenv default both resolve to false.  Either layer
+    production's own default both resolve to false.  Either layer
     in isolation would close the audit finding; together they protect
     against an operator removing one of them by hand.
     """
@@ -318,35 +318,18 @@ class TestRegistrationDisabledByDefault:
             "production default"
         )
 
-    def test_prodconfig_defaults_to_false(self) -> None:
-        """ProdConfig's REGISTRATION_ENABLED defaults to false even with env unset.
+    def test_production_defaults_to_false(self, monkeypatch) -> None:
+        """Production's own default is false, with the variable unset.
 
         This is the defense-in-depth layer: if a future commit drops
         the ``${REGISTRATION_ENABLED:-false}`` from docker-compose.yml,
-        ProdConfig still resolves to False.
+        production still resolves to False.
         """
-        text = APP_CONFIG.read_text(encoding="utf-8")
-        # Find the ProdConfig class block and check it carries an
-        # explicit override.  We look for the class header + body and
-        # then the ``REGISTRATION_ENABLED`` assignment with a
-        # ``"false"`` default inside it.  The header is matched whatever
-        # its bases (from task#2634 it also takes the store's settings
-        # from ``_ValkeyStore``; the developer's word, 2026-11-02).
-        match = re.search(
-            r"class ProdConfig\([^)]*\):(.+?)(?=\nclass |\Z)",
-            text,
-            re.DOTALL,
-        )
-        assert match is not None, "ProdConfig class not found in app/config.py"
-        prod_body = match.group(1)
-        assert re.search(
-            r"REGISTRATION_ENABLED\s*=\s*os\.getenv\(\s*\n?\s*"
-            r"\"REGISTRATION_ENABLED\",\s*\"false\"",
-            prod_body,
-        ), (
-            "ProdConfig does not override REGISTRATION_ENABLED with a "
-            "``false`` default; only the docker-compose interpolation "
-            "default protects production -- defense-in-depth missing"
+        production_environment(monkeypatch, REGISTRATION_ENABLED=None)
+        assert configuration("production")["REGISTRATION_ENABLED"] is False, (
+            "production's configuration does not default REGISTRATION_ENABLED "
+            "to false; only the docker-compose interpolation default protects "
+            "production -- defense-in-depth missing"
         )
 
 
@@ -386,7 +369,6 @@ class TestDockerignoreCoverage:
         ".claude/",
         ".audit-venv",
         "amortization-fix.patch",
-        "diagnostics/",
         "monitoring/",
         "pytest.ini",
         # Host-side configs not used by the app container

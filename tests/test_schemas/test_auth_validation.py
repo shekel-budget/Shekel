@@ -28,7 +28,7 @@ from datetime import date
 import pytest
 from marshmallow import ValidationError
 
-from app.config import BaseConfig
+from app.config import DEFAULT_PAY_CADENCE_DAYS, DEFAULT_PAY_PERIOD_HORIZON
 from app.services.pay_rhythm import FixedDays
 from app.schemas.validation import (
     ChangePasswordSchema,
@@ -248,16 +248,16 @@ class TestRegisterSchema:
 
         A payload with no cadence still loads, at the biweekly premise the
         whole app is organised around, and at the ~2-year horizon.  Pinned
-        against ``BaseConfig`` rather than against ``14`` and ``52`` so this
+        against ``app.config`` rather than against ``14`` and ``52`` so this
         cannot become a third statement of the same numbers.
         """
         data = RegisterSchema().load(self._valid_payload())
         # The rhythm is the loaded VALUE since plan step pay_calendar:C17-d-3
         # (ruling R-PC84); the kind defaults with the day count.
         assert data["rhythm"].cadence == FixedDays(
-            BaseConfig.DEFAULT_PAY_CADENCE_DAYS,
+            DEFAULT_PAY_CADENCE_DAYS,
         )
-        assert data["num_periods"] == BaseConfig.DEFAULT_PAY_PERIOD_HORIZON
+        assert data["num_periods"] == DEFAULT_PAY_PERIOD_HORIZON
 
     def test_missing_last_payday_is_rejected_with_its_own_message(self):
         """The one pay-schedule field with no default says what it wants.
@@ -396,6 +396,7 @@ class TestChangePasswordSchema:
     """Tests for ChangePasswordSchema (commit C-26 / F-041)."""
 
     def _valid_payload(self):
+        """A password change the schema accepts."""
         return {
             "current_password": "anylengthcurrent",
             "new_password": "anewpassword12",

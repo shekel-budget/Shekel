@@ -4,6 +4,7 @@ added to a manual payment's base, and absent where none is set.
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion, EscrowLine
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_recurrence
@@ -16,9 +17,7 @@ from app.services.recurring_transfer_query import loan_payment_config
 from ._helpers import _derived_cash, _state_price, _build_derived_loan_transfer, _loan_payment_legs
 
 
-def test_a_definitions_standing_extra_is_read_off_its_own_settings_row(
-    app, db, seed_user,
-):
+def test_a_definitions_standing_extra_is_read_off_its_own_settings_row(app, seed_user):
     """A recurring payment's extra is ITS settings row's, 0.00 without one.
 
     Read per DEFINITION through ``loan_payment_config`` (plan step R7d-g-3):
@@ -56,9 +55,7 @@ def test_a_definitions_standing_extra_is_read_off_its_own_settings_row(
 # ── Overpayment (step 5): the standing extra rides both modes' cash ──────────
 
 
-def test_derived_override_includes_standing_extra(
-    app, db, seed_user, seed_periods,
-):
+def test_derived_override_includes_standing_extra(app, seed_user, seed_periods):
     """A derive-mode override is P&I + escrow + the standing extra_principal.
 
     Loan $200,000 / 6% / 360mo, escrow $3,600/yr; extra_principal $100.00:
@@ -90,9 +87,7 @@ def test_derived_override_includes_standing_extra(
         assert all(v == Decimal("1599.10") for v in overrides.values())
 
 
-def test_manual_payment_with_extra_gets_base_plus_extra(
-    app, db, seed_user, seed_periods,
-):
+def test_manual_payment_with_extra_gets_base_plus_extra(app, seed_user, seed_periods):
     """A MANUAL payment (not derive) with a standing extra overrides to base + extra.
 
     Manual base (stored default) $1,499.10 + extra $100.00 = $1,599.10.  The
@@ -146,9 +141,7 @@ def test_manual_payment_with_extra_gets_base_plus_extra(
 # row shape that is still reachable.
 
 
-def test_manual_payment_without_extra_gets_no_override(
-    app, db, seed_user, seed_periods,
-):
+def test_manual_payment_without_extra_gets_no_override(app, seed_user, seed_periods):
     """A MANUAL payment with no extra is worth its DEFINITION's base.
 
     Nothing to re-derive and no extra to add, so the base the operator owns IS
@@ -224,9 +217,7 @@ def test_manual_payment_without_extra_gets_no_override(
         assert all(v == Decimal("1499.10") for v in after.values())
 
 
-def test_a_derive_payment_on_the_same_fixture_does_follow_the_escrow(
-    app, db, seed_user, seed_periods,
-):
+def test_a_derive_payment_on_the_same_fixture_does_follow_the_escrow(app, seed_user, seed_periods):
     """The other half of the manual case's discrimination, asserted not argued.
 
     ``test_manual_payment_without_extra_gets_no_override`` above proves a manual

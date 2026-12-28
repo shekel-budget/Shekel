@@ -27,7 +27,7 @@ import pytest
 from sqlalchemy import event
 
 from app.enums import AcctTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
 from app.services.loan_ledger import _periods
@@ -38,6 +38,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     loan_params_for,
+    LoanSpec,
 )
 
 _TODAY = date(2026, 3, 20)
@@ -54,24 +55,22 @@ _ONE_PASS = dict.fromkeys((_PERIOD_BUILDS, *_CONTRACT_TABLES), 1)
 
 
 @pytest.fixture(name="loan")
-def _loan(app, db, seed_user, seed_periods, monkeypatch):  # pylint: disable=unused-argument
-    """Return an ARM with one escrow line and one settled payment, read Mar 20.
-
-    Pylint: ``unused-argument`` -- ``app`` is the context the rows are made in.
-    """
+def _loan(seed_user, seed_periods, monkeypatch):
+    """Return an ARM with one escrow line and one settled payment, read Mar 20."""
     freeze_today(monkeypatch, _TODAY)
     account = create_loan_account(
-        seed_user, db.session, name="Counted Mortgage",
-        principal=Decimal("240000.00"), rate=Decimal("0.06000"), term=360,
-        origination_date=date(2026, 1, 1),
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Counted Mortgage", principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=date(2026, 1, 1), account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     loan_params_for(db.session, account.id).is_arm = True
     add_escrow_line(
         db.session, account.id, "Property Tax", Decimal("7200.00"),
     )
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], account,
+        seed_user, seed_user["account"], account,
         seed_periods[3], amount=Decimal("2038.92"),
         settled_on=date(2026, 2, 13),
     )
@@ -104,11 +103,11 @@ def _counted(monkeypatch):
 
     def _run(call):
         counts.clear()
-        event.listen(_db.engine, "before_cursor_execute", _on_statement)
+        event.listen(db.engine, "before_cursor_execute", _on_statement)
         try:
             answer = call()
         finally:
-            event.remove(_db.engine, "before_cursor_execute", _on_statement)
+            event.remove(db.engine, "before_cursor_execute", _on_statement)
         return answer, {key: counts[key] for key in _ONE_PASS}
 
     return _run
@@ -158,9 +157,9 @@ class TestAWriteLoadsALoansTermsOncePerPass:
     ):
         """The card comes back off ONE pass: it took two, one for the total."""
         line = add_escrow_line(
-            _db.session, loan.id, "Insurance", Decimal("1200.00"),
+            db.session, loan.id, "Insurance", Decimal("1200.00"),
         ).line_id
-        _db.session.commit()
+        db.session.commit()
 
         response, loaded = counted(lambda: auth_client.post(
             f"/accounts/{loan.id}/loan/escrow/{line}/version",
@@ -188,7 +187,7 @@ class TestAWriteLoadsALoansTermsOncePerPass:
         assert b"7.000%" in response.data
 
     def test_a_repeated_rate_is_answered_with_no_baseline_scenario(
-        self, auth_client, db, seed_user, loan,
+        self, auth_client, seed_user, loan,
     ):
         """A rate already on file re-renders the card, and needs no scenario.
 

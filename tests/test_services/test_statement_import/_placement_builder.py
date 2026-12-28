@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatementSourceEnum
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.statement_import import (
     BankStatementLine,
@@ -31,8 +32,10 @@ from app.services.statement_import._balance import (
 )
 
 
-def _seed_import(db, account, *, stated=None, effective_on=None,
-                 proved=False, lines=(), period=None, file_name="seed.csv"):
+def _seed_import(
+    account, *, stated=None, effective_on=None, proved=False, lines=(), period=None,
+    file_name="seed.csv",
+):
     """Record one import and its lines directly, anchored or not.
 
     Built through the models rather than through ``record_statement``, and
@@ -47,7 +50,6 @@ def _seed_import(db, account, *, stated=None, effective_on=None,
     standing beside it.  *proved* is the one part of it a file brings with it.
 
     Args:
-        db: The session fixture.
         account: The account to record against.
         stated: The header figure, or ``None`` for a file stating none.
         effective_on: The day it is placed at, or ``None`` for unanchored.
@@ -139,7 +141,7 @@ def _standing_placements(account_id):
     return placements_of(account_id, standing_bank_levels(account_id))
 
 
-def _placement(db, statement_import):
+def _placement(statement_import):
     """Return ``(level, release)`` for one import, or ``None`` when unplaced.
 
     The page's own read (:func:`~app.services.statement_import._balance

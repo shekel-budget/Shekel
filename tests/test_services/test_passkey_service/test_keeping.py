@@ -82,7 +82,8 @@ def _refusal(user, response, *, state):
 class TestTheSignInAsked:
     """What the registration's completion asks the device for, and what it keeps for the route."""
 
-    def test_the_sign_in_names_no_passkey_and_the_person_must_be_verified(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_sign_in_names_no_passkey_and_the_person_must_be_verified(self, user):
         """A sign-in's options exactly: no allowCredentials, so the device must find the passkey."""
         options, _ = _registered(user, SoftwareAuthenticator())
         assert options["publicKey"] == {
@@ -92,7 +93,8 @@ class TestTheSignInAsked:
             "userVerification": "required",
         }
 
-    def test_its_challenge_is_fresh(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_its_challenge_is_fresh(self, user):
         """Not the registration's: the sign-in answers a challenge of its own."""
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -129,7 +131,8 @@ class TestTheSignInAsked:
 class TestKeptOnlyAfterBoth:
     """Nothing is kept by the registration; the sign-in keeps it, and is its first use."""
 
-    def test_the_registration_keeps_nothing_and_the_sign_in_keeps_it(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_registration_keeps_nothing_and_the_sign_in_keeps_it(self, user):
         """After the first completion the account holds none; after the second, this one."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
@@ -160,7 +163,8 @@ class TestKeptOnlyAfterBoth:
         assert row.created_at == T0 + timedelta(seconds=20)
         assert row.last_used_at == T0 + timedelta(seconds=20)
 
-    def test_a_counting_key_keeps_the_counter_its_sign_in_reported(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_counting_key_keeps_the_counter_its_sign_in_reported(self, user):
         """Registered at 1, its sign-in at 2: kept at 2."""
         authenticator = SoftwareAuthenticator(counts=True)
         options, state = _registered(user, authenticator)
@@ -208,7 +212,8 @@ class TestTheNewPasskeyMustSign:
             "it shows its name and today's date."
         )
 
-    def test_a_key_the_device_cannot_sign_for_is_never_kept(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_key_the_device_cannot_sign_for_is_never_kept(self, user):
         """The registration carried a key that loads, but not the key the device signs with.
 
         The case ruling#3525 exists for: no check at registration can
@@ -222,7 +227,8 @@ class TestTheNewPasskeyMustSign:
         assert refusal.refusal is PasskeyRefusal.NOT_VERIFIED
         assert str(refusal.__cause__) == "Invalid signature."
 
-    def test_another_key_signing_under_the_new_credential_id_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_another_key_signing_under_the_new_credential_id_is_refused(self, user):
         """The key comes from the add's row, so an impostor naming the new id cannot sign it in."""
         device = SoftwareAuthenticator()
         options, state = _registered(user, device)
@@ -233,7 +239,8 @@ class TestTheNewPasskeyMustSign:
         assert str(refusal.__cause__) == "Invalid signature."
 
 
-    def test_the_new_passkey_answering_another_challenge_is_not_verified(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_new_passkey_answering_another_challenge_is_not_verified(self, user):
         """The add in flight, and its new passkey signing a sign-in's challenge: fido2's check.
 
         So the keeping verifies against the add's own challenge, from its
@@ -261,7 +268,8 @@ class TestTheSignInIsChecked:
         ({"frame": {"crossOrigin": True, "topOrigin": "https://evil.test"}},
          "Invalid top origin in CollectedClientData."),
     ])
-    def test_a_wrong_answer_is_not_verified(self, user, clock, change, cause):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_wrong_answer_is_not_verified(self, user, change, cause):
         """Each wrong origin, relying party, flag, type or frame: refused, nothing kept."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
@@ -269,14 +277,16 @@ class TestTheSignInIsChecked:
         assert refusal.refusal is PasskeyRefusal.NOT_VERIFIED
         assert str(refusal.__cause__) == cause
 
-    def test_no_user_handle_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_no_user_handle_is_refused(self, user):
         """The sign-in named no passkey, so the device must say whose it is."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
         refusal = _refusal(user, authenticator.get(options, user_handle=None), state=state)
         assert refusal.refusal is PasskeyRefusal.WRONG_USER_HANDLE
 
-    def test_another_accounts_handle_is_refused(self, user, second_user, clock):
+    @pytest.mark.usefixtures("user", "second_user", "clock")
+    def test_another_accounts_handle_is_refused(self, user, second_user):
         """A handle that is not the account's: the passkey would never sign this account in."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
@@ -286,7 +296,8 @@ class TestTheSignInIsChecked:
         refusal = _refusal(user, response, state=state)
         assert refusal.refusal is PasskeyRefusal.WRONG_USER_HANDLE
 
-    def test_an_account_disabled_between_the_two_acts_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_account_disabled_between_the_two_acts_is_refused(self, user):
         """Refused after the signature is proven, as a sign-in by a disabled account is."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
@@ -295,7 +306,8 @@ class TestTheSignInIsChecked:
         refusal = _refusal(user, authenticator.get(options), state=state)
         assert refusal.refusal is PasskeyRefusal.ACCOUNT_DISABLED
 
-    def test_backed_up_but_never_eligible_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_backed_up_but_never_eligible_is_refused(self, user):
         """BS without BE, in the add's sign-in as in any assertion."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
@@ -303,16 +315,16 @@ class TestTheSignInIsChecked:
         assert refusal.refusal is PasskeyRefusal.MALFORMED
 
     @pytest.mark.parametrize("reported", [1, 0])
-    def test_a_counter_that_did_not_rise_from_the_registration_is_refused(
-        self, user, clock, reported,
-    ):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_counter_that_did_not_rise_from_the_registration_is_refused(self, user, reported):
         """Registered at 1: its sign-in at 1 again (equal) or 0 (fallen) is refused."""
         authenticator = SoftwareAuthenticator(counts=True)
         options, state = _registered(user, authenticator)
         refusal = _refusal(user, authenticator.get(options, counter=reported), state=state)
         assert refusal.refusal is PasskeyRefusal.COUNTER_DID_NOT_RISE
 
-    def test_an_answer_that_is_not_a_credential_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_answer_that_is_not_a_credential_is_refused(self, user):
         """Read by the reader every assertion is: MALFORMED, never a server error."""
         _, state = _registered(user, SoftwareAuthenticator())
         with pytest.raises(PasskeyRefused) as caught:
@@ -324,7 +336,8 @@ class TestTheSignInIsChecked:
 class TestTheChallenge:
     """Five minutes from the registration's completion, for the account that began the add."""
 
-    def test_no_state_is_refused_as_expired(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_no_state_is_refused_as_expired(self, user):
         """A second submit, or a session that ended, finds no state."""
         authenticator = SoftwareAuthenticator()
         options, _ = _registered(user, authenticator)
@@ -366,7 +379,8 @@ class TestTheChallenge:
         passkey = _kept(user, authenticator.get(sign_in_options), state=sign_in_state)
         assert passkey.last_used_at == T0 + timedelta(minutes=6) - _ONE_MICROSECOND
 
-    def test_an_add_begun_by_another_account_is_refused(self, user, second_user, clock):
+    @pytest.mark.usefixtures("user", "second_user", "clock")
+    def test_an_add_begun_by_another_account_is_refused(self, user, second_user):
         """The sign-in state of another account's add, completed by this one."""
         other = second_user["user"]
         authenticator = SoftwareAuthenticator()
@@ -379,7 +393,8 @@ class TestTheChallenge:
 class TestOneAddsStateCompletesNoOther:
     """Two adds begun: the newer replaces the older (ruling#3543), whose state keeps nothing."""
 
-    def test_the_other_adds_passkey_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_other_adds_passkey_is_refused(self, user):
         """State of the first add, answer by the second's passkey to the second's sign-in.
 
         The first add is gone, so its state names no add in flight: refused as
@@ -391,9 +406,8 @@ class TestOneAddsStateCompletesNoOther:
         refusal = _refusal(user, second.get(second_options), state=first_state)
         assert refusal.refusal is PasskeyRefusal.EXPIRED
 
-    def test_its_own_passkey_answering_the_other_adds_challenge_is_refused(
-        self, user, clock,
-    ):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_its_own_passkey_answering_the_other_adds_challenge_is_refused(self, user):
         """State of the first add, answer by the first's passkey to the second's sign-in."""
         first, second = SoftwareAuthenticator(), SoftwareAuthenticator()
         _, first_state = _registered(user, first)
@@ -401,7 +415,8 @@ class TestOneAddsStateCompletesNoOther:
         refusal = _refusal(user, first.get(second_options), state=first_state)
         assert refusal.refusal is PasskeyRefusal.EXPIRED
 
-    def test_the_newer_adds_own_state_keeps_its_passkey(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_newer_adds_own_state_keeps_its_passkey(self, user):
         """The control: the add that replaced the older one completes."""
         first, second = SoftwareAuthenticator(), SoftwareAuthenticator()
         _registered(user, first)
@@ -413,7 +428,8 @@ class TestOneAddsStateCompletesNoOther:
 class TestKeptOnce:
     """The keeping's own statement is the answer that binds: one credential, one row, ten at most."""
 
-    def test_the_same_sign_in_completed_twice_keeps_one(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_same_sign_in_completed_twice_keeps_one(self, user):
         """A second submit of the answer with its state: the add was used (ruling#3543)."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
@@ -423,7 +439,8 @@ class TestKeptOnce:
         assert refusal.refusal is PasskeyRefusal.EXPIRED
         assert len(passkey_service.list_passkeys(user.id)) == 1
 
-    def test_the_keeping_deletes_the_add(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_the_keeping_deletes_the_add(self, user):
         """Kept: the account holds no add in flight."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
@@ -448,7 +465,8 @@ class TestKeptOnce:
         assert refusal.refusal is PasskeyRefusal.EXPIRED
         assert passkey_service.list_passkeys(user.id) == []
 
-    def test_a_credential_another_account_kept_meanwhile_is_refused(self, user, second_user, clock):
+    @pytest.mark.usefixtures("user", "second_user", "clock")
+    def test_a_credential_another_account_kept_meanwhile_is_refused(self, user, second_user):
         """Two devices naming one credential id, each registered before either was kept.
 
         Each signs with its own key under its own account's handle, so the

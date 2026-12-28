@@ -95,7 +95,7 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
         """
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
-            rule_id = make_every_period_rule(db.session, template).id
+            rule_id = make_every_period_rule(template).id
             template_id = template.id
             db.session.commit()
 
@@ -137,7 +137,7 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
             )
             db.session.add(template)
             db.session.flush()
-            rule_id = make_every_period_rule(db.session, template).id
+            rule_id = make_every_period_rule(template).id
             template_id = template.id
             db.session.commit()
 
@@ -152,9 +152,7 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
                 "the transfer arm leaks where the transaction arm does not"
             )
 
-    def test_a_delete_that_BYPASSES_the_orm_still_takes_the_rule(
-        self, app, db, seed_user,
-    ):
+    def test_a_delete_that_BYPASSES_the_orm_still_takes_the_rule(self, app, seed_user):
         """The DATABASE's cascade, which the two route cases above never reach.
 
         **Measured while writing this file**: with
@@ -173,12 +171,11 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
 
         Args:
             app: The application fixture.
-            db: The session fixture.
             seed_user: The owner fixture.
         """
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
-            rule_id = make_every_period_rule(db.session, template).id
+            rule_id = make_every_period_rule(template).id
             template_id = template.id
             db.session.commit()
 
@@ -217,7 +214,7 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
         """
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
-            rule_id = make_every_period_rule(db.session, template).id
+            rule_id = make_every_period_rule(template).id
             template_id = template.id
             db.session.commit()
             assert _audited_deletes(rule_id) == 0, "nothing deleted it yet"
@@ -267,13 +264,12 @@ class TestTheOwningArcRefusesWhatItIsFor:
             **columns,
         )
 
-    def test_a_rule_owned_by_nothing_is_refused(self, app, db, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_rule_owned_by_nothing_is_refused(self, app):
         """The orphan itself: finding F-6's row, now unstorable.
 
         Args:
             app: The application fixture.
-            db: The session fixture.
-            seed_user: The owner fixture (unused; the row names no owner).
         """
         with app.app_context():
             db.session.add(self._rule())
@@ -282,12 +278,11 @@ class TestTheOwningArcRefusesWhatItIsFor:
             assert "ck_recurrence_rules_one_owner" in str(caught.value)
             db.session.rollback()
 
-    def test_a_rule_owned_by_BOTH_kinds_is_refused(self, app, db, seed_user):
+    def test_a_rule_owned_by_BOTH_kinds_is_refused(self, app, seed_user):
         """The other half of the arc: exactly one, never two.
 
         Args:
             app: The application fixture.
-            db: The session fixture.
             seed_user: The owner fixture.
         """
         with app.app_context():
@@ -313,9 +308,7 @@ class TestTheOwningArcRefusesWhatItIsFor:
             assert "ck_recurrence_rules_one_owner" in str(caught.value)
             db.session.rollback()
 
-    def test_a_second_rule_on_one_definition_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_second_rule_on_one_definition_is_refused(self, app, seed_user):
         """1:1, which the deleted runtime census used to ask on every clear.
 
         ``_rule_is_exclusively_owned`` counted the templates referencing a rule
@@ -326,12 +319,11 @@ class TestTheOwningArcRefusesWhatItIsFor:
 
         Args:
             app: The application fixture.
-            db: The session fixture.
             seed_user: The owner fixture.
         """
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             db.session.flush()
 
             db.session.add(self._rule(transaction_template_id=template.id))
@@ -342,14 +334,11 @@ class TestTheOwningArcRefusesWhatItIsFor:
             )
             db.session.rollback()
 
-    def test_a_second_rule_on_one_TRANSFER_definition_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_second_rule_on_one_TRANSFER_definition_is_refused(self, app, seed_user):
         """The transfer arm's own index, which the transaction arm's does not cover.
 
         Args:
             app: The application fixture.
-            db: The session fixture.
             seed_user: The owner fixture.
         """
         with app.app_context():
@@ -364,7 +353,7 @@ class TestTheOwningArcRefusesWhatItIsFor:
             )
             db.session.add(template)
             db.session.flush()
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             db.session.flush()
 
             db.session.add(self._rule(transfer_template_id=template.id))
@@ -384,12 +373,11 @@ class TestTheOwnerIsTheOneStatementOfWhoOwnsARule:
     comparison in one route helper was the whole of what noticed.
     """
 
-    def test_the_owner_answers_for_both_arms(self, app, db, seed_user):
+    def test_the_owner_answers_for_both_arms(self, app, seed_user):
         """Either arm reports the same owner the definition carries.
 
         Args:
             app: The application fixture.
-            db: The session fixture.
             seed_user: The owner fixture.
         """
         with app.app_context():
@@ -407,7 +395,7 @@ class TestTheOwnerIsTheOneStatementOfWhoOwnsARule:
             expense = bare_expense_template(db.session, seed_user)
 
             for owner in (expense, transfer):
-                rule = make_every_period_rule(db.session, owner)
+                rule = make_every_period_rule(owner)
                 assert rule.user_id == owner.user_id
                 assert rule.user_id == seed_user["user"].id
 
@@ -448,13 +436,12 @@ class TestTheDoorRefusesAnOwnerTheSpecDoesNotName:
     """
 
     def test_authoring_for_one_owner_onto_another_owners_definition_is_refused(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """The spec names one user, the definition belongs to another.
 
         Args:
             app: The application fixture.
-            db: The session fixture.
             seed_user: The owner the spec names.
             seed_second_user: The owner the definition belongs to.
         """
@@ -473,7 +460,7 @@ class TestTheDoorRefusesAnOwnerTheSpecDoesNotName:
 
             db.session.rollback()
 
-    def test_the_matching_owner_is_admitted(self, app, db, seed_user):
+    def test_the_matching_owner_is_admitted(self, app, seed_user):
         """The control: the refusal is about the PAIR, not about authoring.
 
         Without it the case above would pass against a door that refused every
@@ -481,7 +468,6 @@ class TestTheDoorRefusesAnOwnerTheSpecDoesNotName:
 
         Args:
             app: The application fixture.
-            db: The session fixture.
             seed_user: The owner of both the spec and the definition.
         """
         with app.app_context():
@@ -509,7 +495,7 @@ class TestTheStorageTierIsWhatHoldsTheArc:
     the model, so the two cannot agree with each other and be wrong together.
     """
 
-    def test_the_arc_check_and_every_cascade_is_on_the_table(self, app, db):
+    def test_the_arc_check_and_every_cascade_is_on_the_table(self, app):
         """The CHECK is present and all three FKs cascade.
 
         Three arms since plan step salary:R15-b (ruling R-SAL32): the two
@@ -519,7 +505,6 @@ class TestTheStorageTierIsWhatHoldsTheArc:
 
         Args:
             app: The application fixture.
-            db: The session fixture.
         """
         with app.app_context():
             rows = dict(db.session.execute(text("""
@@ -557,12 +542,11 @@ class TestTheStorageTierIsWhatHoldsTheArc:
                     f"again on that arm"
                 )
 
-    def test_both_arms_carry_a_partial_unique_index(self, app, db):
+    def test_both_arms_carry_a_partial_unique_index(self, app):
         """1:1 per arm, indexed only where the arm is populated.
 
         Args:
             app: The application fixture.
-            db: The session fixture.
         """
         with app.app_context():
             indexes = dict(db.session.execute(text("""
@@ -584,7 +568,7 @@ class TestTheStorageTierIsWhatHoldsTheArc:
                     f"table carrying NULL in that arm for no reader"
                 )
 
-    def test_neither_template_still_carries_a_rule_column(self, app, db):
+    def test_neither_template_still_carries_a_rule_column(self, app):
         """The old direction is GONE, not merely unused.
 
         A column left in place is one a later reader can start using, which is
@@ -592,7 +576,6 @@ class TestTheStorageTierIsWhatHoldsTheArc:
 
         Args:
             app: The application fixture.
-            db: The session fixture.
         """
         with app.app_context():
             survivors = db.session.execute(text("""
@@ -608,12 +591,11 @@ class TestTheStorageTierIsWhatHoldsTheArc:
                 f"be named from both directions at once"
             )
 
-    def test_the_rule_carries_no_user_id_column(self, app, db):
+    def test_the_rule_carries_no_user_id_column(self, app):
         """The copied owner is gone, so it cannot disagree with the real one.
 
         Args:
             app: The application fixture.
-            db: The session fixture.
         """
         with app.app_context():
             found = db.session.execute(text("""

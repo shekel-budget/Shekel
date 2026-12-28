@@ -15,11 +15,12 @@ generated transfers are read directly.
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec
 from app.services.obligations_aggregator import todays_price
 from tests._definition_price import newest_price
 
@@ -32,9 +33,7 @@ class TestLoanPaymentPipeline:
     means the entire payment linkage pipeline works correctly.
     """
 
-    def test_full_payment_pipeline(
-        self, app, auth_client, seed_user, seed_periods, db,
-    ):
+    def test_full_payment_pipeline(self, app, auth_client, seed_user, seed_periods):
         """Full pipeline: create transfer via route, verify the generated
         transfers, the loan dashboard and the balance calculator.
 
@@ -73,10 +72,12 @@ class TestLoanPaymentPipeline:
             # the dance every production loan-write path performs
             # (``app/routes/loan/params.py``).
             mortgage = create_loan_account(
-                seed_user, db.session, name="Pipeline Mortgage",
-                principal=Decimal("250000.00"), rate=Decimal("0.06500"),
-                term=360, origination_date=periods[0].start_date,
-                payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Pipeline Mortgage", principal=Decimal("250000.00"),
+                    rate=Decimal("0.06500"), term=360, origination_date=periods[0].start_date,
+                    payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
 
             # Step 2: Create recurring transfer via the route.

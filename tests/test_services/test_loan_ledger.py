@@ -28,6 +28,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.services import loan_ledger, loan_loaders
 from app.services.balance_at._fold import fold_loan_balances
@@ -43,6 +44,8 @@ from tests._test_helpers import (
     create_settled_transfer,
     insert_tracking_start_event,
     last_covered_day,
+    LoanSpec,
+    StatedBalance,
 )
 
 # The controlled loan: $250,000 originated 2025-01-01 at 6%, trued up to
@@ -58,14 +61,13 @@ _RATE = Decimal("0.06")
 _P0_START = date(2026, 1, 2)
 
 
-def _make_loan(seed_user, db, **kwargs):
+def _make_loan(seed_user, *, escrow_annual=None):
     """Build the controlled trued-up loan (origination + a user true-up)."""
     return create_loan_with_trueup(
         seed_user, db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=_ANCHOR_BALANCE, anchor_date=_ANCHOR_DATE,
-        rate=_RATE, origination_date=_ORIGINATION_DATE, name="Fold Loan",
-        **kwargs,
+        LoanSpec(name="Fold Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                 origination_date=_ORIGINATION_DATE),
+        StatedBalance(_ANCHOR_BALANCE, _ANCHOR_DATE), escrow_annual=escrow_annual,
     )
 
 
@@ -76,7 +78,7 @@ def _fold(loan, seed_user, on_dates):
     )
 
 
-def _settle(seed_user, db, loan, period, amount, due_date=None):
+def _settle(seed_user, loan, period, amount, due_date=None):
     """Settle a Checking -> loan payment, visible from its period start (C2).
 
     Pins the settle day to the period start so the payment is visible from that day
@@ -90,7 +92,7 @@ def _settle(seed_user, db, loan, period, amount, due_date=None):
     every period inside a month to the same date.
     """
     return create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=amount, settled_on=period.start_date, due_date=due_date,
     )
 
@@ -108,22 +110,20 @@ class TestFoldIsTotal:
     of their callers.  These tests pin the property that made that possible.
     """
 
-    def test_a_date_before_every_event_folds_to_zero(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_date_before_every_event_folds_to_zero(self, app, seed_user):
         """Before the loan's first event the fold is 0.00 -- an empty prefix.
 
         The loan originates 2025-01-01; asked about 2024-12-31 the fold has no
         events to apply, and the fold of an empty stream is 0.00.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             folded = _fold(loan, seed_user, [date(2024, 12, 31)])
             assert folded[date(2024, 12, 31)] == Decimal("0.00")
 
-    def test_an_unconfigured_loan_folds_to_zero_and_does_not_raise(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_unconfigured_loan_folds_to_zero_and_does_not_raise(self, app, seed_user):
         """No LoanParams at all: 0.00 everywhere, never ``None``, never a raise.
 
         The ledger reader answers ``None`` here (its needs-setup sentinel) and the
@@ -145,9 +145,8 @@ class TestFoldIsTotal:
                 date(2026, 3, 1): Decimal("0.00"),
             }
 
-    def test_a_future_date_does_not_raise(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_future_date_does_not_raise(self, app, seed_user):
         """A future date holds the last RECORDED balance flat instead of raising.
 
         The posting reader raised for ``as_of > today`` -- the partiality that
@@ -157,23 +156,21 @@ class TestFoldIsTotal:
         forward balance.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             far = date(2099, 1, 1)
             assert _fold(loan, seed_user, [far])[far] == (
                 _ANCHOR_BALANCE
             )
 
-    def test_no_dates_folds_to_an_empty_map(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_dates_folds_to_an_empty_map(self, app, seed_user):
         """An empty date list is an empty map, not a raise or a default date."""
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             assert _fold(loan, seed_user, []) == {}
 
-    def test_duplicate_and_unsorted_dates_are_answered_independently(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_and_unsorted_dates_are_answered_independently(self, app, seed_user):
         """Each date is folded on its own; order and duplicates do not matter.
 
         The fold walks once and samples, so a caller may pass its dates in any
@@ -181,7 +178,7 @@ class TestFoldIsTotal:
         depends on which dates accompany it.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             late, early = date(2026, 1, 20), date(2024, 12, 31)
             folded = _fold(loan, seed_user, [late, early, late])
             assert folded == {
@@ -189,9 +186,8 @@ class TestFoldIsTotal:
                 early: Decimal("0.00"),
             }
 
-    def test_the_fold_needs_no_owner_calendar(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_fold_needs_no_owner_calendar(self, app, seed_user, monkeypatch):
         """The fold consults NO owner calendar -- an anchor counts from its own date.
 
         Totality is over the QUESTION (any date, any account).  Pre-C2 an anchor's
@@ -228,7 +224,7 @@ class TestFoldIsTotal:
                 "the fold must not consult the owner calendar (step C2)"
             )
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             for binding in (
                 "app.services.pay_calendar.calendar_for",
                 "app.services.pay_calendar._loader.calendar_for",
@@ -341,9 +337,8 @@ class TestTheFoldTakesNoCalendarAndThePackageHoldsNone:
 class TestFoldValue:
     """Hand-computed balances: the fold's arithmetic, checked against paper."""
 
-    def test_the_opening_folds_to_the_true_up_balance(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_opening_folds_to_the_true_up_balance(self, app, seed_user):
         """With no payments the fold is the LATEST anchor: $100,000.00.
 
         Two anchors: origination ($250,000.00 on 2025-01-01) and the true-up
@@ -353,15 +348,13 @@ class TestFoldValue:
         operator actually made, NOT the origination principal.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             on = date(2026, 1, 20)
             assert _fold(loan, seed_user, [on])[on] == (
                 Decimal("100000.00")
             )
 
-    def test_one_payment_folds_off_its_REAL_principal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_one_payment_folds_off_its_REAL_principal(self, app, seed_user, seed_periods):
         """A $1,000.00 payment on a $100,000.00 balance at 6% pays down $500.00.
 
         Hand-computed, and the whole point of folding CASH rather than a schedule:
@@ -376,17 +369,15 @@ class TestFoldValue:
         automatically.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
-            _settle(seed_user, db, loan, seed_periods[1], Decimal("1000.00"))
+            loan = _make_loan(seed_user)
+            _settle(seed_user, loan, seed_periods[1], Decimal("1000.00"))
             db.session.commit()
             on = last_covered_day(seed_periods[1])
             assert _fold(loan, seed_user, [on])[on] == (
                 Decimal("99500.00")
             )
 
-    def test_an_extra_payment_folds_off_more_principal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_extra_payment_folds_off_more_principal(self, app, seed_user, seed_periods):
         """$1,500.00 on the same balance pays down $1,000.00, not $500.00.
 
             interest  = $500.00 (unchanged -- same balance, same rate)
@@ -398,17 +389,15 @@ class TestFoldValue:
         cash, both tests would report $99,500.00.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
-            _settle(seed_user, db, loan, seed_periods[1], Decimal("1500.00"))
+            loan = _make_loan(seed_user)
+            _settle(seed_user, loan, seed_periods[1], Decimal("1500.00"))
             db.session.commit()
             on = last_covered_day(seed_periods[1])
             assert _fold(loan, seed_user, [on])[on] == (
                 Decimal("99000.00")
             )
 
-    def test_two_payments_compound_on_the_reduced_balance(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_payments_compound_on_the_reduced_balance(self, app, seed_user, seed_periods):
         """The second payment accrues on what the first left -- one running balance.
 
             payment 1: interest = round(100,000.00 * .005) = $500.00
@@ -423,18 +412,16 @@ class TestFoldValue:
         $99,000.00.  The $2.50 is the running balance doing its job.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             for period in (seed_periods[1], seed_periods[3]):
-                _settle(seed_user, db, loan, period, Decimal("1000.00"))
+                _settle(seed_user, loan, period, Decimal("1000.00"))
             db.session.commit()
             on = last_covered_day(seed_periods[3])
             assert _fold(loan, seed_user, [on])[on] == (
                 Decimal("98997.50")
             )
 
-    def test_the_fold_is_a_step_function_between_events(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_fold_is_a_step_function_between_events(self, app, seed_user, seed_periods):
         """The balance holds flat between events and steps exactly at one.
 
         The day BEFORE the payment's period starts it is still $100,000.00; from
@@ -442,8 +429,8 @@ class TestFoldValue:
         at four dates, is one call: the fold takes a date LIST for exactly this.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
-            _settle(seed_user, db, loan, seed_periods[1], Decimal("1000.00"))
+            loan = _make_loan(seed_user)
+            _settle(seed_user, loan, seed_periods[1], Decimal("1000.00"))
             db.session.commit()
             start = seed_periods[1].start_date
             folded = _fold(loan, seed_user, [
@@ -467,9 +454,7 @@ class TestFoldCountsAnEventOnTheDayItHappened:
     ``loan_ledger/_visible.py``.
     """
 
-    def test_a_payment_counts_from_its_SETTLED_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payment_counts_from_its_SETTLED_date(self, app, seed_user, seed_periods):
         """Payment visibility is the SETTLED date -- not the period start, not the due date.
 
         A $1,000 payment budgeted to period 1 (2026-01-16..01-29) satisfies the
@@ -483,10 +468,10 @@ class TestFoldCountsAnEventOnTheDayItHappened:
         stepping to $99,500.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             settled = date(2026, 1, 20)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
                 settled_on=settled,
             )
@@ -513,9 +498,8 @@ class TestFoldCountsAnEventOnTheDayItHappened:
             assert folded[settled] == Decimal("99500.00")
             assert folded[due] == Decimal("99500.00")
 
-    def test_an_anchor_counts_from_its_own_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_anchor_counts_from_its_own_date(self, app, seed_user):
         """N-10 closed: an anchor is visible from its OWN date, never days early.
 
         A tracking-start asserted 2026-01-08 sits in period 0 (2026-01-02..01-15).
@@ -527,9 +511,11 @@ class TestFoldCountsAnEventOnTheDayItHappened:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Import Loan",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Import Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             insert_tracking_start_event(
                 loan_loaders.load_loan_params(loan.id),
@@ -547,9 +533,8 @@ class TestFoldCountsAnEventOnTheDayItHappened:
             # Steps to the tracking-start value on its OWN date.
             assert folded[date(2026, 1, 8)] == Decimal("80000.00")
 
-    def test_an_anchor_predating_every_period_counts_from_its_own_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_anchor_predating_every_period_counts_from_its_own_date(self, app, seed_user):
         """An anchor before period 0 counts from its own date -- one clock, no calendar.
 
         The origination is 2025-01-01, a year before the user's first pay period.
@@ -566,9 +551,11 @@ class TestFoldCountsAnEventOnTheDayItHappened:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Old Loan",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Old Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             db.session.commit()
             folded = _fold(loan, seed_user, [
@@ -589,7 +576,7 @@ class TestFoldAgreesWithThePostedSum:
     """
 
     def test_fold_equals_the_ledger_reader_on_every_day(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Every day from the opening to the last period: fold == posted ledger.
 
@@ -600,9 +587,9 @@ class TestFoldAgreesWithThePostedSum:
         """
         from tests._test_helpers import freeze_today
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             for period in (seed_periods[1], seed_periods[3], seed_periods[5]):
-                _settle(seed_user, db, loan, period, Decimal("1000.00"))
+                _settle(seed_user, loan, period, Decimal("1000.00"))
             db.session.commit()
             last = seed_periods[6].start_date
             # Pin today past the window so every settled payment is posted.
@@ -625,8 +612,7 @@ class TestFoldNegativeControls:
         (Decimal("500.00"), Decimal("99500.00")),
     ])
     def test_the_value_assertions_track_the_split_they_claim_to(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-        bad_principal, expected,
+        self, app, seed_user, seed_periods, monkeypatch, bad_principal, expected,
     ):
         """Forcing the split's principal moves the fold by exactly that much.
 
@@ -641,8 +627,8 @@ class TestFoldNegativeControls:
         copy; the replay itself is the one producer now.)
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
-            _settle(seed_user, db, loan, seed_periods[1], Decimal("1000.00"))
+            loan = _make_loan(seed_user)
+            _settle(seed_user, loan, seed_periods[1], Decimal("1000.00"))
             db.session.commit()
 
             real_replay = loan_ledger._walk.replay_loan_events
@@ -696,7 +682,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
     """
 
     def test_two_payments_in_one_month_charge_ONE_interest_and_ONE_escrow(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two $1,000 payments due 2026-02-01: one $500 accrual, one $100 escrow.
 
@@ -723,10 +709,10 @@ class TestTheSettledWalkChargesOncePerInstallment:
         """
         with app.app_context():
             loan = _make_loan(
-                seed_user, db, escrow_annual=Decimal("1200.00"),
+                seed_user, escrow_annual=Decimal("1200.00"),
             )
-            _settle(seed_user, db, loan, seed_periods[1], Decimal("1000.00"))
-            _settle(seed_user, db, loan, seed_periods[2], Decimal("1000.00"))
+            _settle(seed_user, loan, seed_periods[1], Decimal("1000.00"))
+            _settle(seed_user, loan, seed_periods[2], Decimal("1000.00"))
             db.session.commit()
 
             splits = loan_ledger.compute_loan_payment_splits(
@@ -756,7 +742,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
             ) == Decimal("98600.00")
 
     def test_a_later_payment_in_a_period_carries_that_periods_rate(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A rate change INSIDE an accrual period never re-rates a later payment.
 
@@ -780,7 +766,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
         one rate.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             db.session.add(RateHistory(
                 account_id=loan.id,
                 effective_date=date(2026, 2, 15),
@@ -789,11 +775,11 @@ class TestTheSettledWalkChargesOncePerInstallment:
             ))
             db.session.commit()
             _settle(
-                seed_user, db, loan, seed_periods[2], Decimal("1000.00"),
+                seed_user, loan, seed_periods[2], Decimal("1000.00"),
                 due_date=date(2026, 2, 1),
             )
             _settle(
-                seed_user, db, loan, seed_periods[3], Decimal("1000.00"),
+                seed_user, loan, seed_periods[3], Decimal("1000.00"),
                 due_date=date(2026, 2, 20),
             )
             db.session.commit()
@@ -834,7 +820,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
             ]
 
     def test_an_earlier_installment_arriving_later_takes_the_charge_off_the_follower(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A payment that becomes a period FOLLOWER no longer carries its charge.
 
@@ -864,10 +850,10 @@ class TestTheSettledWalkChargesOncePerInstallment:
         """
         with app.app_context():
             loan = _make_loan(
-                seed_user, db, escrow_annual=Decimal("1200.00"),
+                seed_user, escrow_annual=Decimal("1200.00"),
             )
             _settle(
-                seed_user, db, loan, seed_periods[3], Decimal("1000.00"),
+                seed_user, loan, seed_periods[3], Decimal("1000.00"),
                 due_date=date(2026, 2, 20),
             )
             db.session.commit()
@@ -880,7 +866,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
             )
 
             _settle(
-                seed_user, db, loan, seed_periods[2], Decimal("1000.00"),
+                seed_user, loan, seed_periods[2], Decimal("1000.00"),
                 due_date=date(2026, 2, 1),
             )
             db.session.commit()
@@ -919,7 +905,7 @@ class TestTheFirstTrackingStartClearsMonthByMonth:
     """
 
     def test_a_payment_the_start_holds_pays_its_own_month_on_every_reader(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """R-R117's worked example: tracked from Feb 20, Feb 15's paid Feb 25.
 
@@ -940,14 +926,14 @@ class TestTheFirstTrackingStartClearsMonthByMonth:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Tracked Loan",
-                principal=Decimal("30000.00"), rate=Decimal("0.05000"),
-                term=60, origination_date=date(2025, 1, 1), payment_day=15,
-                tracked_balance=Decimal("24604.17"),
-                tracked_from=date(2026, 2, 20),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Tracked Loan", principal=Decimal("30000.00"), rate=Decimal("0.05000"),
+                    term=60, origination_date=date(2025, 1, 1), payment_day=15,
+                ), tracked=StatedBalance(Decimal("24604.17"), date(2026, 2, 20)),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[3], amount=Decimal("500.00"),
                 settled_on=date(2026, 2, 25), due_date=date(2026, 2, 15),
             )

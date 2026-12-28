@@ -11,10 +11,12 @@ from app.services.money_moved import moved_on, spent_on
 from app.services.row_valuation import settled_figure
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
 from tests._events import bought, paid, payment_of
 from tests._ledger_reads import budgeted_nets_by_day
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     add_txn,
     create_savings_account,
@@ -24,19 +26,17 @@ from tests._test_helpers import (
     one_off_row_of,
 )
 
-from ._helpers import _instant, _opened_at, _money_facts, _running_balance
+from ._helpers import _opened_at, _money_facts, _running_balance
 
 
 class TestSourceFactValuation:
     """A settled row is worth its ``effective_amount``, signed by direction."""
 
-    def test_income_adds_and_expense_subtracts(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_income_adds_and_expense_subtracts(self, seed_user, seed_periods):
         """+$250.00 income and -$75.00 expense: 1000 + 250 - 75 = 1175.00."""
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("250.00"),
             is_income=True, settled_on=date(2026, 2, 1), name="pay",
@@ -49,9 +49,7 @@ class TestSourceFactValuation:
 
         assert _running_balance(account, scenario) == Decimal("1175.00")
 
-    def test_actual_amount_wins_over_the_estimate(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_actual_amount_wins_over_the_estimate(self, seed_user, seed_periods):
         """A $100.00 estimate that settled at $84.20 is worth $84.20.
 
         ``effective_amount`` prefers ``actual_amount`` when populated, so the
@@ -59,7 +57,7 @@ class TestSourceFactValuation:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("100.00"),
             settled_amount=Decimal("84.20"),
@@ -69,9 +67,7 @@ class TestSourceFactValuation:
 
         assert _running_balance(account, scenario) == Decimal("915.80")
 
-    def test_a_still_projected_row_is_not_in_the_walk(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_still_projected_row_is_not_in_the_walk(self, seed_user, seed_periods):
         """PLANNED rows belong to the reader, not the clock-free walk (R-G).
 
         A projected row's effective date is ``max(its date, as_of + 1d)``, which
@@ -83,7 +79,7 @@ class TestSourceFactValuation:
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         one_off_row_of(
             period,
             name="unpaid bill",
@@ -98,9 +94,7 @@ class TestSourceFactValuation:
         assert moved_on(account.id, scenario.id) == []
         assert _running_balance(account, scenario) == Decimal("1000.00")
 
-    def test_a_credit_card_entry_never_leaves_checking(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_credit_card_entry_never_leaves_checking(self, seed_user, seed_periods):
         """An envelope's purchase ON THE CARD is excluded from checking's cash effect.
 
         The shape this valuation exists for, and the one an ``effective_amount``
@@ -132,7 +126,7 @@ class TestSourceFactValuation:
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa", Decimal("0.00"),
             observed_on=period.start_date,
@@ -176,8 +170,8 @@ class TestSourceFactValuation:
         ) == {purchase_fact.side.bank_day.civil: purchase_fact.amount}
 
     def test_a_settled_transfer_out_reduces_the_walk_like_any_other_row(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """Transfer Invariant 5: a settled transfer reaches the walk as its side's record.
 
         A $300.00 transfer out of Checking is one dated fact on Checking: its
@@ -189,12 +183,12 @@ class TestSourceFactValuation:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
         create_settled_transfer(
-            seed_user, db.session, account, savings, period,
+            seed_user, account, savings, period,
             amount=Decimal("300.00"), settled_on=date(2026, 2, 1),
         )
         db.session.commit()
@@ -206,8 +200,8 @@ class TestAttributionIsOneKey:
     """One STORED day per fact; nothing here derives it (ruling R-EC)."""
 
     def test_a_settled_row_with_no_day_is_INVISIBLE_to_the_walk_and_named_by_DC11(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The walk reads nothing for a broken row; the integrity check names it.
 
         **This test asserted a REFUSAL through plan step ``X-bi-3e``**, and
@@ -228,13 +222,14 @@ class TestAttributionIsOneKey:
         moved with the read: ``scripts/integrity_check.py``'s **DC-11** names
         every settled row the fold cannot see, this one included.
         """
-        # pylint: disable=import-outside-toplevel  -- the script is not a
+        # Pylint: ``import-outside-toplevel`` -- the script is not a
         # package; the integrity suite imports it the same way.
+        # pylint: disable=import-outside-toplevel
         from scripts.integrity_check import check_data_consistency
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[3]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         txn = add_txn(
             db.session, seed_user, period, "legacy settle", "12.34",
         )
@@ -250,8 +245,8 @@ class TestAttributionIsOneKey:
         assert txn.id in {row["transaction_id"] for row in dc11.details}
 
     def test_an_evening_eastern_settle_counts_from_the_users_day(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """A settle at 20:00 Eastern attributes to THAT day, not to UTC's next.
 
         The discriminating clock: 2026-03-03 20:00 Eastern is already
@@ -271,7 +266,7 @@ class TestAttributionIsOneKey:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[2]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         # 01:00 UTC on the 4th is 20:00 Eastern on the 3rd.
         freeze_today(monkeypatch, date(2026, 3, 4), at_time=time(1, 0))
         assert display_today() == date(2026, 3, 3)
@@ -294,8 +289,8 @@ class TestTheWalkSeesOnlyItsOwnRows:
     """Scope: this account and this scenario, whatever state the plan is in."""
 
     def test_a_hidden_transfers_payment_counts_until_its_save_is_refused(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """Hiding a transfer changes nothing about the $80.00 that left checking.
 
         The walk, ``movement_cash_leg`` and the one reader ask nothing of
@@ -339,12 +334,12 @@ class TestTheWalkSeesOnlyItsOwnRows:
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
         xfer = create_settled_transfer(
-            seed_user, db.session, account, savings, period,
+            seed_user, account, savings, period,
             amount=Decimal("80.00"), settled_on=date(2026, 2, 1),
         )
         db.session.commit()
@@ -387,9 +382,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         db.session.rollback()
         assert f"transfer {xfer.id} " in str(caught.value)
 
-    def test_another_scenarios_rows_do_not_enter_the_walk(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_another_scenarios_rows_do_not_enter_the_walk(self, seed_user, seed_periods):
         """Assertions are per-ACCOUNT; settled rows are per-SCENARIO.
 
         The split ``walk_cash_ledger`` documents as a deliberate contract: the
@@ -400,7 +393,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         other = Scenario(
             user_id=seed_user["user"].id, name="What if", is_baseline=False,
         )
@@ -418,13 +411,11 @@ class TestTheWalkSeesOnlyItsOwnRows:
         # own row.
         assert _running_balance(account, other) == Decimal("600.00")
 
-    def test_another_accounts_rows_do_not_enter_the_walk(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_another_accounts_rows_do_not_enter_the_walk(self, seed_user, seed_periods):
         """A settled row on a sibling account of the same user is excluded."""
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("50.00"),
         )
@@ -438,8 +429,8 @@ class TestTheWalkSeesOnlyItsOwnRows:
         assert _running_balance(account, scenario) == Decimal("1000.00")
 
     def test_a_liability_accounts_negative_anchor_walks_ledger_native(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The walk never branches on account class -- the sign follows TYPE.
 
         A Credit Card carries an owed-as-NEGATIVE anchor, and a direct charge on
@@ -492,9 +483,7 @@ class TestASourceCannotPredateTheBooks:
     cause 1.
     """
 
-    def test_the_fixture_the_old_contract_rested_on_is_REFUSED(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_fixture_the_old_contract_rested_on_is_REFUSED(self, seed_user, seed_periods):
         """Books opened 2026-02-01; a $500.00 expense settling 2026-01-15 raises.
 
         The exact shape ``TestPreOpeningSources`` built, refused at the one
@@ -505,7 +494,7 @@ class TestASourceCannotPredateTheBooks:
         # The books' own day is the subject here, so the case names it rather
         # than inheriting the backward-only default (plan step X-f3c-2c).
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         db.session.flush()
         with pytest.raises(ValidationError) as exc:
@@ -517,8 +506,8 @@ class TestASourceCannotPredateTheBooks:
         db.session.rollback()
 
     def test_the_walk_yields_each_source_at_its_OWN_day_and_adds_none(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The whole source list, by day and amount, hand-computed.
 
         **This replaces an assertion that could not fail.**  Its first version
@@ -547,7 +536,7 @@ class TestASourceCannotPredateTheBooks:
         # the sources are then dated after -- so the day is named rather than
         # inherited (plan step X-f3c-2c).
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         create_settled_cash_transaction(
             seed_user, period, Decimal("500.00"),

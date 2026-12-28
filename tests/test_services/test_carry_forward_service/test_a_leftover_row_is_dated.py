@@ -126,7 +126,7 @@ class TestACarriedForwardLeftoverRowIsDated:
         return fresh, oracle_due, target_period
 
     def test_the_row_takes_the_date_its_definition_places_in_that_paycheck(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The leftover is dated like the definition's OWN row in that paycheck.
 
@@ -160,7 +160,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert fresh.due_date != derived_span(target_period).start_date
 
     def test_a_rule_less_definitions_envelope_takes_the_rollover(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A CLEARED cadence's envelope row settles at its purchases; the leftover is PLACED.
 
@@ -232,7 +232,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert not events_of(placed)
 
     def test_a_rule_less_envelopes_leftover_tops_up_a_projected_sibling(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """R-BAL44's TOP_UP arm: the target already holds the definition's row, open."""
         with app.app_context():
@@ -267,7 +267,7 @@ class TestACarriedForwardLeftoverRowIsDated:
 
     @pytest.mark.parametrize("given", [0, 2], ids=["its payday", "two days on"])
     def test_of_two_rows_there_the_earlier_day_shown_takes_the_money(
-        self, app, db, seed_user, seed_periods, given,
+        self, app, seed_user, seed_periods, given,
     ):
         """One of the two was given no day, so the day it shows is compared (step#6536).
 
@@ -306,7 +306,7 @@ class TestACarriedForwardLeftoverRowIsDated:
                 )
 
     def test_a_rule_less_envelope_whose_sibling_has_closed_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """R-BAL44's one refusal: the target's row of the definition has finalised.
 
@@ -353,7 +353,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert source.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
     def test_a_source_the_owner_dated_on_the_targets_start_is_refused_too(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """CLOSED's second arm (found by 7b-3's adversarial review).
 
@@ -402,7 +402,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             ) == 1
 
     def test_a_plain_placed_row_carried_onto_its_siblings_paycheck_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The discrete branch's twin of CLOSED (found by 7b-3's adversarial review).
 
@@ -436,7 +436,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert sibling.pay_period_id == seed_periods[1].id
 
     def test_handing_the_leftover_back_to_its_definition_leaves_it_priceable(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """THE CONTROL: the act that used to strand the row now prices it.
 
@@ -491,7 +491,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert handed_back.due_date is not None
 
     def test_the_EARLIEST_occurrence_dates_the_row_where_the_rule_fires_twice(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """R-R97's tie-break: two occurrences in one paycheck, the first one dates it.
 
@@ -529,7 +529,7 @@ class TestACarriedForwardLeftoverRowIsDated:
 
 
     def test_a_definition_that_does_not_fire_in_that_paycheck_still_dates_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """THE BRANCH THIS CONSTRUCTOR EXISTS FOR: dated on the target's payday.
 

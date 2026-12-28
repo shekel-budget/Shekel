@@ -8,9 +8,7 @@ template that references one no longer raises ``UndefinedError``
 at request time.
 """
 
-# pylint: disable=import-outside-toplevel
 
-import pathlib
 import re
 
 from app import ref_cache
@@ -18,8 +16,9 @@ from app.enums import (
     BusinessDayShiftEnum, CalcMethodEnum, GoalModeEnum, IncomeUnitEnum,
 )
 from app.jinja_globals import _REF_ID_GLOBALS, register_ref_id_globals
+from tests._repo_root import REPO_ROOT
 
-_TEMPLATE_ROOT = pathlib.Path(__file__).resolve().parent.parent.joinpath(
+_TEMPLATE_ROOT = REPO_ROOT.joinpath(
     "app", "templates",
 )
 _REC_GLOBAL_PATTERN = re.compile(r"\bREC_[A-Z0-9_]+\b")

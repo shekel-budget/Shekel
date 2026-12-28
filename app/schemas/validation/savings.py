@@ -108,7 +108,7 @@ class SavingsGoalCreateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -147,7 +147,7 @@ class SavingsGoalCreateSchema(BaseSchema):
     )
 
     @validates_schema
-    def validate_goal_mode_fields(self, data, **kwargs):
+    def validate_goal_mode_fields(self, data, **_kwargs):
         """Enforce cross-field constraints between goal mode and income fields.
 
         A create with no ``goal_mode_id`` defaults to FIXED (mirrors the
@@ -169,7 +169,7 @@ class SavingsGoalUpdateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -205,7 +205,7 @@ class SavingsGoalUpdateSchema(BaseSchema):
     version_id = RowId(validate=validate.Range(min=1))
 
     @validates_schema
-    def validate_goal_mode_fields(self, data, **kwargs):
+    def validate_goal_mode_fields(self, data, **_kwargs):
         """Enforce cross-field constraints between goal mode and income fields.
 
         Only validates when goal_mode_id is present in the update payload.

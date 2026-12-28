@@ -11,7 +11,7 @@ from app.models.user import User
 class TestPasswordChange:
     """Tests for POST /change-password."""
 
-    def test_change_password_success(self, app, auth_client, seed_user):
+    def test_change_password_success(self, app, auth_client):
         """POST /change-password with valid data changes the password."""
         with app.app_context():
             response = auth_client.post("/change-password", data={
@@ -31,7 +31,7 @@ class TestPasswordChange:
             }, follow_redirects=False)
             assert login_resp.status_code == 302
 
-    def test_change_password_wrong_current(self, app, auth_client, seed_user):
+    def test_change_password_wrong_current(self, app, auth_client):
         """POST /change-password with wrong current password shows error."""
         with app.app_context():
             response = auth_client.post("/change-password", data={
@@ -43,7 +43,7 @@ class TestPasswordChange:
             assert response.status_code == 200
             assert b"Current password is incorrect" in response.data
 
-    def test_change_password_mismatch(self, app, auth_client, seed_user):
+    def test_change_password_mismatch(self, app, auth_client):
         """POST /change-password with mismatched new/confirm shows error."""
         with app.app_context():
             response = auth_client.post("/change-password", data={
@@ -55,7 +55,7 @@ class TestPasswordChange:
             assert response.status_code == 200
             assert b"New password and confirmation do not match" in response.data
 
-    def test_change_password_too_short(self, app, auth_client, seed_user):
+    def test_change_password_too_short(self, app, auth_client):
         """POST /change-password with password under 12 chars shows error."""
         with app.app_context():
             response = auth_client.post("/change-password", data={
@@ -100,7 +100,7 @@ class TestSessionManagement:
             # Verify timestamp is recent, not just non-null (audit section 43 smell fix).
             assert before <= user.trusts_ended_at <= after
 
-    def test_invalidate_sessions_current_session_survives(self, app, auth_client, seed_user):
+    def test_invalidate_sessions_current_session_survives(self, app, auth_client):
         """Current session remains valid after invalidation."""
         with app.app_context():
             auth_client.post("/invalidate-sessions")
@@ -143,7 +143,7 @@ class TestPasswordChangeEdgeCases:
     whitespace-only passwords to document security-relevant behavior.
     """
 
-    def test_change_password_same_as_current(self, app, auth_client, seed_user):
+    def test_change_password_same_as_current(self, app, auth_client):
         """Changing password to the same value succeeds (no reuse check).
 
         The auth service does not prevent password reuse. This test
@@ -180,7 +180,7 @@ class TestPasswordChangeEdgeCases:
             }, follow_redirects=False)
             assert login_resp.status_code == 302
 
-    def test_change_password_double_submit(self, app, auth_client, seed_user):
+    def test_change_password_double_submit(self, app, auth_client):
         """Second password change fails because current password already changed.
 
         Simulates a double-submit scenario: the first change succeeds,
@@ -214,7 +214,7 @@ class TestPasswordChangeEdgeCases:
             }, follow_redirects=False)
             assert login_resp.status_code == 302
 
-    def test_change_password_whitespace_only(self, app, auth_client, seed_user):
+    def test_change_password_whitespace_only(self, app, auth_client):
         """Whitespace-only password of sufficient length is accepted.
 
         The auth service validates only minimum length (12 chars) and does

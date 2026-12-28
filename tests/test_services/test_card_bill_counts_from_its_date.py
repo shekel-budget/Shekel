@@ -872,7 +872,7 @@ class TestBooksVersusBank:
     def _statement(self, card, *lines):
         """A statement of *lines* covering Jan 3 through Jan 5."""
         _seed_import(
-            db, card, stated="-800.00", effective_on=_JAN_5, proved=True,
+            card, stated="-800.00", effective_on=_JAN_5, proved=True,
             lines=list(lines), period=(_JAN_3, _JAN_5),
         )
         db.session.commit()

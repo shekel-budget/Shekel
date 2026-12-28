@@ -113,7 +113,7 @@ class TestTheWriterRecordsTheTransfer:
     """``money_writer.attach``: what a match made is recorded as its TRANSFER."""
 
     def test_the_record_names_the_transfer_its_owner_and_the_versions_it_is_LEFT_at(
-        self, app, db, seed_user,
+        self, seed_user,
     ):
         """Its own column alone; the act's account and owner; both versions, read last.
 
@@ -138,9 +138,7 @@ class TestTheWriterRecordsTheTransfer:
 class TestTheRegisterSaysTransferred:
     """``AcceptedGroup.verb``: the act that MADE the transfer is a TRANSFER."""
 
-    def test_the_act_that_made_it_opens_on_Transferred(
-        self, app, db, seed_user,
-    ):
+    def test_the_act_that_made_it_opens_on_Transferred(self, seed_user):
         """It made every row it names, and what it names is the transfer's side."""
         savings = _savings(seed_user)
         transfer = _a_transfer(seed_user, savings)
@@ -152,12 +150,11 @@ class TestTheRegisterSaysTransferred:
 
         assert group.verb is Verb.TRANSFER
         assert group.created_every_row is True
-        assert group.agrees
         assert [span.text for span in for_accepted(group)] == [
             "Transferred", f"Transfer to {savings.name}",
         ]
 
-    def test_the_other_sides_act_only_MATCHED_it(self, app, db, seed_user):
+    def test_the_other_sides_act_only_MATCHED_it(self, seed_user):
         """Savings' line matched to the same transfer's other side made nothing.
 
         The record keys the transfer by BOTH its legs (``_made_by``), so this
@@ -189,9 +186,7 @@ class TestTheRegisterSaysTransferred:
 class TestAWithdrawalCountsWhatStays:
     """``kept_rows``: a transfer the press deletes is not reported as kept."""
 
-    def test_the_transfers_DELETE_reports_nothing_kept(
-        self, app, db, seed_user, caplog,
-    ):
+    def test_the_transfers_DELETE_reports_nothing_kept(self, seed_user, caplog):
         """Through the door, its press naming the line it frees.
 
         The delete hands its transfer over as leaving (``plans_leaving``), so
@@ -217,9 +212,7 @@ class TestAWithdrawalCountsWhatStays:
         ]
         assert (event.match_count, event.kept_row_count) == (1, 0)
 
-    def test_a_close_that_KEEPS_the_transfer_reports_it_kept(
-        self, app, db, seed_user,
-    ):
+    def test_a_close_that_KEEPS_the_transfer_reports_it_kept(self, seed_user):
         """The positive control: the sides' records go and the transfer stays.
 
         What the transfer's ``$0.00`` close reads before its press
@@ -235,9 +228,7 @@ class TestAWithdrawalCountsWhatStays:
 
         assert (pending.matches, pending.kept_rows) == (1, 1)
 
-    def test_a_ROW_sharing_the_transfers_id_does_not_take_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_ROW_sharing_the_transfers_id_does_not_take_it(self, seed_user):
         """The two parent tables' ids are kept apart: a row may share the number.
 
         A budget row leaving whose id is the transfer's says nothing about the

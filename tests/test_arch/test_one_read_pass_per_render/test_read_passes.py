@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.extensions import db
 from app.services import account_resolver, pay_schedule_service
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
@@ -29,7 +30,7 @@ class TestOneReadPassPerRender:
     """Every render below opens exactly one :class:`BalanceContext`."""
 
     def test_retirement_render_opens_one_read_pass(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /retirement opens ONE pass, though it runs two producers.
 
@@ -40,7 +41,7 @@ class TestOneReadPassPerRender:
         the lever card be computed against different days.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_read_passes() as counter:
             resp = auth_client.get("/retirement")
@@ -52,7 +53,7 @@ class TestOneReadPassPerRender:
         )
 
     def test_savings_render_opens_one_read_pass(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /savings opens ONE pass, though its Horizon reuses the engine.
 
@@ -62,7 +63,7 @@ class TestOneReadPassPerRender:
         built a second pass until plan step C2-f2d-1.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_read_passes() as counter:
             resp = auth_client.get("/savings")
@@ -74,7 +75,7 @@ class TestOneReadPassPerRender:
         )
 
     def test_dashboard_render_opens_one_read_pass(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET / opens ONE pass, though it runs two producers.
 
@@ -86,7 +87,7 @@ class TestOneReadPassPerRender:
         the pass.
         """
         with app.app_context():
-            _seed_dashboard_owner(db, seed_user, seed_periods_today)
+            _seed_dashboard_owner(seed_user, seed_periods_today)
 
         with counting_read_passes() as counter:
             resp = auth_client.get("/")
@@ -98,8 +99,8 @@ class TestOneReadPassPerRender:
         )
 
     @pytest.mark.parametrize("path", ["/grid", "/"])
-    def test_a_rolling_owner_opens_two_passes_and_that_is_the_bound(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, app, db, auth_client, seed_user, seed_periods_today, path,
+    def test_a_rolling_owner_opens_two_passes_and_that_is_the_bound(
+        self, app, auth_client, seed_user, seed_periods_today, path,
     ):
         """With rolling ON and the window SHORT, these renders open TWO.
 
@@ -131,12 +132,8 @@ class TestOneReadPassPerRender:
         ``extend_pay_periods`` and this case would silently grade the
         rolling-OFF path -- which every other test here already covers.
 
-        Pylint: ``too-many-arguments`` / ``too-many-positional-arguments``
-        (6/5) -- five fixtures, each read, and the one parametrized path.
-
         Args:
             app: The ``app`` fixture.
-            db: The ``db`` fixture.
             auth_client: The signed-in owner's client.
             seed_user: The ``seed_user`` fixture.
             seed_periods_today: The ``seed_periods_today`` fixture; the
@@ -145,7 +142,7 @@ class TestOneReadPassPerRender:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            _seed_dashboard_owner(db, seed_user, seed_periods_today)
+            _seed_dashboard_owner(seed_user, seed_periods_today)
             before = len(calendar_for(user_id).saved())
             pay_schedule_service.set_rolling(
                 user_id, enabled=True, target_periods=before + 3,
@@ -170,7 +167,7 @@ class TestOneReadPassPerRender:
         )
 
     def test_dashboard_fragments_open_one_read_pass_each(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Each dashboard HTMX fragment opens exactly ONE pass.
 
@@ -190,7 +187,7 @@ class TestOneReadPassPerRender:
         swapped-back fragment disagree with the region around it.
         """
         with app.app_context():
-            _seed_dashboard_owner(db, seed_user, seed_periods_today)
+            _seed_dashboard_owner(seed_user, seed_periods_today)
 
         for path in ("/dashboard/pulse", "/dashboard/balance"):
             with counting_read_passes() as counter:
@@ -203,7 +200,7 @@ class TestOneReadPassPerRender:
             )
 
     def test_readiness_whatif_fragment_opens_one_read_pass(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The what-if fragment opens ONE pass for three computations.
 
@@ -214,7 +211,7 @@ class TestOneReadPassPerRender:
         second clock read is something else differing.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_read_passes() as counter:
             resp = auth_client.get(
@@ -229,9 +226,7 @@ class TestOneReadPassPerRender:
             "baseline, the what-if and the levers share the route's one"
         )
 
-    def test_the_counter_sees_a_second_pass(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_the_counter_sees_a_second_pass(self, app, auth_client, seed_user, seed_periods_today):
         """NEGATIVE CONTROL: the counter must be able to report a failure.
 
         The three assertions above are worth exactly as much as this one: a
@@ -245,7 +240,7 @@ class TestOneReadPassPerRender:
         it controls is not a control.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_read_passes() as render_only:
             resp = auth_client.get("/retirement")
@@ -276,7 +271,7 @@ class TestOneSubjectResolutionPerRender:
     """
 
     def test_dashboard_resolves_its_subject_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET / resolves the account once and the settings row once.
 
@@ -287,7 +282,7 @@ class TestOneSubjectResolutionPerRender:
         file ran on it unchanged.
         """
         with app.app_context():
-            _seed_dashboard_owner(db, seed_user, seed_periods_today)
+            _seed_dashboard_owner(seed_user, seed_periods_today)
 
         with counting_calls(*_SECTION_RESOLUTION) as counts:
             resp = auth_client.get("/")
@@ -300,7 +295,7 @@ class TestOneSubjectResolutionPerRender:
         )
 
     def test_the_pulse_fragment_resolves_its_subject_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The pulse fragment resolves the settings row once, not twice.
 
@@ -310,7 +305,7 @@ class TestOneSubjectResolutionPerRender:
         ``balanceChanged`` refresh path, so it re-renders on every settle.
         """
         with app.app_context():
-            _seed_dashboard_owner(db, seed_user, seed_periods_today)
+            _seed_dashboard_owner(seed_user, seed_periods_today)
 
         with counting_calls(*_SECTION_RESOLUTION) as counts:
             resp = auth_client.get(
@@ -323,7 +318,7 @@ class TestOneSubjectResolutionPerRender:
         )
 
     def test_the_subject_counter_sees_a_second_resolution(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """NEGATIVE CONTROL: the counter must be able to report a failure.
 
@@ -339,7 +334,7 @@ class TestOneSubjectResolutionPerRender:
         working instrument.  It did, on the first draft.
         """
         with app.app_context():
-            _seed_dashboard_owner(db, seed_user, seed_periods_today)
+            _seed_dashboard_owner(seed_user, seed_periods_today)
             settings = seed_user["settings"]
 
         with counting_calls(*_SECTION_RESOLUTION) as render_only:

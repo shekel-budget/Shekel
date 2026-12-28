@@ -18,6 +18,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.statement_import import BankStatementLine
+from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
@@ -34,11 +35,12 @@ from app.services.reconcile_service import (
     record_reconciliation,
 )
 from app.services.scenario_resolver import require_baseline_scenario
-from app.services.statement_match import ReviewScope, accept_match
+from app.services.statement_match import ReviewScope, accept_match, release_match
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
-from tests._test_helpers import (
+from tests._match_submission import a_submission
+from tests._settle_days import (
     an_entered_day,
     figure_source_columns,
     press_paid_on_transfer,
@@ -46,15 +48,7 @@ from tests._test_helpers import (
     settle_day_columns,
     typed,
 )
-
-# Pylint: ``shekel-private-module-import`` -- the one spelling of what the match page posts
-# back for the rows it offers (``tests/_matched_payment.py`` imports it so too).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_submission,
-    an_import,
-)
+from tests._statement_rows import a_bank_line, an_import
 
 from ._read import event, events_of, match_on
 from ._values import Event, Kind, Match
@@ -237,6 +231,20 @@ def shown(  # pylint: disable=too-many-arguments
         owner, an_import(owner), amount=amount, posted_on=on, description="THE BANK'S WORDS",
     )
     return matched(line, what, difference=difference, already_in=already_in)
+
+
+def unmatched(match: Match) -> None:
+    """Press Undo on *match* on the match page: its bank line is free again.
+
+    Args:
+        match: The match, as :func:`matched` and :func:`~._read.match_on` say it.
+    """
+    named = db.session.query(StatementMatchMember).filter(
+        StatementMatchMember.bank_statement_line_id.in_(match.line_ids),
+    ).first()
+    account = db.session.get(Account, named.account_id)
+    release_match(named.match_id, account.user_id, account.id)
+    db.session.flush()
 
 
 def in_balance(

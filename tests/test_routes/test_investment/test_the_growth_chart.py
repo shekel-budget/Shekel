@@ -4,8 +4,11 @@ contribution overlay with its annual limit, employer match, comparison and horiz
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 
 from ._helpers import (
     _create_investment_account,
@@ -20,18 +23,16 @@ from ._helpers import (
 class TestGrowthChartFragment:
     """Tests for the investment growth chart HTMX fragment (U2)."""
 
-    def test_growth_chart_redirects_without_htmx(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_growth_chart_redirects_without_htmx(self, auth_client, seed_user):
         """GET without HX-Request header redirects to investment dashboard."""
         acct = _create_investment_account(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/investment/growth-chart")
         assert resp.status_code == 302
         assert "/investment" in resp.headers.get("Location", "")
 
-    def test_growth_chart_empty_without_params(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_growth_chart_empty_without_params(self, auth_client, seed_user):
         """Returns empty state when no investment params exist."""
         acct = _create_investment_account(seed_user, db.session)
         resp = auth_client.get(
@@ -41,9 +42,8 @@ class TestGrowthChartFragment:
         assert resp.status_code == 200
         assert b"No projection data" in resp.data
 
-    def test_growth_chart_with_data(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_growth_chart_with_data(self, auth_client, seed_user):
         """Returns canvas element when projection data exists."""
         acct = _create_investment_account(seed_user, db.session)
         _create_investment_params(db.session, acct.id)
@@ -54,9 +54,8 @@ class TestGrowthChartFragment:
         assert resp.status_code == 200
         assert b"growthChart" in resp.data
 
-    def test_growth_chart_idor(
-        self, auth_client, second_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods_today")
+    def test_growth_chart_idor(self, auth_client, second_user):
         """GET another user's growth chart returns 404
         and does not leak victim data."""
         other_acct = _create_other_investment(second_user, db.session)
@@ -83,9 +82,8 @@ class TestWhatIfContributionCalculator:
     a comparison card showing the balance difference at the horizon.
     """
 
-    def test_chart_no_what_if_single_line(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_no_what_if_single_line(self, auth_client, seed_user):
         """GET growth-chart without what_if param: single dataset only.
 
         Backward compatibility: existing chart behavior unchanged when
@@ -107,9 +105,8 @@ class TestWhatIfContributionCalculator:
         assert "Current Plan" not in html
         assert "Difference" not in html
 
-    def test_chart_with_what_if_dual_lines(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_with_what_if_dual_lines(self, auth_client, seed_user):
         """GET with what_if_contribution=500: what-if data present.
 
         Verifies the response contains both committed and what-if
@@ -137,9 +134,8 @@ class TestWhatIfContributionCalculator:
         # What-if label includes the amount.
         assert "500.00" in html
 
-    def test_chart_what_if_zero_valid(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_what_if_zero_valid(self, auth_client, seed_user):
         """GET with what_if_contribution=0: valid growth-only scenario.
 
         Zero means "what if I stop contributing?" -- the what-if line
@@ -159,9 +155,8 @@ class TestWhatIfContributionCalculator:
             "Zero is a valid what-if (growth-only), not 'clear'"
         )
 
-    def test_chart_what_if_empty_string_ignored(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_what_if_empty_string_ignored(self, auth_client, seed_user):
         """GET with what_if_contribution= (empty): no what-if, single dataset.
 
         Empty input means "no what-if" -- chart reverts to standard mode.
@@ -176,9 +171,8 @@ class TestWhatIfContributionCalculator:
         assert resp.status_code == 200
         assert "data-whatif-balances" not in resp.data.decode()
 
-    def test_chart_what_if_invalid_ignored(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_what_if_invalid_ignored(self, auth_client, seed_user):
         """GET with what_if_contribution=abc: invalid input ignored, no error.
 
         Non-numeric input degrades gracefully to single-line chart.
@@ -193,9 +187,8 @@ class TestWhatIfContributionCalculator:
         assert resp.status_code == 200
         assert "data-whatif-balances" not in resp.data.decode()
 
-    def test_chart_what_if_negative_ignored(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_chart_what_if_negative_ignored(self, auth_client, seed_user):
         """GET with what_if_contribution=-100: negative contribution ignored.
 
         Negative contributions are nonsensical; chart renders without
@@ -211,9 +204,8 @@ class TestWhatIfContributionCalculator:
         assert resp.status_code == 200
         assert "data-whatif-balances" not in resp.data.decode()
 
-    def test_what_if_respects_annual_limit(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_what_if_respects_annual_limit(self, auth_client, seed_user):
         """Annual contribution limit caps what-if contributions.
 
         The annual limit is per CALENDAR year and resets each January
@@ -263,9 +255,8 @@ class TestWhatIfContributionCalculator:
             f"Expected at least one year's limit ($7000), got ${last_balance}"
         )
 
-    def test_what_if_employer_match_recalculated(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_what_if_employer_match_recalculated(self, auth_client, seed_user):
         """Employer match is recalculated for the what-if amount.
 
         Setup: 401(k) with 100% match up to 6% of gross.
@@ -315,9 +306,8 @@ class TestWhatIfContributionCalculator:
             "Employer match may not be applied to what-if amount."
         )
 
-    def test_what_if_no_limit_brokerage(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_what_if_no_limit_brokerage(self, auth_client, seed_user):
         """Brokerage account (no annual limit): contributions uncapped.
 
         With 0% return and no limit, end balance = $what_if * N periods.
@@ -349,9 +339,8 @@ class TestWhatIfContributionCalculator:
             f"Expected uncapped balance > $7000, got ${last_balance}"
         )
 
-    def test_what_if_comparison_positive(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_what_if_comparison_positive(self, auth_client, seed_user):
         """What-if > current contribution: comparison shows positive difference.
 
         No current contributions -> committed is growth-only.
@@ -372,9 +361,8 @@ class TestWhatIfContributionCalculator:
             "Expected positive difference indicator in comparison card"
         )
 
-    def test_what_if_comparison_negative(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_what_if_comparison_negative(self, auth_client, seed_user):
         """What-if < current contribution: comparison shows negative difference.
 
         Current contributions at $500/period via deduction.
@@ -406,9 +394,8 @@ class TestWhatIfContributionCalculator:
             "Expected negative difference indicator in comparison card"
         )
 
-    def test_what_if_comparison_zero(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_what_if_comparison_zero(self, auth_client, seed_user):
         """What-if == current (both zero): comparison shows zero difference.
 
         No current contributions and what-if=0 means both projections
@@ -428,9 +415,8 @@ class TestWhatIfContributionCalculator:
             "Expected zero-difference message in comparison card"
         )
 
-    def test_what_if_no_current_contributions(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_what_if_no_current_contributions(self, auth_client, seed_user):
         """No existing contributions: committed is growth-only.
 
         When the account has no deductions or transfers, the committed
@@ -454,9 +440,8 @@ class TestWhatIfContributionCalculator:
             "What-if with contributions should exceed growth-only committed"
         )
 
-    def test_what_if_idor(
-        self, auth_client, second_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods_today")
+    def test_what_if_idor(self, auth_client, second_user):
         """Other user's account with what-if param: 404.
 
         IDOR protection is unaffected by the what-if parameter.
@@ -470,9 +455,8 @@ class TestWhatIfContributionCalculator:
         assert resp.status_code == 404
         assert b"Other 401k" not in resp.data
 
-    def test_what_if_preserves_horizon(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_what_if_preserves_horizon(self, auth_client, seed_user):
         """What-if with custom horizon: both projections use same period count.
 
         The committed and what-if datasets must have the same length

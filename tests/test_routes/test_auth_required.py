@@ -54,10 +54,11 @@ import pytest
 from flask import request
 
 from app import create_app
-from app.config import TestConfig
-from app.extensions import db as _db, login_manager
+from app.extensions import db, login_manager
 from app import login_gate
 from app.login_gate import PUBLIC_ENDPOINTS, TWO_FACTOR_SETUP_ENDPOINTS
+from tests._configurations import suite_app_with
+from tests._route_table import route_table_app
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._two_factor_sign_in import (
     reset_two_factor_of,
@@ -65,7 +66,6 @@ from tests._two_factor_sign_in import (
     sign_in_seed_companion_by_password,
 )
 from tests.test_integration.test_rate_limiter import _disable_limiter
-from tests.test_routes.test_no_baseline_policy._helpers import _route_table_app
 
 #: The eleven views an anonymous visitor may reach, plus Flask's own static
 #: route -- the front door and what it needs.  **A second spelling on
@@ -157,7 +157,7 @@ def _every_pair(app):
     ]
 
 
-_PAIRS = _every_pair(_route_table_app())
+_PAIRS = _every_pair(route_table_app())
 _PROTECTED = [
     (m, p, e) for m, p, e in _PAIRS if e not in PUBLIC_ENDPOINTS
 ]
@@ -185,8 +185,8 @@ def _request(client, method, path):
     return dispatch[method](path)
 
 
-@pytest.fixture()
-def gate_decisions(monkeypatch):
+@pytest.fixture(name="gate_decisions")
+def _gate_decisions(monkeypatch):
     """Count how often the gate ends a request, without changing what it does.
 
     :meth:`~flask_login.LoginManager.unauthorized` is the ONE function the
@@ -390,7 +390,7 @@ class TestTheEnumerationIsTheServedTable:
     def test_the_swept_pairs_are_the_fixture_apps_pairs(self, app):
         """Pair for pair, so the sweep cannot shrink without this failing.
 
-        ``_route_table_app`` registers the blueprints and nothing else;
+        ``route_table_app`` registers the blueprints and nothing else;
         ``create_app`` could add a rule of its own or register a blueprint
         the table app does not.  Asserted as set equality in both directions.
         """
@@ -419,7 +419,7 @@ class TestAnUnmatchedUrlIsBouncedToo:
         _assert_bounced_to_login(response, "/this-page-does-not-exist")
         assert gate_decisions == [("/this-page-does-not-exist", None)]
 
-    def test_an_anonymous_GET_of_a_POST_only_door_is_bounced(
+    def test_an_anonymous_get_of_a_post_only_door_is_bounced(
         self, client, gate_decisions,
     ):
         """A method Werkzeug would refuse with 405 is refused by the gate first."""
@@ -440,7 +440,7 @@ class TestAnUnmatchedUrlIsBouncedToo:
 class TestTheDecoratorsExemptionsAreTheGates:
     """``login_required`` exempted two things; the gate exempts the same two."""
 
-    def test_HEAD_is_not_exempt(self, client, gate_decisions):
+    def test_head_is_not_exempt(self, client, gate_decisions):
         """``HEAD`` is bounced like ``GET``, as it was by the decorator.
 
         Werkzeug adds ``HEAD`` to every ``GET`` rule, so the sweep above
@@ -454,7 +454,7 @@ class TestTheDecoratorsExemptionsAreTheGates:
         assert urlsplit(response.headers["Location"]).path == "/login"
         assert gate_decisions == [("/grid", "grid.index")]
 
-    def test_OPTIONS_is_exempt(self, client, gate_decisions):
+    def test_options_is_exempt(self, client, gate_decisions):
         """A preflight is answered by Flask's automatic OPTIONS, not bounced.
 
         ``flask_login.config.EXEMPT_METHODS`` is read by the gate rather than
@@ -487,9 +487,9 @@ class TestTheDecoratorsExemptionsAreTheGates:
             assert urlsplit(response.headers["Location"]).path == "/login"
         finally:
             with probe_app.app_context():
-                _db.engine.dispose()
+                db.engine.dispose()
 
-    def test_LOGIN_DISABLED_switches_the_gate_off(self):
+    def test_login_disabled_switches_the_gate_off(self):
         """Flask-Login's own switch turns the gate off, as it did the decorator.
 
         No shipped configuration sets it; a throwaway app whose subject is an
@@ -509,13 +509,13 @@ class TestTheDecoratorsExemptionsAreTheGates:
             assert response.data == b"reached"
         finally:
             with probe_app.app_context():
-                _db.engine.dispose()
+                db.engine.dispose()
 
 
 class TestWhereTheGateSitsInTheRequest:
     """After CSRF and the limiter, before the activity stamp -- pinned."""
 
-    def test_the_hook_order_is_the_decorators_order(self, monkeypatch):
+    def test_the_hook_order_is_the_decorators_order(self):
         """The request runs through the same checks in the same order.
 
         When the check lived on the view it ran after every app-level hook:
@@ -538,18 +538,17 @@ class TestWhereTheGateSitsInTheRequest:
         waited is turned away rather than saving.
 
         **Built with the limiter ENABLED at construction**, because Flask-
-        Limiter registers its hook only then and ``TestConfig`` switches it
-        off -- so the fixture app carries no limiter hook to order against,
-        and a test over it would pin all but the limiter's position while
-        reading as if it pinned every one.  Enabling it on the config class
-        before ``create_app`` is what production does; enabling it afterwards
+        Limiter registers its hook only then and the suite's configuration
+        switches it off -- so the fixture app carries no limiter hook to order
+        against, and a test over it would pin all but the limiter's position
+        while reading as if it pinned every one.  Enabling it in the configuration
+        ``create_app`` builds is what production does; enabling it afterwards
         with a second ``init_app`` (the rate-limiter tests' pattern) appends
         the hook AFTER the gate and would pin the wrong order.  Torn down the
         way those tests tear down, so the module-level limiter is off again
         for the next test in this worker.
         """
-        monkeypatch.setattr(TestConfig, "RATELIMIT_ENABLED", True)
-        ordered_app = create_app("testing")
+        ordered_app = suite_app_with(RATELIMIT_ENABLED=True)
         try:
             names = [
                 hook.__name__ for hook in ordered_app.before_request_funcs[None]

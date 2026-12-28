@@ -18,6 +18,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.routes._mobile_card import render_mobile_card
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
 from app.routes._refused_press import answer_a_vanished_row
 from app.routes._shown_lines import read_posted
@@ -38,6 +39,7 @@ from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
+from app.services.grid_view_service import card_dom_id
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.match_press import OwnerOnly, Press, Shown
 from app.services.money_moved import Share, recorded_for
@@ -234,7 +236,7 @@ def _render_entry_list(
     return render_template(
         "grid/_transaction_entries.html",
         txn=txn,
-        # The add form's ``purchased_on`` default, and both date pickers'
+        # The popup's ``purchased_on`` default, and every date picker's
         # ``max``.  It is the USER's today (``display_today``), not the
         # server's UTC one, because the service refuses a future purchase date
         # on that same clock (ruling R-M): with two clocks here, a UTC-running
@@ -406,6 +408,12 @@ def _cash_back_notice(txn: Transaction) -> "_Notice | None":
 def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue:
     """Build the shared success response for an entries mutation.
 
+    **A companion's card is answered whole and open**, in place of the list alone
+    (step#7082's Decision): its figure, its progress, its close and its Undo each
+    follow what was bought, and ``HX-Retarget`` puts it where the card was, whichever
+    of the list's controls asked.  Their page loaded itself again until then, which
+    folded the card and lost their place.  The owner's answer is below.
+
     The refreshed entry list for the requesting surface plus, on the
     OWNER's desktop popover surface only, the grid cells the mutation moved,
     out of band: the parent's ("spent / budget") and those of the rows its
@@ -443,15 +451,17 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
         Flask response tuple ``(html, 200, headers)``.
     """
     is_owner = txn.user_id == current_user.id
+    if host and not is_owner:
+        return render_mobile_card(txn, card_prefix=host, can_edit=False), 200, {
+            "HX-Retarget": f"#{card_dom_id(txn, host)}",
+        }
     response = _render_entry_list(
         txn, host=host, notice=_cash_back_notice(txn) if is_owner else None,
     )
     if host == "" and is_owner:
         response += render_transaction_cell(txn, wrap_div=True, wrap_oob=True)
         response += render_carried_into_cells(txn.rolled_into)
-    return response, 200, {
-        "HX-Trigger": refresh_after(txn) if is_owner else "balanceChanged",
-    }
+    return response, 200, {"HX-Trigger": refresh_after(txn)} if is_owner else {}
 
 
 def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:
@@ -581,7 +591,11 @@ def create_entry(txn_id):
     then commits atomically.
     Returns the refreshed entry list with a balanceChanged trigger
     (plus, on the desktop popover surface, the OOB grid-cell
-    re-render -- see :func:`_entry_mutation_response`).
+    re-render), or a companion's whole card -- see
+    :func:`_entry_mutation_response`.
+
+    A purchase posted with no day was made today, by the user's clock, the one
+    the door refuses a later day on (step#7082's Decision).
 
     **A row that is gone gets the banner alone** (plan step
     ``credit_card:CC-5-4a-4``, rulings **R-CC101**, **R-CC103**,
@@ -622,6 +636,7 @@ def create_entry(txn_id):
         )
 
     data = _create_schema.load(request.form)
+    data.setdefault("purchased_on", display_today())
     # **The sign is COMPOSED, never typed** (developer ruling
     # **bank_import:R-IK**, 2026-09-01, plan
     # step ``bank_import:X-gj-2b-3``).  The form posts a MAGNITUDE and a

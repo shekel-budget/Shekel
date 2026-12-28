@@ -46,7 +46,7 @@ from tests._definition_price import newest_price
 # ── Helpers ──────────────────────────────────────────────────────────
 
 
-def _txn_template(seed_user, amount="165.30", name="Geico"):
+def _txn_template(seed_user, name="Geico"):
     """Create a bare (rule-less) transaction template with no amount series."""
     expense = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
@@ -62,7 +62,7 @@ def _txn_template(seed_user, amount="165.30", name="Geico"):
     return template
 
 
-def _xfer_template(seed_user, savings_acct, amount="250.00"):
+def _xfer_template(seed_user, savings_acct):
     """Create a bare transfer template with no amount series."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
@@ -94,7 +94,7 @@ def _seed_geico_history(template):
 class TestAmountAsOf:
     """Supersession resolution, and the first price before every change."""
 
-    def test_resolves_the_version_in_effect(self, app, db, seed_user):
+    def test_resolves_the_version_in_effect(self, app, seed_user):
         """Each date takes the greatest version at or before it.
 
         Geico's recorded premium history: $178.00 to start with, $178.32 from
@@ -112,9 +112,7 @@ class TestAmountAsOf:
             assert tas.amount_as_of(template, date(2026, 9, 1)) == Decimal("165.30")
             assert tas.amount_as_of(template, date(2028, 7, 1)) == Decimal("165.30")
 
-    def test_the_first_price_answers_every_day_before_the_first_change(
-        self, app, db, seed_user,
-    ):
+    def test_the_first_price_answers_every_day_before_the_first_change(self, app, seed_user):
         """However early the day: generation writes rows into historical pay periods too."""
         with app.app_context():
             template = _txn_template(seed_user)
@@ -123,7 +121,7 @@ class TestAmountAsOf:
             assert tas.amount_as_of(template, date(2026, 3, 31)) == Decimal("178.00")
             assert tas.amount_as_of(template, date(2020, 1, 1)) == Decimal("178.00")
 
-    def test_empty_series_answers_none(self, app, db, seed_user):
+    def test_empty_series_answers_none(self, app, seed_user):
         """No version at all is the ONE gap this resolver does not paper over."""
         with app.app_context():
             template = _txn_template(seed_user)
@@ -136,14 +134,12 @@ class TestAmountAsOf:
 class TestOwnsItsAmount:
     """A stated amount gets a series; a derived one must not."""
 
-    def test_plain_transaction_template_owns_its_amount(
-        self, app, db, seed_user,
-    ):
+    def test_plain_transaction_template_owns_its_amount(self, app, seed_user):
         """An ordinary recurring expense states its own price."""
         with app.app_context():
             assert tas.owns_its_amount(_txn_template(seed_user)) is True
 
-    def test_salary_linked_template_does_not(self, app, db, seed_user):
+    def test_salary_linked_template_does_not(self, app, seed_user):
         """A paycheck-calculated template states no price of its own.
 
         The recurrence engine prices each of its rows from the paycheck
@@ -159,9 +155,7 @@ class TestOwnsItsAmount:
 
             assert tas.owns_its_amount(template) is False
 
-    def test_manual_loan_payment_owns_its_amount(
-        self, app, db, seed_user,
-    ):
+    def test_manual_loan_payment_owns_its_amount(self, app, seed_user):
         """In manual mode the operator owns the base cash, so it is stated."""
         with app.app_context():
             savings = create_savings_account(
@@ -175,7 +169,7 @@ class TestOwnsItsAmount:
 
             assert tas.owns_its_amount(template) is True
 
-    def test_derive_mode_loan_payment_does_not(self, app, db, seed_user):
+    def test_derive_mode_loan_payment_does_not(self, app, seed_user):
         """A derive payment's amount is a P&I + escrow snapshot, not a price."""
         with app.app_context():
             savings = create_savings_account(
@@ -196,10 +190,10 @@ class TestOwnsItsAmount:
 class TestSetAmount:
     """The one write door: a stated price is a version of the definition's series."""
 
-    def test_opens_the_series(self, app, db, seed_user):
+    def test_opens_the_series(self, app, seed_user):
         """A first statement writes the first price, which has no date."""
         with app.app_context():
-            template = _txn_template(seed_user, amount="178.00")
+            template = _txn_template(seed_user)
 
             tas.set_amount(
                 template, Decimal("178.00"), effective_on=date(2026, 4, 1),
@@ -212,7 +206,7 @@ class TestSetAmount:
             assert versions[0].effective_date is None
             assert versions[0].amount == Decimal("178.00")
 
-    def test_a_price_change_appends_a_version(self, app, db, seed_user):
+    def test_a_price_change_appends_a_version(self, app, seed_user):
         """Restating a different amount at a later date supersedes, not rewrites.
 
         The defect ruling R-FI names: with a bare scalar, raising the premium in
@@ -220,7 +214,7 @@ class TestSetAmount:
         for May.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="178.00")
+            template = _txn_template(seed_user)
             tas.set_amount(
                 template, Decimal("178.00"), effective_on=date(2026, 4, 1),
             )
@@ -237,7 +231,7 @@ class TestSetAmount:
             ]
             assert tas.amount_as_of(template, date(2026, 5, 1)) == Decimal("178.00")
 
-    def test_restating_the_same_amount_writes_nothing(self, app, db, seed_user):
+    def test_restating_the_same_amount_writes_nothing(self, app, seed_user):
         """A rename or cadence edit re-submits the amount and must not litter.
 
         The gate is the SERIES' own answer, not "did the column change": the
@@ -255,7 +249,7 @@ class TestSetAmount:
 
             assert len(tas.amount_versions(template)) == 3
 
-    def test_same_day_restatement_corrects_in_place(self, app, db, seed_user):
+    def test_same_day_restatement_corrects_in_place(self, app, seed_user):
         """Two prices for one date is not a state this table has.
 
         The partial unique index makes a second row on the same date
@@ -276,7 +270,7 @@ class TestSetAmount:
             assert versions[-1].amount == Decimal("170.00")
             assert tas.amount_as_of(template, date(2026, 9, 1)) == Decimal("170.00")
 
-    def test_back_dating_inserts_mid_series(self, app, db, seed_user):
+    def test_back_dating_inserts_mid_series(self, app, seed_user):
         """A price recorded late lands where it belongs and supersedes nothing after.
 
         Recording $150.00 from May 1 leaves the June and September versions in
@@ -296,9 +290,7 @@ class TestSetAmount:
             assert tas.amount_as_of(template, date(2026, 6, 15)) == Decimal("178.32")
             assert tas.amount_as_of(template, date(2026, 9, 15)) == Decimal("165.30")
 
-    def test_a_scheduled_rise_is_not_pulled_forward_by_a_later_save(
-        self, app, db, seed_user,
-    ):
+    def test_a_scheduled_rise_is_not_pulled_forward_by_a_later_save(self, app, seed_user):
         """Stating a FUTURE price, then re-saving the form, records nothing new.
 
         The whole path an adversarial review walked: state $200.00 from December
@@ -311,7 +303,7 @@ class TestSetAmount:
         no version is written and the December rise stays in December.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="178.00")
+            template = _txn_template(seed_user)
             tas.set_amount(
                 template, Decimal("178.00"), effective_on=date(2026, 4, 1),
             )
@@ -339,9 +331,7 @@ class TestSetAmount:
                 (date(2026, 12, 9), Decimal("200.00")),
             ]
 
-    def test_back_dating_below_a_scheduled_rise_does_not_cancel_it(
-        self, app, db, seed_user,
-    ):
+    def test_back_dating_below_a_scheduled_rise_does_not_cancel_it(self, app, seed_user):
         """The newest price is the latest-dated version, not the last one typed.
 
         Recording a correction for June must not undo a rise already queued for
@@ -349,7 +339,7 @@ class TestSetAmount:
         column did, before plan step X-bp dropped it.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="178.00")
+            template = _txn_template(seed_user)
             tas.set_amount(
                 template, Decimal("178.00"), effective_on=date(2026, 4, 1),
             )
@@ -365,7 +355,7 @@ class TestSetAmount:
             assert tas.amount_as_of(template, date(2026, 7, 1)) == Decimal("150.00")
             assert tas.amount_as_of(template, date(2027, 1, 1)) == Decimal("200.00")
 
-    def test_a_salary_linked_template_is_refused(self, app, db, seed_user):
+    def test_a_salary_linked_template_is_refused(self, app, seed_user):
         """A paycheck the engine works out is no price anybody stated (plan step X-bp).
 
         The door set the column and recorded no version for such a template
@@ -389,7 +379,7 @@ class TestSetAmount:
 
             assert tas.amount_versions(template) == []
 
-    def test_a_derive_mode_loan_payment_is_refused(self, app, db, seed_user):
+    def test_a_derive_mode_loan_payment_is_refused(self, app, seed_user):
         """A payment that tracks its loan states no price either (plan step X-bp).
 
         Its creation and its Track wrote the loan's P&I plus escrow into the
@@ -469,7 +459,7 @@ class TestRestateInEffect:
         ``set_amount(effective_on=05-10)`` would append; this corrects the first price.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="162.25", name="Kayla's Kindle")
+            template = _txn_template(seed_user, name="Kayla's Kindle")
             tas.set_amount(
                 template, Decimal("162.25"), effective_on=date(2026, 5, 7),
             )
@@ -493,7 +483,7 @@ class TestRestateInEffect:
         a write.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="162.25")
+            template = _txn_template(seed_user)
             tas.set_amount(
                 template, Decimal("162.25"), effective_on=date(2026, 5, 7),
             )
@@ -594,7 +584,7 @@ class TestOpenNextSeries:
         bill had always cost $170.00.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="165.30")
+            template = _txn_template(seed_user)
             tas.open_series(template, Decimal("165.30"))
             tas.amount_versions(template)[0].created_at = datetime(
                 2026, 1, 5, 17, tzinfo=timezone.utc,
@@ -630,7 +620,7 @@ class TestOpenNextSeries:
 class TestBuildAmountHistory:
     """Newest first, with each row's status precomputed."""
 
-    def test_rows_are_newest_first_with_statuses(self, app, db, seed_user):
+    def test_rows_are_newest_first_with_statuses(self, app, seed_user):
         """On 2026-07-01 the June version is current and September is scheduled.
 
         Read top to bottom: Sep (scheduled), Jun (current), the first price
@@ -653,7 +643,7 @@ class TestBuildAmountHistory:
                 Decimal("165.30"), Decimal("178.32"), Decimal("178.00"),
             ]
 
-    def test_a_derived_template_renders_nothing(self, app, db, seed_user):
+    def test_a_derived_template_renders_nothing(self, app, seed_user):
         """No series, no panel -- a salary template has no price to show."""
         with app.app_context():
             template = _txn_template(seed_user, name="Data Manager")
@@ -664,9 +654,7 @@ class TestBuildAmountHistory:
 
             assert tas.build_amount_history(template, date(2026, 7, 1)) == []
 
-    def test_a_dormant_series_is_not_rendered_after_a_flip_to_derive(
-        self, app, db, seed_user,
-    ):
+    def test_a_dormant_series_is_not_rendered_after_a_flip_to_derive(self, app, seed_user):
         """A manual loan payment switched to DERIVE keeps its history, hidden.
 
         Eligibility is read live, so the versions recorded while the operator
@@ -680,7 +668,7 @@ class TestBuildAmountHistory:
             savings = create_savings_account(
                 seed_user, db.session, "Money Market", Decimal("0.00"),
             )
-            template = _xfer_template(seed_user, savings, amount="531.94")
+            template = _xfer_template(seed_user, savings)
             template.settings = LoanPaymentSettings(
                 derive_from_loan=False, extra_principal=Decimal("0.00"),
             )
@@ -704,7 +692,7 @@ class TestBuildAmountHistory:
 class TestStorageConstraints:
     """What the table refuses, so no writer has to remember it."""
 
-    def test_a_version_must_have_exactly_one_owner(self, app, db, seed_user):
+    def test_a_version_must_have_exactly_one_owner(self, app, seed_user):
         """Both keys set is refused by the exclusive-arc CHECK."""
         with app.app_context():
             savings = create_savings_account(
@@ -722,7 +710,8 @@ class TestStorageConstraints:
                 db.session.flush()
             db.session.rollback()
 
-    def test_an_ownerless_version_is_refused(self, app, db, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_an_ownerless_version_is_refused(self, app):
         """Neither key set is refused by the same CHECK.
 
         An amount nobody stated for anything is not an amount, which is why the
@@ -736,7 +725,7 @@ class TestStorageConstraints:
                 db.session.flush()
             db.session.rollback()
 
-    def test_two_versions_on_one_date_are_refused(self, app, db, seed_user):
+    def test_two_versions_on_one_date_are_refused(self, app, seed_user):
         """The partial unique index makes a same-day pair unrepresentable."""
         with app.app_context():
             template = _txn_template(seed_user)
@@ -748,7 +737,7 @@ class TestStorageConstraints:
                 db.session.flush()
             db.session.rollback()
 
-    def test_a_zero_transfer_version_is_refused(self, app, db, seed_user):
+    def test_a_zero_transfer_version_is_refused(self, app, seed_user):
         """Mirrors ``ck_transfer_templates_positive_amount`` on the template.
 
         A transfer of $0.00 moves no money and would produce two shadow legs
@@ -766,10 +755,10 @@ class TestStorageConstraints:
                 db.session.flush()
             db.session.rollback()
 
-    def test_a_zero_transaction_version_is_allowed(self, app, db, seed_user):
+    def test_a_zero_transaction_version_is_allowed(self, app, seed_user):
         """A transaction template's own CHECK floors at zero, not above it."""
         with app.app_context():
-            template = _txn_template(seed_user, amount="0.00")
+            template = _txn_template(seed_user)
             template.amount_versions.append(TemplateAmountVersion(
                 series_number=1, effective_date=date(2026, 4, 1), amount=Decimal("0.00"),
             ))
@@ -777,7 +766,7 @@ class TestStorageConstraints:
 
             assert tas.amount_as_of(template, date(2026, 4, 1)) == Decimal("0.00")
 
-    def test_a_four_digit_year_typo_is_refused(self, app, db, seed_user):
+    def test_a_four_digit_year_typo_is_refused(self, app, seed_user):
         """An HTML date input accepts ``0202``; the column does not.
 
         It is a CHECK and not only a schema bound because a stray year would be
@@ -794,7 +783,7 @@ class TestStorageConstraints:
                 db.session.flush()
             db.session.rollback()
 
-    def test_deleting_a_template_takes_its_series(self, app, db, seed_user):
+    def test_deleting_a_template_takes_its_series(self, app, seed_user):
         """The FK cascades, so a hard-deleted template leaves no orphan history."""
         with app.app_context():
             template = _txn_template(seed_user)

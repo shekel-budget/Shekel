@@ -235,9 +235,8 @@ class TestAnExpenseOrIncomeDefinitionIsRefused:
 class TestAPayrollLineIsRefused:
     """A line's rule picks paychecks, so its schema refuses the repeat too."""
 
-    def test_the_line_schema_refuses_it_on_the_unit_field(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_line_schema_refuses_it_on_the_unit_field(self, app):
         """A due-date repeat on a line would raise at the walk: no dates reach it."""
         with app.app_context():
             payload = _line_form("Benefit", amount="10.00", **_due_dates_cadence())
@@ -656,9 +655,7 @@ class TestTheFormsOffer:
                     body, "to_account_id", account.id,
                 )
 
-    def test_the_transfer_form_offers_the_unit_with_its_two_facts(
-        self, app, auth_client, seed_user,
-    ):
+    def test_the_transfer_form_offers_the_unit_with_its_two_facts(self, app, auth_client):
         """The script is told it needs a card and holds the interval at 1."""
         with app.app_context():
             body = auth_client.get("/transfers/new").data.decode()
@@ -682,9 +679,7 @@ class TestTheFormsOffer:
                     assert offer["needs_a_card"] is False
                     assert offer["fixed_interval"] is None
 
-    def test_the_transaction_form_does_not_offer_it(
-        self, app, auth_client, seed_user,
-    ):
+    def test_the_transaction_form_does_not_offer_it(self, app, auth_client):
         """Neither the control nor the wire names it."""
         with app.app_context():
             body = auth_client.get("/templates/new").data.decode()

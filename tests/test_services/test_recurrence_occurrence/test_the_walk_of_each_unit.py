@@ -27,7 +27,6 @@ from tests.test_services.test_recurrence_resolution import build_calendar
 from ._helpers import resolved_value, dates_through, placed_indices
 
 
-@pytest.mark.usefixtures("app")
 class TestThePeriodUnit:
     """Pay-period-space occurrences: paychecks, not calendar dates.
 
@@ -263,7 +262,6 @@ class TestThePeriodUnit:
         assert len(emitted) == 1951
 
 
-@pytest.mark.usefixtures("app")
 class TestAPaycheckRuleBelowTheRecord:
     """A paycheck rule on the paydays an owner's stated history reaches (step#1084).
 
@@ -358,7 +356,6 @@ class TestAPaycheckRuleBelowTheRecord:
         assert asked == [date(2025, 1, 2)]
 
 
-@pytest.mark.usefixtures("app")
 class TestTheCalendarUnits:
     """MONTH and YEAR, including the two cadences the old enum could not name."""
 
@@ -442,7 +439,6 @@ class TestTheCalendarUnits:
         assert placements[0].period.start_date == date(2026, 4, 9)
 
 
-@pytest.mark.usefixtures("app")
 class TestTheWeekUnit:
     """Weeks: walked since plan step R3, authorable since plan step R8-b."""
 
@@ -707,7 +703,6 @@ class TestThePerMonthCeiling:
         assert len(dates_through(value, calendar, calendar.horizon())) == 61
 
 
-@pytest.mark.usefixtures("app")
 class TestMonthEndClamping:
     """Ruling R-R3: the anchor's day must not decay as the walk advances."""
 

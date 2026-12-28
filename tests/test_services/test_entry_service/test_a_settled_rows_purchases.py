@@ -10,6 +10,7 @@ import pytest
 from app.models.transaction import Transaction
 from app.services import entry_service
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from tests._events import WhoSaid, event, paid, planted, purchases_of, share_for
@@ -45,7 +46,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
     """
 
     def test_it_refuses_when_the_assertion_predates_the_purchase(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The N-132 shape itself: settled AFTER the account's latest assertion.
 
@@ -84,7 +85,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
             assert event(entry.ref).side.bank_day is None
 
     def test_it_refuses_when_the_account_has_asserted_nothing(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """No assertion at all means there is nothing to be inside of.
 
@@ -114,7 +115,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
             assert "has asserted no balance" in str(excinfo.value)
 
     def test_it_records_the_day_when_the_assertion_covers_it(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The positive control: it still does what the flag did.
 
@@ -166,9 +167,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
         """Mark *txn* Paid."""
         paid(txn)
 
-    def test_a_typed_re_price_moves_the_rows_figure(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_a_typed_re_price_moves_the_rows_figure(self, app, seed_user, seed_entry_template):
         """A `$50.00` purchase corrected to `$500.00` makes the row `$500.00`.
 
         Refused until **ruling#4901**.  The figure says a person typed it.
@@ -198,7 +197,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
         {"description": "Food Lion"},
     ], ids=["amount", "bank_day", "description"])
     def test_a_fixed_figure_refuses_every_change(
-        self, app, db, seed_user, seed_entry_template, change,
+        self, app, seed_user, seed_entry_template, change,
     ):
         """A purchase beside a `$500.00` fixed figure, which no door files.
 
@@ -230,9 +229,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert left.side.bank_day is None
             assert left.description == "Kroger"
 
-    def test_delete_of_an_undated_purchase_is_admitted(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_delete_of_an_undated_purchase_is_admitted(self, app, seed_user, seed_entry_template):
         """An UNDATED purchase CAN be removed from a settled ``purchases`` row.
 
         **The refusal's SENTENCE moved twice and then its arm was lifted.**
@@ -259,7 +256,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert event(entry.ref) is None
 
     def test_a_row_closed_at_a_fixed_figure_refuses_a_late_purchase(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """Closed holding no purchase, the row records its `$500.00` estimate.
 
@@ -288,9 +285,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             # No purchase landed; the covering movement is not one (X-bi-3a).
             assert not purchases_of(txn)
 
-    def test_the_BANK_POSTING_DAY_is_still_recordable(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_the_BANK_POSTING_DAY_is_still_recordable(self, app, seed_user, seed_entry_template):
         """The day the BANK took a purchase changes nothing about what the row COST.
 
         Recording it changes no total: a purchase is a movement of its own
@@ -340,7 +335,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert settled_figure(txn) == recorded_before
 
     def test_a_posting_day_edit_that_also_RE_PRICES_lands_whole(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The edit form sends the day and the amount together, and both land.
 
@@ -368,7 +363,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert settled_figure(txn) == Decimal("55.00")
 
     def test_the_PURCHASE_DAY_is_recordable_on_a_closed_row(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The day a purchase was MADE is the BUDGET clock, and prices nothing.
 
@@ -398,7 +393,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert settled_figure(txn) == recorded_before
 
     def test_the_DESCRIPTION_is_editable_on_a_closed_row(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """Renaming a purchase changes no figure and no derivation."""
         with app.app_context():

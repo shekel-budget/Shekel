@@ -18,6 +18,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from flask import template_rendered
+import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
@@ -101,9 +102,8 @@ def _of_the_page(app, auth_client, query, *names):
 class TestTheDesktopCell:
     """What a cancelled item's own cell draws, and what it leaves out."""
 
-    def test_a_cancelled_bill_draws_the_word_and_still_opens(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_cancelled_bill_draws_the_word_and_still_opens(self, app, auth_client, seed_user):
         """The word where $61 was, its label keeping the plan, and the opener.
 
         Its due date is not its payday, so the live cell captions it, and it
@@ -129,9 +129,8 @@ class TestTheDesktopCell:
         for gone in ("font-mono", "Due:", "paybtn", "badge-", "data-can-credit"):
             assert gone not in cell, gone
 
-    def test_a_cancelled_transfer_draws_the_word_on_its_side(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_cancelled_transfer_draws_the_word_on_its_side(self, app, auth_client, seed_user):
         """A transfer's side does the same, with no transfer arrow beside the word."""
         with app.app_context():
             savings = create_savings_account(
@@ -157,9 +156,8 @@ class TestTheDesktopCell:
         for gone in ("font-mono", "bi-arrow-left-right", "paybtn"):
             assert gone not in cell, gone
 
-    def test_a_cancelled_envelope_offers_no_purchase(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_cancelled_envelope_offers_no_purchase(self, app, auth_client, seed_user):
         """The palette's "Add purchase" reads ``data-envelope``, and the door refuses one here."""
         with app.app_context():
             period = current_pay_period(seed_user["user"].id)
@@ -175,9 +173,8 @@ class TestTheDesktopCell:
         assert _THE_WORD in cell
         assert "data-envelope" not in cell
 
-    def test_the_live_item_comes_first_in_a_shared_cell(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_live_item_comes_first_in_a_shared_cell(self, app, auth_client, seed_user):
         """Enter on a cell opens its first item: the live Water, though it was added second."""
         with app.app_context():
             cancelled = _bill(seed_user)
@@ -197,9 +194,8 @@ class TestTheDesktopCell:
 class TestTheRowAndItsTotals:
     """A row of nothing but cancelled items is drawn, and counts for nothing."""
 
-    def test_the_row_is_drawn_and_the_money_leaves_the_total(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_row_is_drawn_and_the_money_leaves_the_total(self, app, auth_client, seed_user):
         """Water at $61.00 and Phone at $40.00: 101.00 planned, then 40.00."""
         with app.app_context():
             period_id = current_pay_period(seed_user["user"].id).id
@@ -220,9 +216,8 @@ class TestTheRowAndItsTotals:
 class TestThePhone:
     """This Period draws a cancelled item; Plan, which opens nothing, does not."""
 
-    def test_this_period_draws_its_card_with_open_full_alone(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_this_period_draws_its_card_with_open_full_alone(self, app, auth_client, seed_user):
         """The grey word at the right of the card, and one button under it."""
         with app.app_context():
             txn_id = _bill(seed_user)
@@ -236,9 +231,8 @@ class TestThePhone:
         assert card.count("<button") == 1
         assert "font-mono" not in card
 
-    def test_a_cancelled_envelopes_card_holds_no_purchase_list(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_cancelled_envelopes_card_holds_no_purchase_list(self, app, auth_client, seed_user):
         """The list and its Add form go with the cancel, and Open Full is left alone."""
         with app.app_context():
             template = make_expense_template(
@@ -256,9 +250,8 @@ class TestThePhone:
         assert "entry-list-" not in card
         assert card.count("<button") == 1
 
-    def test_the_plan_tab_leaves_it_out(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_plan_tab_leaves_it_out(self, app, auth_client, seed_user):
         """Water is in Plan while it is planned, and gone from it once cancelled."""
         with app.app_context():
             txn_id = _bill(seed_user)
@@ -271,9 +264,8 @@ class TestThePhone:
         assert "Water" not in [key.txn_name for key in keys]
         assert not matched
 
-    def test_the_companion_is_not_shown_it(
-        self, app, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_companion_is_not_shown_it(self, app, seed_user, seed_companion):
         """Only the owner can undo a cancel, so the companion's page leaves it out."""
         with app.app_context():
             period = current_pay_period(seed_user["user"].id)

@@ -69,7 +69,7 @@ _CHECK = "ck_account_openings_opening_rewards"
 _PREDICATE = f"{_COLUMN} IS NULL OR {_COLUMN} >= 0"
 
 
-def refuse_stated_cash_back_the_upgrade_would_not_restore(bind) -> None:
+def refuse_stated_cash_back_the_upgrade_would_not_restore(bind: sa.Connection) -> None:
     """Raise when any opening record states cash back a later upgrade brings back unstated.
 
     Args:

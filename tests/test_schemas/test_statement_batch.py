@@ -59,7 +59,7 @@ from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
 from app.enums import CardItemKindEnum
-from app.schemas.validation.merchant_rules import (  # pylint: disable=protected-access
+from app.schemas.validation.merchant_rules import (
     _MAX_RULE_ITEMS,
     _NAMES_NOTHING,
     _PREFIXED_ANSWERS,
@@ -765,7 +765,7 @@ class TestTheRuleSectionOnTheWire:
             kind=RuleAnswer.TEMPLATE, row_id=38,
         )
 
-    def test_the_SEVEN_wire_values_all_load(self, app):  # pylint: disable=unused-argument
+    def test_the_SEVEN_wire_values_all_load(self):
         """The closed set, so none of them is refused by the grader.
 
         **Four, then five at ruling R-GS, then six at R-HT(a)** (plan step
@@ -833,9 +833,7 @@ class TestTheRuleSectionOnTheWire:
         # No such kind, a respelled id, and no id at all.
         lambda: "item:999", lambda: "item:01", lambda: "item:",
     ))
-    def test_an_ITEM_value_no_control_renders_is_refused(
-        self, app, value,  # pylint: disable=unused-argument
-    ):
+    def test_an_ITEM_value_no_control_renders_is_refused(self, value):
         """The rule door and the ADD door read the one token, so neither takes these."""
         with pytest.raises(ValidationError):
             MerchantRuleBatchSchema().load(
@@ -844,9 +842,7 @@ class TestTheRuleSectionOnTheWire:
         with pytest.raises(ValidationError):
             PurchaseDestination().deserialize(value())
 
-    def test_an_ITEM_destination_is_read_as_the_KIND(
-        self, app,  # pylint: disable=unused-argument
-    ):
+    def test_an_ITEM_destination_is_read_as_the_KIND(self):
         """ADD's "Where does it go?" hands on which of the card's items it is."""
         for kind in (CardItemKindEnum.INTEREST, CardItemKindEnum.FEE):
             assert PurchaseDestination().deserialize(_item(kind)) is kind

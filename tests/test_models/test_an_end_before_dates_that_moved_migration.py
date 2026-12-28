@@ -31,9 +31,9 @@ _FEB_28 = date(2026, 2, 28)
 
 
 @pytest.fixture(name="rule_id")
-def _rule_id(seed_user, seed_periods):
+def _rule_id(request, seed_user):
     """A monthly bill's rule whose dates begin Apr 20 at its third place, its terms on it."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
     rule = make_cadence_rule(
         bare_expense_template(db.session, seed_user), MONTHLY, starts_on=_APR_20,
     )

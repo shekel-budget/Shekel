@@ -32,17 +32,13 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import definition_edit
-from app.services.transaction_service import (
-    StatedRecord,
-    apply_requested_status,
-    settle_transaction,
-)
+from app.services.transaction_service import settle_transaction
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
 # the one way a test stages a bank line, a scope and an accepted act as the
 # app does (the convention ``test_cc5_4a4_row_keeps_its_movements`` keeps).
@@ -93,6 +89,13 @@ _M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py"
 _M_CHOICE = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
 
 
+#: The newest of them (step#7250): a match names one of its members, which this
+#: revision's cases rewrite and its own upgrade re-keys.
+_M_REST = load_migration_module(
+    "a7c41e9b5d20_a_match_names_the_record_that_takes_the_rest.py",
+)
+
+
 def _downgrade(session):
     """Run this revision's ``downgrade`` after its newer dependents'.
 
@@ -101,6 +104,7 @@ def _downgrade(session):
     choice for money left over, and every act here only accepts rows that were
     already there, none a card's cash back and none asked what its paycheck does.
     """
+    _run(_M_REST.downgrade, session)
     give_the_bill_row_its_day_back(session)
     down_past_the_card_items(session)
     _run(_M_CHOICE.downgrade, session)
@@ -198,27 +202,33 @@ def _diverge_ids(seed_user):
     envelope = an_envelope(seed_user)
     for amount in ("18.64", "7.10", "3.25", "41.00"):
         bought(envelope, Decimal(amount), seed_user["bootstrap_period"].start_date)
-    _db.session.commit()
+    db.session.commit()
 
 
 def _settled_bill(seed_user, name="Hotel", *, day_offset=1):
     """One engine-generated `$120.00` bill on checking, settled on its day."""
     template = make_expense_template(
-        _db.session, seed_user, amount=str(_HOTEL), name=name,
+        db.session, seed_user, amount=str(_HOTEL), name=name,
         category_key="Rent",
     )
     row = generate_row_of(template, seed_user["bootstrap_period"])
-    _db.session.commit()
+    db.session.commit()
     settle_transaction(row, settle_day=an_entered_day(_day(seed_user, day_offset)))
-    _db.session.commit()
+    db.session.commit()
     return row
 
 
 def _payment(row):
-    """The row's one covering movement, re-read."""
-    _db.session.expire(row)
-    (movement,) = row.covering_movements
-    return movement
+    """The row's one covering movement: its id, account, bank day and what stated its amount.
+
+    By SQL, since the model's SELECT reads the bank line a match names by a column every case
+    here steps down below (``a7c41e9b5d20``, step#7250).
+    """
+    return db.session.execute(text(
+        "SELECT id, account_id, settled_on, figure_source_id "
+        "  FROM budget.transaction_entries "
+        " WHERE transaction_id = :row_id AND covers_settlement"
+    ), {"row_id": row.id}).one()
 
 
 def _matched(seed_user, row, *, line=None, statement=None, day_offset=1):
@@ -228,12 +238,12 @@ def _matched(seed_user, row, *, line=None, statement=None, day_offset=1):
             seed_user, statement or an_import(seed_user), amount="-120.00",
             posted_on=_day(seed_user, day_offset),
         )
-        _db.session.commit()
+        db.session.commit()
     scope = a_scope(seed_user)
     accepted = accept_match(
         a_submission(scope, lines=[line], transactions=[row]), scope,
     )
-    _db.session.commit()
+    db.session.commit()
     return accepted.match_id
 
 
@@ -242,17 +252,30 @@ def _as_the_past_recorded_it(match_id, row_id):
 
     Only callable at the DOWNGRADED schema, where the column exists.
     """
-    _db.session.execute(text(
+    db.session.execute(text(
         "UPDATE budget.statement_match_members "
         "   SET transaction_id = :row_id, transaction_entry_id = NULL "
         " WHERE match_id = :match_id AND transaction_entry_id IS NOT NULL"
     ), {"row_id": row_id, "match_id": match_id})
-    _db.session.commit()
+    db.session.commit()
+
+
+def _an_act_of_the_past(seed_user):
+    """Store one act on Checking holding no member yet, by SQL; return its id.
+
+    At the DOWNGRADED schema, whose acts lack a column today's model names.
+    """
+    return db.session.execute(text(
+        "INSERT INTO budget.statement_matches (account_id, user_id, filed_at_import) "
+        "VALUES (:account, :owner, false) RETURNING id"
+    ), {
+        "account": seed_user["account"].id, "owner": seed_user["user"].id,
+    }).scalar_one()
 
 
 def _members(match_id):
     """Return ``{(bank_statement_line_id, transaction_entry_id, account_id)}``."""
-    return set(_db.session.execute(text(
+    return set(db.session.execute(text(
         "SELECT bank_statement_line_id, transaction_entry_id, account_id "
         "  FROM budget.statement_match_members WHERE match_id = :match_id"
     ), {"match_id": match_id}).all())
@@ -260,7 +283,7 @@ def _members(match_id):
 
 def _row_members():
     """Return each member that names a budget row, as ``(id, transaction_id)``, in order."""
-    return _db.session.execute(text(
+    return db.session.execute(text(
         "SELECT id, transaction_id FROM budget.statement_match_members "
         " WHERE transaction_id IS NOT NULL ORDER BY id"
     )).all()
@@ -269,9 +292,7 @@ def _row_members():
 class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
     """The stored past, re-keyed: a member is a bank line or a movement."""
 
-    def test_each_row_member_takes_its_rows_payment_and_the_column_goes(
-        self, app, db, seed_user, capsys,
-    ):
+    def test_each_row_member_takes_its_rows_payment_and_the_column_goes(self, seed_user, capsys):
         """Two old-shape acts, each re-keyed onto ITS row's payment, not a neighbour's.
 
         Two rows so a re-key that took one payment for every member -- or a
@@ -307,9 +328,7 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
         assert (None, hotel_pay.id, seed_user["account"].id) in _members(hotel_act)
         assert "re-keyed 2 row member(s) onto their payment" in capsys.readouterr().out
 
-    def test_a_payment_dated_off_its_rows_day_is_re_keyed_and_counted(
-        self, app, db, seed_user, capsys,
-    ):
+    def test_a_payment_dated_off_its_rows_day_is_re_keyed_and_counted(self, seed_user, capsys):
         """The one state under which a re-keyed act reads differently, printed.
 
         The seam mirrors a row's day onto its payment, so production holds none
@@ -337,9 +356,7 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
             "(1 dated on another day than its row)"
         ) in capsys.readouterr().out
 
-    def test_the_downgrade_restores_the_schema_and_re_keys_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_the_downgrade_restores_the_schema_and_re_keys_nothing(self, seed_user):
         """A movement member stays one: the revision below writes and reads it.
 
         And the upgrade after it re-keys zero, which is the round trip.
@@ -373,14 +390,14 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
     """
 
     @staticmethod
-    def _refused(db):
+    def _refused():
         """Run the upgrade, which must refuse, and return what it said."""
         with pytest.raises(RuntimeError) as caught:
             _run(_M.upgrade, db.session)
         db.session.rollback()
         return str(caught.value)
 
-    def test_a_row_with_no_payment_refuses(self, app, db, seed_user):
+    def test_a_row_with_no_payment_refuses(self, seed_user):
         """A Projected row named by an old act -- a Credit or Cancelled close
         matched before today's refusals has the same shape: no payment."""
         _diverge_ids(seed_user)
@@ -398,7 +415,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         _as_the_past_recorded_it(act, unpaid.id)
         (member_id, _row), = _row_members()
 
-        message = self._refused(db)
+        message = self._refused()
 
         assert message.startswith("CC-5-4a-2 refuses to re-key")
         assert (
@@ -408,7 +425,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         assert _is_downgraded(db.session)
         assert _row_members() == [(member_id, unpaid.id)]
 
-    def test_a_payment_on_another_account_refuses(self, app, db, seed_user):
+    def test_a_payment_on_another_account_refuses(self, seed_user):
         """The row's payment moved to Savings after the act named the row.
 
         The movement key cannot hold the payment to checking's act, and the
@@ -426,15 +443,15 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         act = _matched(seed_user, hotel)
         _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
-        apply_requested_status(
-            hotel, hotel.status_id,
-            stated=StatedRecord(tender_account_id=savings.id),
-        )
+        # By SQL and not through "Paid from", which reads the payment's model (see _payment).
+        db.session.execute(text(
+            "UPDATE budget.transaction_entries SET account_id = :savings WHERE id = :id"
+        ), {"savings": savings.id, "id": _payment(hotel).id})
         db.session.commit()
         assert _payment(hotel).account_id == savings.id
         (member_id, _row), = _row_members()
 
-        message = self._refused(db)
+        message = self._refused()
 
         assert (
             f"1 row member(s) whose covering movement is on another account "
@@ -443,7 +460,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         assert _is_downgraded(db.session)
         assert _row_members() == [(member_id, hotel.id)]
 
-    def test_a_payment_another_act_names_refuses(self, app, db, seed_user):
+    def test_a_payment_another_act_names_refuses(self, seed_user):
         """ONE ACT PER ROW, asserted: the row by its old member, its payment by a new one."""
         _diverge_ids(seed_user)
         hotel = _settled_bill(seed_user)
@@ -456,24 +473,19 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
             sequence_in_group=1,
         )
         db.session.commit()
-        new_act = StatementMatch(
-            account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            filed_at_import=False,
-        )
-        db.session.add(new_act)
-        db.session.flush()
+        new_act = _an_act_of_the_past(seed_user)
         for subject in (
             {"bank_statement_line_id": second_line.id},
             {"transaction_entry_id": _payment(hotel).id},
         ):
             db.session.add(StatementMatchMember(
-                match_id=new_act.id, account_id=seed_user["account"].id,
+                match_id=new_act, account_id=seed_user["account"].id,
                 **subject,
             ))
         db.session.commit()
         (member_id, _row), = _row_members()
 
-        message = self._refused(db)
+        message = self._refused()
 
         assert (
             f"1 row member(s) whose covering movement another member already "
@@ -481,9 +493,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         )
         assert _is_downgraded(db.session)
 
-    def test_the_same_member_re_keys_once_its_row_holds_its_own_payment(
-        self, app, db, seed_user,
-    ):
+    def test_the_same_member_re_keys_once_its_row_holds_its_own_payment(self, seed_user):
         """THE CONTROL for the three refusals: one old-shape member, nothing wrong.
 
         Without it each refusal would pass as well against a revision that
@@ -504,9 +514,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
 class TestThePaymentIsFoundByItsMarkNotByItsParent:
     """The re-key joins on ``covers_settlement``: a purchase is not a payment."""
 
-    def test_a_row_holding_a_purchase_beside_its_payment_re_keys_onto_the_payment(
-        self, app, db, seed_user,
-    ):
+    def test_a_row_holding_a_purchase_beside_its_payment_re_keys_onto_the_payment(self, seed_user):
         """The schema admits a settled row holding BOTH (``status_seam._covering``'s
         module docstring); the member takes the one the seam marked."""
         _diverge_ids(seed_user)
@@ -532,9 +540,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         }
         assert app_members == {payment.id}
 
-    def test_a_row_holding_only_purchases_is_refused_as_holding_no_payment(
-        self, app, db, seed_user,
-    ):
+    def test_a_row_holding_only_purchases_is_refused_as_holding_no_payment(self, seed_user):
         """The shape of the ruling's first example, a bill closed from its purchases.
 
         Staged as an envelope holding a purchase and no payment -- the same
@@ -553,24 +559,19 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         )
         db.session.commit()
         _downgrade(db.session)
-        act = StatementMatch(
-            account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            filed_at_import=False,
-        )
-        db.session.add(act)
-        db.session.flush()
+        act = _an_act_of_the_past(seed_user)
         db.session.execute(text(
             "INSERT INTO budget.statement_match_members "
             "  (match_id, account_id, bank_statement_line_id, transaction_id) "
             "VALUES (:act, :account, :line, NULL), (:act, :account, NULL, :row)"
         ), {
-            "act": act.id, "account": seed_user["account"].id,
+            "act": act, "account": seed_user["account"].id,
             "line": line.id, "row": envelope.id,
         })
         db.session.commit()
         (member_id, _row), = _row_members()
 
-        message = TestTheUpgradeREFUSESARowMemberItCannotReKey._refused(db)
+        message = TestTheUpgradeREFUSESARowMemberItCannotReKey._refused()
 
         assert (
             f"1 row member(s) whose row holds no covering movement "
@@ -578,9 +579,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         )
         assert _is_downgraded(db.session)
 
-    def test_a_purchase_on_another_account_beside_the_payment_is_no_refusal(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_on_another_account_beside_the_payment_is_no_refusal(self, seed_user):
         """Only the PAYMENT's account is asked: a card swipe under the row is not it."""
         _diverge_ids(seed_user)
         card = create_account_of_type(
@@ -606,9 +605,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
 
         assert (None, payment.id, seed_user["account"].id) in _members(act)
 
-    def test_a_purchase_another_act_names_under_the_row_is_no_refusal(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_another_act_names_under_the_row_is_no_refusal(self, seed_user):
         """Only the PAYMENT's claims are asked: another act's purchase under the row is not it."""
         _diverge_ids(seed_user)
         hotel = _settled_bill(seed_user)
@@ -629,7 +626,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         )
         other_act = StatementMatch(
             account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            filed_at_import=False,
+            filed_at_import=False, rest_entry_id=purchase.id,
         )
         db.session.add(other_act)
         db.session.flush()
@@ -642,13 +639,15 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
                 **subject,
             ))
         db.session.commit()
+        # Read while the models' columns are all there.
+        other_act_id, purchase_id = other_act.id, purchase.id
         _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
 
         _run(_M.upgrade, db.session)
 
         assert (None, payment.id, seed_user["account"].id) in _members(act)
-        assert (None, purchase.id, seed_user["account"].id) in _members(other_act.id)
+        assert (None, purchase_id, seed_user["account"].id) in _members(other_act_id)
 
 
 class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
@@ -663,9 +662,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
     touches no member.
     """
 
-    def test_the_move_raised_on_the_row_member_and_passes_on_the_payment(
-        self, app, db, seed_user,
-    ):
+    def test_the_move_raised_on_the_row_member_and_passes_on_the_payment(self, seed_user):
         """THE CONTROL first (the defect, reproduced), then the same move re-keyed."""
         import sqlalchemy  # pylint: disable=import-outside-toplevel
         _diverge_ids(seed_user)
@@ -698,9 +695,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         assert _members(act) == members
         assert (None, payment.id, seed_user["account"].id) in members
 
-    def test_the_definition_door_moves_the_row_once_the_act_names_its_payment(
-        self, app, db, seed_user,
-    ):
+    def test_the_definition_door_moves_the_row_once_the_act_names_its_payment(self, seed_user):
         """CC-356 through its own DOOR, not the assignment it writes.
 
         ``definition_edit.propagate_to_unruled_rows`` -- the rule-less

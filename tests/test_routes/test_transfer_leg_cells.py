@@ -11,8 +11,8 @@ producers and drawn by the same cell partial, and the cell's doors are the
 transfer's own routes carrying ``leg_account_id``.
 
 **What each control here grades, and why it is a control rather than a
-reading.**  The byte-identity harness (``tests/manual/verify_grid_cells.py``)
-proved the leaf moved no cell's words on the production restore; it cannot
+reading.**  A run over every cell of the production restore, before and after,
+proved the leaf moved no cell's words; it cannot
 show WHICH relation a cell was drawn from, because on that data the shadow's
 stored name and the endpoints' names agree.  So the first case below is the
 one the design's own sentence names -- a leg's label follows an account
@@ -25,6 +25,8 @@ the refusals (a leg on neither endpoint).
 
 import re
 from decimal import Decimal
+
+import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -434,8 +436,9 @@ class TestTheTransferDoorsServeTheLeg:
         assert '<span class="cancelled-word text-nowrap">Cancelled</span>' in html
         assert "<span>None</span>" not in html
 
+    @pytest.mark.usefixtures("auth_client")
     def test_one_card_renderer_falls_back_alike_for_a_row_and_a_leg(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """No card row key and no refusal: a row's card and a leg's answer their desktop cells.
 
@@ -452,7 +455,6 @@ class TestTheTransferDoorsServeTheLeg:
 
         from app.enums import TxnTypeEnum
         from app.models.transaction import Transaction
-        from app.models.transfer import Transfer
         from app.routes._mobile_card import render_mobile_card
         from app.services.transfer_legs import leg_of
         from tests._test_helpers import one_off_row_of

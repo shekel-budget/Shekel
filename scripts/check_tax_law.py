@@ -22,9 +22,9 @@ The third alarm, the banner on every owner page, reads the same check in
 ``app/context_processors.py``; this script is not in its path.
 
 Usage:
-    python scripts/check_tax_law.py notice    # fails from November 1
-    python scripts/check_tax_law.py refuse    # fails from December 1
-    python scripts/check_tax_law.py refuse --starts-epoch
+    python -m scripts.check_tax_law notice    # fails from November 1
+    python -m scripts.check_tax_law refuse    # fails from December 1
+    python -m scripts.check_tax_law refuse --starts-epoch
         # prints the Unix time the refusal starts for the law as it stands
 
 **It reads the REAL clock**, as the display-timezone date
@@ -44,25 +44,18 @@ Test entry point:
 """
 
 import argparse
-import os
 import sys
-from datetime import datetime, time
+from collections.abc import Sequence
+from datetime import date, datetime, time
 
-# Ensure the project root is on sys.path so 'app' is importable when run as
-# ``python scripts/check_tax_law.py`` (sys.path[0] is scripts/).
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- these imports must follow the sys.path
-# bootstrap above; 'app' is only importable once the project root is on the
-# path.
-from app import tax_law  # pylint: disable=wrong-import-position
-# Pylint: wrong-import-position -- the same sys.path bootstrap.
-from app.services import tax_law_alarm  # pylint: disable=wrong-import-position
-# Pylint: wrong-import-position -- the same sys.path bootstrap.
-from app.utils import dates  # pylint: disable=wrong-import-position
+from app import tax_law
+from app.services import tax_law_alarm
+from app.utils import dates
 
 
-def report(law, today, stage) -> tuple[list[str], int]:
+def report(
+    law: tax_law.TaxLaw, today: date, stage: tax_law_alarm.Stage,
+) -> tuple[list[str], int]:
     """Judge *law* on *today* for *stage*; return the lines to print and the exit status.
 
     Args:
@@ -94,7 +87,7 @@ def report(law, today, stage) -> tuple[list[str], int]:
     return lines, 1
 
 
-def _describe(gap) -> str:
+def _describe(gap: tax_law_alarm.Gap) -> str:
     """Return the one line naming *gap* and what prices it meanwhile.
 
     Args:
@@ -120,7 +113,7 @@ def _describe(gap) -> str:
     )
 
 
-def starts_epoch(law, stage) -> int:
+def starts_epoch(law: tax_law.TaxLaw, stage: tax_law_alarm.Stage) -> int:
     """Return the Unix time at which *stage* starts naming a gap in *law* as it stands.
 
     Midnight, in the display timezone, of
@@ -142,7 +135,7 @@ def starts_epoch(law, stage) -> int:
     return int(datetime.combine(day, time.min, tzinfo=dates.DISPLAY_TIMEZONE).timestamp())
 
 
-def main(argv=None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Judge the shipped law on today's display date for the stage named; print; return the status.
 
     Args:

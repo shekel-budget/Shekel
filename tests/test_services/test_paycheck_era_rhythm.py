@@ -53,6 +53,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum, GoalModeEnum, IncomeUnitEnum, RaiseTypeEnum
+from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
@@ -536,7 +537,7 @@ class TestTodaysPaycheckBecomesAMonthAtItsOwnRhythm:
         tax_law(fica_only_law())
 
     @staticmethod
-    def _seed(db, seed_user, periods, *, goal_unit=None):
+    def _seed(seed_user, periods, *, goal_unit=None):
         """The owner above, the later weekly era, and optionally a 3x income goal."""
         user_id = seed_user["user"].id
         make_salary_profile(
@@ -567,19 +568,19 @@ class TestTodaysPaycheckBecomesAMonthAtItsOwnRhythm:
             calendar, calendar.period_containing(display_today()).start_date,
         ).periods_per_year == Decimal("26")
 
-    def test_a_months_of_income_goal(self, app, db, seed_user, seed_periods_today):
+    def test_a_months_of_income_goal(self, app, seed_user, seed_periods_today):
         """3 months of a $1,847.00 net: 3 x 1,847 x 26 / 12 = $12,005.50.
 
         At the latest count it read 3 x 1,847 x 52 / 12 = $24,011.00.
         """
         with app.app_context():
-            self._seed(db, seed_user, seed_periods_today, goal_unit=IncomeUnitEnum.MONTHS)
+            self._seed(seed_user, seed_periods_today, goal_unit=IncomeUnitEnum.MONTHS)
             goals = savings_dashboard_service.compute_goal_progress(
                 BalanceContext.build(seed_user["user"].id),
             )
             assert [goal.resolved_target for goal in goals] == [Decimal("12005.50")]
 
-    def test_the_debt_to_income_denominator(self, app, db, seed_user, seed_periods_today):
+    def test_the_debt_to_income_denominator(self, app, seed_user, seed_periods_today):
         """A month of a $2,000.00 gross: 2,000 x 26 / 12 = $4,333.33.
 
         At the latest count it read 2,000 x 52 / 12 = $8,666.67, which halves
@@ -593,7 +594,7 @@ class TestTodaysPaycheckBecomesAMonthAtItsOwnRhythm:
         the same.
         """
         with app.app_context():
-            self._seed(db, seed_user, seed_periods_today)
+            self._seed(seed_user, seed_periods_today)
             _create_small_loan(
                 seed_user, db.session, principal=Decimal("50000.00"),
             )
@@ -639,7 +640,7 @@ class TestTheRecurringSalaryRow:
         tax_law(fica_only_law())
 
     def test_amount_monthly_and_the_forward_per_paycheck_unit(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Amount $1,847.00; Monthly 1,847 x 26 / 12 = $4,001.83; per paycheck $923.50.
 
@@ -651,7 +652,7 @@ class TestTheRecurringSalaryRow:
         """
         with app.app_context():
             template = self._seed_through_the_salary_form(
-                db, auth_client, seed_user, seed_periods_today,
+                auth_client, seed_user, seed_periods_today,
             )
             view = recurring_view.build_view(
                 [template], [], [], BalanceContext.build(seed_user["user"].id),
@@ -662,7 +663,7 @@ class TestTheRecurringSalaryRow:
             assert row.equivalent.per_paycheck == Decimal("923.50")
 
     @staticmethod
-    def _seed_through_the_salary_form(db, auth_client, seed_user, periods):
+    def _seed_through_the_salary_form(auth_client, seed_user, periods):
         """The owner above through the salary form.
 
         Its template's ``default_amount`` copy was then made a stale $1.00, so
@@ -693,7 +694,7 @@ class TestTheRecurringSalaryRow:
         return template
 
     def test_the_rendered_page_shows_the_priced_paycheck(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /templates: the salary row's Amount cell and sort key read $1,847.00.
 
@@ -706,7 +707,7 @@ class TestTheRecurringSalaryRow:
         """
         with app.app_context():
             self._seed_through_the_salary_form(
-                db, auth_client, seed_user, seed_periods_today,
+                auth_client, seed_user, seed_periods_today,
             )
             html = auth_client.get("/templates").get_data(as_text=True)
 
@@ -717,7 +718,7 @@ class TestTheRecurringSalaryRow:
             assert "$1.00" not in row
 
     def test_before_the_first_payday_the_first_paycheck(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A day before the first saved payday prices THAT paycheck (R-SAL79).
 
@@ -746,7 +747,7 @@ class TestTheRecurringSalaryRow:
         """
         with app.app_context():
             template = self._seed_through_the_salary_form(
-                db, auth_client, seed_user, seed_periods_today,
+                auth_client, seed_user, seed_periods_today,
             )
             user_id = seed_user["user"].id
             first_payday = min(period.start_date for period in seed_periods_today)

@@ -20,6 +20,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     create_transfer,
+    LoanSpec,
     transfer_amount,
 )
 from tests.test_routes._statement_forms import (
@@ -83,7 +84,7 @@ class TestARowTheLineCouldBe:
     """$450.00 planned to Savings near the day; the bank shows $500.00 leaving."""
 
     @pytest.fixture(name="savings")
-    def _savings(self, app, seed_user):  # pylint: disable=unused-argument
+    def _savings(self, seed_user):
         """The account at the other end."""
         return a_savings(seed_user)
 
@@ -168,16 +169,18 @@ class TestALoansMonth:
     """$400.00 leaving Checking for the car loan, which asks which month."""
 
     def test_the_month_is_asked_on_the_answer_and_pressing_again_pays_it(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """February arrives chosen on the page that answered, and is what it pays."""
         loan = create_loan_account(
-            seed_user, db.session, name="Car Loan",
-            principal=Decimal("20300.00"), rate=Decimal("0.06000"), term=60,
-            origination_date=date(2025, 12, 22), payment_day=22,
+            seed_user, db.session,
+            LoanSpec(
+                name="Car Loan", principal=Decimal("20300.00"), rate=Decimal("0.06000"), term=60,
+                origination_date=date(2025, 12, 22), payment_day=22,
+            ),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan, seed_periods[1],
+            seed_user, seed_user["account"], loan, seed_periods[1],
             amount=Decimal("401.50"), settled_on=JANUARY, due_date=JANUARY,
         )
         line = a_line(seed_user, amount="-400.00", posted_on=BANK_DAY)

@@ -21,6 +21,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.services import balance_at
 # Pylint: ``shekel-private-module-import`` -- the seam publishes its what-if over
 # a stored loan alone (``balance_at.loan_installments`` with an extra), so the
@@ -46,7 +47,7 @@ from app.services.loan_ledger import (
     with_money_joined,
 )
 from app.utils.dates import display_today
-from tests._test_helpers import billed_debt, create_loan_account
+from tests._test_helpers import billed_debt, create_loan_account, LoanSpec
 from tests.oracles.loan_monthly_composition import accrual_charge
 
 _ZERO = Decimal("0.00")
@@ -287,7 +288,7 @@ class TestBothPagesStartItWithTheSameBill:
         ("100.00", (Decimal("1646.26"), date(2028, 8, 1))),
     ])
     def test_the_rulings_loan_costs_one_figure_on_both(
-        self, app, db, seed_user, extra, interest_and_payoff,
+        self, app, seed_user, extra, interest_and_payoff,
     ):
         """$20,000.00 at 6% over 36 months, Feb 1 and Mar 1 unpaid on Mar 20.
 
@@ -297,8 +298,11 @@ class TestBothPagesStartItWithTheSameBill:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Odd", principal=self.LENT,
-                rate=self.RATE, term=36, origination_date=_OPENED,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Odd", principal=self.LENT, rate=self.RATE, term=36,
+                    origination_date=_OPENED,
+                ),
             )
             db.session.commit()
             ctx = balance_at.BalanceContext.build(seed_user["user"].id, _READ)
@@ -325,9 +329,7 @@ class TestBothPagesStartItWithTheSameBill:
     @pytest.mark.parametrize("search", [
         balance_at.loan_contract_required_extra, balance_at.loan_required_extra,
     ])
-    def test_the_target_date_answers_start_it_there_too(
-        self, app, db, seed_user, search,
-    ):
+    def test_the_target_date_answers_start_it_there_too(self, app, seed_user, search):
         """Clear by Jun 15, 2027: $708.14 a month, off the contract and off the plan.
 
         With no recurring payment the loan's plan is its contract, so the two
@@ -337,8 +339,11 @@ class TestBothPagesStartItWithTheSameBill:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Odd", principal=self.LENT,
-                rate=self.RATE, term=36, origination_date=_OPENED,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Odd", principal=self.LENT, rate=self.RATE, term=36,
+                    origination_date=_OPENED,
+                ),
             )
             db.session.commit()
             ctx = balance_at.BalanceContext.build(seed_user["user"].id, _READ)
@@ -346,7 +351,7 @@ class TestBothPagesStartItWithTheSameBill:
             assert search(loan, ctx, date(2027, 6, 15)) == Decimal("708.14")
             assert search(loan, ctx, date(2026, 3, 31)) is None
 
-    def test_the_two_pages_print_one_saving(self, auth_client, db, seed_user):
+    def test_the_two_pages_print_one_saving(self, auth_client, seed_user):
         """One loan with bills overdue, $100.00 a month asked of each page: one figure.
 
         The loan page's Interest Saved chip is on the strategy page, whose
@@ -354,10 +359,12 @@ class TestBothPagesStartItWithTheSameBill:
         """
         today = display_today()
         loan = create_loan_account(
-            seed_user, db.session, name="Odd", principal=self.LENT,
-            rate=self.RATE, term=36,
-            origination_date=date(today.year - 1, today.month, 1),
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Odd", principal=self.LENT, rate=self.RATE, term=36,
+                origination_date=date(today.year - 1, today.month, 1),
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         db.session.commit()
 

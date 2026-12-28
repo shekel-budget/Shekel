@@ -36,7 +36,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -75,6 +75,12 @@ _TWINS_DELETED = load_migration_module("82f7b7ed4332_a_transfer_is_one_row.py")
 #: withdraws the band's figure arm, the shape every revision below holds.
 _SIDE_RECORD_FIGURE = load_migration_module(
     "b7d2e4f19a63_a_side_record_holds_no_figure.py",
+)
+
+#: Step#7250's revision: a match names one of its members, so the cascade this
+#: revision ends could not have stranded one while that key stood.
+_THE_REST = load_migration_module(
+    "a7c41e9b5d20_a_match_names_the_record_that_takes_the_rest.py",
 )
 
 #: The three keys this step flips, as ``pg_get_constraintdef`` prints them at
@@ -175,9 +181,9 @@ def _home_improvement(seed_user):
         seed_user, an_import(seed_user), amount="-25.00",
         posted_on=_day(seed_user), description="HOME DEPOT",
     )
-    _db.session.commit()
+    db.session.commit()
     created = filed_by(seed_user, line, row, by_rule=False)
-    _db.session.commit()
+    db.session.commit()
     return row, created
 
 
@@ -185,16 +191,14 @@ def _unmatched_purchase(seed_user):
     """A one-off envelope holding a $25.00 purchase no match names."""
     row = _envelope(seed_user)
     bought(row, Decimal("25.00"), _day(seed_user))
-    _db.session.commit()
+    db.session.commit()
     return row
 
 
 class TestTheKeysRefuse:
     """No statement can delete a row holding a movement, or a named movement."""
 
-    def test_a_bulk_delete_of_a_row_holding_a_purchase_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_bulk_delete_of_a_row_holding_a_purchase_is_refused(self, app, seed_user):
         """The template / account / pay-period doors' shape: one bulk DELETE.
 
         It cascaded the purchase away until this step (finding **CC-363**,
@@ -213,9 +217,7 @@ class TestTheKeysRefuse:
                 transaction_id=row.id,
             ).count() == 1
 
-    def test_an_orm_delete_of_a_row_holding_a_purchase_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_orm_delete_of_a_row_holding_a_purchase_is_refused(self, app, seed_user):
         """The object layer's copy of the cascade is gone too (ruling R-CC64).
 
         ``cascade="all, delete-orphan"`` on ``Transaction.entries`` had the
@@ -234,9 +236,7 @@ class TestTheKeysRefuse:
                 transaction_id=row.id,
             ).count() == 1
 
-    def test_a_movement_a_match_names_cannot_be_deleted(
-        self, app, db, seed_user,
-    ):
+    def test_a_movement_a_match_names_cannot_be_deleted(self, app, seed_user):
         """The member's movement key is NO ACTION, like its line key (R-CC54 (3))."""
         with app.app_context():
             _row, created = _home_improvement(seed_user)
@@ -257,9 +257,7 @@ class TestTheKeysRefuse:
 class TestTheOneActStillRemovesAMovement:
     """``money_writer.remove`` deletes each movement itself; its row stays."""
 
-    def test_an_unmatched_purchase_goes_and_its_row_stays(
-        self, app, db, seed_user,
-    ):
+    def test_an_unmatched_purchase_goes_and_its_row_stays(self, app, seed_user):
         """No ``delete-orphan`` any more: the act's explicit DELETE is the path.
 
         Removed from the collection BEFORE it was deleted, the flush would
@@ -281,7 +279,7 @@ class TestTheOneActStillRemovesAMovement:
             assert db.session.get(TransactionEntry, purchase_id) is None
             assert db.session.get(Transaction, row.id) is not None
 
-    def test_a_matched_purchase_goes_with_its_act(self, app, db, seed_user):
+    def test_a_matched_purchase_goes_with_its_act(self, app, seed_user):
         """Out of the match FIRST, so the NO ACTION member key never meets it."""
         with app.app_context():
             row, created = _home_improvement(seed_user)
@@ -311,14 +309,12 @@ class TestTheMigration:
     That revision restores none of the three keys, so they read as head's.
     """
 
-    def test_the_keys_are_no_action_at_head(self, app, db):
+    def test_the_keys_are_no_action_at_head(self, app):
         """The test database is built at head, so the keys read as upgraded."""
         with app.app_context():
             assert _keys(db.session) == _AT_HEAD
 
-    def test_the_downgrade_restores_every_cascade_and_the_upgrade_flips_back(
-        self, app, db,
-    ):
+    def test_the_downgrade_restores_every_cascade_and_the_upgrade_flips_back(self, app):
         """Both directions, exactly -- including the single-column key's name."""
         with app.app_context():
             _run(_M.downgrade, db.session)
@@ -326,9 +322,7 @@ class TestTheMigration:
             _run(_M.upgrade, db.session)
             assert _keys(db.session) == _AT_HEAD
 
-    def test_the_downgrade_removes_the_deleted_row_rule_and_the_upgrade_restores_it(
-        self, app, db,
-    ):
+    def test_the_downgrade_removes_the_deleted_row_rule_and_the_upgrade_restores_it(self, app):
         """Ruling **R-CC89**'s two triggers and functions go and come back with the revision."""
         with app.app_context():
             assert _deleted_row_rule(db.session) == (2, 2)
@@ -337,9 +331,7 @@ class TestTheMigration:
             _run(_M.upgrade, db.session)
             assert _deleted_row_rule(db.session) == (2, 2)
 
-    def test_an_act_already_naming_no_movement_refuses_the_upgrade(
-        self, app, db, seed_user,
-    ):
+    def test_an_act_already_naming_no_movement_refuses_the_upgrade(self, app, seed_user):
         """The stored past a cascade stranded, asked of once before the check goes.
 
         Staged under the downgraded schema the way the template delete made
@@ -349,12 +341,17 @@ class TestTheMigration:
         """
         with app.app_context():
             row, created = _home_improvement(seed_user)
+            _run(_THE_REST.downgrade, db.session)
             _run(_M.downgrade, db.session)
             db.session.query(Transaction).filter_by(id=row.id).delete(
                 synchronize_session=False,
             )
             db.session.commit()
-            assert db.session.get(StatementMatch, created.match_id) is not None
+            # By SQL: today's model names a column this schema does not hold.
+            assert db.session.execute(
+                text("SELECT count(*) FROM budget.statement_matches WHERE id = :id"),
+                {"id": created.match_id},
+            ).scalar_one() == 1
             with pytest.raises(RuntimeError) as caught:
                 _run(_M.upgrade, db.session)
             # Read in the SAME transaction, before the rollback: a refusal
@@ -364,9 +361,7 @@ class TestTheMigration:
             assert f"ids [{created.match_id}]" in str(caught.value)
             assert "name no movement" in str(caught.value)
 
-    def test_a_hidden_row_still_holding_a_purchase_refuses_the_upgrade(
-        self, app, db, seed_user,
-    ):
+    def test_a_hidden_row_still_holding_a_purchase_refuses_the_upgrade(self, app, seed_user):
         """A row the old code hid while it held a purchase stops the upgrade.
 
         Ruling **R-CC82**: the state an archive or a recurring occurrence's
@@ -393,9 +388,7 @@ class TestTheMigration:
                 str(caught.value)
             )
 
-    def test_a_hidden_transfer_leg_holding_its_payment_does_not_refuse(
-        self, app, db, seed_user,
-    ):
+    def test_a_hidden_transfer_leg_holding_its_payment_does_not_refuse(self, app, seed_user):
         """A soft-deleted transfer's leg holding its payment is BAL-532's, not this refusal's.
 
         The developer's follow-up to R-CC82 ("Non-transfer rows"): the
@@ -424,7 +417,7 @@ class TestTheMigration:
             )
             db.session.commit()
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             db.session.commit()
@@ -463,9 +456,7 @@ class TestTheMigration:
             _run(_M.upgrade, db.session)
             assert _keys(db.session) == _AT_HEAD
 
-    def test_the_refusals_fire_only_on_what_they_name(
-        self, app, db, seed_user,
-    ):
+    def test_the_refusals_fire_only_on_what_they_name(self, app, seed_user):
         """Neither refusal fires on the states beside the ones it names (review 2, L1).
 
         Three controls in one upgrade, each the neighbour of a refusal's
@@ -479,7 +470,7 @@ class TestTheMigration:
             _home_improvement(seed_user)
             _unmatched_purchase(seed_user)
             empty = _envelope(seed_user, name="Garage Sale")
-            _db.session.commit()
+            db.session.commit()
             _run(_M.downgrade, db.session)
             db.session.execute(
                 text("UPDATE budget.transactions SET is_deleted = TRUE "

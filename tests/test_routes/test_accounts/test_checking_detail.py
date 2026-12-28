@@ -38,7 +38,7 @@ class TestCheckingDetail:
     on the grid.
     """
 
-    def _create_checking_account(self, seed_user, periods, balance="5000.00"):
+    def _create_checking_account(self, seed_user, balance="5000.00"):
         """Create a new checking account with anchor set to period 0.
 
         Creates a fresh account (avoiding session identity map caching
@@ -59,12 +59,12 @@ class TestCheckingDetail:
     def test_checking_detail_page_renders(self, app, auth_client, seed_user):
         """GET /accounts/<id>/checking renders the detail page with account name and balance."""
         with app.app_context():
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=display_today(),
                 num_periods=10, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.commit()
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")
@@ -90,7 +90,7 @@ class TestCheckingDetail:
                 first_payday=display_today(),
                 num_periods=27, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.flush()
 
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
@@ -155,7 +155,7 @@ class TestCheckingDetail:
                 first_payday=display_today(),
                 num_periods=27, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.flush()
 
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
@@ -219,9 +219,7 @@ class TestCheckingDetail:
             # Plain cash: no interest parameters card (no APY input).
             assert b'name="apy"' not in resp.data
 
-    def test_cash_detail_rejects_other_users_account(
-        self, app, auth_client, seed_user, second_user,
-    ):
+    def test_cash_detail_rejects_other_users_account(self, app, auth_client, second_user):
         """GET /accounts/<id>/details returns 404 for another user's account (IDOR)."""
         with app.app_context():
             resp = auth_client.get(
@@ -234,12 +232,12 @@ class TestCheckingDetail:
     ):
         """Checking detail with no transactions shows flat balance at anchor amount."""
         with app.app_context():
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=display_today(),
                 num_periods=27, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.commit()
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")
@@ -253,12 +251,12 @@ class TestCheckingDetail:
     ):
         """Short horizon: 3-month projection available, 12-month projection missing."""
         with app.app_context():
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=display_today(),
                 num_periods=10, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.commit()
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")
@@ -289,7 +287,7 @@ class TestCheckingDetail:
                 first_payday=display_today(),
                 num_periods=10, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.flush()
 
             cancelled_status = db.session.query(Status).filter_by(name="Cancelled").one()
@@ -340,12 +338,12 @@ class TestCheckingDetail:
         # test convention.
         from app.utils.dates import to_display_date  # pylint: disable=import-outside-toplevel
         with app.app_context():
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=display_today(),
                 num_periods=10, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.commit()
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")
@@ -369,9 +367,8 @@ class TestCheckingDetailCanonicalProducer:
     verification gates listed in the Commit 7 spec.
     """
 
-    def test_accounts_checking_equals_grid(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_accounts_checking_equals_grid(self, app, auth_client, seed_user):
         """C7-1: /accounts checking detail current balance == grid balance.
 
         Reproduction of symptom #5 / F-009 worked example
@@ -513,9 +510,8 @@ class TestCheckingDetailCanonicalProducer:
                 f"app/routes/accounts/{name}"
             )
 
-    def test_accounts_multi_account_each_correct(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_accounts_multi_account_each_correct(self, app, auth_client, seed_user):
         """C7-3: two checking accounts with entries each project correctly.
 
         Pins that the entries-aware reduction applies per-account:
@@ -599,9 +595,7 @@ class TestCheckingDetailCanonicalProducer:
             assert b"$800.00" in resp_b.data
             assert b"$700.00" not in resp_b.data
 
-    def test_accounts_checking_zero_anchor_renders_projection(
-        self, app, auth_client, db, seed_user,
-    ):
+    def test_accounts_checking_zero_anchor_renders_projection(self, app, auth_client, seed_user):
         """Zero-anchor account shows a populated zero-anchored projection.
 
         Commit 7 verification gate: an account with anchor balance

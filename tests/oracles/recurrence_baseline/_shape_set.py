@@ -10,8 +10,7 @@ from datetime import date, timedelta
 
 from app.services.recurrence._months import clamped_day, month_ordinal
 
-from ._schedules import SCHEDULE_START, SCHEDULE_CADENCE_DAYS
-from ._shape import (
+from tests._cadences import (
     EVERY_PERIOD,
     EVERY_N_PERIODS,
     MONTHLY,
@@ -19,8 +18,10 @@ from ._shape import (
     QUARTERLY,
     SEMI_ANNUAL,
     ANNUAL,
-    RuleShape,
 )
+
+from ._schedules import SCHEDULE_START, SCHEDULE_CADENCE_DAYS
+from ._shape import RuleShape
 
 
 #: Days swept for the patterns that take a month AND a day.  1 and 15 are the

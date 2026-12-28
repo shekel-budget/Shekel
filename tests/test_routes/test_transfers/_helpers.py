@@ -2,7 +2,7 @@
 ``tests/test_routes/test_transfers.py``, moved verbatim by ``tools/split``.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
@@ -81,7 +81,7 @@ def _create_template(seed_user, savings_acct, with_rule=True):
     state_template_price(template, Decimal("200.00"))
     if with_rule:
         # The definition first, then the cadence onto it (plan step R-F6).
-        make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
     db.session.commit()
     return template
 
@@ -124,7 +124,7 @@ def _create_transfer(
     return xfer
 
 
-def _received_transfer_of(template, period, seed_user, figure):
+def _received_transfer_of(template, period, figure):
     """Return the engine's transfer of *template* in *period*, RECEIVED, owning *figure*.
 
     The specimen the CRIT-05 hard-delete cases are about, and one no door
@@ -178,9 +178,8 @@ def _create_other_user_with_template():
     # The account_service factory requires the user to have at least one pay
     # period to anchor against.
     # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    from datetime import date as _date
     from tests._test_helpers import open_owner_calendar as _open_calendar
-    _bootstrap = _open_calendar(other_user.id, _date(2024, 1, 5))[0]
+    _bootstrap = _open_calendar(other_user.id, date(2024, 1, 5))[0]
     settings = UserSettings(user_id=other_user.id)
     db.session.add(settings)
 
@@ -215,7 +214,6 @@ def _create_other_user_with_template():
     db.session.add(scenario)
     db.session.flush()
 
-    from datetime import date
     periods = record_paydays_across_a_hole(
         user_id=other_user.id,
         first_payday=date(2026, 1, 2),
@@ -257,7 +255,6 @@ def _create_second_user_transfer(second_user_data):
     Returns:
         Transfer: the created transfer.
     """
-    from datetime import date as _date  # pylint: disable=import-outside-toplevel
 
     savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
     savings = account_service.create_account(
@@ -273,7 +270,7 @@ def _create_second_user_transfer(second_user_data):
 
     periods = record_paydays_across_a_hole(
         user_id=second_user_data["user"].id,
-        first_payday=_date(2026, 1, 2),
+        first_payday=date(2026, 1, 2),
         num_periods=3,
         rhythm=rhythm_of(14),
     )

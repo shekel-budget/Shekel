@@ -5,8 +5,10 @@ restore) and transfer recurrence's generate event.
 import logging
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext
+from app.models.amount_ownership import AmountOwnership
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.log_events import (
     BUSINESS,
@@ -17,10 +19,7 @@ from app.utils.log_events import (
     EVT_TRANSFER_SOFT_DELETED,
     EVT_TRANSFER_UPDATED,
 )
-from tests._test_helpers import make_every_period_rule
-from app.models.amount_ownership import AmountOwnership
-
-from ._helpers import _LogCapture
+from tests._test_helpers import LogCapture, make_every_period_rule
 
 
 def _make_transfer(td, **overrides):
@@ -42,14 +41,14 @@ def _make_transfer(td, **overrides):
 class TestTransferServiceLogging:
     """transfer_service emits one event per public mutation."""
 
-    def test_create_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_create_transfer_emits_event(self, app, _transfer_setup):
         """create_transfer emits ``transfer_created``, naming the transfer.
 
         The event no longer carries the two shadow-id fields it carried until
         plan step ``balance:X-bi-6-4d-2``.
         """
         td = _transfer_setup
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.transfer_service",
         ) as cap:
             xfer = _make_transfer(td)
@@ -74,12 +73,12 @@ class TestTransferServiceLogging:
         assert not hasattr(record, "expense_shadow_id")
         assert not hasattr(record, "income_shadow_id")
 
-    def test_update_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_update_transfer_emits_event(self, app, _transfer_setup):
         """update_transfer emits ``transfer_updated`` with sorted fields_changed."""
         td = _transfer_setup
         with app.app_context():
             xfer = _make_transfer(td)
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_service.update_transfer(
                     xfer.id, td["user"].id,
                     amount_ownership=AmountOwnership.own(Decimal("123.45")),
@@ -96,12 +95,12 @@ class TestTransferServiceLogging:
         # was actually stated.
         assert record.fields_changed == ["amount_ownership", "notes"]
 
-    def test_hide_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_hide_transfer_emits_event(self, app, _transfer_setup):
         """hide_transfer emits ``transfer_soft_deleted``."""
         td = _transfer_setup
         with app.app_context():
             xfer = _make_transfer(td)
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_service.hide_transfer(xfer.id, td["user"].id)
 
         record = cap.find(EVT_TRANSFER_SOFT_DELETED)
@@ -113,13 +112,13 @@ class TestTransferServiceLogging:
         # none to hide.  The read pins that field's absence only.
         assert not hasattr(record, "shadow_count")
 
-    def test_delete_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_delete_transfer_emits_event(self, app, _transfer_setup):
         """delete_transfer emits ``transfer_hard_deleted``."""
         td = _transfer_setup
         with app.app_context():
             xfer = _make_transfer(td)
             xid = xfer.id
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_service.delete_transfer(xid, td["user"].id)
 
         record = cap.find(EVT_TRANSFER_HARD_DELETED)
@@ -127,13 +126,13 @@ class TestTransferServiceLogging:
         assert record.transfer_id == xid
         assert not hasattr(record, "orphan_count")
 
-    def test_restore_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_restore_transfer_emits_event(self, app, _transfer_setup):
         """restore_transfer emits ``transfer_restored`` after soft-delete."""
         td = _transfer_setup
         with app.app_context():
             xfer = _make_transfer(td)
             transfer_service.hide_transfer(xfer.id, td["user"].id)
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_service.restore_transfer(xfer.id, td["user"].id)
 
         record = cap.find(EVT_TRANSFER_RESTORED)
@@ -152,7 +151,7 @@ class TestTransferServiceLogging:
 class TestTransferRecurrenceLogging:
     """transfer_recurrence emits the analogous events for transfers."""
 
-    def test_generate_emits_event(self, app, db, _transfer_setup, seed_periods):
+    def test_generate_emits_event(self, app, _transfer_setup, seed_periods):
         """generate_for_template emits ``transfer_recurrence_generated``."""
         td = _transfer_setup
 
@@ -169,9 +168,9 @@ class TestTransferRecurrenceLogging:
         db.session.add(template)
         db.session.commit()
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
 
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.transfer_recurrence",
         ) as cap:
             created = transfer_recurrence.generate_for_template(

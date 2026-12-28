@@ -18,6 +18,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
@@ -55,6 +56,7 @@ from app.services.recurring_definition import (
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     create_account_of_type,
     create_loan_account,
@@ -111,8 +113,7 @@ def _loan(seed_user, db_session, **kwargs):
         "term": 24,
         "origination_date": _TODAY,
     }
-    defaults.update(kwargs)
-    return create_loan_account(seed_user, db_session, **defaults)
+    return create_loan_account(seed_user, db_session, LoanSpec(**{**defaults, **kwargs}))
 
 
 def _second_transfer_into(seed_user, db_session, loan):
@@ -160,9 +161,7 @@ def _second_transfer_into(seed_user, db_session, loan):
 class TestWhatTheDoorComposes:
     """The derived stop reaches the resolved value, or is honestly absent."""
 
-    def test_a_definition_with_no_rule_does_not_repeat(
-        self, app, db, seed_user,
-    ):
+    def test_a_definition_with_no_rule_does_not_repeat(self, app, seed_user):
         """``None`` means "does not repeat", passed through unchanged.
 
         The door must not invent a reading for a one-off charge: the absence
@@ -189,9 +188,7 @@ class TestWhatTheDoorComposes:
             assert reading.resolved is None
             assert len(reading.placements) == 0
 
-    def test_a_destination_that_is_not_a_loan_carries_no_derived_stop(
-        self, app, db, seed_user,
-    ):
+    def test_a_destination_that_is_not_a_loan_carries_no_derived_stop(self, app, seed_user):
         """The 41-of-46 case, and ``None`` here is an answer rather than a gap.
 
         A transfer into a savings account has no derived stop, so its closing
@@ -211,9 +208,7 @@ class TestWhatTheDoorComposes:
             assert resolved.closing.derived is None
             assert resolved.closing.authored == NEVER_ENDS
 
-    def test_an_expense_template_pays_into_no_account_at_all(
-        self, app, db, seed_user,
-    ):
+    def test_an_expense_template_pays_into_no_account_at_all(self, app, seed_user):
         """A ``TransactionTemplate`` has no destination, so it has no stop.
 
         The door is kind-agnostic on purpose: the Recurring surface hands it
@@ -229,9 +224,7 @@ class TestWhatTheDoorComposes:
 
             assert resolved.closing.derived is None
 
-    def test_a_loan_payment_carries_the_loans_derived_payoff(
-        self, app, db, seed_user,
-    ):
+    def test_a_loan_payment_carries_the_loans_derived_payoff(self, app, seed_user):
         """The whole point: the stop is ASKED for, never read off a column.
 
         Asserted against the seam's own ``payoff_date`` as well as against the
@@ -251,9 +244,7 @@ class TestWhatTheDoorComposes:
 
             assert resolved.closing.derived == ClosesOn(on=date(2028, 7, 1))
 
-    def test_a_stored_stop_on_the_standing_payment_is_the_owners_word(
-        self, app, db, seed_user,
-    ):
+    def test_a_stored_stop_on_the_standing_payment_is_the_owners_word(self, app, seed_user):
         """Ruling **R-R82** (plan step R7d-g): the column is the owner's word, and it binds.
 
         Until R7d-g this case pinned the OPPOSITE: the column was the ten
@@ -306,9 +297,7 @@ class TestWhatTheDoorComposes:
                 "the owner's stop did not bind the walk: a cache arm survived R7d-g"
             )
 
-    def test_a_null_column_composes_no_authored_bound_and_the_payoff_binds(
-        self, app, db, seed_user,
-    ):
+    def test_a_null_column_composes_no_authored_bound_and_the_payoff_binds(self, app, seed_user):
         """The state every live loan payment is in since the R7d-g migration.
 
         With nothing stored, the authored half is ``NEVER_ENDS`` and the
@@ -341,9 +330,7 @@ class TestWhatTheDoorComposes:
 class TestTheNarrowingReachesTheWalk:
     """A composed value nobody walks under would look identical from outside."""
 
-    def test_the_loans_life_truncates_the_occurrences(
-        self, app, db, seed_user,
-    ):
+    def test_the_loans_life_truncates_the_occurrences(self, app, seed_user):
         """The rule names occurrences past the payoff; the walk stops at it.
 
         The rule is authored unbounded, so nothing but the loan can stop it --
@@ -382,9 +369,7 @@ class TestTheNarrowingReachesTheWalk:
                 "the loan is the only thing that can"
             )
 
-    def test_an_earlier_authored_bound_still_binds(
-        self, app, db, seed_user,
-    ):
+    def test_an_earlier_authored_bound_still_binds(self, app, seed_user):
         """ANDed, never substituted -- the direction that costs money.
 
         A closing bound the owner authored is a real input: a rule that
@@ -446,9 +431,7 @@ class TestTheNarrowingReachesTheWalk:
             )
             assert describe(resolved).stops == "until Mar 01, 2027"
 
-    def test_a_loan_that_closed_before_its_first_firing_names_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_loan_that_closed_before_its_first_firing_names_nothing(self, app, seed_user):
         """The EMPTY window, and the cell that must not name its date.
 
         Originated 2026-06-20 with a ``payment_day`` of 15, so the first
@@ -487,9 +470,7 @@ class TestTheNarrowingReachesTheWalk:
 class TestWhatTheDoorRefuses:
     """The refusals it inherits, and the ORDER it inherits them in."""
 
-    def test_an_owner_with_no_pay_periods_reads_as_not_repeating(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_no_pay_periods_reads_as_not_repeating(self, app, seed_user):
         """The one refusal ``resolved_recurrence`` swallows, passed through.
 
         The Recurring surface renders every definition a user has, and taking
@@ -530,7 +511,7 @@ class TestWhatTheDoorRefuses:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_cross_owner_pairing_is_refused_before_the_loan_is_folded(
-        self, app, db, seed_user, second_user,
+        self, app, seed_user, second_user,
     ):
         """The order inside the door is graded, not merely described.
 
@@ -556,9 +537,7 @@ class TestWhatTheDoorRefuses:
 class TestTheDoorResolvesTheRuleOnce:
     """One rule, one resolution per pass -- ``CLAUDE.md`` rule 14's ONE WALK."""
 
-    def test_a_loan_payment_resolves_its_rule_exactly_once(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_a_loan_payment_resolves_its_rule_exactly_once(self, app, seed_user, monkeypatch):
         """The resolver TAKES the resolved recurrence; it does not re-derive it.
 
         Its EMPTY comparison needs the definition's first occurrence, and the
@@ -618,9 +597,7 @@ class TestTheDoorWalksTheDefinitionOnce:
         monkeypatch.setattr(_recurrence_memos, "occurrence_walk", counting)
         return calls
 
-    def test_reading_one_definition_twice_walks_it_once(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_reading_one_definition_twice_walks_it_once(self, app, seed_user, monkeypatch):
         """The second ``read_definition`` on a pass is memo hits end to end."""
         with app.app_context():
             savings = create_account_of_type(
@@ -644,7 +621,7 @@ class TestTheDoorWalksTheDefinitionOnce:
             )
 
     def test_two_definitions_with_one_composed_meaning_share_one_walk(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """Keyed by the VALUE: what the walk cannot tell apart, the memo does not.
 
@@ -675,9 +652,7 @@ class TestTheDoorWalksTheDefinitionOnce:
 
             assert len(calls) == 1
 
-    def test_two_definitions_with_different_stops_walk_twice(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_two_definitions_with_different_stops_walk_twice(self, app, seed_user, monkeypatch):
         """The composed CLOSING is part of the key, so a loan's stop misses.
 
         A transfer into a savings account and the loan's own payment share a
@@ -720,9 +695,7 @@ class TestTheDoorWalksTheDefinitionOnce:
 
             assert len(calls) == 2
 
-    def test_a_reauthored_rule_misses_the_memo_on_the_same_pass(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_a_reauthored_rule_misses_the_memo_on_the_same_pass(self, app, seed_user, monkeypatch):
         """Ruling R-R73's property, carried to the walk.
 
         ``reauthor_rule`` rewrites a rule's columns in place; a memo keyed by
@@ -757,9 +730,7 @@ class TestTheDoorWalksTheDefinitionOnce:
                 f"{len(calls)} times; the value key must miss"
             )
 
-    def test_the_readings_horizon_is_the_passes_calendars(
-        self, app, db, seed_user,
-    ):
+    def test_the_readings_horizon_is_the_passes_calendars(self, app, seed_user):
         """Row N-514's half at this door: the reading carries how far it reached."""
         with app.app_context():
             loan = _loan(seed_user, db.session)
@@ -777,9 +748,7 @@ class TestTheDoorWalksTheDefinitionOnce:
 class TestTheDoorAgreesWithItsOwnParts:
     """The composition equals its pieces, so neither can drift alone."""
 
-    def test_the_reading_places_exactly_what_the_walk_places(
-        self, app, db, seed_user,
-    ):
+    def test_the_reading_places_exactly_what_the_walk_places(self, app, seed_user):
         """``read_definition`` IS ``resolved_definition`` plus the walk.
 
         Stated as an equality rather than trusted, because the two entry
@@ -802,9 +771,7 @@ class TestTheDoorAgreesWithItsOwnParts:
                 resolved, ctx.calendar(),
             )
 
-    def test_the_authored_half_is_the_rules_own_stored_bound(
-        self, app, db, seed_user,
-    ):
+    def test_the_authored_half_is_the_rules_own_stored_bound(self, app, seed_user):
         """The door narrows; it does not re-author.
 
         Reading the column twice -- once for the authored half and once to
@@ -840,9 +807,7 @@ class TestTheDoorAgreesWithItsOwnParts:
 class TestTheDerivedStopIsMeasuredInTheCallersPass:
     """One pass in, one answer out -- the read clock is never this module's."""
 
-    def test_the_passes_as_of_selects_which_crossing_answers(
-        self, app, db, seed_user,
-    ):
+    def test_the_passes_as_of_selects_which_crossing_answers(self, app, seed_user):
         """Two passes over ONE loan answer two stops, and the pass decides which.
 
         The loan originates 2026-05-01 and is trued to ``$0.00`` on 2026-06-15.

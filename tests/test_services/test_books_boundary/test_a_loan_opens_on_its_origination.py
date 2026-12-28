@@ -23,13 +23,17 @@ from sqlalchemy.exc import OperationalError
 
 from app import ref_cache
 from app.enums import AcctTypeEnum, InterestAccrualConventionEnum
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.models.loan_params import LoanParams
 from app.services.cash_ledger import account_opening_fact
+from app.services.transfer_service import SideDay, update_transfer
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     create_loan_account,
     create_settled_transfer,
+    LoanSpec,
     match_two_lines,
     open_books_before_the_first_assertion,
     refused_by_database_rule,
@@ -44,11 +48,10 @@ _ORIGINATED = date(2026, 1, 1)
 _PAID_ON = date(2026, 3, 13)
 
 
-def _books_day(db, account):
+def _books_day(account):
     """Return the day ``budget.account_books_opened_on`` gives *account*.
 
     Args:
-        db: The ``db`` fixture.
         account: The account to ask about.
 
     Returns:
@@ -59,7 +62,7 @@ def _books_day(db, account):
     ).scalar()
 
 
-def _record_opening(db, account, opened_on):
+def _record_opening(account, opened_on):
     """Append an opening record for *account* dated *opened_on*, uncommitted.
 
     The ORM adds it with no door in front of it, which is how a loan's
@@ -67,7 +70,6 @@ def _record_opening(db, account, opened_on):
     refuses a loan, and the database is what is graded.
 
     Args:
-        db: The ``db`` fixture.
         account: The account.
         opened_on: The record's day.
     """
@@ -79,14 +81,34 @@ def _record_opening(db, account, opened_on):
     ))
 
 
-def _paid_loan(db, seed_user, seed_periods, name):
+def _pay_into(seed_user, account, period):
+    """Pay $50.00 into *account*, the day typed for its side: 2026-03-13.
+
+    The day is typed because the database judges the days it stores.  A side nobody gave a
+    day stores none (step#7250), and the doors that set a loan up or open an account's books
+    ask the app for the day worked out for it (``cash_ledger.earliest_recorded_movement_day``).
+
+    Args:
+        seed_user: The seeded user bundle.
+        account: The account paid.
+        period: The paycheck the payment is in.
+    """
+    payment = create_settled_transfer(
+        seed_user, seed_user["account"], account, period,
+        amount=Decimal("50.00"), settled_on=_PAID_ON,
+    )
+    update_transfer(
+        payment.id, payment.user_id, side_days=(SideDay(account.id, an_entered_day(_PAID_ON)),),
+    )
+
+
+def _paid_loan(seed_user, seed_periods, name):
     """Return a configured loan originated 2026-01-01 with one payment.
 
     Its books record opens before the origination and the calendar
     (``create_loan_account``), and the payment moves money on 2026-03-13.
 
     Args:
-        db: The ``db`` fixture.
         seed_user: The seeded user bundle.
         seed_periods: The seeded periods.
         name: The loan's name.
@@ -95,17 +117,14 @@ def _paid_loan(db, seed_user, seed_periods, name):
         The committed loan :class:`~app.models.account.Account`.
     """
     loan = create_loan_account(
-        seed_user, db.session, name=name, origination_date=_ORIGINATED,
+        seed_user, db.session, LoanSpec(name=name, origination_date=_ORIGINATED),
     )
-    create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, seed_periods[5],
-        amount=Decimal("50.00"), settled_on=_PAID_ON,
-    )
+    _pay_into(seed_user, loan, seed_periods[5])
     db.session.commit()
     return loan
 
 
-def _paid_loan_with_a_late_record(db, seed_user, seed_periods, name):
+def _paid_loan_with_a_late_record(seed_user, seed_periods, name):
     """Return :func:`_paid_loan`'s loan with its opening record AFTER the payment.
 
     Production's shape: the Van Loan originated 2023-02-14 and its record
@@ -113,7 +132,6 @@ def _paid_loan_with_a_late_record(db, seed_user, seed_periods, name):
     open on its origination.
 
     Args:
-        db: The ``db`` fixture.
         seed_user: The seeded user bundle.
         seed_periods: The seeded periods.
         name: The loan's name.
@@ -121,8 +139,8 @@ def _paid_loan_with_a_late_record(db, seed_user, seed_periods, name):
     Returns:
         The committed loan :class:`~app.models.account.Account`.
     """
-    loan = _paid_loan(db, seed_user, seed_periods, name)
-    _record_opening(db, loan, _PAID_ON + timedelta(days=7))
+    loan = _paid_loan(seed_user, seed_periods, name)
+    _record_opening(loan, _PAID_ON + timedelta(days=7))
     db.session.commit()
     return loan
 
@@ -131,19 +149,19 @@ class TestTheBooksDayFollowsTheBalancesDispatch:
     """``budget.account_books_opened_on`` asks both halves of a configured loan."""
 
     def test_a_configured_loan_opens_on_its_origination_not_its_record(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The record says 2026-03-20; the loan's books open 2026-01-01."""
         with app.app_context():
             loan = _paid_loan_with_a_late_record(
-                db, seed_user, seed_periods, "Configured",
+                seed_user, seed_periods, "Configured",
             )
 
             assert account_opening_fact(loan.id).opened_on == date(2026, 3, 20)
-            assert _books_day(db, loan) == _ORIGINATED
+            assert _books_day(loan) == _ORIGINATED
 
     def test_terms_on_a_type_that_does_not_amortize_are_not_a_loan(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """FIRING CONTROL for the ``has_amortization`` half.
 
@@ -153,7 +171,7 @@ class TestTheBooksDayFollowsTheBalancesDispatch:
         """
         with app.app_context():
             loan = _paid_loan_with_a_late_record(
-                db, seed_user, seed_periods, "Re-typed",
+                seed_user, seed_periods, "Re-typed",
             )
             db.session.execute(sa.text(
                 "UPDATE budget.accounts SET account_type_id = :t WHERE id = :a"
@@ -162,12 +180,10 @@ class TestTheBooksDayFollowsTheBalancesDispatch:
                 "a": loan.id,
             })
 
-            assert _books_day(db, loan) == date(2026, 3, 20)
+            assert _books_day(loan) == date(2026, 3, 20)
             db.session.rollback()
 
-    def test_an_amortizing_account_without_terms_opens_on_its_record(
-        self, app, db, seed_user,
-    ):
+    def test_an_amortizing_account_without_terms_opens_on_its_record(self, app, seed_user):
         """FIRING CONTROL for the ``loan_params`` half: a Mortgage whose terms
         were never entered is cash to the balance, and to the boundary."""
         with app.app_context():
@@ -177,7 +193,7 @@ class TestTheBooksDayFollowsTheBalancesDispatch:
             )
             db.session.commit()
 
-            assert _books_day(db, account) == (
+            assert _books_day(account) == (
                 account_opening_fact(account.id).opened_on
             )
 
@@ -185,22 +201,18 @@ class TestTheBooksDayFollowsTheBalancesDispatch:
 class TestTheArmsJudgeALoanByItsOrigination:
     """The movement, matched-line and openings arms, with no change of their own."""
 
-    def test_a_loans_record_may_be_restated_past_its_payment(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_loans_record_may_be_restated_past_its_payment(self, app, seed_user, seed_periods):
         """The openings arm: a cash account's books cannot move past a
         movement (``test_the_database_trigger.py``), and a loan's record can,
         because the record is not where its books open."""
         with app.app_context():
-            loan = _paid_loan(db, seed_user, seed_periods, "Late Record")
-            _record_opening(db, loan, _PAID_ON)
+            loan = _paid_loan(seed_user, seed_periods, "Late Record")
+            _record_opening(loan, _PAID_ON)
             db.session.commit()
 
             assert account_opening_fact(loan.id).opened_on == _PAID_ON
 
-    def test_a_payment_on_or_before_the_origination_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payment_on_or_before_the_origination_is_refused(self, app, seed_user, seed_periods):
         """FIRING CONTROL for the movement arm: ruling#3954's refusal.
 
         The loan originated 2026-01-01 and its payment settled 2026-03-13;
@@ -218,7 +230,7 @@ class TestTheArmsJudgeALoanByItsOrigination:
         past the service, the shape every other case in this module takes.
         """
         with app.app_context():
-            loan = _paid_loan(db, seed_user, seed_periods, "Re-dated Payment")
+            loan = _paid_loan(seed_user, seed_periods, "Re-dated Payment")
             db.session.execute(sa.text(
                 "UPDATE budget.transaction_entries "
                 "SET settled_on = :d, purchased_on = :d WHERE account_id = :a"
@@ -228,39 +240,37 @@ class TestTheArmsJudgeALoanByItsOrigination:
             db.session.rollback()
 
     def test_a_matched_line_after_the_origination_is_accepted_under_the_record(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """The matched-line arm, legal side: two lines between the origination
         and a later record, which the record alone would refuse."""
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Statement Loan",
-                origination_date=_ORIGINATED,
+                seed_user, db.session,
+                LoanSpec(name="Statement Loan", origination_date=_ORIGINATED),
             )
-            _record_opening(db, loan, date(2026, 3, 20))
+            _record_opening(loan, date(2026, 3, 20))
             db.session.commit()
 
             match_two_lines(
-                db.session, loan, seed_user["user"].id,
+                seed_user, loan,
                 _ORIGINATED + _ONE_DAY, date(2026, 2, 1),
             )
 
-            assert _books_day(db, loan) == _ORIGINATED
+            assert _books_day(loan) == _ORIGINATED
 
-    def test_a_matched_line_on_the_origination_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_matched_line_on_the_origination_is_refused(self, app, seed_user):
         """FIRING CONTROL for the matched-line arm on a loan."""
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Early Statement",
-                origination_date=_ORIGINATED,
+                seed_user, db.session,
+                LoanSpec(name="Early Statement", origination_date=_ORIGINATED),
             )
             with refused_by_database_rule(
                 r"bank statement line .* books open \(2026-01-01\)",
             ):
                 match_two_lines(
-                    db.session, loan, seed_user["user"].id,
+                    seed_user, loan,
                     _ORIGINATED, date(2026, 2, 1),
                 )
             db.session.rollback()
@@ -294,7 +304,7 @@ class TestTheWritesThatMakeALoanAreGraded:
         )
 
     @staticmethod
-    def _paid_before_setup(db, seed_user, seed_periods):
+    def _paid_before_setup(seed_user, seed_periods):
         """Return an Auto Loan account, not set up, that records a payment.
 
         The setup door accepts payments recorded before setup
@@ -302,7 +312,6 @@ class TestTheWritesThatMakeALoanAreGraded:
         exists for.
 
         Args:
-            db: The ``db`` fixture.
             seed_user: The seeded user bundle.
             seed_periods: The seeded periods.
 
@@ -316,19 +325,16 @@ class TestTheWritesThatMakeALoanAreGraded:
         open_books_before_the_first_assertion(
             db.session, account, also_before=_ORIGINATED,
         )
-        create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
-            seed_periods[5], amount=Decimal("50.00"), settled_on=_PAID_ON,
-        )
+        _pay_into(seed_user, account, seed_periods[5])
         db.session.commit()
         return account
 
     def test_terms_originating_on_a_recorded_payment_are_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """FIRING CONTROL for the INSERT arm, the one a door reaches."""
         with app.app_context():
-            account = self._paid_before_setup(db, seed_user, seed_periods)
+            account = self._paid_before_setup(seed_user, seed_periods)
             db.session.add(self._terms(account, _PAID_ON))
             with refused_by_database_rule(
                 r"cannot open its books on 2026-03-13: a movement is already "
@@ -338,23 +344,21 @@ class TestTheWritesThatMakeALoanAreGraded:
             db.session.rollback()
 
     def test_terms_originating_before_a_recorded_payment_are_accepted(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The same write a day earlier."""
         with app.app_context():
-            account = self._paid_before_setup(db, seed_user, seed_periods)
+            account = self._paid_before_setup(seed_user, seed_periods)
             db.session.add(self._terms(account, _PAID_ON - _ONE_DAY))
             db.session.commit()
 
-            assert _books_day(db, account) == _PAID_ON - _ONE_DAY
+            assert _books_day(account) == _PAID_ON - _ONE_DAY
 
-    def test_moving_the_origination_onto_a_payment_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_moving_the_origination_onto_a_payment_is_refused(self, app, seed_user, seed_periods):
         """FIRING CONTROL for the UPDATE arm.  No door edits the origination
         (``LoanParamsUpdateSchema``), so this is a raw statement."""
         with app.app_context():
-            loan = _paid_loan(db, seed_user, seed_periods, "Moved Origination")
+            loan = _paid_loan(seed_user, seed_periods, "Moved Origination")
             db.session.execute(sa.text(
                 "UPDATE budget.loan_params SET origination_date = :d "
                 "WHERE account_id = :a"
@@ -365,14 +369,12 @@ class TestTheWritesThatMakeALoanAreGraded:
                 db.session.commit()
             db.session.rollback()
 
-    def test_deleting_terms_that_admitted_a_payment_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_deleting_terms_that_admitted_a_payment_is_refused(self, app, seed_user, seed_periods):
         """FIRING CONTROL for the DELETE arm: the account falls back to a
         record that sits after its payment."""
         with app.app_context():
             loan = _paid_loan_with_a_late_record(
-                db, seed_user, seed_periods, "Deleted Terms",
+                seed_user, seed_periods, "Deleted Terms",
             )
             db.session.execute(sa.text(
                 "DELETE FROM budget.loan_params WHERE account_id = :a"
@@ -384,27 +386,25 @@ class TestTheWritesThatMakeALoanAreGraded:
             db.session.rollback()
 
     def test_deleting_terms_whose_record_holds_the_payment_is_accepted(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The same delete when the record is before the payment."""
         with app.app_context():
-            loan = _paid_loan(db, seed_user, seed_periods, "Kept Record")
+            loan = _paid_loan(seed_user, seed_periods, "Kept Record")
             db.session.execute(sa.text(
                 "DELETE FROM budget.loan_params WHERE account_id = :a"
             ), {"a": loan.id})
             db.session.commit()
 
-            assert _books_day(db, loan) == (
+            assert _books_day(loan) == (
                 account_opening_fact(loan.id).opened_on
             )
 
-    def test_retyping_a_loan_past_its_payment_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_retyping_a_loan_past_its_payment_is_refused(self, app, seed_user, seed_periods):
         """FIRING CONTROL for the ``budget.accounts`` attachment."""
         with app.app_context():
             loan = _paid_loan_with_a_late_record(
-                db, seed_user, seed_periods, "Re-typed Loan",
+                seed_user, seed_periods, "Re-typed Loan",
             )
             db.session.execute(sa.text(
                 "UPDATE budget.accounts SET account_type_id = :t WHERE id = :a"
@@ -419,13 +419,13 @@ class TestTheWritesThatMakeALoanAreGraded:
             db.session.rollback()
 
     def test_a_type_that_stops_amortizing_past_its_loans_payment_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """FIRING CONTROL for the ``ref.account_types`` attachment: one edit
         re-kinds every account of the type, with no account row touched."""
         with app.app_context():
             loan = _paid_loan_with_a_late_record(
-                db, seed_user, seed_periods, "Type Flipped",
+                seed_user, seed_periods, "Type Flipped",
             )
             db.session.execute(sa.text(
                 "UPDATE ref.account_types SET has_amortization = false, "
@@ -449,9 +449,7 @@ class TestAnAccountEditDoesNotReserveTheTable:
 
     _DDL = "ALTER TABLE budget.accounts ENABLE TRIGGER audit_accounts"
 
-    def test_a_rename_leaves_ddl_on_the_table_legal(
-        self, app, db, seed_user,
-    ):
+    def test_a_rename_leaves_ddl_on_the_table_legal(self, app, seed_user):
         """A write naming ``account_type_id`` with its own value queues nothing."""
         with app.app_context():
             account = seed_user["account"]
@@ -462,9 +460,7 @@ class TestAnAccountEditDoesNotReserveTheTable:
             db.session.execute(sa.text(self._DDL))
             db.session.rollback()
 
-    def test_a_real_retype_still_reserves_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_real_retype_still_reserves_it(self, app, seed_user):
         """The control: the case above passes because of WHEN, not because the
         DDL is always legal."""
         with app.app_context():

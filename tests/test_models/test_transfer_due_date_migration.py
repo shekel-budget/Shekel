@@ -31,15 +31,15 @@ stated as the values a reader can check by hand.
 from __future__ import annotations
 
 import ast
-import pathlib
 from datetime import date
 
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
 _MIGRATION_FILENAME = "48e2c7ee593d_add_due_date_to_transfers.py"
 _MIGRATION = load_migration_module(_MIGRATION_FILENAME)
 _MIGRATION_PATH = (
-    pathlib.Path(__file__).resolve().parents[2]
+    REPO_ROOT
     / "migrations" / "versions" / _MIGRATION_FILENAME
 )
 _MIGRATION_SOURCE = _MIGRATION_PATH.read_text(encoding="utf-8")

@@ -21,6 +21,7 @@ depends_on = None
 
 
 def upgrade():
+    """Add the investment and retirement types, their tables and their settings."""
     # 1. Insert new account types.
     op.execute(
         "INSERT INTO ref.account_types (name, category) VALUES ('401k', 'retirement')"
@@ -180,6 +181,7 @@ def upgrade():
 
 
 def downgrade():
+    """Drop the settings, the deduction's target account, the tables and the types."""
     # 5. Remove retirement planning columns from auth.user_settings.
     op.drop_column("user_settings", "estimated_retirement_tax_rate", schema="auth")
     op.drop_column("user_settings", "planned_retirement_date", schema="auth")

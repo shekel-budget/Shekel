@@ -46,6 +46,8 @@ Revision ID: a3b9c2d40e15
 Revises: e8b14f3a7c22
 Create Date: 2026-05-07 21:30:00.000000
 """
+from collections.abc import Callable
+
 from alembic import op
 import sqlalchemy as sa
 
@@ -69,7 +71,7 @@ SALARY_RAISES_UNIQUE = "uq_salary_raises_profile_type_year_month"
 PAYCHECK_DEDUCTIONS_UNIQUE = "uq_paycheck_deductions_profile_name"
 
 
-def _refuse(label: str, rows, render):
+def _refuse(label: str, rows: list[sa.Row], render: Callable[[sa.Row], str]):
     """Abort the migration with a structured error message.
 
     Used by every pre-flight to surface the offending tuples so the

@@ -8,6 +8,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.salary_raise import SalaryRaise
 from app.models.paycheck_line import PaycheckLine
@@ -67,13 +69,12 @@ class TestDeductionFrequencyDisplay:
         db.session.add(deduction)
         db.session.flush()
         if per_year != 26:
-            make_line_cadence_rule(db.session, deduction, per_year)
+            make_line_cadence_rule(deduction, per_year)
         db.session.commit()
         return deduction.id
 
-    def test_a_line_with_no_rule_reads_every_paycheck(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_line_with_no_rule_reads_every_paycheck(self, app, auth_client, seed_user):
         """No rule is R-SAL3's NULL: every paycheck, worded by the one producer."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -82,9 +83,8 @@ class TestDeductionFrequencyDisplay:
             assert response.status_code == 200
             assert self._cell(response.data.decode(), ded_id) == "Every paycheck"
 
-    def test_the_twenty_four_shape_reads_at_most_two_a_month(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_twenty_four_shape_reads_at_most_two_a_month(self, app, auth_client, seed_user):
         """The migrated 24 is every paycheck with a ceiling of 2, and says so."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -95,9 +95,8 @@ class TestDeductionFrequencyDisplay:
                 "Every paycheck (at most 2 a month)"
             )
 
-    def test_the_twelve_shape_reads_monthly_first_paycheck(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_twelve_shape_reads_monthly_first_paycheck(self, app, auth_client, seed_user):
         """The migrated 12 is monthly on the first paycheck, and says so."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -106,9 +105,8 @@ class TestDeductionFrequencyDisplay:
             assert response.status_code == 200
             assert self._cell(response.data.decode(), ded_id) == "Monthly (first paycheck)"
 
-    def test_every_line_reads_its_own_cadence(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_every_line_reads_its_own_cadence(self, app, auth_client, seed_user):
         """Three lines, three phrases, each on its own cell."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -125,8 +123,9 @@ class TestDeductionFrequencyDisplay:
             for stale in ("26x/yr", "24x/yr", "12x/yr", "skip 3rd paycheck"):
                 assert stale not in html, f"the old label {stale!r} survived"
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
     def test_the_page_derives_no_calendar_for_lines_without_a_rule(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A rule is described against the owner's calendar; no rule, no calendar of its own.
 
@@ -150,7 +149,7 @@ class TestDeductionFrequencyDisplay:
             def calendar_loads():
                 statements = []
 
-                def _count(*args):  # pylint: disable=unused-argument
+                def _count(*args):
                     statements.append(args[2])
 
                 event.listen(db.engine, "before_cursor_execute", _count)
@@ -177,9 +176,8 @@ class TestDeductionFrequencyDisplay:
                 "calendar more than once"
             )
 
-    def test_deduction_frequency_column_header(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_deduction_frequency_column_header(self, app, auth_client, seed_user):
         """Deduction table header reads 'Frequency', not 'Per Year'."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -190,9 +188,8 @@ class TestDeductionFrequencyDisplay:
             assert "<th>Frequency</th>" in html
             assert "<th>Per Year</th>" not in html
 
-    def test_the_htmx_add_response_reads_the_new_lines_cadence(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_htmx_add_response_reads_the_new_lines_cadence(self, app, auth_client, seed_user):
         """A line added with a cadence carries its rule, and the fragment says so.
 
         The form's cadence controls landed at plan step salary:R15-c (one PR
@@ -240,9 +237,8 @@ class TestDeductionFrequencyDisplay:
                 "end-mode": "never", "end-date": "", "max-occurrences": "",
             }
 
-    def test_the_htmx_edit_response_keeps_the_lines_rule(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_htmx_edit_response_keeps_the_lines_rule(self, app, auth_client, seed_user):
         """An edit of a migrated 24 line re-renders its cadence unchanged."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -290,7 +286,8 @@ class TestBreakdown:
             assert f"profile={profile.id}" in response.location
             assert f"period={seed_periods[0].id}" in response.location
 
-    def test_breakdown_current_redirects(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_current_redirects(self, app, auth_client, seed_user):
         """GET /salary/<id>/breakdown 302s into the cockpit at the current period."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -301,7 +298,8 @@ class TestBreakdown:
             assert f"profile={profile.id}" in response.location
             assert "period=" in response.location
 
-    def test_projection_renders(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_projection_renders(self, app, auth_client, seed_user):
         """GET /salary/<id>/projection renders the projection ledger."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -313,8 +311,9 @@ class TestBreakdown:
             assert b"Day Job" in response.data
             assert b"Annual Salary" in response.data
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_projection_badges_a_raise_on_the_first_paycheck_it_reaches(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The ledger badges a raise only on the paycheck it first reaches.
 
@@ -343,9 +342,8 @@ class TestBreakdown:
             assert html.count("sal-badge-raise") == 1
             assert "Merit +2.5%" in html
 
-    def test_projection_badges_each_of_two_equal_raises(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_projection_badges_each_of_two_equal_raises(self, app, auth_client, seed_user):
         """Two 2.5% merit raises, from 03-01 and 03-15: two badges, 03-13 and 03-27.
 
         Each first reaches its own paycheck, so the ledger badges both; the
@@ -388,9 +386,7 @@ class TestBreakdown:
             assert b"No pay periods found" in response.data
             assert b"Generate pay periods" in response.data
 
-    def test_breakdown_other_users_profile_redirects(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    def test_breakdown_other_users_profile_redirects(self, app, auth_client, seed_periods):
         """GET /salary/<id>/breakdown/<period_id> for another user's profile returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -419,9 +415,8 @@ class TestBreakdownRedirectStubs:
             assert f"profile={profile.id}" in resp.location
             assert f"period={seed_periods[3].id}" in resp.location
 
-    def test_breakdown_period_other_period_404(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_period_other_period_404(self, app, auth_client, seed_user):
         """Own profile but another user's period 404s BEFORE any redirect."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -436,7 +431,7 @@ class TestBreakdownRedirectStubs:
             )
             assert resp.status_code == 404
 
-    def test_breakdown_current_other_user_404(self, app, auth_client, seed_user):
+    def test_breakdown_current_other_user_404(self, app, auth_client):
         """The current-period stub 404s for another user's profile."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -447,7 +442,8 @@ class TestBreakdownRedirectStubs:
 class TestProjectionSummary:
     """The projection route's summary framing context (P3 renders it)."""
 
-    def test_projection_summary_values(self, app, auth_client, seed_user, seed_periods, tax_law):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_projection_summary_values(self, app, auth_client, seed_user, tax_law):
         """yearly_nets sums the 10 no-tax periods; no future raise/third.
 
         Under the no-tax law each of the 10 seeded periods nets its gross,

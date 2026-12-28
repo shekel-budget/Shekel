@@ -25,6 +25,7 @@ its change to DC-11's join went with DC-11's leg arm at plan step
 from dataclasses import dataclass, field
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session, scoped_session
 
 
 @dataclass
@@ -103,7 +104,7 @@ TRANSFER_LEG_RECORDS_JOIN = """
 # ── Helper ───────────────────────────────────────────────────────
 
 
-def run_check(session, spec: CheckSpec) -> CheckResult:
+def run_check(session: scoped_session[Session], spec: CheckSpec) -> CheckResult:
     """Execute a single integrity check query and return a CheckResult.
 
     Args:

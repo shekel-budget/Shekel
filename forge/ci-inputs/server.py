@@ -131,11 +131,8 @@ class InputsHandler(BaseHTTPRequestHandler):
         finally:
             self.rfile = whole
 
-    def do_CONNECT(self) -> None:  # pylint: disable=invalid-name
-        """Take the connection over as the TLS site it names, when that is a publisher.
-
-        Pylint: ``invalid-name`` -- http.server calls a method by the request's own name.
-        """
+    def do_CONNECT(self) -> None:
+        """Take the connection over as the TLS site it names, when that is a publisher."""
         host, _, port = self.path.partition(":")
         if self._site is not None or host not in TLS_PUBLISHERS or port != "443":
             self._refuse(HTTPStatus.FORBIDDEN, self.path, "not a publisher of CI's inputs")
@@ -149,11 +146,8 @@ class InputsHandler(BaseHTTPRequestHandler):
         self._site = f"https://{host}"
         self.close_connection = False
 
-    def do_GET(self) -> None:  # pylint: disable=invalid-name
-        """Answer with the file stored for the address, or the refs of a stored repository.
-
-        Pylint: ``invalid-name`` -- http.server calls a method by the request's own name.
-        """
+    def do_GET(self) -> None:
+        """Answer with the file stored for the address, or the refs of a stored repository."""
         address = self._address()
         if address is None:
             self._refuse(HTTPStatus.FORBIDDEN, self.path, "not a publisher of CI's inputs")
@@ -178,11 +172,8 @@ class InputsHandler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
-    def do_POST(self) -> None:  # pylint: disable=invalid-name
-        """Answer a git fetch, the one thing a client may send; anything else is refused.
-
-        Pylint: ``invalid-name`` -- http.server calls a method by the request's own name.
-        """
+    def do_POST(self) -> None:
+        """Answer a git fetch, the one thing a client may send; anything else is refused."""
         address = self._address()
         if address is None or not address.endswith(f"/{_GIT_FETCH}"):
             self._refuse(HTTPStatus.FORBIDDEN, address or self.path, "nothing is written here")

@@ -47,8 +47,9 @@ from inspect import signature
 
 import pytest
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
-from app.services import pay_period_write, pay_schedule_service
+from app.services import pay_schedule_service
 from app.services.pay_calendar import (
     PayCalendar,
     PayCalendarError,
@@ -148,9 +149,7 @@ class TestItLoadsTheOwnersWholeSchedule:
         with app.app_context():
             assert calendar_for(seed_user["user"].id).user_id == seed_user["user"].id
 
-    def test_it_sees_only_the_owners_own_paydays(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_it_sees_only_the_owners_own_paydays(self, app, seed_user, seed_second_user):
         """Two owners' schedules must not merge into one calendar.
 
         A merged calendar would derive each owner's period ends from the
@@ -177,9 +176,7 @@ class TestItLoadsTheOwnersWholeSchedule:
                 p.period_id for p in theirs.periods
             }
 
-    def test_an_owner_with_NO_SCHEDULE_ROW_is_REFUSED(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_NO_SCHEDULE_ROW_is_REFUSED(self, app, seed_user):
         """No ``budget.pay_schedule`` row means no calendar (plan step C4-d).
 
         **This case inverted at plan step C4-d** (ruling **R-PC45**) and is
@@ -221,9 +218,7 @@ class TestItLoadsTheOwnersWholeSchedule:
             with pytest.raises(PayCalendarError, match="no pay calendar"):
                 calendar_for(user_id)
 
-    def test_an_owner_with_a_SCHEDULE_and_no_paydays_loads_an_EMPTY_calendar(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_a_SCHEDULE_and_no_paydays_loads_an_EMPTY_calendar(self, app, seed_user):
         """The empty calendar that survives C4-d, and it carries a real cadence.
 
         The other half of the case above, and the one that keeps the refusal
@@ -265,9 +260,7 @@ class TestTheEndsAreDerivedRatherThanRead:
     rows, 0 disagreements) on the day the columns went.*
     """
 
-    def test_a_payday_JUMP_leaves_one_long_period_rather_than_a_hole(
-        self, app, db, seed_user,
-    ):
+    def test_a_payday_JUMP_leaves_one_long_period_rather_than_a_hole(self, app, seed_user):
         """Ledger row **P27**: the days between two paydays belong to the earlier one.
 
         ``seed_user``'s bootstrap payday is 2024-01-05 and the schedule then
@@ -323,9 +316,7 @@ class TestTheEndsAreDerivedRatherThanRead:
 class TestTheCadenceComesFromTheScheduleService:
     """One resolver, so plan finding P8's fallback is not copied into this door."""
 
-    def test_it_takes_the_stored_cadence_when_a_schedule_row_exists(
-        self, app, db, seed_user,
-    ):
+    def test_it_takes_the_stored_cadence_when_a_schedule_row_exists(self, app, seed_user):
         """The preferred source: ``budget.pay_schedule.cadence_days``.
 
         Stored as a value the FALLBACK cannot produce, which an adversarial
@@ -353,9 +344,7 @@ class TestTheCadenceComesFromTheScheduleService:
     # ``tests/test_models/test_c4b2_pay_period_schedule_key.py``, rather than
     # restated at every reader that used to have to cope with it.
 
-    def test_a_changed_cadence_moves_the_horizon_and_only_the_horizon(
-        self, app, db, seed_user,
-    ):
+    def test_a_changed_cadence_moves_the_horizon_and_only_the_horizon(self, app, seed_user):
         """The cadence is read for exactly one day, and this proves the scope.
 
         It is also the one way the loaded calendar can disagree with the stored
@@ -399,9 +388,7 @@ class TestTheDerivedCalendarDivergesFromTheStoredColumns:
     """
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_derived_horizon_moves_when_the_stored_cadence_moves(
-        self, app, db, seed_user,
-    ):
+    def test_the_derived_horizon_moves_when_the_stored_cadence_moves(self, app, seed_user):
         """Ledger row **P28**: the SECOND divergence, and it is invisible by default.
 
         On any GENERATED schedule the derived horizon reproduces the stored one
@@ -585,9 +572,7 @@ class TestCalendarAtSchedule:
                 p.end_date for p in stored.periods[:-1]
             ]
 
-    def test_a_missing_cadence_is_REFUSED_whatever_the_payday_set(
-        self, app, db, seed_user,
-    ):
+    def test_a_missing_cadence_is_REFUSED_whatever_the_payday_set(self, app, seed_user):
         """A cadence-less ``ScheduleFacts`` cannot become a calendar here either.
 
         **The refusal changed shape at plan step C4-d** (ruling **R-PC45**).

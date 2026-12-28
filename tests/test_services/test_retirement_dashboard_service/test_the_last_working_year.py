@@ -30,6 +30,7 @@ from app.enums import (
     PaycheckLineKindEnum,
     RaiseTypeEnum,
 )
+from app.extensions import db
 from app.models.salary_pay_entry import SalaryPayEntry
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
@@ -292,7 +293,7 @@ class TestThePictureReadsTheYear:
         tax_law(NO_TAX_LAW)
 
     @staticmethod
-    def _seed(db, seed_user):
+    def _seed(seed_user):
         """The owner above; returns their profile."""
         profile = make_salary_profile(
             seed_user, db.session, pay=Decimal("2000.00"),
@@ -301,7 +302,7 @@ class TestThePictureReadsTheYear:
             profile, "Health Insurance", "120.00",
             PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
         )
-        make_line_cadence_rule(db.session, line, 24)
+        make_line_cadence_rule(line, 24)
         _settings(seed_user).planned_retirement_date = date(2027, 7, 1)
         db.session.commit()
         return profile
@@ -311,8 +312,9 @@ class TestThePictureReadsTheYear:
         (date(2026, 7, 31), "2000.00"),
         (date(2028, 3, 20), "1880.00"),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_it_is_the_same_whatever_day_the_page_is_opened(
-        self, app, db, seed_user, seed_periods, opened, todays_net,
+        self, app, seed_user, opened, todays_net,
     ):
         """$4,093.33 on a regular payday, on a third one, and once the date is past.
 
@@ -322,7 +324,7 @@ class TestThePictureReadsTheYear:
         year's figure 4,073.33 on 2026-07-17 and 4,333.33 on 2026-07-31.
         """
         with app.app_context():
-            profile = self._seed(db, seed_user)
+            profile = self._seed(seed_user)
             user_id = seed_user["user"].id
             today = BalanceContext.build(user_id, as_of=opened)
             current = today.paychecks().for_profile(profile).at(
@@ -333,9 +335,8 @@ class TestThePictureReadsTheYear:
             picture = _picture(user_id, as_of=opened)
             assert picture.net.pre_retirement_net_monthly == Decimal("4093.33")
 
-    def test_retiring_a_year_later_reads_the_year_before_that_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_retiring_a_year_later_reads_the_year_before_that_date(self, app, seed_user):
         """The retire-later search's plan twelve months on: 27 paychecks, and a raise in them.
 
         2028-07-01's year is 2027-07-02 through 2028-06-30, 27 paydays, with a
@@ -348,7 +349,7 @@ class TestThePictureReadsTheYear:
         reads what it did.
         """
         with app.app_context():
-            profile = self._seed(db, seed_user)
+            profile = self._seed(seed_user)
             db.session.add(SalaryRaise(
                 salary_profile_id=profile.id,
                 raise_type_id=ref_cache.raise_type_id(RaiseTypeEnum.MERIT),
@@ -366,7 +367,7 @@ class TestThePictureReadsTheYear:
             assert stored.net.pre_retirement_net_monthly == Decimal("4093.33")
             assert later.net.pre_retirement_net_monthly == Decimal("4326.91")
 
-    def test_an_owner_with_no_pay_schedule_is_refused(self, app, db, seed_user):
+    def test_an_owner_with_no_pay_schedule_is_refused(self, app, seed_user):
         """No schedule, no paydays: the load raises rather than answering $0.00.
 
         The refusal was the pay cadence's own read until step#1090 deleted it;

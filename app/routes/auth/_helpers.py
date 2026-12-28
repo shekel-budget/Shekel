@@ -129,14 +129,9 @@ _NOTHING_CHANGED_YET = (
 def _clear_mfa_pending_state():
     """Pop every MFA pending key from the request session.
 
-    Used by every exit branch in :func:`~app.routes.auth.mfa.mfa_verify`
-    -- the timeout rejection, the missing-user-or-reset-two-factor
-    branch, the encryption-key-failure branch, and the
-    successful-verification branch.  Centralising the cleanup means a
-    future addition to ``_MFA_PENDING_KEYS`` is automatically picked up
-    by every exit path; an inline ``flask_session.pop(...)`` block at
-    each site would have to be updated in five places, with the usual
-    miss-one-and-leak-state bug.
+    Called where :func:`~app.routes.auth.mfa.mfa_verify` goes back to the
+    password and where a finished sign-in ends the pending one, so an
+    addition to ``_MFA_PENDING_KEYS`` is cleared by both.
 
     Idempotent: safe to call when no pending state is present.
     """

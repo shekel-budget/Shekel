@@ -85,7 +85,7 @@ class TransferTemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     recurrence_start_is_required = False
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -115,7 +115,7 @@ class TransferTemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     start_period_id = RowId()
 
     @validates_schema
-    def validate_different_accounts(self, data, **kwargs):
+    def validate_different_accounts(self, data, **_kwargs):
         """Reject a transfer whose source and destination are the same account."""
         _reject_same_account_transfer(data)
 
@@ -164,7 +164,7 @@ class TransferCreateSchema(BaseSchema):
     """Validates POST data for creating an ad-hoc transfer."""
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -182,7 +182,7 @@ class TransferCreateSchema(BaseSchema):
     due_date = fields.Date(allow_none=True)
 
     @validates_schema
-    def validate_different_accounts(self, data, **kwargs):
+    def validate_different_accounts(self, data, **_kwargs):
         """Reject a transfer whose source and destination are the same account."""
         _reject_same_account_transfer(data)
 
@@ -240,7 +240,7 @@ class MatchedPaymentAnswerSchema(BaseSchema):
     paying_balance_answer = BalanceAnswerField()
 
     @post_load
-    def pair(self, data, **kwargs):
+    def pair(self, data, **_kwargs):
         """Return the payment with its whole answer; only a Yes speaks of the payer."""
         answer = data["balance_answer"]
         if answer.already_in:
@@ -256,7 +256,7 @@ class TransferUpdateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs, and what is typed over a payment being undone.
 
         An empty input on a nullable field is None.
@@ -264,7 +264,7 @@ class TransferUpdateSchema(BaseSchema):
         return _without_the_undone_payment(_normalize_empty_inputs(self, data))
 
     @validates_schema
-    def reject_an_undo_that_names_no_version(self, data, **kwargs):
+    def reject_an_undo_that_names_no_version(self, data, **_kwargs):
         """Refuse an undo that does not say which version it was drawn from."""
         reject_undo_without_its_version(data)
 
@@ -316,7 +316,7 @@ class TransferUpdateSchema(BaseSchema):
     )
 
     @validates_schema
-    def reject_a_figure_that_does_not_say_what_was_rendered(self, data, **kwargs):
+    def reject_a_figure_that_does_not_say_what_was_rendered(self, data, **_kwargs):
         """Refuse an ``amount`` with no rendered companion (**R-JR**).
 
         See
@@ -327,7 +327,7 @@ class TransferUpdateSchema(BaseSchema):
         reject_figure_without_its_rendered_companion(data, "amount")
 
     @validates_schema
-    def reject_a_due_date_that_does_not_say_what_was_rendered(self, data, **kwargs):
+    def reject_a_due_date_that_does_not_say_what_was_rendered(self, data, **_kwargs):
         """Refuse a ``due_date`` with no rendered companion, by the same rule (step#6885).
 
         Alone it cannot be told from the day the box was drawn with.  A page drawn before
@@ -350,7 +350,7 @@ class TransferUpdateSchema(BaseSchema):
     paying_balance_answer = BalanceAnswerField()
 
     @post_load
-    def complete_the_answer(self, data, **kwargs):
+    def complete_the_answer(self, data, **_kwargs):
         """Put on a Yes the day and the amount sent, and the paying account's answer."""
         said = {
             "sent_on": data.pop("balance_sent_on", None),

@@ -90,11 +90,8 @@ def _on_jan_22():
 
 
 @pytest.fixture(name="client")
-def _client(on_jan_22, request):  # pylint: disable=unused-argument
-    """The signed-in client.
-
-    Pylint: ``unused-argument`` -- *on_jan_22* orders the clock before the sign-in.
-    """
+def _client(request):
+    """The signed-in client."""
     return request.getfixturevalue("auth_client")
 
 
@@ -113,11 +110,12 @@ def _the_balance(card):
 
 
 @pytest.fixture(name="payment")
-def _the_payment(seed_user, seed_periods, card, balance):  # pylint: disable=unused-argument
+def _the_payment(request, seed_user, seed_periods, card):
     """$200.00 from checking to the card, dated Jan 17, added after the balance was typed.
 
-    Pylint: ``unused-argument`` -- *balance* orders the typing before the payment.
+    *balance* orders the typing before the payment.
     """
+    request.getfixturevalue("balance")
     return _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
 
 
@@ -568,7 +566,7 @@ class TestUnderAYes:
         assert "1 applied" in said
         assert _holds(seed_user, card)[1] == Decimal("600.00")
 
-    def test_a_no_ignores_what_a_yes_had_said(  # pylint: disable=too-many-arguments
+    def test_a_no_ignores_what_a_yes_had_said(
         self, client, seed_user, seed_periods, card, balance,
     ):
         """With no script a Yes changed to No still posts what it had said of checking.
@@ -577,8 +575,6 @@ class TestUnderAYes:
         checking's $2,000.00 of Jan 20.  Recorded after it had matched, the payment is new
         spending (step#1226's Decision).  Recorded before it, it was out of it, and $200.00
         is unexplained, where the No about checking, had it been kept, would still say $0.00.
-
-        Pylint: ``too-many-arguments`` -- the fixtures the payment stands on.
         """
         payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         checking = _balance_of_checking(seed_user, _JAN_20)
@@ -638,11 +634,12 @@ class TestAnAutomaticPayment:
     """The payoff the card works out, which came after the balance until its amount is another."""
 
     @pytest.fixture(name="payoff")
-    def _payoff_of_jan_16(self, seed_user, card, balance):  # pylint: disable=unused-argument
+    def _payoff_of_jan_16(self, request, seed_user, card):
         """The card's payoff dated Jan 16, asking the $800.00.
 
-        Pylint: ``unused-argument`` -- *balance* orders the typing before the payoff.
+        *balance* orders the typing before the payoff.
         """
+        request.getfixturevalue("balance")
         row = _row_of(_payoff(seed_user, card), _JAN_16)
         db.session.commit()
         return row
@@ -730,25 +727,17 @@ class TestASuggestedMatch:
 
         assert self._one_click(_Reconcile(client, seed_user["account"]), line)
 
-    def test_an_automatic_payment_at_its_own_amount_keeps_it(
-        self, client, seed_user, card, balance,
-    ):  # pylint: disable=unused-argument
-        """$800.00 against the $800.00 the card works out asks nothing.
-
-        Pylint: ``unused-argument`` -- *balance* orders the typing before the payoff.
-        """
+    @pytest.mark.usefixtures("client", "balance")
+    def test_an_automatic_payment_at_its_own_amount_keeps_it(self, client, seed_user, card):
+        """$800.00 against the $800.00 the card works out asks nothing."""
         _payoff(seed_user, card)
         line = _line(seed_user, "-800.00")
 
         assert self._one_click(_Reconcile(client, seed_user["account"]), line)
 
-    def test_an_automatic_payment_near_it_does_not(
-        self, client, seed_user, card, balance,
-    ):  # pylint: disable=unused-argument
-        """The bank's $800.10 to the Visa would be written over the $800.00, so that one asks.
-
-        Pylint: ``unused-argument`` -- *balance* orders the typing before the payoff.
-        """
+    @pytest.mark.usefixtures("client", "balance")
+    def test_an_automatic_payment_near_it_does_not(self, client, seed_user, card):
+        """The bank's $800.10 to the Visa would be written over the $800.00, so that one asks."""
         _payoff(seed_user, card)
         line = _line(seed_user, "-800.10", merchant=card.name)
         page = _Reconcile(client, seed_user["account"])
@@ -772,13 +761,10 @@ class TestOnThePage:
         page.picks(line, "-200.00")
         assert _ASKS in page.pane(line)
 
-    def test_an_answer_outlives_a_redraw(  # pylint: disable=too-many-arguments
+    def test_an_answer_outlives_a_redraw(
         self, client, seed_user, seed_periods, balance, payment,
     ):
-        """Ticking another row redraws the pane, with what was answered still chosen.
-
-        Pylint: ``too-many-arguments`` -- the fixtures the two rows stand on.
-        """
+        """Ticking another row redraws the pane, with what was answered still chosen."""
         _water(seed_user, seed_periods)
         line = _line(seed_user, "-245.00")
         page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
@@ -925,11 +911,8 @@ class TestACraftedAnswer:
 
     def test_an_answer_about_a_row_not_in_the_match(
         self, client, seed_user, seed_periods, card, balance,
-    ):  # pylint: disable=too-many-arguments
-        """It answers for no payment of this match, so the one matched is still unanswered.
-
-        Pylint: ``too-many-arguments`` -- the fixtures the two payments stand on.
-        """
+    ):
+        """It answers for no payment of this match, so the one matched is still unanswered."""
         payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         other = _one_off(seed_user, card, seed_periods[1], "75.00", _JAN_17)
         line = _line(seed_user)

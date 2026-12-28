@@ -1,7 +1,7 @@
 """Save a logged-in Playwright session for the dev Flask server.
 
-Run this once before invoking ``verify_mobile_grid_commit6.py`` (or any
-future mobile verification script).  The script prompts for the dev
+Run this once before a script that drives the dev app with a saved session,
+such as ``verify_recurrence_form.py``.  The script prompts for the dev
 user's password via ``getpass`` -- the value is read directly from the
 TTY, never echoed, never stored in shell history or this script's
 output.  It drives a headless Chromium against the local dev Flask
@@ -12,9 +12,9 @@ gateway) to perform the login, then writes Playwright's
 
 Every account signs in with its password and then a two-factor code
 (step#3452).  The dev copy's account has the dev key as its two-factor,
-written by ``tools/dev_two_factor.py``, and this script signs in through that
-module's one sign-in, which types that key's current code at ``/mfa/verify``
-(``SHEKEL_DEV_TOTP_SECRET``, that module's docstring).
+written by ``tools/dev_two_factor.py``, and this script signs in through the
+tools' one sign-in, ``tools/dev_sign_in.py``, which types that key's current
+code at ``/mfa/verify`` (``SHEKEL_DEV_TOTP_SECRET``, that module's docstring).
 
 Subsequent verification scripts launch Playwright with
 ``storage_state=<that file>`` and skip the login flow entirely.  The
@@ -48,7 +48,7 @@ sys.path.insert(0, str(REPO_ROOT))
 # Pylint: ``wrong-import-position`` -- this import must FOLLOW the ``sys.path``
 # line above, which is what makes this checkout's ``tools`` the one imported.
 # pylint: disable=wrong-import-position
-from tools.dev_two_factor import (  # noqa: E402
+from tools.dev_sign_in import (  # noqa: E402
     sign_in_with_dev_key, why_not_signed_in,
 )
 # pylint: enable=wrong-import-position
@@ -100,9 +100,6 @@ def main() -> int:
         browser.close()
 
     print(f"Saved session to {STATE_FILE}")
-    print(
-        "Next: .venv/bin/python tests/manual/verify_mobile_grid_commit6.py",
-    )
     return 0
 
 

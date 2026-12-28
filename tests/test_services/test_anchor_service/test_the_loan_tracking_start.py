@@ -22,7 +22,7 @@ from app.services.loan_anchor_service import (
     record_loan_tracking_start,
     stage_loan_tracking_start,
 )
-from tests._test_helpers import create_loan_account, create_settled_transfer
+from tests._test_helpers import create_loan_account, create_settled_transfer, LoanSpec
 
 from ._helpers import _make_loan_account
 
@@ -36,9 +36,11 @@ def _loan_with_open_books(seed_user):
     earlier (:func:`tests._test_helpers.create_loan_account`).
     """
     account = create_loan_account(
-        seed_user, db.session, name="Tracked Loan",
-        principal=Decimal("20000.00"), rate=Decimal("0.05000"), term=60,
-        origination_date=date(2025, 1, 1), payment_day=1,
+        seed_user, db.session,
+        LoanSpec(
+            name="Tracked Loan", principal=Decimal("20000.00"), rate=Decimal("0.05000"), term=60,
+            origination_date=date(2025, 1, 1), payment_day=1,
+        ),
     )
     db.session.commit()
     return account
@@ -61,9 +63,8 @@ def _anchor_rows(account):
 class TestRecordLoanTrackingStart:
     """The tracking-start opening flow appends a tracking_start event."""
 
-    def test_commits_appends_tracking_start_opening(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_commits_appends_tracking_start_opening(self, app, seed_user):
         """record_loan_tracking_start appends one tracking_start event as the opening.
 
         The fixture loan opens at $20,000 origination.  After a tracking-start of
@@ -117,9 +118,8 @@ class TestRecordLoanTrackingStart:
             assert tracking_fact.is_opening is False
             assert tracking_fact.anchor_balance == Decimal("18000.00")
 
-    def test_double_call_same_returns_unchanged(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_double_call_same_returns_unchanged(self, app, seed_user):
         """A resubmit of the governing (date, balance) is idempotent."""
         with app.app_context():
             account = _make_loan_account(seed_user)
@@ -138,9 +138,8 @@ class TestRecordLoanTrackingStart:
             assert first is AnchorTrueUpOutcome.COMMITTED
             assert second is AnchorTrueUpOutcome.UNCHANGED
 
-    def test_resubmit_is_recognised_after_a_later_trueup(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_resubmit_is_recognised_after_a_later_trueup(self, app, seed_user):
         """A re-submitted OPENING is recognised even under a later true-up.
 
         Ruling R-EQ scopes the loan comparison to the submission's own SOURCE,
@@ -196,7 +195,7 @@ class TestRecordLoanTrackingStart:
             )
 
     def test_refuses_on_or_after_the_day_a_payment_moved_money_and_writes_nothing(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Rulings R-R114, R-BAL155: a tracking start on or after a payment's money day is refused.
 
@@ -209,7 +208,7 @@ class TestRecordLoanTrackingStart:
             account = _loan_with_open_books(seed_user)
             paid_on = seed_periods_today[1].start_date
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=paid_on,
             )
@@ -248,13 +247,13 @@ class TestRecordLoanTrackingStart:
             ] == [paid_on - timedelta(days=1)]
 
     def test_a_true_up_after_a_recorded_payment_is_not_refused(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The refusal is the tracking-start source's alone: a correction there is recorded."""
         with app.app_context():
             account = _loan_with_open_books(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=seed_periods_today[1].start_date,
             )
@@ -266,9 +265,7 @@ class TestRecordLoanTrackingStart:
                 anchor_date=date.today(),
             ) is AnchorTrueUpOutcome.COMMITTED
 
-    def test_a_zero_close_counts_from_no_day(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_zero_close_counts_from_no_day(self, app, seed_user, seed_periods_today):
         """Ruling R-BAL155: a $0.00 close moved no money, so only the real payment refuses.
 
         Period 1's payment is closed at $0.00 (no movement) and period 3's
@@ -282,12 +279,12 @@ class TestRecordLoanTrackingStart:
             closed_on = seed_periods_today[1].start_date
             paid_on = seed_periods_today[3].start_date
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_amount=Decimal("0.00"), settled_on=closed_on,
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[3], amount=Decimal("400.00"),
                 settled_on=paid_on,
             )
@@ -306,9 +303,7 @@ class TestRecordLoanTrackingStart:
                 )
             assert refused.value.moved_on == paid_on
 
-    def test_a_payment_in_another_scenario_refuses(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_payment_in_another_scenario_refuses(self, app, seed_user, seed_periods_today):
         """A tracking start is the ACCOUNT's, so a payment in any scenario refuses it.
 
         The $400.00 payment settles in a what-if scenario only; the baseline
@@ -325,7 +320,7 @@ class TestRecordLoanTrackingStart:
             db.session.flush()
             paid_on = seed_periods_today[1].start_date
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=paid_on, scenario=whatif,
             )
@@ -340,7 +335,7 @@ class TestRecordLoanTrackingStart:
             assert refused.value.moved_on == paid_on
 
     def test_a_resubmit_a_payment_now_contradicts_is_refused_not_unchanged(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The refusal precedes ruling R-EQ's duplicate rule.
 
@@ -358,7 +353,7 @@ class TestRecordLoanTrackingStart:
                 anchor_date=started_on,
             ) is AnchorTrueUpOutcome.COMMITTED
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=started_on,
             )
@@ -371,9 +366,7 @@ class TestRecordLoanTrackingStart:
                     anchor_date=started_on,
                 )
 
-    def test_the_setup_door_stages_by_the_same_rule(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_setup_door_stages_by_the_same_rule(self, app, seed_user, seed_periods_today):
         """Ruling R-R115: the setup door's staging refuses as the dashboard's door does.
 
         :func:`stage_loan_tracking_start` shares the one constructor, so a
@@ -384,7 +377,7 @@ class TestRecordLoanTrackingStart:
             account = _loan_with_open_books(seed_user)
             paid_on = seed_periods_today[1].start_date
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=paid_on,
             )

@@ -11,18 +11,17 @@ from datetime import date
 import pytest
 
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_cash_walk.test_money_in_an_earlier_balance import (  # noqa: F401
-    _the_card,
-    _the_payment,
+from tests.test_services.test_cash_walk.test_money_in_an_earlier_balance import (
+    a_card_owing_a_thousand,
+    the_payment_in_its_balance,
 )
 
 
 @pytest.fixture(name="page")
-def _the_page(request, card, payment):  # pylint: disable=unused-argument
-    """A reader of the card's Books vs bank pages, on Jan 22.
-
-    Pylint: ``unused-argument`` -- *payment* is the example the pages show.
-    """
+def _the_page(request, seed_user, seed_periods):
+    """A reader of the card's Books vs bank pages, on Jan 22, the example's payment made."""
+    card = a_card_owing_a_thousand(seed_user, seed_periods)
+    the_payment_in_its_balance(seed_user, seed_periods, card)
     with _held_at(date(2026, 1, 22)):
         client = request.getfixturevalue("auth_client")
 

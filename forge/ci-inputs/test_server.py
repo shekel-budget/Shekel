@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from filler import run_pass
 from publishers import PLAIN_PUBLISHERS, TLS_PUBLISHERS
 from server import _GITS_AT_ONCE, _MAX_HEADERS, InputsServer
 from stand_in import (
@@ -462,7 +463,7 @@ class TestUv:
         shutil.rmtree(tmp_path / "home")
         (inputs.store / "maps" / "test.json").unlink()
         filling.push({"uv.lock": (project / "uv.lock").read_text(encoding="utf-8")})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         return project
 
     def test_a_source_is_built_by_the_tool_on_the_fillers_page(

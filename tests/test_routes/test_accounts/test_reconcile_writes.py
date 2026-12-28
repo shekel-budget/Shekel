@@ -5,11 +5,14 @@ beside the booked one.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._events import bought
 from tests._test_helpers import (
+    LoanSpec,
     create_account_of_type,
     create_loan_account,
     create_savings_account,
@@ -27,9 +30,8 @@ from ._helpers import _TestTheReconcileRouteMembers
 class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
     """Refusals, envelope groups and the write door; members on _TestTheReconcileRouteMembers."""
 
-    def test_a_companion_cannot_reach_the_reconcile_route(
-        self, app, companion_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("companion_client", "seed_periods_today")
+    def test_a_companion_cannot_reach_the_reconcile_route(self, app, companion_client, seed_user):
         """Owner-only, and a companion gets 404 rather than 403.
 
         The COMPANION is the case that matters, not an unrelated stranger: a
@@ -202,8 +204,9 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert by_id[ticked_id].side.bank_day.day == display_today()
             assert by_id[untouched_id].side.bank_day is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_panel_404s_for_an_account_this_page_does_not_serve(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Finding **N-216**: both reconcile doors take the page's kind gate.
 
@@ -227,7 +230,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         a WRITE that accepted a tick against a loan is the money.
         """
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Van Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Van Loan"))
             db.session.commit()
             loan_id = loan.id
 
@@ -530,8 +533,9 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert 'name="entry_ids" value="' in body
             assert f'name="settled_amount-{txn.id}"' not in body
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_write_door_still_404s_a_kind_this_panel_does_not_serve(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Finding **N-216**'s gate, re-graded now that the door writes more.
 

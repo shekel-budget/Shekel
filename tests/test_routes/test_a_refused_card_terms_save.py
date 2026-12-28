@@ -172,7 +172,8 @@ class TestWhatWasTypedComesBack:
         ).status_code == 302
         return page
 
-    def test_a_first_save(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_first_save(self, auth_client, seed_user):
         """No terms yet: the blank form comes back filled, still asking for no day."""
         account = a_card(seed_user)
 
@@ -186,7 +187,8 @@ class TestWhatWasTypedComesBack:
         (saved,) = terms_of(account)
         assert (saved.effective_date, _stored(saved)) == (None, _STORED)
 
-    def test_a_change_of_terms(self, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_change_of_terms(self, auth_client, seed_user):
         """A change from Mar 1 beside terms from Jan 1: its day is kept, its panel open.
 
         The form no longer says it holds today's terms, since it holds what was typed.
@@ -216,9 +218,8 @@ class TestWhatWasTypedComesBack:
             (date(2026, 1, 1), before), (date(2026, 3, 1), _STORED),
         ]
 
-    def test_the_correction_of_an_older_set(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_correction_of_an_older_set(self, auth_client, seed_user):
         """January's Edit with March in force: it comes back as January's, and corrects it."""
         account = a_card(seed_user)
         post_terms(auth_client, account.id)
@@ -238,9 +239,8 @@ class TestWhatWasTypedComesBack:
             (march.id, date(2026, 3, 1), in_march),
         ]
 
-    def test_the_correction_of_the_starting_terms(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_correction_of_the_starting_terms(self, auth_client, seed_user):
         """Their Edit asks for no day, and nor does the form sent back."""
         account = a_card(seed_user)
         post_terms(auth_client, account.id, effective_date=None)
@@ -259,8 +259,9 @@ class TestWhatWasTypedComesBack:
             (each.id, each.effective_date, _stored(each)) for each in terms_of(account)
         ] == [(starting.id, None, _STORED), (march.id, date(2026, 3, 1), in_march)]
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_correction_moved_to_another_day_says_no_more_that_it_corrects(
-        self, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user,
     ):
         """January's Edit, its day retyped as Feb 1: the save adds a set, and none is edited."""
         account = a_card(seed_user)
@@ -305,9 +306,8 @@ class TestEachRefusalIsBesideItsControl:
              "Enter an amount from $0.01 to $10,000,000.00, or leave the box blank."),
         ],
     )
-    def test_the_one_at_fault_is_marked_alone(
-        self, auth_client, seed_user, seed_periods_today, control, typed, heard,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_one_at_fault_is_marked_alone(self, auth_client, seed_user, control, typed, heard):
         """One control typed wrong, every other as the card's own form: it alone is marked."""
         account = a_card(seed_user)
         post_terms(auth_client, account.id)
@@ -326,9 +326,8 @@ class TestEachRefusalIsBesideItsControl:
         assert _marked(again) == {control: heard}
         assert emitted_form(again)[control] == typed
 
-    def test_every_control_at_fault_is_marked_at_once(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_every_control_at_fault_is_marked_at_once(self, auth_client, seed_user):
         """A day forgotten and a limit over the ceiling are both said, not one per press."""
         account = a_card(seed_user)
         post_terms(auth_client, account.id)
@@ -340,9 +339,8 @@ class TestEachRefusalIsBesideItsControl:
 
         assert set(_marked(again)) == {"effective_date", "credit_limit"}
 
-    def test_a_form_not_yet_sent_marks_nothing(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_form_not_yet_sent_marks_nothing(self, auth_client, seed_user):
         """The page's own form, blank and filled in: no box, no mark, nothing takes the focus."""
         account = a_card(seed_user)
         blank = terms_form(card_page(auth_client, account))
@@ -355,9 +353,8 @@ class TestEachRefusalIsBesideItsControl:
             assert "Nothing was saved" not in form
             assert "autofocus" not in form
 
-    def test_what_was_typed_is_text_and_never_markup(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_what_was_typed_is_text_and_never_markup(self, auth_client, seed_user):
         """A crafted post's tag comes back inside its control's value, escaped."""
         account = a_card(seed_user)
         crafted = '"><script>alert(1)</script>'
@@ -371,18 +368,16 @@ class TestEachRefusalIsBesideItsControl:
 class TestWhatTheTwoDatesAreSaidToBe:
     """Blank, they are copied from a statement; filled in, they are left alone."""
 
-    def test_a_blank_form_says_where_to_copy_them_from(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_blank_form_says_where_to_copy_them_from(self, auth_client, seed_user):
         """No terms saved: ruling#6321's sentence, and not the other."""
         words = _words(terms_form(card_page(auth_client, a_card(seed_user))))
 
         assert _COPY in words
         assert _LEAVE not in words
 
-    def test_every_form_filled_from_saved_terms_says_to_leave_them(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_every_form_filled_from_saved_terms_says_to_leave_them(self, auth_client, seed_user):
         """A change of terms, an older set's Edit and the starting terms' Edit."""
         account = a_card(seed_user)
         post_terms(auth_client, account.id, effective_date=None)

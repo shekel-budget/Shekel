@@ -10,8 +10,7 @@ return 404 (removed).
 class TestChartsRedirect:
     """Tests for the /charts -> /analytics redirect."""
 
-    def test_charts_redirects_to_analytics(self, app, auth_client,
-                                            seed_user):
+    def test_charts_redirects_to_analytics(self, app, auth_client):
         """C18-1: GET /charts returns 301 redirect to /analytics."""
         with app.app_context():
             resp = auth_client.get("/charts")
@@ -25,8 +24,7 @@ class TestChartsRedirect:
             assert resp.status_code == 302
             assert "/login" in resp.headers["Location"]
 
-    def test_charts_fragment_endpoints_gone(self, app, auth_client,
-                                            seed_user):
+    def test_charts_fragment_endpoints_gone(self, app, auth_client):
         """C18-extra1: Old fragment endpoints return 404."""
         with app.app_context():
             for path in [

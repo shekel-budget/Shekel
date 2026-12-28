@@ -60,6 +60,7 @@ from datetime import timedelta
 
 from sqlalchemy import text
 
+from app.extensions import db
 from app.models.statement_line_skip import StatementLineSkip
 from app.services import statement_match
 from app.services.statement_match import (
@@ -71,10 +72,7 @@ from app.services.statement_match import (
     review_set,
 )
 
-# Pylint: protected-access -- the two locked reads are private collaborations
-# inside the package with no importer outside it; a test for the read reaches
-# into them, the allowance ``test_lock_order`` takes for the same reads.
-from app.services.statement_match import _resolve, _skipping  # pylint: disable=protected-access
+from app.services.statement_match import _resolve, _skipping
 from app.services.statement_match._undisposed import undisposed_lines
 from app.services.statement_match._verbs import SKIP_SHUT_PAYS_AN_ACCOUNT
 
@@ -98,9 +96,7 @@ _SIGHTINGS = "budget.statement_line_sightings"
 _CARD_PAYMENT = "Financial Services/Credit Card Payment"
 
 
-def _a_re_import_fills(
-    db, line, again, *, merchant_id=None, transaction_on=None,
-):
+def _a_re_import_fills(line, again, *, merchant_id=None, transaction_on=None):
     """Land a re-import's write on *line* from a SECOND connection.
 
     ``_write_records`` writes exactly this for a held line: the re-import's
@@ -114,7 +110,6 @@ def _a_re_import_fills(
     reads ``NULL``), which is the documented direct-write path.
 
     Args:
-        db: The extension, for its engine.
         line: The recorded line.
         again: The COMMITTED re-import whose sighting lands.
         merchant_id: The key the re-export's word names, or ``None`` for a
@@ -137,7 +132,7 @@ def _a_re_import_fills(
         connection.commit()
 
 
-def _the_row(db, line_id):
+def _the_row(line_id):
     """Return ``(merchant_id, earliest stated day)`` as the DATABASE holds them.
 
     The session's own statement, so under ``READ COMMITTED`` it sees the
@@ -181,7 +176,7 @@ def _a_line_the_first_export_named_no_merchant_on(seed_user, **fields):
 class TestALockedReadHandsBackTheRowTheLockHolds:
     """Layer 1: the read, at each of the two sites that return a row."""
 
-    def _hydrated_then_filled(self, db, seed_user, line):
+    def _hydrated_then_filled(self, seed_user, line):
         """Hydrate *line* unlocked, then land the fill beside the session.
 
         Returns:
@@ -202,19 +197,17 @@ class TestALockedReadHandsBackTheRowTheLockHolds:
         assert line.merchant_name is None
 
         _a_re_import_fills(
-            db, line, again, merchant_id=merchant.id, transaction_on=stated_on,
+            line, again, merchant_id=merchant.id, transaction_on=stated_on,
         )
 
         # The write LANDED and this transaction can see it; only the ORM
         # instance is behind.  Asserted immediately before the locked read,
         # so a pass cannot come from something else having refreshed it.
-        assert _the_row(db, line.id) == (merchant.id, stated_on)
+        assert _the_row(line.id) == (merchant.id, stated_on)
         assert line.merchant_id is None and line.transaction_on is None
         return merchant, stated_on
 
-    def test_load_lines_returns_the_fill_not_the_hydrated_null(
-        self, app, db, seed_user,
-    ):
+    def test_load_lines_returns_the_fill_not_the_hydrated_null(self, app, seed_user):
         """The three create-side doors' read: the instance, refreshed.
 
         FIRING CONTROL: delete ``populate_existing()`` from
@@ -222,7 +215,7 @@ class TestALockedReadHandsBackTheRowTheLockHolds:
         """
         with app.app_context():
             line = _a_line_the_first_export_named_no_merchant_on(seed_user)
-            merchant, stated_on = self._hydrated_then_filled(db, seed_user, line)
+            merchant, stated_on = self._hydrated_then_filled(seed_user, line)
             account_id = seed_user["account"].id
 
             [read] = _resolve.load_lines(
@@ -238,9 +231,7 @@ class TestALockedReadHandsBackTheRowTheLockHolds:
             assert read.merchant_name == "Amazon"
             db.session.rollback()
 
-    def test_line_on_returns_the_fill_not_the_hydrated_null(
-        self, app, db, seed_user,
-    ):
+    def test_line_on_returns_the_fill_not_the_hydrated_null(self, app, seed_user):
         """The skip door's read: the instance, refreshed.
 
         FIRING CONTROL: as above; this site takes the lock through the same
@@ -248,7 +239,7 @@ class TestALockedReadHandsBackTheRowTheLockHolds:
         """
         with app.app_context():
             line = _a_line_the_first_export_named_no_merchant_on(seed_user)
-            merchant, stated_on = self._hydrated_then_filled(db, seed_user, line)
+            merchant, stated_on = self._hydrated_then_filled(seed_user, line)
 
             read = _skipping._line_on(  # pylint: disable=protected-access
                 line.id, seed_user["user"].id, seed_user["account"].id,
@@ -270,9 +261,7 @@ class TestTheDoorDecidesOnTheFilledLine:
     ``apply_reviewed`` against the same scope in the same transaction.
     """
 
-    def test_the_skip_door_refuses_a_merchant_filled_after_derivation(
-        self, app, db, seed_user,
-    ):
+    def test_the_skip_door_refuses_a_merchant_filled_after_derivation(self, app, seed_user):
         """A skip over a line that now pays an account the owner holds.
 
         The first export filed the line under SECU's card-payment category
@@ -307,8 +296,8 @@ class TestTheDoorDecidesOnTheFilledLine:
             assert offered[card_payment.id] is None
             assert card_payment.merchant_id is None
 
-            _a_re_import_fills(db, card_payment, again, merchant_id=card.id)
-            assert _the_row(db, card_payment.id)[0] == card.id
+            _a_re_import_fills(card_payment, again, merchant_id=card.id)
+            assert _the_row(card_payment.id)[0] == card.id
 
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
@@ -330,9 +319,7 @@ class TestTheDoorDecidesOnTheFilledLine:
             assert db.session.query(StatementLineSkip).count() == 0
             db.session.rollback()
 
-    def test_the_create_door_files_on_the_day_filled_after_derivation(
-        self, app, db, seed_user,
-    ):
+    def test_the_create_door_files_on_the_day_filled_after_derivation(self, app, seed_user):
         """A purchase whose made-on day the re-export stated.
 
         Ruling **R-FW**: the purchase's budget clock is the day the bank says
@@ -356,8 +343,8 @@ class TestTheDoorDecidesOnTheFilledLine:
             assert {each.line_id for each in review.unmatched} == {line.id}
             assert line.transaction_on is None
 
-            _a_re_import_fills(db, line, again, transaction_on=made_on)
-            assert _the_row(db, line.id)[1] == made_on
+            _a_re_import_fills(line, again, transaction_on=made_on)
+            assert _the_row(line.id)[1] == made_on
 
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(

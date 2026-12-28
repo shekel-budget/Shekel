@@ -16,7 +16,6 @@ the argument that ``false`` is every existing row's true value.
   included, and the revision sits on the head it was written against.
 """
 
-import pytest
 import sqlalchemy
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
@@ -88,9 +87,8 @@ class TestWhatEachDirectionCalls:
         ]
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRoundTrip:
-    """Both directions run on this test's own database (the ``db`` fixture's clone)."""
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone)."""
 
     def test_down_drops_the_answer_and_up_restores_false(self, app, seed_user):
         """A "yes" job survives as a row; the column goes, then returns as "no"."""

@@ -37,6 +37,12 @@ _MIGRATION = load_migration_module(
     "d98d419b349b_a_cards_cash_back_one_offs_are_its_redemptions.py",
 )
 
+#: Step#7250's revision: a match names one of its members, so a case that moves
+#: one between matches, which this revision met and no door makes, undoes it first.
+_THE_REST = load_migration_module(
+    "a7c41e9b5d20_a_match_names_the_record_that_takes_the_rest.py",
+)
+
 #: Capital One's two names for cash back, off the real files.
 _CASH_BACK = ("CASH BACK", "CREDIT-CASH BACK REWARD")
 _STORE = "Corner Market"
@@ -135,9 +141,14 @@ def _redeemed(seed_user, card, line):
 
 
 def _payment_of(row_id):
-    """Return the id of one-off *row_id*'s one entry, its settlement record."""
-    (entry,) = db.session.get(Transaction, row_id).entries
-    return entry.id
+    """Return the id of one-off *row_id*'s one entry, its settlement record.
+
+    By SQL, since a case asks it below ``a7c41e9b5d20``, whose column the model's SELECT reads
+    (step#7250).
+    """
+    return db.session.execute(sqlalchemy.text(
+        "SELECT id FROM budget.transaction_entries WHERE transaction_id = :id"
+    ), {"id": row_id}).scalar_one()
 
 
 def _match_of(entry_id):

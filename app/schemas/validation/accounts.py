@@ -60,7 +60,7 @@ class AnchorUpdateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -102,7 +102,7 @@ class PaymentAnswerSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop a box left blank, and an answer not given."""
         return _normalize_empty_inputs(self, data)
 
@@ -114,7 +114,7 @@ class PaymentAnswerSchema(BaseSchema):
     paying = BalanceAnswerField()
 
     @post_load
-    def complete_the_answer(self, data, **kwargs):
+    def complete_the_answer(self, data, **_kwargs):
         """Put what a Yes goes on to say on it: the day, the amount and the paying account."""
         answer = data["answer"]
         if not answer.already_in:
@@ -180,7 +180,7 @@ class OpeningRestatementSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -200,7 +200,7 @@ class AccountCreateSchema(BaseSchema):
     """Validates POST data for creating an account."""
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -246,7 +246,7 @@ class AccountUpdateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -280,7 +280,7 @@ class AccountTypeCreateSchema(BaseSchema):
     )
 
     @validates_schema
-    def validate_flag_combinations(self, data, **kwargs):
+    def validate_flag_combinations(self, data, **_kwargs):
         """Enforce category-flag consistency rules."""
 
         cat_id = data.get("category_id")
@@ -342,7 +342,7 @@ class AccountTypeUpdateSchema(BaseSchema):
     )
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None.
 
         When *data* is a Werkzeug MultiDict (HTML form submission), take
@@ -359,7 +359,7 @@ class AccountTypeUpdateSchema(BaseSchema):
         return _normalize_empty_inputs(self, data)
 
     @validates_schema
-    def validate_flag_combinations(self, data, **kwargs):
+    def validate_flag_combinations(self, data, **_kwargs):
         """Enforce category-flag consistency rules on partial updates.
 
         Category-flag checks only fire when both the flag and
@@ -425,7 +425,7 @@ class InterestParamsCreateSchema(BaseSchema):
     _PERCENT_FIELDS = ("apy",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -443,7 +443,7 @@ class InterestParamsCreateSchema(BaseSchema):
     compounding_frequency_id = RowId(required=True)
 
     @validates_schema
-    def validate_compounding_frequency(self, data, **kwargs):
+    def validate_compounding_frequency(self, data, **_kwargs):
         """Reject a compounding-frequency id outside the ref table."""
         freq_id = data.get("compounding_frequency_id")
         if freq_id is not None and (
@@ -466,7 +466,7 @@ class InterestParamsUpdateSchema(BaseSchema):
     _PERCENT_FIELDS = ("apy",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -481,7 +481,7 @@ class InterestParamsUpdateSchema(BaseSchema):
     compounding_frequency_id = RowId()
 
     @validates_schema
-    def validate_compounding_frequency(self, data, **kwargs):
+    def validate_compounding_frequency(self, data, **_kwargs):
         """Reject a compounding-frequency id outside the ref table.
 
         Only fires when present -- a partial update that omits it
@@ -515,7 +515,7 @@ class AppreciationParamsUpdateSchema(BaseSchema):
     _PERCENT_FIELDS = ("appreciation_rate",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)

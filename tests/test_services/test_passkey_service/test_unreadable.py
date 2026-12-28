@@ -118,7 +118,8 @@ class TestTheShape:
         _credential(id="A", rawId="A"),
         _credential(response="not an object"),
     ])
-    def test_a_response_that_is_not_a_credential_is_refused(self, user, clock, response_json):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_response_that_is_not_a_credential_is_refused(self, user, response_json):
         """Not JSON, nested past recursion, not an object, the wrong type, a number for
         the id, an id that is not the raw id, a character outside base64url, a length
         no base64 has, a response that is not an object."""
@@ -130,7 +131,8 @@ class TestTheShape:
         {"type": 5, "challenge": "AAAA", "origin": ORIGIN},
         {"type": "webauthn.get", "challenge": "AAAA", "origin": ["https://shekel.test"]},
     ])
-    def test_client_data_whose_members_are_not_text_is_refused(self, user, clock, members):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_client_data_whose_members_are_not_text_is_refused(self, user, members):
         """A number for the challenge (fido2 would allocate it), a missing member, a
         number for the type, a list for the origin."""
         response = _assertion(
@@ -139,31 +141,36 @@ class TestTheShape:
         assert _sign_in_refusal(user, response).refusal is PasskeyRefusal.MALFORMED
 
     @pytest.mark.parametrize("raw", [b"[1, 2]", b"{", b"\xff\xfe"])
-    def test_client_data_that_is_not_a_json_object_is_refused(self, user, clock, raw):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_client_data_that_is_not_a_json_object_is_refused(self, user, raw):
         """An array, JSON cut short, bytes that are not text."""
         response = _assertion(_RP_HASH + bytes([UP | UV]) + bytes(4), raw)
         assert _sign_in_refusal(user, response).refusal is PasskeyRefusal.MALFORMED
 
-    def test_authenticator_data_too_short_for_its_flags_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_authenticator_data_too_short_for_its_flags_is_refused(self, user):
         """Thirty-two bytes: the relying party's hash and no flags."""
         response = _assertion(_RP_HASH)
         assert _sign_in_refusal(user, response).refusal is PasskeyRefusal.MALFORMED
 
-    def test_an_assertion_carrying_a_new_credential_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_assertion_carrying_a_new_credential_is_refused(self, user):
         """An assertion never carries one; fido2 would parse it as a public key."""
         response = _assertion(_RP_HASH + bytes([UP | UV | AT]) + bytes(4))
         refusal = _sign_in_refusal(user, response)
         assert refusal.refusal is PasskeyRefusal.MALFORMED
         assert refusal.__cause__ is None
 
-    def test_authenticator_data_that_is_a_cbor_number_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_authenticator_data_that_is_a_cbor_number_is_refused(self, user):
         """fido2 would build the authenticator data with ``bytes(2**62)``."""
         attestation = attestation_object(b"", auth_data_item=cbor_int(_HUGE))
         refusal = _add_refusal(user, _registration(attestation))
         assert refusal.refusal is PasskeyRefusal.MALFORMED
         assert passkey_service.list_passkeys(user.id) == []
 
-    def test_an_attestation_object_that_is_not_a_cbor_map_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_attestation_object_that_is_not_a_cbor_map_is_refused(self, user):
         """A CBOR text string where the map belongs."""
         refusal = _add_refusal(user, _registration(cbor_text("none")))
         assert refusal.refusal is PasskeyRefusal.MALFORMED
@@ -182,20 +189,23 @@ class TestWhatFido2Raises:
         # one byte and two frames of fido2's decoder against a limit of 1,000.
         (b"\x81" * 980 + b"\x00", RecursionError),
     ])
-    def test_extension_data_fido2_cannot_read_is_refused(self, user, clock, extension, raised):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_extension_data_fido2_cannot_read_is_refused(self, user, extension, raised):
         """The ED flag set and its CBOR malformed in each way fido2 raises on."""
         auth_data = _RP_HASH + bytes([UP | UV | ED]) + bytes(4) + extension
         refusal = _sign_in_refusal(user, _assertion(auth_data))
         assert refusal.refusal is PasskeyRefusal.MALFORMED
         assert refusal.__cause__.__class__ is raised
 
-    def test_authenticator_data_with_bytes_past_its_fields_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_authenticator_data_with_bytes_past_its_fields_is_refused(self, user):
         """No flag says anything follows the counter: fido2's ``Wrong length``."""
         refusal = _sign_in_refusal(user, _assertion(_RP_HASH + bytes([UP | UV]) + bytes(5)))
         assert refusal.refusal is PasskeyRefusal.MALFORMED
         assert refusal.__cause__.__class__ is ValueError
 
-    def test_a_public_key_that_is_not_a_cbor_map_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_public_key_that_is_not_a_cbor_map_is_refused(self, user):
         """A new credential whose key is the CBOR number 5: fido2's ``.get`` on an int."""
         auth_data = (
             _RP_HASH + bytes([UP | UV | AT]) + bytes(4) + bytes(16)
@@ -207,14 +217,16 @@ class TestWhatFido2Raises:
         assert refusal.refusal is PasskeyRefusal.MALFORMED
         assert refusal.__cause__.__class__ is AttributeError
 
-    def test_an_attestation_object_missing_its_format_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_an_attestation_object_missing_its_format_is_refused(self, user):
         """A CBOR map holding authData alone: fido2's ``data["fmt"]``."""
         attestation = cbor_map([(cbor_text("authData"), b"\x40")])
         refusal = _add_refusal(user, _registration(attestation))
         assert refusal.refusal is PasskeyRefusal.MALFORMED
         assert refusal.__cause__.__class__ is KeyError
 
-    def test_a_client_data_challenge_of_no_base64_length_is_refused(self, user, clock):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_client_data_challenge_of_no_base64_length_is_refused(self, user):
         """Text, so it passes the shape check, but one character long: binascii.Error."""
         response = _assertion(
             _RP_HASH + bytes([UP | UV]) + bytes(4),

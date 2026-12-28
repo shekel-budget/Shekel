@@ -40,7 +40,7 @@ from types import SimpleNamespace
 
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_params import LoanParams
 from app.services import balance_at
 from app.services.amortization_engine import RateChangeRecord
@@ -68,6 +68,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
 )
 
 _ZERO = Decimal("0.00")
@@ -403,21 +404,23 @@ class TestTheSeamCarriesTheRecordsLastEvent:
     def _loan_with_two_february_payments(self, seed_user, seed_periods):
         """$12,000 / 6% / 12 months from 2026-01-01, paid Jan 16 and Jan 30, both due Feb 1."""
         loan = create_loan_account(
-            seed_user, _db.session, name="Ruling Loan",
-            principal=_PRINCIPAL, rate=_RATE, term=12,
-            origination_date=date(2026, 1, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="Ruling Loan", principal=_PRINCIPAL, rate=_RATE, term=12,
+                origination_date=date(2026, 1, 1), payment_day=1,
+            ),
         )
         for period in (seed_periods[1], seed_periods[2]):
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan, period,
+                seed_user, seed_user["account"], loan, period,
                 amount=_PI, settled_on=period.start_date,
                 due_date=date(2026, 2, 1),
             )
-        _db.session.commit()
+        db.session.commit()
         return loan
 
     def test_the_record_ends_on_februarys_due_date_and_the_line_starts_in_march(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The walk folds 9,994.40, its last event is Feb 1, and the line starts Mar 1.
 
@@ -455,13 +458,13 @@ class TestTheSeamCarriesTheRecordsLastEvent:
             assert [
                 outcome.interest for outcome in forward
             ] == _LINE_ROW_INTEREST
-            params = _db.session.query(LoanParams).filter_by(account_id=loan.id).one()
+            params = db.session.query(LoanParams).filter_by(account_id=loan.id).one()
             assert (
                 params.original_principal, params.term_months, params.payment_day,
             ) == (_PRINCIPAL, 12, 1)
 
     def test_a_pass_dated_after_today_reads_the_record(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A read of 2026-06-01 while today is 2026-02-10 answers the same record.
 

@@ -11,6 +11,7 @@ from marshmallow import ValidationError as MarshmallowValidationError
 from app.services import entry_service
 from app.schemas.validation import EntryCreateSchema, EntryUpdateSchema
 from app.exceptions import ValidationError
+from app.extensions import db
 from tests._events import event
 from tests._test_helpers import typed
 
@@ -39,8 +40,7 @@ class TestEntryCreateSchema:
         """Amount of 0 is rejected (min is 0.01)."""
         with app.app_context():
             schema = EntryCreateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({
                     "amount": "0",
                     "description": "Test",
@@ -52,8 +52,7 @@ class TestEntryCreateSchema:
         """Negative amount is rejected."""
         with app.app_context():
             schema = EntryCreateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({
                     "amount": "-10.00",
                     "description": "Test",
@@ -76,8 +75,7 @@ class TestEntryCreateSchema:
         """Empty description is rejected (min length 1)."""
         with app.app_context():
             schema = EntryCreateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({
                     "amount": "50.00",
                     "description": "",
@@ -90,8 +88,7 @@ class TestEntryCreateSchema:
         """Description over 200 characters is rejected."""
         with app.app_context():
             schema = EntryCreateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({
                     "amount": "50.00",
                     "description": "A" * 201,
@@ -250,7 +247,7 @@ class TestNeitherHandDoorTakesATypedSign:
             ) == Decimal("28.29")
 
     def test_neither_door_lets_a_zero_through_to_the_database(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """Zero is refused as a ValidationError, never as an IntegrityError.
 
@@ -290,7 +287,7 @@ class TestNeitherHandDoorTakesATypedSign:
                 )
 
     def test_a_refund_round_trips_through_the_service_door(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """A negative purchase is created and STORED as a negative.
 
@@ -373,8 +370,7 @@ class TestEntryUpdateSchema:
         """
         with app.app_context():
             schema = EntryUpdateSchema()
-            from marshmallow import ValidationError as MarshmallowError
-            with pytest.raises(MarshmallowError) as exc_info:
+            with pytest.raises(MarshmallowValidationError) as exc_info:
                 schema.load({"amount": "0"})
             assert "amount" in exc_info.value.messages
 

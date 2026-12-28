@@ -170,14 +170,14 @@ def _pull(node: dict) -> Pull:
     removal = latest[0] if latest and latest[0]["__typename"] == _REMOVED else None
     return Pull(
         number=node["number"], node=node["id"], url=node["url"], title=node["title"],
-        branch=node["headRefName"],
-        bot=bot_of(node),
-        fork=node["isCrossRepository"], draft=node["isDraft"], queued=node["isInMergeQueue"],
-        base=node["baseRefName"], head=node["headRefOid"], mergeable=node["mergeable"],
+        branch=node["headRefName"], base=node["baseRefName"], head=node["headRefOid"],
+        standing=judge.Standing(
+            node["isDraft"], node["isInMergeQueue"],
+            checks=rollup["state"] if rollup else None,
+            removed=(removal["reason"] if removal and _tested(removal) == node["headRefOid"]
+                     else None)),
+        bot=bot_of(node), fork=node["isCrossRepository"], mergeable=node["mergeable"],
         merge=(node["potentialMergeCommit"] or {}).get("oid"),
-        checks=rollup["state"] if rollup else None,
-        removed=(removal["reason"] if removal and _tested(removal) == node["headRefOid"]
-                 else None),
     )
 
 

@@ -67,11 +67,12 @@ def _kind(request):
 
 
 @pytest.fixture(name="bill")
-def _bill(seed_user, paydays, kind):  # pylint: disable=unused-argument
+def _bill(request, seed_user, kind):
     """$100.00 on the 25th from Feb 25, its rows generated.
 
-    Pylint: ``unused-argument`` -- *paydays* is asked for only so the paychecks exist.
+    *paydays* is asked for only so the paychecks exist.
     """
+    request.getfixturevalue("paydays")
     return _made(seed_user, kind, MONTHLY, _FEB_25, "100.00")
 
 

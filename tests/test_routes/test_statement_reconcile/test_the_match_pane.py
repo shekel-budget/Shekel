@@ -11,6 +11,7 @@ from decimal import Decimal
 from werkzeug.datastructures import MultiDict
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services import pay_calendar
 from app.services.row_valuation import settled_figure
 from tests._events import event, in_balance, matches
@@ -46,7 +47,7 @@ class TestTheMatchPanePricesWhatIsTicked:
     are one derivation.
     """
 
-    def _a_payroll_deposit_and_its_two_rows(self, seed_user, db):
+    def _a_payroll_deposit_and_its_two_rows(self, seed_user):
         """Stage finding **salary:N-391**'s own case.
 
         N-239 until `balance:X-aw` retired that row on 2026-08-30 and split
@@ -69,11 +70,9 @@ class TestTheMatchPanePricesWhatIsTicked:
         db.session.commit()
         return line
 
-    def test_it_names_the_rows_the_lines_own_period_holds(
-        self, auth_client, db, seed_user,
-    ):
+    def test_it_names_the_rows_the_lines_own_period_holds(self, auth_client, seed_user):
         """The list a card opens on."""
-        line = self._a_payroll_deposit_and_its_two_rows(seed_user, db)
+        line = self._a_payroll_deposit_and_its_two_rows(seed_user)
 
         pane = auth_client.post(
             _match_url(seed_user["account"].id, line.id),
@@ -83,11 +82,9 @@ class TestTheMatchPanePricesWhatIsTicked:
         assert "Data Manager" in pane
         assert "Health Insurance Allowance" in pane
 
-    def test_ticking_both_prices_the_gap_and_offers_the_consent(
-        self, auth_client, db, seed_user,
-    ):
+    def test_ticking_both_prices_the_gap_and_offers_the_consent(self, auth_client, seed_user):
         """`$2,473.38` + `$100.00` against `$2,573.42` is `$0.04`."""
-        line = self._a_payroll_deposit_and_its_two_rows(seed_user, db)
+        line = self._a_payroll_deposit_and_its_two_rows(seed_user)
         first = auth_client.post(
             _match_url(seed_user["account"].id, line.id),
             data={"csrf_token": "x"},
@@ -114,11 +111,9 @@ class TestTheMatchPanePricesWhatIsTicked:
         assert f'name="consent-{line.id}"' in priced
         assert 'value="0.04"' in priced
 
-    def test_a_search_reaches_a_row_outside_the_lines_period(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_search_reaches_a_row_outside_the_lines_period(self, auth_client, seed_user):
         """The half that keeps a card payment groupable."""
-        line = self._a_payroll_deposit_and_its_two_rows(seed_user, db)
+        line = self._a_payroll_deposit_and_its_two_rows(seed_user)
 
         pane = auth_client.post(
             _match_url(seed_user["account"].id, line.id),
@@ -143,7 +138,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
     """
 
     @staticmethod
-    def _near_miss(seed_user, db):
+    def _near_miss(seed_user):
         """Stage the developer's own Geico case: a bill settled 3 cents off.
 
         Returns:
@@ -162,15 +157,13 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         db.session.commit()
         return line, txn
 
-    def test_the_page_emits_the_figure_the_proposal_states(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_page_emits_the_figure_the_proposal_states(self, auth_client, seed_user):
         """The control the mutation deleted, asserted by name and value.
 
         It is a HIDDEN input, so it is not something a case can discover by
         pressing: nothing else in this package would notice it going away.
         """
-        line, _ = self._near_miss(seed_user, db)
+        line, _ = self._near_miss(seed_user)
 
         fields = reconcile_form_fields(_page(auth_client, seed_user))
 
@@ -179,16 +172,14 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "very act this tier exists to offer"
         )
 
-    def test_OK_on_a_proposed_card_REPRICES_the_row(
-        self, auth_client, db, seed_user,
-    ):
+    def test_OK_on_a_proposed_card_REPRICES_the_row(self, auth_client, seed_user):
         """Scrape the page, press OK, and check the money moved.
 
         The loop the file's own header asks for: the page's bytes go back to
         the door, so the figure the owner agreed to and the figure the door
         wrote are the same derivation rather than two that agree by reading.
         """
-        line, txn = self._near_miss(seed_user, db)
+        line, txn = self._near_miss(seed_user)
         page = _page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
 
@@ -206,9 +197,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "the row must book what the BANK took"
         )
 
-    def test_the_page_emits_the_line_AS_THE_SCREEN_SHOWED_IT(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_page_emits_the_line_AS_THE_SCREEN_SHOWED_IT(self, auth_client, seed_user):
         """Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**.
 
         The card carries its bank line as one token -- the id and the day the
@@ -218,7 +207,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         every OK'd MATCH card is refused as naming no line.  Exactly ONCE, so
         which token the door reads is never the browser's choice.
         """
-        line, _ = self._near_miss(seed_user, db)
+        line, _ = self._near_miss(seed_user)
         fields = reconcile_form_fields(_page(auth_client, seed_user))
 
         tokens = [value for name, value in fields if name == f"line-{line.id}"]
@@ -226,16 +215,14 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "the card did not carry the line as the screen showed it"
         )
 
-    def test_an_OPENED_card_carries_the_token_once(
-        self, auth_client, db, seed_user,
-    ):
+    def test_an_OPENED_card_carries_the_token_once(self, auth_client, seed_user):
         """The include arm: ``?open=<line>`` renders the pane in the document.
 
         The card's header carries the one token and the pane adds none
         (task#5055); this measures the arm the sibling case above does not
         reach, so "exactly one" is graded with the pane in the document too.
         """
-        line, _ = self._near_miss(seed_user, db)
+        line, _ = self._near_miss(seed_user)
 
         page = _open(auth_client, seed_user, line.id)
 
@@ -243,7 +230,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         assert _line_token(page, line.id) == f"{line.id}:{line.posted_on}"
 
     def test_OK_after_the_bank_RESTATED_the_day_is_refused_on_the_page(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Finding **N-338** through the screen: the stale press is refused.
 
@@ -254,7 +241,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         (**R-FZ(a)**), and moves nothing -- the row keeps the figure the
         stale page would have corrected.
         """
-        line, txn = self._near_miss(seed_user, db)
+        line, txn = self._near_miss(seed_user)
         page = _page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
         assert (f"verb-{line.id}", "match") in fields
@@ -282,9 +269,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "the refused press re-priced the row"
         )
 
-    def test_the_MATCH_pane_LOADS_for_a_proposed_card(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_MATCH_pane_LOADS_for_a_proposed_card(self, auth_client, seed_user):
         """The pane a proposal card asks for on its first open.
 
         **It answered 404 for every proposal until plan step
@@ -294,7 +279,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         cards, each a spinner that never resolved.  htmx does not swap a 4xx,
         so the owner saw *Finding the rows this could be...* for ever.
         """
-        line, _ = self._near_miss(seed_user, db)
+        line, _ = self._near_miss(seed_user)
 
         response = auth_client.post(
             _match_url(seed_user["account"].id, line.id),
@@ -308,9 +293,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "the pane rendered none of the proposal's own rows"
         )
 
-    def test_the_TRIGGER_does_not_contain_the_control_it_replaces(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_TRIGGER_does_not_contain_the_control_it_replaces(self, auth_client, seed_user):
         """The consent box may not sit inside the element that re-renders it.
 
         **The workbench carries this control and this pane shipped without
@@ -325,7 +308,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         unticking a proposed row re-price at all: a change event bubbles to
         ancestors only.
         """
-        line, _ = self._near_miss(seed_user, db)
+        line, _ = self._near_miss(seed_user)
         pane = auth_client.post(
             _match_url(seed_user["account"].id, line.id),
             data={"csrf_token": "x"},
@@ -357,9 +340,7 @@ class TestATickedRowStillOfferedIsRenderedWhateverListIsShowing:
     re-price swaps the period's rows back in.
     """
 
-    def test_a_ticked_row_survives_a_search_that_does_not_match_it(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_ticked_row_survives_a_search_that_does_not_match_it(self, auth_client, seed_user):
         """Tick one row, then search for another; the first must still be there."""
         statement = an_import(seed_user)
         line = a_bank_line(
@@ -431,7 +412,7 @@ class TheMatchPaneShowsTheDatesAHumanVerifiesBy:
     stopped the first production matching session at 22 of 172 lines.
     """
 
-    def _the_finding_s_case(self, seed_user, db):
+    def _the_finding_s_case(self, seed_user):
         """Stage entry 68 against line 303, on the seeded calendar.
 
         Returns:
@@ -470,10 +451,10 @@ class TheMatchPaneShowsTheDatesAHumanVerifiesBy:
         return rf'{label}\s*<span class="font-mono">{re.escape(text)}</span>'
 
     def test_a_purchase_prints_its_day_its_paycheck_and_the_gap_and_not_the_stamp(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The finding, end to end through the real door."""
-        line, purchase, later = self._the_finding_s_case(seed_user, db)
+        line, purchase, later = self._the_finding_s_case(seed_user)
         paycheck = pay_calendar.calendar_for(
             seed_user["user"].id,
         ).period_by_id(later.id).label
@@ -500,7 +481,7 @@ class TheMatchPaneShowsTheDatesAHumanVerifiesBy:
         assert "not recorded" not in pane
 
     def test_a_bill_prints_its_paycheck_and_the_gap_and_no_purchase_day(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """An unsettled transaction: budgeted in a paycheck, made on no day."""
         period = seed_user["bootstrap_period"]
@@ -543,7 +524,7 @@ class TestTheLiveFragmentShowsTheDatesAHumanVerifiesBy(
         ).get_data(as_text=True)
 
     def test_the_CANDIDATE_list_prints_the_same_labels_as_the_proposed_one(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The copy a change forgets is the candidates' (the searched list).
 
@@ -555,7 +536,7 @@ class TestTheLiveFragmentShowsTheDatesAHumanVerifiesBy(
         have shown (``_covered.covered_paychecks``) and the account holds
         one recorded line.
         """
-        line, _, later = self._the_finding_s_case(seed_user, db)
+        line, _, later = self._the_finding_s_case(seed_user)
         envelope = a_transaction(
             seed_user, name="Groceries", is_envelope=True, period=later,
         )

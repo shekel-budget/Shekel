@@ -6,30 +6,8 @@ discover them.  Import order matters: ref tables first, then auth,
 then budget (to satisfy foreign key dependencies).
 """
 
-# Reference / lookup tables
-from app.models.ref import (
-    AccountType,
-    AmountSource,
-    BusinessDayShift,
-    CalcMethod,
-    CardItemKind,
-    CardPaymentMode,
-    PaycheckLineKind,
-    FilingStatus,
-    GoalMode,
-    IncomeUnit,
-    LeftoverAnswer,
-    LeftoverAnswerByType,
-    LoanAnchorSource,
-    PeriodPlacement,
-    RaiseType,
-    RecurrenceUnit,
-    StatementSource,
-    Status,
-    TransactionType,
-    UserRole,
-    WithholdingKind,
-)
+# Reference / lookup tables: the module, which says what it gives out
+from app.models import ref
 
 # Authentication
 from app.models.user import MfaConfig, User, UserSettings
@@ -102,6 +80,7 @@ from app.models.statement_match import (
     StatementMatch,
     StatementMatchMember,
 )
+from app.models import _line_word  # what a matched line says, put on the two records it names
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.line_source_id import LineSourceId
 from app.models.coverage_withdrawal import CoverageWithdrawal
@@ -119,34 +98,14 @@ from app.models.pay_stub import (
     PayStubWithholding,
 )
 
-# Public API.  Every model class imported above is re-exported here.  Declaring
+# Public API.  Every name imported above is re-exported here.  Declaring
 # __all__ marks these otherwise side-effect-only imports (needed so Alembic
 # autogenerate can discover every model) as exported rather than unused, which
 # removes the need for a blanket `disable=unused-import` while still flagging any
 # genuinely accidental unused import added later.  Keep in sync with the imports.
 __all__ = [
     # Reference / lookup tables
-    "AccountType",
-    "AmountSource",
-    "BusinessDayShift",
-    "CalcMethod",
-    "CardItemKind",
-    "CardPaymentMode",
-    "PaycheckLineKind",
-    "FilingStatus",
-    "GoalMode",
-    "IncomeUnit",
-    "LeftoverAnswer",
-    "LeftoverAnswerByType",
-    "LoanAnchorSource",
-    "PeriodPlacement",
-    "RaiseType",
-    "RecurrenceUnit",
-    "StatementSource",
-    "Status",
-    "TransactionType",
-    "UserRole",
-    "WithholdingKind",
+    "ref",
     # Authentication
     "GuessRecord",
     "KnownDevice",

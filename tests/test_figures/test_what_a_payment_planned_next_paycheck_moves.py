@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service, cash_anchor_service, transfer_service
 from tests._test_helpers import create_account_of_type, create_transfer
@@ -24,7 +25,7 @@ _TYPED = {"card": Decimal("-300.00"), "checking": Decimal("2000.00")}
 
 
 @pytest.fixture(name="accounts")
-def _accounts(db, seed_user, seed_periods_today):
+def _accounts(seed_user, seed_periods_today):
     """The card and checking, both typed on the fourth payday, and two accounts opened that day.
 
     The records of those two start with their only balance, so no payment can be inside it.
@@ -54,7 +55,7 @@ def _accounts(db, seed_user, seed_periods_today):
     return accounts
 
 
-def test_it_asks_about_both_balances(db, seed_user, seed_periods_today, accounts, tmp_path):
+def test_it_asks_about_both_balances(seed_user, seed_periods_today, accounts, tmp_path):
     """Planned from the day after the 300.00's to the next paycheck's end: the page says both.
 
     Paid from the savings opened that day, it says the 300.00 alone.  What stays: one planned by
@@ -91,7 +92,7 @@ def test_it_asks_about_both_balances(db, seed_user, seed_periods_today, accounts
     }
 
     done, written = expect(
-        db, tmp_path, _ASKS.read_text(encoding="utf-8"), {**kept, **dict.fromkeys(moves, _PLAIN)},
+        tmp_path, _ASKS.read_text(encoding="utf-8"), {**kept, **dict.fromkeys(moves, _PLAIN)},
     )
 
     assert done.returncode == 0, done.stderr

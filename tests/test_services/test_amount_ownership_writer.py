@@ -19,7 +19,7 @@ import pytest
 
 from app.enums import AmountSourceEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership, from_columns
+from app.models.amount_ownership import from_columns
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.amount_ownership import (
@@ -161,9 +161,7 @@ class TestTheTwoActs:
     declare (ruling#1850).
     """
 
-    def test_declaring_a_transaction_empties_its_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_declaring_a_transaction_empties_its_figure(self, app, seed_user, seed_periods):
         """``declare_derived`` sets the source and clears ``estimated_amount``.
 
         Flushed, because a pair written only in memory would satisfy this
@@ -187,9 +185,7 @@ class TestTheTwoActs:
             )
             assert owns_its_amount(txn) is False
 
-    def test_stating_an_own_amount_clears_the_declaration(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_stating_an_own_amount_clears_the_declaration(self, app, seed_user, seed_periods):
         """``state_own_amount`` writes the figure and clears the source.
 
         The other direction, and the one the transfer door takes when a human
@@ -207,9 +203,7 @@ class TestTheTwoActs:
             assert txn.amount_source_id is None
             assert owns_its_amount(txn) is True
 
-    def test_a_transfers_figure_column_is_its_own(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_a_transfers_figure_column_is_its_own(self, app, seed_full_user_data):
         """The SECOND table is written through the same two functions.
 
         ``budget.transfers`` stores an owned figure in ``amount`` where a
@@ -241,9 +235,7 @@ class TestTheTwoActs:
             assert xfer.amount == Decimal("300.00")
             assert xfer.amount_source_id is None
 
-    def test_both_acts_are_idempotent(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_both_acts_are_idempotent(self, app, seed_user, seed_periods):
         """Re-declaring a derived row and re-stating an owned one are no-ops.
 
         Load-bearing rather than incidental: ``_update._apply_amount``

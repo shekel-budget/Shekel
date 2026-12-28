@@ -6,15 +6,16 @@ balances of the loans it secures.  Equity = market value - secured debt;
 LTV = secured debt / market value.
 """
 
-from datetime import date
 from decimal import Decimal
 
-from app.models.asset_appreciation_params import AssetAppreciationParams  # noqa: F401
+import pytest
+
+from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service, home_equity_service
 from app.services.home_equity_service import HomeEquity, compute_home_equity
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec
 
 
 class TestComputeHomeEquity:
@@ -72,7 +73,8 @@ class TestComputeHomeEquity:
 class TestResolveHomeEquity:
     """Gathering a Property's equity from its secured loans (DB-backed)."""
 
-    def test_equity_from_linked_loan(self, app, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_equity_from_linked_loan(self, app, seed_user):
         """Equity nets the property value against the linked loan's resolved balance."""
         with app.app_context():
             property_type = (
@@ -90,14 +92,14 @@ class TestResolveHomeEquity:
             db.session.flush()
             # An unpaid loan resolves to its origination anchor (250000).
             loan = create_loan_account(
-                seed_user, db.session, name="Mtg",
-                principal=Decimal("250000.00"), rate=Decimal("0.05000"),
-                term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mtg", principal=Decimal("250000.00"), rate=Decimal("0.05000"), term=360,
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
 
-            scenario = seed_user["scenario"]
             equity = home_equity_service.resolve_home_equity(
                 prop, BalanceContext.build(seed_user["user"].id),
             )
@@ -108,7 +110,8 @@ class TestResolveHomeEquity:
             assert equity.equity == Decimal("150000.00")
             assert equity.ltv == Decimal("0.6250")
 
-    def test_unlinked_property_is_all_equity(self, app, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_unlinked_property_is_all_equity(self, app, seed_user):
         """A property with no secured loans reports its full value as equity."""
         with app.app_context():
             property_type = (

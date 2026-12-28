@@ -23,12 +23,14 @@ the companion is made without it, so a test of hers turns it on.
 
 import logging
 
+import pytest
 import sqlalchemy
 
-from app.config import ProdConfig
+from app.config import configuration
 from app.extensions import db
 from app.models.known_device import KnownDevice
 from scripts.reset_mfa import reset_mfa
+from tests._configurations import production_environment
 from tests._test_helpers import enable_mfa, store_backup_codes
 from tests._seed_owner_fixtures import SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._trusted_devices import trust_browser
@@ -236,11 +238,9 @@ class TestTheTrust:
         assert events.count("device_trusted") == 1
         assert events.count("trusted_device_sign_in") == 1
 
-    def test_the_code_form_offers_the_box(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_code_form_offers_the_box(self, app):
         """The code form carries "Trust this device for 30 days"; the backup form does not."""
-        # Pylint: ``unused-argument`` -- ``seed_user`` is asked for so the
-        # account, made with two-factor, exists to sign in to.
-        # pylint: disable=unused-argument
         browser = app.test_client()
         _password(browser, SEED_USER_EMAIL, SEED_USER_PASSWORD)
 
@@ -479,9 +479,10 @@ class TestWhatForgetsTheDevice:
 class TestTheProductionCookie:
     """Wherever the session cookie is Secure, the device cookie is too, and ``__Host-``."""
 
-    def test_production_sets_the_session_cookie_secure(self):
+    def test_production_sets_the_session_cookie_secure(self, monkeypatch):
         """The one source the device cookie reads is set in production."""
-        assert ProdConfig.SESSION_COOKIE_SECURE is True
+        production_environment(monkeypatch)
+        assert configuration("production")["SESSION_COOKIE_SECURE"] is True
 
     def test_a_secure_session_cookie_makes_a_host_prefixed_secure_one(
         self, app, seed_user, monkeypatch,

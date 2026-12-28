@@ -4,23 +4,48 @@ Shekel Budget App -- Reference Table Models (ref schema)
 Lookup / enum tables that are rarely written and frequently joined.
 New values are added via INSERT, never via schema migration.
 
-**This module is the ref schema's one namespace**: the reseed and the cache
-find each table by its class name on it.  The recurrence vocabulary's three
-live in :mod:`app.models._ref_recurrence` since a merge of ``dev`` took this
-file past pylint's 1,000-line ceiling, and are re-exported here.
+**This module is the ref schema's one namespace**: the reseed finds each table
+by its class name on it, and every caller imports them from here.  The
+recurrence vocabulary's three live in :mod:`app.models._ref_recurrence` since a
+merge of ``dev`` took this file past pylint's 1,000-line ceiling, and are given
+out here with the rest.
 """
 
 from sqlalchemy import text
 
 from app.extensions import db
-# Pylint: ``unused-import`` -- re-exported, not read here: the reseed finds a
-# ref table by its class name on this module (``app.ref_seeds``,
-# ``getattr(ref_models, ...)``), and every caller imports them from here.
-from app.models._ref_recurrence import (  # pylint: disable=unused-import
-    BusinessDayShift,
-    PeriodPlacement,
-    RecurrenceUnit,
-)
+from app.models._ref_recurrence import BusinessDayShift, PeriodPlacement, RecurrenceUnit
+
+__all__ = [
+    "AccountOpeningSource",
+    "AccountType",
+    "AccountTypeCategory",
+    "AmountSource",
+    "BusinessDayShift",
+    "CalcMethod",
+    "CardItemKind",
+    "CardPaymentMode",
+    "CompoundingFrequency",
+    "EmployerContributionType",
+    "FilingStatus",
+    "GoalMode",
+    "IncomeUnit",
+    "InterestAccrualConvention",
+    "LeftoverAnswer",
+    "LeftoverAnswerByType",
+    "LoanAnchorSource",
+    "MovementFigureSource",
+    "PaycheckLineKind",
+    "PeriodPlacement",
+    "RaiseType",
+    "RecurrenceUnit",
+    "SettledDayBasis",
+    "StatementSource",
+    "Status",
+    "TransactionType",
+    "UserRole",
+    "WithholdingKind",
+]
 
 
 class AccountTypeCategory(db.Model):
@@ -707,8 +732,8 @@ class SettledDayBasis(db.Model):
     invariant.
 
     ``budget.transfers`` carries no such column and needs none: a transfer's
-    money moves on its two shadow ``Transaction`` rows, which each record
-    their own day.
+    money moves on its two sides, whose records each say their own day where somebody gave
+    one.
     """
 
     __tablename__ = "settled_day_bases"

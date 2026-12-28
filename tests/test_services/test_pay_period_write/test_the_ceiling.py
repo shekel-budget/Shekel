@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import pay_period_write, pay_schedule_service
 from tests._test_helpers import rhythm_of, all_periods, record_paydays_across_a_hole
 
@@ -33,9 +34,7 @@ class TestTheCeilingRefusesASkippedPaycheck:
             num_periods=2, rhythm=rhythm_of(14),
         )
 
-    def test_a_plain_append_on_the_second_planned_payday_is_refused(
-        self, app, db, bare_user,
-    ):
+    def test_a_plain_append_on_the_second_planned_payday_is_refused(self, app, bare_user):
         """02-13 skips the 01-30 paycheck; refused, and nothing is written."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -53,9 +52,7 @@ class TestTheCeilingRefusesASkippedPaycheck:
             assert "2026-01-30" in message
             assert len(all_periods(user_id)) == 2
 
-    def test_the_window_is_the_floor_up_to_the_ceiling_exclusive(
-        self, app, db, bare_user,
-    ):
+    def test_the_window_is_the_floor_up_to_the_ceiling_exclusive(self, app, bare_user):
         """01-30 (the floor) and 02-12 are accepted; 02-13 is not.
 
         Both directions of the bound in one case, so a ceiling tightened to
@@ -85,9 +82,7 @@ class TestTheCeilingRefusesASkippedPaycheck:
                 user_id,
             ).eras[-1].effective_from == date(2026, 2, 12)
 
-    def test_it_reads_the_stored_plan_not_the_batchs_own_rhythm(
-        self, app, db, bare_user,
-    ):
+    def test_it_reads_the_stored_plan_not_the_batchs_own_rhythm(self, app, bare_user):
         """A weekly batch opening 02-13 still skips the fortnightly 01-30.
 
         The ceiling is where the OWNER'S plan pays a second time, so a batch
@@ -109,7 +104,7 @@ class TestTheCeilingRefusesASkippedPaycheck:
             assert len(all_periods(user_id)) == 2
 
     def test_a_batch_whose_first_day_the_record_holds_is_bounded_on_what_it_adds(
-        self, app, db, bare_user,
+        self, app, bare_user,
     ):
         """Re-running from 01-02 with a larger count adds 01-30 -- the plan's own next."""
         with app.app_context():
@@ -126,7 +121,7 @@ class TestTheCeilingRefusesASkippedPaycheck:
                 date(2026, 1, 30), date(2026, 2, 13),
             ]
 
-    def test_a_first_time_schedule_has_no_plan_to_skip(self, app, db, bare_user):
+    def test_a_first_time_schedule_has_no_plan_to_skip(self, app, bare_user):
         """No survivor, no ceiling: the opening batch may start anywhere."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -137,9 +132,7 @@ class TestTheCeilingRefusesASkippedPaycheck:
             db.session.commit()
             assert [p.start_date for p in created] == [date(2030, 7, 5)]
 
-    def test_the_ceiling_reads_the_piecewise_plan_across_a_seam(
-        self, app, db, bare_user,
-    ):
+    def test_the_ceiling_reads_the_piecewise_plan_across_a_seam(self, app, bare_user):
         """After a cadence change the second planned payday is the NEW era's.
 
         Paydays 01-02 and 01-16 at 14, then a regenerate to weekly from 01-30
@@ -170,9 +163,7 @@ class TestTheCeilingRefusesASkippedPaycheck:
             db.session.commit()
             assert [p.start_date for p in created] == [date(2026, 2, 12)]
 
-    def test_it_reads_the_eras_the_batch_leaves_standing_not_the_stored_ones(
-        self, app, db, bare_user,
-    ):
+    def test_it_reads_the_eras_the_batch_leaves_standing_not_the_stored_ones(self, app, bare_user):
         """A rebuild that RETIRES an era is bounded by the kept rhythm's plan.
 
         This step's adversarial review built the case.  Fortnightly from
@@ -219,7 +210,7 @@ class TestTheCeilingRefusesASkippedPaycheck:
             ]
 
     def test_the_tree_helper_writes_the_hole_the_writer_refuses_and_only_that(
-        self, app, db, bare_user,
+        self, app, bare_user,
     ):
         """``record_paydays_across_a_hole`` is for the refused state alone.
 

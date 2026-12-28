@@ -103,7 +103,7 @@ def register_form_data(**overrides):
     """
     # pylint: disable=import-outside-toplevel
     from app import ref_cache
-    from app.config import BaseConfig
+    from app.config import DEFAULT_PAY_PERIOD_HORIZON
     from app.utils.dates import display_today
     body = {
         "email": "newuser@example.com",
@@ -124,7 +124,7 @@ def register_form_data(**overrides):
         # payload no browser can produce.  ``none`` is what the page
         # preselects for a new owner.
         "shift": str(ref_cache.business_day_shift_id(BusinessDayShiftEnum.NONE)),
-        "num_periods": str(BaseConfig.DEFAULT_PAY_PERIOD_HORIZON),
+        "num_periods": str(DEFAULT_PAY_PERIOD_HORIZON),
         # EMPTY, because that is what a browser submits for the optional
         # pay-history date nobody touched (plan step balance:X-bh-2): an HTML
         # form posts every control it renders, so a body that omitted the key
@@ -167,13 +167,13 @@ def cadence_form_values(cadence=None):
         dict -- the five wire keys, every value a string as a form posts it.
     """
     # pylint: disable=import-outside-toplevel
-    from app.config import BaseConfig
+    from app.config import DEFAULT_PAY_CADENCE_DAYS
     from app.services.pay_rhythm import FixedDays, Monthly, SemiMonthly
     if cadence is None:
-        cadence = FixedDays(BaseConfig.DEFAULT_PAY_CADENCE_DAYS)
+        cadence = FixedDays(DEFAULT_PAY_CADENCE_DAYS)
     body = {
         "cadence_kind": "fixed_days",
-        "cadence_days": str(BaseConfig.DEFAULT_PAY_CADENCE_DAYS),
+        "cadence_days": str(DEFAULT_PAY_CADENCE_DAYS),
         "day_of_month": "",
         "first_day_of_month": "",
         "second_day_of_month": "",
@@ -469,7 +469,7 @@ def registration_spec(**overrides):
             apply them in.
     """
     # pylint: disable=import-outside-toplevel
-    from app.config import BaseConfig
+    from app.config import DEFAULT_PAY_CADENCE_DAYS, DEFAULT_PAY_PERIOD_HORIZON
     from app.services.registration_service import RegistrationSpec
     from app.utils.dates import display_today
     halves = {
@@ -487,10 +487,10 @@ def registration_spec(**overrides):
         "display_name": "New User",
         "first_payday": display_today(),
         "rhythm": rhythm_of(
-            halves.get("cadence_days", BaseConfig.DEFAULT_PAY_CADENCE_DAYS),
+            halves.get("cadence_days", DEFAULT_PAY_CADENCE_DAYS),
             halves.get("shift", BusinessDayShiftEnum.NONE),
         ),
-        "num_periods": BaseConfig.DEFAULT_PAY_PERIOD_HORIZON,
+        "num_periods": DEFAULT_PAY_PERIOD_HORIZON,
         # The column's own default (plan step balance:X-bh-2): a sign-up that
         # skips the question has stated NOTHING, and the engine counts only
         # that owner's recorded paydays.  A case about the field passes its

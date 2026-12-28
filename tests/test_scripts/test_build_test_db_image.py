@@ -43,9 +43,9 @@ import pytest
 
 from scripts import private_cluster
 from scripts import prune_test_db_images as _PRUNE
+from tests._repo_root import REPO_ROOT
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_SCRIPT = _REPO_ROOT / "scripts/build_test_db_image.py"
+_SCRIPT = REPO_ROOT / "scripts/build_test_db_image.py"
 
 
 def _load_module():
@@ -75,7 +75,7 @@ def _events_fixture(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     ``scripts/test.sh`` is this host's.
 
     The stand-in replaces the function ON the prune module, which is the
-    attribute the builder's deferred import reads at the call, so the
+    attribute the builder reads at the call, so the
     call-site tests below go red if ``main`` reaches any other function.  The
     prune module's command runner is replaced too, with one that fails the
     test, so a path that reached the real prune some other way runs nothing.
@@ -113,7 +113,7 @@ class TestCacheKeyCoversEveryTemplateInput:
     def test_every_declared_input_exists(self) -> None:
         """A renamed input must break loudly, not drop out of the hash."""
         for relative in _MODULE.key_inputs():
-            assert (_REPO_ROOT / relative).exists(), (
+            assert (REPO_ROOT / relative).exists(), (
                 f"{relative!r} is a derived key input but does not exist; an "
                 "input dropped from the key is a silently stale image"
             )
@@ -162,7 +162,7 @@ class TestCacheKeyCoversEveryTemplateInput:
         builder = tmp_path / "scripts/build_test_template.py"
         builder.parent.mkdir(parents=True)
         builder.write_text(
-            (_REPO_ROOT / "scripts/build_test_template.py").read_text(
+            (REPO_ROOT / "scripts/build_test_template.py").read_text(
                 encoding="utf-8"
             ),
             encoding="utf-8",
@@ -182,7 +182,7 @@ class TestCacheKeyCoversEveryTemplateInput:
         imports independently is what closes that.
         """
         builder = (
-            _REPO_ROOT / "scripts/build_test_template.py"
+            REPO_ROOT / "scripts/build_test_template.py"
         ).read_text(encoding="utf-8")
         covered = _MODULE.key_inputs()
 
@@ -219,7 +219,7 @@ class TestCacheKeyCoversEveryTemplateInput:
             monkeypatch: Used to repoint the module's repo root.
         """
         for declared in (*_MODULE.KEY_INPUTS, "docker-compose.yml"):
-            source = _REPO_ROOT / declared
+            source = REPO_ROOT / declared
             target = tmp_path / declared
             target.parent.mkdir(parents=True, exist_ok=True)
             if source.is_dir():
@@ -269,7 +269,7 @@ class TestMigrationHead:
         wrong together.
         """
         head = _MODULE.migration_head()
-        versions = _REPO_ROOT / "migrations/versions"
+        versions = REPO_ROOT / "migrations/versions"
 
         children = [
             path.name
@@ -401,7 +401,7 @@ class TestStaleImagesArePrunedOnlyAfterABuild:
     """
 
     _TAG = "shekel-test-db:deadbeef"
-    _PRUNE = ("prune", "shekel-test-db", str(_REPO_ROOT))
+    _PRUNE = ("prune", "shekel-test-db", str(REPO_ROOT))
 
     def _stub(
         self, monkeypatch: pytest.MonkeyPatch, events: list[tuple[str, ...]], *, present: bool
@@ -465,8 +465,8 @@ class TestStaleImagesArePrunedOnlyAfterABuild:
         """Every other worktree's prune runs THIS tree's ``--print-tag``.
 
         So nothing outside the standard library, ``app`` included, may be
-        able to stop it answering, which is why the prune module is imported
-        only after a build.  This runs the real script in a fresh interpreter
+        able to stop it answering, the prune module it imports included.  This
+        runs the real script in a fresh interpreter
         and requires every top-level module it newly imports to be in
         ``sys.stdlib_module_names``; ``--print-tag`` reads files and runs no
         command.  A ``scripts`` module it imports, the postgres pin's one
@@ -632,7 +632,7 @@ class TestTheBakeRunsInMemory:
         """
         ran: list[list[str]] = []
 
-        def _record(command: list[str], **kwargs: object) -> object:
+        def _record(command: list[str], **_kwargs: object) -> object:
             """Record each docker command; the bake's container ends well."""
             ran.append(command)
             return subprocess.CompletedProcess(command, 0, "false 0\n", "")
@@ -683,7 +683,7 @@ class TestTheBakeRunsInMemory:
         """
         ran: list[str] = []
 
-        def _record(command: list[str], **kwargs: object) -> object:
+        def _record(command: list[str], **_kwargs: object) -> object:
             """Record each docker command; the copy ran out of disk."""
             ran.append(command[1])
             said = {
@@ -789,7 +789,7 @@ class TestTheFaultVerdictLineHoldsAtEverySite:
         """
         removed: list[list[str]] = []
 
-        def _record(command: list[str], **kwargs: object) -> object:
+        def _record(command: list[str], **_kwargs: object) -> object:
             """Record docker invocations without running any."""
             removed.append(command)
             return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()

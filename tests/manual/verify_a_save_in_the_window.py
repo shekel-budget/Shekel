@@ -126,7 +126,7 @@ def _close(grid: Grid, window: Locator) -> None:
 
 
 def _click_the_cell(grid: Grid, item_id: int) -> None:
-    """Click a row's cell in the table and close its popup: the keyboard's cell is then that one."""
+    """Click a row's cell in the table and close its popup, so the keyboard's cell is that one."""
     grid.page.locator(f"#txn-cell-{item_id} .txn-open").click()
     grid.page.wait_for_timeout(OPENED_MS)
     grid.page.keyboard.press("Escape")

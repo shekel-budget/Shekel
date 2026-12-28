@@ -76,6 +76,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.user import User, UserSettings
 from app.services import pay_period_write
@@ -175,11 +176,10 @@ def _downgrade_c4c(session):
     _run(_M_C4C.downgrade, session)
 
 
-def _owner(db, email):
+def _owner(email):
     """Create and commit a bare owner with no calendar yet.
 
     Args:
-        db: The Flask-SQLAlchemy extension.
         email: The owner's email, unique per case.
 
     Returns:
@@ -197,7 +197,7 @@ def _owner(db, email):
     return user
 
 
-def _off_cadence_calendar(db, user_id):
+def _off_cadence_calendar(user_id):
     """Record three paydays whose spacing DISAGREES with the stored cadence.
 
     **The fixture the whole downgrade argument turns on.**  Production's
@@ -214,7 +214,6 @@ def _off_cadence_calendar(db, user_id):
     rather than invented.
 
     Args:
-        db: The Flask-SQLAlchemy extension.
         user_id: The owner recording them.
 
     Returns:
@@ -242,7 +241,7 @@ def _off_cadence_calendar(db, user_id):
 class TestTheUpgradeLeftTheTableOneFact:
     """Head's catalog: the two columns and the three constraints are gone."""
 
-    def test_neither_derived_column_exists(self, app, db):
+    def test_neither_derived_column_exists(self, app):
         """``end_date`` and ``period_index`` are not columns of this table.
 
         The template is built by running the migrations, so this is the
@@ -261,7 +260,7 @@ class TestTheUpgradeLeftTheTableOneFact:
                 f"owner, its identity and when the row was written"
             )
 
-    def test_the_three_bounding_constraints_are_gone(self, app, db):
+    def test_the_three_bounding_constraints_are_gone(self, app):
         """The unique ordinal and the two CHECKs went with their subject."""
         with app.app_context():
             live = _constraints(db.session)
@@ -273,9 +272,7 @@ class TestTheUpgradeLeftTheTableOneFact:
                     f"deleting its subject"
                 )
 
-    def test_the_tables_remaining_key_and_its_schedule_key_SURVIVE(
-        self, app, db,
-    ):
+    def test_the_tables_remaining_key_and_its_schedule_key_SURVIVE(self, app):
         """The drop is narrow, and this is the case that says so.
 
         ``uq_pay_periods_user_start`` is the payday model's exact key -- one
@@ -297,9 +294,7 @@ class TestTheUpgradeLeftTheTableOneFact:
 class TestTheDowngradeRebuildsTheDerivation:
     """The rebuilt values, on a schedule whose two branches disagree."""
 
-    def test_every_end_but_the_last_is_the_day_before_the_next_payday(
-        self, app, db,
-    ):
+    def test_every_end_but_the_last_is_the_day_before_the_next_payday(self, app):
         """Hand-computed on the off-cadence fixture, where the branches differ.
 
         Paydays 2026-01-02, 2026-01-16 and 2026-02-20 with a stored cadence of
@@ -315,8 +310,8 @@ class TestTheDowngradeRebuildsTheDerivation:
         on-cadence fixture cannot do: there the two spellings coincide and a
         rebuild that projected everywhere would pass.
         """
-        user = _owner(db, "offcadence@shekel.local")
-        paydays, cadence = _off_cadence_calendar(db, user.id)
+        user = _owner("offcadence@shekel.local")
+        paydays, cadence = _off_cadence_calendar(user.id)
 
         with app.app_context():
             _downgrade_c4c(db.session)
@@ -345,9 +340,7 @@ class TestTheDowngradeRebuildsTheDerivation:
             # stated so the inequality above is not read as covering it.
             assert rebuilt[-1][1] == projection[-1]
 
-    def test_a_SINGLE_payday_owner_is_ordinal_zero_and_a_projected_end(
-        self, app, db,
-    ):
+    def test_a_SINGLE_payday_owner_is_ordinal_zero_and_a_projected_end(self, app):
         """One row is both the first and the last, and the branches meet on it.
 
         The registration bootstrap's own shape: ``registration_service.register_user``
@@ -359,7 +352,7 @@ class TestTheDowngradeRebuildsTheDerivation:
 
         Hand-computed: payday 2026-04-03 at a cadence of 9 ends 2026-04-11.
         """
-        user = _owner(db, "single@shekel.local")
+        user = _owner("single@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 4, 3),
             num_periods=1, rhythm=rhythm_of(9),
@@ -373,10 +366,10 @@ class TestTheDowngradeRebuildsTheDerivation:
                 (date(2026, 4, 3), date(2026, 4, 11), 0),
             ]
 
-    def test_the_ordinal_is_dense_from_zero_in_PAYDAY_order(self, app, db):
+    def test_the_ordinal_is_dense_from_zero_in_PAYDAY_order(self, app):
         """``row_number() over (order by start_date) - 1``, read back."""
-        user = _owner(db, "ordinal@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("ordinal@shekel.local")
+        _off_cadence_calendar(user.id)
 
         with app.app_context():
             _downgrade_c4c(db.session)
@@ -385,7 +378,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                 0, 1, 2,
             ]
 
-    def test_every_REBUILT_COLUMN_is_partitioned_by_owner(self, app, db):
+    def test_every_REBUILT_COLUMN_is_partitioned_by_owner(self, app):
         """Two owners at DIFFERENT cadences, and neither leaks into the other.
 
         **This case is the file's only grade of the schedule JOIN and of the
@@ -408,9 +401,9 @@ class TestTheDowngradeRebuildsTheDerivation:
         lands on a different day, and owner B's paydays are LATER than owner
         A's so an unpartitioned ``lead`` reaches across the boundary.
         """
-        first = _owner(db, "partition-a@shekel.local")
-        second = _owner(db, "partition-b@shekel.local")
-        _off_cadence_calendar(db, first.id)
+        first = _owner("partition-a@shekel.local")
+        second = _owner("partition-b@shekel.local")
+        _off_cadence_calendar(first.id)
         pay_period_write.record_paydays(
             user_id=second.id, first_payday=date(2026, 6, 5),
             num_periods=3, rhythm=rhythm_of(14),
@@ -434,7 +427,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                 (date(2026, 7, 3), date(2026, 7, 16), 2),
             ]
 
-    def test_the_rebuild_agrees_with_the_APPLICATION_derivation(self, app, db):
+    def test_the_rebuild_agrees_with_the_APPLICATION_derivation(self, app):
         """The rebuilt triples equal what every screen answers for the same day.
 
         **Two independently written implementations of one specification.**
@@ -453,9 +446,9 @@ class TestTheDowngradeRebuildsTheDerivation:
         touches -- and reading it first is what keeps the comparison from being
         taken against a value the downgrade could have moved.
         """
-        first = _owner(db, "crosscheck-a@shekel.local")
-        second = _owner(db, "crosscheck-b@shekel.local")
-        _off_cadence_calendar(db, first.id)
+        first = _owner("crosscheck-a@shekel.local")
+        second = _owner("crosscheck-b@shekel.local")
+        _off_cadence_calendar(first.id)
         pay_period_write.record_paydays(
             user_id=second.id, first_payday=date(2026, 6, 5),
             num_periods=3, rhythm=rhythm_of(14),
@@ -492,9 +485,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                     f"what the app renders"
                 )
 
-    def test_the_rebuilt_columns_are_APPENDED_not_restored_in_place(
-        self, app, db,
-    ):
+    def test_the_rebuilt_columns_are_APPENDED_not_restored_in_place(self, app):
         """The module docstring's third stated loss, observed rather than hoped.
 
         ``ADD COLUMN`` appends, so the pair comes back after ``created_at``
@@ -504,8 +495,8 @@ class TestTheDowngradeRebuildsTheDerivation:
         hand-run script sees a different tuple shape, and the docstring says so
         because of this observation.
         """
-        user = _owner(db, "colorder@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("colorder@shekel.local")
+        _off_cadence_calendar(user.id)
 
         with app.app_context():
             _downgrade_c4c(db.session)
@@ -515,9 +506,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                 "end_date", "period_index",
             ]
 
-    def test_the_downgrade_re_adds_the_three_constraints_and_both_NOT_NULLs(
-        self, app, db,
-    ):
+    def test_the_downgrade_re_adds_the_three_constraints_and_both_NOT_NULLs(self, app):
         """Exactly five constraint objects come back, and no sixth.
 
         Three are the ones the upgrade named.  The other two are the columns'
@@ -531,8 +520,8 @@ class TestTheDowngradeRebuildsTheDerivation:
         The second assertion is the narrow half: the downgrade must REMOVE
         nothing.
         """
-        user = _owner(db, "constraints@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("constraints@shekel.local")
+        _off_cadence_calendar(user.id)
 
         with app.app_context():
             before = _constraints(db.session)
@@ -552,9 +541,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                 f"the downgrade REMOVED {sorted(before - after)}"
             )
 
-    def test_the_re_added_constraints_have_the_right_DEFINITIONS(
-        self, app, db,
-    ):
+    def test_the_re_added_constraints_have_the_right_DEFINITIONS(self, app):
         """Names are not definitions, and an adversarial review measured that.
 
         The case above compares ``pg_constraint.conname`` sets, and PostgreSQL
@@ -567,8 +554,8 @@ class TestTheDowngradeRebuildsTheDerivation:
         Read from ``pg_get_constraintdef`` so what is asserted is what
         PostgreSQL will actually enforce for a developer who steps back.
         """
-        user = _owner(db, "constraintdefs@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("constraintdefs@shekel.local")
+        _off_cadence_calendar(user.id)
 
         with app.app_context():
             _downgrade_c4c(db.session)
@@ -608,9 +595,7 @@ class TestTheUpgradeWritesDownWhatItDISCARDS:
     after it.
     """
 
-    def test_a_disagreeing_row_is_REPORTED_and_dropped_anyway(
-        self, app, db, caplog,
-    ):
+    def test_a_disagreeing_row_is_REPORTED_and_dropped_anyway(self, app, caplog):
         """The warning names both values, and the drop still happens.
 
         Refusing would leave an owner whose schedule was already wrong stuck
@@ -618,8 +603,8 @@ class TestTheUpgradeWritesDownWhatItDISCARDS:
         unrepresentable.  ``f2b7c40d918e`` ruled the same shape the same way
         for the same reason.
         """
-        user = _owner(db, "disagree-report@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("disagree-report@shekel.local")
+        _off_cadence_calendar(user.id)
 
         with app.app_context():
             _downgrade_c4c(db.session)
@@ -649,15 +634,15 @@ class TestTheUpgradeWritesDownWhatItDISCARDS:
                 "id", "user_id", "start_date", "created_at",
             ]
 
-    def test_an_agreeing_schedule_is_NOT_reported(self, app, db, caplog):
+    def test_an_agreeing_schedule_is_NOT_reported(self, app, caplog):
         """THE CONTROL: a consistent owner produces no warning.
 
         Without it the case above passes for a report that fires on every row,
         which on production would be 63 warnings about a database the same
         docstring calls provably clean.
         """
-        user = _owner(db, "agree-report@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("agree-report@shekel.local")
+        _off_cadence_calendar(user.id)
 
         with app.app_context():
             _downgrade_c4c(db.session)
@@ -676,7 +661,7 @@ class TestTheUpgradeWritesDownWhatItDISCARDS:
 class TestTheDowngradeIsNotUnconditionallyLossless:
     """The one-day period, which this revision legalises and the CHECK forbids."""
 
-    def test_a_ONE_DAY_period_makes_the_downgrade_REFUSE(self, app, db):
+    def test_a_ONE_DAY_period_makes_the_downgrade_REFUSE(self, app):
         """``ck_pay_periods_date_order`` cannot hold what C4-c legalises.
 
         Two paydays a day apart define a one-day paycheck, which is an ordinary
@@ -691,7 +676,7 @@ class TestTheDowngradeIsNotUnconditionallyLossless:
         any end the downgrade could invent here is a day of coverage the owner
         never had.
         """
-        user = _owner(db, "oneday@shekel.local")
+        user = _owner("oneday@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 3, 2),
             num_periods=3, rhythm=rhythm_of(1),
@@ -705,9 +690,7 @@ class TestTheDowngradeIsNotUnconditionallyLossless:
             assert "ck_pay_periods_date_order" in str(excinfo.value)
             db.session.rollback()
 
-    def test_a_TWO_payday_one_day_schedule_refuses_on_BOTH_branches(
-        self, app, db,
-    ):
+    def test_a_TWO_payday_one_day_schedule_refuses_on_BOTH_branches(self, app):
         """Both arms of the rebuild produce the violating row, not just one.
 
         The case above records three paydays at cadence 1, so the violation
@@ -720,7 +703,7 @@ class TestTheDowngradeIsNotUnconditionallyLossless:
         Driven rather than reasoned: the refusal is asserted, and the rows are
         counted afterwards to show the abort was whole.
         """
-        user = _owner(db, "oneday-both@shekel.local")
+        user = _owner("oneday-both@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 3, 2),
             num_periods=2, rhythm=rhythm_of(1),
@@ -737,7 +720,7 @@ class TestTheDowngradeIsNotUnconditionallyLossless:
                 user_id=user.id,
             ).count() == 2
 
-    def test_the_refused_downgrade_rolls_back_WHOLE(self, app, db):
+    def test_the_refused_downgrade_rolls_back_WHOLE(self, app):
         """PostgreSQL's DDL is transactional, so the abort leaves head standing.
 
         The half that makes the refusal above a refusal rather than a
@@ -745,7 +728,7 @@ class TestTheDowngradeIsNotUnconditionallyLossless:
         constraints are not left half-added, and the owner's rows are untouched.
         Asserted after the raise rather than argued from "DDL is transactional".
         """
-        user = _owner(db, "oneday-rollback@shekel.local")
+        user = _owner("oneday-rollback@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 3, 2),
             num_periods=3, rhythm=rhythm_of(1),
@@ -771,17 +754,15 @@ class TestTheDowngradeIsNotUnconditionallyLossless:
 class TestTheRoundTripIsAFixedPoint:
     """Down then up leaves the schema where it started."""
 
-    def test_down_then_up_drops_the_pair_and_the_three_constraints_again(
-        self, app, db,
-    ):
+    def test_down_then_up_drops_the_pair_and_the_three_constraints_again(self, app):
         """The pair is re-runnable rather than one-shot.
 
         The ``upgrade`` half runs against a table that now holds both columns
         again, so every ``drop_constraint`` and ``drop_column`` in it has to
         find its object exactly as it did the first time.
         """
-        user = _owner(db, "roundtrip@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("roundtrip@shekel.local")
+        _off_cadence_calendar(user.id)
 
         with app.app_context():
             before_columns = _columns(db.session)
@@ -793,7 +774,7 @@ class TestTheRoundTripIsAFixedPoint:
             assert _columns(db.session) == before_columns
             assert _constraints(db.session) == before_constraints
 
-    def test_the_rebuilt_values_survive_a_second_round_trip(self, app, db):
+    def test_the_rebuilt_values_survive_a_second_round_trip(self, app):
         """Two full cycles answer what one answered, which one cannot say.
 
         A rebuild that read its own previous output rather than the paydays --
@@ -801,8 +782,8 @@ class TestTheRoundTripIsAFixedPoint:
         the same answer once and can drift on the repeat.  The producer is
         asked the SECOND time.
         """
-        user = _owner(db, "twice@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("twice@shekel.local")
+        _off_cadence_calendar(user.id)
 
         with app.app_context():
             _downgrade_c4c(db.session)
@@ -816,7 +797,7 @@ class TestTheRoundTripIsAFixedPoint:
 class TestTheChainOrderBelowThisRevisionHolds:
     """The two earlier revisions whose downgrades meet the objects this drops."""
 
-    def test_the_phase0_downgrade_finds_its_unique_constraint(self, app, db):
+    def test_the_phase0_downgrade_finds_its_unique_constraint(self, app):
         """``f75485db6757.downgrade()`` drops the ordinal key and indexes it.
 
         It drops ``uq_pay_periods_user_index`` and creates
@@ -825,8 +806,8 @@ class TestTheChainOrderBelowThisRevisionHolds:
         newest-first, so the chain resolves it; this case measures that rather
         than trusting the ordering.
         """
-        user = _owner(db, "phase0@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("phase0@shekel.local")
+        _off_cadence_calendar(user.id)
 
         with app.app_context():
             _downgrade_c4c(db.session)
@@ -844,9 +825,7 @@ class TestTheChainOrderBelowThisRevisionHolds:
                 "it names must have been missing when it ran"
             )
 
-    def test_the_checks_revision_finds_both_of_its_pay_period_CHECKs(
-        self, app, db,
-    ):
+    def test_the_checks_revision_finds_both_of_its_pay_period_CHECKs(self, app):
         """``e5f6a7b8c9d0.downgrade()`` names two CHECKs this one re-adds.
 
         Its ``downgrade`` calls ``drop_constraint`` on
@@ -871,8 +850,8 @@ class TestTheChainOrderBelowThisRevisionHolds:
         independent claims about the same ordering, and one case running both
         would report either failure as the other's.
         """
-        user = _owner(db, "checks@shekel.local")
-        _off_cadence_calendar(db, user.id)
+        user = _owner("checks@shekel.local")
+        _off_cadence_calendar(user.id)
         with open(_M_CHECKS.__file__, encoding="utf-8") as handle:
             source = handle.read()
 

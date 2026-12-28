@@ -109,7 +109,7 @@ class TestEachKindOfRowIsRead:
         ("card", "archived"),
     ])
     def test_every_kind_is_read_at_its_own_figure_and_account(
-        self, app, db, seed_user, statement_on, written_on,
+        self, app, seed_user, statement_on, written_on,
     ):
         """Two purchases, a paid bill, received money and a planned bill, all read.
 
@@ -153,9 +153,7 @@ class TestEachKindOfRowIsRead:
                     (Decimal("-95.00"), other.name),
             }
 
-    def test_an_undone_bill_is_read_on_the_account_it_is_planned_on(
-        self, app, db, seed_user,
-    ):
+    def test_an_undone_bill_is_read_on_the_account_it_is_planned_on(self, app, seed_user):
         """Hotel, planned on Savings, paid from Checking and undone, is Savings' to the card.
 
         The undo removes the payment, so the plan is the one thing to read;
@@ -173,9 +171,7 @@ class TestEachKindOfRowIsRead:
                     (Decimal("-120.00"), savings.name),
             }
 
-    def test_a_payment_is_not_read_on_the_statement_its_money_is_on(
-        self, app, db, seed_user,
-    ):
+    def test_a_payment_is_not_read_on_the_statement_its_money_is_on(self, app, seed_user):
         """A Savings bill paid from Checking: on Checking's statement, a candidate and no other's."""
         with app.app_context():
             savings = add_savings(seed_user)
@@ -193,7 +189,7 @@ class TestEachKindOfRowIsRead:
                 (row.kind, row.row_id) for row in scope.candidates.rows
             }
 
-    def test_a_side_of_a_transfer_is_not_read(self, app, db, seed_user):
+    def test_a_side_of_a_transfer_is_not_read(self, app, seed_user):
         """Checking to Savings, asked from the card: planned and settled, neither is there."""
         with app.app_context():
             card, savings = add_card(seed_user), add_savings(seed_user)
@@ -203,7 +199,7 @@ class TestEachKindOfRowIsRead:
                 seed_user["bootstrap_period"],
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("75.00"),
                 settled_on=_INSIDE,
             )
@@ -215,7 +211,7 @@ class TestEachKindOfRowIsRead:
             ]) == 2, "precondition: Savings' own page lists both sides"
             assert _held(a_scope(seed_user, card)) == {}
 
-    def test_an_owner_with_one_account_has_none(self, app, db, seed_user):
+    def test_an_owner_with_one_account_has_none(self, app, seed_user):
         """Nothing to read, and nothing counted as unread."""
         with app.app_context():
             a_transaction(seed_user, name="Power")
@@ -226,9 +222,7 @@ class TestEachKindOfRowIsRead:
             assert others.rows == ()
             assert others.unpriceable_count == 0
 
-    def test_another_owners_rows_are_never_read(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_another_owners_rows_are_never_read(self, app, seed_user, seed_second_user):
         """The second owner's purchase is in neither list of the first's pass."""
         with app.app_context():
             card = add_card(seed_user)
@@ -246,9 +240,7 @@ class TestEachKindOfRowIsRead:
 class TestAnAcceptedMatchTakesARowOut:
     """A row its own account's statement has explained is that statement's money."""
 
-    def test_a_matched_row_is_out_and_a_suggested_one_is_in(
-        self, app, db, seed_user,
-    ):
+    def test_a_matched_row_is_out_and_a_suggested_one_is_in(self, app, seed_user):
         """Two $50.00-odd shops on Checking, each with its line; one line is matched.
 
         The other's page SUGGESTS its line and nobody has accepted it, so the
@@ -293,7 +285,7 @@ class TestAnAcceptedMatchTakesARowOut:
             }
             assert purchases == {suggested.ref}
 
-    def test_a_matched_bill_is_out(self, app, db, seed_user):
+    def test_a_matched_bill_is_out(self, app, seed_user):
         """Water, paid from Checking and matched to Checking's line."""
         with app.app_context():
             card = add_card(seed_user)
@@ -318,7 +310,7 @@ class TestAnAcceptedMatchTakesARowOut:
 
             assert _held(a_scope(seed_user, card)) == {}
 
-    def test_a_matched_bill_undone_is_read_again(self, app, db, seed_user):
+    def test_a_matched_bill_undone_is_read_again(self, app, seed_user):
         """Water again: the undo takes the match with the payment, so it is a plan to read.
 
         Its match stood while a revert kept the payment, and it stayed out,
@@ -354,9 +346,7 @@ class TestAnAcceptedMatchTakesARowOut:
 class TestThePlansAreTheOnesTheStatementCovers:
     """ruling#4889: recorded money on any day, a plan only inside the span."""
 
-    def test_a_plan_is_read_inside_the_span_and_not_past_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_plan_is_read_inside_the_span_and_not_past_it(self, app, seed_user):
         """The card's one line is in the first paycheck; Power is planned in both."""
         with app.app_context():
             card = add_card(seed_user)
@@ -373,9 +363,7 @@ class TestThePlansAreTheOnesTheStatementCovers:
                     (Decimal("-95.00"), seed_user["account"].name),
             }
 
-    def test_the_span_runs_from_the_first_line_to_the_last(
-        self, app, db, seed_user,
-    ):
+    def test_the_span_runs_from_the_first_line_to_the_last(self, app, seed_user):
         """A second line in the later paycheck brings that paycheck's plan in."""
         with app.app_context():
             card = add_card(seed_user)
@@ -393,9 +381,7 @@ class TestThePlansAreTheOnesTheStatementCovers:
                 (RowKind.TRANSACTION, row.id) for row in rows
             }
 
-    def test_an_undone_bill_is_a_plan_and_recorded_money_is_not(
-        self, app, db, seed_user,
-    ):
+    def test_an_undone_bill_is_a_plan_and_recorded_money_is_not(self, app, seed_user):
         """In the paycheck past the span: the undone bill out, a purchase and a payment in."""
         with app.app_context():
             card, savings = add_card(seed_user), add_savings(seed_user)
@@ -421,7 +407,7 @@ class TestThePlansAreTheOnesTheStatementCovers:
                 (RowKind.SETTLEMENT, payment_of(water).ref),
             }
 
-    def test_with_no_line_recorded_no_plan_is_read(self, app, db, seed_user):
+    def test_with_no_line_recorded_no_plan_is_read(self, app, seed_user):
         """No statement could have shown it; the purchase beside it is still there."""
         with app.app_context():
             card = add_card(seed_user)
@@ -436,9 +422,7 @@ class TestThePlansAreTheOnesTheStatementCovers:
                 (RowKind.PURCHASE, shop.ref),
             }
 
-    def test_a_plan_nothing_can_price_is_counted_inside_the_span_alone(
-        self, app, db, seed_user,
-    ):
+    def test_a_plan_nothing_can_price_is_counted_inside_the_span_alone(self, app, seed_user):
         """One unpriced bill in each paycheck: one counted, and neither listed."""
         with app.app_context():
             card = add_card(seed_user)
@@ -460,9 +444,7 @@ class TestThePlansAreTheOnesTheStatementCovers:
 class TestItAgreesWithEachAccountsOwnPage:
     """No second rule about which rows an account holds."""
 
-    def test_each_accounts_rows_are_its_own_candidates(
-        self, app, db, seed_user,
-    ):
+    def test_each_accounts_rows_are_its_own_candidates(self, app, seed_user):
         """Checking and Savings asked from the card, against each one's own list.
 
         Every plan here is inside the span and nothing is matched, so what is
@@ -509,7 +491,7 @@ class TestItAgreesWithEachAccountsOwnPage:
 class TestTheReadIsFlatInTheAccounts:
     """One query for each kind of row, however many accounts the owner has."""
 
-    def test_four_more_accounts_cost_no_statement(self, app, db, seed_user):
+    def test_four_more_accounts_cost_no_statement(self, app, seed_user):
         """The same statements at one other account and at five, each holding rows.
 
         Each account has a bill, a payment and a purchase of its own, so a
@@ -572,9 +554,7 @@ def _measured(seed_user, account):
 class TestNothingALineMayMatchHoldsOne:
     """MATCH, the suggestions, the books' own rows and the accept door read one account."""
 
-    def test_the_page_offers_and_suggests_none_of_them(
-        self, app, db, seed_user,
-    ):
+    def test_the_page_offers_and_suggests_none_of_them(self, app, seed_user):
         """A shop on Checking for the card line's exact figure and day, and no match for it.
 
         The same shop IS suggested for the same line on Checking's own
@@ -599,7 +579,7 @@ class TestNothingALineMayMatchHoldsOne:
             assert suggested.lines[0].line_id == on_checking.id
             assert [row.row_id for row in suggested.rows] == [shop.ref]
 
-    def test_the_accept_door_refuses_one(self, app, db, seed_user):
+    def test_the_accept_door_refuses_one(self, app, seed_user):
         """A crafted match of the card's line to Checking's shop changes nothing."""
         with app.app_context():
             card = add_card(seed_user)
@@ -614,9 +594,7 @@ class TestNothingALineMayMatchHoldsOne:
                     a_submission(scope, lines=[line], entries=[shop]), scope,
                 )
 
-    def test_a_press_that_only_matches_never_reads_them(
-        self, app, db, seed_user,
-    ):
+    def test_a_press_that_only_matches_never_reads_them(self, app, seed_user):
         """The other accounts' rows are read when first asked, and MATCH does not ask."""
         with app.app_context():
             add_card(seed_user)

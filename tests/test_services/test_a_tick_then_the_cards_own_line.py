@@ -240,7 +240,7 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
     db.session.commit()
 
     match, tick = race_two_requests(
-        app, seed_user["user"].id,
+        seed_user["user"].id,
         lambda: matching.post(match_door, data=MultiDict(matched_as_offered)),
         lambda: ticking.post(tick_door, data=MultiDict(ticked)),
     )

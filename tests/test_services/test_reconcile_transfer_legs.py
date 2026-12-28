@@ -131,7 +131,7 @@ class TestALegIsKeyedApartFromARow:
     """
 
     def test_a_transfer_whose_id_equals_a_bills_id_is_offered_beside_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Both blocks are published, each under its own key and kind.
 
@@ -177,9 +177,7 @@ class TestALegIsKeyedApartFromARow:
                 f"transfer_amount-{transfer.id}"
             )
 
-    def test_each_tick_settles_only_its_own_arms_item(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_each_tick_settles_only_its_own_arms_item(self, app, seed_user, seed_periods):
         """The bill's tick leaves the transfer Projected, and the reverse."""
         with app.app_context():
             bill = _bill(seed_user, seed_periods[0])
@@ -204,9 +202,7 @@ class TestALegIsKeyedApartFromARow:
 class TestTheOfferableLegLoader:
     """``transfer_legs.offerable_transfer_legs``: its scope, and who decides."""
 
-    def test_either_side_is_offered_on_its_own_account(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_either_side_is_offered_on_its_own_account(self, app, seed_user, seed_periods):
         """The from-side on the source account, the to-side on the destination."""
         with app.app_context():
             savings = _savings(seed_user)
@@ -231,7 +227,7 @@ class TestTheOfferableLegLoader:
             assert (in_leg.transfer.id, in_leg.is_income) == (transfer.id, True)
 
     def test_the_owner_the_window_and_the_narrowing_each_exclude(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """Another owner, a period outside the window, an unnamed transfer."""
         with app.app_context():
@@ -264,9 +260,7 @@ class TestTheOfferableLegLoader:
             assert offered(owner, both, transfer_ids={later.id}) == {later.id}
             assert offered(seed_second_user["user"].id, both) == set()
 
-    def test_a_parent_that_is_not_projected_is_not_offered(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_parent_that_is_not_projected_is_not_offered(self, app, seed_user, seed_periods):
         """A Paid transfer offers no leg: the PARENT's status decides.
 
         Set Paid around the service with neither side holding a record, the
@@ -311,7 +305,7 @@ class TestTheOfferableLegLoader:
             ) == []
 
     def test_a_dated_record_under_a_projected_transfer_is_refused_at_commit(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A side's dated record under a Projected transfer is refused at commit (R-BAL79's state).
 
@@ -349,7 +343,7 @@ class TestTheOfferableLegLoader:
             db.session.flush()
 
             with refused_by_database_rule(
-                r"is not settled but 1 of its payment records are dated",
+                r"is not settled but holds 1 payment record",
             ) as caught:
                 db.session.commit()
             db.session.rollback()
@@ -369,7 +363,7 @@ class TestATickStatesItsOwnSide:
     """
 
     def test_the_ticked_side_is_asserted_and_linked_and_the_far_side_borrows(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Checking asserted on the statement day with its link; Savings borrowed, unlinked.
 
@@ -400,7 +394,7 @@ class TestTheBlockReadsTheLeg:
     """What the panel prints for a transfer."""
 
     def test_the_heading_is_the_legs_label_from_the_CURRENT_account_name(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """DECLARED: a renamed endpoint re-labels the block.
 
@@ -431,7 +425,7 @@ class TestTheBlockReadsTheLeg:
             assert block.name == "Transfer to Emergency Fund"
 
     def test_the_income_side_is_offered_on_its_own_statement_as_a_TRANSFER(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The savings statement offers the INCOME side, under its own key, as a TRANSFER.
 
@@ -541,7 +535,7 @@ class TestCarryForwardWalksTransfers:
     """The preview's transfer plans: one per transfer, labelled, ordered."""
 
     def test_a_transfer_plan_is_labelled_by_its_FROM_side_in_transfer_id_order(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """DECLARED (BAL-546): "Transfer to <account>", ordered by transfer id.
 

@@ -43,9 +43,9 @@ from pathlib import Path
 
 import yaml
 
+from tests._repo_root import REPO_ROOT
 from tests.test_deploy._repository import image_address
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 BASE_COMPOSE = REPO_ROOT / "docker-compose.yml"
 
 #: Production's override, which compose merges over the base file.

@@ -59,6 +59,7 @@ from app.utils.archive_helpers import HeldMovements
 from tests._events import Plan, bought, event, events_of, match_on, matches
 from tests._explained import lines_explained_on
 from tests._test_helpers import (
+    LoanSpec,
     create_loan_account,
     create_account_of_type,
     create_settled_transfer,
@@ -127,7 +128,7 @@ class TestTheTemplateDoors:
     """The definition's permanent delete archives, and the archive keeps the row."""
 
     def test_home_improvement_is_archived_and_the_25_stays_spent(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """R-CC54's own example: "archived, the $25 stays spent, the match stands".
 
@@ -155,9 +156,7 @@ class TestTheTemplateDoors:
             assert match_on(line.id) is not None
             assert _settled_cash(seed_user) == cash_before
 
-    def test_a_definition_whose_rows_hold_nothing_still_deletes(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_a_definition_whose_rows_hold_nothing_still_deletes(self, app, auth_client, seed_user):
         """The control: the new reason refuses only what it names."""
         with app.app_context():
             row = a_one_off_envelope(seed_user, name="Garage Sale")
@@ -171,9 +170,7 @@ class TestTheTemplateDoors:
             db.session.expire_all()
             assert db.session.get(TransactionTemplate, template_id) is None
 
-    def test_a_bill_paid_and_undone_deletes_with_its_definition(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_a_bill_paid_and_undone_deletes_with_its_definition(self, app, auth_client, seed_user):
         """An undone bill holds no payment, so its definition is deleted.
 
         A revert kept the payment until step#6229 (R-BAL61), and the delete
@@ -203,7 +200,7 @@ class TestTheTemplateDoors:
             assert db.session.get(Transaction, row_id) is None
 
     def test_the_archive_hides_the_empty_row_and_keeps_the_holding_one(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """Ruling R-CC63: "Archive hides only rows that hold nothing".
 
@@ -242,7 +239,7 @@ class TestTheAccountDoor:
     """
 
     def test_a_hidden_transfer_whose_payments_went_goes_with_the_account(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """Ruling R-CC65: the cleanup deleted the hidden row AND its money.
 
@@ -266,7 +263,7 @@ class TestTheAccountDoor:
             )
             db.session.commit()
             xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("60.00"),
                 settled_on=_day(seed_user),
             )
@@ -317,9 +314,7 @@ def _a_transfer_paid_and_undone(seed_user):
 class TestTheTransferDoors:
     """A recurring transfer whose payment was undone goes as one never paid does."""
 
-    def test_the_permanent_delete_takes_it(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_permanent_delete_takes_it(self, app, auth_client, seed_user):
         """No payment is recorded anywhere, so the definition and its transfer go."""
         with app.app_context():
             template, xfer = _a_transfer_paid_and_undone(seed_user)
@@ -334,9 +329,7 @@ class TestTheTransferDoors:
             assert db.session.get(TransferTemplate, template_id) is None
             assert db.session.get(Transfer, xfer_id) is None
 
-    def test_the_archive_removes_it_with_the_projected_ones(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_archive_removes_it_with_the_projected_ones(self, app, auth_client, seed_user):
         """The one transfer there is counts as projected, and is hidden."""
         with app.app_context():
             template, xfer = _a_transfer_paid_and_undone(seed_user)
@@ -372,7 +365,7 @@ class TestThePayPeriodDoors:
     """Truncate / regenerate lock a period holding one; reset refuses."""
 
     def test_the_lock_names_the_period_and_deletes_nothing(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The lock's sentence, and ``HOLDS_MOVEMENT`` in the classifier.
 
@@ -405,7 +398,7 @@ class TestThePayPeriodDoors:
             assert db.session.get(Transaction, row.id) is not None
 
     def test_the_badge_reads_the_ruled_label(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The settings page's lock chip for the period."""
         with app.app_context():
@@ -418,7 +411,7 @@ class TestThePayPeriodDoors:
             assert b"Holds a recorded payment or purchase" in response.data
 
     def test_a_paycheck_holding_only_a_correction_reads_editable(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """No "Posted" chip (ruling#2782): a loan's opening locks nothing.
 
@@ -429,9 +422,11 @@ class TestThePayPeriodDoors:
         with app.app_context():
             future = seed_periods_today[7]
             create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=future.start_date,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=future.start_date,
+                ),
             )
             db.session.commit()
             label = calendar_for(seed_user["user"].id).period_by_id(future.id).label
@@ -446,9 +441,7 @@ class TestThePayPeriodDoors:
             assert b"Editable" in row.group(0)
             assert b"Posted" not in response.data
 
-    def test_reset_refuses_while_a_row_holds_one(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_reset_refuses_while_a_row_holds_one(self, app, seed_user, seed_periods_today):
         """Ruling R-CC65: no Paid row anywhere, yet the wipe would take the $40."""
         with app.app_context():
             row = _purchase_in(seed_user, seed_periods_today[7])
@@ -507,9 +500,7 @@ class TestTheRowDoorsDeleteOfAMonth:
     grid does not show.
     """
 
-    def test_the_occurrence_is_emptied_and_its_line_freed(
-        self, app, db, seed_user,
-    ):
+    def test_the_occurrence_is_emptied_and_its_line_freed(self, app, seed_user):
         """The press withdraws what the dialog said, and the row goes, remembered on its item."""
         with app.app_context():
             template, row, created, line = _recurring_groceries_holding_kroger(
@@ -543,9 +534,7 @@ class TestTheRowDoorsDeleteOfAMonth:
             assert line.id not in lines_explained_on(seed_user["account"].id)
             assert _settled_cash(seed_user) == cash_with_purchase + Decimal("40.00")
 
-    def test_the_rendered_dialog_names_the_line_it_frees(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_rendered_dialog_names_the_line_it_frees(self, app, auth_client, seed_user):
         """R-CC75's dialog half, graded on the card the owner reads (review 1, L5).
 
         The delete button's ``hx-confirm`` on the recurring occurrence's card
@@ -576,7 +565,7 @@ class TestTheRowDoorsDeleteOfAMonth:
             ) in question
 
     def test_its_definition_then_deletes_and_its_period_does_not_lock(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A row the occurrence delete hides holds no money, so nothing refuses over it.
 

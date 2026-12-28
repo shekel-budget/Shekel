@@ -5,13 +5,11 @@ service compares the two exactly, so a configured origin in any other form
 would refuse every passkey.  Each form a browser never writes is refused.
 """
 
-from importlib import reload
-
 import pytest
 
-from app import config as config_module
-from app.config import TestConfig
+from app.config import configuration
 from app.utils.passkey_origin import relying_party_id
+from tests._configurations import production_environment
 
 
 @pytest.mark.parametrize("origin, host", [
@@ -48,33 +46,27 @@ def test_a_form_no_browser_writes_is_refused_by_name(origin):
 
 
 def test_the_suite_signs_for_its_own_pinned_origin():
-    """TestConfig pins the origin the software authenticator signs for."""
-    assert TestConfig.PASSKEY_ORIGIN == "https://shekel.test"
-    assert relying_party_id(TestConfig.PASSKEY_ORIGIN) == "shekel.test"
+    """The suite's configuration pins the origin the software authenticator signs for."""
+    origin = configuration("testing")["PASSKEY_ORIGIN"]
+    assert origin == "https://shekel.test"
+    assert relying_party_id(origin) == "shekel.test"
 
 
 def test_host_flask_run_defaults_to_the_address_it_serves(monkeypatch):
-    """With no PASSKEY_ORIGIN in the environment, DevConfig names http://localhost:5000.
-
-    ``app.config`` loads ``.env`` when it is imported, which would put back a
-    PASSKEY_ORIGIN a checkout's ``.env`` names, so the reload loads none.
-    """
-    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: False)
+    """With no PASSKEY_ORIGIN in the environment, development names http://localhost:5000."""
     monkeypatch.delenv("PASSKEY_ORIGIN", raising=False)
-    try:
-        assert reload(config_module).DevConfig.PASSKEY_ORIGIN == "http://localhost:5000"
-    finally:
-        reload(config_module)
+    assert configuration("development")["PASSKEY_ORIGIN"] == "http://localhost:5000"
 
 
 def test_the_environment_names_the_origin_for_dev_and_production(monkeypatch):
-    """An origin in the environment is DevConfig's and ProdConfig's; TestConfig keeps its own."""
-    monkeypatch.setenv("PASSKEY_ORIGIN", "https://budget.example.com")
-    try:
-        reloaded = reload(config_module)
-        assert reloaded.DevConfig.PASSKEY_ORIGIN == "https://budget.example.com"
-        assert reloaded.ProdConfig.PASSKEY_ORIGIN == "https://budget.example.com"
-        assert reloaded.TestConfig.PASSKEY_ORIGIN == "https://shekel.test"
-    finally:
-        monkeypatch.delenv("PASSKEY_ORIGIN", raising=False)
-        reload(config_module)
+    """An origin in the environment is development's and production's; the suite keeps its own."""
+    production_environment(monkeypatch, PASSKEY_ORIGIN="https://budget.example.com")
+    named = {
+        name: configuration(name)["PASSKEY_ORIGIN"]
+        for name in ("development", "production", "testing")
+    }
+    assert named == {
+        "development": "https://budget.example.com",
+        "production": "https://budget.example.com",
+        "testing": "https://shekel.test",
+    }

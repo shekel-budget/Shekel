@@ -69,9 +69,7 @@ def _generated(seed_user, period, *, is_envelope, companion_visible):
 class TestTracksPurchasesResolution:
     """Resolution of Transaction.tracks_purchases."""
 
-    def test_a_placed_row_reads_its_definition(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_placed_row_reads_its_definition(self, app, seed_user, seed_periods_today):
         """A one-off's row tracks purchases exactly when its definition does."""
         with app.app_context():
             tracking = _placed(
@@ -85,9 +83,7 @@ class TestTracksPurchasesResolution:
             assert tracking.tracks_purchases is True
             assert plain.tracks_purchases is False
 
-    def test_a_generated_row_reads_its_definition(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_generated_row_reads_its_definition(self, app, seed_user, seed_periods_today):
         """A recurring definition's row reads the definition's flag."""
         with app.app_context():
             txn_on = _generated(
@@ -105,9 +101,7 @@ class TestTracksPurchasesResolution:
 class TestVisibleToCompanionResolution:
     """Resolution of Transaction.visible_to_companion."""
 
-    def test_a_placed_row_reads_its_definition(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_placed_row_reads_its_definition(self, app, seed_user, seed_periods_today):
         """A one-off's row is visible exactly when its definition says so."""
         with app.app_context():
             visible = _placed(
@@ -121,9 +115,7 @@ class TestVisibleToCompanionResolution:
             assert visible.visible_to_companion is True
             assert private.visible_to_companion is False
 
-    def test_a_generated_row_reads_its_definition(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_generated_row_reads_its_definition(self, app, seed_user, seed_periods_today):
         """A recurring definition's row reads the definition's flag."""
         with app.app_context():
             txn_on = _generated(
@@ -191,9 +183,7 @@ class TestTheRowCarriesNoFlag:
             with pytest.raises(TypeError, match="cannot key a query"):
                 db.session.query(Transaction).filter(getattr(Transaction, flag))
 
-    def test_the_derived_flags_refuse_assignment(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_derived_flags_refuse_assignment(self, app, seed_user, seed_periods_today):
         """``tracks_purchases`` and ``visible_to_companion`` have no setter.
 
         A derivation that accepted a write would bind a plain instance

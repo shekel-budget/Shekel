@@ -6,6 +6,7 @@ owner-id reader, and the retired count is the intersection.
 import logging
 from datetime import date
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.services import pay_period_admin, pay_period_write
@@ -41,7 +42,7 @@ class TestAWriteTouchesNoRowItDidNotName:
     Graded as a statement census rather than argued.
     """
 
-    def test_recording_a_payday_issues_no_UPDATE(self, app, db, bare_user):
+    def test_recording_a_payday_issues_no_UPDATE(self, app, bare_user):
         """An append writes INSERTs, and touches no existing row.
 
         The whole-calendar rewrite this replaced emitted an ``UPDATE`` per row
@@ -88,7 +89,7 @@ class TestAWriteTouchesNoRowItDidNotName:
             ]
             assert updates == []
 
-    def test_retiring_a_payday_issues_no_UPDATE(self, app, db, bare_user):
+    def test_retiring_a_payday_issues_no_UPDATE(self, app, bare_user):
         """A truncate deletes rows, and touches no survivor.
 
         The other direction, and it is the one the deleted machinery worked
@@ -129,7 +130,7 @@ class TestAWriteTouchesNoRowItDidNotName:
             assert updates == []
 
     def test_an_existing_period_keeps_its_id_and_its_transactions(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Identity survives a later write, which is what the FKs rest on.
 
@@ -268,9 +269,7 @@ class TestTheWriterTakesIdsAndScopesThemToTheOwner:
     list, and returned ``len(doomed)`` whether or not those rows existed.
     """
 
-    def test_it_deletes_exactly_the_periods_the_ids_name(
-        self, app, db, seed_user,
-    ):
+    def test_it_deletes_exactly_the_periods_the_ids_name(self, app, seed_user):
         """Three ids in, three periods gone, three reported."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -288,7 +287,7 @@ class TestTheWriterTakesIdsAndScopesThemToTheOwner:
             assert doomed & survivors == set()
 
     def test_another_owners_id_retires_nothing_and_is_not_counted(
-        self, app, db, seed_user, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """The count is the intersection, never the size of the argument.
 
@@ -320,7 +319,7 @@ class TestTheWriterTakesIdsAndScopesThemToTheOwner:
             assert after == before
 
     def test_recording_a_batch_ignores_a_foreign_retiring_id(
-        self, app, db, seed_user, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """``record_paydays`` scopes ``retiring_ids`` the same way.
 
@@ -342,9 +341,7 @@ class TestTheWriterTakesIdsAndScopesThemToTheOwner:
             assert db.session.get(PayPeriod, foreign.id) is not None
             assert len(all_periods(user_id)) == 6
 
-    def test_an_id_naming_no_row_at_all_is_an_idempotent_no_op(
-        self, app, db, seed_user,
-    ):
+    def test_an_id_naming_no_row_at_all_is_an_idempotent_no_op(self, app, seed_user):
         """A stale id -- one a concurrent truncate already deleted -- changes nothing.
 
         The confirm-discard panel re-posts the id the user reviewed, so this is
@@ -373,9 +370,7 @@ class TestTheOwnerIdReader:
     is not a derived value and is not reached through one.
     """
 
-    def test_it_returns_every_id_and_only_this_owners(
-        self, app, db, seed_user, seed_second_periods,
-    ):
+    def test_it_returns_every_id_and_only_this_owners(self, app, seed_user, seed_second_periods):
         """Two owners, two disjoint answers."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -399,7 +394,7 @@ class TestTheOwnerIdReader:
                 bare_user["user"].id,
             ) == set()
 
-    def test_it_reads_no_column_a_derivation_could_move(self, app, db, seed_user):
+    def test_it_reads_no_column_a_derivation_could_move(self, app, seed_user):
         """The identity read is a bare id query, not a calendar.
 
         Graded as a statement census rather than by argument: an implementation
@@ -430,7 +425,7 @@ class TestTheRetiredCountIsTheIntersection:
     """
 
     def test_a_mixed_set_counts_and_deletes_only_the_owned_half(
-        self, app, db, seed_user, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """Two of this owner's ids, one foreign and one stale -> 2."""
         with app.app_context():
@@ -460,7 +455,7 @@ class TestTheRetiredCountIsTheIntersection:
             ) is not None
 
     def test_the_generated_event_reports_the_same_intersection(
-        self, app, db, seed_user, seed_second_periods, caplog,
+        self, app, seed_user, seed_second_periods, caplog,
     ):
         """``retired=`` counts what went, not the size of the argument.
 

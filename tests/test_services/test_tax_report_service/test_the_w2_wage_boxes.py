@@ -7,9 +7,11 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import PaycheckLineKindEnum
+from app.extensions import db
 from app.services.tax_report_service import compute_tax_report
+from tests._test_helpers import make_full_year_periods, make_tax_profile
 
-from ._helpers import _committed_profile, _make_full_year_periods, _add_pretax_deduction
+from ._helpers import _add_pretax_deduction
 
 
 # ── Pre-tax deductions ────────────────────────────────────────────
@@ -18,7 +20,7 @@ from ._helpers import _committed_profile, _make_full_year_periods, _add_pretax_d
 class TestPreTaxDeductions:
     """A 401k pre-tax line reduces box 1 and the liability taxable base."""
 
-    def test_box1_and_taxable_use_modeled_pretax(self, db, seed_user):
+    def test_box1_and_taxable_use_modeled_pretax(self, seed_user):
         """500/period pre-tax (26/year) = 13,000 modeled annual pre-tax.
 
         gross stays 130,000; box 1 = 130,000 - 13,000 = 117,000.
@@ -28,9 +30,9 @@ class TestPreTaxDeductions:
         Marginal = 22% (100,900 in (50,400, 105,700]).
         Schedule A state component == the hybrid state withholding.
         """
-        profile = _committed_profile(seed_user)
+        profile = make_tax_profile(seed_user)
         _add_pretax_deduction(profile, "500.0000")
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -51,7 +53,7 @@ class TestPreTaxDeductions:
             report.withholding.total.state
         )
 
-    def test_box1_floors_at_zero_when_pretax_exceeds_gross(self, db, seed_user):
+    def test_box1_floors_at_zero_when_pretax_exceeds_gross(self, seed_user):
         """6,000/period pre-tax against 5,000/period pay: box 1 is $0.00, never negative.
 
         finding#2660: box 1 is the year's income-tax wage by the engine's
@@ -62,9 +64,9 @@ class TestPreTaxDeductions:
         gave -26,000.00).  The line is income-tax only, so box 5 stays at the
         gross, 130,000.00.  The effective rate stays None (box 1 not positive).
         """
-        profile = _committed_profile(seed_user)
+        profile = make_tax_profile(seed_user)
         _add_pretax_deduction(profile, "6000.0000")
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -91,7 +93,7 @@ class TestAllPayrollTaxesLines:
     box 5 x 1.45%: the preview's wages and its withholding are one walk.
     """
 
-    def test_a_health_line_leaves_boxes_3_and_5(self, db, seed_user):
+    def test_a_health_line_leaves_boxes_3_and_5(self, seed_user):
         """200/period Health (26/year) = 5,200 off every wage box.
 
         gross = 5,000.00 x 26 = 130,000.00.
@@ -102,12 +104,12 @@ class TestAllPayrollTaxesLines:
         Box 6 = 26 x (4,800.00 x 1.45% =  69.60) = 1,809.60 = 124,800 x 1.45%.
         The line leaves the liability's taxable base too: annual pre-tax 5,200.
         """
-        profile = _committed_profile(seed_user)
+        profile = make_tax_profile(seed_user)
         _add_pretax_deduction(
             profile, "200.0000", name="Health",
             kind=PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -124,7 +126,7 @@ class TestAllPayrollTaxesLines:
         assert report.w2_preview.withheld.box4_ss_withheld == Decimal("7737.60")
         assert report.w2_preview.withheld.box6_medicare_withheld == Decimal("1809.60")
 
-    def test_both_kinds_part_at_boxes_3_and_5(self, db, seed_user):
+    def test_both_kinds_part_at_boxes_3_and_5(self, seed_user):
         """500/period 401k + 200/period Health: box 1 drops both, boxes 3 / 5 only Health.
 
         Annual pre-tax = (500 + 200) x 26 = 18,200; all-payroll-taxes = 5,200.
@@ -132,13 +134,13 @@ class TestAllPayrollTaxesLines:
         Box 3 = box 5 = 130,000 - 5,200 = 124,800 (the 401k stays in).
         Box 4 = 7,737.60 and box 6 = 1,809.60: the 401k moves neither.
         """
-        profile = _committed_profile(seed_user)
+        profile = make_tax_profile(seed_user)
         _add_pretax_deduction(profile, "500.0000")
         _add_pretax_deduction(
             profile, "200.0000", name="Health",
             kind=PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -161,7 +163,7 @@ class TestAllPayrollTaxesLines:
 class TestSocialSecurityWageCap:
     """Box 3 caps the Social Security wages at the year's SS wage base."""
 
-    def test_box3_capped_above_wage_base(self, db, seed_user):
+    def test_box3_capped_above_wage_base(self, seed_user):
         """260,000 salary (> 184,500 base) -> box 3 = 184,500; box 5 raw.
 
         gross = 10,000.00 a paycheck (260,000 / 26) * 26 = 260,000.00.
@@ -169,10 +171,10 @@ class TestSocialSecurityWageCap:
         Box 5 (Medicare wages) = 260,000 (raw gross, uncapped).
         Box 1 = 260,000 (no pre-tax).
         """
-        profile = _committed_profile(
+        profile = make_tax_profile(
             seed_user, name="High Earner", pay="10000.00",  # $260,000.00 a year / 26
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -189,7 +191,7 @@ class TestSocialSecurityWageCap:
             Decimal("10000.00"),
         ]
 
-    def test_the_lines_leave_box_3_before_the_cap(self, db, seed_user):
+    def test_the_lines_leave_box_3_before_the_cap(self, seed_user):
         """Gross above the wage base, Social Security wages below it: box 3 is not capped.
 
         gross = 7,200.00 x 26 = 187,200.00 (> 184,500); Health 200 x 26 = 5,200.
@@ -200,14 +202,14 @@ class TestSocialSecurityWageCap:
         Box 4 = 26 x (7,000.00 x 6.2% = 434.00) = 11,284.00 = 182,000 x 6.2%:
         the year never reaches the base, so no paycheck is capped.
         """
-        profile = _committed_profile(
+        profile = make_tax_profile(
             seed_user, name="Near The Base", pay="7200.00",  # $187,200.00 a year / 26
         )
         _add_pretax_deduction(
             profile, "200.0000", name="Health",
             kind=PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(
@@ -219,7 +221,7 @@ class TestSocialSecurityWageCap:
         assert report.w2_preview.wages.box3_ss_wages == Decimal("182000.00")
         assert report.w2_preview.withheld.box4_ss_withheld == Decimal("11284.00")
 
-    def test_box3_capped_after_the_lines_leave(self, db, seed_user):
+    def test_box3_capped_after_the_lines_leave(self, seed_user):
         """260,000 gross less 5,200 of Health: box 3 caps at the base, box 5 does not.
 
         Box 5 = 260,000 - 5,200 = 254,800.
@@ -229,14 +231,14 @@ class TestSocialSecurityWageCap:
         wages), then the 19th taxed only to the base, 11,439.00 - 10,936.80 =
         502.20, then nothing.
         """
-        profile = _committed_profile(
+        profile = make_tax_profile(
             seed_user, name="High Earner", pay="10000.00",  # $260,000.00 a year / 26
         )
         _add_pretax_deduction(
             profile, "200.0000", name="Health",
             kind=PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
         )
-        _make_full_year_periods(seed_user["user"])
+        make_full_year_periods(seed_user["user"])
         db.session.commit()
 
         report = compute_tax_report(

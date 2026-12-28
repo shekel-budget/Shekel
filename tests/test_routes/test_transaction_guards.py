@@ -20,6 +20,7 @@ from app.services import transfer_service
 from app.services import account_service
 from tests._events import events_of, payment_of
 from tests._test_helpers import (
+    LoanSpec,
     rendered_due_date,
     create_account_of_type,
     create_loan_account,
@@ -30,7 +31,6 @@ from tests._test_helpers import (
 )
 from app.models.amount_ownership import AmountOwnership
 from tests._cards import add_card
-from tests._events import payment_of
 
 
 def _create_savings(seed_user):
@@ -133,7 +133,7 @@ class TestASoftDeletedRowCannotBeSettled:
     """
 
     def test_mark_done_on_a_soft_deleted_row_is_not_found(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The route answers 404, and the row is left exactly as it was.
 
@@ -161,9 +161,7 @@ class TestASoftDeletedRowCannotBeSettled:
 class TestRegularTransactionUnaffected:
     """Verify guards do not interfere with regular transactions."""
 
-    def test_update_regular_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
-    ):
+    def test_update_regular_transaction(self, app, auth_client, seed_user, seed_periods_today):
         """PATCH on regular transaction works normally."""
         with app.app_context():
             txn = _create_regular_txn(seed_user, seed_periods_today)
@@ -180,9 +178,7 @@ class TestRegularTransactionUnaffected:
             # and the app's resolver is the reader (ruling R-BAL60).
             assert resolved_amount(txn) == Decimal("75.00")
 
-    def test_mark_done_regular_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
-    ):
+    def test_mark_done_regular_transaction(self, app, auth_client, seed_user, seed_periods_today):
         """Mark-done on regular transaction works normally."""
         with app.app_context():
             txn = _create_regular_txn(seed_user, seed_periods_today)
@@ -194,7 +190,7 @@ class TestRegularTransactionUnaffected:
             assert txn.status.name == "Paid"
 
     def test_mark_credit_regular_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Mark-credit on regular expense transaction works normally.
 
@@ -213,9 +209,7 @@ class TestRegularTransactionUnaffected:
             assert txn.status.name == "Paid"
             assert payment_of(txn).side.account_id == card.id
 
-    def test_cancel_regular_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
-    ):
+    def test_cancel_regular_transaction(self, app, auth_client, seed_user, seed_periods_today):
         """Cancel on regular transaction works normally."""
         with app.app_context():
             txn = _create_regular_txn(seed_user, seed_periods_today)
@@ -227,7 +221,7 @@ class TestRegularTransactionUnaffected:
             assert txn.status.name == "Cancelled"
 
     def test_delete_regular_one_off_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Delete on a regular one-off works normally."""
         with app.app_context():
@@ -240,7 +234,7 @@ class TestRegularTransactionUnaffected:
             assert db.session.get(Transaction, txn_id) is None
 
     def test_full_edit_regular_returns_transaction_form(
-        self, app, db, auth_client, seed_user, seed_periods_today
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Full edit for regular transaction returns transaction form."""
         with app.app_context():
@@ -265,7 +259,6 @@ class TestDueDatePatch:
     def test_patch_due_date_override(self, app, auth_client, seed_user, seed_periods_today):
         """PATCH due_date updates the transaction's due_date."""
         with app.app_context():
-            from datetime import date
             expense = db.session.query(TransactionType).filter_by(name="Expense").one()
 
             txn = one_off_row_of(
@@ -307,7 +300,6 @@ class TestDueDatePatch:
         (``test_both_sides_show_the_row_in_every_field_the_table_names``).
         """
         with app.app_context():
-            from datetime import date
 
             transfer = _create_test_transfer(seed_user, seed_periods_today)
             transfer_id = transfer.id
@@ -333,7 +325,6 @@ class TestDueDatePatch:
     ):
         """PATCH only due_date leaves amount, status, notes unchanged."""
         with app.app_context():
-            from datetime import date
             projected = db.session.query(Status).filter_by(name="Projected").one()
             expense = db.session.query(TransactionType).filter_by(name="Expense").one()
 
@@ -403,8 +394,10 @@ class TestLoanAccountTransactionGuard:
         """Build an amortizing loan owned by the seeded user."""
         return create_loan_account(
             seed_user, db.session,
-            principal=Decimal("200000.00"), rate=Decimal("0.06"),
-            origination_date=date(2026, 1, 1), name="Guard Loan",
+            LoanSpec(
+                name="Guard Loan", principal=Decimal("200000.00"), rate=Decimal("0.06"),
+                origination_date=date(2026, 1, 1),
+            ),
         )
 
     def _expense_form(self, seed_user, seed_periods_today, account_id):
@@ -426,7 +419,7 @@ class TestLoanAccountTransactionGuard:
         }
 
     def test_ad_hoc_create_on_loan_is_refused(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """POST /transactions onto a loan returns 422 and writes nothing.
 
@@ -447,7 +440,7 @@ class TestLoanAccountTransactionGuard:
             )
 
     def test_inline_create_on_loan_is_refused(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """POST /transactions/inline onto a loan returns 422 and writes nothing."""
         with app.app_context():
@@ -463,7 +456,7 @@ class TestLoanAccountTransactionGuard:
             )
 
     def test_inline_create_on_plain_account_still_succeeds(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Negative control: the SAME request on a non-loan account is accepted.
 
@@ -490,7 +483,7 @@ class TestLoanAccountTransactionGuard:
             assert after == before + 1
 
     def test_direct_income_on_a_credit_card_is_accepted_at_both_doors(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Second negative control: direct income on a CARD passes this guard.
 

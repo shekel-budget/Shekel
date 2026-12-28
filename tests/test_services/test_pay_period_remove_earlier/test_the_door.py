@@ -13,7 +13,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import PayPeriodRemovalRefused, PayPeriodUnresolved
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import (
@@ -51,7 +51,7 @@ def _record(user_id, first_payday, num_periods, rhythm):
         user_id=user_id, first_payday=first_payday,
         num_periods=num_periods, rhythm=rhythm,
     )
-    _db.session.commit()
+    db.session.commit()
     return periods
 
 
@@ -65,9 +65,7 @@ def _period_on(user_id, payday):
 class TestTheDoorRemovesTheHeadAndMovesThePhase:
     """``pay_period_admin.remove_earlier_pay_periods`` on an owner with no money."""
 
-    def test_it_removes_every_paycheck_before_the_one_picked(
-        self, app, db, bare_user,
-    ):
+    def test_it_removes_every_paycheck_before_the_one_picked(self, app, bare_user):
         """Start from 01-30: 01-02 and 01-16 go, the phase moves to 01-30."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -99,9 +97,7 @@ class TestTheDoorRemovesTheHeadAndMovesThePhase:
             assert removed == 0
             _unchanged(user_id, paydays, eras)
 
-    def test_the_last_paycheck_can_be_the_start_and_it_stays(
-        self, app, db, bare_user,
-    ):
+    def test_the_last_paycheck_can_be_the_start_and_it_stays(self, app, bare_user):
         """Start from the LAST paycheck: every other goes, that one stays.
 
         R-PC110's "the same rule refuses removing every paycheck", made
@@ -121,9 +117,7 @@ class TestTheDoorRemovesTheHeadAndMovesThePhase:
             assert _paydays(user_id) == [date(2026, 1, 30)]
             assert _stored_eras(user_id) == [(date(2026, 1, 30), 14, None, None)]
 
-    def test_the_phase_moves_to_the_nominal_day_of_a_displaced_payday(
-        self, app, db, bare_user,
-    ):
+    def test_the_phase_moves_to_the_nominal_day_of_a_displaced_payday(self, app, bare_user):
         """Thanksgiving 2030-11-28 is paid 11-27 under ``prior``; the phase is 11-28.
 
         Recorded from 11-14 on a fortnight under ``prior``: 11-14, 11-27
@@ -145,7 +139,7 @@ class TestTheDoorRemovesTheHeadAndMovesThePhase:
 
             assert _stored_eras(user_id) == [(date(2030, 11, 28), 14, None, None)]
 
-    def test_a_month_kind_era_moves_onto_its_clamped_day(self, app, db, bare_user):
+    def test_a_month_kind_era_moves_onto_its_clamped_day(self, app, bare_user):
         """Monthly on the 31st from 01-31: starting from 02-28 stores the 31st it means."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -162,7 +156,7 @@ class TestTheDoorRemovesTheHeadAndMovesThePhase:
                 date(2026, 2, 28), date(2026, 3, 31), date(2026, 4, 30),
             ]
 
-    def test_a_later_era_is_left_as_it_was(self, app, db, bare_user):
+    def test_a_later_era_is_left_as_it_was(self, app, bare_user):
         """Only the earliest era moves; the weekly one keeps its day."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -226,9 +220,7 @@ class TestTheEarliestRhythmKeepsAPaycheck:
                     user_id, _period_on(user_id, date(2026, 3, 19)).id,
                 )
 
-    def test_starting_from_the_earliest_rhythms_last_paycheck_is_admitted(
-        self, app, db, bare_user,
-    ):
+    def test_starting_from_the_earliest_rhythms_last_paycheck_is_admitted(self, app, bare_user):
         """02-19 stays, so the fortnight still pays a paycheck; its phase moves there."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -248,7 +240,7 @@ class TestTheEarliestRhythmKeepsAPaycheck:
 
 
     def test_its_refusal_leaves_the_rows_and_the_ledger_the_head_holds(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """R-PC110 refuses before the writer's first statement, so no savepoint is owed.
 
@@ -273,12 +265,12 @@ class TestTheEarliestRhythmKeepsAPaycheck:
             _record(user_id, last + timedelta(days=21), 3, rhythm_of(7))
             paydays, eras = _paydays(user_id), _stored_eras(user_id)
             rows = _rows_by_period(user_id)
-            worked_out = worked_out_totals(_db.session, user_id)
+            worked_out = worked_out_totals(db.session, user_id)
             # What the comparison below holds: Checking's seeded $1,000.00 opening.
             assert worked_out[(
-                seed_user["scenario"].id, linked_key_of(_db.session, seed_user["account"].id),
+                seed_user["scenario"].id, linked_key_of(db.session, seed_user["account"].id),
             )] == Decimal("1000.00")
-            assert _db.session.query(Transaction).filter(
+            assert db.session.query(Transaction).filter(
                 Transaction.pay_period_id.in_(head),
             ).count() == 2, "the head must hold the template bill the delete would take"
 
@@ -293,7 +285,7 @@ class TestTheEarliestRhythmKeepsAPaycheck:
             )
             _unchanged(user_id, paydays, eras)
             assert _rows_by_period(user_id) == rows
-            assert worked_out_totals(_db.session, user_id) == worked_out
+            assert worked_out_totals(db.session, user_id) == worked_out
 
 
 class TestTheDoorRefusesAnIdItCannotResolve:
@@ -334,9 +326,7 @@ class TestTheDoorRefusesAnIdItCannotResolve:
 class TestAStatedHistoryStaysBelowTheRecord:
     """R-PC104's predicate cannot fire after a removal: the record opens later."""
 
-    def test_a_removal_leaves_a_stated_history_below_the_new_first_payday(
-        self, app, db, bare_user,
-    ):
+    def test_a_removal_leaves_a_stated_history_below_the_new_first_payday(self, app, bare_user):
         """History 2025-12-05, the added paychecks removed: the record opens 01-02."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -364,13 +354,13 @@ def _rows_by_period(user_id):
     transactions = sorted(
         (periods[row.pay_period_id], row.id, row.name, row.status_id,
          row.is_deleted)
-        for row in _db.session.query(Transaction).filter(
+        for row in db.session.query(Transaction).filter(
             Transaction.pay_period_id.in_(list(periods)),
         )
     )
     transfers = sorted(
         (periods[row.pay_period_id], row.id, row.status_id, row.is_deleted)
-        for row in _db.session.query(Transfer).filter(
+        for row in db.session.query(Transfer).filter(
             Transfer.pay_period_id.in_(list(periods)),
         )
     )
@@ -393,7 +383,7 @@ class TestAnAddUndoneLeavesNothingBehind:
     """
 
     def test_paydays_eras_rows_and_the_worked_out_totals_come_back(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Add 3, remove them.
 
@@ -427,19 +417,19 @@ class TestAnAddUndoneLeavesNothingBehind:
             db.session.commit()
             paydays, eras = _paydays(user_id), _stored_eras(user_id)
             rows = _rows_by_period(user_id)
-            worked_out = worked_out_totals(_db.session, user_id)
+            worked_out = worked_out_totals(db.session, user_id)
             # What the comparison below holds: Savings' $500.00 opening, among others.
             assert worked_out[(
-                seed_user["scenario"].id, linked_key_of(_db.session, savings.id),
+                seed_user["scenario"].id, linked_key_of(db.session, savings.id),
             )] == Decimal("500.00")
 
             head = _added_head(user_id, 3)
             added = {period.id for period in head}
             db.session.commit()
-            assert _db.session.query(Transfer).filter(
+            assert db.session.query(Transfer).filter(
                 Transfer.pay_period_id.in_(added),
             ).count() == 2, "the added paychecks must hold the recurring transfer"
-            assert _db.session.query(Transaction).filter(
+            assert db.session.query(Transaction).filter(
                 Transaction.pay_period_id.in_(added),
             ).count() == 2, "the added paychecks must hold the template bill"
 
@@ -452,5 +442,5 @@ class TestAnAddUndoneLeavesNothingBehind:
             assert _paydays(user_id) == paydays
             assert _stored_eras(user_id) == eras
             assert _rows_by_period(user_id) == rows
-            assert worked_out_totals(_db.session, user_id) == worked_out
+            assert worked_out_totals(db.session, user_id) == worked_out
             assert_pay_period_invariants(db.session, user_id)

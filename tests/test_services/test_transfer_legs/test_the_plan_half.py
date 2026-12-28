@@ -14,6 +14,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.extensions import db
 from app.models.settled_figure import SettledFigure
 from app.models.transfer import Transfer
 from app.services.balance_at import ProjectionLevers
@@ -50,9 +51,8 @@ from ._helpers import (
 class TestTransferLegs:
     """The loader: which parents, on which side, and none that has settled."""
 
-    def test_each_account_gets_its_own_side(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_each_account_gets_its_own_side(self, app, seed_user, seed_periods):
+        """One transfer is money out for checking and money in for savings."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -78,8 +78,8 @@ class TestTransferLegs:
             ]
 
     def test_a_settled_a_cancelled_and_a_deleted_parent_yield_no_leg(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The plan half admits live still-Projected parents and nothing else.
 
         A settled transfer is the RECORD half's (its sides' records); a
@@ -90,7 +90,7 @@ class TestTransferLegs:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[1],
+                seed_user, checking, savings, seed_periods[1],
                 amount=_AMOUNT,
             )
             _cancelled_transfer(seed_user, checking, savings, seed_periods[2])
@@ -120,9 +120,7 @@ class TestTransferLegs:
 class TestTheCashFoldReadsTheParent:
     """The general case: every account's plan derives its transfer legs."""
 
-    def test_the_plan_holds_the_transfers_leg_once(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_plan_holds_the_transfers_leg_once(self, app, seed_user, seed_periods):
         """``planned_cash_rows`` carries the transfer's leg once, on its from-side.
 
         The leg half derives the leg from the transfer.  The case also read
@@ -153,9 +151,7 @@ class TestTheCashFoldReadsTheParent:
                 (transfer.id, False),
             ]
 
-    def test_both_sides_fold_the_parent_to_the_cent(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_both_sides_fold_the_parent_to_the_cent(self, app, seed_user, seed_periods):
         """Worked: $250.00 checking -> savings lands -$250.00 and +$250.00."""
         with app.app_context():
             checking = seed_user["account"]
@@ -181,9 +177,7 @@ class TestTheCashFoldReadsTheParent:
                 == _AMOUNT
             )
 
-    def test_a_leg_lands_on_its_transfers_due_date(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_leg_lands_on_its_transfers_due_date(self, app, seed_user, seed_periods):
         """The landing day is the TRANSFER's due date, on both sides.
 
         The $250.00 checking -> savings transfer is created due on the 3rd
@@ -229,9 +223,7 @@ class TestTheCashFoldReadsTheParent:
                 savings_opening + _AMOUNT
             )
 
-    def test_the_fold_reads_the_plan_relation_once(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_fold_reads_the_plan_relation_once(self, app, seed_user, seed_periods):
         """ONE statement against ``budget.transfers`` for a whole account's plan.
 
         The leg loader is a set load, not a per-row walk: three projected
@@ -272,8 +264,9 @@ class TestThePlanDoorOverLegs:
     """
 
     def test_an_income_and_an_expense_leg_reduce_on_their_own_sides(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
+        """One transfer adds its ``$250.00`` on savings' side and takes it off on checking's."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -295,8 +288,8 @@ class TestThePlanDoorOverLegs:
             ) == {(transfer.id, savings.id): _AMOUNT}
 
     def test_a_leg_of_a_parent_that_is_not_projected_is_skipped(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The door re-checks the PARENT's status, as it does a row's.
 
         The loader admits only still-Projected parents; the door does not
@@ -307,7 +300,7 @@ class TestThePlanDoorOverLegs:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[1],
+                seed_user, checking, savings, seed_periods[1],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -344,8 +337,9 @@ class TestTheContributionFeedsReadTheParent:
     """Sites 3 and 4: what a transfer puts into an investment account is the parent's."""
 
     def test_a_projected_contribution_is_the_parents_amount_unconfirmed(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
+        """A planned ``$250.00`` into a 401k counts on its payday at ``$250.00``, not yet paid."""
         with app.app_context():
             period = seed_periods[2]
             account = make_investment_account(
@@ -366,8 +360,8 @@ class TestTheContributionFeedsReadTheParent:
             assert _recorded(basis, account) == {period.start_date: _AMOUNT}
 
     def test_a_cancelled_contribution_links_the_account_and_counts_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The link set is read off the parents in EVERY status."""
         with app.app_context():
             period = seed_periods[2]
@@ -384,8 +378,8 @@ class TestTheContributionFeedsReadTheParent:
 
     @pytest.mark.parametrize("moved", [Decimal("240.00"), Decimal("260.00")])
     def test_a_settled_contribution_is_its_record_confirmed(
-        self, app, db, seed_user, seed_periods, moved,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods, moved,
+    ):
         """The RECORD half is the to-side's record, confirmed, at what it recorded.
 
         $240.00 where the plan says $250.00, and $260.00, the direction that
@@ -398,7 +392,7 @@ class TestTheContributionFeedsReadTheParent:
                 seed_user, db.session, period, Decimal("1000.00"), name="401k",
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account, period,
+                seed_user, seed_user["account"], account, period,
                 amount=_AMOUNT, settled_amount=moved,
             )
             db.session.commit()
@@ -432,8 +426,8 @@ class TestATransferClosedAtZeroIsCountedByNeitherHalf:
     """
 
     def test_a_settled_transfer_with_no_side_record_is_counted_by_neither(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Settled with no record on either side, the $250.00 transfer moves nothing.
 
         The parent's status is written Done directly, beside the figure a

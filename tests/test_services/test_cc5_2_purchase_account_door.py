@@ -32,6 +32,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     generate_row_of,
+    LoanSpec,
     make_expense_template,
     typed,
 )
@@ -74,9 +75,7 @@ def _swipe(row, user_id, account_id=None, **overrides):
 class TestWhichAccountAPurchaseNames:
     """The account is the caller's, else the row's; the design's two facts hold."""
 
-    def test_no_account_named_is_the_rows(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_no_account_named_is_the_rows(self, app, seed_user, seed_periods):
         """Every caller but the add-purchase form states nothing: the row's account.
 
         The byte-identical default the form keeps while the owner has no card
@@ -90,8 +89,8 @@ class TestWhichAccountAPurchaseNames:
             assert entry.side.account_id == row.account_id
 
     def test_a_card_swipe_in_a_checking_envelope_is_a_movement_on_the_card(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Design 3.2's worked case, read by the readers it names.
 
         Ticked CC, the way a purchase goes on a card since ruling#3227
@@ -123,9 +122,33 @@ class TestWhichAccountAPurchaseNames:
             ]
             assert on_checking == []
 
+    def test_naming_the_card_files_what_the_tick_does(self, app, seed_user, seed_periods):
+        """A phone's "Paid with" posts the card itself, where the popup ticks CC.
+
+        It was refused, in a sentence sending the owner to the tick, until
+        step#7082's Decision made the phone's form one group of buttons.  Each of
+        the two $60.00 purchases is a movement on the card, on its way there, so
+        together they add $120.00 to what is owed and nothing leaves checking.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            row = _envelope(seed_user, seed_periods[0])
+            named = _swipe(row, seed_user["user"].id, account_id=card.id)
+            ticked = _swipe(row, seed_user["user"].id, on_card=True)
+            db.session.flush()
+
+            assert named.side.account_id == ticked.side.account_id == card.id
+            assert spent_on(row) == Decimal("120.00")
+            scenario_id = seed_user["scenario"].id
+            assert [
+                (one.side.id, one.amount)
+                for one in money_moved.on_its_way(card.id, scenario_id)
+            ] == [(named.ref, Decimal("-60.00")), (ticked.ref, Decimal("-60.00"))]
+            assert money_moved.on_its_way(seed_user["account"].id, scenario_id) == []
+
     def test_a_companion_files_the_owners_swipe_on_the_owners_card(
-        self, app, db, seed_user, seed_periods, seed_companion,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods, seed_companion,
+    ):
         """The gate is against the ROW's owner, never the caller (ruling **R-CC11**).
 
         A companion owns no account at all; a gate on ``user_id`` would refuse
@@ -149,9 +172,7 @@ class TestWhichAccountAPurchaseNames:
 class TestWhatTheDoorRefuses:
     """Foreign -> 404; archived, a card, holding no cash, or the flag beside the card -> refused."""
 
-    def test_another_owners_account_is_not_found(
-        self, app, db, seed_user, seed_periods, second_user,
-    ):  # pylint: disable=unused-argument
+    def test_another_owners_account_is_not_found(self, app, seed_user, seed_periods, second_user):
         """The security response rule: one answer for "not yours" and "no such row"."""
         with app.app_context():
             row = _envelope(seed_user, seed_periods[0])
@@ -162,9 +183,7 @@ class TestWhatTheDoorRefuses:
                 )
             assert not events_of(row)
 
-    def test_a_missing_account_is_not_found_the_same_way(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_missing_account_is_not_found_the_same_way(self, app, seed_user, seed_periods):
         """Same message, same exception: nothing distinguishes the two."""
         with app.app_context():
             row = _envelope(seed_user, seed_periods[0])
@@ -172,9 +191,7 @@ class TestWhatTheDoorRefuses:
                 _swipe(row, seed_user["user"].id, account_id=999_999)
             assert not events_of(row)
 
-    def test_an_archived_account_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_an_archived_account_is_refused(self, app, seed_user, seed_periods):
         """A new door does not copy the row doors' archived-account admission.
 
         Ruling **R-CC31**'s review named that admission as pre-existing at the
@@ -190,32 +207,7 @@ class TestWhatTheDoorRefuses:
                 _swipe(row, seed_user["user"].id, account_id=card.id)
             assert not events_of(row)
 
-    def test_a_card_other_than_the_rows_is_refused_naming_credit_and_cc(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
-        """"Paid from" never names a card other than the row's own (ruling#3227).
-
-        Credit puts a bill on a card and the CC tick puts a purchase on one,
-        so a hand-built post naming the card under "Paid from" is refused in
-        a sentence naming them, rather than filed on the card.
-        """
-        with app.app_context():
-            card = _card(seed_user)
-            row = _envelope(seed_user, seed_periods[0])
-            with pytest.raises(
-                ValidationError,
-                match=(
-                    r"^'Rewards Card' is a credit card, so a purchase cannot be "
-                    r"paid from it: Credit puts a bill on a card, and CC puts a "
-                    r"purchase on one\.$"
-                ),
-            ):
-                _swipe(row, seed_user["user"].id, account_id=card.id)
-            assert not events_of(row)
-
-    def test_an_account_that_holds_no_cash_is_refused_per_kind(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_an_account_that_holds_no_cash_is_refused_per_kind(self, app, seed_user, seed_periods):
         """ONE predicate, the picker's (ruling#3227): a loan, a 401(k), a CD, a house.
 
         Each is the owner's, active, and of a type ``is_liquid`` does not
@@ -227,7 +219,7 @@ class TestWhatTheDoorRefuses:
         """
         with app.app_context():
             outside = [
-                create_loan_account(seed_user, db.session, name="Car Loan"),
+                create_loan_account(seed_user, db.session, LoanSpec(name="Car Loan")),
                 create_account_of_type(seed_user, db.session, "401(k)", "Work 401k"),
                 create_account_of_type(seed_user, db.session, "CD", "12-month CD"),
                 create_account_of_type(seed_user, db.session, "Property", "House"),
@@ -242,8 +234,8 @@ class TestWhatTheDoorRefuses:
             assert not events_of(row)
 
     def test_every_account_that_holds_cash_is_admitted_per_kind(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Savings, an HYSA, a money market and a second checking: each files the purchase there.
 
         ruling#3227: "Paid from" lists the row's own account, then every
@@ -279,8 +271,8 @@ class TestWhatTheDoorRefuses:
             ) == []
 
     def test_a_row_living_outside_the_set_keeps_its_purchases_on_its_own_account(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The row's OWN account is always admitted, first in the list.
 
         A Savings envelope's purchase names Savings -- by default, and when
@@ -306,8 +298,8 @@ class TestWhatTheDoorRefuses:
             assert stated.side.account_id == savings.id
 
     def test_the_tick_beside_another_account_is_refused_and_alone_files_on_the_card(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The tick and "Paid from" may not both say where the money went; the tick alone names the card.
 
         task#2930 (ruling#2888): the CC tick says *this went on
@@ -335,8 +327,8 @@ class TestTheBooksBoundaryIsTheMovementsAccounts:
     """A card purchase is dated against the CARD's opening, by construction."""
 
     def test_a_card_purchase_cannot_be_dated_on_the_cards_opening_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """``money_writer`` asks of the ENTRY's account, whatever its row names.
 
         The card opened the day before the frozen today; checking's books
@@ -386,9 +378,7 @@ class TestTheBooksBoundaryIsTheMovementsAccounts:
 class TestTheUpdateDoorRefusesTheSameCombination:
     """The update door's tick on a purchase already on the card moves nothing."""
 
-    def test_ticking_cc_on_a_card_purchase_moves_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_ticking_cc_on_a_card_purchase_moves_nothing(self, app, seed_user, seed_periods):
         """The combination the add door refuses is unwritable at the edit door: its tick moves.
 
         Until task#3142 a tick here flipped the flag ON beside the

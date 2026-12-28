@@ -29,7 +29,6 @@ exist:
 from __future__ import annotations
 
 import ast
-import pathlib
 from datetime import timedelta
 from decimal import Decimal
 
@@ -37,6 +36,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 
 from app.opening_infrastructure import (
@@ -49,10 +49,9 @@ from app.opening_infrastructure import (
     apply_opening_infrastructure,
     remove_opening_infrastructure,
 )
+from tests._repo_root import REPO_ROOT
 
-_MIGRATIONS = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS = REPO_ROOT / "migrations" / "versions"
 
 #: The matched-line arm's own object names, as they appear in emitted SQL.
 _MATCHED_LINE_OBJECTS = (
@@ -769,7 +768,8 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
         spec.loader.exec_module(module)
         return module
 
-    def test_a_clean_database_is_allowed_through(self, app, db, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_clean_database_is_allowed_through(self, app):
         """The census runs its real SQL against the real schema.
 
         Not a formality: it is the arm that catches a census whose query does
@@ -781,9 +781,7 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
                 db.session.connection(),
             ) is None
 
-    def test_a_violating_member_stops_the_upgrade_and_is_NAMED(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_violating_member_stops_the_upgrade_and_is_NAMED(self, app, seed_user, seed_periods):
         """FIRING CONTROL: the refusal, and what it must tell an operator.
 
         The state is built by lifting the very constraint the census exists to
@@ -814,7 +812,7 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
 
             early = opened + timedelta(days=10)
             match_two_lines(
-                db.session, account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
 
@@ -856,9 +854,8 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
             assert "Census Offender" in message
             assert early.isoformat() in message
 
-    def test_the_refusal_hands_over_a_query_that_still_RUNS(
-        self, app, db, seed_user,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_refusal_hands_over_a_query_that_still_RUNS(self):
         """FIRING CONTROL for a diagnostic that dies with its transaction.
 
         ``migrations/env.py`` wraps the whole chain in ONE transaction, so the

@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.models.account import Account
 from tests._events import bought, event_of
@@ -50,9 +51,7 @@ class TestTheRecordedPostingDay:
     never guesses a posting day on the user's behalf.
     """
 
-    def test_the_grocery_bug_after_a_true_up(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_grocery_bug_after_a_true_up(self, app, seed_user, seed_periods):
         """The user-reported defect: three posted purchases against $500.
 
         est=500, settled_debit=106.86+249.71+105.77=462.34, outstanding=0,
@@ -72,9 +71,7 @@ class TestTheRecordedPostingDay:
 
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("37.66")
 
-    def test_partial_settled_and_outstanding(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_partial_settled_and_outstanding(self, app, seed_user, seed_periods):
         """A posted purchase reduces, an unobserved one floors, in one envelope.
 
         est=500, settled_debit=100, outstanding_debit=50, credit=0.
@@ -90,9 +87,7 @@ class TestTheRecordedPostingDay:
                 Decimal("350.00"), Decimal("50.00"), Decimal("400.00"),
             )
 
-    def test_settled_overspend_floors_at_zero(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_settled_overspend_floors_at_zero(self, app, seed_user, seed_periods):
         """Posted debits beyond the budget hold back nothing further.
 
         est=500, settled_debit=600, outstanding_debit=0, credit=0.
@@ -107,9 +102,7 @@ class TestTheRecordedPostingDay:
 
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("0.00")
 
-    def test_all_outstanding_reduces_to_the_legacy_formula(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_all_outstanding_reduces_to_the_legacy_formula(self, app, seed_user, seed_periods):
         """With nothing posted the three buckets collapse to the old two.
 
         est=500, outstanding_debit=200, credit=0.
@@ -126,9 +119,7 @@ class TestTheRecordedPostingDay:
                 Decimal("300.00"), Decimal("200.00"), Decimal("500.00"),
             )
 
-    def test_settled_debit_plus_credit_both_reduce(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_settled_debit_plus_credit_both_reduce(self, app, seed_user, seed_periods):
         """A posted debit and a credit reduce the same reservation.
 
         est=500, settled_debit=200, outstanding_debit=0, credit=100.
@@ -143,7 +134,7 @@ class TestTheRecordedPostingDay:
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("200.00")
 
     def test_a_new_purchase_has_no_posting_day_and_is_outstanding(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A purchase written without a posting day is OUTSTANDING, and safe.
 
@@ -173,7 +164,7 @@ class TestTheRecordedPostingDay:
             )
 
     def test_a_purchase_posted_after_the_statement_still_releases(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The case ruling **R-FM** RE-RULED: posted after the balance was read.
 
@@ -205,7 +196,7 @@ class TestTheRecordedPostingDay:
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("300.00")
 
     def test_a_purchase_posted_ON_the_statement_day_releases_too(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The other side of the retired boundary, answering identically.
 
@@ -229,9 +220,7 @@ class TestTheRecordedPostingDay:
 
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("300.00")
 
-    def test_the_accounts_assertion_history_is_not_an_input(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_accounts_assertion_history_is_not_an_input(self, app, seed_user, seed_periods):
         """ONE envelope, priced with its account's statement on either side.
 
         A ``$200.00`` purchase the bank took on 01-21, against the account's

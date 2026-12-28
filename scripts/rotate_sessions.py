@@ -31,7 +31,7 @@ every remember-me cookie ever issued is refused whatever this script does,
 and the app issues none (ruling#2406).
 
 Usage:
-    python scripts/rotate_sessions.py --confirm
+    python -m scripts.rotate_sessions --confirm
 
 The ``--confirm`` flag is mandatory: running without it prints a
 short usage hint and exits with code 1, never touching the database.
@@ -44,18 +44,12 @@ Test entry point:
 
 import argparse
 import logging
-import os
-import sys
 from datetime import datetime, timezone
 
-# Ensure the project root is on sys.path so 'app' and 'scripts' are
-# importable.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- this import must follow the sys.path
-# bootstrap above; 'scripts' is only importable once the project root
-# is on the path.
-from scripts._script_lib import (  # pylint: disable=wrong-import-position
+from app.models.user import User
+from app.services import sign_in_service
+from app.utils.log_events import AUTH, log_event
+from scripts._script_lib import (
     confirm_gate,
     parse_confirm_args,
     run_in_app_context,
@@ -85,23 +79,6 @@ def execute_rotation(db_session) -> int:
         - Emits a structured log event ``sessions_invalidated_global``
           at ``WARNING`` level with the user count.
     """
-    # Pylint: import-outside-toplevel -- importing anything under
-    # ``app`` executes ``app.config``, which reads ``os.environ`` at
-    # import time; deferring to call time keeps this module import
-    # side-effect-free (``--help`` and a missing ``--confirm`` never
-    # load app config) and preserves run_in_app_context's pre-import
-    # DATABASE_URL override contract.
-    from app.models.user import User  # pylint: disable=import-outside-toplevel
-    # Pylint: import-outside-toplevel -- same deferred app-import
-    # reason as the import directly above.
-    from app.services import sign_in_service  # pylint: disable=import-outside-toplevel
-    # Pylint: import-outside-toplevel -- same deferred app-import
-    # reason as the import directly above.
-    from app.utils.log_events import (  # pylint: disable=import-outside-toplevel
-        AUTH,
-        log_event,
-    )
-
     logger = logging.getLogger(__name__)
 
     now = datetime.now(timezone.utc)
@@ -166,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         Process exit code.  ``0`` on success, ``1`` when ``--confirm``
         was not supplied.
     """
-    refusal = confirm_gate(parse_args(argv), "rotate_sessions.py")
+    refusal = confirm_gate(parse_args(argv), "rotate_sessions")
     if refusal is not None:
         return refusal
     count = run_rotation()

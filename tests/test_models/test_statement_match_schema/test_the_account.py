@@ -5,46 +5,45 @@ name.
 import pytest
 import sqlalchemy.exc
 
+from app.extensions import db
 from app.models.statement_match import StatementMatch
 
-from ._helpers import _another_account, _a_line, _a_match, _a_member
+from ._helpers import (
+    _another_account, _a_line, _a_match, _a_member, _a_transaction, _an_entry,
+)
 
 
 class TestAMatchCannotSpanTwoAccounts:
     """The composite foreign keys, which is what makes the scope structural."""
 
-    def test_a_member_on_another_account_than_its_act_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_member_on_another_account_than_its_act_is_refused(self, seed_user):
         """A membership filed under an account its act does not name."""
-        match = _a_match(db, seed_user)
-        other = _another_account(db, seed_user)
-        line = _a_line(db, seed_user, account=other)
+        match = _a_match(seed_user)
+        other = _another_account(seed_user)
+        line = _a_line(seed_user, account=other)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_member(
-                db, match,
+                match,
                 account_id=other.id,
                 bank_statement_line_id=line.id,
             )
 
         assert "fk_statement_match_members_match_account" in str(caught.value)
 
-    def test_a_member_naming_another_accounts_line_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_member_naming_another_accounts_line_is_refused(self, seed_user):
         """The other direction: this account's act, that account's line.
 
         This is the arm a single-column foreign key could not express, and it
         is the one that matters -- it is how one bank's statement gets booked
         against another account's balance.
         """
-        match = _a_match(db, seed_user)
-        other = _another_account(db, seed_user, name="Third Checking")
-        line = _a_line(db, seed_user, account=other)
+        match = _a_match(seed_user)
+        other = _another_account(seed_user, name="Third Checking")
+        line = _a_line(seed_user, account=other)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_member(db, match, bank_statement_line_id=line.id)
+            _a_member(match, bank_statement_line_id=line.id)
 
         assert "fk_statement_match_members_line_account" in str(caught.value)
 
@@ -64,7 +63,7 @@ class TestTheSuperkeysExist:
         ("transactions", "uq_transactions_id_user"),
         ("transaction_templates", "uq_transaction_templates_id_user"),
     ])
-    def test_the_superkey_is_present(self, app, db, table, constraint):
+    def test_the_superkey_is_present(self, table, constraint):
         """Each composite key's target exists under the name it is keyed on."""
         found = db.session.execute(
             db.text(
@@ -82,7 +81,7 @@ class TestTheSuperkeysExist:
 class TestAnActsOwnerIsItsAccountsOwner:
     """``fk_statement_matches_owner`` -- the co-located key."""
 
-    def test_an_act_naming_another_user_is_refused(self, app, db, seed_user):
+    def test_an_act_naming_another_user_is_refused(self, seed_user):
         """A match recorded against an account its claimed owner does not own."""
         from app.models.user import User  # local: schema test only
         from app.services import auth_service
@@ -95,9 +94,10 @@ class TestAnActsOwnerIsItsAccountsOwner:
         db.session.add(stranger)
         db.session.flush()
 
+        purchase = _an_entry(seed_user, _a_transaction(seed_user))
         db.session.add(StatementMatch(
             account_id=seed_user["account"].id, user_id=stranger.id,
-            filed_at_import=False,
+            filed_at_import=False, rest_entry_id=purchase.id,
         ))
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             db.session.flush()

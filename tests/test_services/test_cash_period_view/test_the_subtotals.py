@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import cash_ledger, transaction_service
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
 from tests._cards import add_card
@@ -20,7 +21,7 @@ from tests._test_helpers import (
     reassert_balance_on,
     restate_account_opening,
 )
-from tests.test_services.test_cash_fold._helpers import _instant
+from tests._settle_days import display_instant
 
 from ._helpers import _ONE_DAY, _BOOKS_OPEN_ON, _EARLY_AS_OF, _view
 
@@ -35,9 +36,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
     difference rather than a claim.
     """
 
-    def test_a_settled_row_counts_where_the_old_subtotal_read_zero(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_settled_row_counts_where_the_old_subtotal_read_zero(self, seed_user, seed_periods):
         """A settled income and a settled expense, plus one still-projected row.
 
         Period 2 (2026-01-30..02-12) carries a ``$500.00`` income settled 02-03,
@@ -121,9 +120,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
         assert unpaid_only_expense == Decimal("75.00")
         assert figures.expense - unpaid_only_expense == Decimal("200.00")
 
-    def test_a_settled_envelope_counts_its_dated_debit_purchases(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_settled_envelope_counts_its_dated_debit_purchases(self, seed_user, seed_periods):
         """Purchases on a card never left checking, so they are not its expense.
 
         A ``$200.00`` envelope in period 2 settled from its purchases: a
@@ -161,8 +158,8 @@ class TestTheSubtotalsCountEveryAttributedRow:
         assert figures.balance == Decimal("880.00")
 
     def test_a_row_counts_on_its_TYPE_row_even_when_its_cash_leg_inverts(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The one shape where the leg's SIGN and the row's TYPE disagree.
 
         A Groceries envelope in period 2 whose only purchase is a ``$30.00``
@@ -205,8 +202,8 @@ class TestTheSubtotalsCountEveryAttributedRow:
         assert figures.balance == Decimal("1030.00")
 
     def test_a_projected_envelope_counts_its_entries_aware_reservation(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """A partially-spent envelope counts on BOTH sides, and they sum.
 
         A ``$200.00`` Groceries envelope due 2026-02-10 in period 2, carrying one
@@ -251,7 +248,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
         # seeded account asserts only its origination, dated on the bootstrap
         # day before the calendar, so a case turning on which day was last
         # asserted names it.
-        reassert_balance_on(db.session, account, _instant(2026, 1, 31))
+        reassert_balance_on(db.session, account, display_instant(2026, 1, 31))
         txn = create_envelope_txn(
             seed_user, db.session, seed_periods[2], "Groceries",
             Decimal("200.00"),
@@ -284,9 +281,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
     Checking it is a check, and that row reads ``$0.00`` (step#1226).
     """
 
-    def test_timing_a_row_that_settled_outside_its_own_column(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_timing_a_row_that_settled_outside_its_own_column(self, seed_user, seed_periods):
         """Budgeted to period 3, paid in period 5: two timings that cancel.
 
         A ``$300.00`` expense attributed to period 3 (2026-02-13..02-26) but
@@ -331,9 +326,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
             budgeted.period_timing + moved.period_timing == Decimal("0.00")
         )
 
-    def test_a_true_up_is_the_remainder_no_row_can_explain(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_true_up_is_the_remainder_no_row_can_explain(self, seed_user, seed_periods):
         """The user asserts a new balance mid-period; no transaction moved.
 
         Opening ``$1,000.00`` on the seeded bootstrap day, then a true-up on
@@ -357,7 +350,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         scenario = seed_user["scenario"]
         append_balance_assertion(
             db.session, account, Decimal("1500.00"),
-            _instant(2026, 3, 1),
+            display_instant(2026, 3, 1),
         )
         db.session.commit()
 
@@ -370,8 +363,8 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         assert figures.balance == Decimal("1500.00")
 
     def test_the_OPENING_EQUITY_books_nothing_but_a_correction_to_it_does(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """Plan step X-f3c-2a: the SEED is level; the assertion is movement.
 
         Books opened at ``$1,000.00`` on 2025-12-31, asserted 2026-01-05 inside
@@ -411,7 +404,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         # It used to be the seeded account's origination re-stamped onto that
         # day; the table is append-only, so the case states the balance it
         # needs on the day it names, which is what an owner does.
-        reassert_balance_on(db.session, account, _instant(2026, 1, 5))
+        reassert_balance_on(db.session, account, display_instant(2026, 1, 5))
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("400.00"),
             settled_on=date(2026, 1, 3), name="pre-assertion spend",
@@ -433,9 +426,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         )
         assert folded[seed_periods[0].start_date - _ONE_DAY] == Decimal("1000.00")
 
-    def test_the_clamp_moves_an_overdue_plan_out_of_its_own_column(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_clamp_moves_an_overdue_plan_out_of_its_own_column(self, seed_user, seed_periods):
         """Ruling R-G: a plan cannot have already happened.
 
         A ``$50.00`` bill budgeted to period 5 (2026-03-13..03-26) due

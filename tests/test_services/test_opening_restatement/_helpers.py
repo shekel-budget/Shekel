@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import sqlalchemy as sa
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.services.ledger_lines import linked_key
 from app.services.transaction_service import delete_transaction
 from tests._events import all_events, paid
@@ -41,7 +41,7 @@ _OPENED_ON_IN_SQL = "SELECT budget.account_books_opened_on(:a)"
 
 def _openings(account):
     """Return *account*'s opening rows as tuples, oldest recorded first."""
-    return _db.session.execute(
+    return db.session.execute(
         sa.text(_ALL_OPENINGS), {"a": account.id},
     ).fetchall()
 
@@ -60,7 +60,7 @@ def _cash_account(
     :func:`_opening_count` before, compared after.
     """
     return create_account_of_type(
-        seed_user, _db.session, kind, name,
+        seed_user, db.session, kind, name,
         anchor_balance=anchor_balance,
     )
 
@@ -90,7 +90,7 @@ def _linked_ledger_total(scenario_id, account, entry_date):
     """
     return lines_net(
         line
-        for line in unbudgeted_lines(_db.session, linked_key(account), scenario_id)
+        for line in unbudgeted_lines(db.session, linked_key(account), scenario_id)
         if line.entry_date == entry_date
     )
 
@@ -105,12 +105,12 @@ def _paid_and_deleted(seed_user, period, account):
     """
     bill = generate_row_of(
         make_expense_template(
-            _db.session, seed_user, "25.00", name="Deleted once paid", account=account,
+            db.session, seed_user, "25.00", name="Deleted once paid", account=account,
         ),
         period,
     )
     paid(bill, on=period.start_date)
     delete_transaction(bill, seed_user["user"].id)
-    _db.session.flush()
+    db.session.flush()
     assert not all_events()
     return period.start_date

@@ -27,11 +27,8 @@ from app.extensions import db
 from app.services import match_press
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import match_on
-from tests.test_services.test_cc5_4a5_shown_lines import (
-    _Events,
-    _matched_hotel,
-    _record_zero,
-)
+from tests._test_helpers import LogCapture
+from tests.test_services.test_cc5_4a5_shown_lines import _matched_hotel, _record_zero
 
 
 def _withdrawals(events):
@@ -54,7 +51,7 @@ class TestTheEventIsLoggedAtTheClose:
         with app.app_context():
             hotel, line = _matched_hotel(seed_user)
 
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 with match_press.Press(
                     match_press.Shown(frozenset({line.id})),
                 ) as press:
@@ -66,11 +63,11 @@ class TestTheEventIsLoggedAtTheClose:
             assert match_on(line.id) is None
 
     def test_a_save_refused_after_the_call_logs_nothing(self, app, seed_user):
-        """The same withdrawal, then the door fails: rolled back, and no event claims it happened."""
+        """The same withdrawal, then the door fails: rolled back, and no event claims it."""
         with app.app_context():
             hotel, line = _matched_hotel(seed_user)
 
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 with pytest.raises(_AfterTheCall):
                     with match_press.Press(
                         match_press.Shown(frozenset({line.id})),
@@ -101,7 +98,7 @@ class TestAnUnnamedLineStopsTheSaveAtOnce:
         with app.app_context():
             hotel, line = _matched_hotel(seed_user)
 
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 with pytest.raises(PageOutOfDate):
                     with match_press.Press(match_press.NOTHING_SHOWN) as press:
                         _record_zero(hotel, press=press)

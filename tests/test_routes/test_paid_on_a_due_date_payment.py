@@ -227,7 +227,7 @@ class TestThePopoverSaysWhichDayTheCardHolds:
     ):
         """The Jan 16 payoff, matched to checking's Jan 20 bank line.
 
-        Checking's box reads Jan 20, bank-shown.  The card's is empty, and its
+        Checking's box reads Jan 20, from the bank's line.  The card's is empty, and its
         caption reads "01-16 (a guess)"; it read "same as Checking, 01-16".
         """
         with app.app_context():
@@ -244,4 +244,4 @@ class TestThePopoverSaysWhichDayTheCardHolds:
 
             assert "01-16 (a guess)" in page
             assert "same as" not in page
-            assert "bank-shown" in page
+            assert "From the bank's 1/20 $800.00 line." in " ".join(page.split())

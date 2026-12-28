@@ -117,7 +117,6 @@ class TestCategoryEdit:
             )
             db.session.commit()
             cat_id = cat.id
-            txn_id = txn.id
 
             auth_client.post(
                 f"/categories/{cat_id}/edit",
@@ -179,9 +178,7 @@ class TestCategoryEdit:
             db.session.refresh(cat)
             assert cat.item_name == "Gas"
 
-    def test_edit_category_idor(
-        self, app, auth_client, seed_user,
-    ):
+    def test_edit_category_idor(self, app, auth_client):
         """Editing another user's category returns 404 (security: same as nonexistent)."""
         with app.app_context():
             other = _create_other_user_category()
@@ -196,7 +193,7 @@ class TestCategoryEdit:
             db.session.refresh(other["category"])
             assert other["category"].group_name == "Other"
 
-    def test_edit_category_nonexistent(self, app, auth_client, seed_user):
+    def test_edit_category_nonexistent(self, app, auth_client):
         """Editing a nonexistent category returns 404 (security)."""
         with app.app_context():
             resp = auth_client.post(
@@ -299,7 +296,7 @@ class TestCategoryEdit:
 class TestCategoryGroupDropdown:
     """Tests for the group name dropdown on category add and edit forms."""
 
-    def test_add_form_shows_group_dropdown(self, app, auth_client, seed_user):
+    def test_add_form_shows_group_dropdown(self, app, auth_client):
         """Add form contains a select dropdown with existing groups and 'Add new group'."""
         with app.app_context():
             resp = auth_client.get("/settings?section=categories")
@@ -316,7 +313,7 @@ class TestCategoryGroupDropdown:
             # The line for adding a new group, which names none.
             assert '<option value="">+ Add new group</option>' in html
 
-    def test_add_form_groups_sorted_alphabetically(self, app, auth_client, seed_user):
+    def test_add_form_groups_sorted_alphabetically(self, app, auth_client):
         """Dropdown options are sorted alphabetically, with 'Add new group' last."""
         with app.app_context():
             resp = auth_client.get("/settings?section=categories")
@@ -437,7 +434,7 @@ class TestCategoryGroupDropdown:
             assert f'id="edit-group-custom-{cat_a.id}"' in html
             assert f'id="edit-group-custom-{cat_b.id}"' in html
 
-    def test_group_dropdown_reflects_newly_created_group(self, app, auth_client, seed_user):
+    def test_group_dropdown_reflects_newly_created_group(self, app, auth_client):
         """Creating a category with a new group adds it to the dropdown on next load."""
         with app.app_context():
             auth_client.post("/categories", data={
@@ -450,7 +447,7 @@ class TestCategoryGroupDropdown:
 
             assert '<option value="NewGroup">' in html
 
-    def test_htmx_row_partial_includes_dropdown(self, app, auth_client, seed_user):
+    def test_htmx_row_partial_includes_dropdown(self, app, auth_client):
         """HTMX-created category row includes group dropdown in its edit form."""
         with app.app_context():
             resp = auth_client.post("/categories", data={

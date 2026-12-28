@@ -54,7 +54,7 @@ def _a_card(seed_user):
 class TestBothDirections:
     """Down removes the one row, up puts it back, and up twice is up once."""
 
-    def test_down_then_up_twice(self, app, db):
+    def test_down_then_up_twice(self, app):
         """The label is written out: comparing the row to itself grades nothing."""
         with app.app_context():
             before = _sources()
@@ -71,7 +71,7 @@ class TestBothDirections:
 class TestTheDowngradeRefuses:
     """What the bank said is the owner's to delete, never a downgrade's."""
 
-    def test_while_an_IMPORT_names_the_source(self, app, db, seed_user):
+    def test_while_an_IMPORT_names_the_source(self, app, seed_user):
         """One import holding one line: an import, a pairing and a line id."""
         with app.app_context():
             card = _a_card(seed_user)
@@ -89,7 +89,7 @@ class TestTheDowngradeRefuses:
 
             assert _sources() == before
 
-    def test_while_only_a_PAIRING_names_it(self, app, db, seed_user):
+    def test_while_only_a_PAIRING_names_it(self, app, seed_user):
         """A row the RESTRICT key would refuse in the database's own words."""
         with app.app_context():
             db.session.add(AccountExternalIdentity(

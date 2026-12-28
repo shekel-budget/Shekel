@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- An App With the Rate Limiter On, for a Test About a Limit
 
-The suite's app runs with the limiter off (``TestConfig.RATELIMIT_ENABLED``),
+The suite's app runs with the limiter off (``RATELIMIT_ENABLED``),
 so a test about a limit builds an app of its own with it on from the start, as
 production runs it (:func:`limited_app`), and sends each request from the
 address production would see: a client's, arriving through nginx
@@ -18,31 +18,24 @@ Two browsers a test about a signed-in budget needs: the owner's, signed in
 
 from contextlib import contextmanager
 
-from app import CONFIG_MAP, create_app
 from app.extensions import db
 from app.rate_limits import limiter
+from tests._configurations import suite_app_with
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 
-#: An address on ``TestConfig.FORWARDED_ALLOW_IPS``, as nginx is in production.
+#: An address on the suite's ``FORWARDED_ALLOW_IPS``, as nginx is in production.
 NGINX_ADDRESS = "172.32.0.4"
 
 
 @contextmanager
-def limited_app(monkeypatch):
+def limited_app():
     """Build an app with the limiter on from the start, and turn it off after.
-
-    Args:
-        monkeypatch: The test's ``monkeypatch``, which undoes the change to the
-            config class once the test ends.
 
     Yields:
         The app.
     """
-    # ``app.CONFIG_MAP``, the class ``create_app`` reads, whichever class a
-    # test that reloads ``app.config`` has left ``app.config.TestConfig`` as.
-    monkeypatch.setattr(CONFIG_MAP["testing"], "RATELIMIT_ENABLED", True)
-    limited = create_app("testing")
+    limited = suite_app_with(RATELIMIT_ENABLED=True)
     try:
         yield limited
     finally:

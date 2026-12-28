@@ -21,7 +21,7 @@ import pytest
 from sqlalchemy import inspect
 from sqlalchemy.orm import selectinload
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
@@ -51,6 +51,7 @@ from ._helpers import (
     _OLD_PRICE,
     _PRICE_ROSE_ON,
     _basis_for,
+    _loaded,
     _loan_payment,
     _mortgage,
     _priced_template,
@@ -88,8 +89,8 @@ def _transfer_definition(seed_user, to_account, number):
         newest_to_account_id=to_account.id,
         name=f"Contribution {number}",
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     template_amount_service.set_amount(
         template, _OLD_PRICE, effective_on=_PRICE_ROSE_ON,
     )
@@ -153,7 +154,7 @@ def _many_definitions(seed_user):
         each id list ascending.
     """
     savings = create_savings_account(
-        seed_user, _db.session, "Money Market", Decimal("5000.00"),
+        seed_user, db.session, "Money Market", Decimal("5000.00"),
     )
     transactions = [
         _priced_template(seed_user, name=f"Bill {number}")
@@ -163,34 +164,12 @@ def _many_definitions(seed_user):
         _transfer_definition(seed_user, savings, number)
         for number in range(_MANY)
     ]
-    _db.session.commit()
+    db.session.commit()
     return (
         sorted(template.id for template in transactions),
         sorted(template.id for template in transfers),
         savings.id,
     )
-
-
-def _loaded(table, ids, *, options=(), expired=False):
-    """Load the definitions *ids* afresh, as asked; the caller HOLDS the list.
-
-    The session is emptied first, so nothing a previous measurement loaded is
-    in its identity map.  *expired* commits after the load, which expires
-    every attribute of every definition.  The list must be held while it is
-    priced: the identity map holds weak references, and a definition nothing
-    holds is fetched again, rightly.
-    """
-    _db.session.expunge_all()
-    templates = (
-        _db.session.query(table)
-        .options(*options)
-        .filter(table.id.in_(ids))
-        .order_by(table.id)
-        .all()
-    )
-    if expired:
-        _db.session.commit()
-    return templates
 
 
 #: Each door, the kind of definition it is measured over, and how a set of
@@ -228,9 +207,7 @@ class TestOneDefinitionCostsWhatTwentyDo:
 
     @pytest.mark.parametrize("expired", [False, True], ids=["bare", "expired"])
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_twenty_definitions_cost_the_statements_one_does(
-        self, app, db, seed_user, door, expired,
-    ):
+    def test_twenty_definitions_cost_the_statements_one_does(self, seed_user, door, expired):
         """Twenty definitions read the same tables, in the same order, as one."""
         transaction_ids, transfer_ids, destination = _many_definitions(seed_user)
         table, price = _DOORS[door]
@@ -267,16 +244,12 @@ class TestALoadedSetOfDefinitionsCostsNothing:
     """
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_a_loaded_set_prices_with_no_statement(
-        self, app, db, seed_user, door,
-    ):
+    def test_a_loaded_set_prices_with_no_statement(self, seed_user, door):
         """Twenty definitions loaded with the options: no statement."""
         transaction_ids, transfer_ids, destination = _many_definitions(seed_user)
         table, price = _DOORS[door]
         ids = transaction_ids if table is TransactionTemplate else transfer_ids
-        templates = _loaded(
-            table, ids, options=_load_options(DEFINITION[table]),
-        )
+        templates = _loaded(table, ids, *_load_options(DEFINITION[table]))
 
         priced, statements = capture_sql_statements(
             lambda: price(templates, destination),
@@ -298,7 +271,7 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
     """
 
     def test_a_paycheck_definition_prices_with_no_statement(
-        self, app, db, seed_user, seed_periods, tax_law,
+        self, seed_user, seed_periods, tax_law,
     ):
         """A paycheck definition loaded with its salary link alone: no statement."""
         tax_law(NO_TAX_LAW)
@@ -312,7 +285,7 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         basis = _basis_for(seed_user)
         [paycheck] = _loaded(
             TransactionTemplate, [paycheck.id],
-            options=(selectinload(TransactionTemplate.salary_profiles),),
+            selectinload(TransactionTemplate.salary_profiles),
         )
         # $104,000.00 a year over 26 paychecks, untaxed.
         assert basis.salary.net_on(paycheck.id, saved) == Decimal("4000.00")
@@ -331,9 +304,8 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         assert "amount_versions" in inspect(paycheck).unloaded
         assert list(priced.values()) == [Decimal("4000.00")]
 
-    def test_a_derive_mode_definition_prices_with_no_statement(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_derive_mode_definition_prices_with_no_statement(self, seed_user):
         """A derive-mode loan payment's definition with its two settings rows loaded: no statement.
 
         Its series holds the $1,300.00 stated when it was made, dormant in
@@ -349,10 +321,8 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         basis = _basis_for(seed_user)
         [template] = _loaded(
             TransferTemplate, [payment.transfer_template_id],
-            options=(
-                selectinload(TransferTemplate.settings),
-                selectinload(TransferTemplate.card_payment_settings),
-            ),
+            selectinload(TransferTemplate.settings),
+            selectinload(TransferTemplate.card_payment_settings),
         )
         # P&I $1,199.10 + escrow $300.00.
         assert basis.loans.derive_cash(
@@ -414,7 +384,7 @@ def _every_arm(seed_user, seed_periods):
         The :class:`_Arms`.
     """
     savings = create_savings_account(
-        seed_user, _db.session, "Money Market", Decimal("5000.00"),
+        seed_user, db.session, "Money Market", Decimal("5000.00"),
     )
     transaction = _priced_template(seed_user)
     transfer = _transfer_definition(seed_user, savings, 0)
@@ -427,7 +397,7 @@ def _every_arm(seed_user, seed_periods):
         seed_user,
         _create_profile(seed_user["user"].id, seed_user["scenario"].id),
     )
-    _db.session.commit()
+    db.session.commit()
     stated = {DefinitionDay(transaction, _PRICED_ON): "the transaction"}
     cash = {
         DefinitionRow(
@@ -482,9 +452,7 @@ class TestAfterTheLoadNoDefinitionArmFetches:
     inputs before the measured pricing is the door's loader.
     """
 
-    def test_pricing_after_the_load_fetches_nothing(
-        self, app, db, seed_user, seed_periods, tax_law,
-    ):
+    def test_pricing_after_the_load_fetches_nothing(self, seed_user, seed_periods, tax_law):
         """Every arm of the three doors prices with no relationship load or refresh."""
         tax_law(NO_TAX_LAW)
         arms = _every_arm(seed_user, seed_periods)
@@ -526,9 +494,7 @@ class TestAfterTheLoadNoDefinitionArmFetches:
             _OLD_PRICE, Decimal("4000.00"),
         ])
 
-    def test_a_set_holding_no_loan_payment_never_asks_for_a_basis(
-        self, app, db, seed_user,
-    ):
+    def test_a_set_holding_no_loan_payment_never_asks_for_a_basis(self, seed_user):
         """Rule 3 alone needs no basis, so the cash door never builds one.
 
         Ruling R-R30 allows the refusal building a basis makes (an owner with

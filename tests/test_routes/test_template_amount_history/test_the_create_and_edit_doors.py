@@ -6,6 +6,8 @@ price at the date it states, refuses a wild date, and bumps the version counter 
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
@@ -78,9 +80,8 @@ def _updates_recorded_for(table_name, row_id):
 class TestCreateOpensTheSeries:
     """A definition is born with its price recorded, not just stored."""
 
-    def test_creating_a_recurring_transaction_opens_its_series(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_creating_a_recurring_transaction_opens_its_series(self, app, auth_client, seed_user):
         """POST /templates records the stated amount as the first price, with no date.
 
         Without this the definition would generate rows nothing can price.
@@ -140,9 +141,8 @@ class TestOpeningTheSeriesBumpsNoCounter:
     reached the bump.)
     """
 
-    def test_the_recurring_transaction_form(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_recurring_transaction_form(self, app, auth_client, seed_user):
         """POST /templates: Geico at $165.30, counter 1, no UPDATE."""
         with app.app_context():
             resp = auth_client.post(
@@ -221,8 +221,9 @@ class TestOpeningTheSeriesBumpsNoCounter:
 class TestEligibilityCanBeGAINED:
     """A definition that becomes stated-amount must not be left with no series."""
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_archiving_a_salary_profile_opens_its_template_series(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The paycheck stops pricing the rows, so today's paycheck becomes the price.
 
@@ -265,9 +266,8 @@ class TestEligibilityCanBeGAINED:
 class TestEditRecordsThePrice:
     """The form's date is a stored fact, not a transient sweep bound."""
 
-    def test_a_new_amount_at_a_date_appends_a_version(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_new_amount_at_a_date_appends_a_version(self, app, auth_client, seed_user):
         """Raising the premium from September leaves August on the old price.
 
         The defect ruling R-FI names is the opposite: with a bare scalar, this
@@ -295,9 +295,8 @@ class TestEditRecordsThePrice:
             ]
             assert tas.amount_as_of(template, date(2026, 8, 1)) == Decimal("178.00")
 
-    def test_a_rename_records_no_price(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_rename_records_no_price(self, app, auth_client, seed_user):
         """Re-submitting the same amount states no change, so nothing is written.
 
         Every edit form posts the amount back, so gating on "the form carried a
@@ -320,9 +319,8 @@ class TestEditRecordsThePrice:
             assert template.name == "Geico Auto"
             assert len(tas.amount_versions(template)) == 1
 
-    def test_a_transfer_amount_change_appends_a_version(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_transfer_amount_change_appends_a_version(self, app, auth_client, seed_user):
         """The transfer form drives the same door: $500.00 -> $250.00.
 
         Production's ``Checking -> Fidelity Money Market`` contribution is
@@ -355,9 +353,8 @@ class TestEditRecordsThePrice:
 class TestTheOptimisticLockCounter:
     """One edit bumps the template's version counter exactly once."""
 
-    def test_a_rename_plus_amount_submit_bumps_the_counter_once(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_rename_plus_amount_submit_bumps_the_counter_once(self, app, auth_client, seed_user):
         """The stale-form guard rests on this, and nothing else pins it.
 
         The amount door suppresses autoflush, and the update route calls it
@@ -387,8 +384,9 @@ class TestTheOptimisticLockCounter:
             assert template.name == "Geico Auto"
             assert newest_price(template) == Decimal("165.30")
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_transfer_rename_plus_amount_submit_bumps_once_too(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The transfer route calls the same door before its own field loop."""
         with app.app_context():
@@ -412,9 +410,8 @@ class TestTheOptimisticLockCounter:
             assert newest_price(template) == Decimal("250.00")
 
 
-    def test_a_wild_effective_date_is_rejected_by_the_form(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_wild_effective_date_is_rejected_by_the_form(self, app, auth_client, seed_user):
         """A four-digit-year typo never reaches the series.
 
         Measured by an adversarial review before the bound existed: ``0202``

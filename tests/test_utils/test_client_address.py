@@ -5,27 +5,24 @@ Behind nginx, ``REMOTE_ADDR`` is nginx.  ``believe_forwarded_address_from``
 makes ``request.remote_addr`` the client for a direct caller on the one trusted
 list, and for no other caller.
 
-``NGINX`` is an address on ``TestConfig.FORWARDED_ALLOW_IPS``, production's
+``NGINX`` is an address on the suite's ``FORWARDED_ALLOW_IPS``, production's
 bridge.  ``nginx_forwarded`` spells the header a proxy writes: nginx sends the
 client's address alone (``$remote_addr``, ruling#4213), and a proxy that
 appends (``$proxy_add_x_forwarded_for``) puts whatever arrived in front of it,
 which the app must still never believe.
 """
 
-import os
 import re
 import secrets
-import subprocess
-import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pytest
 from flask import request
 from flask_login import login_user
 
-from app import CONFIG_MAP, create_app
+from app import create_app
+from app.config import configuration
 from app.extensions import db
 from app.models.known_device import KnownDevice
 from app.services import known_device_service
@@ -34,15 +31,14 @@ from app.utils.client_address import (
     believe_forwarded_address_from,
     parse_trusted_networks,
 )
+from tests._configurations import production_environment, suite_app_with
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import capture_sql_statements
 
 NGINX = "172.32.0.4"
 CLIENT = "8.8.8.8"
 FORGED = "6.6.6.6"
 NOT_ON_THE_LIST = "172.33.0.9"
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-
 
 def nginx_forwarded(client: str, arrived_with: str | None = None) -> str:
     """Return ``X-Forwarded-For`` as a proxy writes it for *client*.
@@ -96,7 +92,7 @@ class TestParseTrustedNetworks:
     ])
     def test_reads_what_each_compose_file_sets(self, compose_file, bridge):
         """Each compose file's value parses, since a bad one refuses the app's start."""
-        text = (_REPO_ROOT / compose_file).read_text(encoding="utf-8")
+        text = (REPO_ROOT / compose_file).read_text(encoding="utf-8")
         setting = re.search(
             r"^\s*FORWARDED_ALLOW_IPS:\s*(\S+)\s*$", text, re.MULTILINE,
         )
@@ -404,29 +400,18 @@ class TestTheFactoryInstallsIt:
         )
         assert response.get_data(as_text=True) == "127.0.0.1"
 
-    def test_a_malformed_list_refuses_to_build_the_app(self, monkeypatch):
+    def test_a_malformed_list_refuses_to_build_the_app(self):
         """A typo in the trusted list stops the start, not the first request."""
-        monkeypatch.setattr(CONFIG_MAP["testing"], "FORWARDED_ALLOW_IPS", "*")
         with pytest.raises(ValueError, match="FORWARDED_ALLOW_IPS"):
-            create_app("testing")
+            suite_app_with(FORWARDED_ALLOW_IPS="*")
 
-    def test_production_reads_the_list_from_the_environment(self):
+    def test_production_reads_the_list_from_the_environment(self, monkeypatch):
         """The setting a real process reads is the variable the compose files set.
 
-        ``TestConfig`` pins its own value, so nothing else in the suite reads
-        the environment: a misspelling here would leave production trusting
-        nobody, every client counted as nginx, with every other test green.
+        The suite's configuration pins its own value, so nothing else here
+        reads the environment: a misspelling there would leave production
+        trusting nobody, every client counted as nginx, with every other test
+        green.
         """
-        result = subprocess.run(
-            [
-                sys.executable, "-c",
-                "from app.config import BaseConfig; "
-                "print(BaseConfig.FORWARDED_ALLOW_IPS)",
-            ],
-            cwd=_REPO_ROOT,
-            env={**os.environ, "FORWARDED_ALLOW_IPS": "172.32.0.0/24"},
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert result.stdout.strip() == "172.32.0.0/24"
+        production_environment(monkeypatch, FORWARDED_ALLOW_IPS="172.32.0.0/24")
+        assert configuration("production")["FORWARDED_ALLOW_IPS"] == "172.32.0.0/24"

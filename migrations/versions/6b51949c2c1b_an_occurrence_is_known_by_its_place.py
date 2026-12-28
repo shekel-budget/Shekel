@@ -158,6 +158,7 @@ again.  From then on the way back is the backup taken before this revision.
 import calendar
 import heapq
 from collections import defaultdict
+from collections.abc import Iterable
 from datetime import date, timedelta
 
 import sqlalchemy as sa
@@ -186,40 +187,6 @@ _TABLES = (
     ("transactions", "template_id", "transaction_templates"),
     ("transfers", "transfer_template_id", "transfer_templates"),
 )
-
-
-class _Rule:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
-    """One recurrence rule's columns, as this revision stores them.
-
-    Pylint: ``too-few-public-methods`` (0/2), ``too-many-instance-attributes``
-    (13/7) -- a record of one SELECT's row, read flat by the walks below.
-    """
-
-    def __init__(self, row: sa.Row) -> None:
-        """Take one row of :func:`_read_rules`' SELECT.
-
-        Args:
-            row: The row.
-        """
-        self.rule_id = row.id
-        self.table = (
-            "transactions" if row.transaction_template_id is not None
-            else "transfers"
-        )
-        self.template_id = (
-            row.transaction_template_id if self.table == "transactions"
-            else row.transfer_template_id
-        )
-        self.user_id = row.user_id
-        self.unit = row.unit_name
-        self.months_per_unit = row.months_per_unit
-        self.interval_n = row.interval_n
-        self.starts_on = row.starts_on
-        self.nominal_day = row.nominal_day
-        self.weekday_reading = row.weekday_reading
-        self.max_per_month = row.max_per_month
-        self.history_opens_on = row.history_opens_on
-        self.card_id = row.to_account_id
 
 
 # ---- the calendar arithmetic, as ``app.utils.dates`` states it here ----------
@@ -283,7 +250,7 @@ def _grid_month_after(day: date, nominal_day: int) -> int:
 
 # ---- each unit's walk: the dates it names, in order, before any bound --------
 
-def _month_day_in(rule: _Rule):
+def _month_day_in(rule: sa.Row):
     """Return the function giving the rule's date in a month ordinal.
 
     ``recurrence._month_coordinate.month_coordinate`` at this revision: the
@@ -324,14 +291,14 @@ def _month_day_in(rule: _Rule):
             )
         return last_weekday
     raise RuntimeError(
-        f"recurrence rule {rule.rule_id} reads its first occurrence as "
+        f"recurrence rule {rule.id} reads its first occurrence as "
         f"{rule.weekday_reading!r}, which this revision does not store "
         f"(ck_recurrence_rules_weekday_reading admits 'from_start' and "
         f"'from_end'): its occurrences cannot be numbered."
     )
 
 
-def _month_walk(rule: _Rule):
+def _month_walk(rule: sa.Row):
     """Yield a month-measured rule's dates from ``starts_on``, one per stride.
 
     Args:
@@ -351,7 +318,7 @@ def _month_walk(rule: _Rule):
         ordinal += stride
 
 
-def _week_walk(rule: _Rule):
+def _week_walk(rule: sa.Row):
     """Yield ``starts_on`` and every ``7 * interval_n`` days after it.
 
     Args:
@@ -378,7 +345,7 @@ _CLEAR_THE_DAY = (
 )
 
 
-def _paycheck_walk(rule: _Rule, paydays: list[date], held: set[date]):
+def _paycheck_walk(rule: sa.Row, paydays: list[date], held: set[date]):
     """Yield a paycheck rule's paydays: the first from its start, then every Nth.
 
     ``recurrence._occurrence._period_walk`` over the SAVED paydays, which are
@@ -407,7 +374,7 @@ def _paycheck_walk(rule: _Rule, paydays: list[date], held: set[date]):
     began = rule.history_opens_on
     if began is not None and max(began, rule.starts_on) < paydays[0]:
         raise _Refused(
-            f"recurrence rule {rule.rule_id} starts {rule.starts_on}, and its "
+            f"recurrence rule {rule.id} starts {rule.starts_on}, and its "
             f"owner's paychecks are said to have begun {began}, both before their "
             f"first saved payday {paydays[0]}.  Which place that payday has in its "
             f"line depends on the ones before it, which the pay schedule's grid "
@@ -422,7 +389,7 @@ def _paycheck_walk(rule: _Rule, paydays: list[date], held: set[date]):
     if paydays[first] != anchor and first == len(paydays) - 1:
         if paydays[first] in held:
             raise _Refused(
-                f"recurrence rule {rule.rule_id} starts {rule.starts_on}, after "
+                f"recurrence rule {rule.id} starts {rule.starts_on}, after "
                 f"its owner's last saved payday {paydays[first]} without being "
                 f"one, and a row of it answers that payday.  Whether its line "
                 f"starts on that payday or on the next one depends on where the "
@@ -493,7 +460,7 @@ def _due_date_for(terms: list[tuple], closes: date) -> date:
     return closes + timedelta(days=_terms_in_force(terms, closes)[0][1])
 
 
-def _due_date_walk(rule: _Rule, terms: list[tuple]):
+def _due_date_walk(rule: sa.Row, terms: list[tuple]):
     """Yield the card's due dates on or after ``starts_on``, each once.
 
     ``card_statement.DueDateSchedule.on_or_after``: statements walked in close
@@ -525,7 +492,7 @@ def _due_date_walk(rule: _Rule, terms: list[tuple]):
             yield due
 
 
-def _counts_unsaved_paydays(rule: _Rule, day: date, first_saved: date) -> bool:
+def _counts_unsaved_paydays(rule: sa.Row, day: date, first_saved: date) -> bool:
     """Return whether the live count of *day*'s month can reach below the record.
 
     ``pay_calendar._rhythm._backdated_paydays`` at this revision: the paydays from
@@ -550,7 +517,7 @@ def _counts_unsaved_paydays(rule: _Rule, day: date, first_saved: date) -> bool:
     )
 
 
-def _ceilinged(rule: _Rule, walk, paydays: list[date]):
+def _ceilinged(rule: sa.Row, walk: Iterable[date], paydays: list[date]):
     """Drop every payday past the Nth in its month (``_occurrence._period_walk``).
 
     A date is admitted while it is among its month's first N paydays on the
@@ -577,7 +544,7 @@ def _ceilinged(rule: _Rule, walk, paydays: list[date]):
     for day in walk:
         if _counts_unsaved_paydays(rule, day, paydays[0]):
             raise _Refused(
-                f"recurrence rule {rule.rule_id} repeats every paycheck, at "
+                f"recurrence rule {rule.id} repeats every paycheck, at "
                 f"most {ceiling} a month, and its owner's paychecks are said "
                 f"to have begun {rule.history_opens_on}, before their first "
                 f"saved payday {paydays[0]}.  Which paydays of that month it "
@@ -594,7 +561,7 @@ def _ceilinged(rule: _Rule, walk, paydays: list[date]):
             yield day
 
 
-def _walk(rule: _Rule, paydays: list[date], terms: list[tuple], held: set[date]):
+def _walk(rule: sa.Row, paydays: list[date], terms: list[tuple], held: set[date]):
     """Return the rule's dates, ascending, before any bound and after its ceiling.
 
     Args:
@@ -611,15 +578,15 @@ def _walk(rule: _Rule, paydays: list[date], terms: list[tuple], held: set[date])
             due-date repeat whose card has no terms.
         RuntimeError: A unit this revision does not walk.
     """
-    if rule.unit == "period":
+    if rule.unit_name == "period":
         return _ceilinged(rule, _paycheck_walk(rule, paydays, held), paydays)
-    if rule.unit == "week":
+    if rule.unit_name == "week":
         return _week_walk(rule)
-    if rule.unit == "due_date":
+    if rule.unit_name == "due_date":
         if not terms:
             raise _Refused(
-                f"recurrence rule {rule.rule_id} repeats on each statement's "
-                f"due date of account {rule.card_id}, which holds no card "
+                f"recurrence rule {rule.id} repeats on each statement's "
+                f"due date of account {rule.to_account_id}, which holds no card "
                 f"terms, and a row of it is dated.  Its due dates are worked "
                 f"out from the terms, so its occurrences cannot be numbered; "
                 f"state the card's terms and run the upgrade again."
@@ -628,12 +595,12 @@ def _walk(rule: _Rule, paydays: list[date], terms: list[tuple], held: set[date])
     if rule.months_per_unit is not None:
         return _month_walk(rule)
     raise RuntimeError(
-        f"recurrence rule {rule.rule_id} names unit {rule.unit!r}, which "
+        f"recurrence rule {rule.id} names unit {rule.unit_name!r}, which "
         f"this revision does not walk: its occurrences cannot be numbered."
     )
 
 
-def places_of(rule: _Rule, paydays: list[date], terms: list[tuple],
+def places_of(rule: sa.Row, paydays: list[date], terms: list[tuple],
               held: set[date]) -> dict[date, int]:
     """Return the place the rule's line gives each of *held* that it names.
 
@@ -667,17 +634,31 @@ def places_of(rule: _Rule, paydays: list[date], terms: list[tuple],
 
 # ---- reading and writing ------------------------------------------------------
 
-def _read_rules(conn) -> list[_Rule]:
+def _definition_of(rule: sa.Row) -> tuple[str, int]:
+    """Return the table a rule's rows are in, and the definition they name.
+
+    Args:
+        rule: One row of :func:`_read_rules`.
+
+    Returns:
+        ``"transactions"`` or ``"transfers"``, and the definition's id.
+    """
+    if rule.transaction_template_id is not None:
+        return "transactions", rule.transaction_template_id
+    return "transfers", rule.transfer_template_id
+
+
+def _read_rules(conn: sa.Connection) -> list[sa.Row]:
     """Read every rule a transaction or transfer definition owns.
 
     Args:
         conn: The migration's connection.
 
     Returns:
-        One :class:`_Rule` each; a payroll line's rule owns no row and is left
-        out.
+        One row each, which is the ``rule`` every walk above takes; a payroll
+        line's rule owns no row and is left out.
     """
-    rows = conn.execute(sa.text(
+    return conn.execute(sa.text(
         "SELECT r.id, r.transaction_template_id, r.transfer_template_id, "
         "r.interval_n, r.starts_on, r.nominal_day, r.weekday_reading, "
         "r.max_per_month, u.name AS unit_name, u.months_per_unit, "
@@ -694,10 +675,9 @@ def _read_rules(conn) -> list[_Rule]:
         "WHERE r.paycheck_line_id IS NULL "
         "ORDER BY r.id"
     )).fetchall()
-    return [_Rule(row) for row in rows]
 
 
-def _limits_beside_no_paycheck(conn) -> list[str]:
+def _limits_beside_no_paycheck(conn: sa.Connection) -> list[str]:
     """Say which repeats hold a per-month ceiling this revision cannot read.
 
     Args:
@@ -727,7 +707,7 @@ def _limits_beside_no_paycheck(conn) -> list[str]:
     ]
 
 
-def _held_dates(conn) -> dict[tuple[str, int], set[date]]:
+def _held_dates(conn: sa.Connection) -> dict[tuple[str, int], set[date]]:
     """Read the dates each definition's rows hold, every row counted.
 
     Args:
@@ -746,7 +726,7 @@ def _held_dates(conn) -> dict[tuple[str, int], set[date]]:
     return held
 
 
-def _paydays(conn) -> dict[int, list[date]]:
+def _paydays(conn: sa.Connection) -> dict[int, list[date]]:
     """Read every owner's saved paydays, ascending.
 
     Args:
@@ -764,7 +744,7 @@ def _paydays(conn) -> dict[int, list[date]]:
     return paydays
 
 
-def _card_terms(conn) -> dict[int, list[tuple]]:
+def _card_terms(conn: sa.Connection) -> dict[int, list[tuple]]:
     """Read every card's terms versions, earliest first.
 
     Args:
@@ -800,17 +780,18 @@ def _backfill(conn) -> None:
     placed: dict[str, list[tuple[int, date, int]]] = defaultdict(list)
     refused = _limits_beside_no_paycheck(conn)
     for rule in _read_rules(conn):
-        dates = held.get((rule.table, rule.template_id), set())
+        table, template_id = _definition_of(rule)
+        dates = held.get((table, template_id), set())
         try:
             found = places_of(
                 rule, paydays.get(rule.user_id, []),
-                terms.get(rule.card_id, []), dates,
+                terms.get(rule.to_account_id, []), dates,
             )
         except _Refused as refusal:
             refused.append(str(refusal))
             continue
-        placed[rule.table].extend(
-            (rule.template_id, day, place) for day, place in found.items()
+        placed[table].extend(
+            (template_id, day, place) for day, place in found.items()
         )
     if refused:
         raise RuntimeError(
@@ -837,7 +818,7 @@ def _backfill(conn) -> None:
         )
 
 
-def _say_when_first_due(conn) -> None:
+def _say_when_first_due(conn: sa.Connection) -> None:
     """Give each row holding a place and no ``first_due_on`` its ``due_date``.
 
     A row a schedule names always has one: ``e5a91c7d3f28`` cleared those of items

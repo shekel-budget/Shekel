@@ -21,6 +21,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
@@ -97,7 +98,7 @@ def _run_concurrent(app, func_a, func_b, timeout=10):
     """
     barrier = threading.Barrier(2, timeout=timeout)
     results = [None, None]
-    errors = [None, None]
+    errors = {}
 
     def _worker(index, func):
         try:
@@ -117,10 +118,8 @@ def _run_concurrent(app, func_a, func_b, timeout=10):
     assert not t_a.is_alive(), "Thread A did not complete within timeout"
     assert not t_b.is_alive(), "Thread B did not complete within timeout"
 
-    if errors[0]:
-        raise errors[0]
-    if errors[1]:
-        raise errors[1]
+    for index in sorted(errors):
+        raise errors[index]
 
     return results[0], results[1]
 
@@ -232,7 +231,7 @@ class TestConcurrentMarkDone:
     corruption, no 500 errors.
     """
 
-    def test_concurrent_mark_done_expense(self, app, db):
+    def test_concurrent_mark_done_expense(self, app):
         """Two threads mark the same expense as done simultaneously.
 
         Invariant: transaction ends up with status=Paid, no 500 errors.
@@ -284,7 +283,7 @@ class TestConcurrentMarkDone:
             f"Transaction should be settled, got status '{final.status.name}'"
         )
 
-    def test_concurrent_mark_done_income(self, app, db):
+    def test_concurrent_mark_done_income(self, app):
         """Two threads mark the same income as received simultaneously.
 
         Invariant: transaction ends up with status=Received.
@@ -345,7 +344,7 @@ class TestConcurrentCarryForwardAndEdit:
     not lost, not duplicated.
     """
 
-    def test_carry_forward_during_edit(self, app, db):
+    def test_carry_forward_during_edit(self, app):
         """Transaction is not lost or duplicated when carry-forward and edit race.
 
         Invariant: after both threads complete, the transaction exists
@@ -456,7 +455,7 @@ class TestConcurrentAnchorUpdate:
     passes for two different reasons depending on the OS scheduler.
     """
 
-    def test_concurrent_true_up(self, app, db):
+    def test_concurrent_true_up(self, app):
         """Two threads assert different balances simultaneously; both are kept.
 
         See the class docstring for the invariant set and for what ruling
@@ -576,7 +575,7 @@ class TestConcurrentRollingTopUp:
             ))
         return clients[0], clients[1]
 
-    def test_concurrent_topups_one_fills_one_noops(self, app, db):
+    def test_concurrent_topups_one_fills_one_noops(self, app):
         """Two simultaneous grid loads: one fills the deficit, the other no-ops.
 
         With one current period and a target of 5 (deficit 4), exactly one
@@ -651,7 +650,7 @@ class TestConcurrentRollingTopUp:
         )
         assert_pay_period_invariants(db.session, user_id)
 
-    def test_topup_racing_manual_extend_no_duplicate(self, app, db):
+    def test_topup_racing_manual_extend_no_duplicate(self, app):
         """A grid load racing a manual extend never lands a duplicate payday.
 
         The rolling top-up and the manual extend are both append paths;

@@ -173,10 +173,6 @@ def settle_from_entries(
         ValidationError: If any precondition is violated.  The error
             message names the txn ID and the specific violated rule
             so the route layer can surface an actionable message.
-
-    Returns:
-        None.  Mutations are applied in place; the caller is
-        responsible for committing the surrounding transaction.
     """
     # Preconditions are checked cheap-first so an early bailout never
     # triggers an autoflush of pending mutations on the txn.  Column

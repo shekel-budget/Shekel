@@ -47,6 +47,7 @@ class TestASettleWritesTheMovementItRecords:
     def test_a_ticked_bill_holds_one_resolved_movement(
         self, app, seed_user, seed_periods,
     ):
+        """A ``$148.32`` bill ticked paid is one movement today, priced by its plan."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn)
@@ -94,6 +95,7 @@ class TestASettleWritesTheMovementItRecords:
     def test_a_typed_correction_is_a_typed_movement(
         self, app, seed_user, seed_periods,
     ):
+        """The same bill paid at a typed ``$150.00`` is a ``$150.00`` movement a person wrote."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn, submitted=typed(Decimal("150.00")))
@@ -144,6 +146,7 @@ class TestTheMovementIsTheBalance:
     def test_the_fold_reads_the_movement_and_nothing_without_it(
         self, app, seed_user, seed_periods,
     ):
+        """The balance falls by the movement's ``$148.32``, and by nothing once it is deleted."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn)
@@ -491,6 +494,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
     def test_an_envelope_with_purchases_holds_no_covering_movement(
         self, app, seed_user, seed_periods,
     ):
+        """One paid from its ``$60.00`` of purchases gets no payment beside them."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             entry_service.create_entry(
@@ -639,6 +643,7 @@ class TestARecordThatMovesMarksItsRow:
     def test_a_re_record_that_changes_the_figure_marks_the_row(
         self, app, seed_user, seed_periods,
     ):
+        """A paid bill's figure changed to ``$150.00`` raises the row's version by one."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn)
@@ -717,6 +722,7 @@ class TestAZeroSettlementWritesNoMovement:
     def test_a_typed_zero_over_a_covered_bill_withdraws_the_movement(
         self, app, seed_user, seed_periods,
     ):
+        """Its ``$148.32`` retyped as ``$0.00`` deletes the movement."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn)

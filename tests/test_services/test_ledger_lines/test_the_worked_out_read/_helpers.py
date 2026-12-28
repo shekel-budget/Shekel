@@ -8,10 +8,10 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services.ledger_lines import LedgerLine, linked_key, loan_key, worked_out_lines
 from tests._ledger_reads import scenario_pass
-from tests._test_helpers import create_loan_with_trueup
+from tests._test_helpers import create_loan_with_trueup, LoanSpec, StatedBalance
 
 
 # Inside seed_periods' last paycheck (2026-05-08 - 2026-05-21) and after every
@@ -22,7 +22,7 @@ _TODAY = date(2026, 5, 15)
 
 def _read(seed_user):
     """Return the seed owner's worked-out lines in the baseline scenario."""
-    return worked_out_lines(scenario_pass(_db.session, seed_user["scenario"].id))
+    return worked_out_lines(scenario_pass(db.session, seed_user["scenario"].id))
 
 
 def _budgeted(lines):
@@ -45,12 +45,11 @@ def _trued_up_loan(owner, name, *, escrow_annual=None):
     yearly escrow line effective from origination.
     """
     return create_loan_with_trueup(
-        owner, _db.session,
-        origination_principal=Decimal("250000.00"),
-        anchor_balance=Decimal("100000.00"),
-        anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-        origination_date=date(2025, 1, 1), name=name,
-        escrow_annual=escrow_annual,
+        owner, db.session,
+        LoanSpec(
+            name=name, principal=Decimal("250000.00"), rate=Decimal("0.06000"), term=360,
+            origination_date=date(2025, 1, 1),
+        ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)), escrow_annual=escrow_annual,
     )
 
 

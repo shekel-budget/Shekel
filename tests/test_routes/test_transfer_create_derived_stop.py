@@ -54,6 +54,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     freeze_today,
+    LoanSpec,
     make_loan_payment_template,
     make_transfer_template,
 )
@@ -91,10 +92,11 @@ def _frozen(monkeypatch):
 def _mortgage(seed_user, name="Mortgage"):
     """Return a mortgage originating after today, payment day 1."""
     return create_loan_account(
-        seed_user, db.session, name=name,
-        principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-        term=360, origination_date=_ORIGINATION, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=Decimal("200000.00"), rate=Decimal("0.05000"), term=360,
+            origination_date=_ORIGINATION, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
 
 
@@ -196,8 +198,9 @@ class TestAStopStatedForANewLoanPayment:
             id="after a count",
         ),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_real_stop_is_refused_where_the_loan_holds_no_payment(
-        self, auth_client, seed_user, seed_periods, bound,  # pylint: disable=unused-argument
+        self, auth_client, seed_user, bound,
     ):
         """Both stop shapes, because the rule is about the stop and not its form.
 
@@ -216,9 +219,8 @@ class TestAStopStatedForANewLoanPayment:
 
         _assert_refused_and_nothing_persisted(auth_client, resp, loan)
 
-    def test_never_is_accepted_as_the_unbounded_rule(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_never_is_accepted_as_the_unbounded_rule(self, auth_client, seed_user):
         """The form's own default is not a stop the owner stated.
 
         The server renders the "Ends" select with "Never" preselected, so a
@@ -246,9 +248,8 @@ class TestAStopStatedForANewLoanPayment:
         # The start was derived beside it: the same door, both bounds.
         assert rule.newest.starts_on == _FIRST_INSTALLMENT
 
-    def test_an_absent_bound_is_accepted(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_absent_bound_is_accepted(self, auth_client, seed_user):
         """What the locked row posts: nothing, which the create reads as never.
 
         The affordance disables the control, and a disabled control sends no
@@ -267,8 +268,9 @@ class TestAStopStatedForANewLoanPayment:
         rule = template.recurrence_rule
         assert rule.end_date is None and rule.max_occurrences is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_second_transfer_into_a_paid_loan_keeps_its_stop_and_its_start(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """A loan that already holds a payment makes both bounds the owner's.
 
@@ -313,9 +315,8 @@ class TestAStopStatedForANewLoanPayment:
             "a second transfer must generate from its owner's start"
         )
 
-    def test_a_second_transfer_must_state_its_start(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_second_transfer_must_state_its_start(self, auth_client, seed_user):
         """A second transfer's start is required, like a savings transfer's.
 
         Ruling **R-R81**: nothing derives it, so a submission naming a
@@ -336,8 +337,9 @@ class TestAStopStatedForANewLoanPayment:
             assert message in flashed, flashed
         assert _persisted(loan) is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_second_transfers_start_at_or_before_origination_is_refused(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """The one thing the loan still says about a second transfer's start.
 
@@ -375,9 +377,8 @@ class TestAStopStatedForANewLoanPayment:
         )
         assert _persisted(loan).recurrence_rule.newest.starts_on == date(2026, 4, 16)
 
-    def test_an_archived_payment_does_not_count(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_archived_payment_does_not_count(self, auth_client, seed_user):
         """Archiving is the door to stop a payment early; the next one is the payment.
 
         The identity reads ACTIVE transfers, so a loan whose only payment is
@@ -397,8 +398,9 @@ class TestAStopStatedForANewLoanPayment:
 
         _assert_refused_and_nothing_persisted(auth_client, resp, loan)
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_stop_before_the_derived_start_is_refused_as_a_stop_not_as_a_window(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user,
     ):
         """A stop both before the start and not the owner's to state: one message.
 
@@ -424,9 +426,8 @@ class TestAStopStatedForANewLoanPayment:
             _EARLIER_STOP, _FIRST_INSTALLMENT,
         ) not in _flashes(auth_client)
 
-    def test_a_non_loan_destination_keeps_its_stop(
-        self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_non_loan_destination_keeps_its_stop(self, auth_client, seed_user):
         """The rule is scoped to loans; a savings transfer's stop is its owner's.
 
         CONTROL for the refusal's reach: ``loan_holds_no_active_payment``
@@ -470,9 +471,8 @@ class TestAStopStatedForANewLoanPayment:
 class TestTheCreateFormNamesTheDestinationsThatDeriveTheBounds:
     """The affordance's data: which loans lock both bound rows, from the server."""
 
-    def test_the_one_set_the_form_emits(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_one_set_the_form_emits(self, app, auth_client, seed_user):
         """Only a payment-less loan derives the bounds, and it is ONE set.
 
         Two loans: one already holding a payment, one not.  Only the
@@ -502,7 +502,8 @@ class TestTheCreateFormNamesTheDestinationsThatDeriveTheBounds:
             )[1].split('"')[0]
             assert derived_set == str(unpaid.id)
 
-    def test_the_locks_producer(self, app, seed_user, seed_periods):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_locks_producer(self, app, seed_user):
         """The value the route emits, read directly: ascending, payment-less only.
 
         An owner with no loan gets an empty set, so the script listens for
@@ -526,8 +527,9 @@ class TestTheCreateFormNamesTheDestinationsThatDeriveTheBounds:
             assert locks.derived_for == (unpaid.id, was_paid.id)
             assert locks.pinned_reason is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_ends_help_carries_both_sentences_on_the_transfer_forms_alone(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """The copy the script swaps rides on the row only where the row can lock.
 

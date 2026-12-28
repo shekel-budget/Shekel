@@ -10,6 +10,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services import spending_analysis, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks, PlanBand
@@ -40,10 +41,10 @@ from ._helpers import _txn, _pp_window
 class TestScopeAndContracts:
     """Scope labels, the empty-window shape, and the no-account None."""
 
-    def test_scope_facts(self, app, seed_user, seed_periods, db):
+    def test_scope_facts(self, app, seed_user, seed_periods):
         """The report carries the checking account and the paycheck it is of."""
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "R", "Rent", "500.00")
+            _txn(seed_user, seed_periods[0], "R", "Rent", "500.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -55,7 +56,7 @@ class TestScopeAndContracts:
             assert report.scope.card_names == ()
             assert report.scope.window_label  # non-empty pay-period label
 
-    def test_empty_window_shape(self, app, seed_user, seed_periods, db):
+    def test_empty_window_shape(self, app, seed_user, seed_periods):
         """A resolvable window with no spending is a zeroed report.
 
         Not None: an empty breakdown, empty change rows, a zero spent total,
@@ -108,7 +109,6 @@ class TestScopeAndContracts:
 
     def test_invalid_window_raises(self, app, seed_user):
         """An unknown window type raises ValueError (shared validator)."""
-        import pytest
         with app.app_context():
             with pytest.raises(ValueError, match="Invalid window_type"):
                 compute_spending_report(
@@ -143,7 +143,7 @@ class TestTheReportReadsTheCashFlowSet:
         )
 
     def test_a_settled_bill_on_the_card_is_where_the_money_went(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A pay-period window: Rent 500.00 on checking + Phone 45.00 on the card.
 
@@ -152,9 +152,9 @@ class TestTheReportReadsTheCashFlowSet:
         """
         with app.app_context():
             card = self._card(seed_user, db.session)
-            _txn(db, seed_user, seed_periods[0], "Rent", "Rent", "500.00")
+            _txn(seed_user, seed_periods[0], "Rent", "Rent", "500.00")
             _txn(
-                db, seed_user, seed_periods[0], "Phone", "Groceries", "45.00",
+                seed_user, seed_periods[0], "Phone", "Groceries", "45.00",
                 account=card,
             )
             db.session.commit()
@@ -169,9 +169,7 @@ class TestTheReportReadsTheCashFlowSet:
             assert report.scope.account_name == "Checking"
             assert report.scope.card_names == ("Rewards Card",)
 
-    def test_the_month_window_reads_the_same_set(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_month_window_reads_the_same_set(self, app, seed_user, seed_periods):
         """The span query too: January 2026 holds both rows, 545.00.
 
         ``seed_periods[0]`` starts 2026-01-02, so both rows attribute to
@@ -180,9 +178,9 @@ class TestTheReportReadsTheCashFlowSet:
         """
         with app.app_context():
             card = self._card(seed_user, db.session)
-            _txn(db, seed_user, seed_periods[0], "Rent", "Rent", "500.00")
+            _txn(seed_user, seed_periods[0], "Rent", "Rent", "500.00")
             _txn(
-                db, seed_user, seed_periods[0], "Phone", "Groceries", "45.00",
+                seed_user, seed_periods[0], "Phone", "Groceries", "45.00",
                 account=card,
             )
             db.session.commit()
@@ -195,7 +193,7 @@ class TestTheReportReadsTheCashFlowSet:
             assert report.hero.spent_total == Decimal("545.00")
 
     def test_a_transfer_between_members_is_no_spending_from_the_lines_side(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Ruling R-CC23 on the report: the far leg is not spending.
 
@@ -237,7 +235,7 @@ class TestTheReportReadsTheCashFlowSet:
         with app.app_context():
             card = self._card(seed_user, db.session)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], card,
+                seed_user, seed_user["account"], card,
                 seed_periods[0], amount=Decimal("165.00"),
             )
             helper = create_savings_account(
@@ -265,9 +263,7 @@ class TestTheReportReadsTheCashFlowSet:
             )
             assert report.hero.spent_total == Decimal("0.00")
 
-    def test_the_default_reads_the_saved_default_grid_account(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_default_reads_the_saved_default_grid_account(self, app, seed_user, seed_periods):
         """The scope is the set's PRIMARY, read off the settings row passed.
 
         ``resolve_analytics_account`` read "first active checking" and no
@@ -311,7 +307,7 @@ class TestATransferIsALegOfItsParent:
 
     @pytest.mark.parametrize("band", [PlanBand.HOLDS_MONEY, PlanBand.SETTLED])
     def test_both_windows_answer_own_rows_and_settled_expense_legs(
-        self, app, seed_user, seed_periods, db, band,
+        self, app, seed_user, seed_periods, band,
     ):
         """$100.00 Rent and three transfers: settled out, planned out, settled in.
 
@@ -327,9 +323,9 @@ class TestATransferIsALegOfItsParent:
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
-            rent = _txn(db, seed_user, seed_periods[0], "Rent", "Rent", "100.00")
+            rent = _txn(seed_user, seed_periods[0], "Rent", "Rent", "100.00")
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"),
             )
             # A still-planned transfer is not spend; a settled transfer INTO
@@ -339,7 +335,7 @@ class TestATransferIsALegOfItsParent:
                 amount=Decimal("75.00"),
             )
             create_settled_transfer(
-                seed_user, db.session, savings, checking, seed_periods[0],
+                seed_user, savings, checking, seed_periods[0],
                 amount=Decimal("60.00"),
             )
             db.session.commit()
@@ -370,9 +366,7 @@ class TestATransferIsALegOfItsParent:
                 ]
                 assert items[0].name == "Rent" and items[1].is_expense
 
-    def test_every_figure_the_report_derives_from_a_leg(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_every_figure_the_report_derives_from_a_leg(self, app, seed_user, seed_periods):
         """$250.00 planned, $240.00 moved, due the day after it settled.
 
         spent_total 240.00 (the record, not the plan); the Uncategorized
@@ -386,7 +380,7 @@ class TestATransferIsALegOfItsParent:
             )
             period = seed_periods[0]
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
                 settled_on=period.start_date,
                 due_date=period.start_date + timedelta(days=1),
@@ -414,7 +408,7 @@ class TestATransferIsALegOfItsParent:
             }
 
     def test_a_leg_is_spent_by_its_record_and_a_planned_one_not_at_all(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A settled $250.00 transfer that moved $240.00 and a planned $75.00 one.
 
@@ -429,7 +423,7 @@ class TestATransferIsALegOfItsParent:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
             )
             planned = create_transfer(
@@ -462,7 +456,7 @@ class TestATransferIsALegOfItsParent:
             assert report.breakdown == [] and report.surprises.rows == []
 
     def test_a_hidden_settled_transfer_is_no_spend_on_either_arm(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Both windows' ``Transfer.is_deleted`` term (the review of leaf
         X-bi-6-1b): nothing here re-checks in Python, so a hidden settled
@@ -475,7 +469,7 @@ class TestATransferIsALegOfItsParent:
             )
             period = seed_periods[0]
             deleted = create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("250.00"), settled_amount=Decimal("0.00"),
             )
             db.session.commit()
@@ -501,7 +495,7 @@ class TestATransferIsALegOfItsParent:
             assert report.surprises.rows == []
 
     def test_a_zero_record_transfer_is_spend_of_nothing_and_not_a_timed_bill(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A transfer settled at $0.00 (ruling R-BAL82: a close with no
         movement) is $0.00 of spend and in no category (ruling#6879), it is a
@@ -517,7 +511,7 @@ class TestATransferIsALegOfItsParent:
             )
             period = seed_periods[0]
             zero = create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("250.00"), settled_amount=Decimal("0.00"),
                 settled_on=period.start_date,
                 due_date=period.start_date + timedelta(days=1),
@@ -546,7 +540,7 @@ class TestATransferIsALegOfItsParent:
             assert report.hero.payment_timing is None
 
     def test_a_zero_record_row_is_not_a_timed_bill_and_a_recorded_one_is(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """R-BAL90's row half (finding BAL-528, leaf X-bi-6-4a): a ROW closed
         at $0.00 holds no payment (ruling R-BAL82) and is not a timed bill,
@@ -558,7 +552,7 @@ class TestATransferIsALegOfItsParent:
             period = seed_periods[0]
             due = period.start_date + timedelta(days=1)
             _txn(
-                db, seed_user, period, "Water", "Rent", "45.00",
+                seed_user, period, "Water", "Rent", "45.00",
                 actual="0.00", due_date=due, settled_on=period.start_date,
             )
             db.session.commit()
@@ -568,7 +562,7 @@ class TestATransferIsALegOfItsParent:
             assert report.hero.payment_timing is None
 
             _txn(
-                db, seed_user, period, "Power", "Rent", "60.00",
+                seed_user, period, "Power", "Rent", "60.00",
                 due_date=due, settled_on=period.start_date,
             )
             db.session.commit()
@@ -581,7 +575,7 @@ class TestATransferIsALegOfItsParent:
             }
 
     def test_a_zero_record_close_moves_the_on_time_count_and_the_average_too(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """R-BAL90's declared change on a MIXED window (the leaf's review, M4).
 
@@ -602,11 +596,11 @@ class TestATransferIsALegOfItsParent:
             period = seed_periods[0]
             due = period.start_date + timedelta(days=2)
             _txn(
-                db, seed_user, period, "Water", "Rent", "45.00",
+                seed_user, period, "Water", "Rent", "45.00",
                 actual="0.00", due_date=due, settled_on=period.start_date,
             )
             _txn(
-                db, seed_user, period, "Power", "Rent", "60.00",
+                seed_user, period, "Power", "Rent", "60.00",
                 due_date=due, settled_on=period.start_date + timedelta(days=4),
             )
             db.session.commit()
@@ -621,7 +615,7 @@ class TestATransferIsALegOfItsParent:
             }
 
     def test_tied_surprises_rank_rows_before_legs_by_a_total_order(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """P74's total key over both shapes: a row's id and a leg's pair
         cannot be compared, so the tiebreak is ``key_order``."""
@@ -632,11 +626,11 @@ class TestATransferIsALegOfItsParent:
             )
             period = seed_periods[0]
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
             )
             row = _txn(
-                db, seed_user, period, "Rent", "Rent", "100.00", actual="90.00",
+                seed_user, period, "Rent", "Rent", "100.00", actual="90.00",
             )
             db.session.commit()
             items = spending_analysis.query_expenses(

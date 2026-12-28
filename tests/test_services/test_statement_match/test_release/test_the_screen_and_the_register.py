@@ -3,7 +3,6 @@ preview and the register's fold, neither scaling with the account, and the regis
 (ruling bank_import:R-GX).
 """
 
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -18,7 +17,6 @@ from app.services.statement_match import RowKind, accept_match
 
 from tests._events import event, payment_of
 from tests._test_helpers import (
-    an_entered_day,
     create_savings_account,
     create_settled_transfer,
     leftover_answer_for,
@@ -55,9 +53,7 @@ def _statements_issued(read):
 class TestTheScreenNamesWhatTheUndoWouldRemove:
     """One derivation: what the panel prints is what the door does."""
 
-    def test_the_accepted_panel_names_the_rows_and_the_figure(
-        self, app, db, seed_user,
-    ):
+    def test_the_accepted_panel_names_the_rows_and_the_figure(self, seed_user):
         """The Undo button destroys money records, so the row says which.
 
         A control naming a count and no figure is the bare consent box ruling
@@ -82,9 +78,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
             False, True,
         ]
 
-    def test_the_preview_and_the_door_remove_the_SAME_rows(
-        self, app, db, seed_user,
-    ):
+    def test_the_preview_and_the_door_remove_the_SAME_rows(self, seed_user):
         """Two derivations would let the screen promise what the button does not.
 
         The panel is rendered, then the door is run, and the ids the panel
@@ -110,9 +104,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
                 f"the panel promised {kind} {row_id} would go and it did not"
             )
 
-    def test_a_match_whose_row_was_EDITED_names_the_REFUSAL_not_a_removal(
-        self, app, db, seed_user,
-    ):
+    def test_a_match_whose_row_was_EDITED_names_the_REFUSAL_not_a_removal(self, seed_user):
         """The disagreement one derivation exists to prevent.
 
         A created purchase the owner has edited stops the undo, so a panel
@@ -147,9 +139,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
             _release(seed_user, created.match_id)
         assert str(caught.value) == group.removes.refusal
 
-    def test_a_container_cannot_be_put_BEYOND_the_purchase_door(
-        self, app, db, seed_user,
-    ):
+    def test_a_container_cannot_be_put_BEYOND_the_purchase_door(self, seed_user):
         """The state this case once drove is unrepresentable since ruling R-BAL78.
 
         Through plan step ``X-bi-3e`` the owner could put the budget line this
@@ -233,9 +223,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         assert event(created.entry_id) is not None
         assert db.session.get(Transaction, created.transaction_id) is not None
 
-    def test_a_match_that_created_nothing_names_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_match_that_created_nothing_names_nothing(self, seed_user):
         """An act between rows that already existed removes nothing.
 
         What the SCREEN does with that is ruling **bank_import:R-GY**'s and it
@@ -306,9 +294,7 @@ class TestTheBulkPreviewDoesNotScaleWithTheAccount:
             seed_user["user"].id, seed_user["account"].id, match_ids,
         ))
 
-    def test_the_query_count_is_FLAT_in_the_number_of_acts(
-        self, app, db, seed_user,
-    ):
+    def test_the_query_count_is_FLAT_in_the_number_of_acts(self, seed_user):
         """Two acts and eight acts cost the same handful of statements.
 
         A count asserted against a constant would drift with any unrelated
@@ -374,9 +360,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
             seed_user["user"].id, seed_user["account"].id, None,
         ))
 
-    def test_the_query_count_is_FLAT_in_the_number_of_acts(
-        self, app, db, seed_user,
-    ):
+    def test_the_query_count_is_FLAT_in_the_number_of_acts(self, seed_user):
         """Two acts and eight acts cost the same handful of statements.
 
         **Shown to fire**: dropping the member-subject chains from
@@ -392,9 +376,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
             f"register's fold is paying per act"
         )
 
-    def test_matches_of_money_already_recorded_are_flat_too(
-        self, app, db, seed_user,
-    ):
+    def test_matches_of_money_already_recorded_are_flat_too(self, seed_user):
         """A bill's payment, a purchase and a transfer, one of each and then four.
 
         The case above records its purchases from their lines, so what an act MADE
@@ -424,7 +406,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
             # No two one-off transfers of a paycheck share a figure.
             sent = Decimal("20.00") + ordinal
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings, period,
+                seed_user, seed_user["account"], savings, period,
                 amount=sent, settled_on=day,
             )
             for amount, named in (
@@ -451,7 +433,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
         many = _statements_issued(fold)
 
         assert sorted(
-            (row.cash_amount, row.label) for act in fold().shown for row in act.rows
+            (act.amount, label) for act in fold().shown for label in act.labels
         ) == [
             *((Decimal(sent), "Transfer to Savings") for sent in (
                 "-23.00", "-22.00", "-21.00", "-20.00",
@@ -459,7 +441,6 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
             *[(Decimal("-11.00"), "Kroger")] * 4,
             *((Decimal("-10.00"), f"Bill {ordinal}") for ordinal in range(4)),
         ]
-        assert all(act.agrees for act in fold().shown)
         assert many <= few + 2, (
             f"folding 12 acts cost {many} statements where 3 cost {few}: the "
             f"register reads each record's plan on its own"
@@ -467,19 +448,16 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
 
 
 class TestTheRegisterBoundsWhatItRenders:
-    """Ruling **bank_import:R-GX**: the bound falls on the SETTLED remainder.
+    """Ruling **bank_import:R-GX**: the newest acts are drawn, and the rest are counted.
 
     Plan step ``bank_import:X-gf-2``.  The accepted list is a log -- one row
     per act the owner ever accepts, 221 of them and 216,637 bytes on the
     developer's own account after a year -- so the register renders the newest
     :data:`~app.services.statement_match.REGISTER_LIMIT` of it and says how
-    many it withheld.
+    many it withheld.  What is bounded is what is RENDERED, never what is read.
 
-    **An act that NO LONGER HOLDS is never withheld**, whatever its age, and
-    that is the half worth grading: whether an act still holds is a VALUATION
-    over its member rows and not a query, so the fold reaches every act anyway
-    -- and an act explaining less than it claims is the one thing on that page
-    worth finding.  What is bounded is what is RENDERED, never what is read.
+    An act that no longer agreed with the bank was drawn whatever its age, and
+    first, until step#7250 left none that could disagree.
     """
 
     @staticmethod
@@ -514,10 +492,8 @@ class TestTheRegisterBoundsWhatItRenders:
         db.session.flush()
         return act, txn
 
-    def test_it_renders_the_LIMIT_and_says_what_it_withheld(
-        self, app, db, seed_user,
-    ):
-        """Three acts, a bound of one: one rendered, two counted.
+    def test_it_renders_the_LIMIT_and_says_what_it_withheld(self, seed_user):
+        """Three acts, a bound of one: the newest rendered, two counted.
 
         The limit is a PARAMETER here rather than the shipped 50, because what
         is under test is the arithmetic and not the number -- and staging 51
@@ -525,46 +501,16 @@ class TestTheRegisterBoundsWhatItRenders:
         cost.  ``TestTheRegisterPage`` drives the shipped default through the
         route.
         """
-        for ordinal in range(3):
-            self._an_act(seed_user, ordinal)
+        *_, (newest, _bill) = [self._an_act(seed_user, ordinal) for ordinal in range(3)]
 
         register = statement_match.accepted_register(
             seed_user["user"].id, seed_user["account"].id, 1,
         )
 
-        assert len(register.shown) == 1
+        assert [act.match_id for act in register.shown] == [newest.match_id]
         assert register.withheld_count == 2
 
-    def test_a_purchase_whose_bank_day_was_cleared_no_longer_agrees(
-        self, app, db, seed_user,
-    ):
-        """Matched to a line and then saved with no bank day: the list says it is off.
-
-        The amount still equals the line's, so the missing day is the one thing wrong.
-        """
-        day = seed_user["bootstrap_period"].start_date
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="50.00", is_envelope=True,
-        )
-        purchase = a_purchase(seed_user, envelope, amount="11.00", settled_on=day)
-        line = a_bank_line(seed_user, an_import(seed_user), amount="-11.00", posted_on=day)
-        scope = a_scope(seed_user)
-        accept_match(a_submission(scope, lines=[line], entries=[purchase]), scope)
-        db.session.commit()
-        (before,) = accepted_acts(seed_user)
-        assert before.agrees is True
-
-        entry_service.update_entry(purchase.ref, seed_user["user"].id, settle_day=None)
-        db.session.commit()
-
-        (after,) = accepted_acts(seed_user)
-        (row,) = after.rows
-        assert (row.label, row.bank_day, row.agrees) == ("Kroger", None, False)
-        assert after.agrees is False
-
-    def test_a_bill_renamed_since_it_was_matched_reads_by_its_name_now(
-        self, app, db, seed_user,
-    ):
+    def test_a_bill_renamed_since_it_was_matched_reads_by_its_name_now(self, seed_user):
         """Its payment keeps the name it was paid under, which is not what the bill is called."""
         _, bill = self._an_act(seed_user, 0)
         bill.name = "Water and sewer"
@@ -573,51 +519,9 @@ class TestTheRegisterBoundsWhatItRenders:
 
         (shown,) = accepted_acts(seed_user)
 
-        assert [row.label for row in shown.rows] == ["Water and sewer"]
+        assert shown.labels == ("Water and sewer",)
 
-    def test_an_act_that_NO_LONGER_HOLDS_is_shown_however_old(
-        self, app, db, seed_user,
-    ):
-        """FIRING CONTROL for the exemption, and for the ORDER.
-
-        The oldest act is the one the bound would drop, so a register that
-        applied the limit before the exemption would hide exactly the row this
-        page exists to surface.  Its row is broken the way finding **N-349**
-        names: something else deleted a row it named.
-        """
-        doomed, bill = self._an_act(seed_user, 0)
-        for ordinal in (1, 2):
-            self._an_act(seed_user, ordinal)
-        # ...and the OLDEST act stops holding, by the hand edit the accepted
-        # list is re-reviewable for -- through the row's own door, which
-        # mirrors the day onto the covering movement the act names (plan
-        # step ``credit_card:CC-5-4a-1``, ruling **R-CC43**; through
-        # ``CC-5-3`` the act named the row and this wrote its column).
-        # Developer confirmation 2026-09-21 (rule 5): "Confirm A, B and C as rule-5 re-expressions
-        # under R-CC43 -- the member names the payment; a day moves through the seam that mirrors
-        # it; a settled row is ticked as its payment."
-        transaction_service.apply_requested_status(
-            bill, bill.status_id,
-            settle_day=an_entered_day(
-                seed_user["bootstrap_period"].start_date + timedelta(days=4),
-            ),
-        )
-        db.session.flush()
-
-        register = statement_match.accepted_register(
-            seed_user["user"].id, seed_user["account"].id, 1,
-        )
-
-        shown = [group.match_id for group in register.shown]
-        assert doomed.match_id in shown, (
-            "the act that no longer holds was withheld by the bound"
-        )
-        assert shown[0] == doomed.match_id, (
-            "an act that no longer holds must sort above the ones that do"
-        )
-        assert register.withheld_count == 1
-
-    def test_NO_bound_renders_the_whole_record(self, app, db, seed_user):
+    def test_NO_bound_renders_the_whole_record(self, seed_user):
         """What the *show everything* link asks for."""
         for ordinal in range(3):
             self._an_act(seed_user, ordinal)

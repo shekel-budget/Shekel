@@ -11,7 +11,7 @@ registration rather than duplicating this file.
 
 Those enums follow the project's dual-seed pattern: every value is
 inline-seeded by the migration that introduces it (so a bare ``flask db
-upgrade`` lets ``ref_cache.init()`` resolve it BEFORE the app-layer
+upgrade`` lets ``ref_loader.load()`` resolve it BEFORE the app-layer
 ``seed_reference_data`` runs -- an enum member with no row is a fatal
 ``RuntimeError`` at app start) AND listed in ``app/ref_seeds.py`` (the
 ongoing idempotent reseed).
@@ -64,7 +64,7 @@ THEN idempotently reseeded, so a value missing from ``_REF_TABLE_SEEDS`` (but
 present in the enum and the migration) is invisible to a migration-built
 suite -- the migration already seeded it.  The omission would only fail loud
 on the ``create_all`` + ``seed_reference_data`` fresh-init path (dev/test
-bootstrap, the production deploy reseed), at ``ref_cache.init()`` time.  The
+bootstrap, the production deploy reseed), at ``ref_loader.load()`` time.  The
 source-level check here catches it in the suite instead.
 
 **One enum was deliberately UNREGISTERED here until plan step R9**, and its
@@ -81,13 +81,12 @@ that this scan has never covered and does not claim to.)
 These are SOURCE-level guards.  The complementary RUNTIME guarantee -- that
 the seeded database actually contains a row for every member -- is enforced
 by the enum<->DB-row parity tests in ``tests/test_ref_cache/`` and, at app
-start, by ``ref_cache.init()`` itself (which raises if any member is
+start, by ``ref_loader.load()`` itself (which raises if any member is
 unresolved).  A migration that deletes a previously-seeded value would slip
 past the source scans but be caught by those runtime tests; the layers
 together are exhaustive.
 """
 import ast
-import pathlib
 import re
 from enum import Enum
 from functools import lru_cache
@@ -108,11 +107,10 @@ from app.enums import (
     WithholdingKindEnum,
 )
 from app.ref_seeds import _REF_TABLE_SEEDS
+from tests._repo_root import REPO_ROOT
 
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS_DIR = REPO_ROOT / "migrations" / "versions"
 
 
 # Each migration-seeded ref enum mapped to the ``ref`` table its values are
@@ -395,7 +393,7 @@ class TestRefInlineSeedParity:
                     f"{enum_cls.__name__}.{member.name} ('{member.value}') "
                     f"is not inline-seeded by any migration's "
                     f"'INSERT INTO {table} ...' -- a bare `flask db upgrade` "
-                    f"would leave ref_cache.init() unable to resolve it. "
+                    f"would leave ref_loader.load() unable to resolve it. "
                     f"Add it to the introducing migration's inline seed "
                     f"(and to app/ref_seeds.py)."
                 )
@@ -409,7 +407,7 @@ class TestRefSeedsEnumParity:
     MISSING from ``app/ref_seeds.py``: the migration already seeded the row, so
     every test DB has it.  Such an omission would only surface on the
     ``create_all`` + ``seed_reference_data`` fresh-init path, at
-    ``ref_cache.init()`` time.  This source-level set equality catches it in
+    ``ref_loader.load()`` time.  This source-level set equality catches it in
     the suite, in both directions (missing OR extra reseed value).
     """
 

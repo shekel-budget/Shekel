@@ -225,7 +225,7 @@ class TestTheCutoverMintsADefinitionPerBareRow:
     """Steps 2 to 4 of the migration, driven over planted pre-cutover rows."""
 
     def test_every_bare_row_is_minted_dated_declared_and_priced_to_the_cent(
-        self, app, db, seed_user, seed_periods, capsys,
+        self, app, seed_user, seed_periods, capsys,
     ):
         """Five bare rows -- the shapes production held -- through ``upgrade()``.
 
@@ -337,9 +337,7 @@ class TestTheCutoverMintsADefinitionPerBareRow:
                 for row_id in planted.values()
             }) == 5
 
-    def test_two_bare_rows_of_one_name_are_paired_by_row_id(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_bare_rows_of_one_name_are_paired_by_row_id(self, app, seed_user, seed_periods):
         """Names repeat across production's bare rows; each still gets ITS figure.
 
         Two "Claude Max" rows at ``$100.00`` and ``$200.00``: a pairing by
@@ -370,7 +368,7 @@ class TestTheCutoverMintsADefinitionPerBareRow:
             ]
 
     def test_a_credit_sources_payback_stays_linked_to_its_parent(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A bare Credit row that is a payback's PARENT is minted; the payback is not.
 
@@ -432,7 +430,7 @@ class TestTheRefusals:
 
     @pytest.mark.usefixtures("below_the_transfer_column_drop")
     def test_an_unmintable_bare_row_refuses_the_cutover_before_any_write(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A bare row with no figure, or a date outside the version range, refuses.
 
@@ -473,7 +471,7 @@ class TestTheRefusals:
 
     @pytest.mark.usefixtures("below_the_transfer_column_drop")
     def test_a_bare_survivor_makes_the_one_link_check_refuse_the_ddl(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The ``= 1`` CHECK is the proof that the mint covered every row.
 
@@ -499,7 +497,7 @@ class TestTheRefusals:
             assert db.session.get(Transaction, survivor).template_id is None
 
     def test_the_restrict_key_refuses_the_delete_that_would_null_a_link(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """After the cutover a definition with a row cannot go alone.
 
@@ -527,7 +525,7 @@ class TestTheResidueRowsAreReattached:
     """Step 5 of the migration (ruling R-BAL37), driven at head."""
 
     def test_a_detached_only_row_restates_its_definition_and_re_attaches(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The 7b-1 interim's shape: OWN ``$170.00`` under a definition at ``$162.25``.
 
@@ -559,7 +557,7 @@ class TestTheResidueRowsAreReattached:
             assert resolved_amount(row) == Decimal("170.00")
 
     def test_a_flagged_but_template_priced_row_only_loses_the_flag(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """No figure of its own to restate: the definition's price stands."""
         with app.app_context():
@@ -578,9 +576,7 @@ class TestTheResidueRowsAreReattached:
             take_the_first_prices_dates_away(db.session)
             assert resolved_amount(row) == Decimal("162.25")
 
-    def test_a_many_row_definitions_own_row_is_left_alone(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_many_row_definitions_own_row_is_left_alone(self, app, seed_user, seed_periods):
         """Ruling R-BAL43: a sibling's OWN figure is legitimate, not residue.
 
         A rule-less definition holding two placed rows, one of them OWN with
@@ -627,7 +623,7 @@ class TestTheDowngradeIsSchemaOnly:
         }
 
     def test_the_downgrade_restores_the_schema_under_the_prior_names_and_moves_no_row(
-        self, app, db, seed_user, seed_periods, capsys,
+        self, app, seed_user, seed_periods, capsys,
     ):
         """Down, then up again: the same rows, and a re-upgrade mints nothing.
 

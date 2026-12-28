@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum, RecurrenceUnitEnum
+from app.extensions import db
 from app.models.ref import FilingStatus
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
@@ -15,6 +16,7 @@ from tests._stub_period import stub_period_on
 from tests.oracles.recurrence_baseline import MONTHLY
 from app.services.recurrence import author_rule, occurrence_placements, scheduling_day_of_month
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     bare_expense_template,
     create_loan_account,
@@ -33,7 +35,7 @@ class TestSalaryProfileWriter:
     """``salary.create_profile`` -- one of the five production writers."""
 
     def test_a_created_profile_carries_a_resolved_every_period_rule(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The salary template's rule resolves to every-paycheck from TODAY's paycheck.
 
@@ -90,9 +92,7 @@ class TestLoanPaymentTransferWriter:
     """``loan.create_payment_transfer`` plus the loan-sync re-author."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_created_rule_anchors_on_the_loans_contractual_day(
-        self, auth_client, seed_user, db,
-    ):
+    def test_the_created_rule_anchors_on_the_loans_contractual_day(self, auth_client, seed_user):
         """The first occurrence IS the loan's first contractual installment.
 
         With an origination of 2023-06-01 and a payment day of 1, that
@@ -114,10 +114,12 @@ class TestLoanPaymentTransferWriter:
         payment does not generate before its loan exists.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Mortgage",
-            principal=Decimal("250000.00"), rate=Decimal("0.06500"), term=360,
-            origination_date=date(2023, 6, 1), payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06500"), term=360,
+                origination_date=date(2023, 6, 1), payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
 
         resp = auth_client.post(
@@ -146,9 +148,7 @@ class TestLoanPaymentTransferWriter:
         assert placed[0].occurrence == date(2026, 2, 1)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_payment_day_edit_moves_the_anchor_with_it(
-        self, seed_user, db,
-    ):
+    def test_a_payment_day_edit_moves_the_anchor_with_it(self, seed_user):
         """Moving the payment day moves the first occurrence with it.
 
         The first occurrence is DERIVED from the loan's terms, so the two
@@ -164,10 +164,12 @@ class TestLoanPaymentTransferWriter:
         is the one after origination either way, so only the DAY moves.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Auto",
-            principal=Decimal("20000.00"), rate=Decimal("0.04000"), term=48,
-            origination_date=date(2023, 6, 1), payment_day=1,
-            account_type=AcctTypeEnum.AUTO_LOAN,
+            seed_user, db.session,
+            LoanSpec(
+                name="Auto", principal=Decimal("20000.00"), rate=Decimal("0.04000"), term=48,
+                origination_date=date(2023, 6, 1), payment_day=1,
+                account_type=AcctTypeEnum.AUTO_LOAN,
+            ),
         )
         rule = author_rule(
             spec_for(

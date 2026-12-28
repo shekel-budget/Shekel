@@ -9,6 +9,7 @@ from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
+from tests._csrf_tokens import without_csrf_tokens
 
 from ._helpers import _login_as
 
@@ -70,9 +71,8 @@ class TestAccountTypeMultiTenantOwnership:
                 "create route must stamp user_id from current_user"
             )
 
-    def test_owner_b_cannot_rename_owner_a_custom_type(
-        self, app, db, seed_user, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_user", "second_user")
+    def test_owner_b_cannot_rename_owner_a_custom_type(self, app, seed_user):
         """A cross-owner rename returns 404, identical to a missing row.
 
         Owner A creates a custom type; Owner B (logged in via a
@@ -108,6 +108,9 @@ class TestAccountTypeMultiTenantOwnership:
             follow_redirects=True,
         )
         assert ghost_response.status_code == 404
+        assert without_csrf_tokens(response.text) == without_csrf_tokens(
+            ghost_response.text,
+        )
 
         # The original row is unchanged.
         with app.app_context():
@@ -115,10 +118,9 @@ class TestAccountTypeMultiTenantOwnership:
             assert unchanged.name == "A_CustomType"
             assert unchanged.user_id == seed_user["user"].id
 
-    def test_owner_b_cannot_delete_owner_a_custom_type(
-        self, app, db, seed_user, second_user,
-    ):
-        """A cross-owner delete returns the same flash as a missing row.
+    @pytest.mark.usefixtures("seed_user", "second_user")
+    def test_owner_b_cannot_delete_owner_a_custom_type(self, app, seed_user):
+        """A cross-owner delete returns the same page as a missing row.
 
         The companion to the rename test: confirms the ownership
         guard fires on the delete path too.  Without the guard
@@ -141,15 +143,21 @@ class TestAccountTypeMultiTenantOwnership:
             f"/accounts/types/{type_id}/delete",
             follow_redirects=True,
         )
+        ghost_response = owner_b_client.post(
+            "/accounts/types/9999999/delete",
+            follow_redirects=True,
+        )
 
         assert response.status_code == 404
+        assert ghost_response.status_code == 404
+        assert without_csrf_tokens(response.text) == without_csrf_tokens(
+            ghost_response.text,
+        )
 
         with app.app_context():
             assert db.session.get(AccountType, type_id) is not None
 
-    def test_owner_cannot_rename_seeded_builtin(
-        self, app, auth_client, seed_user,
-    ):
+    def test_owner_cannot_rename_seeded_builtin(self, app, auth_client):
         """A seeded built-in (``user_id IS NULL``) is read-only.
 
         The route's ownership guard treats the seed-time NULL the
@@ -177,9 +185,7 @@ class TestAccountTypeMultiTenantOwnership:
             assert checking.name == "Checking"
             assert checking.user_id is None
 
-    def test_owner_cannot_delete_seeded_builtin(
-        self, app, auth_client, seed_user,
-    ):
+    def test_owner_cannot_delete_seeded_builtin(self, app, auth_client):
         """A seeded built-in cannot be deleted through the route.
 
         Mirrors the rename test for the delete path.  The seeded
@@ -204,9 +210,7 @@ class TestAccountTypeMultiTenantOwnership:
 
             assert db.session.get(AccountType, checking.id) is not None
 
-    def test_two_owners_can_share_custom_name(
-        self, app, db, seed_user, second_user,
-    ):
+    def test_two_owners_can_share_custom_name(self, app, seed_user, second_user):
         """Owner A and Owner B may each carry a custom "Crypto".
 
         The two custom rows are distinct (different ``id`` and
@@ -292,9 +296,8 @@ class TestAccountTypeMultiTenantOwnership:
             assert seeded.user_id is None
             assert custom.user_id == seed_user["user"].id
 
-    def test_settings_listing_excludes_other_owners_custom_types(
-        self, app, db, seed_user, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_settings_listing_excludes_other_owners_custom_types(self, app, second_user):
         """The settings page shows seeded + own; other owners' types are hidden.
 
         Owner B's "B_Secret" type is inserted via the ORM (same
@@ -345,9 +348,8 @@ class TestAccountTypeMultiTenantOwnership:
         # A built-in is still rendered.
         assert "Checking" in body
 
-    def test_account_form_dropdown_excludes_other_owners_types(
-        self, app, db, seed_user, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_account_form_dropdown_excludes_other_owners_types(self, app, second_user):
         """The /accounts/new dropdown shows seeded + own only.
 
         A leak in the dropdown would let Owner A select Owner B's
@@ -375,9 +377,7 @@ class TestAccountTypeMultiTenantOwnership:
         # Sanity: built-ins remain available.
         assert "Checking" in body
 
-    def test_create_account_with_other_owner_type_id_rejected(
-        self, app, db, seed_user, second_user,
-    ):
+    def test_create_account_with_other_owner_type_id_rejected(self, app, seed_user, second_user):
         """A forged ``account_type_id`` referencing another owner's type is rejected.
 
         Closes the IDOR that C-28 itself opens.  The dropdown
@@ -439,9 +439,7 @@ class TestAccountTypeMultiTenantOwnership:
             )
             assert forged is None
 
-    def test_update_account_with_other_owner_type_id_rejected(
-        self, app, db, seed_user, second_user,
-    ):
+    def test_update_account_with_other_owner_type_id_rejected(self, app, seed_user, second_user):
         """An update that re-parents to another owner's type is rejected.
 
         Mirror of the create test for the update path.  Without the
@@ -565,9 +563,7 @@ class TestAccountTypeMultiTenantOwnership:
                 f"(insert + update + delete), gained {after_count - before_count}"
             )
 
-    def test_legacy_global_unique_replaced_by_partial_indexes(
-        self, app, db,
-    ):
+    def test_legacy_global_unique_replaced_by_partial_indexes(self, app):
         """The migration-time partial unique indexes are present and active.
 
         Storage-tier sanity check that complements the route-tier
@@ -605,9 +601,7 @@ class TestAccountTypeMultiTenantOwnership:
             # the per-user-copy contract would be impossible.
             assert "account_types_name_key" not in unique_constraints
 
-    def test_seeded_partial_index_blocks_duplicate_seed(
-        self, app, db,
-    ):
+    def test_seeded_partial_index_blocks_duplicate_seed(self, app):
         """Two seeded rows with the same name violate the seeded partial index.
 
         Defensive coverage for the seed script: a future change that
@@ -628,9 +622,7 @@ class TestAccountTypeMultiTenantOwnership:
                 db.session.flush()
             db.session.rollback()
 
-    def test_user_partial_index_blocks_same_user_duplicate(
-        self, app, db, seed_user,
-    ):
+    def test_user_partial_index_blocks_same_user_duplicate(self, app, seed_user):
         """Two custom rows with the same (user_id, name) violate the user partial index.
 
         Defensive coverage for the route-layer per-user duplicate
@@ -657,7 +649,7 @@ class TestAccountTypeMultiTenantOwnership:
             db.session.rollback()
 
     def test_user_partial_index_allows_cross_user_duplicate(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """Two custom rows with the same name but different user_id coexist.
 

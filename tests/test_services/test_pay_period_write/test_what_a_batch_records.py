@@ -8,6 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.pay_era import CADENCE_DAYS_MIN
 from app.services import (
@@ -26,7 +27,7 @@ from ._helpers import _paydays
 class TestItRecordsPaydays:
     """The batch shape: which paydays a call records, and what the calendar says."""
 
-    def test_it_records_the_requested_paydays(self, app, db, bare_user):
+    def test_it_records_the_requested_paydays(self, app, bare_user):
         """Five paydays a fortnight apart, in the order they were asked for."""
         with app.app_context():
             periods = pay_period_write.record_paydays(
@@ -42,9 +43,7 @@ class TestItRecordsPaydays:
                 date(2026, 2, 13), date(2026, 2, 27),
             ]
 
-    def test_the_calendar_the_batch_leaves_runs_0_to_n_minus_1(
-        self, app, db, bare_user,
-    ):
+    def test_the_calendar_the_batch_leaves_runs_0_to_n_minus_1(self, app, bare_user):
         """The owner's whole calendar, end to end through the writer.
 
         The ordinal is the payday's position in the owner's sorted set and the
@@ -71,9 +70,7 @@ class TestItRecordsPaydays:
                 (date(2026, 1, 30), date(2026, 2, 12), 2),
             ]
 
-    def test_an_existing_payday_is_skipped_rather_than_duplicated(
-        self, app, db, bare_user,
-    ):
+    def test_an_existing_payday_is_skipped_rather_than_duplicated(self, app, bare_user):
         """A re-run naming days already on the table records only the new ones."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -95,9 +92,7 @@ class TestItRecordsPaydays:
             assert len(all_periods(user_id)) == 4
             assert [row[2] for row in _paydays(user_id)] == [0, 1, 2, 3]
 
-    def test_a_second_batch_appends_and_keeps_payday_order(
-        self, app, db, bare_user,
-    ):
+    def test_a_second_batch_appends_and_keeps_payday_order(self, app, bare_user):
         """Appending after the current coverage extends the schedule forward."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -120,7 +115,7 @@ class TestItRecordsPaydays:
             assert starts == sorted(starts)
             assert [row[2] for row in _paydays(user_id)] == [0, 1, 2, 3, 4]
 
-    def test_num_periods_one_records_one_payday(self, app, db, bare_user):
+    def test_num_periods_one_records_one_payday(self, app, bare_user):
         """The smallest legal batch."""
         with app.app_context():
             periods = pay_period_write.record_paydays(
@@ -135,7 +130,7 @@ class TestItRecordsPaydays:
                 (date(2026, 1, 2), date(2026, 1, 15), 0),
             ]
 
-    def test_a_large_batch_stays_correct_at_scale(self, app, db, bare_user):
+    def test_a_large_batch_stays_correct_at_scale(self, app, bare_user):
         """104 periods -- two years of fortnights, the production shape."""
         with app.app_context():
             start = date(2026, 1, 2)
@@ -152,7 +147,7 @@ class TestItRecordsPaydays:
             for payday, last_day, _ordinal in derived:
                 assert last_day == payday + timedelta(days=13)
 
-    def test_a_non_date_payday_is_refused(self, app, db, bare_user):
+    def test_a_non_date_payday_is_refused(self, app, bare_user):
         """A string, and a ``datetime``, are both refused as form errors.
 
         ``datetime`` is a ``date`` SUBCLASS, so the ``isinstance`` check this
@@ -183,7 +178,7 @@ class TestTheDerivedHorizonFollowsTheStoredCadence:
     column for it to come apart from.
     """
 
-    def test_truncate_reprojects_the_new_last_end(self, app, db, bare_user):
+    def test_truncate_reprojects_the_new_last_end(self, app, bare_user):
         """Deleting the tail moves the survivor's end from a fact to a projection.
 
         Paydays ``[2026-01-02, 2026-01-16, 2026-02-11]``: the January 16
@@ -227,7 +222,7 @@ class TestTheDerivedHorizonFollowsTheStoredCadence:
                 (date(2026, 1, 16), date(2026, 1, 29), 1),
             ]
 
-    def test_the_last_end_follows_the_STORED_cadence(self, app, db, bare_user):
+    def test_the_last_end_follows_the_STORED_cadence(self, app, bare_user):
         """Finding **P28** closed at the root: one cadence, not two.
 
         Here the batch records nothing new -- every payday already exists -- so
@@ -268,9 +263,7 @@ class TestTheCadenceRule:
     say nothing.
     """
 
-    def test_a_batch_that_records_a_payday_stores_its_cadence(
-        self, app, db, bare_user,
-    ):
+    def test_a_batch_that_records_a_payday_stores_its_cadence(self, app, bare_user):
         """Including a ONE-payday batch, whose cadence the user typed.
 
         The value is deliberately not 14: an on-default fixture cannot tell
@@ -289,9 +282,7 @@ class TestTheCadenceRule:
                 (date(2026, 1, 2), date(2026, 1, 8), 0),
             ]
 
-    def test_a_batch_that_records_nothing_leaves_the_cadence_alone(
-        self, app, db, bare_user,
-    ):
+    def test_a_batch_that_records_nothing_leaves_the_cadence_alone(self, app, bare_user):
         """Finding **P12**, closed exactly and no wider.
 
         The reachable path the finding names: a ``num_periods=1`` post naming
@@ -317,9 +308,7 @@ class TestTheCadenceRule:
             assert created == []
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(14)
 
-    def test_a_REFUSED_batch_leaves_the_cadence_alone(
-        self, app, db, bare_user,
-    ):
+    def test_a_REFUSED_batch_leaves_the_cadence_alone(self, app, bare_user):
         """A batch that does not get written does not move the forecast either.
 
         The control the retired ``TestEstablishSchedule`` carried, restored
@@ -347,7 +336,7 @@ class TestTheCadenceRule:
 
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(14)
 
-    def test_extend_takes_no_cadence_at_all(self, app, db, bare_user):
+    def test_extend_takes_no_cadence_at_all(self, app, bare_user):
         """Finding **P29**, closed by DELETION rather than by a new write.
 
         ``extend_pay_periods`` accepted a ``cadence_days`` the extend card
@@ -365,10 +354,9 @@ class TestTheCadenceRule:
             )
             db.session.commit()
 
-            with pytest.raises(TypeError):
-                pay_period_admin.extend_pay_periods(
-                    user_id, 1, cadence_days=7,
-                )
+            pytest.raises(
+                TypeError, pay_period_admin.extend_pay_periods, user_id, 1, cadence_days=7,
+            ).match("'cadence_days'")
 
             pay_period_admin.extend_pay_periods(user_id, 1)
             db.session.commit()
@@ -397,7 +385,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
     it, closing pay-calendar findings **P9** and **P33**.
     """
 
-    def test_a_one_day_cadence_is_ACCEPTED(self, app, db, bare_user):
+    def test_a_one_day_cadence_is_ACCEPTED(self, app, bare_user):
         """Finding **P9**, closed: two paydays a day apart are two paychecks.
 
         This case asserted a ``ValidationError`` until plan step
@@ -421,9 +409,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
                 (date(2026, 1, 4), date(2026, 1, 4), 2),
             ]
 
-    def test_a_one_day_cadence_survives_the_read_path_top_up(
-        self, app, db, bare_user,
-    ):
+    def test_a_one_day_cadence_survives_the_read_path_top_up(self, app, bare_user):
         """Finding **P33**, closed structurally rather than swallowed.
 
         ``top_up_rolling_window`` runs on ``/grid`` and ``/dashboard`` with no
@@ -454,7 +440,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
                 date(2026, 1, 4), date(2026, 1, 5),
             ]
 
-    def test_a_two_day_cadence_is_accepted(self, app, db, bare_user):
+    def test_a_two_day_cadence_is_accepted(self, app, bare_user):
         """Two paydays two days apart give two-day periods.
 
         01-02..01-03 and 01-04..01-05 -- the case that was the INCLUSIVE-floor
@@ -475,9 +461,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
             ]
 
     @pytest.mark.parametrize("count", [0, -1, 261, 100_000])
-    def test_a_batch_size_outside_the_policy_is_refused(
-        self, app, db, bare_user, count,
-    ):
+    def test_a_batch_size_outside_the_policy_is_refused(self, app, bare_user, count):
         """Zero, negative and oversized batches refuse and write nothing.
 
         Zero is the one that mattered: it created no periods, no error, and
@@ -497,9 +481,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
                 bare_user["user"].id,
             ) == []
 
-    def test_the_form_bound_and_the_writer_bound_accept_the_SAME_cadence(
-        self, app, db, bare_user,
-    ):
+    def test_the_form_bound_and_the_writer_bound_accept_the_SAME_cadence(self, app, bare_user):
         """What the generate form admits is exactly what the writer materialises.
 
         There were TWO cadence floors between plan steps X-ad-a and
@@ -553,7 +535,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
                 (date(2026, 1, 3), date(2026, 1, 3), 1),
             ]
 
-    def test_an_unstorable_cadence_creates_no_periods(self, app, db, bare_user):
+    def test_an_unstorable_cadence_creates_no_periods(self, app, bare_user):
         """A cadence the schedule column refuses writes nothing at all.
 
         The refusal happens before any row is added -- which is what makes the

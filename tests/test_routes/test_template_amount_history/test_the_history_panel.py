@@ -6,6 +6,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.services import template_amount_service as tas
@@ -39,9 +41,8 @@ def _panel_lines(html: str) -> list[list[str]]:
 class TestHistoryPanel:
     """What was recorded is visible on the form that recorded it."""
 
-    def test_the_edit_form_renders_the_history(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_edit_form_renders_the_history(self, app, auth_client, seed_user):
         """Each recorded price and its date appear, newest first.
 
         A stored fact nobody can see is a fact nobody can find wrong, and until
@@ -65,9 +66,8 @@ class TestHistoryPanel:
                 assert figure in body
             assert body.index("$165.30") < body.index("$178.00")
 
-    def test_a_definition_with_no_history_renders_no_panel(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_definition_with_no_history_renders_no_panel(self, app, auth_client, seed_user):
         """A salary-linked template has no stated price, so there is none to show."""
         with app.app_context():
             template, _profile = _salary_linked_template(seed_user)

@@ -7,6 +7,8 @@ placed.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, ANNUAL
 from app.services import recurring_view
@@ -93,9 +95,8 @@ class TestNextDates:
 class TestTheRecurrenceDescription:
     """Every row carries how it repeats, produced here rather than in Jinja."""
 
-    def test_an_active_row_carries_its_worded_cadence(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_active_row_carries_its_worded_cadence(self, seed_user):
         """The producer answers the phrase the cell renders.
 
         Until plan step R7a the Recurrence column was eight Jinja branches
@@ -112,7 +113,8 @@ class TestTheRecurrenceDescription:
 
         assert view.expenses.rows[0].recurrence.cadence == "Monthly (day 22)"
 
-    def test_a_rule_less_row_carries_none(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_rule_less_row_carries_none(self, seed_user):
         """"Does not repeat" is ``recurrence_rule_id IS NULL`` since R2e-3.
 
         ``None`` rather than a phrase, so the cell's "One-time" wording is a
@@ -126,9 +128,8 @@ class TestTheRecurrenceDescription:
 
         assert view.expenses.rows[0].recurrence is None
 
-    def test_the_closing_bound_reaches_the_row_as_its_own_line(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_closing_bound_reaches_the_row_as_its_own_line(self, seed_user):
         """The closing bound is carried as the cell's own second line.
 
         A worded phrase since plan step R7b-3 rather than a bare date, so the
@@ -152,9 +153,8 @@ class TestTheRecurrenceDescription:
 
         assert view.expenses.rows[0].recurrence.stops == "until Sep 15, 2029"
 
-    def test_a_transfer_row_carries_one_too(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_transfer_row_carries_one_too(self, seed_user):
         """The transfers section takes the same producer, not a second one."""
         savings = _create_savings(seed_user)
         tmpl = _create_transfer(seed_user, EVERY_PERIOD, Decimal("50.00"), savings)
@@ -165,9 +165,8 @@ class TestTheRecurrenceDescription:
 
         assert view.transfers.rows[0].recurrence.cadence == "Every paycheck"
 
-    def test_each_rule_is_RESOLVED_exactly_once_per_build(
-        self, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_each_rule_is_RESOLVED_exactly_once_per_build(self, seed_user, monkeypatch):
         """The phrase and the next date are two questions about ONE read.
 
         ``read_rule`` returns the resolved meaning and the placements
@@ -212,9 +211,8 @@ class TestTheRecurrenceDescription:
 class TestTheArchivedDrawer:
     """Archived definitions get a producer, not raw ORM handed to Jinja."""
 
-    def test_an_archived_row_carries_its_worded_cadence(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_archived_row_carries_its_worded_cadence(self, seed_user):
         """The drawer shows how a definition repeated before it was archived."""
         tmpl = _create_expense(seed_user, ANNUAL, Decimal("400.00"), day_of_month=1, month_of_year=11)
         tmpl.archive(display_today())
@@ -228,9 +226,8 @@ class TestTheArchivedDrawer:
         assert rows[0].template is tmpl
         assert rows[0].recurrence.cadence == "Yearly (Nov 1)"
 
-    def test_a_rule_less_archived_row_carries_none(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_rule_less_archived_row_carries_none(self, seed_user):
         """A non-repeating archived definition reads "One-time" in the cell."""
         tmpl = _create_expense(seed_user, None, Decimal("400.00"))
         tmpl.archive(display_today())
@@ -242,9 +239,8 @@ class TestTheArchivedDrawer:
 
         assert rows[0].recurrence is None
 
-    def test_it_preserves_the_callers_order(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_preserves_the_callers_order(self, seed_user):
         """The drawer's own sort is the route's; the producer does not re-sort.
 
         Unlike the active sections, which apply the locked cost-descending
@@ -262,9 +258,8 @@ class TestTheArchivedDrawer:
 
         assert [row.template.name for row in rows] == ["Zed", "Abe"]
 
-    def test_it_walks_no_occurrences(
-        self, seed_user, seed_periods_today, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_walks_no_occurrences(self, seed_user, monkeypatch):
         """An archived definition generates nothing, so nothing is placed.
 
         It needs the cadence and not where rows land, so it takes the read

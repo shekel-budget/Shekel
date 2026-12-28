@@ -43,7 +43,7 @@ generalised it.
 
 **On perturbing sequences in a test.**  ``setval`` is NOT transactional: it
 survives a rollback.  The real isolation guarantee is stronger than that,
-though, and worth stating correctly -- ``tests/conftest.py``'s autouse ``db``
+though, and worth stating correctly -- ``tests/conftest.py``'s autouse ``own_database``
 fixture DROPs and re-clones the whole worker database from
 ``shekel_test_template`` before EVERY test, so nothing done here can reach the
 next test at all.  The controls below still capture and restore each sequence
@@ -54,7 +54,6 @@ restore into a ``PendingRollbackError`` that replaces the real error.
 """
 from __future__ import annotations
 
-import pathlib
 import re
 from contextlib import ExitStack, contextmanager
 from typing import NamedTuple
@@ -63,6 +62,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
 
@@ -350,9 +351,7 @@ def _revisions_at_or_before(head: str) -> set[str]:
         ``{head}`` plus every ancestor of it; a head with no matching file
         yields just itself, which fails the caller's membership check loudly.
     """
-    versions_dir = (
-        pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-    )
+    versions_dir = REPO_ROOT / "migrations" / "versions"
     parents: dict[str, str | None] = {}
     for path in versions_dir.glob("*.py"):
         source = path.read_text(encoding="utf-8")
@@ -388,7 +387,7 @@ class TestTheDatabaseUnderTestIsMigrationBuilt:
     source.
     """
 
-    def test_this_revision_is_applied(self, app, db):
+    def test_this_revision_is_applied(self, app):
         """This migration is somewhere in the chain the database was built by.
 
         ``alembic_version`` stores the HEAD, not the set of revisions that ran,
@@ -438,7 +437,7 @@ class TestEveryRefSequenceCanHandOutAFreshId:
     first adds a value to its enum.
     """
 
-    def test_no_ref_sequence_is_behind_its_data(self, app, db):
+    def test_no_ref_sequence_is_behind_its_data(self, app):
         """Every ``ref`` sequence would hand out a value larger than the max."""
         with app.app_context():
             offenders = _lagging_columns(db.session)
@@ -455,7 +454,7 @@ class TestEveryRefSequenceCanHandOutAFreshId:
                   "c7f3a9d1e864 repairs a sequence already left behind."
             )
 
-    def test_the_scan_finds_every_sequence_the_catalogue_knows(self, app, db):
+    def test_the_scan_finds_every_sequence_the_catalogue_knows(self, app):
         """The scan's sequences equal ``pg_sequences``' -- no silent narrowing.
 
         Set equality against an independently enumerated source, rather than a
@@ -471,7 +470,7 @@ class TestEveryRefSequenceCanHandOutAFreshId:
                 f"a ref sequence: {sorted(scanned - catalogued)}."
             )
 
-    def test_the_scan_reaches_every_table_covered_by_name(self, app, db):
+    def test_the_scan_reaches_every_table_covered_by_name(self, app):
         """The five repaired tables and the three formerly named are all in.
 
         Guards the set-equality test above against being vacuously true, and
@@ -489,7 +488,7 @@ class TestEveryRefSequenceCanHandOutAFreshId:
                 f"whose by-name coverage this file took over."
             )
 
-    def test_the_scan_reports_a_sequence_pushed_behind_its_data(self, app, db):
+    def test_the_scan_reports_a_sequence_pushed_behind_its_data(self, app):
         """Negative control: break one sequence, the gate names it.
 
         Without this, a scan that could never fail would read exactly like a
@@ -513,7 +512,7 @@ class TestEveryRefSequenceCanHandOutAFreshId:
                 )
             assert _sequence_position(db.session, sequence) == original
 
-    def test_the_scan_reports_the_exact_collision_boundary(self, app, db):
+    def test_the_scan_reports_the_exact_collision_boundary(self, app):
         """Negative control: ``next_id == max_id`` is a collision, and fires.
 
         The boundary the gate's ``<=`` exists for.  A predicate weakened to
@@ -563,7 +562,7 @@ class TestTheRepairActuallyRepairs:
     state and assert where the repair puts the sequence.
     """
 
-    def test_it_moves_each_broken_sequence_to_max_plus_one(self, app, db):
+    def test_it_moves_each_broken_sequence_to_max_plus_one(self, app):
         """From ``(1, false)``, every sequence lands on ``max(id) + 1``."""
         with app.app_context():
             sequences = {
@@ -602,7 +601,7 @@ class TestTheRepairActuallyRepairs:
                 assert _next_id(db.session, sequences["goal_modes"]) == 3
                 assert _lagging_columns(db.session) == []
 
-    def test_it_is_idempotent_from_the_broken_state(self, app, db):
+    def test_it_is_idempotent_from_the_broken_state(self, app):
         """``f(f(x)) == f(x)``: a retry after a partial run converges.
 
         The property the migration's docstring claims, and the one a
@@ -627,7 +626,7 @@ class TestTheRepairActuallyRepairs:
                 )
             assert _sequence_position(db.session, sequence) == original
 
-    def test_it_never_moves_a_sequence_backwards(self, app, db):
+    def test_it_never_moves_a_sequence_backwards(self, app):
         """Monotone: a sequence AHEAD of its data is left where it is.
 
         The property the plan's first-draft statement (``GREATEST(max(id), 1)``
@@ -654,13 +653,11 @@ class TestTheGateCoversATableThatDoesNotExistYet:
     """The "a ref table written next year is covered" claim, demonstrated.
 
     Builds the shapes rather than asserting them in prose.  Every test gets a
-    freshly cloned database (``conftest``'s autouse ``db`` fixture), so the
+    freshly cloned database (``conftest``'s autouse ``own_database`` fixture), so the
     probe tables cannot outlive the test.
     """
 
-    def test_a_new_table_seeded_with_literal_ids_is_caught_and_repairable(
-        self, app, db
-    ):
+    def test_a_new_table_seeded_with_literal_ids_is_caught_and_repairable(self, app):
         """A future literal-id seed fails the gate, and the statement fixes it."""
         with app.app_context():
             db.session.execute(text(
@@ -687,9 +684,7 @@ class TestTheGateCoversATableThatDoesNotExistYet:
             }
             db.session.rollback()
 
-    def test_the_statement_does_not_burn_the_first_id_of_a_virgin_sequence(
-        self, app, db
-    ):
+    def test_the_statement_does_not_burn_the_first_id_of_a_virgin_sequence(self, app):
         """An empty, never-read table keeps id 1; the first draft consumed it.
 
         This is why the shipped statement is ``is_called``-aware.  The simpler
@@ -770,7 +765,7 @@ class TestTheRepairedSetIsTheMeasuredSet:
             "a table is named twice in _LAGGING_REF_TABLES"
         )
 
-    def test_every_named_table_exists(self, app, db):
+    def test_every_named_table_exists(self, app):
         """Each named table is a real ``ref`` table with a sequence-backed id.
 
         A typo in the tuple would otherwise surface as a failed migration
@@ -784,9 +779,7 @@ class TestTheRepairedSetIsTheMeasuredSet:
                 f"sequence-backed id: {sorted(missing)}"
             )
 
-    def test_the_hardcoded_sequence_name_is_the_columns_real_sequence(
-        self, app, db
-    ):
+    def test_the_hardcoded_sequence_name_is_the_columns_real_sequence(self, app):
         """``ref.<t>_id_seq`` really is the sequence that column draws from.
 
         The migration hardcodes the conventional name.  Renaming a table does

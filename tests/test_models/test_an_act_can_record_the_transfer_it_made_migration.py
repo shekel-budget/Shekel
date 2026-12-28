@@ -15,9 +15,10 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
-from app.extensions import db as _db
-from app.models.statement_match import StatementMatch, StatementMatchCreation
+from app.extensions import db
+from app.models.statement_match import StatementMatchCreation
 from tests._test_helpers import (
+    a_match_of_one_purchase,
     create_account_of_type,
     create_transfer,
     generate_row_of,
@@ -70,7 +71,7 @@ def _constraints(schema="budget"):
     """``{(table, name): definition}`` of every constraint on the two tables."""
     return {
         (table, name): definition.replace(f"{schema}.", "S.")
-        for table, name, definition in _db.session.execute(text(
+        for table, name, definition in db.session.execute(text(
             "SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) "
             "  FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid "
             "  JOIN pg_namespace n ON n.oid = t.relnamespace "
@@ -83,7 +84,7 @@ def _indexes(schema="budget"):
     """``{name: definition}`` of every index on the two tables."""
     return {
         name: definition.replace(f"{schema}.", "S.")
-        for name, definition in _db.session.execute(text(
+        for name, definition in db.session.execute(text(
             "SELECT indexname, indexdef FROM pg_indexes "
             " WHERE schemaname = :schema AND tablename = ANY(:tables)"
         ), {"schema": schema, "tables": list(_TABLES)})
@@ -92,7 +93,7 @@ def _indexes(schema="budget"):
 
 def _transfer_column():
     """``(is_nullable, data_type)`` of the new column, or ``None`` when absent."""
-    return _db.session.execute(text(
+    return db.session.execute(text(
         "SELECT is_nullable, data_type FROM information_schema.columns "
         " WHERE table_schema = 'budget' "
         "   AND table_name = 'statement_match_creations' "
@@ -103,20 +104,14 @@ def _transfer_column():
 def _savings(bundle):
     """The owner's savings account, the transfer's other side."""
     return create_account_of_type(
-        bundle, _db.session, "Savings", "Savings",
+        bundle, db.session, "Savings", "Savings",
         anchor_balance=Decimal("0.00"),
     )
 
 
 def _an_act(bundle):
-    """One act on *bundle*'s Checking statement, holding no record yet."""
-    match = StatementMatch(
-        account_id=bundle["account"].id, user_id=bundle["user"].id,
-        filed_at_import=False,
-    )
-    _db.session.add(match)
-    _db.session.flush()
-    return match
+    """One act on *bundle*'s Checking statement, having made nothing yet."""
+    return a_match_of_one_purchase(bundle)
 
 
 def _a_record(match, **subject):
@@ -134,8 +129,8 @@ def _a_record(match, **subject):
         match_id=match.id, account_id=match.account_id,
         user_id=match.user_id, created_version_id=1, **subject,
     )
-    _db.session.add(creation)
-    _db.session.flush()
+    db.session.add(creation)
+    db.session.flush()
     return creation
 
 
@@ -143,7 +138,7 @@ def _a_row(bundle):
     """One row of an expense definition on *bundle*'s Checking."""
     return generate_row_of(
         make_expense_template(
-            _db.session, bundle, amount="25.00", name="Water",
+            db.session, bundle, amount="25.00", name="Water",
             category_key="Groceries",
         ),
         bundle["bootstrap_period"],
@@ -156,7 +151,7 @@ def _a_transfer(bundle):
         bundle, bundle["account"], _savings(bundle),
         bundle["bootstrap_period"], amount=Decimal("500.00"),
     )
-    _db.session.flush()
+    db.session.flush()
     return transfer
 
 
@@ -171,16 +166,15 @@ class TestTheTables:
     ``test_a_transfer_side_s_payment_hangs_off_the_transfer`` does.
     """
 
-    def test_the_models_build_what_the_revision_built(self, app):
+    def test_the_models_build_what_the_revision_built(self):
         """Three constraints, the index and the column, read off both builds."""
-        del app
-        _db.session.execute(text(f"CREATE SCHEMA {_MODEL_SCHEMA}"))
-        _db.metadata.create_all(
-            bind=_db.session.connection().execution_options(
+        db.session.execute(text(f"CREATE SCHEMA {_MODEL_SCHEMA}"))
+        db.metadata.create_all(
+            bind=db.session.connection().execution_options(
                 schema_translate_map={"budget": _MODEL_SCHEMA},
             ),
             tables=[
-                table for table in _db.metadata.sorted_tables
+                table for table in db.metadata.sorted_tables
                 if table.schema == "budget"
             ],
         )
@@ -195,7 +189,7 @@ class TestTheTables:
 
         migrated = its_objects("budget")
         modelled = its_objects(_MODEL_SCHEMA)
-        _db.session.rollback()
+        db.session.rollback()
 
         assert migrated == (
             {
@@ -223,9 +217,7 @@ class TestTheTables:
 class TestBothDirections:
     """Down takes the arm away and up puts it back; the rows stay as they were."""
 
-    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(
-        self, app, db, seed_user,
-    ):
+    def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(self, seed_user):
         """A record of a ROW, which both shapes hold, survives both ways."""
         kept = _a_record(_an_act(seed_user), transaction_id=_a_row(seed_user).id)
         record = (kept.id, kept.transaction_id, kept.transaction_entry_id)
@@ -277,7 +269,7 @@ class TestBothDirections:
 class TestTheDowngradeRefuses:
     """A record of a transfer is the owner's to undo, never a downgrade's."""
 
-    def test_while_a_record_names_a_transfer(self, app, db, seed_user):
+    def test_while_a_record_names_a_transfer(self, seed_user):
         """One such record, beside one of a row: the count is the transfer's alone."""
         _a_record(_an_act(seed_user), transaction_id=_a_row(seed_user).id)
         _a_record(_an_act(seed_user), transfer_id=_a_transfer(seed_user).id)

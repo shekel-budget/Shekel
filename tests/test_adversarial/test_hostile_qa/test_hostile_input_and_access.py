@@ -5,6 +5,8 @@ IDOR on salary profiles, categories and transfer templates.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from tests._test_helpers import (
     one_off_row_of,
     record_paydays_across_a_hole,
@@ -32,7 +34,8 @@ from ._helpers import _make_transaction, _make_savings_account
 class TestInputValidationBypass:
     """Probe for unvalidated query params and schema gaps."""
 
-    def test_grid_non_numeric_periods_param(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_grid_non_numeric_periods_param(self, app, auth_client):
         """?periods=abc gracefully falls back to default periods.
 
         Flask's request.args.get(..., type=int) returns the default
@@ -42,7 +45,8 @@ class TestInputValidationBypass:
             resp = auth_client.get("/grid?periods=abc")
             assert resp.status_code == 200
 
-    def test_grid_negative_periods_param(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_grid_negative_periods_param(self, app, auth_client):
         """?periods=-1 → negative period count.
 
         Bug: No Range validation on the periods query param.
@@ -57,7 +61,8 @@ class TestInputValidationBypass:
             assert b"Traceback" not in resp.data
             assert b"Internal Server Error" not in resp.data
 
-    def test_grid_extreme_periods_param(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_grid_extreme_periods_param(self, app, auth_client):
         """?periods=10000 → resource exhaustion risk.
 
         Bug: No upper bound on the periods count.  With 10000, the query
@@ -72,7 +77,8 @@ class TestInputValidationBypass:
             assert b"Traceback" not in resp.data
             assert b"Internal Server Error" not in resp.data
 
-    def test_transfer_zero_amount_via_schema(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client")
+    def test_transfer_zero_amount_via_schema(self, app, seed_user, seed_periods):
         """TransferCreateSchema should reject amount=0.
 
         The schema uses validate.Range(min=0, min_inclusive=False) which
@@ -104,9 +110,8 @@ class TestInputValidationBypass:
 class TestAuthEdgeCases:
     """Cross-user resource access -- confirm defense in depth."""
 
-    def test_access_other_users_transaction(
-        self, app, auth_client, seed_user, seed_periods, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_access_other_users_transaction(self, app, auth_client, second_user):
         """User A tries to view User B's transaction → must get 404.
 
         Routes filter by current_user.id via _get_owned_transaction().
@@ -157,9 +162,8 @@ class TestAuthEdgeCases:
             assert txn2.status.name == "Projected", \
                 "IDOR PATCH should not have modified the victim's status"
 
-    def test_access_other_users_account(
-        self, app, auth_client, seed_user, seed_periods, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_access_other_users_account(self, app, auth_client, second_user):
         """User A tries to edit User B's account -- must get 404 (security).
 
         Account routes check user_id == current_user.id and return 404
@@ -192,9 +196,8 @@ class TestSQLInjectionPrevention:
     also reject injection strings.  These tests verify that explicitly.
     """
 
-    def test_grid_period_param_sql_injection(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_grid_period_param_sql_injection(self, app, auth_client):
         """SQL injection in ?periods param is safely ignored.
 
         Flask's request.args.get(..., type=int) returns the default
@@ -285,9 +288,8 @@ class TestCrossResourceIDOR:
     by user 2.  Each test verifies both the HTTP response and DB state.
     """
 
-    def test_edit_other_users_salary_profile(
-        self, app, auth_client, seed_user, seed_periods, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_edit_other_users_salary_profile(self, app, auth_client, second_user):
         """User A tries to GET User B's salary profile edit page → redirect.
 
         The salary route checks user_id ownership and redirects with
@@ -323,9 +325,8 @@ class TestCrossResourceIDOR:
             assert [(e.payday, e.amount) for e in profile.pay_entries] == original_pay
             assert profile.name == "Other User Job"
 
-    def test_delete_other_users_category(
-        self, app, auth_client, seed_user, seed_periods, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_delete_other_users_category(self, app, auth_client, second_user):
         """User A tries to DELETE User B's category -- rejected.
 
         The categories route checks user_id ownership and returns 404
@@ -342,9 +343,8 @@ class TestCrossResourceIDOR:
             cat_after = db.session.get(Category, cat_id)
             assert cat_after is not None
 
-    def test_delete_other_users_transfer_template(
-        self, app, auth_client, seed_user, seed_periods, second_user,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_delete_other_users_transfer_template(self, app, auth_client, second_user):
         """User A tries to DELETE User B's transfer template -- rejected.
 
         The transfers route checks user_id ownership and returns 404

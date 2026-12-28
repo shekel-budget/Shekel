@@ -12,11 +12,12 @@ re-typed after a settle (the symptom-#3 frozen-principal bug).
 Commit 15 routes every display surface through
 ``loan_resolver.resolve_loan`` so the same dollar appears on every
 card.  These tests lock that invariant: render the loan dashboard
-card, the /savings debt card row, and the resolver-derived
-net-worth liability against the same fixture and assert they all
-report the same Decimal.  Plus C15-6 (settled-transfer-reduces-
-card, deferred from Commit 14) and C15-2 (ARM fixed-window payment
-stability across surfaces).
+card and read the /savings debt card's total against the same
+fixture, and assert both report the same Decimal.  (The year-end
+page's liability was a third until that page was deleted,
+``3aecceb00``.)  Plus C15-6 (settled-transfer-reduces-card, deferred
+from Commit 14) and C15-2 (ARM fixed-window payment stability across
+surfaces).
 
 Hand-computed expectations follow the same arithmetic conventions
 as ``tests/test_integration/test_loan_principal_settles.py`` so the
@@ -30,6 +31,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.services import (
@@ -42,6 +45,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     loan_params_for,
+    LoanSpec,
 )
 
 
@@ -100,10 +104,12 @@ def _create_fixed_loan(seed_user):
         seed_user: The ``seed_user`` fixture dict.
     """
     return create_loan_account(
-        seed_user, db.session, name="Single-Source Mortgage",
-        principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
-        origination_date=FIXED_ORIGINATION_DATE, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Single-Source Mortgage", principal=FIXED_PRINCIPAL, rate=FIXED_RATE,
+            term=FIXED_TERM, origination_date=FIXED_ORIGINATION_DATE, payment_day=1,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
 
 
@@ -123,10 +129,11 @@ def _create_arm_loan(seed_user):
         seed_user: The ``seed_user`` fixture dict.
     """
     account = create_loan_account(
-        seed_user, db.session, name="Single-Source ARM",
-        principal=ARM_PRINCIPAL, rate=ARM_RATE, term=ARM_TERM,
-        origination_date=ORIGINATION_DATE, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Single-Source ARM", principal=ARM_PRINCIPAL, rate=ARM_RATE, term=ARM_TERM,
+            origination_date=ORIGINATION_DATE, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     loan_params = loan_params_for(db.session, account.id)
     loan_params.is_arm = True
@@ -148,7 +155,7 @@ def _settle_one_payment(seed_user, loan_account, period):
     ``test_loan_principal_settles.py``.
     """
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan_account, period,
+        seed_user, seed_user["account"], loan_account, period,
         amount=FIXED_PI, settled_on=period.start_date,
     )
     # COMMITTED before the surfaces are read (plan step balance:X-i3).  The
@@ -218,9 +225,8 @@ def _savings_debt_card_total_debt(user_id):
 # -- C15-1 / C15-6 fixed-rate cross-surface tests --------------------------
 
 
-def test_fixed_loan_card_equals_savings_equals_resolver_before_settle(
-    app, auth_client, seed_user, seed_periods, db,
-):
+@pytest.mark.usefixtures("seed_periods")
+def test_fixed_loan_card_equals_savings_before_settle(app, auth_client, seed_user):
     """C15-1 (pre-settle): every surface displays the same $300,000 anchor.
 
     Fresh fixed-rate mortgage with one origination event and zero
@@ -254,7 +260,7 @@ def test_fixed_loan_card_equals_savings_equals_resolver_before_settle(
 
 
 def test_fixed_loan_card_equals_savings_after_settle(  # C15-1 / C15-6
-    app, auth_client, seed_user, seed_periods, db,
+    app, auth_client, seed_user, seed_periods,
 ):
     """C15-1 (post-settle) + C15-6: after one settled PITI transfer,
     every display surface shows the same hand-computed balance.
@@ -296,8 +302,9 @@ def test_fixed_loan_card_equals_savings_after_settle(  # C15-1 / C15-6
 # -- C15-2 ARM cross-surface stability ------------------------------------
 
 
+@pytest.mark.usefixtures("seed_periods")
 def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
-    app, auth_client, seed_user, seed_periods, db,
+    app, auth_client, seed_user,
 ):
     """C15-2 / E-02 invariant: ARM in its fixed-rate window displays
     the SAME monthly P&I as the resolver's hand-computed constant.
@@ -324,7 +331,7 @@ def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
     the payment.*
     """
     with app.app_context():
-        account, loan_params = _create_arm_loan(seed_user)
+        account, _loan_params = _create_arm_loan(seed_user)
 
         resolver_state = loan_resolver.resolve_loan(
             loan_ledger.LoanCalendars().contract_of(account.id).calendar.periods,

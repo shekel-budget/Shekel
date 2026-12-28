@@ -74,6 +74,7 @@ class TestAPeriodMoveAndTheDate:
     def test_a_date_typed_beside_the_move_is_the_owners(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Moved to the next paycheck with a day typed beside it, it takes that day."""
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
@@ -144,6 +145,7 @@ class TestTheDueDateGate:
     def test_the_card_renders_text_on_a_recurring_transfer(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """A recurring transfer's card shows its due date as words, with no box to type in."""
         with app.app_context():
             savings = _savings(seed_user)
             xfer = _recurring(seed_user, savings, _future(seed_periods_today)[0])
@@ -200,6 +202,7 @@ class TestTheDueDateGate:
     def test_a_recurring_transfer_still_refuses_the_field(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """A due date posted for a recurring transfer is refused, 400, and the date stays."""
         with app.app_context():
             savings = _savings(seed_user)
             xfer = _recurring(seed_user, savings, _future(seed_periods_today)[0])
@@ -230,6 +233,7 @@ class TestTheOccurrenceFollowsOnlyAMovedDate:
     """
 
     def _first_of_month_survivor(self, seed_user, savings, seed_periods):
+        """A transfer due 2026-02-13 for 2026-02-01, its schedule cleared since."""
         template = TransferTemplate(
             user_id=seed_user["user"].id,
             newest_from_account_id=seed_user["account"].id,
@@ -250,6 +254,7 @@ class TestTheOccurrenceFollowsOnlyAMovedDate:
     def test_a_save_that_re_posts_the_date_re_keys_nothing(
         self, app, auth_client, seed_user, seed_periods,
     ):
+        """A save that posts the same due date back keeps both of its days, and saves the note."""
         with app.app_context():
             xfer = self._first_of_month_survivor(seed_user, _savings(seed_user), seed_periods)
             resp = _submit(auth_client, xfer, notes="a note")
@@ -281,6 +286,7 @@ class TestADayASiblingHolds:
     def test_a_date_typed_onto_a_siblings_day_is_saved(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """One given the other's day takes it and keeps its paycheck; the other keeps its day."""
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)

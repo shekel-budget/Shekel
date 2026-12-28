@@ -82,7 +82,7 @@ _PAIR_CHECK = "ck_salary_profiles_state_extra_withholding_needs_allowances"
 _PAIR_PREDICATE = f"{_ALLOWANCES} IS NOT NULL OR {_ADDITIONAL} = 0"
 
 
-def refuse_answers_the_upgrade_would_not_restore(bind) -> None:
+def refuse_answers_the_upgrade_would_not_restore(bind: sa.Connection) -> None:
     """Raise when any job has answered an NC-4 entry a later upgrade brings back blank.
 
     Args:

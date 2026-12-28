@@ -30,6 +30,7 @@ from app.exceptions import (
     PayPeriodLocked,
     PayPeriodUnresolved,
 )
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -47,6 +48,7 @@ from scripts.integrity_check import (
 )
 from tests._ledger_reads import openings_filed_in, worked_out_totals
 from tests._test_helpers import (
+    LoanSpec,
     record_paydays_across_a_hole,
     rhythm_of,
     add_txn,
@@ -115,7 +117,7 @@ def _make_adhoc_transfer(db_session, seed_user, to_account, period):
 class TestTruncateHappyPath:
     """Truncate removes the tail and only the tail."""
 
-    def test_deletes_only_indices_above_keep(self, app, db, seed_user):
+    def test_deletes_only_indices_above_keep(self, app, seed_user):
         """Indices > keep_through go; indices <= keep_through stay."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=6)
@@ -137,7 +139,7 @@ class TestTruncateHappyPath:
             assert all(r.passed for r in check_balance_anomalies(db.session))
             assert all(r.passed for r in check_referential_integrity(db.session))
 
-    def test_cascade_removes_transactions(self, app, db, seed_user):
+    def test_cascade_removes_transactions(self, app, seed_user):
         """Deleting a period cascades its transactions away."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=4)
@@ -157,7 +159,7 @@ class TestTruncateHappyPath:
             assert _txns_in(db.session, doomed_id) == 0
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_cascade_removes_the_doomed_periods_transfer(self, app, db, seed_user):
+    def test_cascade_removes_the_doomed_periods_transfer(self, app, seed_user):
         """A transfer in a deleted period goes with it.
 
         Until plan step ``balance:X-bi-6-4d-2`` the case also read that
@@ -200,7 +202,7 @@ class TestTruncateHappyPath:
             ).count() == 0
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_idempotent_noop_through_the_last_period(self, app, db, seed_user):
+    def test_idempotent_noop_through_the_last_period(self, app, seed_user):
         """Keeping through the LAST period deletes nothing.
 
         Truncate's no-op case.  It used to be spelled ``keep_through_index=999``
@@ -223,7 +225,7 @@ class TestTruncateHappyPath:
             assert _count_periods(db.session, user_id) == before
 
 
-    def test_balances_correct_after_truncate(self, app, db, seed_user):
+    def test_balances_correct_after_truncate(self, app, seed_user):
         """Disciplines 1-3: the retained-window balance is unchanged.
 
         Anchor $1000 at the bootstrap (index 0, no expense); a $1200
@@ -280,7 +282,7 @@ class TestTruncateRefusesAnIdItCannotResolve:
     refused before the classifier, the discard gate or the DELETE runs.
     """
 
-    def test_an_id_that_names_no_period_is_refused(self, app, db, seed_user):
+    def test_an_id_that_names_no_period_is_refused(self, app, seed_user):
         """A forged or stale id deletes nothing and says so."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=3)
@@ -299,9 +301,7 @@ class TestTruncateRefusesAnIdItCannotResolve:
             assert str(absent) not in str(excinfo.value)
             assert _count_periods(db.session, user_id) == before
 
-    def test_another_owners_period_is_refused_identically(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_another_owners_period_is_refused_identically(self, app, seed_user, seed_second_user):
         """A real id belonging to someone else raises the SAME message.
 
         The security response rule: "not yours" and "does not exist" must be
@@ -334,9 +334,7 @@ class TestTruncateRefusesAnIdItCannotResolve:
 class TestTruncateHardLocks:
     """Hard locks refuse the delete and change nothing (Discipline 4)."""
 
-    def test_settled_transaction_blocks_and_deletes_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_settled_transaction_blocks_and_deletes_nothing(self, app, seed_user):
         """A settled txn in the window raises PayPeriodLocked; nothing goes."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=4)
@@ -359,7 +357,7 @@ class TestTruncateHardLocks:
             ).count() == 1
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_historical_period_blocks(self, app, db, seed_user):
+    def test_historical_period_blocks(self, app, seed_user):
         """A historical period in the window is hard-locked."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -379,9 +377,7 @@ class TestTruncateHardLocks:
             assert PeriodLockReason.HISTORICAL in excinfo.value.blocking.values()
             assert _count_periods(db.session, user_id) == before
 
-    def test_a_paycheck_holding_only_corrections_truncates_and_they_re_file(
-        self, app, db, seed_user,
-    ):
+    def test_a_paycheck_holding_only_corrections_truncates_and_they_re_file(self, app, seed_user):
         """An account's and a loan's openings in a to-delete paycheck: no lock.
 
         ruling#2782.  The worked-out ledger files each opening by its
@@ -413,9 +409,11 @@ class TestTruncateHardLocks:
             )
             restate_account_opening(db.session, savings, anchored.start_date)
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=anchored.start_date,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=anchored.start_date,
+                ),
             )
             db.session.commit()
             scenario = seed_user["scenario"].id
@@ -437,9 +435,7 @@ class TestTruncateHardLocks:
             assert worked_out_totals(db.session, user_id) == totals
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_a_rules_stated_start_no_longer_blocks_a_truncate(
-        self, app, db, seed_user,
-    ):
+    def test_a_rules_stated_start_no_longer_blocks_a_truncate(self, app, seed_user):
         """The period a rule starts in is truncatable, and the bound survives.
 
         ``PeriodLockReason.RECURRENCE_ANCHOR`` hard-locked it until plan step
@@ -495,7 +491,7 @@ class TestTruncateHardLocks:
 class TestTruncateDiscardGate:
     """The overridable discard gate (Discipline 4)."""
 
-    def test_adhoc_row_requires_confirm_then_proceeds(self, app, db, seed_user):
+    def test_adhoc_row_requires_confirm_then_proceeds(self, app, seed_user):
         """A hand-entered row blocks without confirm, deletes with it."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=4)
@@ -519,7 +515,7 @@ class TestTruncateDiscardGate:
             assert deleted == 2
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_override_row_requires_confirm(self, app, db, seed_user):
+    def test_override_row_requires_confirm(self, app, seed_user):
         """A template row marked override needs confirmation."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=4)
@@ -537,7 +533,7 @@ class TestTruncateDiscardGate:
                     user_id, keep_through_period_id=periods[1].id,
                 )
 
-    def test_cancelled_row_requires_confirm(self, app, db, seed_user):
+    def test_cancelled_row_requires_confirm(self, app, seed_user):
         """A Cancelled template row needs confirmation (broadened gate).
 
         Cancelled is not settled, so it is not hard-locked, but the user's
@@ -560,9 +556,7 @@ class TestTruncateDiscardGate:
                     user_id, keep_through_period_id=periods[1].id,
                 )
 
-    def test_a_rule_less_definitions_projected_row_requires_confirm(
-        self, app, db, seed_user,
-    ):
+    def test_a_rule_less_definitions_projected_row_requires_confirm(self, app, seed_user):
         """A row no rule would write back needs confirmation, link or not.
 
         Plan step balance:X-bi-7a, the transaction half of ledger row
@@ -595,7 +589,7 @@ class TestTruncateDiscardGate:
             assert excinfo.value.count == 2
             assert _count_periods(db.session, user_id) == before
 
-    def test_projected_template_rows_need_no_confirm(self, app, db, seed_user):
+    def test_projected_template_rows_need_no_confirm(self, app, seed_user):
         """Plain projected template rows are regenerable -- no confirm gate."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=4)
@@ -611,7 +605,7 @@ class TestTruncateDiscardGate:
             assert deleted == 2
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_recurring_transfer_needs_no_confirm(self, app, db, seed_user):
+    def test_recurring_transfer_needs_no_confirm(self, app, seed_user):
         """A template transfer is regenerable, so it does not trip the gate.
 
         The discard gate counts a transfer once on its own table and asks it
@@ -638,7 +632,7 @@ class TestTruncateDiscardGate:
             assert deleted == 2
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_adhoc_transfer_requires_confirm(self, app, db, seed_user):
+    def test_adhoc_transfer_requires_confirm(self, app, seed_user):
         """An ad-hoc (no-template) transfer is not regenerable -- confirm needed."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=4)

@@ -272,7 +272,7 @@ _STORED_VS_DERIVED_SQL = (
 )
 
 
-def _report_stored_versus_derived(bind):
+def _report_stored_versus_derived(bind: sa.Connection):
     """Log every row whose stored pair disagrees with its owner's paydays.
 
     **The docstring's "provably free" claim, asked of THIS database rather than

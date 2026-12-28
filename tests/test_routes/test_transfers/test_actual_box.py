@@ -724,6 +724,7 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
 
     @staticmethod
     def _settled(seed_user, seed_periods_today):
+        """A transfer that is paid, as the database holds it."""
         savings = _create_savings_account(seed_user)
         xfer = _create_transfer(seed_user, seed_periods_today, savings)
         transfer_service.update_transfer(

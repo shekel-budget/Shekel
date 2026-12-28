@@ -2,8 +2,17 @@
 ``tests/test_routes/test_companion_routes.py``, moved verbatim by ``tools/split``.
 """
 
+import re
+from decimal import Decimal
+
 from app.extensions import db
-from tests._test_helpers import make_expense_template
+from app.services.pay_calendar import calendar_for
+from app.utils.dates import display_today
+from tests._events import bought
+from tests._test_helpers import (
+    current_pay_period, generate_row_of, make_expense_template, seam_cash_balance_at,
+)
+from tests.test_routes._statement_forms import ReconcileFormReader
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -33,3 +42,56 @@ def _make_template(
         category_key=next(iter(seed_user["categories"])),
         is_envelope=track, companion_visible=companion_visible,
     )
+
+
+def gas_with(seed_user, spent=(), *, period=None, track=True):
+    """An $80.00 Gas the companion sees, with each of *spent* bought under it today.
+
+    Args:
+        seed_user: The seed_user fixture dict.
+        spent: What each purchase came to, as strings, in order.
+        period: The paycheck it is in; today's by default.
+        track: Whether it is an envelope; ``False`` for a bill of the same name.
+
+    Returns:
+        The committed row.
+    """
+    row = generate_row_of(
+        _make_template(
+            seed_user, companion_visible=True, track=track, name="Gas", amount="80.00",
+        ),
+        period or current_pay_period(seed_user["user"].id),
+    )
+    for amount in spent:
+        bought(row, Decimal(amount), display_today())
+    db.session.commit()
+    return row
+
+
+def checking_after(seed_user, period):
+    """What checking holds on the last day of *period*, read afresh.
+
+    Args:
+        seed_user: The seed_user fixture dict.
+        period: The paycheck whose last day is asked of.
+
+    Returns:
+        The balance, as a ``Decimal``.
+    """
+    db.session.expire_all()
+    ends = calendar_for(seed_user["user"].id).period_by_id(period.id).end_date
+    return seam_cash_balance_at(seed_user["account"], seed_user["scenario"].id, ends)
+
+
+def foot_of(browser, row):
+    """The part of *row*'s card that closes it, on the companion's page."""
+    page = browser.get("/companion/").get_data(as_text=True)
+    start = page.index('<div class="close-envelope', page.index(f'id="card-tp-{row.id}"'))
+    return page[start:page.index("</form>", start)]
+
+
+def press_yes(browser, foot):
+    """Send the question's own form, every control as the page drew it."""
+    reader = ReconcileFormReader()
+    reader.feed(foot[foot.index("<form"):])
+    return browser.post(re.search(r'hx-post="([^"]+)"', foot)[1], data=dict(reader.fields))

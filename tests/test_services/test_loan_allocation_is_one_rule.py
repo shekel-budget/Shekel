@@ -39,10 +39,12 @@ import pathlib
 
 import pytest
 
+from tests._repo_root import REPO_ROOT
+
 # Anchored to THIS file, not the working directory: the closure tests below
 # walk the tree, and a relative path would silently grade an empty set from
 # any cwd but the repo root.
-APP_ROOT = pathlib.Path(__file__).resolve().parents[2] / "app"
+APP_ROOT = REPO_ROOT / "app"
 
 
 class TestTheAllocationSitsBelowEveryWalk:

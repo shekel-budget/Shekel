@@ -5,12 +5,15 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import ledger_report_service
 from app.services.ledger_report_service import StatementWindow
 
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     create_account_of_type,
     create_loan_with_trueup,
     create_settled_cash_transaction,
@@ -37,9 +40,7 @@ from ._helpers import (
 class TestRichFixtureStatements:
     """A multi-account fixture: every line hand-computed and independently tied."""
 
-    def test_income_statement_and_balance_sheet_hand_computed(
-        self, app, db, seed_user,
-    ):
+    def test_income_statement_and_balance_sheet_hand_computed(self, app, seed_user):
         """Categories, a fallback, a liability charge, and a transfer, tied out.
 
         On the seeded Checking ($1000.00 opening) plus a Rewards Card anchored
@@ -109,7 +110,7 @@ class TestRichFixtureStatements:
                 settled_on=date(_Y, 3, 16),
             )
             create_settled_transfer(
-                seed_user, db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("150.00"),
                 settled_on=date(_Y, 4, 1),
             )
@@ -178,9 +179,7 @@ class TestRichFixtureStatements:
 class TestLoanInterestEscrowInStatements:
     """A loan payment's interest/escrow are Expense lines; its cash never is."""
 
-    def test_loan_split_reaches_income_statement_and_balance_sheet(
-        self, app, db, seed_user,
-    ):
+    def test_loan_split_reaches_income_statement_and_balance_sheet(self, app, seed_user):
         """A $1000 Mortgage payment splits to Interest 500 / Escrow 100 / principal 400.
 
         A Mortgage originated at $250,000 @ 6% (2099-01-01), trued up to
@@ -218,18 +217,17 @@ class TestLoanInterestEscrowInStatements:
             checking = seed_user["account"]
             loan = create_loan_with_trueup(
                 seed_user, db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
                 # In the payment's own year, the month before its 2099-02-01
                 # installment: every contractual installment from origination
                 # is charged since plan step recurrence:R16-c-2, so the
                 # 2025-01-01 origination and 2026-01-10 true-up it carried
                 # until then left seventy-three years unpaid ahead of the
                 # payment (ruling R-R103).
-                anchor_date=date(_Y, 1, 10),
-                rate=Decimal("0.06000"),
-                origination_date=date(_Y, 1, 1),
-                name="Mortgage", term=360,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(_Y, 1, 1),
+                ),
+                StatedBalance(Decimal("100000.00"), date(_Y, 1, 10)),
                 escrow_annual=Decimal("1200.00"),
             )
             pay_period = PayPeriod(user_id=user_id, start_date=date(_Y, 2, 1))
@@ -243,7 +241,7 @@ class TestLoanInterestEscrowInStatements:
                 settled_on=date(_Y, 2, 5),
             )
             create_settled_transfer(
-                seed_user, db.session, checking, loan, pay_period,
+                seed_user, checking, loan, pay_period,
                 amount=Decimal("1000.00"), settled_on=date(_Y, 2, 10),
             )
             db.session.commit()

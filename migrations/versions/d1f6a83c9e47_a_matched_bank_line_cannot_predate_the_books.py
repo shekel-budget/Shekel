@@ -165,7 +165,7 @@ _CENSUS_SQL = f"""
 """
 
 
-def _reject_existing_violations(connection) -> None:
+def _reject_existing_violations(connection: sa.Connection) -> None:
     """Refuse the upgrade when a matched line already predates its books.
 
     Args:

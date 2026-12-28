@@ -32,7 +32,7 @@ from collections import Counter
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._audit_trigger_workloads import (
     PINNED_COST_FINGERPRINT,
     WORKLOADS,
@@ -43,20 +43,16 @@ from tests._audit_trigger_workloads import (
 
 
 @pytest.fixture(name="owner")
-def _owner(app, db):  # pylint: disable=unused-argument
-    """The owner every workload writes as (:func:`build_owner`).
-
-    Pylint: ``unused-argument`` -- ``app`` and ``db`` are requested for the
-    application context and the test's own database the builder writes into.
-    """
+def _owner():
+    """The owner every workload writes as (:func:`build_owner`)."""
     return build_owner()
 
 
 def _transactions_by_id():
     """Return every ``budget.transactions`` row as JSON, keyed by id."""
     return dict(
-        _db.session.execute(
-            _db.text("SELECT id, to_jsonb(t) FROM budget.transactions AS t")
+        db.session.execute(
+            db.text("SELECT id, to_jsonb(t) FROM budget.transactions AS t")
         ).all()
     )
 
@@ -86,8 +82,8 @@ def _changes(before, after):
 
 def _last_audit_id():
     """Return the newest ``system.audit_log`` id, or 0 when it is empty."""
-    return _db.session.execute(
-        _db.text("SELECT coalesce(max(id), 0) FROM system.audit_log")
+    return db.session.execute(
+        db.text("SELECT coalesce(max(id), 0) FROM system.audit_log")
     ).scalar_one()
 
 
@@ -102,8 +98,8 @@ def _audit_rows_since(mark):
         Counter: ``(schema, table, operation, row_id)`` to the number of audit
         rows carrying it.
     """
-    rows = _db.session.execute(
-        _db.text(
+    rows = db.session.execute(
+        db.text(
             "SELECT table_schema, table_name, operation, row_id "
             "FROM system.audit_log WHERE id > :mark"
         ),
@@ -116,7 +112,7 @@ class TestEveryChangedRowIsAuditedOnce:
     """One audit row per changed row, for every workload, on every run."""
 
     @pytest.mark.parametrize("workload_class", WORKLOADS, ids=lambda cls: cls.key)
-    def test_one_audit_row_per_changed_row(self, app, db, owner, workload_class):  # pylint: disable=unused-argument
+    def test_one_audit_row_per_changed_row(self, owner, workload_class):
         """The act's changed rows and its audit rows are the same multiset.
 
         **Run TWICE, because the second run is the one that went vacuous.**
@@ -127,9 +123,6 @@ class TestEveryChangedRowIsAuditedOnce:
         report's recorded figures were measured on), all of them by its one
         operation, so a workload that shrinks or stops changing rows fails
         here rather than passing with less, or nothing, to count.
-
-        Pylint: ``unused-argument`` -- ``app`` and ``db`` are requested for the
-        application context and the test's own database.
         """
         workload = workload_class(owner)
         for run in ("first", "repeat"):
@@ -139,7 +132,7 @@ class TestEveryChangedRowIsAuditedOnce:
             workload.act()
             changed = _changes(before, _transactions_by_id())
             audited = _audit_rows_since(mark)
-            _db.session.commit()
+            db.session.commit()
             expected = Counter(
                 ("budget", "transactions", operation, row_id)
                 for operation, row_id in changed
@@ -165,16 +158,13 @@ class TestEveryChangedRowIsAuditedOnce:
 class TestTheMeasuredCostSurfaceIsPinned:
     """The trigger that runs is the trigger whose overhead was recorded."""
 
-    def test_the_cost_surface_is_the_one_measured(self, app, db):  # pylint: disable=unused-argument
+    def test_the_cost_surface_is_the_one_measured(self):
         """The live cost surface's fingerprint equals the pinned one.
 
         A failure is not a flake and is not fixed by re-pinning alone: the
         recorded figures describe the OLD surface (R-BAL144).  The function,
         attachments and three audit-log indexes read are the module's as the
         template installs them (BAL-556).
-
-        Pylint: ``unused-argument`` -- ``app`` and ``db`` are requested for the
-        application context and the test's own database the surface is read from.
         """
         surface = cost_surface()
         fingerprint = fingerprint_of(surface)

@@ -161,7 +161,7 @@ def acct_category_member(category_id):
     :func:`acct_category_id`.**  That accessor takes a member of a CLOSED set,
     this application's own enum, so one it cannot resolve is a programming
     error.  This one takes an id read from
-    ``ref.account_type_categories``, where ``init`` requires the four
+    ``ref.account_type_categories``, where the load requires the four
     :class:`~app.enums.AcctCategoryEnum` rows to exist and does NOT forbid
     others; a fifth row is a state the schema permits, and the application's
     answer for it is "no category I model" (bucketed ``other``, not a
@@ -286,7 +286,7 @@ def filing_status_member(status_id_value):
     them, so no reader builds a member out of the ref row's ``name``.
 
     It answers ``None`` rather than raising, for the reason
-    :func:`acct_category_member` gives: ``init`` requires the four member rows
+    :func:`acct_category_member` gives: the load requires the four member rows
     and does not forbid others, so an id this application does not model is a
     state the schema permits, and the caller decides what that means.
 
@@ -344,7 +344,7 @@ def raise_type_member(type_id):
     :class:`~app.enums.RaiseTypeEnum`), so ``member.value`` IS the name.
 
     **It answers ``None`` rather than raising**, for the reason
-    :func:`acct_category_member` does: ``init`` requires the three enum rows
+    :func:`acct_category_member` does: the load requires the three enum rows
     to exist and does not forbid others, so a hand-inserted fourth row is a
     state the schema permits, and the caller reads that row's own ``name``.
 

@@ -100,9 +100,8 @@ _ONLY_MARCH_REFUSED = (
 class TestTheRemoveDoor:
     """A version goes; the only one is refused in words; every other request is 404."""
 
-    def test_this_cards_version_is_removed_and_the_other_stands(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_this_cards_version_is_removed_and_the_other_stands(self, auth_client, seed_user):
         """Jan 1 removed: Mar 1 alone remains, unchanged, and the page says so.
 
         Also the pair for every 404 below: the same URL, this card's own row,
@@ -122,9 +121,8 @@ class TestTheRemoveDoor:
         assert (rows[0].payment_due_day, rows[0].days_from_close_to_due) == (30, 25)
         assert "Card terms removed." in card_page(auth_client, account)
 
-    def test_the_only_version_is_refused_in_words_and_kept(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_only_version_is_refused_in_words_and_kept(self, auth_client, seed_user):
         """One version: the redirect lands with the plain-words refusal, not a 404."""
         account = a_card(seed_user)
         only = _add_version(account, date(2026, 3, 1))
@@ -201,9 +199,8 @@ class TestTheRemoveDoor:
 class TestThePageOffersRemove:
     """A Remove per version while the card holds two or more; none for the only one."""
 
-    def test_each_of_two_versions_has_a_remove_posting_to_its_row(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_each_of_two_versions_has_a_remove_posting_to_its_row(self, auth_client, seed_user):
         """Newest first, each history item's Remove posts to its own row's URL."""
         account = a_card(seed_user)
         january, march = _two_versions(account)
@@ -218,9 +215,8 @@ class TestThePageOffersRemove:
         assert "Remove the terms effective Mar 1, 2026" in items[0]
         assert "Remove the terms effective Jan 1, 2026" in items[1]
 
-    def test_the_only_version_has_no_remove(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_only_version_has_no_remove(self, auth_client, seed_user):
         """One version: listed, and offered no Remove anywhere on the page."""
         account = a_card(seed_user)
         _add_version(account, date(2026, 1, 1))
@@ -235,9 +231,8 @@ class TestThePageOffersRemove:
 class TestTwoTabsRemovingBothVersions:
     """Two tabs each remove one of two versions at once: one goes, the other is refused."""
 
-    def test_the_second_waits_counts_one_and_is_refused(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_second_waits_counts_one_and_is_refused(self, app, seed_user):
         """Raced as two real requests: the card keeps March, and the second tab hears why.
 
         The first tab's Remove of January is held at its commit, still holding
@@ -257,7 +252,7 @@ class TestTwoTabsRemovingBothVersions:
             one, two = signed_in_clients(app)
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: _remove(one, account_id, january),
                 lambda: _remove(two, account_id, march),
             )
@@ -311,9 +306,9 @@ class TestTheEditFragment:
         assert "Editing the terms from Jan 1, 2026." in fragment
         assert 'id="card-terms-form"' in fragment
 
-    @pytest.mark.usefixtures("on_mar_10")
+    @pytest.mark.usefixtures("on_mar_10", "seed_periods_today")
     def test_a_correction_posted_from_it_changes_only_what_the_owner_changed(
-        self, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user,
     ):
         """The review's example: January's floor to $30.00, March in force today.
 
@@ -418,9 +413,8 @@ class TestTheEditFragment:
 class TestThePageOffersEdit:
     """An Edit per version, fetching its own row's fragment into the form."""
 
-    def test_each_version_has_an_edit_fetching_its_row(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_each_version_has_an_edit_fetching_its_row(self, auth_client, seed_user):
         """Newest first, each history item's Edit fetches its own row into ``#card-terms-form``."""
         account = a_card(seed_user)
         january, march = _two_versions(account)
@@ -436,9 +430,8 @@ class TestThePageOffersEdit:
         assert page.count('id="card-terms-form"') == 1
         assert "Filled in with the terms in effect today." in page
 
-    def test_the_only_version_has_an_edit(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_only_version_has_an_edit(self, auth_client, seed_user):
         """One version: no Remove, but an Edit, the way to correct its terms."""
         account = a_card(seed_user)
         only = _add_version(account, date(2026, 1, 1))

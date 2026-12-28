@@ -1,4 +1,16 @@
-"""The package privacy checker."""
+"""The package privacy checker, ``shekel-private-module-import``.
+
+A package's private modules are private.  The balance arc's D-gate
+(docs/audits/balance_architecture/README.md): a module
+outside package ``P`` may not import ``P._x``, nor any name from
+it, in any spelling -- including ``from P._x import name``, the form the
+stock ``import-private-name`` extension is fail-open for (finding N-26),
+and imports under ``if TYPE_CHECKING:`` (finding N-25's shape). The rule
+keys off the ENCLOSING module name (plus the physical-file second chance
+for namespace packages), so each case is parsed inside a named module via
+:func:`astroid.parse`. Every flagged form is paired with the conforming
+form that must NOT fire.
+"""
 
 import sys
 from pathlib import Path
@@ -12,117 +24,106 @@ from shekel_checkers import ShekelPackagePrivacyChecker
 from shekel_checkers.package_privacy import _importer_file_inside
 
 
-class TestShekelPackagePrivacyChecker(CheckerTestCase):
-    """``shekel-private-module-import``: a package's private modules are private.
+@pytest.fixture(scope="module", name="privacy_fixture_root")
+def _privacy_fixture_root(tmp_path_factory: pytest.TempPathFactory):
+    """On-disk fixture packages for the resolution-dependent privacy tests.
 
-    The balance arc's D-gate (docs/audits/balance_architecture/README.md): a
-    module outside package ``P`` may not import ``P._x``, nor any name from
-    it, in any spelling -- including ``from P._x import name``, the form the
-    stock ``import-private-name`` extension is fail-open for (finding N-26),
-    and imports under ``if TYPE_CHECKING:`` (finding N-25's shape). The rule
-    keys off the ENCLOSING module name (plus the physical-file second chance
-    for namespace packages), so each case is parsed inside a named module via
-    :func:`astroid.parse`. Every flagged form is paired with the conforming
-    form that must NOT fire.
+    The W9910 rule is mostly pure string analysis, but two behaviors depend on
+    astroid RESOLVING real modules: the ``from P import _x`` module-vs-name
+    split, and the physical-membership second chance for namespace packages.
+    Testing those against the live ``app`` tree would couple the checker tests
+    to the application's import graph (and to ``app`` being importable at all),
+    so a hermetic fixture tree is built once for this module and put on
+    ``sys.path``:
+
+    * ``dgate_res_pkg`` -- a REGULAR package: ``__init__`` defines a private
+      NAME, ``_engine`` is a private MODULE (which itself defines a private
+      NAME, so the intra-package "private name out of a private sibling
+      module" form has a real target to resolve), ``public_mod`` is a public
+      module defining a private NAME.
+    * ``dgate_res_ns`` -- a NAMESPACE package (no ``__init__.py``) holding a
+      private module, mirroring ``scripts/_script_lib.py``, plus a private
+      subPACKAGE (``_libpkg``) whose boundary a namespace sibling must NOT
+      inherit membership of (the per-boundary rule).
+
+    The fixture names are used ONLY as resolution targets, never as a parsed
+    module's ``module_name`` -- :func:`astroid.parse` registers string-built
+    modules in the manager cache under their given name (with the ``"<?>"``
+    placeholder file), so reusing a name in both roles would let one test's
+    fake module shadow another test's on-disk resolution, making outcomes
+    order-dependent. The pure string-rule tests use the disjoint
+    ``dgate_probe_*`` names, which never exist on disk and are never resolved.
+
+    Yields:
+        The root directory holding both fixture packages.
     """
+    root = tmp_path_factory.mktemp("dgate_fixture")
+    pkg = root / "dgate_res_pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text(
+        "_package_private_name = object()\n", encoding="utf-8",
+    )
+    (pkg / "_engine.py").write_text(
+        "def build_balance_map():\n    return {}\n\n\n"
+        "def _engine_private_helper():\n    return None\n",
+        encoding="utf-8",
+    )
+    (pkg / "public_mod.py").write_text(
+        "_module_private_name = object()\n", encoding="utf-8",
+    )
+    namespace = root / "dgate_res_ns"
+    (namespace / "_libpkg").mkdir(parents=True)
+    (namespace / "_ns_lib.py").write_text(
+        "def helper():\n    return 1\n", encoding="utf-8",
+    )
+    (namespace / "_libpkg" / "__init__.py").write_text("", encoding="utf-8")
+    (namespace / "_libpkg" / "_deep.py").write_text(
+        "def deep_helper():\n    return 2\n", encoding="utf-8",
+    )
+    # Both probe files exist on disk: the physical-membership test only honors
+    # REAL files (astroid's "<?>" placeholder must never suppress a finding),
+    # so the outsider control must fail on DIRECTORY containment, not on a
+    # missing file.
+    (namespace / "sibling_tool.py").write_text(
+        "from dgate_res_ns._ns_lib import helper\n", encoding="utf-8",
+    )
+    (root / "outsider.py").write_text(
+        "from dgate_res_ns._ns_lib import helper\n", encoding="utf-8",
+    )
+    sys.path.insert(0, str(root))
+    yield root
+    sys.path.remove(str(root))
+
+
+def _import_statement(
+    source: str,
+    module_name: str,
+    path: "str | None" = None,
+    is_package: bool = False,
+) -> nodes.NodeNG:
+    """Return the last statement of *source* parsed inside *module_name*.
+
+    Args:
+        source: Python source whose final statement is the import under test.
+        module_name: Dotted name given to the enclosing module.
+        path: Optional file path recorded on the module (drives the
+            physical-membership test).
+        is_package: Mark the module as a package ``__init__`` (drives
+            relative-import resolution depth).
+
+    Returns:
+        The final top-level statement node (an Import or ImportFrom).
+    """
+    module = astroid.parse(source, module_name=module_name, path=path)
+    if is_package:
+        module.package = True
+    return module.body[-1]
+
+
+class TestWhatIsRefused(CheckerTestCase):
+    """A private module, or a name of one, reached from outside its package."""
 
     CHECKER_CLASS = ShekelPackagePrivacyChecker
-
-    @pytest.fixture(scope="class", name="privacy_fixture_root")
-    @classmethod
-    def _privacy_fixture_root(cls, tmp_path_factory: pytest.TempPathFactory):
-        """On-disk fixture packages for the resolution-dependent privacy tests.
-
-        The W9910 rule is mostly pure string analysis, but two behaviors depend on
-        astroid RESOLVING real modules: the ``from P import _x`` module-vs-name
-        split, and the physical-membership second chance for namespace packages.
-        Testing those against the live ``app`` tree would couple the checker tests
-        to the application's import graph (and to ``app`` being importable at all),
-        so a hermetic fixture tree is built once for this class and put on
-        ``sys.path``:
-
-        * ``dgate_res_pkg`` -- a REGULAR package: ``__init__`` defines a private
-          NAME, ``_engine`` is a private MODULE (which itself defines a private
-          NAME, so the intra-package "private name out of a private sibling
-          module" form has a real target to resolve), ``public_mod`` is a public
-          module defining a private NAME.
-        * ``dgate_res_ns`` -- a NAMESPACE package (no ``__init__.py``) holding a
-          private module, mirroring ``scripts/_script_lib.py``, plus a private
-          subPACKAGE (``_libpkg``) whose boundary a namespace sibling must NOT
-          inherit membership of (the per-boundary rule).
-
-        The fixture names are used ONLY as resolution targets, never as a parsed
-        module's ``module_name`` -- :func:`astroid.parse` registers string-built
-        modules in the manager cache under their given name (with the ``"<?>"``
-        placeholder file), so reusing a name in both roles would let one test's
-        fake module shadow another test's on-disk resolution, making outcomes
-        order-dependent. The pure string-rule tests use the disjoint
-        ``dgate_probe_*`` names, which never exist on disk and are never resolved.
-
-        Yields:
-            The root directory holding both fixture packages.
-        """
-        root = tmp_path_factory.mktemp("dgate_fixture")
-        pkg = root / "dgate_res_pkg"
-        pkg.mkdir()
-        (pkg / "__init__.py").write_text(
-            "_package_private_name = object()\n", encoding="utf-8",
-        )
-        (pkg / "_engine.py").write_text(
-            "def build_balance_map():\n    return {}\n\n\n"
-            "def _engine_private_helper():\n    return None\n",
-            encoding="utf-8",
-        )
-        (pkg / "public_mod.py").write_text(
-            "_module_private_name = object()\n", encoding="utf-8",
-        )
-        namespace = root / "dgate_res_ns"
-        (namespace / "_libpkg").mkdir(parents=True)
-        (namespace / "_ns_lib.py").write_text(
-            "def helper():\n    return 1\n", encoding="utf-8",
-        )
-        (namespace / "_libpkg" / "__init__.py").write_text("", encoding="utf-8")
-        (namespace / "_libpkg" / "_deep.py").write_text(
-            "def deep_helper():\n    return 2\n", encoding="utf-8",
-        )
-        # Both probe files exist on disk: the physical-membership test only honors
-        # REAL files (astroid's "<?>" placeholder must never suppress a finding),
-        # so the outsider control must fail on DIRECTORY containment, not on a
-        # missing file.
-        (namespace / "sibling_tool.py").write_text(
-            "from dgate_res_ns._ns_lib import helper\n", encoding="utf-8",
-        )
-        (root / "outsider.py").write_text(
-            "from dgate_res_ns._ns_lib import helper\n", encoding="utf-8",
-        )
-        sys.path.insert(0, str(root))
-        yield root
-        sys.path.remove(str(root))
-
-    @staticmethod
-    def _import_statement(
-        source: str,
-        module_name: str,
-        path: "str | None" = None,
-        is_package: bool = False,
-    ) -> nodes.NodeNG:
-        """Return the last statement of *source* parsed inside *module_name*.
-
-        Args:
-            source: Python source whose final statement is the import under test.
-            module_name: Dotted name given to the enclosing module.
-            path: Optional file path recorded on the module (drives the
-                physical-membership test).
-            is_package: Mark the module as a package ``__init__`` (drives
-                relative-import resolution depth).
-
-        Returns:
-            The final top-level statement node (an Import or ImportFrom).
-        """
-        module = astroid.parse(source, module_name=module_name, path=path)
-        if is_package:
-            module.package = True
-        return module.body[-1]
 
     # ── the N-26 hole and its siblings: every spelling is flagged ──
 
@@ -133,7 +134,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         ``import-private-name`` extension (measured on pylint 4.0.5), and it is
         the form the seam's private engine modules are exposed to.
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from app.services.balance_at._kernel import build_account_balance_map",
             "app.routes.grid",
         )
@@ -152,7 +153,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_flags_aliased_from_import(self) -> None:
         """Aliasing the imported name does not evade the fence."""
-        node = self._import_statement(
+        node = _import_statement(
             "from app.services.balance_at._kernel import "
             "build_account_balance_map as calc",
             "app.routes.grid",
@@ -180,7 +181,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         resolution decides, and here ``_engine.py`` exists on disk.
         """
         assert privacy_fixture_root.is_dir()
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_res_pkg import _engine", "consumer_outside",
         )
         with self.assertAddsMessages(
@@ -195,7 +196,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_flags_plain_import(self) -> None:
         """``import P._x`` from outside P is flagged at the Import node."""
-        node = self._import_statement(
+        node = _import_statement(
             "import app.services.balance_at._kernel", "app.routes.grid",
         )
         with self.assertAddsMessages(
@@ -213,7 +214,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_flags_aliased_plain_import_reports_each_name(self) -> None:
         """``import P._x as y, P._z`` reports EVERY violating dotted path."""
-        node = self._import_statement(
+        node = _import_statement(
             "import app.services.balance_at._fold as fold, "
             "app.services.balance_at._plan",
             "app.routes.grid",
@@ -269,7 +270,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_flags_nested_private_subpackage_at_first_crossing(self) -> None:
         """A path through a private subPACKAGE reports the FIRST boundary crossed."""
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_probe_pkg._sub.leaf import VALUE", "consumer_outside",
         )
         with self.assertAddsMessages(
@@ -288,7 +289,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         ``app.services.balance_at2`` must not inherit ``app.services.balance_at``'s
         membership -- the trailing-dot rule every fence in this plugin carries.
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from app.services.balance_at._kernel import build_account_balance_map",
             "app.services.balance_at2.helper",
         )
@@ -313,7 +314,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         the clause resolves to ``app.services.balance_at._kernel`` -- a privacy
         crossing exactly like its absolute twin.
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from ..balance_at._kernel import build_account_balance_map",
             "app.services.other_pkg.helper",
         )
@@ -332,7 +333,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_flags_unknown_importer_fails_closed(self) -> None:
         """An importer with no module name is inside nothing: the import flags."""
-        node = self._import_statement(
+        node = _import_statement(
             "from app.services.balance_at._kernel import build_account_balance_map",
             "",
         )
@@ -351,7 +352,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_flags_unresolvable_relative_fails_closed(self) -> None:
         """A relative import that cannot be resolved still flags its private target."""
-        node = self._import_statement(
+        node = _import_statement(
             "from ._engine import build_balance_map", "",
         )
         with self.assertAddsMessages(
@@ -374,7 +375,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         ``dgate_res_ns/`` -- so the suppression must fail on directory
         containment itself, and the crossing fires.
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_res_ns._ns_lib import helper",
             "outsider",
             path=str(privacy_fixture_root / "outsider.py"),
@@ -400,7 +401,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         flags. The sibling's file sits inside ``dgate_res_ns`` but NOT inside
         ``dgate_res_ns/_libpkg``, so the deeper boundary must still fire.
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_res_ns._libpkg._deep import deep_helper",
             "sibling_tool",
             path=str(privacy_fixture_root / "dgate_res_ns" / "sibling_tool.py"),
@@ -427,7 +428,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         package the importer is NOT inside, and flags. The review's second
         demonstrated evasion (the early return skipped this scan).
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_res_ns._libpkg import _deep",
             "sibling_tool",
             path=str(privacy_fixture_root / "dgate_res_ns" / "sibling_tool.py"),
@@ -451,7 +452,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         inverting this presumption is exactly the N-26-style fail-open
         regression the review measured the first draft's tests blind to.
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_probe_missing import _x", "consumer_outside",
         )
         with self.assertAddsMessages(
@@ -472,7 +473,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         ``_flag_unresolvable`` must report it (deleting that loop previously
         kept the whole suite green -- this is its discriminating observer).
         """
-        node = self._import_statement("from . import _engine", "")
+        node = _import_statement("from . import _engine", "")
         with self.assertAddsMessages(
             MessageTest(
                 "shekel-private-module-import",
@@ -483,11 +484,17 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         ):
             self.checker.visit_importfrom(node)
 
+
+class TestWhatIsAllowed(CheckerTestCase):
+    """A package's own private modules, and names that are private to nobody."""
+
+    CHECKER_CLASS = ShekelPackagePrivacyChecker
+
     # ── the conforming forms: intra-package use is the point of privacy ──
 
     def test_allows_intra_package_absolute_import(self) -> None:
         """A module inside the package may import its package's private module."""
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_probe_pkg._engine import build_balance_map",
             "dgate_probe_pkg.public_mod",
         )
@@ -536,13 +543,13 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
             "from dgate_res_pkg._engine import _engine_private_helper",
             "from ._engine import _engine_private_helper",
         ):
-            node = self._import_statement(source, "dgate_res_pkg.composing_mod")
+            node = _import_statement(source, "dgate_res_pkg.composing_mod")
             with self.assertNoMessages():
                 self.checker.visit_importfrom(node)
 
     def test_allows_own_init_importing_private_module(self) -> None:
         """A package ``__init__`` may bind its own private submodules absolutely."""
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_probe_pkg import _engine", "dgate_probe_pkg",
         )
         with self.assertNoMessages():
@@ -550,7 +557,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_allows_subpackage_module_reaching_up(self) -> None:
         """A module nested deeper inside the package is still inside it."""
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_probe_pkg import _engine", "dgate_probe_pkg._sub.leaf",
         )
         with self.assertNoMessages():
@@ -558,7 +565,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_allows_relative_sibling_module(self) -> None:
         """``from . import _sibling`` is inherently intra-package."""
-        node = self._import_statement(
+        node = _import_statement(
             "from . import _engine", "dgate_probe_pkg.public_mod",
         )
         with self.assertNoMessages():
@@ -571,7 +578,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         without it the ``__init__`` would resolve one level too high and the
         import would be flagged as unresolvable.
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from . import _engine", "dgate_probe_pkg", is_package=True,
         )
         with self.assertNoMessages():
@@ -579,7 +586,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_allows_relative_climb_within_package(self) -> None:
         """``from .._x import name`` stays legal while it stays inside the package."""
-        node = self._import_statement(
+        node = _import_statement(
             "from .._engine import build_balance_map", "dgate_probe_pkg._sub.leaf",
         )
         with self.assertNoMessages():
@@ -596,7 +603,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         docstring records the boundary; the measured tree relies on it).
         """
         assert privacy_fixture_root.is_dir()
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_res_pkg.public_mod import _module_private_name",
             "consumer_outside",
         )
@@ -608,7 +615,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
     ) -> None:
         """A private NAME defined in a package ``__init__`` is not a module either."""
         assert privacy_fixture_root.is_dir()
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_res_pkg import _package_private_name",
             "consumer_outside",
         )
@@ -617,12 +624,12 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_allows_top_level_private_modules(self) -> None:
         """``__future__`` / ``_thread`` have no owning package: never flagged."""
-        future_node = self._import_statement(
+        future_node = _import_statement(
             "from __future__ import annotations", "app.routes.grid",
         )
         with self.assertNoMessages():
             self.checker.visit_importfrom(future_node)
-        thread_node = self._import_statement(
+        thread_node = _import_statement(
             "import _thread", "app.routes.grid",
         )
         with self.assertNoMessages():
@@ -630,7 +637,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
 
     def test_allows_dunder_module_segment(self) -> None:
         """A dunder segment (``__main__``) is public by convention, not private."""
-        node = self._import_statement(
+        node = _import_statement(
             "import dgate_probe_pkg.__main__", "consumer_outside",
         )
         with self.assertNoMessages():
@@ -648,7 +655,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         physical-file test, which resolves the owner's directories through
         astroid.
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from dgate_res_ns._ns_lib import helper",
             "sibling_tool",
             path=str(privacy_fixture_root / "dgate_res_ns" / "sibling_tool.py"),
@@ -660,7 +667,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         self, privacy_fixture_root: Path,
     ) -> None:
         """The physical-membership exemption covers the plain-import spelling too."""
-        node = self._import_statement(
+        node = _import_statement(
             "import dgate_res_ns._ns_lib",
             "sibling_tool",
             path=str(privacy_fixture_root / "dgate_res_ns" / "sibling_tool.py"),
@@ -698,7 +705,7 @@ class TestShekelPackagePrivacyChecker(CheckerTestCase):
         That malformation is pylint's own E0402 territory; this rule only
         speaks when something private is named.
         """
-        node = self._import_statement(
+        node = _import_statement(
             "from ...nowhere import something", "app.grid",
         )
         with self.assertNoMessages():

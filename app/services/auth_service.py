@@ -7,8 +7,7 @@ pure service module.  Configuration that needs to be runtime-tunable
 (lockout threshold, lockout duration, HIBP toggle) is read via
 ``os.getenv`` at function-call time so the test suite can override
 each value through ``monkeypatch.setenv`` without going through the
-Flask config object.  Defaults documented alongside the matching
-``BaseConfig`` settings in ``app/config.py``.
+Flask config object, which holds none of them.
 """
 
 import hashlib
@@ -40,11 +39,22 @@ logger = logging.getLogger(__name__)
 
 # ----- Account-lockout helpers (audit finding F-033 / commit C-11) -----
 #
+# Per-account brute-force throttling that cannot be bypassed by IP
+# rotation.  See ``app/models/guess_record.py`` for the column-level
+# documentation and :func:`_judge_strangers_try` for the enforcement path.
 # Read on every call rather than at module import so the test suite can
-# adjust thresholds via ``monkeypatch.setenv``.  Defaults match
-# ``BaseConfig.LOCKOUT_THRESHOLD`` and ``BaseConfig.LOCKOUT_DURATION_MINUTES``.
+# adjust thresholds via ``monkeypatch.setenv``.
 
+# Threshold of 10 leaves a comfortable margin for typo storms while
+# still clamping a credential-stuffing attack to a single attempt
+# per 15-minute window per account.  An attacker who guesses 10
+# wrong passwords burns one lockout window and gains nothing.
 _LOCKOUT_THRESHOLD_DEFAULT = 10
+# Lockout duration of 15 minutes.  Long enough that an attacker
+# cannot trivially wait it out across many accounts; short enough
+# that a legitimate user who locked themselves out via typos can
+# try again within a coffee-break window without administrator
+# intervention.
 _LOCKOUT_DURATION_MINUTES_DEFAULT = 15
 
 # What the code page and the signed-in doors say while the account is locked.
@@ -119,7 +129,8 @@ _HIBP_ENDPOINT = "https://api.pwnedpasswords.com/range/{prefix}"
 # Default network timeout if ``HIBP_TIMEOUT_SECONDS`` is unset.  Three
 # seconds is short enough that a registration form does not appear to
 # hang on a slow upstream and long enough to absorb normal jitter on
-# api.pwnedpasswords.com.
+# api.pwnedpasswords.com.  A timeout is fail-open, as any HIBP outage is
+# (:func:`_check_pwned_password`).
 _HIBP_TIMEOUT_SECONDS_DEFAULT = 3.0
 
 
@@ -177,14 +188,9 @@ def _check_pwned_password(plain_password):
 
     Args:
         plain_password: The plaintext password to check.  Encoded as
-            UTF-8 before hashing; non-string input would surface as a
-            ``UnicodeDecodeError`` from ``encode`` and is the caller's
-            responsibility to avoid.
-
-    Returns:
-        None on accept (either the check ran and the password was not
-        breached, or the check was disabled, or HIBP was unreachable
-        and the call failed open).
+            UTF-8 before hashing; anything but a string would surface as
+            an ``AttributeError`` and is the caller's responsibility to
+            avoid.
 
     Raises:
         ValidationError: The password's SHA-1 hash matches a known
@@ -842,9 +848,6 @@ def change_password(
         device: This browser's record for *user*, or ``None`` for a stranger:
             whose attempt the current password is
             (:func:`check_signed_in_password`).
-
-    Returns:
-        None on success.
 
     Raises:
         AuthError: If the lock refuses this attempt, or current_password does

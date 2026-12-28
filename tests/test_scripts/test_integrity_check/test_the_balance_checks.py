@@ -10,12 +10,16 @@ import pytest
 
 from app.extensions import db
 from app.enums import StatusEnum
+from app.services import transfer_service
 from app.services.pay_calendar import calendar_for
+from tests._cards import add_card
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
+    an_entered_day,
     create_account_of_type,
     create_settled_transfer,
+    freeze_today,
 )
 from scripts.integrity_check import check_balance_anomalies
 
@@ -26,8 +30,8 @@ from scripts.integrity_check import check_balance_anomalies
 class TestBalanceAnomalies:
     """Tests for BA-* balance anomaly checks."""
 
-    @pytest.mark.usefixtures("seed_user", "seed_periods")
-    def test_clean_database_no_anomalies(self, db):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_clean_database_no_anomalies(self):
         """No balance anomalies on a properly seeded database."""
         results = check_balance_anomalies(db.session)
         # 3: BA-02 ("anchor period beyond the user's last period") went with
@@ -45,7 +49,7 @@ class TestBalanceAnomalies:
         assert ba01.passed
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_ba01_detects_account_with_no_assertion(self, db, seed_user):
+    def test_ba01_detects_account_with_no_assertion(self, seed_user):
         """BA-01 detects an account carrying no balance assertion at all.
 
         **The check was RE-POINTED at plan step X-f1c3c and became
@@ -87,8 +91,8 @@ class TestBalanceAnomalies:
             "page; it must fail the sweep, not warn"
         )
 
-    @pytest.mark.usefixtures("seed_user", "seed_periods")
-    def test_the_other_balance_checks_stay_warnings(self, db):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_other_balance_checks_stay_warnings(self):
         """BA-05 and BA-06 are warnings; only BA-01 escalated.
 
         The complement of the assertion above, so "severity is per check"
@@ -116,9 +120,7 @@ class TestBalanceAnomalies:
             settled_on=settled_on,
         )
 
-    def test_ba06_detects_a_settle_day_no_paycheck_covers(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_ba06_detects_a_settle_day_no_paycheck_covers(self, seed_user, seed_periods):
         """BA-06 fires on the state C3-b's deleted coverage rule used to refuse.
 
         The last seeded paycheck ends 2026-05-21.  A row filed in it that the
@@ -169,9 +171,7 @@ class TestBalanceAnomalies:
     # and making it ``- (cadence_days - 1)`` -- the last of which would report
     # every settled row in the owner's final paycheck, on every backup sweep.
 
-    def test_ba06_accepts_the_horizon_day_itself(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_ba06_accepts_the_horizon_day_itself(self, seed_user, seed_periods):
         """The last day the schedule covers is COVERED.
 
         ``MAX(start_date) + (cadence_days - 1)`` is the derivation's own
@@ -183,9 +183,7 @@ class TestBalanceAnomalies:
 
         assert self._ba06(db.session).passed, self._ba06(db.session).details
 
-    def test_ba06_detects_the_day_after_the_horizon(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_ba06_detects_the_day_after_the_horizon(self, seed_user, seed_periods):
         """One day past the last covered day is outside every paycheck.
 
         The pair to the case above, and the ``last_day`` it reports is asserted
@@ -203,18 +201,14 @@ class TestBalanceAnomalies:
         assert ba06.details[0]["settled_on"] == beyond
         assert ba06.details[0]["last_day"] == horizon
 
-    def test_ba06_accepts_the_first_payday_itself(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_ba06_accepts_the_first_payday_itself(self, seed_user, seed_periods):
         """A period covers its own opening day, so the first payday is inside."""
         first, _horizon = self._schedule_bounds(seed_user["user"].id)
         self._settled_txn(seed_user, seed_periods[0], first)
 
         assert self._ba06(db.session).passed, self._ba06(db.session).details
 
-    def test_ba06_detects_the_day_before_the_first_payday(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_ba06_detects_the_day_before_the_first_payday(self, seed_user, seed_periods):
         """The OPENING arm, which had no case at all until plan step C4-c.
 
         Derived periods TILE -- each ends the day before the next opens -- so
@@ -235,9 +229,7 @@ class TestBalanceAnomalies:
         assert ba06.details[0]["settled_on"] == before
         assert ba06.details[0]["first_day"] == first
 
-    def test_ba06_ignores_a_row_merely_outside_its_own_paycheck(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_ba06_ignores_a_row_merely_outside_its_own_paycheck(self, seed_user, seed_periods):
         """The control, and it is the whole reason this check is narrow.
 
         Production carries 21 of 160 settled rows dated outside their OWN
@@ -259,17 +251,16 @@ class TestBalanceAnomalies:
         ba06 = next(r for r in results if r.check_id == "BA-06")
         assert ba06.passed, ba06.details
 
-    def test_ba06_grades_a_settled_transfer_by_its_legs(
-        self, db, seed_user, seed_periods,
-    ):
-        """One row per leg, naming the transfer, dated by the leg's MOVEMENT.
+    def test_ba06_grades_a_settled_transfer_by_its_legs(self, seed_user, seed_periods):
+        """One row per leg, naming the transfer, dated by the day its side moved.
 
         Plan step ``balance:X-bi-6-4c-4`` (ruling **R-BAL160**): the shape
         DC-11's leg arm had until plan step ``balance:X-bi-6-4d-2`` deleted
         it.  A transfer settled one day past the horizon is
         two legs outside every paycheck -- reported once each under the
-        transfer and that leg's account, on the day that side's movement
-        carries, because the money is the movement (ruling **R-BAL80**).  A
+        transfer and that leg's account, on the day that side moved, because
+        the money is the movement (ruling **R-BAL80**).  Nobody gave either a
+        day here, so it is the day the transfer was paid (step#7250).  A
         transfer hidden around the service is not reported.
 
         It also moved its two shadow rows' own day inside the schedule, and
@@ -289,7 +280,7 @@ class TestBalanceAnomalies:
         )
         db.session.commit()
         transfer = create_settled_transfer(
-            seed_user, db.session, checking, savings, seed_periods[-1],
+            seed_user, checking, savings, seed_periods[-1],
             settled_on=beyond,
         )
         db.session.commit()
@@ -318,3 +309,37 @@ class TestBalanceAnomalies:
             "UPDATE budget.transfers SET is_deleted = :gone WHERE id = :id"
         ), {"gone": False, "id": transfer.id})
         assert reported() == expected
+
+    @pytest.mark.parametrize("typed_for", ["checking", "card"])
+    def test_ba06_lists_a_payment_into_a_card_by_the_days_somebody_gave(
+        self, seed_user, seed_periods, typed_for, monkeypatch,
+    ):
+        """Paid past the horizon, and due inside it: the card counts it from its due date.
+
+        A day typed for checking moves the card's side too (ruling#2889), but the check
+        lists checking's line alone, which names the transfer.  One typed for the card is
+        the card's own, and checking moved with it: both.
+        """
+        _first, horizon = self._schedule_bounds(seed_user["user"].id)
+        beyond = horizon + timedelta(days=1)
+        checking, card = seed_user["account"], add_card(seed_user)
+        transfer = create_settled_transfer(
+            seed_user, checking, card, seed_periods[-1],
+            settled_on=beyond, due_date=horizon,
+        )
+        db.session.commit()
+        assert [
+            (row["account_id"], row["settled_on"]) for row in self._ba06(db.session).details
+        ] == [(checking.id, beyond)]
+
+        given = {"checking": checking, "card": card}[typed_for]
+        freeze_today(monkeypatch, beyond)
+        transfer_service.update_transfer(
+            transfer.id, seed_user["user"].id,
+            side_days=(transfer_service.SideDay(given.id, an_entered_day(beyond)),),
+        )
+        db.session.commit()
+        listed = [checking.id] if typed_for == "checking" else [checking.id, card.id]
+        assert [
+            (row["account_id"], row["settled_on"]) for row in self._ba06(db.session).details
+        ] == [(account_id, beyond) for account_id in sorted(listed)]

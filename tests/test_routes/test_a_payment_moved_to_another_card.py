@@ -72,11 +72,12 @@ _FROM_APR_1 = {"effective_from": _APR_1.isoformat()}
 
 
 @pytest.fixture(name="visa")
-def _visa(auth_client, seed_user, seed_periods):  # pylint: disable=unused-argument
+def _visa(request, auth_client, seed_user):
     """The card due on the 27th, added on Jan 3.
 
-    Pylint: ``unused-argument`` -- *seed_periods* is asked for only so the paychecks exist.
+    *seed_periods* is asked for only so the paychecks exist.
     """
+    request.getfixturevalue("seed_periods")
     with _later(auth_client, _JAN_3):
         card = _card(seed_user)
         db.session.commit()
@@ -84,11 +85,12 @@ def _visa(auth_client, seed_user, seed_periods):  # pylint: disable=unused-argum
 
 
 @pytest.fixture(name="amex")
-def _amex(auth_client, seed_user, visa):  # pylint: disable=unused-argument
+def _amex(request, auth_client, seed_user):
     """A second card, due on the 10th.
 
-    Pylint: ``unused-argument`` -- *visa* is asked for only so the paychecks exist first.
+    *visa* is asked for only so the paychecks exist first.
     """
+    request.getfixturevalue("visa")
     return _another(auth_client, seed_user, "Amex", 10)
 
 
@@ -619,11 +621,12 @@ class TestToAnAccountThatIsNoCard:
     """Sent to Savings it repeats another way, and no earlier payment loses its day."""
 
     @pytest.fixture(name="savings")
-    def _savings(self, auth_client, seed_user, payment):  # pylint: disable=unused-argument
+    def _savings(self, request, auth_client, seed_user):
         """A savings account, added on Jan 3.
 
-        Pylint: ``unused-argument`` -- *payment* is asked for only so the paychecks exist.
+        *payment* is asked for only so the paychecks exist.
         """
+        request.getfixturevalue("payment")
         with _later(auth_client, _JAN_3):
             account = create_account_of_type(seed_user, db.session, "Savings", "Savings")
             db.session.commit()

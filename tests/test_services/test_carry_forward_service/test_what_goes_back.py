@@ -101,9 +101,7 @@ class TestAnEnvelopeThatGoesBack:
         ("80.00", "0.00"),    # all of it
         ("95.00", "0.00"),    # 15.00 over, which never comes off the next one
     ])
-    def test_it_closes_at_what_was_spent(
-        self, app, db, seed_user, seed_periods_today, spent, left,
-    ):
+    def test_it_closes_at_what_was_spent(self, app, seed_user, seed_periods_today, spent, left):
         """An $80.00 Gas: closed at the purchases, the next one still $80.00."""
         with app.app_context():
             source, target = _gas(seed_user, seed_periods_today[:2])
@@ -121,9 +119,7 @@ class TestAnEnvelopeThatGoesBack:
             assert _plan_of(target) == Decimal("80.00")
             assert target.carried_from == []
 
-    def test_an_untouched_one_closes_too(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_an_untouched_one_closes_too(self, app, seed_user, seed_periods_today):
         """Nothing spent: it closes at $0.00 and all $80.00 stays in checking.
 
         The payment a door's Paid would book, $80.00, is not booked: no money moved.
@@ -140,7 +136,7 @@ class TestAnEnvelopeThatGoesBack:
             assert _plan_of(target) == Decimal("80.00")
 
     def test_money_that_came_into_it_goes_back_with_the_rest(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """$27.90 came into an $80.00 Gas now set to go back; $20.00 of it is spent.
 
@@ -164,7 +160,7 @@ class TestAnEnvelopeThatGoesBack:
             assert _plan_of(third) == Decimal("80.00")
 
     def test_a_purchase_removed_later_brings_nothing_forward(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The $52.10 goes after the close: Gas closed at $0.00, the next still $80.00.
 
@@ -186,9 +182,7 @@ class TestAnEnvelopeThatGoesBack:
 class TestItAsksForNoPlaceToLand:
     """What refuses money that carries over does not reach money that goes back."""
 
-    def test_two_open_rows_in_the_next_paycheck(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_two_open_rows_in_the_next_paycheck(self, app, seed_user, seed_periods_today):
         """Next paycheck's Gas and one moved in beside it: no guess is needed."""
         with app.app_context():
             source, _target, moved = _gas(seed_user, seed_periods_today[:3])
@@ -202,9 +196,7 @@ class TestItAsksForNoPlaceToLand:
             assert not window.any_blocked
             _assert_closed_carrying_nothing(source, "52.10")
 
-    def test_a_one_time_item_already_closed_there(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_one_time_item_already_closed_there(self, app, seed_user, seed_periods_today):
         """Its one row in the next paycheck is Paid, which refuses a carry."""
         with app.app_context():
             template = bare_expense_template(
@@ -225,9 +217,7 @@ class TestItAsksForNoPlaceToLand:
             assert not window.any_blocked
             _assert_closed_carrying_nothing(source, "52.10")
 
-    def test_an_empty_row_of_one_closes_where_it_is(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_an_empty_row_of_one_closes_where_it_is(self, app, seed_user, seed_periods_today):
         """A $0.00 Gas set to go back is not the empty row that moves (ruling#4902)."""
         with app.app_context():
             (source,) = _gas(seed_user, seed_periods_today[:1])
@@ -252,7 +242,7 @@ class TestOnePaychecksChoice:
     """The choice for the paycheck decides, before what the item normally does."""
 
     def test_one_that_normally_carries_over_goes_back_once(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """$27.90 stays in checking this time, and the next paycheck carries as usual.
 
@@ -272,7 +262,7 @@ class TestOnePaychecksChoice:
             _assert_rolled_into(third, "130.00", second)
 
     def test_one_that_normally_goes_back_carries_over_once(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The $27.90 joins the next paycheck's $80.00: $107.90."""
         with app.app_context():
@@ -287,7 +277,7 @@ class TestOnePaychecksChoice:
             _assert_rolled_into(target, "107.90", source)
 
     def test_the_paycheck_it_leaves_decides_and_not_the_next(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The next paycheck is set to go back: what comes into it still comes."""
         with app.app_context():
@@ -302,7 +292,7 @@ class TestOnePaychecksChoice:
             _assert_rolled_into(target, "107.90", source)
 
     def test_a_change_of_the_setting_decides_from_its_paycheck_on(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Gas goes back from the second paycheck on, so the first still carries over."""
         with app.app_context():
@@ -329,7 +319,7 @@ class TestOneOfEachKind:
     """A paycheck holding every kind of row, in the window and by the press."""
 
     def test_the_window_counts_each_and_the_event_says_so(
-        self, app, db, seed_user, seed_periods_today, caplog,
+        self, app, seed_user, seed_periods_today, caplog,
     ):
         """Gas goes back, Allowance carries over, Rent is a bill: three rows, one each."""
         with app.app_context():

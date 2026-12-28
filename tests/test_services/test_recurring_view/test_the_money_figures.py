@@ -8,6 +8,8 @@ import logging
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
@@ -25,7 +27,8 @@ from ._helpers import _ctx, _create_expense, _create_income, _create_savings, _c
 class TestUnitEquivalents:
     """Monthly and per-paycheck equivalents for each cadence."""
 
-    def test_biweekly_both_units(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_biweekly_both_units(self, seed_user):
         """A $100 every-paycheck expense: monthly = 100 * 26 / 12 = $216.67,
         per-paycheck = that monthly re-expressed = exactly $100.00.
         """
@@ -40,7 +43,8 @@ class TestUnitEquivalents:
         assert row.equivalent.monthly == Decimal("216.67")
         assert row.equivalent.per_paycheck == Decimal("100.00")
 
-    def test_monthly_both_units(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_monthly_both_units(self, seed_user):
         """A $500 monthly expense: monthly = $500.00,
         per-paycheck = 500 * 12 / 26 = 230.7692... -> $230.77.
         """
@@ -54,7 +58,8 @@ class TestUnitEquivalents:
         assert row.equivalent.monthly == Decimal("500.00")
         assert row.equivalent.per_paycheck == Decimal("230.77")
 
-    def test_annual_both_units(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_annual_both_units(self, seed_user):
         """A $1,200 annual expense: monthly = 1200 / 12 = $100.00,
         per-paycheck = 1200 / 26 = 46.1538... -> $46.15.
         """
@@ -76,9 +81,8 @@ class TestUnitEquivalents:
 class TestSubtotals:
     """Section subtotals stay identical to the canonical aggregator."""
 
-    def test_subtotal_matches_committed_monthly(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_subtotal_matches_committed_monthly(self, seed_user):
         """The expense section's monthly subtotal equals
         ``committed_monthly`` for the same templates, so the unified surface
         and /savings can never disagree.
@@ -96,9 +100,8 @@ class TestSubtotals:
             [e1, e2], ctx,
         )
 
-    def test_subtotal_per_paycheck_derives_from_monthly(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_subtotal_per_paycheck_derives_from_monthly(self, seed_user):
         """The per-paycheck subtotal is the full-precision monthly total
         re-expressed per paycheck.
 
@@ -115,7 +118,8 @@ class TestSubtotals:
         # precision, then * 12 / 26 = 330.7692... -> 330.77 a paycheck.
         assert view.expenses.subtotal.per_paycheck == Decimal("330.77")
 
-    def test_empty_section_subtotal_is_zero(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_empty_section_subtotal_is_zero(self, seed_user):
         """A section with no templates subtotals to $0.00 in both units."""
         view = recurring_view.build_view(
             [], [], [], _ctx(seed_user),
@@ -137,9 +141,8 @@ class TestNonRecurringRows:
     kinds since plan step R2e-3.  These cases named a ``Once``-PATTERN rule
     before it, which is the second spelling that step removed."""
 
-    def test_non_repeating_row_present_but_blank(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_non_repeating_row_present_but_blank(self, seed_user):
         """A rule-less expense appears as a row with a blank equivalent
         and no next date, and adds $0 to the subtotal.
         """
@@ -160,16 +163,13 @@ class TestNonRecurringRows:
         # 100.00 * 26 / 12 = 216.666... -> 216.67
         assert view.expenses.subtotal.monthly == Decimal("216.67")
 
-    def test_non_repeating_row_logs_no_unknown_pattern_warning(
-        self, seed_user, seed_periods_today, caplog,
-    ):
-        """A rule-less definition emits no 'unknown pattern' warning.
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_non_repeating_row_logs_no_warning(self, seed_user, caplog):
+        """A rule-less definition is ordinary, so drawing it warns of nothing.
 
-        ``_next_occurrence`` returns on the rule-less branch before reaching
-        the reverse matcher, which logged that warning for any pattern it had no
-        branch for.  Until plan step R2e-3 a second guard was needed beside it
-        for the ``Once`` pattern, which the matcher also had no branch
-        for -- so a one-time definition logged it on EVERY render without one.
+        While a one-time definition had a pattern of its own, the matcher then
+        in use would have logged it as unknown on EVERY render, but for a guard
+        on the page.
         """
         once = _create_expense(seed_user, None, Decimal("999.00"), name="OneTime")
 
@@ -177,9 +177,10 @@ class TestNonRecurringRows:
             recurring_view.build_view(
                 [], [once], [], _ctx(seed_user),
             )
-        assert "Unknown recurrence pattern" not in caplog.text
+        assert not caplog.records
 
-    def test_no_rule_row_present_but_blank(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_no_rule_row_present_but_blank(self, seed_user):
         """A template with no recurrence rule appears with a blank equivalent."""
         tmpl = _create_expense(seed_user, None, Decimal("42.00"), name="NoRule")
 
@@ -192,7 +193,8 @@ class TestNonRecurringRows:
         assert row.next_date is None
         assert view.expenses.subtotal.monthly == Decimal("0.00")
 
-    def test_expired_row_present_but_blank(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_expired_row_present_but_blank(self, seed_user):
         """An active template whose rule.end_date is in the past appears as
         a manageable row with a blank equivalent and no next date, and adds
         nothing to the subtotal (it is no longer a future commitment).
@@ -215,7 +217,8 @@ class TestNonRecurringRows:
 class TestSummaryBand:
     """The obligations-kernel band: income vs committed outflow."""
 
-    def test_band_net_and_pct(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_band_net_and_pct(self, seed_user):
         """Income $1,500 biweekly, expense $100 biweekly, transfer $500 monthly.
 
         income monthly   = 1500 * 26 / 12 = 3250.00
@@ -244,9 +247,8 @@ class TestSummaryBand:
         # per-paycheck net from the rounded subtotals: 1500 - 100 - 230.77.
         assert band.net.per_paycheck == Decimal("1169.23")
 
-    def test_pct_of_income_none_without_income(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_pct_of_income_none_without_income(self, seed_user):
         """With no income, the expenses-percent-of-income chip is None."""
         expense = _create_expense(seed_user, EVERY_PERIOD, Decimal("100.00"))
 
@@ -256,7 +258,8 @@ class TestSummaryBand:
         assert view.band.expenses_pct_of_income is None
         assert view.band.income.monthly == Decimal("0.00")
 
-    def test_empty_band(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_empty_band(self, seed_user):
         """No definitions: every band figure is $0.00 and the pct is None."""
         view = recurring_view.build_view(
             [], [], [], _ctx(seed_user),
@@ -272,7 +275,8 @@ class TestSummaryBand:
 class TestSharesAndOrdering:
     """Per-row share bars and the cost-descending default order."""
 
-    def test_share_pct(self, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_share_pct(self, seed_user):
         """Two expenses: $100 biweekly (216.67) and $500 monthly (500.00),
         section total 716.6667.
 
@@ -292,9 +296,8 @@ class TestSharesAndOrdering:
         assert by_name["Small"].share_pct == Decimal("30.2")
         assert by_name["Big"].share_pct == Decimal("69.8")
 
-    def test_rows_sorted_by_monthly_desc_then_nonrecurring_last(
-        self, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_rows_sorted_by_monthly_desc_then_nonrecurring_last(self, seed_user):
         """Rows land in monthly-cost-descending order, non-repeating last.
 
         The last row's amount (999.00) is the LARGEST, so ordering by amount

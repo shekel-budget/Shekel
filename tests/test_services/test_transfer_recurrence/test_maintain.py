@@ -19,18 +19,18 @@ from app.utils.log_events import (
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
-    typed,
+    clear_the_schedule,
     create_account_of_type,
     last_covered_day,
+    LogCapture,
     make_cadence_rule,
     state_end,
+    state_template_price,
+    transfer_amount,
+    typed,
 )
-from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests._test_helpers import state_template_price
-from tests._test_helpers import transfer_amount
 
-from ._helpers import _LogCapture
 
 
 class TestTransferMaintain:
@@ -99,9 +99,7 @@ class TestTransferMaintain:
         finally:
             db.session.flush()
 
-    def test_an_empty_row_the_rule_stops_naming_is_retired(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_an_empty_row_the_rule_stops_naming_is_retired(self, app, seed_user, seed_periods):
         """A row carrying nothing follows the definition out of existence.
 
         Clearing the recurrence leaves the rule naming no period at all, so
@@ -125,9 +123,7 @@ class TestTransferMaintain:
                 transfer_template_id=template.id,
             ).count() == 0
 
-    def test_one_pass_updates_creates_and_retires_together(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_one_pass_updates_creates_and_retires_together(self, app, seed_user, seed_periods):
         """All three outcomes in one pass, on the rows each one is about.
 
         The cases above drive one outcome each, which is how a classifier comes
@@ -159,7 +155,7 @@ class TestTransferMaintain:
             state_template_price(template, Decimal("155.00"))
             db.session.flush()
 
-            with _LogCapture("app.services.transfer_recurrence") as cap:
+            with LogCapture("app.services.transfer_recurrence") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -187,7 +183,7 @@ class TestTransferMaintain:
             assert created_rows[0].id not in {x.id for x in rows}
 
     def test_a_pass_into_another_user_s_scenario_writes_nothing(
-        self, app, db, seed_user, seed_second_user, seed_periods
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """The cross-user defense still guards the maintain path.
 
@@ -217,7 +213,7 @@ class TestTransferMaintain:
             } == before, "a cross-user pass retired this owner's rows"
 
     def test_a_row_holding_a_note_is_retained_when_the_rule_stops_naming_it(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """A note the owner typed keeps its row alive and reports it.
 
@@ -252,9 +248,7 @@ class TestTransferMaintain:
                 transfer_template_id=template.id,
             ).count() == 1
 
-    def test_a_whitespace_only_note_does_not_retain_its_row(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_whitespace_only_note_does_not_retain_its_row(self, app, seed_user, seed_periods):
         """Blank text is not a record, so it does not block a definition edit.
 
         The firing control for the case above: if the predicate tested
@@ -279,9 +273,7 @@ class TestTransferMaintain:
                 transfer_template_id=template.id,
             ).count() == 0
 
-    def test_a_row_paid_and_undone_is_retired_like_any_other(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_row_paid_and_undone_is_retired_like_any_other(self, app, seed_user, seed_periods):
         """Undoing a payment removes it, so the row holds nothing to keep it for.
 
         The row was retained while a revert kept what moved (plan step
@@ -312,9 +304,7 @@ class TestTransferMaintain:
                 transfer_template_id=template.id,
             ).count() == 0
 
-    def test_an_endpoint_move_applies_to_a_row_holding_nothing(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_an_endpoint_move_applies_to_a_row_holding_nothing(self, app, seed_user, seed_periods):
         """A definition's account change reaches its rows IN PLACE.
 
         The old sweep applied it by destroying every row and re-creating it at
@@ -355,7 +345,7 @@ class TestTransferMaintain:
                 assert xfer.to_account_id == elsewhere.id
 
     def test_an_endpoint_move_is_retained_on_a_row_holding_a_note(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """The pass leaves a row carrying the owner's own record as found, and asks.
 
@@ -398,7 +388,7 @@ class TestTransferMaintain:
             assert all(x.to_account_id == elsewhere.id for x in moved)
 
     def test_every_derived_column_is_maintained_not_just_the_amount(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """All SIX columns a definition states reach the rows it generated.
 
@@ -459,9 +449,7 @@ class TestTransferMaintain:
                     PayPeriod, xfer.pay_period_id,
                 ).start_date
 
-    def test_a_SOURCE_move_is_retained_on_a_row_holding_a_note(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_SOURCE_move_is_retained_on_a_row_holding_a_note(self, app, seed_user, seed_periods):
         """Reattribution is a question about the PAIR, not the destination.
 
         **Found missing by an adversarial review of plan step R10-b**: every
@@ -501,7 +489,7 @@ class TestTransferMaintain:
             assert all(x.from_account_id == new_source.id for x in moved)
 
     def test_a_NAMED_row_holding_a_note_still_takes_the_new_amount(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Records retain a row from a RE-ATTRIBUTION, not from every edit.
 
@@ -530,9 +518,7 @@ class TestTransferMaintain:
             assert transfer_amount(held) == Decimal("175.00")
             assert held.notes == "the car fund"
 
-    def test_a_pass_that_changes_nothing_writes_nothing(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_pass_that_changes_nothing_writes_nothing(self, app, seed_user, seed_periods):
         """Re-running a pass over rows already equal to their definition is silent.
 
         ``update_transfer`` moves the pair's optimistic-lock counter and emits
@@ -553,7 +539,7 @@ class TestTransferMaintain:
             )
             versions = {xfer.id: xfer.version_id for xfer in rows}
 
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -564,7 +550,7 @@ class TestTransferMaintain:
                 assert db.session.get(Transfer, xfer_id).version_id == version
 
     def test_the_SECOND_pass_after_a_real_change_writes_nothing(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """A pass that applied a change is a no-op when re-run immediately.
 
@@ -589,7 +575,7 @@ class TestTransferMaintain:
             template.name = "Renamed Mid-Life"
             db.session.flush()
 
-            with _LogCapture("app.services.transfer_service") as first:
+            with LogCapture("app.services.transfer_service") as first:
                 self._regenerate(template, seed_user, seed_periods)
             assert len(first.find_all(EVT_TRANSFER_UPDATED)) == len(rows), (
                 "setup: the first pass must actually have written"
@@ -602,7 +588,7 @@ class TestTransferMaintain:
                 )
             }
 
-            with _LogCapture("app.services.transfer_service") as second:
+            with LogCapture("app.services.transfer_service") as second:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -614,7 +600,7 @@ class TestTransferMaintain:
                 assert db.session.get(Transfer, xfer_id).version_id == version
 
     def test_a_pass_that_changes_one_field_touches_only_that_field(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """The firing control for the silent pass above.
 
@@ -638,7 +624,7 @@ class TestTransferMaintain:
 
             template.name = "Renamed Definition"
             db.session.flush()
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -652,7 +638,7 @@ class TestTransferMaintain:
             # copy was what made them agree.
             state_template_price(template, Decimal("140.00"))
             db.session.flush()
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -663,7 +649,7 @@ class TestTransferMaintain:
                 assert transfer_amount(xfer) == Decimal("140.00")
 
     def test_the_audit_event_separates_updated_created_and_removed(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """One pass, one event, and its counts mean what they say.
 
@@ -700,7 +686,7 @@ class TestTransferMaintain:
             state_template_price(template, Decimal("111.00"))
             db.session.flush()
 
-            with _LogCapture("app.services.transfer_recurrence") as cap:
+            with LogCapture("app.services.transfer_recurrence") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is not None

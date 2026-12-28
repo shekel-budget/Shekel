@@ -58,7 +58,7 @@ class TestNegativePaths:
         db.session.flush()
         state_template_price(template, amount)
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence,
             interval_n=rule_kwargs.get("interval_n", 1),
             fires_on_day=rule_kwargs.get("day_of_month"),
@@ -67,9 +67,8 @@ class TestNegativePaths:
         db.session.refresh(template)
         return template
 
-    def test_zero_amount_transfer_rejected_by_db(
-        self, app, db, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_zero_amount_transfer_rejected_by_db(self, app, seed_user):
         """Zero-amount transfer template is rejected by the DB CHECK constraint.
 
         Input: Template stating a price of 0.00.
@@ -93,9 +92,8 @@ class TestNegativePaths:
             # Rollback the failed transaction so subsequent tests can use the session.
             db.session.rollback()
 
-    def test_self_transfer_same_account_rejected_by_db(
-        self, app, db, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_self_transfer_same_account_rejected_by_db(self, app, seed_user):
         """Self-transfers (same from and to account) are rejected by DB constraint.
 
         Input: Template with from_account_id == to_account_id.
@@ -117,9 +115,8 @@ class TestNegativePaths:
             # Rollback the failed transaction so subsequent tests can use the session.
             db.session.rollback()
 
-    def test_generate_with_empty_periods_returns_empty(
-        self, app, db, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_generate_with_empty_periods_returns_empty(self, app, seed_user):
         """Empty periods list returns empty without error.
 
         Input: Template with valid rule, periods=[].
@@ -139,9 +136,7 @@ class TestNegativePaths:
 
             assert created == []
 
-    def test_immutable_status_preserved_on_regeneration(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_immutable_status_preserved_on_regeneration(self, app, seed_user, seed_periods):
         """Done transfers must be preserved on regeneration.
 
         Input: Generate for all periods, mark one as done, change template
@@ -190,9 +185,8 @@ class TestNegativePaths:
             assert preserved.id == target_id
             assert preserved.amount == original_amount
 
-    def test_negative_amount_rejected_by_db(
-        self, app, db, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_negative_amount_rejected_by_db(self, app, seed_user):
         """Negative transfer amount is rejected by the DB CHECK constraint.
 
         Input: Template stating a price of -100.00.
@@ -218,9 +212,8 @@ class TestNegativePaths:
             # Rollback the failed transaction so subsequent tests can use the session.
             db.session.rollback()
 
-    def test_max_amount_overflow_rejected_by_db(
-        self, app, db, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_max_amount_overflow_rejected_by_db(self, app, seed_user):
         """Commit 32 / MED-07 / PA-25: amounts past Numeric(12,2) max are rejected.
 
         Input: Template stating a price of 10_000_000_000.00 (11 integer
@@ -244,9 +237,8 @@ class TestNegativePaths:
                 )
             db.session.rollback()
 
-    def test_at_max_amount_accepted_by_db(
-        self, app, db, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_at_max_amount_accepted_by_db(self, app, seed_user):
         """Commit 32 / MED-07 / PA-25: Numeric(12,2) max is accepted.
 
         Input: Template stating a price of 9_999_999_999.99 (the largest

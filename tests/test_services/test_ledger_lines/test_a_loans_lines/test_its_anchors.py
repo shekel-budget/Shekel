@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import loan_ledger, loan_walk_reads, pay_period_admin
 from app.services.ledger_lines import linked_key, loan_key
 from tests._ledger_reads import (
@@ -28,6 +28,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_tracking_start_event,
     last_covered_day,
+    LoanSpec,
     read_pass,
 )
 
@@ -54,7 +55,7 @@ class TestTrackingStartOpening:
     """A tracking-start event seeds the walk at the recent balance, not origination."""
 
     def test_split_and_balance_open_from_tracking_start(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A mid-life loan opens at ORIGINATION; a tracking-start resets it (step C1).
 
@@ -82,9 +83,11 @@ class TestTrackingStartOpening:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(
-                seed_user, db.session, name="Mid-life Loan",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mid-life Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             insert_tracking_start_event(
                 _loan_params(loan), Decimal("100000.00"), date(2026, 1, 5),
@@ -94,7 +97,7 @@ class TestTrackingStartOpening:
             # An explicit 2026 settle day so the Schedule-A year attribution does
             # not depend on the wall clock (CI runs in any year).
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 1),
             )
@@ -120,9 +123,7 @@ class TestTrackingStartOpening:
                 loan.id, scenario_id, date(2025, 6, 1),
             ) == _ORIGINATION_PRINCIPAL
 
-    def test_drift_scorecard_labels_the_tracking_start(
-        self, app, db, seed_user,
-    ):
+    def test_drift_scorecard_labels_the_tracking_start(self, app, seed_user):
         """The drift scorecard shows origination + a labeled tracking-start (C1).
 
         A configured mid-life loan (no payments) shows two drift rows,
@@ -135,9 +136,11 @@ class TestTrackingStartOpening:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Mid-life Loan 2",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mid-life Loan 2", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             insert_tracking_start_event(
                 _loan_params(loan), Decimal("100000.00"), date(2026, 1, 5),
@@ -162,9 +165,7 @@ class TestTrackingStartOpening:
 class TestTheAnchorsBookTheOwedBalance:
     """The opening + true-up corrections land the loan's own line on -(owed)."""
 
-    def test_the_opening_books_the_original_principal(
-        self, app, db, seed_user,
-    ):
+    def test_the_opening_books_the_original_principal(self, app, seed_user):
         """An origination-only loan books the opening: own -P0, equity +P0.
 
         A loan with only its origination anchor ($250,000) and no payments
@@ -177,24 +178,25 @@ class TestTheAnchorsBookTheOwedBalance:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(
-                seed_user, db.session, principal=_ORIGINATION_PRINCIPAL,
-                rate=_RATE, origination_date=_ORIGINATION_DATE,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             db.session.commit()
 
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-250000.00")
             assert _equity_net(loan, scenario_id) == Decimal("250000.00")
             assert [
                 (line.entry_date, line.amount) for line in unbudgeted_lines(
-                    _db.session, linked_key(loan), scenario_id,
+                    db.session, linked_key(loan), scenario_id,
                 )
             ] == [(_ORIGINATION_DATE, Decimal("-250000.00"))]
 
-    def test_opening_and_trueup_drive_linked_to_negative_verified(
-        self, app, db, seed_user,
-    ):
+    def test_opening_and_trueup_drive_linked_to_negative_verified(self, app, seed_user):
         """Opening + true-up land the loan's own line on -(verified balance).
 
         Origination $250,000 then a trueup to $100,000 (no payments):
@@ -210,19 +212,17 @@ class TestTheAnchorsBookTheOwedBalance:
             db.session.commit()
 
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
             assert _equity_net(loan, scenario_id) == Decimal("100000.00")
             assert lines_net(opening_lines(
-                _db.session, linked_key(loan), scenario_id,
+                db.session, linked_key(loan), scenario_id,
             )) == Decimal("-250000.00")
             assert lines_net(trueup_lines(
-                _db.session, linked_key(loan), scenario_id,
+                db.session, linked_key(loan), scenario_id,
             )) == Decimal("150000.00")
 
-    def test_trueup_matching_the_walk_books_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_trueup_matching_the_walk_books_nothing(self, app, seed_user):
         """A trueup equal to the walked balance books no true-up line.
 
         Origination $250,000 and a trueup ALSO of $250,000 (no payments): at the
@@ -235,13 +235,11 @@ class TestTheAnchorsBookTheOwedBalance:
             db.session.commit()
 
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-250000.00")
-            assert trueup_lines(_db.session, linked_key(loan), scenario_id) == []
+            assert trueup_lines(db.session, linked_key(loan), scenario_id) == []
 
-    def test_a_pre_trueup_payment_re_bases_the_trueup(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_pre_trueup_payment_re_bases_the_trueup(self, app, seed_user, seed_periods):
         """Settling a pre-trueup payment re-bases the true-up.
 
         The true-up correction is owed_before - verified, and owed_before moves
@@ -267,12 +265,12 @@ class TestTheAnchorsBookTheOwedBalance:
             )
             db.session.commit()
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
             # Opening (+250000) + true-up (-150000) on the equity line.
             assert _equity_net(loan, scenario_id) == Decimal("100000.00")
             assert lines_net(trueup_lines(
-                _db.session, linked_key(loan), scenario_id,
+                db.session, linked_key(loan), scenario_id,
             )) == Decimal("150000.00")
 
             _settle_payment(
@@ -281,15 +279,15 @@ class TestTheAnchorsBookTheOwedBalance:
             db.session.commit()
 
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
             assert _equity_net(loan, scenario_id) == Decimal("99750.00")
             assert lines_net(trueup_lines(
-                _db.session, linked_key(loan), scenario_id,
+                db.session, linked_key(loan), scenario_id,
             )) == Decimal("150250.00")
 
     def test_payment_due_on_anchor_date_is_subsumed_by_the_reset(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A payment due EXACTLY on the anchor date is walked before the reset, then subsumed.
 
@@ -328,12 +326,10 @@ class TestTheAnchorsBookTheOwedBalance:
             # With opening + true-up the reader lands on the verified 100000 --
             # P1's principal subsumed by the reset (a swapped tie-break -> -99500).
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
 
-    def test_a_payment_less_loan_opens_in_the_baseline(
-        self, app, db, seed_user,
-    ):
+    def test_a_payment_less_loan_opens_in_the_baseline(self, app, seed_user):
         """A brand-new loan with no payments books its opening in the baseline.
 
         Origination $250,000, trueup $100,000: the opening (-250000) + true-up
@@ -350,12 +346,12 @@ class TestTheAnchorsBookTheOwedBalance:
             db.session.commit()
 
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
             assert _equity_net(loan, scenario_id) == Decimal("100000.00")
             interest = loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id)
             assert [
-                line for line in scenario_lines(_db.session, scenario_id)
+                line for line in scenario_lines(db.session, scenario_id)
                 if line.key == interest
             ] == []
 
@@ -390,7 +386,7 @@ class TestLoanAnchorPeriodAttribution:
     _LATE_ANCHOR_DATE = date(2026, 6, 15)
 
     def test_extending_the_schedule_refiles_an_anchor_into_its_real_period(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A true-up dated past the schedule moves to the period that grows around it.
 
@@ -408,14 +404,14 @@ class TestLoanAnchorPeriodAttribution:
             user_id = seed_user["user"].id
             loan = _make_loan(seed_user, anchor_date=self._LATE_ANCHOR_DATE)
             db.session.commit()
-            own = linked_key_of(_db.session, loan.id)
+            own = linked_key_of(db.session, loan.id)
 
             stale_period = seed_periods[-1]
             # The precondition: no seeded period contains the anchor date, so
             # the true-up landed on the last one by fallback.
             assert last_covered_day(stale_period) < self._LATE_ANCHOR_DATE
             assert net_filed_in(
-                trueup_lines(_db.session, own, scenario_id), user_id, stale_period.id,
+                trueup_lines(db.session, own, scenario_id), user_id, stale_period.id,
             ) == Decimal("150000.00")
 
             new_periods = pay_period_admin.extend_pay_periods(user_id, 3)
@@ -428,13 +424,13 @@ class TestLoanAnchorPeriodAttribution:
             )
 
             assert net_filed_in(
-                trueup_lines(_db.session, own, scenario_id), user_id, stale_period.id,
+                trueup_lines(db.session, own, scenario_id), user_id, stale_period.id,
             ) == Decimal("0.00")
             assert net_filed_in(
-                trueup_lines(_db.session, own, scenario_id), user_id, containing.id,
+                trueup_lines(db.session, own, scenario_id), user_id, containing.id,
             ) == Decimal("150000.00")
             # -250000 opening + 150000 true-up: the attribution moved, the
             # balance did not.
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")

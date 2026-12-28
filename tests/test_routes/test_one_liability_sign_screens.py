@@ -13,7 +13,10 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from tests._test_helpers import create_account_of_type, create_loan_account
+import pytest
+
+from app.extensions import db
+from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
 
 def _tile(html, account_id):
@@ -28,9 +31,8 @@ def _tile(html, account_id):
 class TestTheSavingsPageSpeaksOwedForADebt:
     """The cockpit tile, the archived drawer and the footer, as rendered."""
 
-    def test_a_card_tile_shows_what_it_owes(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_card_tile_shows_what_it_owes(self, app, auth_client, seed_user):
         """A Visa holding ``-1,000.00`` renders ``$1,000.00``, labelled owed.
 
         Its figure carries no negative ink (it is not negative in the words it
@@ -52,9 +54,8 @@ class TestTheSavingsPageSpeaksOwedForADebt:
             assert "acct-card__num--neg" not in cell
             assert "acct-card__num--liability" in cell
 
-    def test_the_footer_names_debt_with_no_payoff_date(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_footer_names_debt_with_no_payoff_date(self, app, auth_client, seed_user):
         """R-CC68: the footer reads ``excludes $6,000.00 with no payoff date``.
 
         A Visa owing ``$1,000``, an Amex holding a ``$50`` credit (floored to
@@ -64,9 +65,11 @@ class TestTheSavingsPageSpeaksOwedForADebt:
         """
         with app.app_context():
             create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             create_account_of_type(
                 seed_user, db.session, "Credit Card", "Visa",
@@ -90,9 +93,8 @@ class TestTheSavingsPageSpeaksOwedForADebt:
             ), "the footer does not name the debt with no payoff date"
             assert "revolving" not in text
 
-    def test_an_archived_debt_is_captioned_owed(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_archived_debt_is_captioned_owed(self, app, auth_client, seed_user):
         """An archived Visa owing ``$1,000.00`` reads ``Owed $1,000.00``."""
         with app.app_context():
             visa = create_account_of_type(
@@ -121,9 +123,11 @@ def _car_loan(seed_user, session):
     ``owed(-12,000.00) = 12,000.00``.
     """
     return create_loan_account(
-        seed_user, session, name="Car Loan",
-        principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-        term=24, origination_date=date(2026, 1, 1),
+        seed_user, session,
+        LoanSpec(
+            name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=date(2026, 1, 1),
+        ),
     )
 
 
@@ -139,9 +143,8 @@ class TestAConfiguredLoanShowsWhatItOwes:
     as its own line, on the one element that shows the figure.
     """
 
-    def test_the_loan_page_hero_shows_what_the_loan_owes(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_loan_page_hero_shows_what_the_loan_owes(self, app, auth_client, seed_user):
         """``/accounts/<id>/loan`` renders ``$12,000.00`` owed, no minus.
 
         Hand-computed from :func:`_car_loan`: held ``-12,000.00``, owed
@@ -168,9 +171,8 @@ class TestAConfiguredLoanShowsWhatItOwes:
             assert "-$" not in hero
             assert "Car Loan balance owed: $12,000." in hero
 
-    def test_the_savings_tile_shows_what_the_loan_owes(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_savings_tile_shows_what_the_loan_owes(self, app, auth_client, seed_user):
         """The loan's /savings tile renders ``$12,000.00``, no minus, no neg ink.
 
         A configured loan's tile is the read-only branch of

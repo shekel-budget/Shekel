@@ -25,7 +25,7 @@ import io
 import pytest
 from sqlalchemy import exc, text
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._test_helpers import (
     add_txn,
     constraint_name_from,
@@ -103,27 +103,27 @@ def _schema():
     copy is absent on BOTH sides: the upgrade drops it and the downgrade does
     not re-create it (its rows went with it).
     """
-    column = _db.session.execute(text(
+    column = db.session.execute(text(
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_schema = 'budget' AND table_name = 'transactions' "
         "AND column_name = 'transfer_id'"
     )).scalars().all()
-    constraints = dict(_db.session.execute(text(
+    constraints = dict(db.session.execute(text(
         "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
         "WHERE conrelid = 'budget.transactions'::regclass "
         "AND (conname = 'ck_transactions_one_pricing_link' "
         "     OR pg_get_constraintdef(oid) ~ '\\mtransfer_id\\M' "
         "     OR confrelid = 'budget.transfers'::regclass)"
     )).all())
-    indexes = dict(_db.session.execute(text(
+    indexes = dict(db.session.execute(text(
         "SELECT indexname, indexdef FROM pg_indexes "
         "WHERE schemaname = 'budget' AND tablename = 'transactions' "
         "AND indexdef ~ '\\mtransfer_id\\M'"
     )).all())
-    sources = _db.session.execute(text(
+    sources = db.session.execute(text(
         "SELECT name FROM ref.amount_sources ORDER BY name"
     )).scalars().all()
-    twin_copy = _db.session.execute(text(
+    twin_copy = db.session.execute(text(
         "SELECT to_regclass('system.transfer_twin_purge') IS NOT NULL"
     )).scalar_one()
     return {
@@ -142,7 +142,7 @@ def _declare_parent_transfer(table, row_id):
     row stores no figure.
     """
     figure = "estimated_amount" if table == "transactions" else "amount"
-    _db.session.execute(
+    db.session.execute(
         text(
             f"UPDATE budget.{table} SET {figure} = NULL, amount_source_id = "
             "(SELECT id FROM ref.amount_sources WHERE name = 'parent_transfer') "
@@ -150,18 +150,18 @@ def _declare_parent_transfer(table, row_id):
         ),
         {"id": row_id},
     )
-    _db.session.commit()
+    db.session.commit()
 
 
 def _generated_transfer(seed_user, seed_periods):
     """Return the engine's transfer of a savings definition: it declares ``template``."""
     savings = create_savings_account(
-        seed_user, _db.session, "Savings", Decimal("0.00"),
+        seed_user, db.session, "Savings", Decimal("0.00"),
     )
-    template = make_transfer_template(_db.session, seed_user, savings)
-    _db.session.commit()
+    template = make_transfer_template(db.session, seed_user, savings)
+    db.session.commit()
     xfer = generate_transfer_of(template, seed_periods[0])
-    _db.session.commit()
+    db.session.commit()
     return xfer
 
 
@@ -177,31 +177,23 @@ class TestTheRevision:
 class TestTheSchemaEachWay:
     """Head holds none of the column's objects; the downgrade restores each."""
 
-    def test_above_it_holds_no_transfer_column(self, app, db):  # pylint: disable=unused-argument
+    def test_above_it_holds_no_transfer_column(self, app):
         """The template, built at head and stepped down to ``078c307c3932``: no column, no key, two terms, one source.
-
-        Pylint: ``unused-argument`` -- ``db`` is requested for the test's own
-        database the catalog is read from.
         """
         with app.app_context():
             assert _schema() == _ABOVE
 
-    def test_the_downgrade_restores_each_piece_and_the_upgrade_drops_it(
-        self, app, db,  # pylint: disable=unused-argument
-    ):
+    def test_the_downgrade_restores_each_piece_and_the_upgrade_drops_it(self, app):
         """Down restores what ``b7d2e4f19a63`` held, by name and definition; up is head again.
 
         The key comes back as ``fk_transactions_transfer_id`` with ``ON DELETE
         CASCADE``, the name ``772043eee094``'s downgrade drops, and the
         reference row by name.
-
-        Pylint: ``unused-argument`` -- ``db`` is requested for the test's own
-        database the migration runs on.
         """
         with app.app_context():
-            run_migration_callable(_MIGRATION.downgrade, _db.session)
+            run_migration_callable(_MIGRATION.downgrade, db.session)
             assert _schema() == _BELOW
-            run_migration_callable(_MIGRATION.upgrade, _db.session)
+            run_migration_callable(_MIGRATION.upgrade, db.session)
             assert _schema() == _ABOVE
 
 
@@ -218,16 +210,16 @@ class TestTheReCutCheckStillRefuses:
         """
         with app.app_context():
             txn = add_txn(
-                _db.session, seed_user, seed_periods[0], "Haircut", "35.00",
+                db.session, seed_user, seed_periods[0], "Haircut", "35.00",
                 due_date=seed_periods[0].start_date,
             )
-            _db.session.commit()
+            db.session.commit()
             with pytest.raises(exc.IntegrityError) as raised:
-                _db.session.execute(
+                db.session.execute(
                     text("UPDATE budget.transactions SET template_id = NULL WHERE id = :id"),
                     {"id": txn.id},
                 )
-            _db.session.rollback()
+            db.session.rollback()
             assert constraint_name_from(raised.value) == (
                 "ck_transactions_one_pricing_link"
             )
@@ -240,8 +232,8 @@ class TestTheUpgradeRefuses:
     def _refused(*matches):
         """Drive the upgrade, assert each of *matches* in its refusal, then grade nothing moved."""
         with pytest.raises(RuntimeError) as raised:
-            run_migration_callable(_MIGRATION.upgrade, _db.session)
-        _db.session.rollback()
+            run_migration_callable(_MIGRATION.upgrade, db.session)
+        db.session.rollback()
         for match in matches:
             assert match in str(raised.value), str(raised.value)
         assert _schema() == _BELOW
@@ -250,11 +242,11 @@ class TestTheUpgradeRefuses:
         """A definition's row declaring ``parent_transfer`` passes every CHECK: named by table and id."""
         with app.app_context():
             txn = add_txn(
-                _db.session, seed_user, seed_periods[0], "Haircut", "35.00",
+                db.session, seed_user, seed_periods[0], "Haircut", "35.00",
                 due_date=seed_periods[0].start_date,
             )
-            _db.session.commit()
-            run_migration_callable(_MIGRATION.downgrade, _db.session)
+            db.session.commit()
+            run_migration_callable(_MIGRATION.downgrade, db.session)
             _declare_parent_transfer("transactions", txn.id)
             self._refused(f"('budget.transactions', 1, [{txn.id}])")
 
@@ -262,7 +254,7 @@ class TestTheUpgradeRefuses:
         """A generated transfer re-declared ``parent_transfer`` is named by its table too."""
         with app.app_context():
             xfer = _generated_transfer(seed_user, seed_periods)
-            run_migration_callable(_MIGRATION.downgrade, _db.session)
+            run_migration_callable(_MIGRATION.downgrade, db.session)
             _declare_parent_transfer("transfers", xfer.id)
             self._refused(f"('budget.transfers', 1, [{xfer.id}])")
 
@@ -270,11 +262,11 @@ class TestTheUpgradeRefuses:
         """One of each: the refusal names both, so one repair pass sees everything."""
         with app.app_context():
             txn = add_txn(
-                _db.session, seed_user, seed_periods[0], "Haircut", "35.00",
+                db.session, seed_user, seed_periods[0], "Haircut", "35.00",
                 due_date=seed_periods[0].start_date,
             )
             xfer = _generated_transfer(seed_user, seed_periods)
-            run_migration_callable(_MIGRATION.downgrade, _db.session)
+            run_migration_callable(_MIGRATION.downgrade, db.session)
             _declare_parent_transfer("transactions", txn.id)
             _declare_parent_transfer("transfers", xfer.id)
             self._refused(
@@ -288,8 +280,8 @@ class TestTheUpgradeRefuses:
         """CONTROL half: the engine's transfer declares ``template`` and the upgrade runs."""
         with app.app_context():
             _generated_transfer(seed_user, seed_periods)
-            run_migration_callable(_MIGRATION.downgrade, _db.session)
-            run_migration_callable(_MIGRATION.upgrade, _db.session)
+            run_migration_callable(_MIGRATION.downgrade, db.session)
+            run_migration_callable(_MIGRATION.upgrade, db.session)
             assert _schema() == _ABOVE
 
 
@@ -308,32 +300,28 @@ class TestTheTwinCopyIsDropped:
         """
         with app.app_context():
             _generated_transfer(seed_user, seed_periods)
-            run_migration_callable(_MIGRATION.downgrade, _db.session)
-            run_migration_callable(_TWINS_DELETED.downgrade, _db.session)
-            run_migration_callable(_TWINS_DELETED.upgrade, _db.session)
-            kept = _db.session.execute(text(
+            run_migration_callable(_MIGRATION.downgrade, db.session)
+            run_migration_callable(_TWINS_DELETED.downgrade, db.session)
+            run_migration_callable(_TWINS_DELETED.upgrade, db.session)
+            kept = db.session.execute(text(
                 "SELECT count(*) FROM system.transfer_twin_purge"
             )).scalar_one()
             assert kept == 2
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
-                run_migration_callable(_MIGRATION.upgrade, _db.session)
+                run_migration_callable(_MIGRATION.upgrade, db.session)
             assert _schema() == _ABOVE
             assert (
                 "system.transfer_twin_purge dropped with its 2 kept twin(s)"
                 in printed.getvalue()
             )
 
-    def test_a_database_holding_no_copy_upgrades(self, app, db):  # pylint: disable=unused-argument
-        """A database with no copy (``create_all``'s, or this downgrade's) upgrades and says so.
-
-        Pylint: ``unused-argument`` -- ``db`` is requested for the test's own
-        database the migration runs on.
-        """
+    def test_a_database_holding_no_copy_upgrades(self, app):
+        """A database with no copy (``create_all``'s, or this downgrade's) upgrades and says so."""
         with app.app_context():
-            run_migration_callable(_MIGRATION.downgrade, _db.session)
+            run_migration_callable(_MIGRATION.downgrade, db.session)
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
-                run_migration_callable(_MIGRATION.upgrade, _db.session)
+                run_migration_callable(_MIGRATION.upgrade, db.session)
             assert _schema() == _ABOVE
             assert "no copy to drop" in printed.getvalue()

@@ -242,7 +242,7 @@ class TestGridCells:
             assert f'name="leg_account_id" value="{checking_id}"' in html
             assert f'hx-target="#xfer-leg-{xfer.id}-{checking_id}"' in html
 
-    def test_get_cell_other_users_transfer(self, app, auth_client, seed_user):
+    def test_get_cell_other_users_transfer(self, app, auth_client):
         """GET /transfers/cell/<id> for another user's transfer returns 404.
 
         Read-path IDOR: response must not leak the other user's transfer data.

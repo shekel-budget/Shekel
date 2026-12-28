@@ -29,6 +29,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.exceptions import BaselineMissingError
+from app.extensions import db
 
 from app.models.account import AccountAnchorHistory
 from app.models.category import Category
@@ -99,7 +100,7 @@ def _labels(lines):
 class TestIncomeStatementCalendarWindow:
     """A month/year window sections revenue and cost by display-timezone date."""
 
-    def test_month_window_sections_and_totals(self, app, db, seed_user):
+    def test_month_window_sections_and_totals(self, app, seed_user):
         """March 2026: income 2000, expense 300 + fallback 50 -> net 1650.
 
         Three settles pinned into March 2026 (noon UTC, so the display-tz civil
@@ -160,9 +161,7 @@ class TestIncomeStatementCalendarWindow:
             assert report.expense.total == Decimal("350.00")
             assert report.net_income == Decimal("1650.00")
 
-    def test_window_bounds_month_excludes_year_includes(
-        self, app, db, seed_user,
-    ):
+    def test_window_bounds_month_excludes_year_includes(self, app, seed_user):
         """A March expense and an April expense: month sees one, year sees both.
 
         Groceries $300 paid 2026-03-15 and Rent $800 paid 2026-04-15.  The
@@ -215,7 +214,7 @@ class TestIncomeStatementCalendarWindow:
 class TestIncomeStatementPayPeriodWindow:
     """A pay-period window takes the lines filed in its paycheck, not by date."""
 
-    def test_period_window_scopes_to_its_period(self, app, db, seed_user):
+    def test_period_window_scopes_to_its_period(self, app, seed_user):
         """Groceries $100 in the bootstrap period, Rent $200 in a later period.
 
         The bootstrap-period window sees only the $100 Groceries expense; the
@@ -255,9 +254,7 @@ class TestIncomeStatementPayPeriodWindow:
             assert _labels(second.expense.lines) == ["Home: Rent"]
             assert second.expense.total == Decimal("200.00")
 
-    def test_a_true_up_falls_in_the_paycheck_its_day_files_in(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_true_up_falls_in_the_paycheck_its_day_files_in(self, app, seed_user, seed_periods):
         """A Money Market trued up $1,000.00 -> $1,015.01 on Feb 3: that paycheck's.
 
         The true-up's ``1,015.01 - 1,000.00 = 15.01`` books on the account's
@@ -305,9 +302,7 @@ class TestIncomeStatementPayPeriodWindow:
 class TestDisplayTimezoneAttribution:
     """A late-evening-Eastern settle attributes to the wall-clock civil day."""
 
-    def test_dec31_evening_et_attributes_to_prior_year(
-        self, app, db, seed_user,
-    ):
+    def test_dec31_evening_et_attributes_to_prior_year(self, app, seed_user):
         """An 8:05pm-ET Dec-31 settle lands in that year, not the UTC Jan-1.
 
         A $500 Groceries expense paid 2026-12-31 8:05pm Eastern (EST,
@@ -370,9 +365,9 @@ class TestThePeriodLabelCannotNameAnotherOwnersPeriod:
     depends on the guard being there.
     """
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_owners_period_id_yields_an_empty_label(
-        self, app, db, seed_user, seed_periods, seed_second_user,
-        seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """The victim's dates do not reach the attacker's window label."""
         with app.app_context():
@@ -398,9 +393,7 @@ class TestThePeriodLabelCannotNameAnotherOwnersPeriod:
             ):
                 assert rendered not in report.window_label
 
-    def test_the_owners_OWN_period_id_still_labels_the_window(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_owners_OWN_period_id_still_labels_the_window(self, app, seed_user, seed_periods):
         """FIRING CONTROL: the empty label above is the scoping, not a break.
 
         Without this, a producer that answered ``""`` for every pay-period
@@ -486,9 +479,7 @@ class TestIncomeStatementValidationAndEmpty:
 class TestTransfersNeverInIncomeStatement:
     """A transfer moves assets on the balance sheet, absent from income."""
 
-    def test_transfer_absent_from_income_present_on_balance_sheet(
-        self, app, db, seed_user,
-    ):
+    def test_transfer_absent_from_income_present_on_balance_sheet(self, app, seed_user):
         """A $150 Checking -> Savings transfer: no income lines, assets shift.
 
         Both a transfer's legs land on linked Asset accounts, so the income
@@ -508,7 +499,7 @@ class TestTransfersNeverInIncomeStatement:
             )
             db.session.commit()
             create_settled_transfer(
-                seed_user, db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("150.00"),
                 settled_on=_RIDES_ON_TOP,
             )
@@ -573,9 +564,7 @@ class TestBalanceSheetPosition:
             assert sheet.tie_out.ledger_net == Decimal("0.00")
             assert sheet.tie_out.in_balance is True
 
-    def test_income_and_expense_flow_to_retained_earnings(
-        self, app, db, seed_user,
-    ):
+    def test_income_and_expense_flow_to_retained_earnings(self, app, seed_user):
         """Income 2000, expense 300: Checking 2700, retained earnings 1700.
 
         Checking linked = 1000 (opening) + 2000 (income cash) - 300 (expense
@@ -613,9 +602,7 @@ class TestBalanceSheetPosition:
             assert _labels(sheet.assets.lines) == ["Checking"]  # no I/E lines
             assert sheet.tie_out.in_balance is True
 
-    def test_negatively_anchored_liability_signs_positive(
-        self, app, db, seed_user,
-    ):
+    def test_negatively_anchored_liability_signs_positive(self, app, seed_user):
         """A Credit Card anchored -500 presents as a +500 Liability (no -abs).
 
         The owed-as-negative opening books linked -500 (Liability) and
@@ -648,7 +635,7 @@ class TestBalanceSheetPosition:
             assert sheet.tie_out.liabilities_plus_equity == Decimal("1000.00")
             assert sheet.tie_out.in_balance is True
 
-    def test_as_of_folds_on_the_settle_date(self, app, db, seed_user):
+    def test_as_of_folds_on_the_settle_date(self, app, seed_user):
         """The as-of bound includes a settle exactly on its attribution day.
 
         A $100 Groceries expense riding on top (paid 2099-06-01).  As of the
@@ -722,7 +709,7 @@ class TestBalanceSheetPosition:
 class TestDisplayLabels:
     """A category line reads its category as it is today, or Uncategorized."""
 
-    def test_category_rename_reflected_live(self, app, db, seed_user):
+    def test_category_rename_reflected_live(self, app, seed_user):
         """Renaming a live category updates the line label (renames reflect).
 
         A $100 Groceries expense books on the Groceries category's line.
@@ -753,9 +740,7 @@ class TestDisplayLabels:
             assert _labels(report.expense.lines) == ["Family: Snacks"]
             assert report.expense.total == Decimal("100.00")
 
-    def test_a_deleted_categorys_lines_read_uncategorized(
-        self, app, db, seed_user,
-    ):
+    def test_a_deleted_categorys_lines_read_uncategorized(self, app, seed_user):
         """A $100.00 row under a category that is then deleted: Uncategorized.
 
         ruling#2518: the chart is worked out from the records, so a line

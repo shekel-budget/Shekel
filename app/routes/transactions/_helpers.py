@@ -131,8 +131,7 @@ def _mark_done_success_response(txn, target):
         carries ``HX-Trigger: balanceChanged``, on which the grid draws
         its other figures again: the header's balance, the totals, the
         other cards and the Plan tab (step#4866).  To a COMPANION it
-        carries no event: the page shows none of those, and loads itself
-        again on that one (``companion.js``).
+        carries no event: the page shows none of those.
       * otherwise (desktop grid / full-edit popover): the desktop cell +
         ``HX-Trigger: balanceChanged`` -- a targeted swap, no reload.
         The freshly settled cell swaps in place (``hx-target`` is the

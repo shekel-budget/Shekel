@@ -5,6 +5,7 @@ cancelled or soft-deleted.
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status
 from app.services import account_service, carry_forward_service, transfer_service
@@ -24,7 +25,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
     """
 
     def test_sets_is_override_on_a_recurring_definitions_transfer(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Carry forward flags a RECURRING definition's transfer.
 
@@ -53,9 +54,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
             assert xfer.pay_period_id == seed_periods[1].id
             assert xfer.is_override is True
 
-    def test_does_not_flag_a_transfer_no_cadence_generated(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_does_not_flag_a_transfer_no_cadence_generated(self, app, seed_user, seed_periods):
         """An ad-hoc transfer moves whole, and takes no flag (R-BAL93).
 
         No pass will ever write over it, and a flag would only hide it from
@@ -78,9 +77,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
             assert xfer.pay_period_id == seed_periods[1].id
             assert xfer.is_override is False
 
-    def test_ignores_a_paid_transfer(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_ignores_a_paid_transfer(self, app, seed_user, seed_periods):
         """A Paid transfer is not carried forward."""
         with app.app_context():
             xfer = _create_transfer_in_period(seed_user, seed_periods, 0)
@@ -99,9 +96,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
             db.session.refresh(xfer)
             assert xfer.pay_period_id == seed_periods[0].id
 
-    def test_ignores_a_cancelled_transfer(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_ignores_a_cancelled_transfer(self, app, seed_user, seed_periods):
         """A Cancelled transfer is not carried forward."""
         with app.app_context():
             xfer = _create_transfer_in_period(seed_user, seed_periods, 0)
@@ -120,9 +115,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
             db.session.refresh(xfer)
             assert xfer.pay_period_id == seed_periods[0].id
 
-    def test_ignores_a_soft_deleted_transfer(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_ignores_a_soft_deleted_transfer(self, app, seed_user, seed_periods):
         """A soft-deleted transfer is not carried forward."""
         with app.app_context():
             xfer = _create_transfer_in_period(seed_user, seed_periods, 0)
@@ -136,9 +129,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
 
             assert count == 0
 
-    def test_mixed_regular_and_transfer(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_mixed_regular_and_transfer(self, app, seed_user, seed_periods):
         """Mixed period: 2 regular + 1 transfer + 1 done regular."""
         with app.app_context():
             reg1 = _create_transaction(seed_user, seed_periods, name="Reg 1")
@@ -165,9 +156,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
             assert xfer.pay_period_id == seed_periods[1].id
             assert done_txn.pay_period_id == seed_periods[0].id
 
-    def test_multiple_transfers(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_multiple_transfers(self, app, seed_user, seed_periods):
         """Multiple transfers in one period are each carried forward once."""
         with app.app_context():
             # Need a second savings account for the second transfer.
@@ -216,9 +205,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
             assert xfer1.pay_period_id == seed_periods[1].id
             assert xfer2.pay_period_id == seed_periods[1].id
 
-    def test_only_a_transfer_in_period(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_only_a_transfer_in_period(self, app, seed_user, seed_periods):
         """A period holding only a transfer (no regular row) carries it forward."""
         with app.app_context():
             xfer = _create_transfer_in_period(seed_user, seed_periods, 0)
@@ -233,9 +220,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
             db.session.refresh(xfer)
             assert xfer.pay_period_id == seed_periods[1].id
 
-    def test_preserves_regular_transaction_behavior(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_preserves_regular_transaction_behavior(self, app, seed_user, seed_periods):
         """Regular transactions behave identically to pre-rework (regression)."""
         with app.app_context():
             reg1 = _create_transaction(seed_user, seed_periods, name="Reg A")

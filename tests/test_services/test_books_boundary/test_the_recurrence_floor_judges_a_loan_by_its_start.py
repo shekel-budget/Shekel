@@ -27,6 +27,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
+from app.extensions import db
 from app.models.account import Account
 from app.models.account_opening import AccountOpening
 from app.models.transfer_template import TransferTemplate
@@ -38,6 +39,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_loan_with_a_late_opening_record,
     loan_params_for,
+    LoanSpec,
     months_deleted,
 )
 from tests.test_routes.test_archived_rows_bound_the_books import (
@@ -59,11 +61,10 @@ _RECORDED = date(2026, 3, 20)
 _PRINCIPAL = Decimal("5000.00")
 
 
-def _a_loan_recorded_late(db, seed_user):
+def _a_loan_recorded_late(seed_user):
     """Return a configured loan whose opening record is later than its origination.
 
     Args:
-        db: The ``db`` fixture.
         seed_user: The seeded user bundle.
 
     Returns:
@@ -88,9 +89,7 @@ def _due_days(rows):
 class TestTheFloorIsTheLoansStart:
     """A recurring transfer into the loan keeps the occurrences its record would drop."""
 
-    def test_the_floor_is_the_origination_not_the_record(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_floor_is_the_origination_not_the_record(self, app, seed_user, seed_periods):
         """Every paycheck after the origination gets its transfer.
 
         All ten paydays fall after 2026-01-01, so all ten rows are written.
@@ -98,7 +97,7 @@ class TestTheFloorIsTheLoansStart:
         to Mar 13) would not be, leaving four.
         """
         with app.app_context():
-            loan = _a_loan_recorded_late(db, seed_user)
+            loan = _a_loan_recorded_late(seed_user)
 
             template = _monthly_save_into(seed_user, seed_periods, loan)
 
@@ -115,7 +114,7 @@ class TestTheUnarchiveJudgesTheLoanByItsStart:
     """An archived transfer's hidden rows between the two days come back."""
 
     def test_every_hidden_row_after_the_origination_is_restored(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """All ten rows return, and the page names none as staying deleted.
 
@@ -124,7 +123,7 @@ class TestTheUnarchiveJudgesTheLoanByItsStart:
         day and by the walk.
         """
         with app.app_context():
-            loan = _a_loan_recorded_late(db, seed_user)
+            loan = _a_loan_recorded_late(seed_user)
             template = _monthly_save_into(seed_user, seed_periods, loan)
             every = {row.id for row in _transfers(template.id)}
             # The control: every paycheck got its row, so the unarchive is
@@ -167,7 +166,7 @@ class TestALoanStartingAfterEveryRecord:
     """
 
     def test_the_rows_left_inside_its_books_stay_deleted_and_are_named(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The seven rows stay deleted, named as inside the loan's books.
 
@@ -182,8 +181,8 @@ class TestALoanStartingAfterEveryRecord:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                origination_date=_ORIGINATED,
+                seed_user, db.session,
+                LoanSpec(principal=_PRINCIPAL, origination_date=_ORIGINATED),
             )
             savings = _account_opened_early(seed_user, name="Savings")
             template = _monthly_save_into(seed_user, seed_periods, loan)

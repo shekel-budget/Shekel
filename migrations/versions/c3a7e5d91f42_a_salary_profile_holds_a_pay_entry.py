@@ -63,7 +63,7 @@ ORDER BY p.id
 """
 
 
-def refuse_profiles_without_pay(bind) -> None:
+def refuse_profiles_without_pay(bind: sa.Connection) -> None:
     """Raise when any salary profile holds no pay entry.
 
     Args:

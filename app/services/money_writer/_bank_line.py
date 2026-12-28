@@ -1,9 +1,9 @@
 """A record and the bank lines that show it: joining them, and letting them go.
 
-**One function joins and one frees** (step#6235's Decision).  A match goes when its last
-record does.  Undoing a match is the case where every record of it leaves at once, a removal
-or a move is the case where one does, and the database holds both to the same end: a match
-naming no record is unrepresentable (ruling **R-CC54**).
+**One function joins and one frees** (step#6235's Decision).  A match goes whole: undoing it
+takes every record it names, and a removal or a move of one frees the line only where it is
+the line's one record (**ruling#563**).  The database holds both to the same end: a match naming
+no record is unrepresentable (ruling **R-CC54**).
 
 **Neither checks what a page showed.**  Undo is asked of the bank line itself, so its page
 names no line to compare; removing a record and moving one do, and each checks before it
@@ -27,6 +27,9 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.match_withdrawal import matches_split
+
+from ._matched import reject_leaving_others
+from ._records import records, transfer_of
 
 
 @dataclass(frozen=True)
@@ -83,7 +86,7 @@ class Joined:
     still_unedited: frozenset[int] = frozenset()
 
 
-def attach(joined: Joined) -> int:
+def attach(joined: Joined, *, rest_side_id: int) -> int:
     """Record that these records are these bank lines.
 
     It raises no record's version: which line shows a record lives in a table of its own
@@ -93,13 +96,25 @@ def attach(joined: Joined) -> int:
 
     Args:
         joined: What the match says.
+        rest_side_id: Which of its records takes what the others leave of the lines: the only
+            one, the one the caller landed the difference on, or, where the records already
+            come to what the lines do, any of them.
 
     Returns:
         The match's id.
+
+    Raises:
+        ValueError: *rest_side_id* is not a record the match names.  The key would refuse it
+            at the commit, where nothing says which match was being made.
     """
+    if rest_side_id not in joined.side_ids:
+        raise ValueError(
+            f"Record {rest_side_id} takes the rest of a match naming only {joined.side_ids}."
+        )
     match = StatementMatch(
         account_id=joined.account_id, user_id=joined.owner_id,
         filed_at_import=joined.filed_at_import,
+        rest_entry_id=rest_side_id,
     )
     db.session.add(match)
     # Every row below carries the match's id in a composite key.
@@ -124,6 +139,7 @@ def attach(joined: Joined) -> int:
     for record in _records(joined.still_unedited):
         record.created_version_id = record.transfer.version_id
     db.session.flush()
+    _forget_what_lines_said(joined.side_ids)
     return match.id
 
 
@@ -173,10 +189,10 @@ def _creation(match_id: int, joined: Joined, made: Made) -> StatementMatchCreati
 def release(
     side_ids: Collection[int], *, hand_on: Mapping[int, int] | None = None,
 ) -> None:
-    """Take these records out of whatever matches hold them; a match left with none goes.
+    """Let go of whatever matches hold these records: each goes, and its lines are free.
 
-    A match that keeps another record keeps its lines, which are then explained by less
-    than they were, and the match page says so.
+    A match goes whole.  Where it names another record too, taking these out would leave
+    that one explaining more than it moved, so it is refused (**ruling#563**).
 
     What would come free is asked first, by the caller that must check it or say it
     (:mod:`app.services.match_withdrawal`, which splits the matches by the same rule).
@@ -190,22 +206,42 @@ def release(
             takes, so a match naming two of them goes once.
         hand_on: ``{a record of what a match made: the match that takes it over}``, for a
             transfer whose other side another match names (ruling#5259).
+
+    Raises:
+        ValidationError: When a match names one of them and another record.  Nothing is
+            written.
     """
     going = set(side_ids)
     emptied, surviving = matches_split(going)
+    reject_leaving_others(surviving, going)
     if hand_on:
         _pass_on(emptied, hand_on)
+    if not emptied:
+        return
+    freed = [
+        member.transaction_entry_id for match in emptied for member in match.members
+        if member.transaction_entry_id is not None
+    ]
     for match in emptied:
         db.session.delete(match)
-    for match in surviving:
-        # Out of the loaded list, so the session and the table agree: ``delete-orphan``
-        # issues the DELETE.
-        for member in [
-            one for one in match.members if one.transaction_entry_id in going
-        ]:
-            match.members.remove(member)
-    if emptied or surviving:
-        db.session.flush()
+    db.session.flush()
+    _forget_what_lines_said(freed)
+
+
+def _forget_what_lines_said(side_ids: Collection[int]) -> None:
+    """Have each of these records, and its transfer, read again what its bank line says.
+
+    A record in memory keeps the day and amount its line gave it when it was loaded
+    (:mod:`app.models._line_word`), and joining or freeing a line changes both.
+
+    Args:
+        side_ids: The records a match just made or undone names.
+    """
+    for record in records(side_ids):
+        db.session.expire(record, TransactionEntry.READS_OFF_ITS_LINE)
+        transfer = transfer_of(record)
+        if transfer is not None:
+            db.session.expire(transfer, Transfer.READS_OFF_ITS_LINE)
 
 
 def _pass_on(emptied: list[StatementMatch], hand_on: Mapping[int, int]) -> None:

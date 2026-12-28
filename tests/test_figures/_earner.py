@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from tests._test_helpers import (
     create_hysa_account,
     create_settled_cash_transaction,
@@ -26,7 +27,7 @@ class Earner:
     moves_on: date
 
 
-def add_earner(db, seed_user, periods) -> Earner:
+def add_earner(seed_user, periods) -> Earner:
     """Commit what :class:`Earner` describes over the world ``build_world`` made."""
     account = create_hysa_account(seed_user, db.session, periods[2], Decimal("600.00"))
     paid_on = periods[3].start_date + timedelta(days=2)

@@ -26,15 +26,15 @@ from app.services.balance_at import (
     cash_outstanding_difference,
 )
 from app.utils.dates import display_today
-from tests._events import bought, in_balance, payment_of, purchases_of, shown
+from tests._events import bought, entered_at, in_balance, payment_of, purchases_of, shown
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     make_its_typed_balance_set_it,
+    paycheck_holding,
     settle_instant_on,
 )
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
-    _TODAY_PERIOD,
     _fresh,
     _popover,
     _the_save,
@@ -47,8 +47,8 @@ def _closed_then_retyped(auth_client, seed_user, periods, typed):
     """The example, with *typed* as the balance: the envelope's payment, its line posted."""
     day = display_today() - timedelta(days=5)
     envelope = add_txn(
-        db.session, seed_user, periods[_TODAY_PERIOD], "Groceries", "100.00", due_date=day,
-        is_envelope=True,
+        db.session, seed_user, paycheck_holding(periods, day), "Groceries", "100.00",
+        due_date=day, is_envelope=True,
     )
     db.session.commit()
     purchase = bought(envelope, _FORTY, day - timedelta(days=1))
@@ -68,6 +68,8 @@ def _closed_then_retyped(auth_client, seed_user, periods, typed):
     save["settled_amount"] = str(_FORTY)
     assert auth_client.patch(f"/transactions/{envelope.id}", data=save).status_code == 200
     shown(payment_of(_fresh(envelope.id)), -_FORTY, day + timedelta(days=2))
+    # Typed today by the app's clock, which the calendar sweep moves; the database's it cannot.
+    entered_at(payment_of(_fresh(envelope.id)), settle_instant_on(display_today()))
     db.session.commit()
     return payment_of(_fresh(envelope.id))
 

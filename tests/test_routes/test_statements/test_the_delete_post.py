@@ -5,6 +5,7 @@ from decimal import Decimal
 import logging
 import re
 
+from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.transaction import Transaction
@@ -51,9 +52,7 @@ class TestTheDeletePost:
             follow_redirects=True,
         )
 
-    def test_it_deletes_the_import_and_reports_what_went(
-        self, auth_client, db, seed_user,
-    ):
+    def test_it_deletes_the_import_and_reports_what_went(self, auth_client, seed_user):
         """The happy path, with the counts in the flash."""
         _upload(auth_client, seed_user["account"].id, _payload())
         recorded = db.session.query(StatementImport).one()
@@ -69,9 +68,7 @@ class TestTheDeletePost:
         assert db.session.query(StatementImport).count() == 0
         assert db.session.query(BankStatementLine).count() == 0
 
-    def test_the_flash_says_how_many_SKIPS_went_with_the_lines(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_flash_says_how_many_SKIPS_went_with_the_lines(self, auth_client, seed_user):
         """Plan step ``bank_import:X-gj-4a``, ruling **bank_import:R-JG**.
 
         A skip goes with its line rather than refusing the delete, so what the
@@ -112,9 +109,7 @@ class TestTheDeletePost:
         )
         assert [category for category, _ in toasts] == ["info"]
 
-    def test_the_flash_says_NOTHING_about_skips_when_none_went(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_flash_says_NOTHING_about_skips_when_none_went(self, auth_client, seed_user):
         """The clause is conditional, so an ordinary delete does not mention it.
 
         Paired with the case above deliberately: a sentence rendered
@@ -133,9 +128,7 @@ class TestTheDeletePost:
         assert toasts, "the delete should still have flashed its receipt"
         assert not any("you had skipped" in message for _, message in toasts)
 
-    def test_the_flash_says_how_many_PLACEMENTS_it_released(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_flash_says_how_many_PLACEMENTS_it_released(self, auth_client, seed_user):
         """Plan step ``bank_import:X-gi-4``, finding **N-470**.
 
         A later import, opening the day after the first ends, placed its
@@ -176,9 +169,7 @@ class TestTheDeletePost:
         db.session.expire_all()
         assert _placed_on(seed_user["account"].id, later.id) is None
 
-    def test_the_flash_says_NOTHING_about_placements_when_none_went(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_flash_says_NOTHING_about_placements_when_none_went(self, auth_client, seed_user):
         """The clause is conditional: one import's delete releases no other.
 
         Paired with the case above for the reason the skip pair is: rendered
@@ -198,9 +189,7 @@ class TestTheDeletePost:
             "had placed a stated balance" in message for _, message in toasts
         )
 
-    def test_the_flash_says_how_many_MERCHANTS_it_forgot(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_flash_says_how_many_MERCHANTS_it_forgot(self, auth_client, seed_user):
         """Plan step ``bank_import:X-gi-4``, finding **N-470**.
 
         A merchant no surviving line names and no standing rule answers for
@@ -235,9 +224,7 @@ class TestTheDeletePost:
             "Food Lion",
         ]
 
-    def test_the_flash_says_NOTHING_about_merchants_when_none_went(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_flash_says_NOTHING_about_merchants_when_none_went(self, auth_client, seed_user):
         """The clause is conditional: a file naming no merchant forgets none.
 
         ``_payload``'s default lines carry no parenthesised merchant, which is
@@ -261,7 +248,7 @@ class TestTheDeletePost:
         )
 
     def test_the_EVENT_carries_the_two_figures_the_receipt_gained(
-        self, auth_client, db, seed_user, caplog,
+        self, auth_client, seed_user, caplog,
     ):
         """The forensic record names both, and with the act's own values.
 
@@ -296,7 +283,7 @@ class TestTheDeletePost:
         assert deleted[0].merchants_forgotten == 0
 
     def test_the_confirmation_previews_the_PLACEMENTS_the_delete_releases(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Plan step ``bank_import:X-gr``, finding **BI-490**.
 
@@ -346,7 +333,7 @@ class TestTheDeletePost:
         )
 
     def test_the_confirmation_previews_the_MERCHANTS_the_delete_forgets(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The other figure, same ruling, same world as the receipt's case.
 
@@ -383,7 +370,7 @@ class TestTheDeletePost:
         )
 
     def test_the_confirmation_says_NOTHING_about_either_when_neither_would_go(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Both clauses are conditional, paired with the two cases above.
 
@@ -404,9 +391,7 @@ class TestTheDeletePost:
         assert "RELEASES the checked balance" not in form
         assert "merchant(s) nothing else names" not in form
 
-    def test_a_re_imports_confirmation_removes_NOTHING(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_re_imports_confirmation_removes_NOTHING(self, auth_client, seed_user):
         """Two imports of one file: each confirmation says 0 lines go.
 
         Plan step ``bank_import:X-f6b-1``, ruling **R-BI10**: both imports
@@ -433,9 +418,7 @@ class TestTheDeletePost:
         assert "This removes 0 bank line(s)" in _delete_form_for(body, again.id)
         assert "This removes 2 bank line(s)" not in body
 
-    def test_the_page_offers_the_control_with_what_it_would_remove(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_page_offers_the_control_with_what_it_would_remove(self, auth_client, seed_user):
         """The confirmation names what the delete would REMOVE.
 
         ``recorded_count`` is how many lines the act was the first to sight
@@ -455,7 +438,7 @@ class TestTheDeletePost:
         assert "/statements/delete" in body
         assert "This removes 2 bank line(s)" in body
         # **The CSRF token is asserted INSIDE THE DELETE FORM**, not merely
-        # somewhere on the page.  TestConfig sets `WTF_CSRF_ENABLED = False`, so
+        # somewhere on the page.  The suite sets `WTF_CSRF_ENABLED` False, so
         # a form that lost its token passes every functional test here while
         # 400ing in production -- which is why the project asserts the markup
         # (`test_loan/`, `test_security_event_banner.py`).  A first version of
@@ -464,9 +447,7 @@ class TestTheDeletePost:
         # same page carries one; measured by planting it 2026-08-20.
         assert 'name="csrf_token"' in _delete_form(body)
 
-    def test_it_says_how_many_matches_it_would_UNDO(
-        self, auth_client, db, seed_user,
-    ):
+    def test_it_says_how_many_matches_it_would_UNDO(self, auth_client, seed_user):
         """The one LIVE count on the confirmation, and its arm.
 
         A match can be released independently of its import, so this number is
@@ -498,7 +479,7 @@ class TestTheDeletePost:
         assert "undoes 1 accepted match(es)" in body
 
     def test_it_DESTROYS_what_was_created_from_those_lines_and_says_so(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Plan step **bank_import:X-f6f**, ruling **R-GG**, amending R-GB.
 
@@ -562,7 +543,7 @@ class TestTheDeletePost:
         ).count() == 0
 
     def test_a_BLOCKED_delete_says_so_instead_of_naming_a_destruction(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Found by adversarial security review 2026-08-24, in one edit.
 
@@ -609,9 +590,7 @@ class TestTheDeletePost:
         db.session.expire_all()
         assert db.session.query(StatementImport).count() == 1
 
-    def test_an_import_whose_review_created_NOTHING_says_nothing(
-        self, auth_client, db, seed_user,
-    ):
+    def test_an_import_whose_review_created_NOTHING_says_nothing(self, auth_client, seed_user):
         """The control: no warning where the delete destroys no record.
 
         A dialog that always threatened destruction would train the owner to
@@ -630,9 +609,7 @@ class TestTheDeletePost:
         assert "DESTROYS" not in listing
         assert "the review had created" not in body
 
-    def test_the_flash_names_the_matches_and_the_pairing_it_removed(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_flash_names_the_matches_and_the_pairing_it_removed(self, auth_client, seed_user):
         """Both conditional arms of the report, which had no test.
 
         A destructive act whose report is one word leaves the owner unable to
@@ -650,9 +627,7 @@ class TestTheDeletePost:
         assert "This was the last import for this account from that source" in body
         assert "the app no longer records which bank account it is" in body
 
-    def test_the_KIND_gate_answers_404_for_a_loan(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_KIND_gate_answers_404_for_a_loan(self, auth_client, seed_user):
         """A loan has no bank statement, so it has no import to delete.
 
         The gate is `load_cash_account_or_404`, and this project has already
@@ -660,7 +635,7 @@ class TestTheDeletePost:
         the import POST both assert it, and the door that DESTROYS was added
         without joining them.  Adversarial security review 2026-08-20.
         """
-        loan = _a_loan_account(db, seed_user)
+        loan = _a_loan_account(seed_user)
 
         response = auth_client.post(
             f"/accounts/{loan.id}/statements/delete",
@@ -669,9 +644,7 @@ class TestTheDeletePost:
 
         assert response.status_code == 404
 
-    def test_ANOTHER_users_import_answers_404(
-        self, auth_client, db, seed_user,
-    ):
+    def test_ANOTHER_users_import_answers_404(self, auth_client, seed_user):
         """FIRING CONTROL against an IDOR on a destructive act.
 
         The delete is decorated independently of the read and the import, so
@@ -707,9 +680,7 @@ class TestTheDeletePost:
         assert response.status_code == 404
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_an_import_on_ANOTHER_of_the_owners_accounts_is_refused(
-        self, auth_client, db, seed_user,
-    ):
+    def test_an_import_on_ANOTHER_of_the_owners_accounts_is_refused(self, auth_client, seed_user):
         """Ownership of the ACCOUNT is not ownership of the IMPORT.
 
         The decorator proves the caller owns the account in the URL; only the
@@ -719,7 +690,6 @@ class TestTheDeletePost:
         """
         from app.models.ref import AccountType
         from app.services import account_service
-        from decimal import Decimal
 
         checking_type = (
             db.session.query(AccountType).filter_by(name="Checking").one()
@@ -742,9 +712,7 @@ class TestTheDeletePost:
         assert "no longer there" in response.get_data(as_text=True)
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_missing_id_is_refused_by_the_schema(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_missing_id_is_refused_by_the_schema(self, auth_client, seed_user):
         """The validated-input discipline, not a bare ``request.form.get``."""
         _upload(auth_client, seed_user["account"].id, _payload())
 
@@ -759,9 +727,7 @@ class TestTheDeletePost:
         )
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_NON_ROW_id_is_refused_rather_than_coerced(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_NON_ROW_id_is_refused_rather_than_coerced(self, auth_client, seed_user):
         """``RowId``, not ``fields.Integer`` (finding N-141).
 
         ``Integer`` reads ``' 12 '``, ``'+12'``, ``'007'`` and ``'0'`` as ids,
@@ -779,9 +745,7 @@ class TestTheDeletePost:
         assert db.session.query(BankStatementLine).count() == 2
         assert "Deleted the import of" not in response.get_data(as_text=True)
 
-    def test_a_refused_delete_leaves_the_pairing_alone(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_refused_delete_leaves_the_pairing_alone(self, auth_client, seed_user):
         """The unit of work is the request, asserted through a real one."""
         from app.models.statement_import import AccountExternalIdentity
 
@@ -810,9 +774,7 @@ class TestNoLinkHereReachesTheRetiringQueue:
     here grades the staging.
     """
 
-    def _a_page_with_the_filed_section_rendered(
-        self, auth_client, db, seed_user,
-    ):
+    def _a_page_with_the_filed_section_rendered(self, auth_client, seed_user):
         """Return the statements page with its rule-filed section populated.
 
         Returns:
@@ -830,12 +792,10 @@ class TestNoLinkHereReachesTheRetiringQueue:
         assert response.status_code == 200
         return response.get_data(as_text=True)
 
-    def test_the_rule_filed_section_really_rendered(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_rule_filed_section_really_rendered(self, auth_client, seed_user):
         """The staging the absence assertions below are quantified over."""
         page = self._a_page_with_the_filed_section_rendered(
-            auth_client, db, seed_user,
+            auth_client, seed_user,
         )
 
         assert "Undoing one removes the" in page, (
@@ -843,12 +803,10 @@ class TestNoLinkHereReachesTheRetiringQueue:
             "assertions would be quantified over a page without it"
         )
 
-    def test_no_url_on_the_page_names_the_review_queue(
-        self, auth_client, db, seed_user,
-    ):
+    def test_no_url_on_the_page_names_the_review_queue(self, auth_client, seed_user):
         """The repoint, read off the URLs the page actually emits."""
         page = self._a_page_with_the_filed_section_rendered(
-            auth_client, db, seed_user,
+            auth_client, seed_user,
         )
         queue = f"/accounts/{seed_user['account'].id}/statements/review"
 
@@ -857,9 +815,7 @@ class TestNoLinkHereReachesTheRetiringQueue:
             "which bank_import:X-gi-2 deletes"
         )
 
-    def test_the_three_of_them_lead_to_the_reconcile_page(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_three_of_them_lead_to_the_reconcile_page(self, auth_client, seed_user):
         """Where they go now, and how many there are.
 
         The header's *Review matches* button was DELETED rather than
@@ -873,7 +829,7 @@ class TestNoLinkHereReachesTheRetiringQueue:
         to prevent.
         """
         page = self._a_page_with_the_filed_section_rendered(
-            auth_client, db, seed_user,
+            auth_client, seed_user,
         )
         reconcile = f"/accounts/{seed_user['account'].id}/statements/reconcile"
         bare = page.count(f'href="{reconcile}"')

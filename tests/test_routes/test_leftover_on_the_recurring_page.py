@@ -280,7 +280,7 @@ class TestARefusedPress:
             assert "holds purchases" not in _page(auth_client)
 
     @pytest.mark.parametrize("posted", [{}, {"leftover_answer_id": "999999"}])
-    def test_no_answer_is_refused(  # pylint: disable=too-many-arguments
+    def test_no_answer_is_refused(
         self, app, auth_client, seed_user, seed_periods_today, *, posted,
     ):
         """None named, or one there is no such answer for: nothing is saved."""
@@ -318,7 +318,7 @@ class TestARefusedPress:
             assert db.session.get(TransactionTemplate, template.id).name == "Groceries"
             assert "$600.00" in _page(auth_client)
 
-    def test_another_owners_item_is_not_found(  # pylint: disable=too-many-arguments
+    def test_another_owners_item_is_not_found(
         self, app, auth_client, second_auth_client, seed_user, seed_periods_today,
     ):
         """The same press that works for its owner is a 404 for anyone else."""

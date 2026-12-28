@@ -25,9 +25,9 @@ Credentials
 -----------
 Every account signs in with its password and then a two-factor code (step#3452).
 The dev copy's account has the dev key as its two-factor, written by
-``tools/dev_two_factor.py``, and this helper signs in through that module's
-one sign-in, which types that key's current code at ``/mfa/verify``
-(``SHEKEL_DEV_TOTP_SECRET``, that module's docstring).  The
+``tools/dev_two_factor.py``, and this helper signs in through
+``tools/dev_sign_in.py``'s one sign-in, which types that key's current code at
+``/mfa/verify`` (``SHEKEL_DEV_TOTP_SECRET``, that module's docstring).  The
 email and password are resolved, in order, from:
 
 1. ``SHEKEL_DEV_LOGIN_EMAIL`` / ``SHEKEL_DEV_LOGIN_PASSWORD`` in the process env;
@@ -41,18 +41,18 @@ window for you to log in by hand, code and all, then saves the state.
 Usage
 -----
     # One-time (or whenever the saved session goes stale):
-    python tools/playwright/shekel_shot.py capture            # automated, headless
-    python tools/playwright/shekel_shot.py capture --manual   # log in by hand
+    python -m tools.playwright.shekel_shot capture            # automated, headless
+    python -m tools.playwright.shekel_shot capture --manual   # log in by hand
 
     # Take a screenshot (auto-refreshes a stale session when creds are present):
-    python tools/playwright/shekel_shot.py shot /dashboard out.png
-    python tools/playwright/shekel_shot.py shot /analytics out.png --full-page
+    python -m tools.playwright.shekel_shot shot /dashboard out.png
+    python -m tools.playwright.shekel_shot shot /analytics out.png --full-page
 
     # Report whether a valid saved session exists:
-    python tools/playwright/shekel_shot.py status
+    python -m tools.playwright.shekel_shot status
 
-Run with the repo venv's Python so Playwright and its browsers resolve:
-``.venv/bin/python tools/playwright/shekel_shot.py ...``.
+Run from the repo root with the repo venv's Python, so ``tools``, Playwright and
+its browsers resolve: ``.venv/bin/python -m tools.playwright.shekel_shot ...``.
 """
 
 from __future__ import annotations
@@ -63,23 +63,13 @@ import sys
 from pathlib import Path
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page
+from playwright.sync_api import BrowserContext, Page, Playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
-# ``tools/playwright/shekel_shot.py`` -> repo root is two parents up.
-REPO_ROOT = Path(__file__).resolve().parents[2]
-# Python puts the SCRIPT's own directory on ``sys.path``, not the checkout's
-# root, so the root is added for the dev key's module below.
-sys.path.insert(0, str(REPO_ROOT))
-
-# Pylint: ``wrong-import-position`` -- this import must FOLLOW the ``sys.path``
-# line above, which is what makes ``tools`` importable when run as a script.
-# pylint: disable=wrong-import-position
-from tools.dev_two_factor import (  # noqa: E402
+from tools.dev_sign_in import (
     LOGIN_PATH, read_env_file, sign_in_with_dev_key, signed_in, why_not_signed_in,
 )
-# pylint: enable=wrong-import-position
 
 STATE_PATH = Path(__file__).resolve().parent / ".auth" / "state.json"
 
@@ -159,7 +149,8 @@ def _is_authenticated(page: Page, base_url: str) -> bool:
     return signed_in(page.url)
 
 
-def _save_state_after_auth(page: Page, context, base_url: str, source: str) -> None:
+def _save_state_after_auth(page: Page, context: BrowserContext, base_url: str,
+                           source: str) -> None:
     """Verify authentication then persist the storage state, or raise.
 
     Args:
@@ -277,7 +268,8 @@ def status(base_url: str) -> bool:
     return valid
 
 
-def _screenshot_once(playwright, target: str, out_path: Path, full_page: bool) -> bool:
+def _screenshot_once(playwright: Playwright, target: str, out_path: Path,
+                     full_page: bool) -> bool:
     """Load ``target`` with the saved state and screenshot it, unless logged out.
 
     Args:
@@ -354,7 +346,7 @@ def shot(url: str, out: str, base_url: str, full_page: bool) -> Path:
 
     raise SystemExit(
         "Still unauthenticated after a refresh. Run "
-        "'python tools/playwright/shekel_shot.py capture --manual' and retry."
+        "'python -m tools.playwright.shekel_shot capture --manual' and retry."
     )
 
 

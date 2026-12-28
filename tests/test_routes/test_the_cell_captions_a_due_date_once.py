@@ -37,6 +37,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from tests._test_helpers import (
     add_txn,
     capture_sql_statements,
@@ -73,8 +74,8 @@ class TestTheCaptionShowsOnlyWhenTheDueDateIsNotThePayday:
     """The rule itself, on the page and on the fragment."""
 
     def test_the_page_captions_a_row_due_AWAY_from_its_payday(
-        self, app, auth_client, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
         """Payday 2026-01-02, due 2026-01-08: the page prints ``Due: 1/8``."""
         freeze_today(monkeypatch, _RENDER_DAY)
         add_txn(
@@ -90,8 +91,8 @@ class TestTheCaptionShowsOnlyWhenTheDueDateIsNotThePayday:
         assert b"Due: 1/8" in response.data
 
     def test_the_page_captions_NOTHING_for_a_row_due_ON_its_payday(
-        self, app, auth_client, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
         """Payday 2026-01-02, due 2026-01-02: no caption at all.
 
         **This is the assertion that fails when the DECISION goes wrong** --
@@ -114,8 +115,8 @@ class TestTheCaptionShowsOnlyWhenTheDueDateIsNotThePayday:
         assert b"Due:" not in response.data
 
     def test_the_fragment_captions_a_row_due_AWAY_from_its_payday(
-        self, app, auth_client, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
         """The HTMX cell swap answers the page's question the same way.
 
         The two surfaces resolve the payday differently by design -- the page
@@ -137,8 +138,8 @@ class TestTheCaptionShowsOnlyWhenTheDueDateIsNotThePayday:
         assert b"Due: 1/8" in response.data
 
     def test_the_fragment_captions_NOTHING_for_a_row_due_ON_its_payday(
-        self, app, auth_client, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
         """The fragment's half of the negative case (see the page's)."""
         freeze_today(monkeypatch, _RENDER_DAY)
         txn = add_txn(
@@ -166,8 +167,8 @@ class TestThePageAsksTheScheduleNoMoreForMorePaychecks:
     """
 
     def test_spreading_the_rows_over_six_paychecks_adds_no_query(
-        self, app, auth_client, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
         """One paycheck's rows, then six paychecks' rows: the same query count.
 
         **What this guards is the INTERMEDIATE state, and saying so is the

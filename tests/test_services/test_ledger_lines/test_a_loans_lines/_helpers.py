@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from app.enums import LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.models.loan_params import LoanParams
 from app.services.ledger_lines import linked_key, loan_key
@@ -16,6 +16,8 @@ from tests._ledger_reads import (
     loan_correction_lines_at,
 )
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     SPLIT_LOAN,
     create_loan_with_trueup,
     create_settled_transfer,
@@ -38,7 +40,7 @@ _ORIGINATION_BEFORE_P1 = date(2026, 1, 1)
 
 def _loan_params(loan):
     """Return the loan account's :class:`LoanParams` row."""
-    return _db.session.query(LoanParams).filter_by(account_id=loan.id).one()
+    return db.session.query(LoanParams).filter_by(account_id=loan.id).one()
 
 
 def _make_loan(
@@ -61,20 +63,20 @@ def _make_loan(
     :data:`_ORIGINATION_BEFORE_P1` as *origination_date* (ruling R-R101).
     """
     return create_loan_with_trueup(
-        seed_user, _db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=anchor_balance, anchor_date=anchor_date, rate=rate,
-        origination_date=origination_date, escrow_annual=escrow_annual,
-        name=name,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
+            origination_date=origination_date,
+        ), StatedBalance(anchor_balance, anchor_date), escrow_annual=escrow_annual,
     )
 
 
 def _add_rate_change(loan, effective_date, rate):
     """Append a :class:`RateHistory` rate change (recasting the period)."""
-    _db.session.add(RateHistory(
+    db.session.add(RateHistory(
         account_id=loan.id, effective_date=effective_date, interest_rate=rate,
     ))
-    _db.session.commit()
+    db.session.commit()
 
 
 def _settle_payment(seed_user, loan, period, cash, actual=None, settled_on=None):
@@ -93,7 +95,7 @@ def _settle_payment(seed_user, loan, period, cash, actual=None, settled_on=None)
     if settled_on is not None:
         kwargs["settled_on"] = settled_on
     return create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], loan, period, **kwargs,
+        seed_user, seed_user["account"], loan, period, **kwargs,
     )
 
 
@@ -104,7 +106,7 @@ def _loan_side_day(xfer, loan):
 
 def _ledger_net(kind, loan, scenario_id):
     """Return the net of one of the loan's own chart accounts, worked out."""
-    return ledger_net(_db.session, loan_key(kind, loan.id), scenario_id)
+    return ledger_net(db.session, loan_key(kind, loan.id), scenario_id)
 
 
 def _interest_net(loan, scenario_id):
@@ -132,7 +134,7 @@ def _split_lines(xfer, loan):
     The key is the payment's paycheck and its loan side's settle day
     (:func:`tests._ledger_reads.loan_correction_lines`).
     """
-    return _by_key(loan_correction_lines(_db.session, xfer.id, loan.id))
+    return _by_key(loan_correction_lines(db.session, xfer.id, loan.id))
 
 
 def _split_lines_at(loan, scenario_id, period_id, day):
@@ -142,7 +144,7 @@ def _split_lines_at(loan, scenario_id, period_id, day):
     a ``$0.00`` close, which is dated by its installment (ruling R-BAL139).
     """
     return _by_key(loan_correction_lines_at(
-        _db.session, loan.id, scenario_id, period_id, day,
+        db.session, loan.id, scenario_id, period_id, day,
     ))
 
 

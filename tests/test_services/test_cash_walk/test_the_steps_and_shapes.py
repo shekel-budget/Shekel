@@ -3,8 +3,12 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.services.cash_ledger import cash_anchor_facts, dated_deltas, walk_cash_ledger
 from app.services.balance_at._assertions import assertion_corrections
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     account_never_asserted,
     create_settled_cash_transaction,
@@ -13,13 +17,7 @@ from tests._test_helpers import (
 )
 
 from ._helpers import (
-    _instant,
-    _opened_at,
-    _assert_balance,
-    _money_steps,
-    _corrections,
-    _running_balance,
-    _fold_at,
+    _opened_at, _assert_balance, _money_steps, _corrections, _running_balance, _fold_at,
     _replay_terminal_balance,
 )
 
@@ -28,8 +26,8 @@ class TestTheWalkReadsNoClock:
     """Its output is a function of the account's data alone."""
 
     def test_the_walk_is_identical_under_two_different_todays(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """Freezing today at two dates yields byte-identical deltas.
 
         A walk that read the clock would make the ledger a function of when it
@@ -38,7 +36,7 @@ class TestTheWalkReadsNoClock:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("42.00"),
             settled_on=date(2026, 2, 1),
@@ -55,9 +53,8 @@ class TestTheWalkReadsNoClock:
 class TestDegenerateShapes:
     """Total over the states a caller can actually reach."""
 
-    def test_an_account_with_no_assertion_history_walks_empty(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_with_no_assertion_history_walks_empty(self, seed_user):
         """Production-unreachable, but honestly empty rather than a raise.
 
         A caller that must distinguish "no account" asks the account row, never
@@ -79,9 +76,8 @@ class TestDegenerateShapes:
         assert walk.anchor_facts == []
         assert dated_deltas(walk) == []
 
-    def test_an_opening_that_agrees_with_the_books_corrects_NOTHING(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_opening_that_agrees_with_the_books_corrects_NOTHING(self, seed_user):
         """The first assertion's ``balance_before`` is the account's OPENING EQUITY.
 
         With no activity at all, the books read exactly what they opened with,
@@ -121,8 +117,8 @@ class TestTheStepsReconstructTheReplay:
     """
 
     def test_the_deltas_sum_to_the_walks_final_running_balance(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """Summing every dated delta reproduces the replay's end state.
 
         Hand-computed: opening $1,000.00, assert $2,000.00 after a -$100.00
@@ -139,13 +135,13 @@ class TestTheStepsReconstructTheReplay:
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("100.00"),
             settled_on=date(2026, 2, 1), name="pre",
         )
         _assert_balance(
-            account, Decimal("2000.00"), _instant(2026, 3, 1),
+            account, Decimal("2000.00"), display_instant(2026, 3, 1),
         )
         create_settled_cash_transaction(
             seed_user, period, Decimal("250.00"),
@@ -156,9 +152,8 @@ class TestTheStepsReconstructTheReplay:
         assert _running_balance(account, scenario) == Decimal("1750.00")
         assert _replay_terminal_balance(account, scenario) == Decimal("1750.00")
 
-    def test_two_assertions_at_one_instant_keep_the_loaders_order(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_two_assertions_at_one_instant_keep_the_loaders_order(self, seed_user):
         """The LOADER's ordering is load-bearing, so it gets a test.
 
         ``CashAnchorFact`` carries no ``id``, so once loaded a same-instant
@@ -172,7 +167,7 @@ class TestTheStepsReconstructTheReplay:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        same = _instant(2026, 3, 1, 9, 0, 0)
+        same = display_instant(2026, 3, 1, 9, 0, 0)
         _assert_balance(account, Decimal("700.00"), same)
         _assert_balance(account, Decimal("800.00"), same)
         db.session.commit()
@@ -184,8 +179,8 @@ class TestTheStepsReconstructTheReplay:
         assert _running_balance(account, scenario) == Decimal("800.00")
 
     def test_a_source_and_an_assertion_sharing_a_day_both_land_on_it(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The two tiers key on the same civil DAY, so the assertion closes it.
 
         The source and the assertion travel in different lists since plan step
@@ -202,13 +197,13 @@ class TestTheStepsReconstructTheReplay:
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("30.00"),
             settled_on=date(2026, 3, 1), name="morning",
         )
         _assert_balance(
-            account, Decimal("5000.00"), _instant(2026, 3, 1, 17, 0, 0),
+            account, Decimal("5000.00"), display_instant(2026, 3, 1, 17, 0, 0),
         )
         db.session.commit()
 

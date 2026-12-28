@@ -4,16 +4,9 @@ Plan step **bank_import:X-gb**, developer ruling 2026-08-25.  Wiring
 ``DELETE /transactions/<id>`` to a surface (finding **N-344**) made a state
 reachable from a control that had only ever been reachable from a script: a
 match holding a bank line and nothing else, with the line still counted as
-explained (``money_moved.explained`` reads the member rows) until the owner notices
-the act flagged on the review screen and presses Undo.
-
-**The screen's flag is NOT removed by this, and the two answer different
-questions.**  :attr:`~app.services.statement_match.AcceptedGroup.agrees` asks
-whether an act still HOLDS -- a day moved by hand, a purchase flipped to card,
-a member soft-deleted -- and those are acts that want re-reviewing.  A row
-deleted deliberately is not one of them: there is nothing left to re-review, so
-the assertion is withdrawn where the row leaves and the line is unexplained
-again in the same request.
+explained (``money_moved.explained`` reads the member rows).  So the match is
+withdrawn where the row leaves, and the line is unexplained again in the same
+request.
 
 It lives in this package's test folder rather than beside ``match_withdrawal``
 because every fixture it needs -- an account, an import, a line, an accepted
@@ -153,8 +146,8 @@ def _a_transfer(seed_user):
     return xfer
 
 
-def _delete(seed_user, txn):
-    """Delete *txn* through the verb every delete door shares.
+def _delete(seed_user, txn, purchases_named=frozenset()):
+    """Delete *txn* through the verb every delete door shares, its dialog naming those purchases.
 
     Posting back the lines its confirm dialog names, as the delete door does
     since plan step ``credit_card:CC-5-4a-5`` (ruling **R-CC127**: the act
@@ -166,6 +159,7 @@ def _delete(seed_user, txn):
     with match_press.Press(shown) as press:
         outcome = transaction_service.delete_transaction(
             txn, seed_user["user"].id, press=press,
+            purchases_named=frozenset(purchases_named),
         )
     db.session.flush()
     return outcome
@@ -179,9 +173,7 @@ class TestTheReadAndTheWriteAgree:
     spellings would let the dialog promise a line back and the press keep it.
     """
 
-    def test_a_row_no_act_names_withdraws_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_row_no_act_names_withdraws_nothing(self, seed_user):
         """The control, without which every arm below could pass vacuously."""
         txn = a_transaction(seed_user, name="Electricity")
         db.session.flush()
@@ -189,12 +181,10 @@ class TestTheReadAndTheWriteAgree:
         pending = match_withdrawal.pending_for_rows([txn])
 
         assert pending.matches == 0
-        assert pending.lines == ()
+        assert not pending.lines
         assert pending.frees_a_line is False
 
-    def test_the_pending_read_names_the_line_the_press_frees(
-        self, app, db, seed_user,
-    ):
+    def test_the_pending_read_names_the_line_the_press_frees(self, seed_user):
         """The dialog names the DAY and the FIGURE, not a count.
 
         A control that destroys records and says "1 bank line" over a `$793.23`
@@ -229,7 +219,7 @@ class TestTheReadAndTheWriteAgree:
             "the dialog and the door must derive the same withdrawal"
         )
 
-    def test_reading_writes_nothing(self, app, db, seed_user):
+    def test_reading_writes_nothing(self, seed_user):
         """It runs on every popover open, so it may not touch the act."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, amount="-178.32")
@@ -252,9 +242,7 @@ class TestTheDialogTheCardRenders:
     service-level test cannot see (a Jinja ``Undefined`` answers silently).
     """
 
-    def test_the_dialog_names_the_bank_line_the_delete_frees(
-        self, app, db, seed_user, auth_client,
-    ):
+    def test_the_dialog_names_the_bank_line_the_delete_frees(self, seed_user, auth_client):
         """By day and by figure, because a COUNT is not a disclosure."""
         statement = an_import(seed_user)
         day = seed_user["bootstrap_period"].start_date
@@ -278,9 +266,7 @@ class TestTheDialogTheCardRenders:
         assert "-$178.32" in html
         assert "GEICO" in html
 
-    def test_an_unmatched_row_says_nothing_about_bank_lines(
-        self, app, db, seed_user, auth_client,
-    ):
+    def test_an_unmatched_row_says_nothing_about_bank_lines(self, seed_user, auth_client):
         """The control, without which the arm above could pass on any row."""
         txn = a_transaction(seed_user, name="Geico", amount="178.32")
         db.session.commit()
@@ -308,9 +294,7 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
         _submit(seed_user, lines=[line], transactions=[txn])
         return line, txn
 
-    def test_the_transaction_delete_verb_frees_the_line(
-        self, app, db, seed_user,
-    ):
+    def test_the_transaction_delete_verb_frees_the_line(self, seed_user):
         """An AD-HOC row leaves the table, and the line is unexplained again."""
         line, txn = self._matched_row(seed_user)
         assert line.id in _matched_line_ids(seed_user)
@@ -321,9 +305,7 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
         assert outcome.withdrawn.matches == 1
         assert line.id not in _matched_line_ids(seed_user)
 
-    def test_the_purchase_door_frees_its_line_and_leaves_the_parent(
-        self, app, db, seed_user,
-    ):
+    def test_the_purchase_door_frees_its_line_and_leaves_the_parent(self, seed_user):
         """Removing one purchase says nothing about the envelope's own match."""
         statement = an_import(seed_user)
         day = seed_user["bootstrap_period"].start_date
@@ -362,9 +344,7 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
             "the sibling purchase still explains its own line"
         )
 
-    def test_deleting_a_transfer_frees_the_line_its_side_matched(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_a_transfer_frees_the_line_its_side_matched(self, seed_user):
         """A transfer's two legs move together, and so do their matches.
 
         Measured on the developer's own dev database at 16 matched shadows.
@@ -389,12 +369,11 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
 
 
 class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
-    """The narrowing two adversarial reviews forced (2026-08-25).
+    """An act goes with its last row; taking out one of several is refused (ruling#563).
 
-    A first build withdrew on the loss of ANY member, which destroyed an act
-    that was still two-thirds true and silently un-matched the survivors.
-    Partial loss is what ``AcceptedGroup.agrees`` is for; this writer fires
-    only where that flag has nothing left to re-review.
+    A first build withdrew on the loss of ANY member, which silently un-matched the others
+    (two adversarial reviews, 2026-08-25).  Until step#7250 the act was then kept on the
+    others, explaining less than its line.
     """
 
     @staticmethod
@@ -414,42 +393,54 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         _submit(seed_user, lines=[line], transactions=rows)
         return line, rows
 
-    def test_losing_ONE_row_of_a_group_keeps_the_act(
-        self, app, db, seed_user,
-    ):
-        """The other two rows still explain part of the movement."""
+    def test_one_row_of_a_group_is_not_deleted_from_under_it(self, seed_user):
+        """$300.00 for three $100.00 rows: the other two alone are not the line (ruling#563)."""
         line, rows = self._group_of_three(seed_user)
+        db.session.commit()
+        refs = {payment_of(row).ref for row in rows}
+
+        with pytest.raises(ValidationError, match="with 2 other items"):
+            _delete(seed_user, rows[0])
+        db.session.rollback()
+
+        assert match_on(line.id).event_refs == refs
+
+    def test_once_the_match_is_undone_each_row_goes(self, seed_user):
+        """What the refusal asks for: the line is free, and a row is deleted as any other."""
+        line, rows = self._group_of_three(seed_user)
+        (act,) = accepted_acts(seed_user)
+        statement_match.release_match(
+            act.match_id, seed_user["user"].id, seed_user["account"].id,
+        )
 
         outcome = _delete(seed_user, rows[0])
 
         assert outcome.withdrawn.matches == 0
-        assert line.id in _matched_line_ids(seed_user), (
-            "two rows still name it; the amber flag is what re-reviews this"
-        )
-        groups = accepted_acts(seed_user)
-        assert len(groups) == 1
-        assert groups[0].agrees is False, (
-            "the sides no longer sum, which is what the flag is for"
-        )
+        assert events_of(rows[1]) and events_of(rows[2])
+        assert line.id not in _matched_line_ids(seed_user)
 
-    def test_losing_the_LAST_row_withdraws_the_act(
-        self, app, db, seed_user,
-    ):
-        """Now there is nothing left to re-review, so the line comes back."""
-        line, rows = self._group_of_three(seed_user)
-        _delete(seed_user, rows[0])
-        _delete(seed_user, rows[1])
-        assert line.id in _matched_line_ids(seed_user)
+    def test_losing_EVERY_row_at_once_withdraws_the_act(self, seed_user):
+        """One envelope's two purchases were the whole line, and the envelope is deleted."""
+        day = seed_user["bootstrap_period"].start_date
+        envelope = a_transaction(
+            seed_user, name="Groceries", amount="100.00", is_envelope=True,
+        )
+        purchases = [
+            a_purchase(seed_user, envelope, amount=amount, settled_on=day)
+            for amount in ("30.00", "20.00")
+        ]
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-50.00", posted_on=day,
+        )
+        _submit(seed_user, lines=[line], entries=purchases)
 
-        outcome = _delete(seed_user, rows[2])
+        outcome = _delete(seed_user, envelope, {one.ref for one in purchases})
 
         assert outcome.withdrawn.matches == 1
         assert line.id not in _matched_line_ids(seed_user)
         assert not accepted_acts(seed_user)
 
-    def test_a_deleted_month_withdraws_the_act_it_empties(
-        self, app, db, seed_user,
-    ):
+    def test_a_deleted_month_withdraws_the_act_it_empties(self, seed_user):
         """A recurring row goes, with everything it held; its item remembers the month.
 
         Ruling **R-CC75** (developer 2026-09-23): "Deleting the occurrence
@@ -485,9 +476,7 @@ class TestKeptRowsCountsWhatSURVIVES:
     books"* while the press destroyed both.
     """
 
-    def test_a_created_row_the_press_destroys_is_NOT_reported_as_kept(
-        self, app, db, seed_user,
-    ):
+    def test_a_created_row_the_press_destroys_is_NOT_reported_as_kept(self, seed_user):
         """Deleting the envelope takes its purchase too, so nothing stays."""
         _, created = a_purchase_in_a_minted_envelope(seed_user)
         envelope = db.session.get(Transaction, created.transaction_id)
@@ -503,9 +492,7 @@ class TestKeptRowsCountsWhatSURVIVES:
             "the purchase the delete takes off through the one removal act"
         )
 
-    def test_a_created_row_that_SURVIVES_is_reported_and_STAYS(
-        self, app, db, seed_user,
-    ):
+    def test_a_created_row_that_SURVIVES_is_reported_and_STAYS(self, seed_user):
         """The positive control: the container outlives its purchase.
 
         Without it the arm above could pass on a ``kept_rows`` hard-wired to
@@ -563,9 +550,7 @@ class TestTheInvariantHoldsThroughADoorThatDoesNotCallTheRule:
     developer-confirmed 2026-09-23.
     """
 
-    def test_a_bulk_delete_is_refused_and_the_line_stays_explained(
-        self, app, db, seed_user,
-    ):
+    def test_a_bulk_delete_is_refused_and_the_line_stays_explained(self, seed_user):
         """No door called the withdrawal, and the database refuses the delete."""
         statement = an_import(seed_user)
         day = seed_user["bootstrap_period"].start_date
@@ -618,9 +603,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
     2026-08-25).  The act below CREATES a container, so the removal path runs.
     """
 
-    def test_a_release_that_REMOVES_A_ROW_reaches_the_shared_verb(
-        self, app, db, seed_user,
-    ):
+    def test_a_release_that_REMOVES_A_ROW_reaches_the_shared_verb(self, seed_user):
         """The act minted an envelope, so releasing it takes that row back."""
         line, created = a_purchase_in_a_minted_envelope(seed_user)
 
@@ -638,9 +621,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
         assert not matches()
         assert line.id not in _matched_line_ids(seed_user)
 
-    def test_a_purchase_ANOTHER_act_matched_keeps_the_container_and_that_act(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_ANOTHER_act_matched_keeps_the_container_and_that_act(self, seed_user):
         """Ledger row CC-359, measured (plan step ``credit_card:CC-5-4a-3``).
 
         The act mints an envelope and records its -$25.00 purchase in it; the
@@ -691,9 +672,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
         assert second_line.id in matched
         assert line.id not in matched
 
-    def test_a_release_removes_exactly_its_own_act(
-        self, app, db, seed_user,
-    ):
+    def test_a_release_removes_exactly_its_own_act(self, seed_user):
         """A second act on the same account is untouched by the first's undo."""
         statement = an_import(seed_user)
         day = seed_user["bootstrap_period"].start_date
@@ -755,9 +734,7 @@ class TestARefusedDeleteWritesNothing:
     # every payback into the card's history and no door writes one, so the
     # payback arm went with them.
 
-    def test_the_refusal_fires_before_anything_is_written(
-        self, app, db, seed_user,
-    ):
+    def test_the_refusal_fires_before_anything_is_written(self, seed_user):
         """A refused delete leaves the database exactly as it was.
 
         The withdrawal runs FIRST in the verb, so a refusal ordered after it

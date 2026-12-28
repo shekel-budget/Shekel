@@ -10,6 +10,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
@@ -27,9 +28,7 @@ from ._helpers import _make_entry, _make_template, _plan_of
 class TestSettleFromEntriesExpense:
     """Settling expense transactions produces DONE status and entry-sum actual."""
 
-    def test_expense_with_entries_sets_done_and_sum(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_expense_with_entries_sets_done_and_sum(self, app, seed_user, seed_periods):
         """Expense + multiple entries: status=DONE, actual=sum, day recorded.
 
         Setup: $150 + $250 = $400 of debit entries against a $500 envelope.
@@ -52,9 +51,7 @@ class TestSettleFromEntriesExpense:
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert txn.closed_on is not None
 
-    def test_expense_includes_a_card_purchase(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_expense_includes_a_card_purchase(self, app, seed_user, seed_periods):
         """A purchase on a card contributes to actual_amount like any other.
 
         Per ``money_moved.spent_on``, a purchase on a card counts
@@ -80,9 +77,7 @@ class TestSettleFromEntriesExpense:
             assert settled_figure(txn) == Decimal("400.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
 
-    def test_expense_zero_entries_settles_at_zero(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_expense_zero_entries_settles_at_zero(self, app, seed_user, seed_periods):
         """Empty entry list settles at actual=0 (carry-forward rollover case).
 
         The carry-forward envelope branch invokes the helper on
@@ -106,9 +101,7 @@ class TestSettleFromEntriesExpense:
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert txn.closed_on is not None
 
-    def test_expense_overspend_records_full_actual(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_expense_overspend_records_full_actual(self, app, seed_user, seed_periods):
         """Overspending records the full entry sum without clamping.
 
         If the wife spends $120 against a $100 envelope, the actual
@@ -149,9 +142,7 @@ class TestSettleFromEntriesIncome:
     row's that holds purchases (ruling **R-BAL78**, step#6230).
     """
 
-    def test_income_with_entries_sets_received(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_income_with_entries_sets_received(self, app, seed_user, seed_periods):
         """Income + entries: status=RECEIVED, actual=sum, day recorded."""
         with app.app_context():
             template = _make_template(
@@ -196,9 +187,7 @@ class TestSettleFromEntriesSettleDay:
     builds.
     """
 
-    def test_the_settle_day_is_the_users_today(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_settle_day_is_the_users_today(self, app, seed_user, seed_periods):
         """Settling from entries records the user's civil day, via the seam.
 
         A ``date``, not an instant, and not the process's UTC day: the helper
@@ -238,9 +227,7 @@ class TestSettleFromEntriesPreconditions:
     surface narrow.  Each test below confirms one rule.
     """
 
-    def test_rejects_soft_deleted_transaction(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_rejects_soft_deleted_transaction(self, app, seed_user, seed_periods):
         """Soft-deleted transactions cannot be resurrected via settle."""
         with app.app_context():
             template = _make_template(seed_user)
@@ -267,9 +254,7 @@ class TestSettleFromEntriesPreconditions:
             )
             assert reloaded.is_deleted is True
 
-    def test_rejects_non_envelope_template(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_rejects_non_envelope_template(self, app, seed_user, seed_periods):
         """Templates with is_envelope=False are not entry-tracked."""
         with app.app_context():
             # A plain $1,200.00 Rent bill: the shared builder's own default.
@@ -280,9 +265,7 @@ class TestSettleFromEntriesPreconditions:
                 transaction_service.settle_from_entries(txn)
             assert "envelope-tracked" in str(exc_info.value)
 
-    def test_rejects_already_settled_status(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_rejects_already_settled_status(self, app, seed_user, seed_periods):
         """A second call on a Paid transaction raises (no idempotent re-settle).
 
         The Paid status is immutable per the ``is_immutable`` flag on
@@ -305,9 +288,7 @@ class TestSettleFromEntriesPreconditions:
                 transaction_service.settle_from_entries(txn)
             assert "immutable" in str(exc_info.value).lower()
 
-    def test_rejects_cancelled_transaction(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_rejects_cancelled_transaction(self, app, seed_user, seed_periods):
         """Cancelled transactions stay cancelled.
 
         ``CANCELLED`` is immutable so the user's deliberate
@@ -340,9 +321,7 @@ class TestSettleFromEntriesSessionContract:
     failure later in the batch would leave a half-applied state.
     """
 
-    def test_does_not_commit_on_success(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_does_not_commit_on_success(self, app, seed_user, seed_periods):
         """Mutations are visible only after the caller commits."""
         with app.app_context():
             template = _make_template(seed_user)

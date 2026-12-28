@@ -25,8 +25,12 @@ from app.schemas.validation._helpers import (
 class EntryCreateSchema(BaseSchema):
     """Validates POST data for creating a transaction entry.
 
-    Requires amount (>= 0.01), description (1--200 chars), and
-    ``purchased_on``.  ``on_card`` (the CC tick) defaults to False.
+    Requires amount (>= 0.01) and description (1--200 chars).  ``on_card`` (the
+    CC tick) defaults to False.
+
+    **``purchased_on`` may be left out**, which says the purchase was made today: a
+    phone's form leaves it empty until another day is picked, and the route dates it
+    by the user's clock (step#7082's Decision).
 
     **The ``>= 0.01`` bound is THIS FORM's rule and not the table's** (ruling
     **bank_import:R-II**).  ``transaction_entries`` requires only ``amount
@@ -55,7 +59,8 @@ class EntryCreateSchema(BaseSchema):
 
     **``account_id`` is the account the purchase's money moved through** (plan
     step ``credit_card:CC-5-2``, ruling **R-CC15**): the card, for a swipe in
-    a checking envelope.  OPTIONAL, and absent means the row's own account --
+    a checking envelope added on a phone, whose "Paid with" posts it (the popup
+    posts the tick below instead).  OPTIONAL, and absent means the row's own account --
     the form posts it only when the owner has a card to choose (ruling
     **R-CC34**), so a form with no picker submits exactly what it did before
     this step.  The schema says only that it is a row id; WHOSE account it is,
@@ -77,7 +82,7 @@ class EntryCreateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -91,7 +96,7 @@ class EntryCreateSchema(BaseSchema):
     description = fields.String(
         required=True, validate=validate.Length(min=1, max=200),
     )
-    purchased_on = fields.Date(required=True)
+    purchased_on = fields.Date()
     on_card = fields.Boolean(load_default=False, data_key="is_credit")
     card_account_id = RowId()
     account_id = RowId()
@@ -108,7 +113,7 @@ class EntryUpdateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -184,7 +189,7 @@ class EntryUpdateSchema(BaseSchema):
     version_id = RowId(validate=validate.Range(min=1))
 
     @validates_schema
-    def refuse_a_tick_drawn_the_old_way(self, data, **kwargs):
+    def refuse_a_tick_drawn_the_old_way(self, data, **_kwargs):
         """Refuse a CC tick posted by an edit form drawn before task#3142.
 
         Raises:
@@ -199,7 +204,7 @@ class EntryUpdateSchema(BaseSchema):
             )
 
     @post_load
-    def drop_the_declaration(self, data, **kwargs):
+    def drop_the_declaration(self, data, **_kwargs):
         """Drop ``tick_drawn``: it says which form posted, and is no field of the purchase."""
         data.pop("tick_drawn", None)
         return data

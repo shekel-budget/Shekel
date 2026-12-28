@@ -24,7 +24,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -73,8 +73,8 @@ class TestATransactionsRevert:
                 "Planned-rows account's books, which open "
                 f"{first_due.isoformat()}, so it cannot be planned as unpaid."
             ) in resp.data
-            _db.session.expire_all()
-            row = _db.session.get(Transaction, first_id)
+            db.session.expire_all()
+            row = db.session.get(Transaction, first_id)
             assert row.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
             assert not row.is_deleted
             assert _forecast(seed_user, account) == forecast
@@ -94,8 +94,8 @@ class TestATransactionsRevert:
                 f"/transactions/{first_id}/mark-done",
             ).status_code == 200
             _restate_directly(account, first_due)
-            _db.session.expire_all()
-            paid = _db.session.get(Transaction, first_id)
+            db.session.expire_all()
+            paid = db.session.get(Transaction, first_id)
             payment = payment_of(paid)
             assert payment.happened_on > first_due, (
                 "precondition: a movement after the books"
@@ -108,8 +108,8 @@ class TestATransactionsRevert:
 
             assert resp.status_code == 400
             assert b"so it cannot be planned as unpaid." in resp.data
-            _db.session.expire_all()
-            row = _db.session.get(Transaction, first_id)
+            db.session.expire_all()
+            row = db.session.get(Transaction, first_id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert payment_of(row) == payment
             assert _forecast(seed_user, account) == forecast
@@ -130,8 +130,8 @@ class TestATransactionsRevert:
             )
 
             assert resp.status_code == 200
-            _db.session.expire_all()
-            assert _db.session.get(Transaction, first_id).status_id == _projected()
+            db.session.expire_all()
+            assert db.session.get(Transaction, first_id).status_id == _projected()
 
     def test_a_schedule_that_cannot_be_walked_refuses(
         self, app, auth_client, seed_user, seed_periods, monkeypatch,
@@ -154,8 +154,8 @@ class TestATransactionsRevert:
 
             assert resp.status_code == 400
             assert b"cannot be read: repair its schedule first." in resp.data
-            _db.session.expire_all()
-            assert _db.session.get(Transaction, first_id).status_id == (
+            db.session.expire_all()
+            assert db.session.get(Transaction, first_id).status_id == (
                 ref_cache.status_id(StatusEnum.CANCELLED)
             )
 
@@ -182,7 +182,7 @@ class TestATransfersRevert:
                 f"/transfers/instance/{first_id}/mark-done",
             ).status_code == 200
             _restate_directly(savings, first_due)
-            _db.session.expire_all()
+            db.session.expire_all()
             before = _transfer_and_sides(first_id)
             assert all(day is not None for _status, day in before[:2]), (
                 "precondition: both sides dated by the Mark Paid"
@@ -199,7 +199,7 @@ class TestATransfersRevert:
                 f'"Monthly save" is due {first_due.isoformat()}, on or before '
                 "Revert savings's books"
             ) in resp.data
-            _db.session.expire_all()
+            db.session.expire_all()
             assert _transfer_and_sides(first_id) == before
             done = ref_cache.status_id(StatusEnum.DONE)
             assert {status for status, _day in before} == {done}
@@ -226,7 +226,7 @@ class TestATransfersRevert:
                     f"/transfers/instance/{row_id}/mark-done",
                 ).status_code == 200
             _restate_directly(savings, opens_on)
-            _db.session.expire_all()
+            db.session.expire_all()
             before = _transfer_and_sides(second_id)
 
             held = "on or before Revert savings's books"
@@ -235,7 +235,7 @@ class TestATransfersRevert:
                     second_id, seed_user["user"].id,
                     status_id=_projected(), due_date=opens_on,
                 )
-            _db.session.rollback()
+            db.session.rollback()
 
             assert _transfer_and_sides(second_id) == before
 
@@ -255,14 +255,14 @@ class TestThePaidPageSaysSo:
                 "CONTROL: before its books reach it"
             )
             _restate_directly(account, first_due)
-            _db.session.expire_all()
+            db.session.expire_all()
 
             _refused_in_place(
                 auth_client, page, f"/transactions/{first_id}",
-                _db.session.get(Transaction, first_id),
+                db.session.get(Transaction, first_id),
             )
 
-            row = _db.session.get(Transaction, first_id)
+            row = db.session.get(Transaction, first_id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert payment_of(row) is not None
 
@@ -283,12 +283,12 @@ class TestThePaidPageSaysSo:
                 "CONTROL: before its books reach it"
             )
             _restate_directly(savings, first_due)
-            _db.session.expire_all()
+            db.session.expire_all()
             before = _transfer_and_sides(first_id)
 
             _refused_in_place(
                 auth_client, page, f"/transfers/instance/{first_id}",
-                _db.session.get(Transfer, first_id),
+                db.session.get(Transfer, first_id),
             )
 
             assert _transfer_and_sides(first_id) == before
@@ -307,7 +307,7 @@ def _refused_in_place(client, page, door, item):
 
     assert response.status_code == 400
     assert b"so it cannot be planned as unpaid." in response.data
-    _db.session.expire_all()
+    db.session.expire_all()
 
 
 class TestTheCancelledCardSaysSo:
@@ -351,7 +351,7 @@ def _offers_its_undo_until(client, page, account, books_open):
         client.get(page).get_data(as_text=True),
     ), "CONTROL: before its books reach it"
     _restate_directly(account, books_open)
-    _db.session.expire_all()
+    db.session.expire_all()
 
     html = client.get(page).get_data(as_text=True)
 
@@ -369,7 +369,7 @@ def _locked_change_says_why(client, door, change):
     assert "is cancelled, so its planned amount is locked." in refused
     assert "so it cannot be planned as unpaid." in refused
     assert "undo the cancel first" not in refused
-    _db.session.expire_all()
+    db.session.expire_all()
 
 
 class TestADeletedTransferIsNotAPlan:
@@ -396,10 +396,10 @@ class TestADeletedTransferIsNotAPlan:
             resp = auth_client.delete(f"/transfers/instance/{first_id}")
 
             assert resp.status_code == 200
-            _db.session.expire_all()
-            assert _db.session.get(Transfer, first_id) is None
+            db.session.expire_all()
+            assert db.session.get(Transfer, first_id) is None
             assert not all_events()
-            assert months_deleted(_db.session.get(TransferTemplate, template_id)) == [
+            assert months_deleted(db.session.get(TransferTemplate, template_id)) == [
                 (1, None),
             ]
             assert _forecast(seed_user, seed_user["account"]) == (
@@ -428,9 +428,9 @@ class TestADeletedTransferIsNotAPlan:
 
             assert resp.status_code == 200
             assert b"stays deleted" not in resp.data
-            _db.session.expire_all()
+            db.session.expire_all()
             assert {row.id for row in _transfers(template_id)} == others
-            template = _db.session.get(TransferTemplate, template_id)
+            template = db.session.get(TransferTemplate, template_id)
             assert months_deleted(template) == [(1, None)]
             ctx = BalanceContext.build(seed_user["user"].id)
             assert not months_to_bring_back(template, ctx), (
@@ -452,14 +452,14 @@ class TestADeletedTransferIsNotAPlan:
             assert auth_client.delete(
                 f"/transfers/instance/{first_id}",
             ).status_code == 200
-            template = _db.session.get(TransferTemplate, template_id)
+            template = db.session.get(TransferTemplate, template_id)
             ctx = BalanceContext.build(seed_user["user"].id)
             (deleted,) = months_to_bring_back(template, ctx)
 
             bring_back(template, deleted.id, ctx)
-            _db.session.commit()
+            db.session.commit()
 
-            _db.session.expire_all()
+            db.session.expire_all()
             (back,) = (row for row in _transfers(template_id) if row.due_date == first_due)
             assert _transfer_and_sides(back.id) == [
                 (_projected(), None), (_projected(), None), (_projected(), None),
@@ -475,9 +475,9 @@ class TestADeletedTransferIsNotAPlan:
             )
 
             transfer_service.delete_transfer(first_id, seed_user["user"].id)
-            _db.session.commit()
+            db.session.commit()
 
-            assert _db.session.get(Transfer, first_id) is None
+            assert db.session.get(Transfer, first_id) is None
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
@@ -500,7 +500,7 @@ def _first_rent_row(seed_user, seed_periods):
         ``(account, first_id, first_due)``.
     """
     account, rows = _account_with_projected_rows(seed_user, seed_periods)
-    _db.session.commit()
+    db.session.commit()
     first = min(rows, key=lambda row: row.due_date)
     return account, first.id, first.due_date
 
@@ -523,7 +523,7 @@ def _paid_then_held(auth_client, seed_user, seed_periods):
         f"/transfers/instance/{first_id}/mark-done",
     ).status_code == 200
     _restate_directly(savings, first_due)
-    _db.session.expire_all()
+    db.session.expire_all()
     assert _transfer_and_sides(first_id)[0][1] is not None, (
         "precondition: the Mark Paid dated the from-side"
     )
@@ -538,7 +538,7 @@ def _transfer_and_sides(transfer_id):
     day until plan step ``balance:X-bi-6-4d-2`` (ruling R-BAL167 class 4, plan
     step balance:X-bi-6-4d-2).  ``None`` where no money moved.
     """
-    transfer = _db.session.get(Transfer, transfer_id)
+    transfer = db.session.get(Transfer, transfer_id)
     moved = events_of(transfer)
     return [
         (transfer.status_id, side_on(moved[0], account_id).bank_day if moved else None)

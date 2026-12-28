@@ -72,8 +72,9 @@ _PLACEMENT_REFUSAL = "Invalid funding choice."
 #: ``app.utils.dates.CALENDAR_DATE_MIN``..``_MAX``, which the field range-checks.
 _A_FIRST_OCCURRENCE = date(2026, 3, 1)
 
-#: The four schemas that accept a cadence AND its calendar coordinates -- the
-#: two template kinds' forms.  Swept rather than sampled: the fields are
+#: Every schema that accepts a cadence and its calendar coordinates: the two
+#: template kinds' forms and the payroll line's, which took the coordinates
+#: at plan step salary:R18-c.  Swept rather than sampled: the fields are
 #: inherited by the update schemas, and an override that dropped one on a
 #: single schema would otherwise pass unnoticed.
 _SCHEMAS = (
@@ -81,15 +82,6 @@ _SCHEMAS = (
     ("TemplateUpdateSchema", TemplateUpdateSchema),
     ("TransferTemplateCreateSchema", TransferTemplateCreateSchema),
     ("TransferTemplateUpdateSchema", TransferTemplateUpdateSchema),
-)
-
-#: Every schema that accepts a CADENCE: the four above plus the two
-#: paycheck-deduction schemas, which take the cadence alone through
-#: ``RecurrenceCadenceFieldsMixin`` (plan step salary:R15-c, ruling R-SAL31)
-#: -- a payroll line's first occurrence is derived, so those two declare no
-#: ``starts_on`` and no ``nominal_day``, and the one sweep that states the
-#: pair stays on :data:`_SCHEMAS`.
-_CADENCE_SCHEMAS = _SCHEMAS + (
     ("PaycheckLineCreateSchema", PaycheckLineCreateSchema),
     ("PaycheckLineUpdateSchema", PaycheckLineUpdateSchema),
 )
@@ -111,7 +103,7 @@ _AXES = (
 class TestAnUnmodelledIdIsRefused:
     """An id naming no member of the axis's enum never reaches a route."""
 
-    @pytest.mark.parametrize("label,schema_cls", _CADENCE_SCHEMAS)
+    @pytest.mark.parametrize("label,schema_cls", _SCHEMAS)
     @pytest.mark.parametrize("field,_enum,_accessor,refusal", _AXES)
     def test_every_schema_refuses_it_on_every_axis(
         self, app, label, schema_cls, field, _enum, _accessor, refusal,
@@ -163,7 +155,7 @@ class TestAnUnmodelledIdIsRefused:
         name passes it and then raises inside the write door.
 
         The state is manufacturable for the same reason it is for patterns:
-        ``ref_cache.init`` requires every ENUM member to have a row and says
+        ``ref_loader.load`` requires every ENUM member to have a row and says
         nothing about the reverse.  Real members for exactly these two
         shapes are SCHEDULED -- a WEEK-scale unit at plan step **R8-b**, and a
         LEAD placement at plan step **R11** (plan ledger row **D40**) -- which
@@ -219,7 +211,7 @@ class TestAnUnmodelledIdIsRefused:
 class TestTheModelledCasesStillPass:
     """Negative controls -- a validator that refused everything would fail here."""
 
-    @pytest.mark.parametrize("label,schema_cls", _CADENCE_SCHEMAS)
+    @pytest.mark.parametrize("label,schema_cls", _SCHEMAS)
     @pytest.mark.parametrize("field,enum_cls,accessor,_refusal", _AXES)
     def test_every_modelled_member_deserializes_to_its_member(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, app, label, schema_cls, field, enum_cls, accessor, _refusal,
@@ -251,7 +243,7 @@ class TestTheModelledCasesStillPass:
                     f"{label} / {member.name}"
                 )
 
-    @pytest.mark.parametrize("label,schema_cls", _CADENCE_SCHEMAS)
+    @pytest.mark.parametrize("label,schema_cls", _SCHEMAS)
     @pytest.mark.parametrize("field,_enum,_accessor,_refusal", _AXES)
     def test_an_explicit_none_passes_the_axis_field_itself(
         self, app, label, schema_cls, field, _enum, _accessor, _refusal,
@@ -355,7 +347,7 @@ class TestTheTripleMustBeStorable:
             payload["interval_n"] = str(interval_n)
         return payload
 
-    @pytest.mark.parametrize("label,schema_cls", _CADENCE_SCHEMAS)
+    @pytest.mark.parametrize("label,schema_cls", _SCHEMAS)
     def test_a_reading_the_app_cannot_honour_is_refused(
         self, app, label, schema_cls,
     ):
@@ -631,9 +623,9 @@ class TestTheNominalDayMustFitTheFirstOccurrence:
     it as a BROKEN INVARIANT.  That is a 500 on a crafted or JavaScript-off
     POST rather than a field error naming the control.
 
-    :func:`~app.services.recurrence.is_offerable_nominal_day` had existed for
-    exactly this since plan step R7c-a and had no production caller; these
-    cases are what makes it one.
+    The schema asks :func:`~app.services.recurrence.month_reading_choices`,
+    the list the control is drawn from, so it refuses what the form never
+    offered; these cases drive that refusal through each schema.
     """
 
     #: ``(label, starts_on, nominal_day)`` the pair rule must REFUSE.
@@ -654,7 +646,7 @@ class TestTheNominalDayMustFitTheFirstOccurrence:
     ):
         """Every schema that accepts the pair refuses the contradiction.
 
-        Swept over all four because the rule is inherited: an update schema
+        Swept over all six because the rule is inherited: an update schema
         that lost it would let the same POST through one door and not the
         other.
 

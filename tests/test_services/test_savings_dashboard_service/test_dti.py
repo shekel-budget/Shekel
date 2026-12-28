@@ -12,6 +12,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import GoalModeEnum, IncomeUnitEnum, WithholdingKindEnum
+from app.extensions import db
 from app.models.pay_stub import PayStub
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
@@ -44,9 +45,8 @@ class TestDTI:
     figure and performs none.
     """
 
-    def test_dti_no_salary(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dti_no_salary(self, app, seed_user):
         """C-5.12-6: Loans exist but no salary profile yields no DTI block.
 
         The whole block is absent, not three fields set to ``None`` (plan step
@@ -62,9 +62,8 @@ class TestDTI:
             assert ds is not None
             assert ds.dti is None
 
-    def test_dti_with_salary(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dti_with_salary(self, app, seed_user):
         """C-5.12-5: Known DTI from specific monthly debt and gross pay.
 
         Gross biweekly = annual_salary / 26.
@@ -105,11 +104,8 @@ class TestDTI:
                 * Decimal("100")
             ).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
 
-    def test_dti_zero_debt(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_dti_zero_debt(self, app, seed_user, seed_periods):
         """C-5.12-13: Salary exists, all loans paid off -> DTI = 0.0%."""
-        from app import ref_cache as rc
         from app.enums import StatusEnum
         from app.services.transfer_service import (
             TransferSpec, create_transfer, settle_transfer,
@@ -136,7 +132,7 @@ class TestDTI:
                     pay_period_id=seed_periods[7].id,
                     scenario_id=seed_user["scenario"].id,
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
-                    status_id=rc.status_id(StatusEnum.PROJECTED),
+                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
                 ),
             )
@@ -158,9 +154,7 @@ class TestDTI:
             assert ds.dti.ratio == Decimal("0.0")
             assert ds.dti.label == "healthy"
 
-    def test_the_dti_denominator_is_a_monthly_figure_the_caller_converted(
-        self, app,
-    ):
+    def test_the_dti_denominator_is_a_monthly_figure_the_caller_converted(self):
         """``_dti_metrics`` takes MONTHLY income and performs no conversion.
 
         Plan step R7a-2a.  This function used to take the per-PAYCHECK gross
@@ -190,9 +184,7 @@ class TestDTI:
         assert healthy.ratio == Decimal("20.2")
         assert healthy.label == "healthy"
 
-    def test_the_dti_block_is_absent_without_income_and_reads_no_schedule(
-        self, app,
-    ):
+    def test_the_dti_block_is_absent_without_income_and_reads_no_schedule(self):
         """A zero gross answers ``None`` before anything is converted.
 
         The control for the 500 an adversarial review of plan step R7a-2a
@@ -207,7 +199,7 @@ class TestDTI:
         )
         assert _dti_metrics(Decimal("3500.00"), Decimal("0.00")) is None
 
-    def test_dti_thresholds(self, app):
+    def test_dti_thresholds(self):
         """C-5.12-7 / C-5.12-14 / C-5.12-15: DTI threshold boundary values.
 
         35.9% -> healthy (< 36)
@@ -221,12 +213,12 @@ class TestDTI:
         assert _get_dti_label(Decimal("43.0")) == "moderate"
         assert _get_dti_label(Decimal("43.1")) == "high"
 
-    def test_dti_over_100(self, app):
+    def test_dti_over_100(self):
         """C-5.12-16: DTI > 100% is valid and labeled 'high'."""
         from app.services.savings_dashboard_service._metrics import _get_dti_label
         assert _get_dti_label(Decimal("124.5")) == "high"
 
-    def test_gross_monthly_uses_26_not_24(self, app):
+    def test_gross_monthly_uses_26_not_24(self):
         """C-5.12-20: Gross monthly = biweekly * 26 / 12, not * 24 / 12.
 
         Biweekly $3,000:
@@ -264,9 +256,8 @@ class TestDTIRaiseAware:
     period, making the engine the single source of truth.
     """
 
-    def test_dti_with_applicable_raise(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dti_with_applicable_raise(self, app, seed_user):
         """C26-1: With an applicable raise the DTI denominator is the
         post-raise engine gross.
 
@@ -359,9 +350,8 @@ class TestDTIRaiseAware:
             ).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
             assert ds.dti.ratio == expected_dti
 
-    def test_dti_no_raise_unchanged(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dti_no_raise_unchanged(self, app, seed_user):
         """C26-2: Without any raise, DTI gross matches the historical
         value (no regression for the raise-free majority).
 
@@ -442,7 +432,6 @@ class TestDTIRaiseAware:
         import ast  # pylint: disable=import-outside-toplevel
         import inspect  # pylint: disable=import-outside-toplevel
         import pathlib  # pylint: disable=import-outside-toplevel
-        from app.services import savings_dashboard_service as svc  # pylint: disable=import-outside-toplevel
         # ``compute_dashboard_data`` lives in the package's
         # ``_orchestrator`` sub-module after the Phase 2 split; ``svc``
         # re-exports it, but the source-inspection guards must target the
@@ -522,9 +511,8 @@ class TestDTIRaiseAware:
             "(E-24 / HIGH-05, plan step R7a-2a)."
         )
 
-    def test_dti_label_band_correct_with_raise(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dti_label_band_correct_with_raise(self, app, seed_user):
         """C26-4: For a borderline DTI fixture, the band reflects the
         engine-derived gross, not the off-engine recompute.
 
@@ -686,8 +674,7 @@ class TestTheCurrentPayIsThePassPricersStubPricedAndSummed:
         tax_law(fica_only_law())
 
     @staticmethod
-    def _seed_owner(db, seed_user, *, stubbed, second_profile=False,
-                    multiplier=Decimal("3.00")):
+    def _seed_owner(seed_user, *, stubbed, second_profile=False, multiplier=Decimal("3.00")):
         """The owner above, with the pay stub and the second profile as asked.
 
         The stub is dated on the pay list's first payday, the calendar's first
@@ -733,40 +720,36 @@ class TestTheCurrentPayIsThePassPricersStubPricedAndSummed:
         assert len(goals) == 1
         return goals[0].resolved_target
 
-    def test_the_stub_priced_net_is_what_the_goal_is_stated_in(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_stub_priced_net_is_what_the_goal_is_stated_in(self, app, seed_user):
         """A pay stub reaches the goal: three paychecks of $1,547.00."""
         with app.app_context():
-            self._seed_owner(db, seed_user, stubbed=True)
+            self._seed_owner(seed_user, stubbed=True)
             assert self._goal_target(seed_user) == Decimal("4641.00")
 
-    def test_without_a_stub_the_formulas_net_is_what_it_is_stated_in(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_without_a_stub_the_formulas_net_is_what_it_is_stated_in(self, app, seed_user):
         """The same owner with no pay stub: three paychecks of $1,847.00.
 
         The pair is the control: one stub toggled, one figure moved, by the
         stub's ``$300.00`` of federal and state and nothing else.
         """
         with app.app_context():
-            self._seed_owner(db, seed_user, stubbed=False)
+            self._seed_owner(seed_user, stubbed=False)
             assert self._goal_target(seed_user) == Decimal("5541.00")
 
-    def test_two_active_profiles_are_summed_into_one_paycheck(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_two_active_profiles_are_summed_into_one_paycheck(self, app, seed_user):
         """Two jobs, one paycheck of salary: ``1,847.00 + 923.50``."""
         with app.app_context():
             self._seed_owner(
-                db, seed_user, stubbed=False, second_profile=True,
+                seed_user, stubbed=False, second_profile=True,
                 multiplier=Decimal("1.00"),
             )
             assert self._goal_target(seed_user) == Decimal("2770.50")
 
-    def test_the_dti_denominator_is_a_month_of_the_summed_gross(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_dti_denominator_is_a_month_of_the_summed_gross(self, app, seed_user):
         """DTI reads the summed GROSS, so it is stub-blind and job-total.
 
         The denominator is ``3,000.00 x 26 / 12 = 6,500.00`` a month with both
@@ -787,7 +770,7 @@ class TestTheCurrentPayIsThePassPricersStubPricedAndSummed:
 
         with app.app_context():
             self._seed_owner(
-                db, seed_user, stubbed=True, second_profile=True,
+                seed_user, stubbed=True, second_profile=True,
             )
             _create_small_loan(seed_user, db.session)
             db.session.commit()

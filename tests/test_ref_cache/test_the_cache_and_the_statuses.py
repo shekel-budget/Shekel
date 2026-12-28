@@ -9,9 +9,17 @@ import pytest
 import sqlalchemy.exc
 
 from app.extensions import db
-from app import create_app, ref_cache
+from app import create_app, ref_cache, ref_loader
 from app.ref_cache import _accessors, _recurrence
-from app.enums import LoanAnchorSourceEnum, StatusEnum, TxnTypeEnum
+from app.enums import (
+    AcctCategoryEnum,
+    AcctTypeEnum,
+    LeftoverAnswerEnum,
+    LoanAnchorSourceEnum,
+    RecurrenceUnitEnum,
+    StatusEnum,
+    TxnTypeEnum,
+)
 from app.models.ref import Status, TransactionType
 from app.services.cash_ledger import contributions_by_key
 from app.services.row_valuation import settled_contribution
@@ -26,7 +34,7 @@ from tests._test_helpers import (
 class TestRefCacheStatuses:
     """Tests for ref_cache status ID resolution."""
 
-    def test_ref_cache_loads_all_statuses(self, app, db):
+    def test_ref_cache_loads_all_statuses(self, app):
         """ref_cache.status_id() returns an integer for every StatusEnum member."""
         with app.app_context():
             for member in StatusEnum:
@@ -35,7 +43,7 @@ class TestRefCacheStatuses:
                     f"status_id({member.name}) returned {type(result)}, expected int"
                 )
 
-    def test_ref_cache_loads_all_txn_types(self, app, db):
+    def test_ref_cache_loads_all_txn_types(self, app):
         """ref_cache.txn_type_id() returns an integer for every TxnTypeEnum member."""
         with app.app_context():
             for member in TxnTypeEnum:
@@ -44,8 +52,8 @@ class TestRefCacheStatuses:
                     f"txn_type_id({member.name}) returned {type(result)}, expected int"
                 )
 
-    def test_ref_cache_fails_on_missing_status(self, app, db):
-        """ref_cache.init() raises RuntimeError when a status row is missing."""
+    def test_ref_cache_fails_on_missing_status(self, app):
+        """ref_loader.load() raises RuntimeError when a status row is missing."""
         with app.app_context():
             # Delete one status row to trigger the failure.
             projected = (
@@ -57,24 +65,58 @@ class TestRefCacheStatuses:
             db.session.flush()
 
             with pytest.raises(RuntimeError, match="Projected"):
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
 
             # Roll back so other tests aren't affected.
             db.session.rollback()
 
             # Re-init cache with all rows present.
-            ref_cache.init(db.session)
+            ref_loader.load(db.session)
 
-    def test_init_records_unavailable_table_and_keeps_others_usable(
-        self, app, db, monkeypatch
-    ):
+    def test_a_refused_load_leaves_the_cache_as_it_was(self, app):
+        """A load that raises changes nothing: every id is still the one held before it.
+
+        The missing row is of the LAST table read, so every other table had been read when
+        the load refused.  Each kind of answer is asked: an id, its member, and what a row
+        says besides its name.
+        """
+        def answers():
+            """Return what the cache answers now, one reader of each kind."""
+            checking = ref_cache.acct_type_id(AcctTypeEnum.CHECKING)
+            carries_over = ref_cache.leftover_answer_id(LeftoverAnswerEnum.CARRIES_OVER)
+            return (
+                {member: ref_cache.status_id(member) for member in StatusEnum},
+                ref_cache.acct_category_member(
+                    ref_cache.acct_category_id(AcctCategoryEnum.ASSET),
+                ),
+                ref_cache.acct_type_icon(checking),
+                ref_cache.recurrence_unit_months(RecurrenceUnitEnum.YEAR),
+                ref_cache.recurrence_unit_has_day_of_month(RecurrenceUnitEnum.MONTH),
+                carries_over,
+                ref_cache.leftover_answer_is_pooled(carries_over),
+            )
+
+        with app.app_context():
+            before = answers()
+            db.session.execute(sqlalchemy.text(
+                "UPDATE ref.leftover_answers SET name = 'Renamed' WHERE name = 'Carries over'"
+            ))
+
+            with pytest.raises(RuntimeError, match="LeftoverAnswer.CARRIES_OVER"):
+                ref_loader.load(db.session)
+
+            assert answers() == before
+            assert before[1:4] == (AcctCategoryEnum.ASSET, "bi-wallet2", 12)
+            assert before[4] is True and before[6] is True
+
+    def test_init_records_unavailable_table_and_keeps_others_usable(self, app, monkeypatch):
         """A missing ref table is reported, skipped, and never fatal.
 
         Simulates the pre-migration bootstrap window by making the
         ``loan_anchor_sources`` read meet a REAL missing-table refusal
         (SQLSTATE 42P01): since plan step balance:X-dj the tolerance reads
         that code, so a forged error without it would be -- correctly --
-        re-raised (ruling R-BAL211).  ``init()`` must: record that one table
+        re-raised (ruling R-BAL211).  ``load()`` must: record that one table
         in its returned ``unavailable`` list, still load every other table,
         and leave the unavailable table's accessor raising ``KeyError`` (an
         empty map) rather than returning a wrong value.  ``create_app`` relies
@@ -96,7 +138,7 @@ class TestRefCacheStatuses:
                 return real_query(session, model)
 
             monkeypatch.setattr(type(db.session), "query", fake_query)
-            unavailable = ref_cache.init(db.session)
+            unavailable = ref_loader.load(db.session)
 
             # Only the failed table is reported unavailable.
             assert unavailable == ["loan_anchor_sources"]
@@ -108,7 +150,7 @@ class TestRefCacheStatuses:
 
             # Restore a fully-populated cache so later tests are unaffected.
             monkeypatch.undo()
-            ref_cache.init(db.session)
+            ref_loader.load(db.session)
 
 
 class TestCreateAppRefCacheGate:
@@ -117,7 +159,7 @@ class TestCreateAppRefCacheGate:
     Locks the deploy-ordering fix: the migration host
     (``scripts/init_database.py``) builds the app with ``init_ref_cache=False``
     so the strict ref_cache row-check does NOT fire on a pre-migration
-    database.  ``ref_cache.init`` is fatal on a missing row in an existing ref
+    database.  ``ref_loader.load`` is fatal on a missing row in an existing ref
     table (a genuine seed/data drift), and a migration that ADDS rows to an
     existing ref table -- like Build-Order Step 3's ``income`` / ``expense``
     posting kinds and ``transaction`` source -- leaves those rows absent until
@@ -127,29 +169,29 @@ class TestCreateAppRefCacheGate:
     server, and the test app keep the eager default (True).
     """
 
-    def test_init_ref_cache_false_skips_ref_cache_init(self, app, monkeypatch):
-        """``create_app(init_ref_cache=False)`` never calls ``ref_cache.init``.
+    def test_init_ref_cache_false_skips_ref_cache_init(self, monkeypatch):
+        """``create_app(init_ref_cache=False)`` never calls ``ref_loader.load``.
 
         The migration host must build the app without the eager row-check so it
         can run the very migrations that seed the missing rows.  A spy on
-        ``ref_cache.init`` must record zero calls.
+        ``ref_loader.load`` must record zero calls.
         """
         calls = []
         monkeypatch.setattr(
-            ref_cache, "init", lambda session: calls.append(session) or [],
+            ref_loader, "load", lambda session: calls.append(session) or [],
         )
         create_app("testing", init_ref_cache=False)
         assert calls == []
 
-    def test_init_ref_cache_default_runs_ref_cache_init(self, app, monkeypatch):
-        """``create_app()`` (the runtime default) eagerly calls ``ref_cache.init``.
+    def test_init_ref_cache_default_runs_ref_cache_init(self, monkeypatch):
+        """``create_app()`` (the runtime default) eagerly calls ``ref_loader.load``.
 
         Gunicorn and the dev/test server rely on the eager init so the cache and
         the ref-id Jinja globals are ready before the first request.
         """
         calls = []
         monkeypatch.setattr(
-            ref_cache, "init", lambda session: calls.append(session) or [],
+            ref_loader, "load", lambda session: calls.append(session) or [],
         )
         create_app("testing")
         assert len(calls) == 1
@@ -158,7 +200,7 @@ class TestCreateAppRefCacheGate:
 class TestStatusBooleanColumns:
     """Tests for the boolean columns on the Status model."""
 
-    def test_status_boolean_columns_correct(self, app, db):
+    def test_status_boolean_columns_correct(self, app):
         """All 4 statuses have the correct boolean column values.
 
         Expected:
@@ -192,7 +234,7 @@ class TestStatusBooleanColumns:
             )
             assert {member.value for member in StatusEnum} == set(expected), (
                 "StatusEnum and ref.statuses name different sets -- "
-                "ref_cache.init raises for a member with no row, and a row "
+                "ref_loader.load raises for a member with no row, and a row "
                 "with no member is dead vocabulary nothing can reach"
             )
             for name, (settled, immutable, excludes) in expected.items():
@@ -214,9 +256,7 @@ class TestStatusBooleanColumns:
 class TestEffectiveAmount:
     """Tests for Transaction.effective_amount with boolean status columns."""
 
-    def test_effective_amount_returns_zero_for_excluded_status(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_effective_amount_returns_zero_for_excluded_status(self, app, seed_user, seed_periods):
         """effective_amount returns Decimal('0') for Cancelled status
         (excludes_from_balance=True).
 
@@ -245,9 +285,7 @@ class TestEffectiveAmount:
 
             assert settled_contribution(txn) == Decimal("0")
 
-    def test_effective_amount_uses_actual_for_settled_status(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_effective_amount_uses_actual_for_settled_status(self, app, seed_user, seed_periods):
         """effective_amount returns actual_amount for Paid status
         (is_settled=True) when actual_amount is set.
         """
@@ -272,7 +310,7 @@ class TestEffectiveAmount:
             assert settled_contribution(txn) == Decimal("487.00")
 
     def test_effective_amount_uses_the_plan_figure_for_projected(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """effective_amount returns the PLAN figure for Projected status.
 
@@ -384,7 +422,7 @@ class TestThePackageReExportsItsWholeSurface:
         }
 
         assert defined, "no accessors found -- the reflection is wrong"
-        assert defined | {"init"} == set(ref_cache.__all__)
+        assert defined | {"AcctTypeMeta", "RefRows", "fill"} == set(ref_cache.__all__)
         for name in defined:
             assert hasattr(ref_cache, name), f"{name} is not re-exported"
 

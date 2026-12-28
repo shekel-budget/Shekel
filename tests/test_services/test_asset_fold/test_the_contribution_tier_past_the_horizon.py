@@ -26,6 +26,7 @@ later date; the one that cannot is said to be a guard, not a control.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import _asset_fold, _owner_definitions
 from tests._test_helpers import (
@@ -91,7 +92,7 @@ class TestTheContributionTierPastTheHorizon:
         ) == Decimal("6000.00")
 
     def test_the_annual_limit_runs_across_the_horizon_and_resets_past_it(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """One calendar-year limit over saved AND projected paydays.
 
@@ -134,7 +135,7 @@ class TestTheContributionTierPastTheHorizon:
         ) == Decimal("5500.00")
 
     def test_an_employer_contribution_is_sized_on_each_projected_paycheck(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """5% of a projected paycheck's gross, with no deduction at all.
 
@@ -199,7 +200,7 @@ class TestTheContributionTierPastTheHorizon:
         ) == Decimal("0.00")
 
 
-def _a_recurring_transfer_into(db, seed_user, account, seed_periods, amount):
+def _a_recurring_transfer_into(seed_user, account, seed_periods, amount):
     """Author a transfer of *amount* from checking into *account* every paycheck.
 
     Its rows are generated on all ten saved paychecks, as a generate pass
@@ -230,7 +231,7 @@ class TestTheBaseCountsTheEstimatedTransfers:
     """
 
     def test_the_limit_is_reached_on_the_deduction_and_the_transfer_together(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """$500 deducted and $300 transferred each payday against a $9,700.00 limit.
 
@@ -261,7 +262,7 @@ class TestTheBaseCountsTheEstimatedTransfers:
         )
         _salaried_deduction(seed_user, account, "500.00")
         _a_recurring_transfer_into(
-            db, seed_user, account, seed_periods, "300.00",
+            seed_user, account, seed_periods, "300.00",
         )
         params = _params_for(account)
         params.annual_contribution_limit = Decimal("9700.00")
@@ -280,7 +281,7 @@ class TestTheBaseCountsTheEstimatedTransfers:
         ) == Decimal("6000.00")
 
     def test_the_match_sizes_off_the_deduction_and_the_transfer_from_one_walk(
-        self, db, seed_user, seed_periods, monkeypatch,
+        self, seed_user, seed_periods, monkeypatch,
     ):
         """A 50% match capped at 6% of $3,019.23 sees $100 deducted and $300 transferred.
 
@@ -308,7 +309,7 @@ class TestTheBaseCountsTheEstimatedTransfers:
         )
         _salaried_deduction(seed_user, account, "100.00")
         template = _a_recurring_transfer_into(
-            db, seed_user, account, seed_periods, "300.00",
+            seed_user, account, seed_periods, "300.00",
         )
         params = _params_for(account)
         feed = _feed_for(seed_user, account, params)
@@ -335,7 +336,7 @@ class TestTheBaseCountsTheEstimatedTransfers:
         assert walks == [template.id]
 
     def test_a_transfer_due_mid_paycheck_is_matched_on_its_paychecks_payday(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """A monthly $300.00 transfer due on the 10th counts on the payday of the paycheck holding it.
 

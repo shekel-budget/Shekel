@@ -94,11 +94,8 @@ class _Pages(http.server.BaseHTTPRequestHandler):
             self._send(answer)
         return True
 
-    def do_GET(self) -> None:  # pylint: disable=invalid-name
-        """A page: each form's, and the dashboard for a session signed in all the way.
-
-        Pylint: ``invalid-name`` -- BaseHTTPRequestHandler dispatches to ``do_<METHOD>``.
-        """
+    def do_GET(self) -> None:
+        """A page: each form's, and the dashboard for a session signed in all the way."""
         if self._elsewhere():
             return
         if self.path == "/dashboard" and "session=in" not in (self.headers["Cookie"] or ""):
@@ -106,11 +103,8 @@ class _Pages(http.server.BaseHTTPRequestHandler):
         else:
             self._send({"/mfa/setup": f"<p><code>{SECRET}</code></p>"}.get(self.path, "") + FORM)
 
-    def do_POST(self) -> None:  # pylint: disable=invalid-name
-        """A form posted back: refused without its token, else the app's next page.
-
-        Pylint: ``invalid-name`` -- BaseHTTPRequestHandler dispatches to ``do_<METHOD>``.
-        """
+    def do_POST(self) -> None:
+        """A form posted back: refused without its token, else the app's next page."""
         sent = dict(urllib.parse.parse_qsl(
             self.rfile.read(int(self.headers["Content-Length"])).decode()))
         if sent.get("csrf_token") != CSRF:

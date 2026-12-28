@@ -17,6 +17,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service
 from tests._test_helpers import (
@@ -30,7 +31,7 @@ from tests.test_services.test_statement_import._placement_builder import _seed_i
 _ON = date(2026, 3, 3)
 
 
-def _account(seed_user, db, type_name, balance):
+def _account(seed_user, type_name, balance):
     """Create an account of *type_name* whose books open Mar 1 at *balance*."""
     account_type = (
         db.session.query(AccountType).filter_by(name=type_name).one()
@@ -67,11 +68,10 @@ class TestTheOutstandingDifferenceSaysWhichWayItRuns:
          " not posted."),
     ])
     def test_a_CARD_reads_in_what_is_owed(
-        self, auth_client, seed_user, seed_periods, db,
-        declared, outstanding, sentence,
+        self, auth_client, seed_user, seed_periods, declared, outstanding, sentence,
     ):
         """Both directions, each with its own two causes."""
-        card = _account(seed_user, db, "Credit Card", "-200.00")
+        card = _account(seed_user, "Credit Card", "-200.00")
         create_settled_cash_transaction(
             seed_user, seed_periods[4], Decimal("50.00"),
             settled_on=_ON, name="Fuel", account=card,
@@ -88,7 +88,7 @@ class TestTheOutstandingDifferenceSaysWhichWayItRuns:
         assert "the account holds" not in said
 
     def test_a_CHECKING_account_short_of_its_books_names_missing_SPEND(
-        self, auth_client, seed_user, seed_periods, db,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Books $450.00, declared $400.00: ``400.00 - 450.00 = -50.00``.
 
@@ -97,7 +97,7 @@ class TestTheOutstandingDifferenceSaysWhichWayItRuns:
         recorded twice or income not recorded, each of which leaves the books
         LOWER than the declaration.*
         """
-        account = _account(seed_user, db, "Checking", "500.00")
+        account = _account(seed_user, "Checking", "500.00")
         create_settled_cash_transaction(
             seed_user, seed_periods[4], Decimal("50.00"),
             settled_on=_ON, name="Groceries", account=account,
@@ -137,8 +137,7 @@ class TestBooksVsBankSaysWhichSideOwesMore:
         ("Checking", "500.00", _CHECKING, _CARD),
     ])
     def test_each_total_is_captioned_for_its_own_account(
-        self, auth_client, seed_user, seed_periods, db,
-        type_name, opening, captions, others,
+        self, auth_client, seed_user, seed_periods, type_name, opening, captions, others,
     ):
         """The figure and its caption together, since swapping them is the defect.
 
@@ -146,9 +145,9 @@ class TestBooksVsBankSaysWhichSideOwesMore:
         is ``-50.00`` and the bank's balance ends ``50.00`` higher.  Mar 5: the
         bank moved ``-30.00`` and the books nothing, a residue of ``30.00``.
         """
-        account = _account(seed_user, db, type_name, opening)
+        account = _account(seed_user, type_name, opening)
         _seed_import(
-            db, account, stated=opening, effective_on=date(2026, 3, 2),
+            account, stated=opening, effective_on=date(2026, 3, 2),
             proved=True,
             lines=[(date(2026, 3, 5), "-30.00")],
             period=(date(2026, 3, 2), date(2026, 3, 6)),

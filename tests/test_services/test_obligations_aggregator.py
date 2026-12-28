@@ -545,7 +545,6 @@ class TestObligationsAggregator:
         property of the calendar rather than of an owner.
         """
         from app.services import savings_goal_service
-        from app.services.pay_calendar import PayCadence as _Cadence
         from app.utils import money
 
         # 1. The month denominator is still one named constant in one module.
@@ -564,9 +563,9 @@ class TestObligationsAggregator:
 
         # 3. The one derivation, at the three cadences a real schedule uses.
         #    round(365.2425 / days): 14 -> 26, 7 -> 52, 30 -> 12.
-        assert _Cadence(FixedDays(14)).periods_per_year == Decimal("26")
-        assert _Cadence(FixedDays(7)).periods_per_year == Decimal("52")
-        assert _Cadence(FixedDays(30)).periods_per_year == Decimal("12")
+        assert PayCadence(FixedDays(14)).periods_per_year == Decimal("26")
+        assert PayCadence(FixedDays(7)).periods_per_year == Decimal("52")
+        assert PayCadence(FixedDays(30)).periods_per_year == Decimal("12")
 
         # 4. The aggregator reads THAT value and nothing else: a cadence the
         #    old constant would have called 26 answers 52 here.  A duck-typed
@@ -582,7 +581,7 @@ class TestObligationsAggregator:
         weekly = _pass(
             date(2026, 5, 20), cadence_days=7, user_id=_STAND_IN_OWNER,
         )
-        assert weekly.calendar().cadence == _Cadence(FixedDays(7))
+        assert weekly.calendar().cadence == PayCadence(FixedDays(7))
         assert obligations_aggregator.committed_monthly(
             [weekly_template], weekly,
         ) == Decimal("433.33")
@@ -590,9 +589,8 @@ class TestObligationsAggregator:
             [weekly_template], _pass(date(2026, 5, 20), user_id=_STAND_IN_OWNER),
         ) == Decimal("216.67")
 
-    def test_emergency_fund_baseline_excludes_expired(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_emergency_fund_baseline_excludes_expired(self, app, auth_client, seed_user):
         """C23-6 (HIGH-05 / D6-05): on /savings the emergency-fund
         committed_monthly baseline excludes an expired recurring
         template.
@@ -667,9 +665,8 @@ class TestASpentCountLeavesTheObligationsTotal:
         db.session.flush()
         return tmpl
 
-    def test_a_spent_count_contributes_nothing(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_spent_count_contributes_nothing(self, app, seed_user):
         """Every occurrence fell before today, so the commitment is over.
 
         ``seed_periods`` opens well before today, so a one-occurrence rule
@@ -683,9 +680,8 @@ class TestASpentCountLeavesTheObligationsTotal:
                 [template], BalanceContext.build(seed_user["user"].id),
             )[template] is None
 
-    def test_a_count_with_occurrences_left_still_counts(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_count_with_occurrences_left_still_counts(self, app, seed_user):
         """The control, and the direction that matters most.
 
         Dropping a LIVE commitment out of the emergency-fund baseline
@@ -701,9 +697,8 @@ class TestASpentCountLeavesTheObligationsTotal:
                 [template], BalanceContext.build(seed_user["user"].id),
             )[template] == Decimal("100") * Decimal("26") / MONTHS_PER_YEAR
 
-    def test_a_schedule_that_has_not_reached_the_count_leaves_it_live(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_schedule_that_has_not_reached_the_count_leaves_it_live(self, app, seed_user):
         """An un-extended pay schedule is not a finished commitment.
 
         The count's exhaustion depends on when the paychecks fall, so a
@@ -723,9 +718,8 @@ class TestASpentCountLeavesTheObligationsTotal:
                 BalanceContext.build(seed_user["user"].id, before_opening),
             )[template] is not None
 
-    def test_the_count_shape_is_live_on_the_day_its_last_occurrence_falls(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_count_shape_is_live_on_the_day_its_last_occurrence_falls(self, app, seed_user):
         """The off-by-one the walk's INCLUSIVE window makes easy to get wrong.
 
         A closing bound is asked about occurrences STRICTLY BEFORE the day,
@@ -752,9 +746,8 @@ class TestASpentCountLeavesTheObligationsTotal:
                 BalanceContext.build(owner, second_payday + timedelta(days=1)),
             )[template] is None
 
-    def test_the_date_shape_answers_from_OCCURRENCES_not_from_the_date(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_date_shape_answers_from_OCCURRENCES_not_from_the_date(self, app, seed_user):
         """The ruled change (developer 2026-08-13, plan ledger row **D33**).
 
         A date bound used to keep a commitment counted until the bound date
@@ -783,9 +776,8 @@ class TestASpentCountLeavesTheObligationsTotal:
                 [template], BalanceContext.build(owner, payday + timedelta(days=1)),
             )[template] is None
 
-    def test_a_bound_between_occurrences_stops_at_the_LAST_one(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_bound_between_occurrences_stops_at_the_LAST_one(self, app, seed_user):
         """What ruling D33 moved, stated as the case that moves.
 
         A rule bounded the day BEFORE its next payday owes nothing from the
@@ -814,9 +806,8 @@ class TestASpentCountLeavesTheObligationsTotal:
                 BalanceContext.build(owner, last_fired + timedelta(days=1)),
             )[template] is None
 
-    def test_the_recurring_surface_agrees_with_itself(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_recurring_surface_agrees_with_itself(self, app, seed_user):
         """A row's monthly figure and its "Next" date state the same thing.
 
         The defect this closes, seen from the surface: the Next column walks

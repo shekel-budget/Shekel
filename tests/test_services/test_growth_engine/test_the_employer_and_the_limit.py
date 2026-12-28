@@ -22,13 +22,17 @@ from ._helpers import _emp_type_id
 
 
 class TestEmployerContribution:
+    """What an employer adds, by the kind of contribution they make."""
+
     def test_none_type_returns_zero(self):
+        """An employer who adds nothing adds ``$0.00`` to a ``$200`` contribution."""
         params = {"type_id": _emp_type_id(EmployerContributionTypeEnum.NONE)}
         assert calculate_employer_contribution(
             params, Decimal("200"), Decimal("2500"),
         ) == ZERO
 
     def test_flat_percentage(self):
+        """5% of a ``$2,500`` gross is ``$125.00``, with the employee putting in nothing."""
         params = {
             "type_id": _emp_type_id(EmployerContributionTypeEnum.FLAT_PERCENTAGE),
             "flat_percentage": Decimal("0.05"),

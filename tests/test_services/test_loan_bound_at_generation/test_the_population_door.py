@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
+from app.extensions import db
 from app.services import pay_period_admin
 from app.services.period_population import populate_periods_from_active_templates
 from app.services.recurrence import ClosesOn
@@ -26,9 +29,8 @@ from ._helpers import (
 class TestThePopulationDoor:
     """The route-shaped paths: new periods filled on a pass opened after the write."""
 
-    def test_the_regenerate_door_keeps_every_installments_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_regenerate_door_keeps_every_installments_row(self, app, seed_user):
         """A rebuild leaves no hole: each installment is the row it was (ruling#5682).
 
         Today is 2026-02-01, inside the period opening 2026-01-30, and the tail from
@@ -62,7 +64,7 @@ class TestThePopulationDoor:
             assert {row.id for row in template.transfers} == ids
 
     def test_a_tail_removed_and_added_back_reads_the_same_stop_in_the_hole(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Plan ledger row D46's question, asked of the loan door's own payment.
 
@@ -108,7 +110,7 @@ class TestThePopulationDoor:
             assert resolved_definition(template, _ctx(seed_user)).closing == before
 
     def test_the_reset_door_writes_no_row_past_the_loans_life(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Plan ledger row D46 as a control: the hole holds a PAST slot's row too.
 
@@ -169,7 +171,7 @@ class TestThePopulationDoor:
             ).closing == before
 
     def test_new_periods_past_the_payoff_are_filled_only_while_the_loan_owes(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``populate_periods_from_active_templates`` over the whole schedule.
 

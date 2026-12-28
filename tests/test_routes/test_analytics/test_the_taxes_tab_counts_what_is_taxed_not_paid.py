@@ -16,6 +16,7 @@ from datetime import date
 import pytest
 
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
+from app.extensions import db
 from tests._test_helpers import (
     add_test_pay_stub,
     make_flat_paycheck_line,
@@ -36,7 +37,7 @@ def _page_text(auth_client):
 class TestTheTaxesTabCountsWhatIsTaxedNotPaid:
     """The ledger, the W-2 and the year-to-date card, on a job with a line of the kind."""
 
-    def test_the_wages_line_and_box_1_hold_the_amount(self, app, auth_client, seed_user, db):
+    def test_the_wages_line_and_box_1_hold_the_amount(self, app, auth_client, seed_user):
         """5,000.00 a paycheck and a 5.00 "Group Life" line of the kind on each of 10 paydays.
 
         ``seed_periods`` saves 10 paydays of 2026 and no stub records its
@@ -48,7 +49,7 @@ class TestTheTaxesTabCountsWhatIsTaxedNotPaid:
                         = 1,240.00 + 2,586.00 = 3,826.00
         """
         with app.app_context():
-            profile = _seed_taxes_profile(seed_user, db)
+            profile = _seed_taxes_profile(seed_user)
             make_flat_paycheck_line(
                 profile, "Group Life", "5.00", PaycheckLineKindEnum.IMPUTED_INCOME,
             )
@@ -66,7 +67,7 @@ class TestTheTaxesTabCountsWhatIsTaxedNotPaid:
             assert "$50,000.00" not in text
 
     def test_a_measured_stub_shows_its_gross_pay_and_the_wages_add_the_modeled_part(
-        self, app, auth_client, seed_user, db,
+        self, app, auth_client, seed_user,
     ):
         """A stub dated 01-16 recording its year to date measures 2 paydays; 8 are modeled.
 
@@ -78,7 +79,7 @@ class TestTheTaxesTabCountsWhatIsTaxedNotPaid:
         this paycheck's and the year's, are made up and none is read here.
         """
         with app.app_context():
-            profile = _seed_taxes_profile(seed_user, db)
+            profile = _seed_taxes_profile(seed_user)
             group_life = make_flat_paycheck_line(
                 profile, "Group Life", "5.00", PaycheckLineKindEnum.IMPUTED_INCOME,
             )

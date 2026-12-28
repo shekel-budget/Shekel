@@ -80,7 +80,7 @@ def _params_for(account):
     return load_investment_params_for_accounts([account])[account.id]
 
 
-def _replay(account, ctx, periods, params=None, feed=None):
+def _replay(account, ctx, params=None, feed=None):
     """Return the modelled per-period columns, with no feed unless one is given."""
     return _asset_fold.asset_period_view(
         account, ctx, ContributionInputs(
@@ -135,7 +135,7 @@ class TestTheGrainIsARegroupingNotADifferentModel:
     """
 
     def test_the_daily_grain_compounds_the_same_curve_as_the_period_rate(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Nine post-anchor periods, never more than a cent from the walk.
 
@@ -156,12 +156,10 @@ class TestTheGrainIsARegroupingNotADifferentModel:
         ctx = _ctx(seed_user)
         params = _params_for(account)
 
-        replayed = _replay(account, ctx, seed_periods, params)
+        replayed = _replay(account, ctx, params)
         _assert_within_a_cent(replayed, seed_periods, params)
 
-    def test_a_contribution_on_its_payday_compounds_the_same_curve(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_contribution_on_its_payday_compounds_the_same_curve(self, seed_user, seed_periods):
         """The same nine periods with $500.00 off every paycheck.
 
         The walk puts each $500.00 in on its payday, so it grows for that whole
@@ -192,16 +190,14 @@ class TestTheGrainIsARegroupingNotADifferentModel:
             {account.id: params},
         )[account.id]
 
-        replayed = _replay(account, ctx, seed_periods, params, feed)
+        replayed = _replay(account, ctx, params, feed)
         for period in seed_periods[1:]:
             assert replayed[period.id].contribution == Decimal("500.00")
         _assert_within_a_cent(
             replayed, seed_periods, params, contribution=Decimal("500.00"),
         )
 
-    def test_the_anchor_periods_one_day_is_the_only_structural_gap(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_the_anchor_periods_one_day_is_the_only_structural_gap(self, seed_user, seed_periods):
         """The anchor period earns exactly one day's accrual, and no more.
 
         Ruling R-Y in its smallest form, hand-computed: an assertion on the
@@ -223,7 +219,7 @@ class TestTheGrainIsARegroupingNotADifferentModel:
         ctx = _ctx(seed_user)
         params = _params_for(account)
 
-        column = _replay(account, ctx, seed_periods, params)[
+        column = _replay(account, ctx, params)[
             seed_periods[0].id
         ]
         assert column.accrual == Decimal("3.71")
@@ -239,9 +235,7 @@ class TestTheTwoGrainsAreOneRunningTotal:
     seeded calendar -- never sampled.
     """
 
-    def test_every_day_of_the_horizon_agrees_with_the_period_map(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_every_day_of_the_horizon_agrees_with_the_period_map(self, seed_user, seed_periods):
         """The scalar at each period's end_date IS that period's column.
 
         Asserted for every period, and the day-by-day series is walked whole in
@@ -262,13 +256,13 @@ class TestTheTwoGrainsAreOneRunningTotal:
         daily = _asset_fold.fold_asset_balances(
             account, ctx, horizon, ContributionInputs(),
         )
-        columns = _replay(account, ctx, seed_periods)
+        columns = _replay(account, ctx)
         assert len(daily) == 140
         for period in seed_periods:
             assert daily[last_covered_day(period)] == columns[period.id].balance
 
     def test_the_balance_never_goes_backwards_on_a_pure_accrual_shape(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """With nothing but accrual, every one of the 140 days is >= the last.
 

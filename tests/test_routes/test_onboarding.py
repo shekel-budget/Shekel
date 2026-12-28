@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_template import TransactionTemplate
@@ -120,9 +122,8 @@ class TestOnboardingBanner:
         assert resp.status_code == 200
         assert b"Welcome to Shekel!" in resp.data
 
-    def test_banner_hidden_when_all_setup_complete(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_banner_hidden_when_all_setup_complete(self, auth_client, seed_user):
         """Banner disappears once a salary profile and a template exist."""
         _complete_setup(seed_user)
 
@@ -130,9 +131,8 @@ class TestOnboardingBanner:
         assert resp.status_code == 200
         assert b"Welcome to Shekel!" not in resp.data
 
-    def test_banner_shows_checkmarks_for_completed_steps(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_banner_shows_checkmarks_for_completed_steps(self, auth_client):
         """Completed steps show a check icon; incomplete steps show links."""
         resp = auth_client.get("/")
         banner = _banner(resp.data.decode())
@@ -148,21 +148,19 @@ class TestOnboardingBanner:
         assert "Set up a salary profile" in banner
         assert "Set up recurring transactions" in banner
 
-    def test_banner_shows_account_as_complete(self, auth_client, seed_user):
+    def test_banner_shows_account_as_complete(self, auth_client):
         """Auto-provisioned account shows as completed in the banner."""
         resp = auth_client.get("/")
         html = resp.data.decode()
         assert "Account created" in html
 
-    def test_banner_shows_categories_as_complete(self, auth_client, seed_user):
+    def test_banner_shows_categories_as_complete(self, auth_client):
         """Auto-provisioned categories show as completed in the banner."""
         resp = auth_client.get("/")
         html = resp.data.decode()
         assert "Budget categories set up" in html
 
-    def test_the_salary_and_recurring_rows_never_lock(
-        self, bare_auth_client, bare_user,
-    ):
+    def test_the_salary_and_recurring_rows_never_lock(self, bare_auth_client):
         """Both rows are links even for an owner holding no pay period.
 
         Re-expressed at plan step X-x3 under ruling ``balance:R-BAL116``, which
@@ -182,9 +180,8 @@ class TestOnboardingBanner:
         assert 'href="/salary"' in banner
         assert 'href="/templates"' in banner
 
-    def test_the_salary_row_is_a_link_for_an_owner_with_periods(
-        self, auth_client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_salary_row_is_a_link_for_an_owner_with_periods(self, auth_client):
         """Salary step is an active link for an owner holding pay periods.
 
         Read off the banner: the navbar links ``/salary`` on every owner page,
@@ -196,9 +193,8 @@ class TestOnboardingBanner:
         assert 'href="/salary"' in banner
         assert "bi-lock" not in banner
 
-    def test_a_salary_profile_alone_does_not_complete_it(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_salary_profile_alone_does_not_complete_it(self, auth_client, seed_user):
         """Salary done, templates not: the banner stays, one row struck, one a link.
 
         The AND in ``complete`` (ruling ``balance:R-BAL116``) asserted as what
@@ -214,9 +210,8 @@ class TestOnboardingBanner:
         assert 'href="/salary"' not in banner
         assert 'href="/templates"' in banner
 
-    def test_a_template_alone_does_not_complete_it(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_template_alone_does_not_complete_it(self, auth_client, seed_user):
         """Templates done, salary not: the banner stays, one row struck, one a link."""
         _add_template(seed_user)
 
@@ -228,9 +223,7 @@ class TestOnboardingBanner:
         assert 'href="/templates"' not in banner
         assert 'href="/salary"' in banner
 
-    def test_each_fact_is_the_viewing_owners_own(
-        self, seed_user, second_auth_client, seed_second_user,
-    ):
+    def test_each_fact_is_the_viewing_owners_own(self, seed_user, second_auth_client):
         """One owner's finished setup completes nobody else's checklist.
 
         The first owner holds a salary profile and a template; the second
@@ -254,9 +247,8 @@ class TestOnboardingBanner:
         assert 'href="/salary"' in banner
         assert 'href="/templates"' in banner
 
-    def test_a_lapsed_schedule_is_told_by_the_grid_alone(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_lapsed_schedule_is_told_by_the_grid_alone(self, auth_client, seed_user):
         """No period covers today: the grid says so, and the checklist is silent.
 
         ``seed_periods`` runs ten biweekly periods from 2026-01-02, so the
@@ -315,9 +307,8 @@ class TestTheChecklistAsksOnlyWhatItDraws:
     count before its zero is believed.
     """
 
-    def test_a_fragment_asks_no_fact(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_fragment_asks_no_fact(self, auth_client):
         """An HTMX fragment that draws no layout runs no checklist query."""
         address = read_address(grid_page(auth_client))
         with counting_calls(_FACT_DOOR) as counts:
@@ -328,9 +319,8 @@ class TestTheChecklistAsksOnlyWhatItDraws:
         assert b"welcome-banner" not in resp.data
         assert counts["_exists"] == 0
 
-    def test_a_drawn_checklist_asks_each_fact_once(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_drawn_checklist_asks_each_fact_once(self, auth_client):
         """A page drawing the banner asks each of the four facts exactly once.
 
         The template reads ``has_salary`` twice -- once through ``complete``,
@@ -346,9 +336,8 @@ class TestTheChecklistAsksOnlyWhatItDraws:
         assert "Welcome to Shekel!" in _banner(resp.data.decode())
         assert counts["_exists"] == 4
 
-    def test_a_complete_checklist_asks_only_the_two_that_decide_it(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_complete_checklist_asks_only_the_two_that_decide_it(self, auth_client, seed_user):
         """With setup complete, only the salary and template facts are asked."""
         _complete_setup(seed_user)
 

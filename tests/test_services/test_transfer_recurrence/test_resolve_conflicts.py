@@ -12,24 +12,25 @@ from app.utils.log_events import (
     EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
     EVT_TRANSFER_UPDATED,
 )
+from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
-    record_paydays_across_a_hole,
-    rhythm_of,
     create_account_of_type,
     create_transfer,
+    LogCapture,
     make_cadence_rule,
+    record_paydays_across_a_hole,
+    rhythm_of,
+    state_template_price,
+    transfer_amount,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from app.services.amount_ownership import state_own_amount
-from tests._test_helpers import state_template_price
-from tests._test_helpers import transfer_amount
 
-from ._helpers import make_template_with_rule, _LogCapture
+from ._helpers import make_template_with_rule
 
 
-def _transfer_as_stored(db, transfer_id):
+def _transfer_as_stored(transfer_id):
     """The transfer's row, by SQL: every stored column, read after the session is expired."""
     db.session.expire_all()
     return dict(db.session.execute(
@@ -44,7 +45,7 @@ class TestTransferResolveConflicts:
         """Delegate to the module-level helper (see `make_template_with_rule`)."""
         return make_template_with_rule(seed_user, cadence, **rule_kwargs)
 
-    def test_resolve_keep_no_changes(self, app, db, seed_user, seed_periods):
+    def test_resolve_keep_no_changes(self, app, seed_user, seed_periods):
         """action='keep' leaves overridden transfer unchanged."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -77,9 +78,7 @@ class TestTransferResolveConflicts:
             assert xfer.is_override is True
             assert transfer_amount(xfer) == Decimal("999.99")
 
-    def test_resolve_update_clears_flags_and_applies_amount(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_resolve_update_clears_flags_and_applies_amount(self, app, seed_user, seed_periods):
         """action='update' clears the flags and hands the row back to its definition.
 
         **"Use" states no FIGURE for either kind since plan step X-au-f**
@@ -123,9 +122,7 @@ class TestTransferResolveConflicts:
             assert xfer.is_deleted is False
             assert transfer_amount(xfer) == Decimal("200.00")
 
-    def test_cross_user_update_blocked(
-        self, app, db, seed_user, seed_periods, second_user
-    ):
+    def test_cross_user_update_blocked(self, app, seed_user, seed_periods, second_user):
         """update with wrong user_id silently skips the transfer."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -158,9 +155,7 @@ class TestTransferResolveConflicts:
             assert xfer.is_override is True
             assert transfer_amount(xfer) == Decimal("999.99")
 
-    def test_cross_user_keep_blocked(
-        self, app, db, seed_user, seed_periods, second_user
-    ):
+    def test_cross_user_keep_blocked(self, app, seed_user, seed_periods, second_user):
         """keep with wrong user_id leaves transfer unchanged."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -193,9 +188,7 @@ class TestTransferResolveConflicts:
             assert xfer.is_override is True
             assert transfer_amount(xfer) == Decimal("999.99")
 
-    def test_same_user_update_succeeds(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_same_user_update_succeeds(self, app, seed_user, seed_periods):
         """update with correct user_id modifies the transfer."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -227,9 +220,7 @@ class TestTransferResolveConflicts:
             assert xfer.is_override is False
             assert transfer_amount(xfer) == Decimal("50.00")
 
-    def test_mixed_ownership_list(
-        self, app, db, seed_user, seed_periods, second_user
-    ):
+    def test_mixed_ownership_list(self, app, seed_user, seed_periods, second_user):
         """Only owned transfers are modified in a mixed-ownership list."""
         with app.app_context():
             # Create transfer for user A.
@@ -247,7 +238,6 @@ class TestTransferResolveConflicts:
             state_own_amount(xfer_a, Decimal("999.99"))
 
             # Create transfer for user B (needs their own periods).
-            from app.services import pay_period_service
             periods_b = record_paydays_across_a_hole(
                 user_id=second_user["user"].id,
                 first_payday=seed_periods[0].start_date,
@@ -286,7 +276,7 @@ class TestTransferResolveConflicts:
             assert transfer_amount(xfer_b) == Decimal("888.88")
 
     def test_a_transfer_whose_definition_is_gone_is_skipped_and_untouched(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A transfer naming no definition is never handed back (ledger row N-440).
 
@@ -313,15 +303,15 @@ class TestTransferResolveConflicts:
             db.session.commit()
             live_id = live.id
             assert db.session.get(Transfer, live_id).transfer_template_id is None
-            before = _transfer_as_stored(db, live_id)
+            before = _transfer_as_stored(live_id)
 
-            with _LogCapture("app.services.transfer_recurrence") as cap:
+            with LogCapture("app.services.transfer_recurrence") as cap:
                 transfer_recurrence.resolve_conflicts(
                     [live_id], "update", BalanceContext.build(seed_user["user"].id),
                 )
             db.session.commit()
 
-            assert _transfer_as_stored(db, live_id) == before
+            assert _transfer_as_stored(live_id) == before
             (event,) = [
                 record for record in cap.records
                 if getattr(record, "event", None)
@@ -364,16 +354,14 @@ class TestResolveConflictsServiceRouting:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence,
             interval_n=rule_kwargs.get("interval_n", 1),
         )
         db.session.refresh(template)
         return template
 
-    def test_update_action_routes_amount_through_service(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_update_action_routes_amount_through_service(self, app, seed_user, seed_periods):
         """action='update' hands the transfer back through update_transfer.
 
         Graded by the one ``EVT_TRANSFER_UPDATED`` the service emits for this
@@ -401,7 +389,7 @@ class TestResolveConflictsServiceRouting:
             # X-au-f), so the DEFINITION states the price this case asserts and
             # the row lands on it by reading its series.
             state_template_price(template, Decimal("200.00"))
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_recurrence.resolve_conflicts(
                     [xfer.id], action="update",
                     ctx=BalanceContext.build(seed_user["user"].id),
@@ -416,9 +404,7 @@ class TestResolveConflictsServiceRouting:
             assert transfer_amount(xfer) == Decimal("200.00")
             assert xfer.is_override is False
 
-    def test_keep_action_preserves_user_override(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_keep_action_preserves_user_override(self, app, seed_user, seed_periods):
         """Verify that resolve_conflicts with action='keep' preserves the
         user's overridden amount and does not reset it to the template
         default.  The user chose to override; the system must respect it.
@@ -460,9 +446,7 @@ class TestResolveConflictsServiceRouting:
     # dropped the column), so it read none (measured 0);
     # its act is ``test_update_action_routes_amount_through_service``'s.
 
-    def test_multiple_transfers_each_routed_through_service(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_multiple_transfers_each_routed_through_service(self, app, seed_user, seed_periods):
         """Verify that resolve_conflicts correctly processes multiple
         transfers in a single call, routing each through the transfer
         service independently.
@@ -494,7 +478,7 @@ class TestResolveConflictsServiceRouting:
             # X-au-f), so the DEFINITION states the price this case asserts and
             # the row lands on it by reading its series.
             state_template_price(template, Decimal("250.00"))
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_recurrence.resolve_conflicts(
                     ids, action="update",
                     ctx=BalanceContext.build(seed_user["user"].id),

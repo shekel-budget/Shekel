@@ -52,6 +52,7 @@ from decimal import Decimal
 
 from flask import flash, redirect, request, url_for
 from flask.typing import ResponseReturnValue
+from werkzeug.datastructures import MultiDict
 
 from app.enums import AccountOpeningSourceEnum
 from app.exceptions import ValidationError
@@ -60,6 +61,8 @@ from app.models.account import Account
 from app.routes._period_population import add_rows_an_earlier_opening_admits
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._door_meaning import door_meaning_refusal
+from app.routes.accounts._edit_page import edit_page
+from app.routes.accounts._form_answers import answers_under
 from app.services import cash_ledger, liability_sign, opening_service
 from app.services.account_projection import (
     AccountProjectionKind,
@@ -71,9 +74,10 @@ from app.services.opening_service import OpeningRestatementOutcome
 from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import StrandedRow, first_row_an_opening_strands
 from app.services.recurrence import RecurrenceGenerationError, RecurrenceResolutionError
+from app.services.transfer_service import RetypeAnswer, TransfersUnanswered
 from app.utils.account_validation import _opening_schema
 from app.utils.auth_helpers import get_or_404, require_owner
-from app.utils.dates import display_today
+from app.utils.dates import day_with_year_if_not_this, display_today
 from app.utils.error_fragments import flatten_schema_errors
 from app import ref_cache
 
@@ -119,6 +123,11 @@ STALE_CASH_BACK_REFUSAL = (
     "the cash back it held when its books opened, so nothing was changed. "
     "Restate the books again on the form below."
 )
+
+
+#: What the answer about a transfer posts under, followed by the transfer's id (step#7251).
+#: ``templates/_opening_question.html`` draws it.
+_ANSWER_PREFIX = "opening_answer-"
 
 
 @dataclass(frozen=True)
@@ -337,7 +346,9 @@ def books_opening_context(account: Account) -> "dict | None":
         (whether a human stated the standing figure or the X-f3c-2a
         migration derived it) and ``ceiling``, the binding
         :class:`OpeningCeiling` carrying the date box's ``max`` and the
-        sentence naming which of the FIVE bounds set it -- or ``None`` for
+        sentence naming which of the FIVE bounds set it, ``typed`` (what the boxes
+        hold, the standing figures here) and ``asked`` (the transfers a refused
+        save asks about, none here: :func:`_asks_of_each_transfer`) -- or ``None`` for
         an AMORTIZING account, whose opening is its loan's original principal,
         and where a broken invariant costs the card (no opening row, or a
         recurring rule that cannot be walked).
@@ -384,15 +395,14 @@ def books_opening_context(account: Account) -> "dict | None":
             account.id, exc_info=True,
         )
         return None
+    shown = liability_sign.shown_figure(account.account_type, opening.opening_equity)
     return {
         "opened_on": opening.opened_on,
         # In the DOOR's language (plan step credit_card:CC-5-5b, ruling
         # R-CC52): a liability's card states and pre-fills what its books
         # opened OWING, so a card opened at -1,000.00 held reads 1,000.00 owed.
         # An asset's figure is its equity as stored.
-        "equity": liability_sign.shown_figure(
-            account.account_type, opening.opening_equity,
-        ),
+        "equity": shown,
         "asks_owed": liability_sign.asks_owed(account.account_type),
         # Whether the balances typed since only check the records (ruling#5020), so
         # what the owner states here moves the balance itself.
@@ -418,7 +428,61 @@ def books_opening_context(account: Account) -> "dict | None":
         "ceiling": _latest_legal_opening_day(
             earliest, first_assertion, first_matched, first_planned,
         ),
+        # What the boxes hold: these, until a save that asks something comes back.
+        "typed": opening_service.BooksOpening(
+            opened_on=opening.opened_on, equity=shown, rewards=opening.opening_rewards,
+        ),
+        "asked": (),
     }
+
+
+def _asks_of_each_transfer(
+    account: Account, typed: opening_service.BooksOpening,
+    refused: TransfersUnanswered, answers: dict[int, RetypeAnswer],
+) -> ResponseReturnValue:
+    """Answer a restatement with the edit page, asking of each transfer it is about (step#7251).
+
+    The page and not a redirect, which keeps nothing: the boxes hold what was typed, and each
+    question already answered about that very balance keeps its answer.
+
+    Args:
+        account: The account, as stored: the service rolled the save back.
+        typed: What was typed, its figure as the form asks it.
+        refused: The refusal, holding the transfers.
+        answers: What the form said of them.
+
+    Returns:
+        The page, 400: nothing was saved.
+    """
+    stands = books_opening_context(account)
+    return edit_page(account, {
+        **stands,
+        "typed": typed,
+        "asked": [(asked, asked.heard(answers)) for asked in refused.transfers],
+        "before": {
+            "opened_on": day_with_year_if_not_this(stands["opened_on"]),
+            "opened_with": stands["equity"],
+        },
+        "refusal": refused.facts,
+    }), 400
+
+
+def _form_refusal(account: Account, form: MultiDict) -> str | None:
+    """Return why the form a restatement was sent from cannot be used, or ``None``.
+
+    Asked before the service sees any of it: a loan has no such form, a box holds nothing the
+    schema can read, or the form was drawn for another kind (:func:`_stale_form_refusal`).
+
+    Args:
+        account: The owned account.
+        form: The submitted form.
+    """
+    if classify_account(account) is AccountProjectionKind.AMORTIZING:
+        return LOAN_OPENING_REFUSAL
+    errors = _opening_schema.validate(form)
+    if errors:
+        return flatten_schema_errors(errors)
+    return _stale_form_refusal(account, _opening_schema.load(form))
 
 
 def _stale_form_refusal(account: Account, data: dict) -> "str | None":
@@ -558,6 +622,10 @@ def restate_opening(account_id):
     an account that is not a card is the service's refusal, since the one
     writer asks it of every door.
 
+    **It asks of each transfer the new balance could have had** (step#7251, **ruling#7408**),
+    on the same page, with what was typed still in the boxes
+    (:func:`_asks_of_each_transfer`).
+
     **It tells the owner what a restatement does NOT do**, and that sentence is
     measured rather than cautious: the account's later assertions still say
     what they said, so the gap the restatement opens is booked as a correction
@@ -570,22 +638,15 @@ def restate_opening(account_id):
     if account is None:
         return "Account not found", 404
 
-    if classify_account(account) is AccountProjectionKind.AMORTIZING:
-        return _restatement_failure(account_id, LOAN_OPENING_REFUSAL)
-
-    errors = _opening_schema.validate(request.form)
-    if errors:
-        return _restatement_failure(
-            account_id, flatten_schema_errors(errors),
-        )
+    unusable = _form_refusal(account, request.form)
+    if unusable is not None:
+        return _restatement_failure(account_id, unusable)
     data = _opening_schema.load(request.form)
-    stale = _stale_form_refusal(account, data)
-    if stale is not None:
-        return _restatement_failure(account_id, stale)
     asks_owed = data["asks_owed"]
     raw_rewards = data.get("opening_rewards")
     rewards = None if raw_rewards is None else Decimal(str(raw_rewards))
     opened_on = cash_ledger.required_books_start(account_id).opened_on
+    answers = answers_under(request.form, _ANSWER_PREFIX, RetypeAnswer.read)
 
     try:
         outcome = opening_service.apply_opening_restatement(
@@ -607,7 +668,13 @@ def restate_opening(account_id):
                 # so no sign crossing.
                 rewards=rewards,
             ),
+            answers=answers,
         )
+    except TransfersUnanswered as asks:
+        return _asks_of_each_transfer(account, opening_service.BooksOpening(
+            opened_on=data["opened_on"], equity=Decimal(str(data["opening_equity"])),
+            rewards=rewards,
+        ), asks, answers)
     except ValidationError as exc:
         return _restatement_failure(account_id, str(exc))
 

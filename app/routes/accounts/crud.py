@@ -44,6 +44,7 @@ from app.routes._commit_helpers import (
 from app.routes._redirect_target import RedirectTarget
 from app.routes._transfer_lifecycle import archive_transfer_definition
 from app.routes.accounts._bp import accounts_bp
+from app.routes.accounts._edit_page import edit_page
 from app.routes.accounts._type_change import balances_held, say_what_moved
 from app.routes.accounts.opening import books_opening_context
 from app.services import (
@@ -443,12 +444,7 @@ def edit_account(account_id):
     if account is None:
         abort(404)
 
-    return render_template(
-        "accounts/form.html",
-        account=account,
-        account_types=_visible_account_types(current_user.id),
-        books_opening=books_opening_context(account),
-    )
+    return edit_page(account, books_opening_context(account))
 
 
 @accounts_bp.route("/accounts/<int:account_id>", methods=["POST"])

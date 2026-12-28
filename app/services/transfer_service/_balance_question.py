@@ -68,6 +68,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import ClassVar, Self
 
 from app.exceptions import PageOutOfDate
 from app.models.transfer import Transfer
@@ -125,6 +126,42 @@ def read_spelled(posted: str) -> "tuple[bool, str] | None":
     if said not in (_IN, _OUT) or not about:
         return None
     return said == _IN, about
+
+
+@dataclass(frozen=True)
+class AnswerAsShown:
+    """An answer about something the page showed, told by how it was shown.
+
+    What a balance being typed had is asked before that balance has an id to name.  With what
+    was shown changed since, the answer is about something else.
+
+    Attributes:
+        shown: What it is about, as the page showed it.
+        already_in: Whether the balance already had the money.
+    """
+
+    shown: str
+    already_in: bool
+
+    #: How each kind spells what it shows.
+    _SPELLING: ClassVar[re.Pattern[str]]
+
+    @property
+    def posted(self) -> str:
+        """Return the answer as a form posts it (:func:`spelled`)."""
+        return spelled(self.already_in, self.shown)
+
+    @classmethod
+    def read(cls, posted: str) -> Self | None:
+        """Return the answer *posted* spells, or ``None`` where it spells none.
+
+        Args:
+            posted: A form value.
+        """
+        said = read_spelled(posted)
+        if said is None or cls._SPELLING.fullmatch(said[1]) is None:
+            return None
+        return cls(shown=said[1], already_in=said[0])
 
 
 #: What a Paid is told of a card's typed balance nobody has said has the payment.

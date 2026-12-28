@@ -1,7 +1,8 @@
 """The answers a form gives about transfers, one radio pair to a transfer.
 
 Each posts under a prefix and the transfer's id, and its value names the balance it is about.
-The list "Has your bank taken these yet?" (:mod:`.reconcile`) reads both of its kinds here.
+The list "Has your bank taken these yet?" (:mod:`.reconcile`) reads both of its kinds here, and
+the edit page's opening (:mod:`.opening`) what it asks as that is typed again.
 """
 
 from collections.abc import Callable

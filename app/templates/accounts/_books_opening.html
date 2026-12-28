@@ -1,4 +1,5 @@
 {% from "_money_macros.html" import money %}
+{% from "_opening_question.html" import opening_retyped %}
 {# When the books opened: the account's opening equity, and the door to restate it.
 
    Plan step X-f3c-2b-2a, ruling R-HG.  An account's opening equity is the
@@ -75,6 +76,12 @@
                           first settled in June was told the June movement was
                           stopping it while the box's own max came from
                           January.
+     typed             -- what the boxes hold, ``opened_on``, ``equity`` and
+                          ``rewards``: the standing figures, or what he typed where
+                          the save came back asking about transfers (step#7251).
+     asked             -- ``(TransferAsked, his answer or None)`` for each of those
+                          transfers, else empty; with it ``refusal``, what the save
+                          said, and ``before``, what the books open with until it saves.
 #}
 <div class="card mt-4" id="books-opening">
   <div class="card-header d-flex justify-content-between align-items-center gap-2">
@@ -94,8 +101,8 @@
       <strong>{{ books_opening.opened_on.strftime('%b %-d, %Y') }}</strong>
       {% if books_opening.asks_owed %}owing{% else %}holding{% endif %} <strong>{{ money(books_opening.equity) }}</strong>{% if books_opening.asks_rewards %}{% if books_opening.rewards is not none %}, with <strong>{{ money(books_opening.rewards) }}</strong> of cash back{% else %}, its cash back not stated{% endif %}{% endif %}. That figure is
       the closing balance for that day, so anything that moved by then is
-      already inside it -- which is why nothing this account records may be
-      dated on or before it.
+      already inside it, unless you said a transfer was not. Nothing else this
+      account records may be dated on or before it.
       {% if not books_opening.declared %}
       Nobody stated this figure: it was worked out from the balances you
       recorded later, so it can be wrong. If your bank shows a different one,
@@ -113,7 +120,7 @@
           <label for="opened_on" class="form-label">Books opened on</label>
           <input type="date" id="opened_on" name="opened_on"
                  class="form-control" required
-                 value="{{ books_opening.opened_on.isoformat() }}"
+                 value="{{ books_opening.typed.opened_on.isoformat() }}"
                  max="{{ books_opening.ceiling.day.isoformat() }}"
                  aria-describedby="opened-on-help">
           {# The BINDING bound in words, composed in the route where the
@@ -132,7 +139,7 @@
             <span class="input-group-text">$</span>
             <input type="number" step="0.01" id="opening_equity"
                    name="opening_equity" class="form-control" required
-                   value="{{ books_opening.equity }}"
+                   value="{{ books_opening.typed.equity }}"
                    aria-describedby="opening-equity-help">
           </div>
           <div id="opening-equity-help" class="form-text">
@@ -153,7 +160,7 @@
             <span class="input-group-text">$</span>
             <input type="number" step="0.01" min="0" id="opening_rewards"
                    name="opening_rewards" class="form-control"
-                   value="{{ books_opening.rewards if books_opening.rewards is not none else '' }}"
+                   value="{{ books_opening.typed.rewards if books_opening.typed.rewards is not none else '' }}"
                    aria-describedby="opening-rewards-help">
           </div>
           <div id="opening-rewards-help" class="form-text">
@@ -162,6 +169,18 @@
           </div>
         </div>{% endif %}
       </div>
+
+      {% if books_opening.asked %}
+      {# The cursor starts on the first question without an answer, which brings it into
+         view: the card is at the foot of the page. #}
+      <div class="mt-3">
+        <div class="small text-danger mb-2" role="alert">{{ books_opening.refusal }}</div>
+        {% set waiting = books_opening.asked | selectattr(1, 'none') | list %}
+        {% for asked, chosen in books_opening.asked %}
+        {{ opening_retyped(asked, chosen, books_opening.before, starts_here=asked.transfer_id == waiting[0][0].transfer_id) }}
+        {% endfor %}
+      </div>
+      {% endif %}
 
       {# WHAT THE CORRECTION IS BOOKED AS, not just that there is one
          (adversarial review, 2026-08-31).  The gap a restatement opens lands

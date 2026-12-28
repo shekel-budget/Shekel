@@ -101,10 +101,9 @@ from app.services.transfer_service._balance_answer import (
     record_answer,
 )
 from app.services.transfer_service._balance_question import (
+    AnswerAsShown,
     AnswerRefused,
     BalanceAnswer,
-    read_spelled,
-    spelled,
 )
 from app.services.transfer_service._card_dates import dated_from, say_it_is_not_in
 from app.services.transfer_service._could_hold import (
@@ -135,12 +134,9 @@ _CHANGED = (
     "changed since."
 )
 
-#: How :attr:`PaymentAsked.shown` spells a payment: its version, then its amount.
-_SHOWN = re.compile(r"[0-9]+-[0-9]+\.[0-9]{2}")
-
 
 @dataclass(frozen=True)
-class PaymentAnswer:
+class PaymentAnswer(AnswerAsShown):
     """What a person said of one payment as they typed the card's balance.
 
     Attributes:
@@ -155,31 +151,12 @@ class PaymentAnswer:
             (:attr:`YesAsks.asks_amount`) or its box was blank.
     """
 
-    shown: str
-    already_in: bool
+    #: :attr:`PaymentAsked.shown`: its version, then its amount.
+    _SPELLING = re.compile(r"[0-9]+-[0-9]+\.[0-9]{2}")
+
     sent_on: date | None = None
     paying: BalanceAnswer | None = None
     amount: Decimal | None = None
-
-    @property
-    def posted(self) -> str:
-        """Return the answer as a form posts it.  The day and the amount are boxes."""
-        return spelled(self.already_in, self.shown)
-
-    @classmethod
-    def read(cls, posted: str) -> "PaymentAnswer | None":
-        """Return the answer *posted* spells, or ``None`` where it spells none.
-
-        Args:
-            posted: A form value.
-        """
-        said = read_spelled(posted)
-        if said is None:
-            return None
-        already_in, shown = said
-        if _SHOWN.fullmatch(shown) is None:
-            return None
-        return cls(shown=shown, already_in=already_in)
 
 
 @dataclass(frozen=True)

@@ -54,6 +54,41 @@ Not {{ 'in' if question.arriving else 'yet out of' }} the {{ figure }} {{ opened
      ) }}
 </fieldset>
 {% endmacro %}
+{# The question as what the account was opened with is typed again (ruling#7408), of each
+   transfer the save asks about, with what he said last time under it, never chosen for him.
+
+   Expected:
+     asked   -- a ``transfer_service.TransferAsked``.
+     chosen  -- his answer about this very balance, or none.
+     before  -- ``opened_on`` and ``opened_with``, what the account is opened with until this
+                saves.  Its day is said where that is all that changes.
+     starts_here -- whether the cursor starts here. #}
+{% macro opening_retyped(asked, chosen, before, starts_here) %}
+{%- set question = asked.question %}
+{%- set typed = money(question.opened_with) ~ ' you typed for ' ~ question.opened_on_in_words %}
+{%- set verb = 'in' if question.arriving else 'out of' %}
+<fieldset class="mb-3">
+  <legend class="form-label fs-6 mb-1">
+    {% if question.arriving %}
+    Is the {{ money(asked.amount) }} from {{ asked.other_account }} ({{ asked.dated_in_words }})
+    already in the {{ typed }}?
+    {% else %}
+    Was the {{ money(asked.amount) }} to {{ asked.other_account }} ({{ asked.dated_in_words }})
+    already out of the {{ typed }}?
+    {% endif %}
+  </legend>
+  {% if asked.said_before is not none %}
+  <div class="small text-body-secondary mb-1">
+    Before, you said it was {{ 'already' if asked.said_before else 'not' if question.arriving else 'not yet' }}
+    {{ verb }} the {{ money(before.opened_with) }}{% if before.opened_with == question.opened_with %} for {{ before.opened_on }}{% endif %}.
+  </div>
+  {% endif %}
+  {{ balance_answers(
+       asked, 'opening_answer-' ~ asked.transfer_id, 'opening-answer-' ~ asked.transfer_id,
+       chosen, arriving=question.arriving, starts_here=starts_here,
+     ) }}
+</fieldset>
+{% endmacro %}
 {# One account's question in a transfer's popup: open while it waits for an answer
    (ruling#7409), else what counts, with a Change button that opens it on that answer
    (ruling#7411, ``static/js/opening_question.js``).

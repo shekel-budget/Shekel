@@ -4,8 +4,7 @@ Shekel Budget App -- Transfer Service: WHAT AN ACCOUNT WAS OPENED WITH IS TYPED 
 The figure he types is a new fact about the money around that day, so the save asks about it
 again (step#7251), of each transfer marked Paid that the new balance could have had:
 
-    "You are changing what Savings opened with to $800.00 on Oct 20.  Was the $200.00 from
-    Checking already in the $800.00?"
+    "Is the $200.00 from Checking (Oct 20) already in the $800.00 you typed for Oct 20?"
 
 **What he said of the old balance is shown and never carried over.**  Savings was opened with
 $1,000.00 and he said the $200.00 was in it.  Corrected to $800.00 because it was not: carried
@@ -24,6 +23,7 @@ Flask-isolated; it flushes and does NOT commit.  The opening's own door
 leaves half written.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -36,7 +36,10 @@ from app.services import money_writer
 from app.services.cash_ledger import account_opening_fact
 from app.services.money_moved import every_transfer_on
 from app.services.transfer_legs import preload_side_records
-from app.services.transfer_service._balance_question import AnswerRefused
+from app.services.transfer_service._balance_question import (
+    AnswerAsShown,
+    AnswerRefused,
+)
 from app.services.transfer_service._card_dates import dated_from
 from app.services.transfer_service._open_drop import forget_unread_drops
 from app.services.transfer_service._opening_question import (
@@ -44,6 +47,7 @@ from app.services.transfer_service._opening_question import (
     asked_of_a_paid_one,
     record_opening_answers,
 )
+from app.utils.dates import day_with_year_if_not_this
 
 _UNANSWERED = (
     "Nothing was saved. Say whether the new balance already counts each of these transfers."
@@ -51,16 +55,14 @@ _UNANSWERED = (
 
 
 @dataclass(frozen=True)
-class RetypeAnswer:
+class RetypeAnswer(AnswerAsShown):
     """What a person said of one transfer as they typed the opening again.
 
-    Attributes:
-        shown: The balance as the page showed it (:attr:`TransferAsked.shown`).
-        already_in: Whether that balance already counted the money.
+    What it is about is the balance as the page showed it (:attr:`TransferAsked.shown`).
     """
 
-    shown: str
-    already_in: bool
+    #: Its day, then its figure, which can be below zero.
+    _SPELLING = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}--?[0-9]+\.[0-9]{2}")
 
 
 @dataclass(frozen=True)
@@ -97,6 +99,11 @@ class TransferAsked:
         """
         return f"{self.question.opened_on.isoformat()}-{self.question.opened_with:.2f}"
 
+    @property
+    def dated_in_words(self) -> str:
+        """Return its day as the question names it: ``Dec 24``, with a year not this one."""
+        return day_with_year_if_not_this(self.dated)
+
     def answer(self, already_in: bool) -> RetypeAnswer:
         """Return the answer the page posts for one of the two choices.
 
@@ -105,14 +112,14 @@ class TransferAsked:
         """
         return RetypeAnswer(self.shown, already_in)
 
-    def heard(self, answers: Mapping[int, RetypeAnswer]) -> RetypeAnswer | None:
-        """Return what *answers* says of this transfer and this very balance, or ``None``.
+    def heard(self, answers: Mapping[int, RetypeAnswer]) -> bool | None:
+        """Return whether *answers* says this very balance had it, or ``None`` for nothing.
 
         Args:
             answers: What was said, by transfer id.
         """
         answer = answers.get(self.transfer_id)
-        return answer if answer is not None and answer.shown == self.shown else None
+        return answer.already_in if answer is not None and answer.shown == self.shown else None
 
 
 class TransfersUnanswered(AnswerRefused):
@@ -156,7 +163,7 @@ def ask_again_of_the_opening(
     for one in asked:
         record_opening_answers(
             db.session.get_one(Transfer, one.transfer_id),
-            [one.question.answer(heard[one.transfer_id].already_in)],
+            [one.question.answer(heard[one.transfer_id])],
         )
     db.session.flush()
 

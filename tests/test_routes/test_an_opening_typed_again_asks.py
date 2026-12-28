@@ -1,0 +1,293 @@
+"""
+Shekel Budget App -- typing what an account was opened with again asks about its transfers
+
+step#7251, task#7399.  "When the books opened", on an account's edit page, is where an opening
+balance is corrected.  Whether the new one already had a transfer's money is a new question.
+
+**The example** is the one he was shown, made up.  Savings was opened with $1,000.00 on Jan 16 and
+$200.00 went to it from checking that day.  He said it was already in the $1,000.00, and now types
+$800.00.  Not in it: 800 + 200 = $1,000.00.  Already in it: $800.00.
+
+* **ruling#7408**, the words, and what he said before under them.
+* What he typed is still in the boxes while it asks.
+
+**The failing control** is the page before the piece: the save was refused with nowhere to answer,
+and the figure he typed was gone.
+
+Every save posts what the page rendered.  What each answer does to every figure is graded in
+:mod:`tests.test_services.test_typing_an_opening_again_asks`.
+"""
+
+import re
+from datetime import date
+from decimal import Decimal
+from html import unescape
+
+import pytest
+
+from app import ref_cache
+from app.enums import StatusEnum
+from app.extensions import db
+from app.services import transfer_service
+from app.services.balance_at import BalanceContext, balance_at
+from app.services.cash_ledger import account_opening_fact
+from app.services.transfer_service import BalanceAnswer
+from tests._test_helpers import create_account_via_service, create_transfer
+from tests.test_routes._statement_forms import form_fields, reconcile_offerable
+from tests.test_routes.test_card_row_with_no_date import _held_at
+
+_JAN_15, _JAN_16, _JAN_17, _JAN_19 = (date(2026, 1, day) for day in (15, 16, 17, 19))
+
+_REFUSED = "Nothing was saved. Say whether the new balance already counts each of these transfers."
+
+
+@pytest.fixture(name="today", autouse=True)
+def _on_jan_19():
+    """Today is Jan 19, from before the client signs in."""
+    with _held_at(_JAN_19):
+        yield
+
+
+class _EditPage:
+    """An account opened on Jan 16, its $200.00 marked Paid, and its edit page."""
+
+    def __init__(self, client, seed_user, paychecks):
+        """No account opened yet but checking."""
+        self.client, self.seed_user, self.paychecks = client, seed_user, paychecks
+        self.checking = seed_user["account"]
+        self.account = self.page = None
+
+    def open(self, kind="Savings", figure="1000.00"):
+        """Add the account as the app adds one."""
+        self.account = create_account_via_service(
+            self.seed_user, db.session, kind, kind, Decimal(figure), _JAN_16,
+        )
+        db.session.commit()
+
+    def moved(self, had=None, *, out=False, amount="200.00", on=_JAN_16):
+        """Plan money into the account, or out of it, and mark it Paid; its id.
+
+        *had* is what he said as he marked it Paid, or ``None`` for one marked by a door that
+        asks nobody.
+        """
+        ends = (self.account, self.checking) if out else (self.checking, self.account)
+        transfer = create_transfer(
+            self.seed_user, *ends, self.paychecks[0 if on == _JAN_15 else 1],
+            amount=Decimal(amount), due_date=on,
+        )
+        db.session.commit()
+        opened_with = account_opening_fact(self.account.id).balance_id
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, status_id=ref_cache.status_id(StatusEnum.DONE),
+            **{} if had is None else {"opening_answers": (BalanceAnswer(opened_with, had),)},
+        )
+        db.session.commit()
+        return transfer.id
+
+    def visit(self):
+        """Open the page."""
+        response = self.client.get(f"/accounts/{self.account.id}/edit")
+        assert response.status_code == 200
+        self.page = response.get_data(as_text=True)
+
+    @property
+    def boxes(self):
+        """What the opening's form posts as it stands."""
+        return dict(form_fields(self.page, f"/accounts/{self.account.id}/opening"))
+
+    def saves(self, **put):
+        """Save the opening with *put* over what the form holds; the answer.
+
+        A name is written with ``__`` for ``-``, and a radio's value must be one it offers.
+        """
+        fields = self.boxes
+        offered = reconcile_offerable(self.page)
+        for name, value in put.items():
+            name = name.replace("__", "-")
+            assert (name, value) in offered or (name, None) in offered, (name, value)
+            fields[name] = value
+        response = self.client.post(f"/accounts/{self.account.id}/opening", data=fields)
+        self.page = response.get_data(as_text=True)
+        db.session.expire_all()
+        return response
+
+    def asked(self, transfer_id):
+        """The question about one transfer: its words, and what Yes and No post."""
+        [drawn] = [
+            each for each in re.findall(r"<fieldset.*?</fieldset>", self.page, re.S)
+            if f'name="opening_answer-{transfer_id}"' in each
+        ]
+        return _words(drawn), re.findall(r'value="([^"]+)"', drawn)
+
+    def reads(self):
+        """What the account holds today."""
+        return balance_at(
+            self.account, BalanceContext.build(self.seed_user["user"].id), _JAN_19,
+        )
+
+
+def _words(page):
+    """The words of *page*, its tags gone and its spaces as a browser shows them."""
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", page)).split()).replace(" .", ".")
+
+
+@pytest.fixture(name="edit")
+def _edit(auth_client, seed_user, seed_periods):
+    """An owner whose account is about to be opened."""
+    return _EditPage(auth_client, seed_user, seed_periods)
+
+
+@pytest.fixture(name="savings")
+def _savings(edit):
+    """Savings opened with $1,000.00, and its page."""
+    edit.open()
+    return edit
+
+
+@pytest.mark.parametrize("before, said_before", [
+    (True, " Before, you said it was already in the $1,000.00."),
+    (False, " Before, you said it was not in the $1,000.00."),
+    (None, ""),
+])
+def test_it_asks_and_keeps_what_he_typed(savings, before, said_before):
+    """$800.00 typed: the page comes back with it, the question under it and nothing chosen."""
+    moved = savings.moved(before)
+    savings.visit()
+
+    response = savings.saves(opening_equity="800.00")
+
+    assert response.status_code == 400
+    words, _ = savings.asked(moved)
+    assert words == (
+        "Is the $200.00 from Checking (Jan 16) already in the $800.00 you typed for Jan 16?"
+        f"{said_before} Yes, it is already in it No, not in it"
+    )
+    assert _REFUSED in _words(savings.page)
+    assert savings.boxes["opening_equity"] == "800.00"
+    assert f"opening_answer-{moved}" not in savings.boxes
+    # The card still says what stands.
+    assert "books open on Jan 16, 2026 holding $1,000.00" in _words(savings.page)
+
+
+@pytest.mark.parametrize("opened_on", [_JAN_15, _JAN_16, _JAN_17])
+@pytest.mark.parametrize("answer, reads", [(0, "800.00"), (1, "1000.00")], ids=["Yes", "No"])
+def test_the_answer_is_what_savings_reads(savings, opened_on, answer, reads):
+    """$800.00, typed for the same day, an earlier one or a later: 800, or 800 + 200.
+
+    The $200.00 was planned for Jan 15, so each of those days could have had it.
+    """
+    moved = savings.moved(True, on=_JAN_15)
+    savings.visit()
+    savings.saves(opening_equity="800.00", opened_on=opened_on.isoformat())
+    _, choices = savings.asked(moved)
+
+    response = savings.saves(**{f"opening_answer__{moved}": choices[answer]})
+
+    assert response.status_code == 302
+    opening = account_opening_fact(savings.account.id)
+    assert (opening.opening_equity, opening.opened_on) == (Decimal("800.00"), opened_on)
+    assert savings.reads() == Decimal(reads)
+
+
+def test_money_that_left_it(savings):
+    """Out of savings, in the words of money that leaves: 800, or 800 - 200 = $600.00."""
+    moved = savings.moved(False, out=True)
+    savings.visit()
+    savings.saves(opening_equity="800.00")
+    words, choices = savings.asked(moved)
+
+    savings.saves(**{f"opening_answer__{moved}": choices[1]})
+
+    assert words == (
+        "Was the $200.00 to Checking (Jan 16) already out of the $800.00 you typed for Jan 16? "
+        "Before, you said it was not yet out of the $1,000.00. "
+        "Yes, it was already out No, not yet"
+    )
+    assert savings.reads() == Decimal("600.00")
+
+
+def test_only_the_day_changed(savings):
+    """The same $1,000.00 typed for Jan 15: what he said before is told by its day."""
+    moved = savings.moved(True, on=_JAN_15)
+    savings.visit()
+
+    savings.saves(opened_on=_JAN_15.isoformat())
+
+    words, _ = savings.asked(moved)
+    assert (
+        "already in the $1,000.00 you typed for Jan 15? "
+        "Before, you said it was already in the $1,000.00 for Jan 16."
+    ) in words
+
+
+def test_another_figure_typed_since_he_answered(savings):
+    """A Yes about $800.00 is none about $900.00: asked again, of the $900.00."""
+    moved = savings.moved(True)
+    savings.visit()
+    savings.saves(opening_equity="800.00")
+    _, choices = savings.asked(moved)
+
+    response = savings.saves(
+        opening_equity="900.00", **{f"opening_answer__{moved}": choices[0]},
+    )
+
+    assert response.status_code == 400
+    assert "already in the $900.00 you typed for Jan 16?" in savings.asked(moved)[0]
+    assert f"opening_answer-{moved}" not in savings.boxes
+    assert savings.boxes["opening_equity"] == "900.00"
+    assert account_opening_fact(savings.account.id).opening_equity == Decimal("1000.00")
+
+
+def test_of_two_the_answered_one_keeps_its_answer(savings):
+    """And the cursor starts on the one that waits."""
+    first, second = savings.moved(True), savings.moved(True, amount="50.00")
+    savings.visit()
+    savings.saves(opening_equity="800.00")
+    assert re.findall(r'id="([^"]+)"[^>]* autofocus', savings.page) == [
+        f"opening-answer-{first}-in",
+    ]
+    _, choices = savings.asked(first)
+
+    savings.saves(**{f"opening_answer__{first}": choices[1]})
+
+    assert savings.boxes[f"opening_answer-{first}"] == choices[1]
+    assert f"opening_answer-{second}" not in savings.boxes
+    assert re.findall(r'id="([^"]+)"[^>]* autofocus', savings.page) == [
+        f"opening-answer-{second}-in",
+    ]
+
+
+def test_a_card_keeps_its_cash_back(edit):
+    """Opened owing $800.00.  $700.00 and $12.00 of cash back typed: owes 700 - 200 = $500.00."""
+    edit.open("Credit Card", "-800.00")
+    moved = edit.moved()
+    edit.visit()
+
+    edit.saves(opening_equity="700.00", opening_rewards="12.00")
+    words, choices = edit.asked(moved)
+    assert "Is the $200.00 from Checking (Jan 16) already in the $700.00 you typed" in words
+    assert (edit.boxes["opening_equity"], edit.boxes["opening_rewards"]) == ("700.00", "12.00")
+
+    assert edit.saves(**{f"opening_answer__{moved}": choices[1]}).status_code == 302
+    assert account_opening_fact(edit.account.id).opening_rewards == Decimal("12.00")
+    assert edit.reads() == Decimal("-500.00")
+
+
+def test_a_figure_below_zero(savings):
+    """Overdrawn by $50.00 that day, the $200.00 already in it."""
+    moved = savings.moved(False)
+    savings.visit()
+    savings.saves(opening_equity="-50.00")
+    _, choices = savings.asked(moved)
+
+    assert savings.saves(**{f"opening_answer__{moved}": choices[0]}).status_code == 302
+    assert savings.reads() == Decimal("-50.00")
+
+
+def test_nothing_to_ask_saves_at_once(savings):
+    """No transfer near its day: $800.00 is saved, and no question is drawn on any visit."""
+    savings.visit()
+
+    assert "opening_answer-" not in savings.page
+    assert savings.saves(opening_equity="800.00").status_code == 302
+    assert savings.reads() == Decimal("800.00")

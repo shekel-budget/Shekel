@@ -7,6 +7,7 @@ the stylesheet picks, so what is graded here is what is drawn and what each pres
 areas themselves were measured in a browser (task#7421).
 """
 
+import re
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -18,7 +19,9 @@ from app.models.transaction import Transaction
 from tests._card_items import charged_under
 from tests._cards import add_card
 from tests._events import Event, bought, matched, purchases_of
+from tests._repo_root import REPO_ROOT
 from tests._statement_rows import a_bank_line, an_import
+from tests._two_sizes import says_on_a_computer, says_on_a_phone
 from tests._test_helpers import generate_row_of, make_expense_template
 from tests.figures.page import parsed
 
@@ -75,15 +78,20 @@ def _on_the_bank(seed_user, payday):
     return match
 
 
-def _list(client, row, opened=None):
-    """The purchase list of *row* as a tree of elements, *opened*'s form in its place."""
+def _drawn(client, row, opened=None):
+    """The purchase list of *row* as the server draws it, *opened*'s form in its place."""
     db.session.commit()
     response = client.get(
         f"/transactions/{row.id}/entries",
         query_string={} if opened is None else {"editing": opened},
     )
     assert response.status_code == 200
-    return parsed(response.get_data(as_text=True))
+    return response.get_data(as_text=True)
+
+
+def _list(client, row, opened=None):
+    """The purchase list of *row* as a tree of elements, *opened*'s form in its place."""
+    return parsed(_drawn(client, row, opened))
 
 
 def _open(page):
@@ -212,3 +220,73 @@ class TestTheRowIsTheButton:
         page = _list(auth_client, shopping.groceries, opened=shopping.aldi.ref + 1000)
 
         assert self._pencils(page) == ["opens", "opens"]
+
+
+class TestTheFormOnAPhone:
+    """The same form with its words whole: a computer's reads as it did (ruling#7416)."""
+
+    def test_its_tick_and_the_note_naming_it_say_credit_card(
+        self, auth_client, seed_user, shopping, on_the_bank,
+    ):
+        """Kroger, matched on checking, with Visa to move it to."""
+        add_card(seed_user)
+        on_the_bank("-12.34", shopping.kroger)
+
+        page = _drawn(auth_client, shopping.groceries, opened=shopping.kroger.ref)
+
+        phone, computer = says_on_a_phone(page), says_on_a_computer(page)
+        assert "Posted Credit card Save Cancel" in phone
+        assert "Ticking Credit card puts this on Visa, unmatches it from that line" in phone
+        assert "Ticking CC puts this on Visa, unmatches it from that line" in computer
+        assert "Credit card" not in computer
+
+    def test_un_ticking_it_is_named_the_same(self, auth_client, seed_user, shopping, payday):
+        """Publix, on Visa and matched to its line there."""
+        visa = add_card(seed_user)
+        publix = bought(
+            shopping.groceries, Decimal("8.00"), payday, account=visa, description="Publix",
+        )
+        matched(
+            a_bank_line(
+                seed_user, an_import(seed_user, visa), amount="-8.00", posted_on=payday,
+                description="PUBLIX",
+            ),
+            publix,
+        )
+
+        page = _drawn(auth_client, shopping.groceries, opened=publix.ref)
+
+        assert "Moving this off Visa, by un-ticking Credit card, unmatches it" in (
+            says_on_a_phone(page))
+        assert "Moving this off Visa, by un-ticking CC, unmatches it" in says_on_a_computer(page)
+
+    def test_save_and_cancel_have_a_name_where_they_are_icons(self, auth_client, shopping):
+        """A screen reader was told nothing of either before."""
+        form, _delete = _open(
+            _list(auth_client, shopping.groceries, opened=shopping.kroger.ref)).children
+
+        assert [
+            (button.attributes["type"], button.attributes["aria-label"], button.text())
+            for button in form.inside("btn")
+        ] == [("submit", "Save", "Save"), ("button", "Cancel", "Cancel")]
+
+
+def test_every_class_the_list_draws_for_a_phone_has_its_rule(auth_client, shopping):
+    """A class misspelt on either side leaves a phone the 14 pixel pencil and no X."""
+    def drawn(element):
+        for child in element.children:
+            yield from child.classes
+            yield from drawn(child)
+
+    ours = {
+        name for opened in (None, shopping.kroger.ref)
+        for name in drawn(_list(auth_client, shopping.groceries, opened))
+        if name.startswith("purchase")
+    }
+    css = (REPO_ROOT / "app/static/css/components.css").read_text(encoding="utf-8")
+
+    assert ours == {
+        "purchase", "purchase-opens", "purchase-waits",
+        "purchase-edit", "purchase-edit-day", "purchase-edit-acts",
+    }
+    assert ours <= set(re.findall(r"\.(purchase[\w-]*)", css))

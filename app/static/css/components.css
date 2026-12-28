@@ -655,8 +655,14 @@
    The whole purchase opens it: its pencil's press area is stretched over
    the row, and a link in the row stands above that.  By width and not by
    host, since the list in the bottom sheet and in a computer's popup is
-   one answer.
+   one answer.  What it opens is laid out for a thumb: each control 44px
+   tall, and nothing typed under 16px, or an iPhone zooms the page in.
    ============================================= */
+.purchase-edit-day,
+.purchase-edit-acts {
+  display: contents;
+}
+
 @media (max-width: 767.98px) {
   .purchase {
     position: relative;
@@ -680,6 +686,63 @@
   /* Another purchase's form is open: hidden, so the marks beside it stay put. */
   .purchase-waits {
     visibility: hidden;
+  }
+
+  .purchase-edit .form-control-sm,
+  .purchase-edit .form-select-sm {
+    min-height: 44px;
+    max-width: none;
+    font-size: 1rem;
+  }
+
+  .purchase-edit-day {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .purchase-edit-day .form-label {
+    display: block;
+  }
+
+  .purchase-edit .form-check {
+    display: flex;
+    flex: 1 0 100%;
+    align-items: center;
+    gap: 0.5rem;
+    margin-right: 0;
+    padding-left: 0;
+  }
+
+  .purchase-edit .form-check-input {
+    float: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+  }
+
+  .purchase-edit .form-check-label {
+    flex: 1;
+    font-size: 1rem;
+    line-height: 44px;
+  }
+
+  /* Save stays first for a keyboard and stands last for a thumb. */
+  .purchase-edit-acts {
+    display: flex;
+    flex: 1 0 100%;
+    flex-direction: row-reverse;
+    gap: 0.5rem;
+  }
+
+  .purchase-edit-acts .btn {
+    flex: 1;
+    min-height: 44px;
+    font-size: 1rem;
+  }
+
+  .purchase-edit-acts .btn-outline-secondary {
+    --bs-btn-color: var(--shekel-text-primary);
   }
 }
 

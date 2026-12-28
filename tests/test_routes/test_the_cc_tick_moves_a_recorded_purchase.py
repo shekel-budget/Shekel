@@ -40,6 +40,7 @@ from tests._cards import add_card
 from tests._events import bought, event, match_on, matched, unmatched
 from tests._explained import lines_explained_on
 from tests._test_helpers import an_entered_day, create_account_of_type, derived_span, typed
+from tests._two_sizes import says_on_a_computer
 from tests.test_routes._undo_button import said
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
@@ -553,7 +554,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
                 "Ticking CC puts this on Visa, unmatches it from that line, and clears the "
                 "day it posted, because that day was Checking's. You can type Visa's day "
                 "after you save."
-            ) in said(page)
+            ) in says_on_a_computer(page)
             fields, url = _edit_form(page)
             assert ("shown_lines", str(line.id)) in fields
 
@@ -651,7 +652,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
                 "Moving this off Visa, by un-ticking CC, unmatches it from that line, and "
                 "clears the day it posted, because that day was Visa's. You can type "
                 "Checking's day after you save."
-            ) in said(page)
+            ) in says_on_a_computer(page)
             fields, url = _edit_form(page)
             assert ("shown_lines", str(line.id)) in fields
 

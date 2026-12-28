@@ -62,7 +62,8 @@ class CashAnchorFact:
     to replay.  Rows are ordered by ``(observed_on, created_at, id)`` --
     BUSINESS date first, with the recording instant and then ``id`` breaking a
     same-day tie -- the same key :func:`app.services.cash_ledger.resolve_anchor`
-    takes descending, and the FIRST is the account's OPENING.
+    takes descending.  Where the account's opening names a balance, that one is
+    the FIRST.
 
     **That order is a CONTRACT the one replay depends on, not a convenience.**
     :class:`~._holding.StatementCoverage` bisects it for a side no statement
@@ -172,14 +173,15 @@ class CashAnchorFact:
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
     """Return an account's balance assertions as facts, in assertion order.
 
-    Loads every :class:`~app.models.account.AccountAnchorHistory` row for the
-    account ordered by ``(observed_on, created_at, id)`` -- BUSINESS date first,
+    Loads the account's :class:`~app.models.account.AccountAnchorHistory` rows
+    (:func:`anchor_facts_by_account` says which) ordered by
+    ``(observed_on, created_at, id)`` -- BUSINESS date first,
     the recording instant breaking a same-day tie so the last one recorded is
     that day's closing balance, and ``id`` breaking a same-instant tie
-    deterministically -- and marks the first as the OPENING.
+    deterministically.
 
-    **The order is BUSINESS-DATE, and the flag is set on THIS list, because
-    every consumer of both reads business-date order.**  The rows were loaded
+    **The order is BUSINESS-DATE, because every consumer reads business-date
+    order.**  The rows were loaded
     ``(created_at, id)`` while ``observed_on`` was DERIVED from ``created_at``
     and therefore monotone in it; plan step 2 made the column user-supplied and
     broke that, so the loader now states the order the partition actually uses.

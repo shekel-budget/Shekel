@@ -83,7 +83,9 @@ def _parse_args(argv):
     parser.add_argument("--password", required=True)
     parser.add_argument(
         "--account-id", type=int, required=True,
-        help="A PLAIN cash account whose detail page carries the hero editor.",
+        help="A PLAIN cash account whose detail page carries the hero editor, with nothing "
+             "waiting to reconcile: a save opens that window over the editor, and the drive "
+             "stops there.",
     )
     parser.add_argument(
         "--balance", default=None,

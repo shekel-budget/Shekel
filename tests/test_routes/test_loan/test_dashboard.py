@@ -720,10 +720,12 @@ class TestLoanDashboardWithPayments:
     def test_payoff_extra_payment_with_history(
         self, auth_client, seed_user, db, seed_periods,
     ):
-        """Payoff calculator extra payment mode works with payment history.
+        """The payoff result starts from what a settled payment left owed.
 
-        The calculator should not crash when a settled payment into the
-        loan account exists.
+        Walked by hand: the $1,580.00 pays February's interest of $1,354.17
+        and leaves $249,774.17.  March's installment pays the contract's
+        $1,611.77, and from April $200.00 more is on top: May 2047, not June
+        2053.
         """
         acct = _create_mortgage(seed_user, db.session)
         _create_transfer_to_loan(
@@ -737,8 +739,9 @@ class TestLoanDashboardWithPayments:
             data={"mode": "extra_payment", "extra_monthly": "200.00"},
         )
         assert resp.status_code == 200
-        html = resp.data.decode()
-        assert "saved" in html.lower() or "interest" in html.lower()
+        assert _payoff_chips(resp.text) == {
+            "New Payoff": "May 2047", "Months Saved": "73", "Interest Saved": "$83,959.06",
+        }
 
     def test_payoff_target_date_with_history(
         self, auth_client, seed_user, db, seed_periods,

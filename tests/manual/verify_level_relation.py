@@ -148,7 +148,6 @@ def _cash_side(account):
                 "observed_on": f.observed_on.civil.isoformat(),
                 "anchor_balance": str(f.anchor_balance),
                 "recorded_on": f.recorded_on.isoformat(),
-                "is_opening": f.is_opening,
             }
             for f in cash_ledger.cash_anchor_facts(account.id)
         ],

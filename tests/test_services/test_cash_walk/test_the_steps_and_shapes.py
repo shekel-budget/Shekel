@@ -99,7 +99,7 @@ class TestDegenerateShapes:
         # re-stamp that row onto 2026-01-01 and read the re-stamped copy; the
         # table is append-only, and the row ``account_service.create_account``
         # wrote IS the first assertion the claim is about.
-        assert [fact.is_opening for fact in facts] == [True]
+        assert len(facts) == 1
         before, delta = _corrections(account, scenario)[
             facts[0].asserted_at
         ]
